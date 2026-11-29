@@ -250,6 +250,7 @@ NoteKind = Literal[
     "gap",
     "reimported",
     "reshaped",
+    "assumed",
 ]
 
 NOTE_TEXT: Mapping[NoteKind, str] = MappingProxyType(
@@ -262,6 +263,7 @@ NOTE_TEXT: Mapping[NoteKind, str] = MappingProxyType(
         "gap": "Rows that the coverage or the endpoint's coding does not account for",
         "reimported": "Changed by a re-import",
         "reshaped": "Source cells a pack's importer reshaped away",
+        "assumed": "Cells read as the value the column's declared assumption names (D450)",
     }
 )
 """An import report note's fixed text, by its kind: the message of every note in the public queue

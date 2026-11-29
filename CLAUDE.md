@@ -47,7 +47,8 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
 - `core/engine/`: canonicalisation, ids and counts, the reference evaluator, the SQL compiler
   (`sql.py`; `grouped.py` admits grouped coverage to its one-group path, D449), the worker
   that runs a document's queries in a child process (the server's process never loads
-  DuckDB), readbacks, and the disclosure pass over cohort counts (`suppression.py`).
+  DuckDB), readbacks, the disclosure pass over cohort counts (`suppression.py`), and the one
+  builder of a declared assumption's caveat (`assumed.py`, D450).
 - `core/analyses/`: the registry and applicability (a per-call index of the release, D420), phase 2
   of canonicalisation (`views.py`), result envelopes, charts, disclosure of predicate counts, and
   the analyses: `compare.existence`, `summary.distribution`, `summary.members`, `compare.columns`,
@@ -111,7 +112,9 @@ These come from SPEC.md and are the easiest to break by accident:
   Build SQLGlot expressions; every identifier must come from a descriptor.
 - **Missing is not negative.** Query logic is three-valued (§6.3). No related rows means
   "none" only where coverage makes the row closed (§6.5). Never drop, impute or reclassify a
-  missing observation without counting it, by reason, in the result.
+  missing observation without counting it, by reason, in the result. The one exception is the owner's
+  named declared assumption (SPEC §3 P2, D450): a column's declared tokens read as one present value,
+  stated by `ASSUMED_VALUES` in every output that reads the column.
 - **The reference evaluator defines the semantics** (§13.3). The SQL compiler must agree with
   it; when they disagree, fix the spec and both.
 - **Never pick a join path silently.** Ambiguous paths through the table graph are refused.

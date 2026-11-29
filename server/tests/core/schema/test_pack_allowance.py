@@ -440,7 +440,7 @@ def test_the_loader_reports_a_trip_as_a_problem_never_a_traceback(
     )
     assert at[0] is None
     assert [problem.split(":")[0] for problem in at[1]] == [
-        "list_analyses would serve 509451 JSON values, more than the 200000 allowed "
+        "list_analyses would serve 509457 JSON values, more than the 200000 allowed "
         "(MAX_SERVED_VALUES)"
     ]
 

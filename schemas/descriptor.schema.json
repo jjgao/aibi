@@ -486,6 +486,36 @@
       "title": "Assignment",
       "type": "object"
     },
+    "Assumed": {
+      "additionalProperties": false,
+      "description": "A declared assumption (§5.4, D450): a cell whose raw text is one of ``tokens`` reads as\nthe PRESENT ``value``; every output that reads the column says so (``ASSUMED_VALUES``).",
+      "properties": {
+        "tokens": {
+          "items": {
+            "maxLength": 64,
+            "type": "string",
+            "x-aibi-data": true
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Tokens",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "value": {
+          "maxLength": 64,
+          "title": "Value",
+          "type": "string",
+          "x-aibi-data": true
+        }
+      },
+      "required": [
+        "value",
+        "tokens"
+      ],
+      "title": "Assumed",
+      "type": "object"
+    },
     "CohortLeaf": {
       "additionalProperties": false,
       "description": "Another cohort of the same document (SPEC §7.2).",
@@ -887,6 +917,9 @@
           "title": "Absent",
           "type": "array",
           "uniqueItems": true
+        },
+        "assumed": {
+          "$ref": "#/$defs/Assumed"
         },
         "completeness": {
           "enum": [

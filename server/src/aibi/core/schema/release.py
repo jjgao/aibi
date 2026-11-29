@@ -13,7 +13,8 @@ A single descriptor is checked by its model; these rules need the others:
 - a record filter lists values of category columns;
 - an endpoint's table has a key, and its time and entry columns are time offsets;
 - derived columns form no cycle;
-- every pack with extensions is in the dataset's ``packs``.
+- every pack with extensions is in the dataset's ``packs``;
+- a declared assumption is on a column no descriptor names in a role (D450, ``assumed``).
 
 A rule whose inputs are undeclared is not checked: a table whose key or role is undeclared, or a
 dataset whose ``packs`` is, say. A rule is checked as far as the release allows: a coverage of
@@ -30,6 +31,7 @@ only if it is returned (``finish_lazy``), as ``finish_refusals`` would return it
 
 from collections import defaultdict
 from collections.abc import Callable, Container, Hashable, Mapping, Sequence
+from typing import cast
 
 from aibi.core.schema.concepts import CORE_SORTS, core_ids
 from aibi.core.schema.descriptors import (
@@ -59,6 +61,12 @@ Path = list[str | int]
 
 def check_release(descriptors: Sequence[Descriptor]) -> list[Refusal]:
     """Refusals for the rules that span descriptors, as ``finish_refusals`` returns them."""
+    return finish_lazy(checked(descriptors).records)
+
+
+def checked(descriptors: Sequence[Descriptor]) -> "_Checker":
+    """Every rule run over the descriptors, each refusal recorded and none built: what
+    ``check_release`` finishes (one refusal per path and code)."""
     checker = _Checker(descriptors)
     checker.ids()
     checker.roles()
@@ -68,7 +76,8 @@ def check_release(descriptors: Sequence[Descriptor]) -> list[Refusal]:
     checker.cycles()
     checker.packs()
     checker.absent()
-    return finish_lazy(checker.records)
+    checker.assumed()
+    return checker
 
 
 def pack_concepts(
@@ -150,6 +159,9 @@ class _Checker:
         self.columns: dict[str, dict[str, int]] = defaultdict(dict)
         """Column ids of each table, with the index of their descriptor."""
         self.relationships: dict[str, RelationshipDescriptor] = {}
+        self.namings: list[tuple[str, str, Path]] = []
+        """Each column a descriptor names, as (table, column, path), from the checks that it is
+        in the release (``column``, ``_mapped``): what a declared assumption reads (D450)."""
         for index, descriptor in enumerate(descriptors):
             if isinstance(descriptor, TableDescriptor):
                 self.tables.setdefault(descriptor.id, descriptor)
@@ -182,13 +194,15 @@ class _Checker:
         return False
 
     def column(self, path: Path, table: str, name: str) -> ColumnDescriptor | None:
-        """The column, if the release has it; refused at ``path`` if not."""
+        """The column, if the release has it; refused at ``path`` if not. Each column found is
+        recorded as named at ``path`` (``namings``)."""
         if name not in self.columns[table]:
             message = "The release has no column "
             self.refuse(RefusalCode.UNKNOWN_DESCRIPTOR, path, message, f"{table}.{name}")
             return None
         found = self.descriptors[self.columns[table][name]]
         assert isinstance(found, ColumnDescriptor)
+        self.namings.append((table, name, path))
         return found
 
     def key(self, table: str) -> tuple[bool, list[str] | None]:
@@ -472,6 +486,9 @@ class _Checker:
         per entry, naming every column the release lacks. A table that is ``None`` is not in
         the release, and its side is not checked."""
         for column, stands_for in (columns or {}).items():
+            for owner, name in ((table, column), (target, stands_for)):
+                if owner is not None and name in self.columns[owner]:
+                    self.namings.append((owner, name, [*path, column]))
             missing = [
                 f"{owner}.{name}"
                 for owner, name in ((table, column), (target, stands_for))
@@ -644,14 +661,19 @@ class _Checker:
         for coverage_at, coverage in self._coverages_into(table):
             self._absent_coverage(coverage_at, coverage, table, name, key, permitted)
 
-    def _absent_derived(self, table: str, name: str, absent: set[str]) -> None:
-        reaches = {name}
-        changed = True
+    def _derived_columns(self, table: str) -> dict[str, tuple[int, ColumnDescriptor]]:
         derived: dict[str, tuple[int, ColumnDescriptor]] = {}
         for column, index in self.columns[table].items():
             descriptor = self.descriptors[index]
             if isinstance(descriptor, ColumnDescriptor) and descriptor.fields.derived is not None:
                 derived[column] = (index, descriptor)
+        return derived
+
+    def _reaching(self, table: str, name: str) -> set[str]:
+        """``name`` and every derived column of its table whose input chain reaches it."""
+        reaches = {name}
+        changed = True
+        derived = self._derived_columns(table)
         while changed:
             changed = False
             for column, (_, descriptor) in derived.items():
@@ -660,6 +682,11 @@ class _Checker:
                 if column not in reaches and inputs & reaches:
                     reaches.add(column)
                     changed = True
+        return reaches
+
+    def _absent_derived(self, table: str, name: str, absent: set[str]) -> None:
+        reaches = self._reaching(table, name)
+        derived = self._derived_columns(table)
         for _, (index, descriptor) in sorted(derived.items()):
             mapping = descriptor.fields.derived
             if (
@@ -799,6 +826,129 @@ class _Checker:
                     f"{owner}.{column}",
                 )
 
+    def assumed(self) -> None:
+        """A declared assumption (D450) reads raw tokens of a column as one PRESENT value, so it
+        is admitted only where that value can decide nothing but what the column says:
+
+        - the column is a stored (not derived) ``category``, in no coverage table (any table a
+          coverage names, whatever its role) and in no table a pack's importer reshaped (one with
+          a column with ``absent``), and has no ``absent`` of its own;
+        - neither it nor any derived column whose input chain reaches it is named by any
+          descriptor (``namings``: a key, a relationship's columns on either side, a coverage's
+          parent, scope, group and covers-all columns, a parent scope's columns at any depth, an
+          endpoint's columns), nor declared an ``identifier``; a naming as a derived column's
+          input or as a record filter's key is no role, and each naming counts by itself;
+        - its value is no missing code, no absent value, a permissible value where they are
+          declared, and a value every record filter on the column lists;
+        - no token is the value, a missing code, an absent value or a permissible value.
+
+        Every refusal is ``INVALID_VALUE`` at the column's ``/fields/assumed`` or a member of it,
+        so that a re-import can only give up the assumption (D241), and a refusal a role causes
+        names the descriptor that holds the role.
+        """
+        declared = [
+            (index, descriptor)
+            for index, descriptor in enumerate(self.descriptors)
+            if isinstance(descriptor, ColumnDescriptor) and descriptor.fields.assumed is not None
+        ]
+        if not declared:
+            return
+        held: dict[tuple[str, str], set[int]] = defaultdict(set)
+        for table, column, path in self.namings:
+            if not _exempt(self.descriptors, path):
+                held[(table, column)].add(cast(int, path[0]))
+        for index, descriptor in enumerate(self.descriptors):
+            if isinstance(descriptor, ColumnDescriptor) and descriptor.fields.identifier:
+                table, column = descriptor.id.split(".", 1)
+                held[(table, column)].add(index)
+        coverage_tables: set[str] = set()
+        filters: dict[tuple[str, str], list[tuple[str, set[str]]]] = defaultdict(list)
+        for descriptor in self.descriptors:
+            if not isinstance(descriptor, CoverageDescriptor):
+                continue
+            coverage_tables.update(descriptor.fields.tables())
+            relationship = self.relationships.get(descriptor.fields.relationship)
+            if relationship is None:
+                continue
+            child = relationship.fields.child_table
+            for column, values in (descriptor.fields.record_filter or {}).items():
+                filters[(child, column)].append((descriptor.id, set(values)))
+        reshaped = {
+            descriptor.id.split(".", 1)[0]
+            for descriptor in self.descriptors
+            if isinstance(descriptor, ColumnDescriptor) and descriptor.fields.absent is not None
+        }
+        for index, descriptor in declared:
+            self._assumed(index, descriptor, held, coverage_tables, reshaped, filters)
+
+    def _assumed(
+        self,
+        index: int,
+        descriptor: ColumnDescriptor,
+        held: Mapping[tuple[str, str], set[int]],
+        coverage_tables: set[str],
+        reshaped: set[str],
+        filters: Mapping[tuple[str, str], list[tuple[str, set[str]]]],
+    ) -> None:
+        fields = descriptor.fields
+        assumed = fields.assumed
+        assert assumed is not None
+        table, name = descriptor.id.split(".", 1)
+        here: Path = [index, "fields", "assumed"]
+        rule = "A declared assumption (D450) "
+        invalid = RefusalCode.INVALID_VALUE
+        if fields.datatype != "category":
+            self.refuse(invalid, here, rule + "is on a category column: ", descriptor.id)
+        if fields.derived is not None:
+            self.refuse(invalid, here, rule + "is on a stored column, not a derived one: ", name)
+        if fields.absent is not None or table in reshaped:
+            message = rule + "is on no column of a table a pack's importer reshaped: "
+            self.refuse(invalid, here, message, table)
+        if table in coverage_tables:
+            self.refuse(invalid, here, rule + "is on no column of a coverage table: ", table)
+        if table in self.tables:
+            for column in sorted(self._reaching(table, name)):
+                for holder in sorted(held.get((table, column), ())):
+                    self.say(
+                        invalid,
+                        here,
+                        rule + "is on no column that a descriptor names in a role (a key, a "
+                        "relationship, a coverage, a parent scope, an endpoint or an "
+                        "identifier), nor under a derived column so named: ",
+                        f"{table}.{column}",
+                        " is named by ",
+                        self.descriptors[holder].id,
+                    )
+        codes = set(fields.missing_codes or {})
+        absent = set(fields.absent or ())
+        permitted = (
+            None
+            if fields.permissible_values is None
+            else {entry.value for entry in fields.permissible_values.values}
+        )
+        value: Path = [*here, "value"]
+        if assumed.value in codes:
+            self.refuse(invalid, value, rule + "reads a value, not a missing code: ", name)
+        if assumed.value in absent:
+            self.refuse(invalid, value, rule + "reads a value, not an absent one: ", name)
+        if permitted is not None and assumed.value not in permitted:
+            self.refuse(invalid, value, rule + "reads a permissible value of ", descriptor.id)
+        for coverage, listed in filters.get((table, name), ()):
+            if assumed.value not in listed:
+                message = rule + "reads a value the record filter lists, of "
+                self.refuse(invalid, value, message, coverage)
+        for position, token in enumerate(assumed.tokens):
+            at: Path = [*here, "tokens", position]
+            if token == assumed.value:
+                self.refuse(invalid, at, rule + "lists no token that is its value: ", name)
+            if token in codes:
+                self.refuse(invalid, at, rule + "lists no token that is a missing code: ", name)
+            if token in absent:
+                self.refuse(invalid, at, rule + "lists no token that is an absent value: ", name)
+            if permitted is not None and token in permitted:
+                message = rule + "lists no token that is a permissible value of "
+                self.refuse(invalid, at, message, descriptor.id)
+
     def _derived(self, table: str, column: str) -> bool:
         index = self.columns.get(table, {}).get(column)
         if index is None:
@@ -815,6 +965,18 @@ class _Checker:
 
     def _datasets(self) -> list[int]:
         return [i for i, d in enumerate(self.descriptors) if isinstance(d, DatasetDescriptor)]
+
+
+def _exempt(descriptors: Sequence[Descriptor], path: Path) -> bool:
+    """Whether a naming is no role a declared assumption must stay out of (D450): a derived
+    column's input (read as the derivation reads it) or a record filter's key (§6.5 step 1: the
+    filter decides how a child row is read, never whether its parent is closed)."""
+    owner = descriptors[cast(int, path[0])]
+    if isinstance(owner, ColumnDescriptor):
+        return path[1:3] == ["fields", "derived"]
+    if isinstance(owner, CoverageDescriptor):
+        return path[1:3] == ["fields", "record_filter"] and len(path) == 4
+    return False
 
 
 def on_cycles[Node: Hashable](graph: Mapping[Node, Sequence[Node]]) -> set[Node]:

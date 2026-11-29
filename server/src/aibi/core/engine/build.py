@@ -7,6 +7,8 @@ builds its tables from rows of plain values, typed by their columns:
 
 - a ``Cell`` is kept as it is, and ``None`` is an empty cell (UNKNOWN);
 - a string that is one of the column's missing codes takes that code's state (§6.2);
+- a string that is one of the tokens of the column's ``assumed`` (and no missing code) is read by
+  the typing a table build uses (``store.cells.ColumnCells``), as the PRESENT assumed value (D450);
 - a list or tuple is a list cell's items, each typed the same way;
 - for date and datetime columns, a string is read as an ISO date or an RFC 3339 date-time;
 - any other value is PRESENT as it is.
@@ -24,11 +26,12 @@ from pydantic import JsonValue, TypeAdapter
 
 from aibi.core.engine.data import EMPTY, PRESENT, Cell, Release, ReleaseError, Row, Table
 from aibi.core.engine.resolve import check_parent_scopes
-from aibi.core.schema.descriptors import ColumnDescriptor, Descriptor
+from aibi.core.schema.descriptors import Assumed, ColumnDescriptor, Descriptor
 from aibi.core.schema.jsonio import escape_token
 from aibi.core.schema.refusals import Refusal
 from aibi.core.schema.release import check_release
 from aibi.core.schema.semantics import ObservationState
+from aibi.core.store.cells import ColumnCells
 
 AT = "2026-01-01T00:00:00Z"
 """When every fixture status was set."""
@@ -143,15 +146,22 @@ def coverage(
     )
 
 
-def cell(value: object, datatype: str | None, codes: Mapping[str, str] | None = None) -> Cell:
-    """A cell of a column of ``datatype`` with ``codes`` as its missing codes, from a plain
-    value (see the module's docstring)."""
+def cell(
+    value: object,
+    datatype: str | None,
+    codes: Mapping[str, str] | None = None,
+    assumed: Assumed | None = None,
+) -> Cell:
+    """A cell of a column of ``datatype`` with ``codes`` as its missing codes and ``assumed`` as
+    its declared assumption, from a plain value (see the module's docstring)."""
     if isinstance(value, Cell):
         return value
     if value is None:
         return EMPTY
     if isinstance(value, str) and codes and value in codes:
         return Cell(ObservationState(codes[value]))
+    if isinstance(value, str) and assumed is not None and value in assumed.tokens:
+        return ColumnCells(datatype, None, None, assumed).cell(value)
     if datatype == "list<category>" and isinstance(value, list | tuple):
         items = cast(Sequence[object], value)
         return Cell(PRESENT, tuple(cell(item, "category", codes) for item in items))
@@ -193,6 +203,7 @@ def release(
                     value,
                     None if fields is None else fields.datatype,
                     None if fields is None else fields.missing_codes,
+                    None if fields is None else fields.assumed,
                 )
             built.append(cells)
         tables[name] = Table(name, tuple(built))

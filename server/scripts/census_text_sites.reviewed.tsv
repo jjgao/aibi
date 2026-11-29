@@ -251,3 +251,4 @@ core/store/tables.py	build_table	text	len(parsed.names)	a number (a length)
 core/store/writes.py	_out_of_steps	text	budget	a number
 core/store/writes.py	_out_of_steps	text	ceiling	a number
 core/store/writes.py	_out_of_steps	text	remedy	a literal sentence of the server's own
+core/engine/assumed.py	assumed_caveat	text	_cells(sum(held))	a number: a column's total of assumed cells, from the release's statistics (D450)

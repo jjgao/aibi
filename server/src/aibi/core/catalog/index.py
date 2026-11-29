@@ -28,12 +28,13 @@ not depend on what else the read built.
 
 import hashlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from aibi.core.catalog.disclosure import DisclosedTable, disclose_table, effective_k
+from aibi.core.engine.assumed import Read, Totals
 from aibi.core.engine.resolve import LabelledView, Operation
 from aibi.core.schema.copiers import facet_values
 from aibi.core.schema.descriptors import (
@@ -159,6 +160,24 @@ def kept_statistics(
     if manifest.statistics is None:
         return None
     return statistics.decode(store.blobs.read(manifest.statistics))
+
+
+def assumed_totals(store: Store, reads: Iterable[Read], k: int | None) -> Totals | None:
+    """The totals of assumed cells of the columns read (D450), from their releases' statistics,
+    for an output whose effective *k* is ``k``: ``None`` under any disclosure setting, so that no
+    message carries a number then (``engine.assumed``)."""
+    if k is not None:
+        return None
+    wanted = set(reads)
+    found: dict[Read, int] = {}
+    for manifest in sorted({manifest for manifest, _ in wanted}):
+        kept = kept_statistics(store, store.manifest(manifest))
+        for table, stats in (kept or {}).items():
+            for column, total in statistics.assumed_totals(stats).items():
+                read = (manifest, f"{table}.{column}")
+                if read in wanted:
+                    found[read] = total
+    return found
 
 
 def disclosed_tables(
@@ -339,6 +358,7 @@ __all__ = [
     "Entry",
     "IndexedColumn",
     "IndexedTable",
+    "assumed_totals",
     "basis",
     "build_entry",
     "dataset_k",

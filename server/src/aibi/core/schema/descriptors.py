@@ -21,6 +21,7 @@ refusals show it as a data token.
 
 import math
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, LiteralString, Self, cast
@@ -101,6 +102,7 @@ from aibi.core.schema.limits import (
     map_cap,
 )
 from aibi.core.schema.output import DATA_MARK
+from aibi.core.schema.visible import unsafe
 
 # --- Strings, numbers and JSON values --------------------------------------------------------
 
@@ -1221,6 +1223,81 @@ MissingCodes = Annotated[
     map_cap(MAX_LIST),
 ]
 
+MAX_ASSUMED_TOKENS = 32
+"""The tokens a declared assumption lists (D450): a fixed list, independent of the rows."""
+MAX_ASSUMED_CHARACTERS = 64
+"""The characters of an assumed value or token (D450)."""
+
+
+def _unseen(character: str) -> bool:
+    """A control character (tab and line feed included) or one D312 escapes: a C1 control, a
+    separator, a format or surrogate character, but the zero-width non-joiner and joiner D312
+    keeps."""
+    return unsafe(character) or unicodedata.category(character) == "Cc"
+
+
+def _assumed_text(value: str) -> str:
+    if len(value) > MAX_ASSUMED_CHARACTERS:
+        raise problem(
+            "assumed_too_long",
+            "An assumed value or token has at most 64 characters",
+        )
+    if any(_unseen(character) for character in value):
+        raise problem(
+            "assumed_unseen", "An assumed value or token holds no control or format character"
+        )
+    return value
+
+
+_ASSUMED_TEXT_SCHEMA: dict[str, JsonValue] = {
+    "type": "string",
+    "maxLength": MAX_ASSUMED_CHARACTERS,
+    **DATA_MARK,
+}
+AssumedText = Annotated[
+    str, _UNICODE, AfterValidator(_assumed_text), WithJsonSchema(_ASSUMED_TEXT_SCHEMA)
+]
+"""A raw token or the value a declared assumption reads it as: text from data (A6)."""
+
+
+def _assumed_tokens(tokens: list[str]) -> list[str]:
+    if not 1 <= len(tokens) <= MAX_ASSUMED_TOKENS:
+        raise problem("assumed_tokens", "An assumption lists 1 to 32 tokens")
+    if tokens != sorted(set(tokens)):
+        raise problem("unordered_values", "Assumed tokens are distinct, in code point order")
+    return tokens
+
+
+def _nonempty_assumed(value: str) -> str:
+    if not value:
+        raise problem("assumed_empty", "An assumed value is a value: not empty")
+    return value
+
+
+class Assumed(DescModel):
+    """A declared assumption (§5.4, D450): a cell whose raw text is one of ``tokens`` reads as
+    the PRESENT ``value``; every output that reads the column says so (``ASSUMED_VALUES``)."""
+
+    value: Annotated[
+        AssumedText,
+        AfterValidator(_nonempty_assumed),
+    ]
+    tokens: Annotated[
+        list[AssumedText],
+        AfterValidator(_assumed_tokens),
+        WithJsonSchema(
+            {
+                "type": "array",
+                "items": _ASSUMED_TEXT_SCHEMA,
+                "minItems": 1,
+                "maxItems": MAX_ASSUMED_TOKENS,
+                "uniqueItems": True,
+            }
+        ),
+    ]
+    """Raw texts matched exactly (no case folding, no trimming); ``""`` is the cell with no
+    characters, never a null."""
+
 
 def _if_datatype(member: str, datatypes: Sequence[str]) -> dict[str, JsonValue]:
     """JSON Schema: ``member`` is given only with one of ``datatypes``."""
@@ -1276,6 +1353,9 @@ class ColumnFields(DescModel):
     absent: AbsentValues | None = None
     """The importer's, never an operator's (D401): the values a pack's reshape dropped from this
     column as meaning "assessed, nothing there"."""
+    assumed: Assumed | None = None
+    """A declared assumption (D450): raw tokens read as one PRESENT value, which every output
+    that reads the column states (``ASSUMED_VALUES``); ``check_release`` admits it."""
 
     @model_validator(mode="after")
     def _check(self) -> Self:

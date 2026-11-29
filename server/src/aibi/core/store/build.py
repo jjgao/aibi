@@ -6,10 +6,10 @@ table, since a raw snapshot no table reads would be kept as a blob that no typed
 erasure's hold check, sees (D400). ``change_release`` builds a
 release from a base one and new descriptors (a draft change): it reuses the raw snapshots and
 layouts, rebuilds a table only when a field that affects its parsing changed (its parse
-settings, or a column's ``datatype``, ``missing_codes``, ``list_syntax``, ``derived`` or
-``units``, or the set of its derived columns), and reuses every other table blob. A change that
-would give a table other source columns (a header read differently, a column descriptor
-removed or added without a derivation) is a re-import, and is refused.
+settings, or a column's ``datatype``, ``missing_codes``, ``list_syntax``, ``derived``,
+``units`` or ``assumed``, or the set of its derived columns), and reuses every other table
+blob. A change that would give a table other source columns (a header read differently, a
+column descriptor removed or added without a derivation) is a re-import, and is refused.
 
 Typed values and states are a deterministic function of the raw snapshots and the descriptors,
 so a table rebuilt without need gets the blob it had. Descriptors are checked as a release
@@ -29,7 +29,8 @@ owns (D401) is changed by no change (``COLUMNS_CHANGED``, ``importers_own``).
 
 Every build writes the release's catalogue statistics (``statistics``, D270): counted on each
 table it built, carried from the base for a table a change reused while what they are computed
-from is unchanged, and otherwise counted again from the table's blob.
+from is unchanged, and otherwise counted again from the table's blob, the base's totals of
+assumed cells kept (D450). The import report notes each column's total of assumed cells.
 
 Each blob is pinned through ``holder`` before it is written, so that a sweep leaves it alone
 until the operation commits or fails (§12.2, Deletion).
@@ -72,7 +73,7 @@ under: it is served as written only while the server's is this one (D399)."""
 REPORT_FORMAT_1 = "aibi.import-report/1"
 """The format of the reports written before D397, whose messages could hold an id as server text:
 they are read with each note's fixed text (``read_report``) and never rewritten."""
-_PARSE_FIELDS = ("datatype", "missing_codes", "list_syntax", "derived", "units")
+_PARSE_FIELDS = ("datatype", "missing_codes", "list_syntax", "derived", "units", "assumed")
 _DESCRIPTORS: TypeAdapter[list[Descriptor]] = TypeAdapter(list[Descriptor])
 
 
@@ -165,7 +166,14 @@ def import_release(
     builder.checked(result.descriptors)
     kept = result.descriptors if revise is None else tuple(revise(result.descriptors))
     builder.index = _Index(kept)
-    found = sorted_notes([*notes, *_gate_notes(result), *_unparsed_notes(builder.reports)])
+    found = sorted_notes(
+        [
+            *notes,
+            *_gate_notes(result),
+            *_unparsed_notes(builder.reports),
+            *_assumed_notes(builder.reports),
+        ]
+    )
     report = blobs.put(report_bytes(found), holder)
     return builder.finish(dataset, tuple(entries), tombstones, report, result, found)
 
@@ -236,7 +244,7 @@ def change_release(
                 read = statistics.inputs(columns, marked.get(entry.id, ()), entry.hash)
                 builder.carried[entry.id] = (read, carried[entry.id])
     kept = base.tombstones if keep_tombstones and tombstones is None else tombstones
-    return builder.finish(base.dataset, base.sources, kept, base.report, result)
+    return builder.finish(base.dataset, base.sources, kept, base.report, result, follow=True)
 
 
 _OWNED = "is the importer's: changing it is a re-import (D401)"
@@ -344,6 +352,16 @@ def report_bytes(notes: Sequence[ImportNote]) -> bytes:
     return canonical({"format": REPORT_FORMAT, "notes": ordered})
 
 
+def _written(notes: Sequence[JsonValue]) -> bytes:
+    """A report of notes already as JSON, in ``sorted_notes`` order (kind, subject, content)."""
+
+    def key(note: JsonValue) -> tuple[str, str, bytes]:
+        found = cast(dict[str, JsonValue], note)
+        return (str(found["kind"]), str(found.get("subject", "")), canonical(note))
+
+    return canonical({"format": REPORT_FORMAT, "notes": sorted(notes, key=key)})
+
+
 def read_report(data: bytes) -> list[dict[str, JsonValue]]:
     """The notes of an import report blob, as JSON values: the one reader of reports, which the
     operator's queue and the public ``curation_queue`` both read through.
@@ -417,6 +435,21 @@ def _unparsed_notes(reports: Mapping[str, Mapping[str, ColumnReport]]) -> list[I
             message = "Cells whose value does not parse as the column's datatype, which are UNKNOWN"
             rows = tuple(row + 1 for row in report.unparsed_rows)
             found.append(ImportNote("unparsed", f"{table}.{column}", [text(message)], count, rows))
+    return found
+
+
+def _assumed_notes(reports: Mapping[str, Mapping[str, ColumnReport]]) -> list[ImportNote]:
+    """A note for each column that declares an assumption, its total 0 included (D450): its
+    fixed words and the total, never a token, a value or a row. Written whatever the total, so
+    that its presence follows the descriptors and never the data (D277)."""
+    found: list[ImportNote] = []
+    for table, columns in sorted(reports.items()):
+        for column, report in sorted(columns.items()):
+            if report.assumed is not None:
+                subject = f"{table}.{column}"
+                found.append(
+                    ImportNote("assumed", subject, [text(NOTE_TEXT["assumed"])], report.assumed)
+                )
     return found
 
 
@@ -532,6 +565,8 @@ class _Builder:
         self.counted: dict[str, statistics.TableStatistics] = {}
         """The statistics of each table built, before identifier columns lose their
         distributions, which the descriptors written decide (D270)."""
+        self.stated: dict[str, statistics.TableStatistics] = {}
+        """The statistics of each table as written, once ``_statistics`` has run."""
         self.carried: dict[str, tuple[bytes, statistics.TableStatistics]] = {}
         """A reused table's statistics in the base, by what they were computed from."""
         self.declared: dict[str, Declared] = {}
@@ -609,16 +644,50 @@ class _Builder:
         )
         self.reports[table] = typed.report
         self.rebuilt.add(table)
-        self.counted[table] = statistics.table_statistics(typed.rows, typed.cells, fields, ())
+        assumed = {
+            name: found.assumed for name, found in typed.report.items() if found.assumed is not None
+        }
+        self.counted[table] = statistics.table_statistics(
+            typed.rows, typed.cells, fields, (), assumed
+        )
         if self.keep is not None:
             kept = self.keep.get(table, set())
             cells = {name: found for name, found in typed.cells.items() if name in kept}
             self.typed[table] = TypedTable(table, typed.columns, cells, typed.rows, {})
 
+    def _followed(
+        self, base: str | None, counted: Mapping[str, statistics.TableStatistics]
+    ) -> str | None:
+        """The base's import report with its ``assumed`` notes recomputed for the descriptors
+        (D450, D270): one for each column that declares an assumption, with the total the
+        recounted statistics hold (no count where they hold none), and none for any other. A
+        report whose ``assumed`` notes are already those is returned as it is, byte for byte;
+        every other note is the base's."""
+        wanted: list[JsonValue] = []
+        for entry in self.entries:
+            totals = statistics.assumed_totals(counted[entry.id]) if entry.id in counted else {}
+            for column, fields in sorted(self.index.column_fields(entry.id).items()):
+                if fields.assumed is not None:
+                    message = [text(NOTE_TEXT["assumed"])]
+                    subject = f"{entry.id}.{column}"
+                    wanted.append(
+                        _note_json(ImportNote("assumed", subject, message, totals.get(column)))
+                    )
+        kept: list[JsonValue] = []
+        if base is not None:
+            kept = [*read_report(self.blobs.read(base))]
+        held = [note for note in kept if cast(dict[str, JsonValue], note).get("kind") == "assumed"]
+        if base is not None and sorted(map(canonical, held)) == sorted(map(canonical, wanted)):
+            return base
+        if base is None and not wanted:
+            return None
+        others = [note for note in kept if note not in held]
+        return self.blobs.put(_written([*others, *wanted]), self.holder)
+
     def _statistics(self) -> str:
         """The statistics blob (D270): each table's, identifier columns without distributions;
         a reused table's carried from the base when what they are computed from is unchanged,
-        and otherwise counted again from its blob."""
+        and otherwise counted again from its blob. ``stated`` keeps the tables."""
         marked = statistics.identifiers(self.index.descriptors)
         found: dict[str, statistics.TableStatistics] = {}
         for entry in self.entries:
@@ -635,9 +704,13 @@ class _Builder:
                 found[entry.id] = carried[1]
                 continue
             typed = tables.decode_cells(entry.id, self.blobs.read(entry.hash), list(columns))
+            # A reused blob was built under the same ``assumed`` (``_PARSE_FIELDS``), whose
+            # totals its cells no longer show: they are the base's (D270, D450).
+            totals = None if carried is None else statistics.assumed_totals(carried[1])
             found[entry.id] = statistics.table_statistics(
-                typed.rows, typed.cells, columns, identifying
+                typed.rows, typed.cells, columns, identifying, totals
             )
+        self.stated = found
         return self.blobs.put(statistics.encode(found), self.holder)
 
     def finish(
@@ -648,7 +721,12 @@ class _Builder:
         report: str | None = None,
         result: GateResult | None = None,
         notes: Sequence[ImportNote] = (),
+        *,
+        follow: bool = False,
     ) -> Built:
+        """The release's manifest and its blobs. ``follow`` says ``report`` is the base's, whose
+        ``assumed`` notes are made to follow the descriptors (``_followed``): a draft change
+        reuses the base's report in every other note."""
         described = self.blobs.put(descriptors_bytes(self.index.descriptors), self.holder)
         entries: list[TableEntry] = [
             TableEntry.model_validate({**entry.model_dump(), "reshaped": self.declared[entry.id]})
@@ -656,12 +734,15 @@ class _Builder:
             else entry
             for entry in self.entries
         ]
+        statistics_blob = self._statistics()
+        if follow:
+            report = self._followed(report, self.stated)
         manifest = Manifest(
             dataset=dataset,
             descriptors=described,
             sources=sources,
             tables=tuple(sorted(entries, key=lambda entry: entry.id)),
-            statistics=self._statistics(),
+            statistics=statistics_blob,
             tombstones=tombstones,
             report=report,
         )

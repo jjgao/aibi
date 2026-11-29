@@ -853,11 +853,11 @@ export interface components {
             /** Affects */
             readonly affects: readonly string[];
             /** Code */
-            readonly code: string | ("UNKNOWN_EXCLUDED" | "INVALID_EXCLUDED" | "SCOPE_PARTIAL" | "COVERAGE_PROPOSED" | "UNCONFIRMED_SEMANTICS" | "UNMAPPED_COMPARISON" | "TIME_ORIGIN_MISMATCH" | "CONFOUNDED_WITH_DATASET" | "COHORTS_OVERLAP" | "SMALL_N" | "PH_VIOLATED" | "DRAFT_RELEASE" | "SUPPRESSED" | "NOT_ESTIMABLE" | "LIFT_DIFFERS" | "POOLED_ACROSS_DATASETS");
+            readonly code: string | ("UNKNOWN_EXCLUDED" | "INVALID_EXCLUDED" | "SCOPE_PARTIAL" | "COVERAGE_PROPOSED" | "UNCONFIRMED_SEMANTICS" | "ASSUMED_VALUES" | "UNMAPPED_COMPARISON" | "TIME_ORIGIN_MISMATCH" | "CONFOUNDED_WITH_DATASET" | "COHORTS_OVERLAP" | "SMALL_N" | "PH_VIOLATED" | "DRAFT_RELEASE" | "SUPPRESSED" | "NOT_ESTIMABLE" | "LIFT_DIFFERS" | "POOLED_ACROSS_DATASETS");
             /** Message */
             readonly message: readonly (components["schemas"]["TextSegment"] | components["schemas"]["DataSegment"])[];
             readonly severity: components["schemas"]["Severity"];
-        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
         /**
          * ChangeNote
          * @description What a re-import changed (D239), as its notes describe it (D242).
@@ -2161,7 +2161,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            readonly kind: "skipped_source" | "renamed" | "not_proposed" | "dropped" | "unparsed" | "gap" | "reimported" | "reshaped";
+            readonly kind: "skipped_source" | "renamed" | "not_proposed" | "dropped" | "unparsed" | "gap" | "reimported" | "reshaped" | "assumed";
             /** Message */
             readonly message: readonly (components["schemas"]["TextSegment"] | components["schemas"]["DataSegment"])[];
             /** Not Estimable */

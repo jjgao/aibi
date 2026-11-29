@@ -100,6 +100,7 @@ FIELDS = (
     "completeness",
     "source",
     "absent",
+    "assumed",
 )
 """``ColumnFields``'s fields when the table was written (``test_the_generator_s_fields_…``)."""
 STATES = (
@@ -187,6 +188,8 @@ SHAPES: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 }
 """A kind's cells on the first import and on the second; a column of fewer cells than the table's
 rows is padded with empty cells, which are not PRESENT."""
+ASSUMED: dict[str, JsonValue] = {"value": "red", "tokens": [""]}
+"""An operator's assumption: a blank colour is red (D450)."""
 VALUES = ("amber", "blue", "green", "red")
 """The values a curated ``permissible_values`` lists."""
 CODES: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
@@ -251,6 +254,10 @@ def _asserted(column: str, field: str, inferred: bool, base: str) -> list[dict[s
         return [_set(column, "completeness", "complete")]
     if field == "source":
         return [_set(column, "source", HUE)]
+    if field == "assumed":
+        # A declared assumption is on a category column (D450): asserted with it.
+        category = [] if base == "cat" else [_set(column, "datatype", "category"), *unlisted]
+        return [*category, _set(column, "assumed", ASSUMED)]
     assert field == "absent", field
     return [_set(column, "absent", ["x"])]
 
@@ -681,6 +688,10 @@ NO_ABSENT = at_curation(
 )
 """D401's rule: a column with absent values declares permissible values, in a table of source kind
 ``pack``, which only a pack's importer lays out."""
+NOT_A_CATEGORY = at_reimport(("INVALID_VALUE", f"{CARRIED}/fields/assumed"))
+"""D450's rule: a declared assumption is on a category column; the importer's new datatype, or
+the inference that replaced an operator's ``category``, is not one."""
+ASSUMED_CARRIED = carried(ASSUMED, ASSERTED)
 NO_ABSENT_UNLESS_CATEGORY = at_curation(
     ("INVALID_VALUE", f"{DRAFT}/fields/datatype"), *cast(Any, NO_ABSENT)[2]
 )
@@ -1218,6 +1229,22 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>none": NO_ABSENT_UNLESS_CATEGORY, "list>cat": NO_ABSENT_UNLESS_CATEGORY,
         "list>str": NO_ABSENT_UNLESS_CATEGORY, "list>list": NO_ABSENT_UNLESS_CATEGORY,
     },
+    ("assumed", "absent", "none"): {
+        "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
+        "cat>none": ABSENT, "cat>cat": ABSENT, "cat>str": ABSENT, "cat>list": ABSENT,
+        "str>none": ABSENT, "str>cat": ABSENT, "str>str": ABSENT, "str>list": ABSENT,
+        "list>none": ABSENT, "list>cat": ABSENT, "list>str": ABSENT, "list>list": ABSENT,
+    },
+    ("assumed", "asserted", "none"): {
+        "none>none": ASSUMED_CARRIED, "none>cat": ASSUMED_CARRIED,
+        "none>str": ASSUMED_CARRIED, "none>list": ASSUMED_CARRIED,
+        "cat>none": NOT_A_CATEGORY, "cat>cat": ASSUMED_CARRIED, "cat>str": NOT_A_CATEGORY,
+        "cat>list": NOT_A_CATEGORY,
+        "str>none": NOT_A_CATEGORY, "str>cat": ASSUMED_CARRIED, "str>str": ASSUMED_CARRIED,
+        "str>list": NOT_A_CATEGORY,
+        "list>none": NOT_A_CATEGORY, "list>cat": ASSUMED_CARRIED, "list>str": NOT_A_CATEGORY,
+        "list>list": ASSUMED_CARRIED,
+    },
 }
 # fmt: on
 """Every reachable cell's outcome, by (field, state, relation) and then pair, read off the real
@@ -1448,6 +1475,7 @@ OPERATORS = (
     "derived",
     "completeness",
     "absent",
+    "assumed",
 )
 """Fields the core's importer never infers (fact ``never``)."""
 
@@ -1627,13 +1655,13 @@ def test_the_table_covers_the_generator_exactly() -> None:
     """Every cell of the generator is either a literal of ``EXPECTED`` or matched by a pattern of
     ``UNREACHABLE``, never both; every pattern is the first match of some cell."""
     generated = cells()
-    assert len(set(generated)) == len(generated) == 13 * 7 * 5 * 16
+    assert len(set(generated)) == len(generated) == 14 * 7 * 5 * 16
     assert sorted(set(EXPECTED) - set(generated)) == []
     assert [cell for cell in EXPECTED if unreachable(cell) is not None] == []
     rest = [cell for cell in generated if cell not in EXPECTED]
     assert [cell for cell in rest if unreachable(cell) is None] == []
     assert {unreachable(cell) for cell in rest} == set(range(len(UNREACHABLE)))
-    assert (len(EXPECTED), len(rest)) == (800, 6480)
+    assert (len(EXPECTED), len(rest)) == (832, 7008)
 
 
 def test_the_typed_table_covers_the_typed_generator_exactly() -> None:
@@ -2172,6 +2200,16 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
         "consumed with nothing reported when it goes (D240); a list's `list_syntax` that returns "
         "while the list's removed datatype stays removed fails against it and is dropped "
         "(`dropped`), its tombstone consumed. Remedy: remove the field again.",
+    ),
+    "assumed": (
+        "c",
+        "An operator's `assumed` (D450, with its companion `datatype: category` where the column "
+        "was not inferred one) refuses it, `INVALID_VALUE` at "
+        "`/descriptors/<column>/fields/assumed`, whenever the column's datatype is no longer a "
+        "category after (a) or (b): the importer's category inferred a string, a list or none, or "
+        "an asserted `category` replaced by an inference of a list or removed with the column's "
+        "last PRESENT cell; it is carried while the column stays a category, an asserted one "
+        "with no inference before included.",
     ),
     "absent": (
         "e",

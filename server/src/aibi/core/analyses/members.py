@@ -73,6 +73,7 @@ CAVEATS = (
     CaveatCode.SCOPE_PARTIAL,
     CaveatCode.COVERAGE_PROPOSED,
     CaveatCode.UNCONFIRMED_SEMANTICS,
+    CaveatCode.ASSUMED_VALUES,
     CaveatCode.DRAFT_RELEASE,
     CaveatCode.LIFT_DIFFERS,
 )

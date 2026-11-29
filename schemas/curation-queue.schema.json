@@ -228,7 +228,8 @@
             "unparsed",
             "gap",
             "reimported",
-            "reshaped"
+            "reshaped",
+            "assumed"
           ],
           "title": "Kind",
           "type": "string"

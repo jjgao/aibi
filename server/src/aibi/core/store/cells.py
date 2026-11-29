@@ -7,6 +7,12 @@ is never PRESENT, so it is UNKNOWN too. Any other cell is PRESENT with a value o
 datatype, or UNKNOWN when it has none: a token that does not parse is an undeclared missing
 code (§5.1), and the column counts it (``unparsed``) for the curation queue.
 
+A column's declared assumption (D450) comes after its missing codes: a text cell whose raw text
+is exactly one of its tokens (``""`` the text with no characters) reads as its PRESENT value, and
+the column counts how many did (``assumed``). Only text is assumed: a null, an error cell, a
+non-finite number and any other value of a typed source (a number, a boolean, a date or a
+datetime) never is, however it would print.
+
 A value already of the column's type is taken as it is (a number for a number column, a
 ``date`` for a date column); any other value is read from its canonical string:
 
@@ -43,7 +49,7 @@ from decimal import Decimal, InvalidOperation
 from typing import cast
 
 from aibi.core.engine.data import EMPTY, PRESENT, Cell, Value
-from aibi.core.schema.descriptors import ListSyntax
+from aibi.core.schema.descriptors import Assumed, ListSyntax
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.semantics import ObservationState
 from aibi.core.store.sources import ErrorCell, SourceValue, canonical_string
@@ -271,12 +277,20 @@ class ColumnCells:
         datatype: str | None,
         missing_codes: Mapping[str, str] | None,
         list_syntax: ListSyntax | None = None,
+        assumed: Assumed | None = None,
     ) -> None:
+        """``assumed`` is the column's declared assumption (D450): a text cell whose raw text is
+        one of its tokens, and no missing code, reads as its PRESENT value. Erasure and
+        derivation never pass one (they compare a person's values as the source holds them)."""
         self.datatype = datatype
         self.codes = {
             token: ObservationState(state) for token, state in (missing_codes or {}).items()
         }
         self.list_syntax = list_syntax
+        self.assumed_tokens = frozenset(() if assumed is None else assumed.tokens)
+        self._assumed = None if assumed is None else Cell(PRESENT, assumed.value)
+        self.assumed = 0
+        """How many cells read as the assumed value (D450): one total, no token kept."""
         self.is_list = datatype == "list<category>"
         self._convert = _CONVERTERS.get(datatype, _text)
         self.states: Counter[ObservationState] = Counter()
@@ -307,6 +321,9 @@ class ColumnCells:
         coded = self.codes.get(token)
         if coded is not None:
             return Cell(coded)
+        if self._assumed is not None and isinstance(value, str) and value in self.assumed_tokens:
+            self.assumed += 1
+            return self._assumed
         if token == "":
             return EMPTY
         if isinstance(value, ErrorCell) or (isinstance(value, float) and not math.isfinite(value)):

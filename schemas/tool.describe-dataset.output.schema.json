@@ -156,6 +156,22 @@
           "if": {
             "properties": {
               "code": {
+                "const": "ASSUMED_VALUES"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "severity": {
+                "const": "warn"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
                 "const": "UNMAPPED_COMPARISON"
               }
             }
@@ -353,6 +369,7 @@
                 "SCOPE_PARTIAL",
                 "COVERAGE_PROPOSED",
                 "UNCONFIRMED_SEMANTICS",
+                "ASSUMED_VALUES",
                 "UNMAPPED_COMPARISON",
                 "TIME_ORIGIN_MISMATCH",
                 "CONFOUNDED_WITH_DATASET",
