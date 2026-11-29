@@ -790,7 +790,10 @@ def test_nothing_of_a_file_is_reachable_after_any_call(scan: ModuleType) -> None
     assert report["canary_seen"] is True  # and each walk sees a str key of a dict in this heap
     assert report["hits"] == []
     assert report["stores_ignored"] is True  # the walk skips the state guards' stores
-    assert report["nodes"] > 20_000  # the snapshot holds the pack's state and the core's classes
+    # the snapshot holds the pack's state and the core's classes: about 57,800 nodes whole, and
+    # about 20,000 when it enters no instance (mutant D5), which the bound must lie between; the
+    # core's growth moved the second from 19,864 to 20,034, past the bound that stood at 20,000
+    assert report["nodes"] > 30_000
     assert report["rejects"] == []  # the allow-list, before the first call and after each
     assert report["differences"] == []  # each snapshot after a call, against the first
 
