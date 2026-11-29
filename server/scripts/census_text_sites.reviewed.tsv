@@ -252,3 +252,4 @@ core/store/writes.py	_out_of_steps	text	budget	a number
 core/store/writes.py	_out_of_steps	text	ceiling	a number
 core/store/writes.py	_out_of_steps	text	remedy	a literal sentence of the server's own
 core/engine/assumed.py	assumed_caveat	text	_cells(sum(held))	a number: a column's total of assumed cells, from the release's statistics (D450)
+core/store/carry.py	_made_values	text	count	a number: how many of a column's own descriptor spellings the merge would read as plain values (D241, D450), never a spelling or a cell count
