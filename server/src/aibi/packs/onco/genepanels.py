@@ -72,7 +72,7 @@ from aibi.core.schema.limits import MAX_TEXT, ImportLimits
 from aibi.core.schema.pack_api import ConfinedPath, DirectoryEntry, SourceReader
 from aibi.core.schema.refusals import RefusalCode
 from aibi.packs.onco.clinical import spans
-from aibi.packs.onco.mutation import HUGO, Defined, Maf, edged
+from aibi.packs.onco.mutation import HUGO, STATUS, Defined, Maf, edged
 from aibi.packs.onco.panels import BOM, NA, REFUSED, TAB, Matrix
 from aibi.packs.onco.refusals import SHOWN_MOST, Code, entry_refused, placed
 from aibi.packs.onco.text import written
@@ -610,11 +610,17 @@ def _withheld(maf: Maf) -> str | None:
     """Why the MAF's row-kind filter cannot be built (D448), or ``None``: each filtered column
     must be a category by D228's rule (a column with no present cell, or a MAF with no row, is
     not), each of its values a ``FILTER_VALUE`` of at most ``FILTER_VALUE_MOST`` characters, and
-    no two of them equal in lower case."""
+    no two of them equal in lower case. The status's values hold its assumed value (D450): fifty
+    observed values other than it and the assumed one are more than a category's bound."""
     categories = {column.name: column.category for column in maf.columns}
     for kind in maf.filters:
         if not categories[kind.name]:
             return f"the column {kind.name} is not a category by D228's rule"
+        if kind.name == STATUS and len(kind.values) > CATEGORY_VALUES:
+            return (
+                f"the column {kind.name} has more values than a category may once the assumed "
+                "value is counted"
+            )
         if len(kind.values) > CATEGORY_VALUES or any(
             len(value) > FILTER_VALUE_MOST
             or (value not in MAF_KINDS and FILTER_VALUE.fullmatch(value) is None)

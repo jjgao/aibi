@@ -43,7 +43,7 @@ from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.pack_api import PackRegistry, Refused
 
 HERE = Path(__file__).resolve().parent
-BY = "importer:onco@0.10.0"
+BY = "importer:onco@0.11.0"
 NEW = (
     "mutation_assignment",
     "mutation_assignment.sample_id",
@@ -1885,8 +1885,9 @@ def _notes_study(*extra: Mapping[str, str]) -> dict[str, Any]:
     """A study whose coverage notes each carry a count of its own, all different and above 1, so
     that a count taken from the wrong place or fixed at 1 is no note's: two samples whose matrix
     cell is ``NA`` (left out), three whose cell names no defined panel (``wgs`` in lower case is
-    no panel word), four definitions no sample names, five status cells that are empty or ``NA``
-    (unset), six values of the class column outside the MAF format's (counted by value:
+    no panel word), four definitions no sample names, five status cells spelled as no value
+    (unset; the empty and ``NA`` status cells beside them are the assumed value, D450, and not
+    counted), six values of the class column outside the MAF format's (counted by value:
     ``nonsynonymous_SNV``, ``synonymous_SNV`` and four more), and seven rows whose symbol no
     definition lists (an alias and six others; ``Unknown`` and ``NA`` are no gene, so never
     among them)."""
@@ -1904,9 +1905,11 @@ def _notes_study(*extra: Mapping[str, str]) -> dict[str, Any]:
     rows = [
         row(),
         row(**s2),
+        row(Variant_Classification="Silent", Mutation_Status="Unknown"),
+        row(Variant_Classification="Silent", Mutation_Status="N/A", **s2),
+        *(row(Variant_Classification="Silent", Mutation_Status="null") for _ in range(3)),
         row(Variant_Classification="Silent", Mutation_Status=""),
         row(Variant_Classification="Silent", Mutation_Status="NA", **s2),
-        *(row(Variant_Classification="Silent", Mutation_Status="NA") for _ in range(3)),
         *(
             row(Variant_Classification=value, **(s2 if i % 2 else {}))
             for i, value in enumerate(outside)
@@ -1948,7 +1951,8 @@ def test_the_coverage_s_notes_are_exactly_these(tmp_path: Path) -> None:
     """Every note the coverage adds, each by kind, subject, text and count, with the coverage
     built and with it withheld (a class with an inner space no MAF format names): the samples left
     out by reason (a lower-case ``wgs`` is no panel word), the definition no sample names, and,
-    only where it is built, the status cells that are empty or no value (on the status column),
+    only where it is built, the status cells spelled as no value (on the status column; its
+    empty and ``NA`` cells are the assumed value, D450),
     the filter's values outside the format (on the coverage), and the rows whose symbol no
     definition lists (``Unknown`` and ``NA`` are no gene, so not among them)."""
     built = imported(tmp_path / "built", _notes_study())
@@ -1974,8 +1978,9 @@ def test_the_coverage_s_notes_are_exactly_these(tmp_path: Path) -> None:
     unset = (
         "not_proposed",
         "mutations.mutation_status",
-        "The column Mutation_Status has cells that are empty or a spelling of no value: a row of "
-        "one is UNKNOWN to a question the coverage closes, never a closed FALSE",
+        "The column Mutation_Status has cells that are a spelling of no value (unknown, N/A or "
+        "null, in any case; an empty or NA cell is the assumed value, D450): a row of one is "
+        "UNKNOWN to a question the coverage closes, never a closed FALSE",
         5,
     )
     outside = (
@@ -2006,6 +2011,38 @@ def test_the_coverage_s_notes_are_exactly_these(tmp_path: Path) -> None:
         None,
     )
     assert _all_notes(held) == [left, undefined, unused, reason]
+
+
+def test_the_class_s_unset_note_counts_its_empty_and_na_cells(tmp_path: Path) -> None:
+    """The class keeps pack 0.10.0's unset note and count (D444, D450): its empty and ``NA`` cells
+    are cells of no value there (the owner's assumption is the status's alone), counted beside
+    its other spellings (here an empty cell, ``NA`` and ``na``: three, on the skipped rows an
+    empty class is allowed on), in the class's words, which say "empty or a spelling of no
+    value"; the status's note is the one of ``_notes_study``, in its own."""
+    skipped = {"Hugo_Symbol": "Unknown", "Entrez_Gene_Id": "0"}
+    extra = (
+        row(Variant_Classification="", **skipped),
+        row(Variant_Classification="NA", **skipped),
+        row(Variant_Classification="na", **skipped),
+    )
+    built = imported(tmp_path / "built", _notes_study(*extra))
+    assert not isinstance(built, tuple)
+    class_note = (
+        "not_proposed",
+        "mutations.variant_classification",
+        "The column Variant_Classification has cells that are empty or a spelling of no value: a "
+        "row of one is UNKNOWN to a question the coverage closes, never a closed FALSE",
+        3,
+    )
+    status_note = (
+        "not_proposed",
+        "mutations.mutation_status",
+        "The column Mutation_Status has cells that are a spelling of no value (unknown, N/A or "
+        "null, in any case; an empty or NA cell is the assumed value, D450): a row of one is "
+        "UNKNOWN to a question the coverage closes, never a closed FALSE",
+        5,
+    )
+    assert [n for n in _all_notes(built) if "has cells that" in n[2]] == [class_note, status_note]
 
 
 def test_a_single_row_serves_one_token(world: Any, registry: PackRegistry, notes_of: Any) -> None:

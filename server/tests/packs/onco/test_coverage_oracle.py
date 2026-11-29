@@ -400,7 +400,8 @@ def test_d448_s_patient_unit_sentences_hold_over_the_predictor() -> None:
     FALSE under ``strict`` for some and never closes under ``assessed``; ``assessed`` answers
     NOT_COVERED where every sample is dropped; and for survival's "TP53-mutant or not" the second
     arm (``not exists TP53``) holds no patient before or after, the first losing the patients
-    whose only TP53 rows have an empty or missing-coded status."""
+    whose only TP53 rows have a missing-coded status (``UNKNOWN``, ``N/A``); an empty or ``NA``
+    status is the assumed ``Somatic`` (D450), so its patients (Q5, Q22) keep their TRUE."""
     p = predictor()
     before = {(c.unit, c.shape): c for c in p.cases(False)}
     every_false, covered_false = set(), set()
@@ -431,5 +432,6 @@ def test_d448_s_patient_unit_sentences_hold_over_the_predictor() -> None:
         assert [q for q in p.PATIENT if p.render(negation.answer(q)) == "TRUE"] == []
         arms.append({q for q in p.PATIENT if p.render(cases[shape].answer(q)) == "TRUE"})
     assert arms[1] <= arms[0]
-    assert arms[0] - arms[1] == {"Q5", "Q8"}
+    assert arms[0] - arms[1] == {"Q8", "Q24"}
+    assert {"Q5", "Q22"} <= arms[1]
     assert before

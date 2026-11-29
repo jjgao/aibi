@@ -60,8 +60,11 @@ from aibi.packs.onco.mutation import (
     IDENTIFIERS,
     MISSING_SPELLINGS,
     POSITIONS,
+    STATUS,
+    STATUS_TOKENS,
     Maf,
     MafColumn,
+    StatusReading,
 )
 from aibi.packs.onco.refusals import shown
 
@@ -300,10 +303,38 @@ MAF_SPELLED_MISSING_CODES: Mapping[str, Mapping[str, str]] = MappingProxyType(
 """``Variant_Classification``'s and ``Mutation_Status``'s missing codes, each of the 152 spellings
 of ``mutation.MISSING_FAMILY`` (D444, M4.2b-2b-ii): declared in every MAF study, ``imported``. A
 look-alike of one (``UNKNOWN `` padded, a fullwidth ``NA``, a blank-looking cell) is refused
-(``MISSING_SPELLING``)."""
+(``MISSING_SPELLING``). A status that declares its assumption has the 148 of
+``mutation.STATUS_CODES`` instead (``status_reading``, D450)."""
+MAF_STATUS_MISSING = (
+    "The spellings the pack reads as no value in this column, whatever the rows hold: every ASCII "
+    "case of unknown, N/A and null (D444); its NA and empty cells are assumed (D450); cBioPortal's "
+    "validator reads them as values"
+)
+MAF_ASSUMED = (
+    "The owner's decision (D450): a mutation status of NA, in any case, or empty is read as "
+    "Somatic, as the file writes it, and counted in every output that reads the column"
+)
 
 
-def _maf_column(curation: "_Curation", id: str, column: MafColumn) -> Descriptor:
+def _status_fields(fields: dict[str, Entry], reading: StatusReading) -> None:
+    """The status's datatype, missing codes and assumption, from the one decision the reader made
+    (``mutation.status_reading``, D450)."""
+    if reading.datatype == "category":
+        fields["datatype"] = ("category", "proposed", MAF_CATEGORY)
+    else:
+        fields["datatype"] = ("string", "imported", MAF_TEXT)
+    codes: dict[str, JsonValue] = dict.fromkeys(sorted(reading.missing_codes), "UNKNOWN")
+    if reading.assumed is None:
+        fields["missing_codes"] = (codes, "imported", MAF_SPELLED_MISSING)
+        return
+    fields["missing_codes"] = (codes, "imported", MAF_STATUS_MISSING)
+    value: dict[str, JsonValue] = {"value": reading.assumed, "tokens": list(STATUS_TOKENS)}
+    fields["assumed"] = (value, "imported", MAF_ASSUMED)
+
+
+def _maf_column(
+    curation: "_Curation", id: str, column: MafColumn, status: StatusReading | None = None
+) -> Descriptor:
     fields: dict[str, Entry] = {}
     codes = MAF_MISSING_CODES.get(column.name)
     text_codes = MAF_TEXT_MISSING_CODES.get(column.name)
@@ -322,6 +353,8 @@ def _maf_column(curation: "_Curation", id: str, column: MafColumn) -> Descriptor
     if spelled is not None:
         family: dict[str, JsonValue] = dict(spelled)
         fields["missing_codes"] = (family, "imported", MAF_SPELLED_MISSING)
+        if status is not None and column.name == STATUS:  # None guards the default argument
+            _status_fields(fields, status)
     if column.name in IDENTIFIERS:
         fields["identifier"] = (True, "imported", MAF_SAMPLE)
     if column.name == HUGO:
@@ -417,7 +450,7 @@ def _mutations(
     ]
     notes: list[ImportNote] = []
     for id, column in zip(ids, maf.columns, strict=True):
-        descriptors.append(_maf_column(curation, id, column))
+        descriptors.append(_maf_column(curation, id, column, maf.status))
         if id != column.name.lower():
             notes.append(_renamed(f"{MUTATIONS}.{id}", column.name))
     barcode = ids[names.index(BARCODE)]
@@ -804,6 +837,11 @@ MUTATION_UNSET = (
     " has cells that are empty or a spelling of no value: a row of one is UNKNOWN to a question "
     "the coverage closes, never a closed FALSE"
 )
+MUTATION_STATUS_UNSET = (
+    " has cells that are a spelling of no value (unknown, N/A or null, in any case; an empty or NA "
+    "cell is the assumed value, D450): a row of one is UNKNOWN to a question the coverage closes, "
+    "never a closed FALSE"
+)
 MUTATION_OUTSIDE = (
     "Values of the mutations' row-kind filter that are not a variant classification or mutation "
     "status the MAF format names; two spellings of one kind are read as two kinds (D448)"
@@ -923,7 +961,8 @@ def _mutation_coverage(
         for table, names in columns.items()
     }
     for name, count in found.unset:
-        said: list[Segment] = [text("The column "), data(name), text(MUTATION_UNSET)]
+        unset = MUTATION_STATUS_UNSET if name == STATUS else MUTATION_UNSET
+        said: list[Segment] = [text("The column "), data(name), text(unset)]
         notes.append(ImportNote("not_proposed", f"{MUTATIONS}.{ids[name]}", said, count=count))
     if found.outside:
         notes.append(

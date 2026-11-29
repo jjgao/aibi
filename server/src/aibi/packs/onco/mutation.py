@@ -81,7 +81,13 @@ refusal gives after the place, and which the corpus holds check by check (D444):
 **Spellings of no value** (D444, M4.2b-2b-ii). ``Variant_Classification`` and ``Mutation_Status``
 declare every ASCII case of ``unknown``, ``na``, ``n/a`` and ``null`` (``MISSING_FAMILY``) as
 missing codes, whatever the rows hold (``build``), and D228's count leaves them out as the core's
-does: a cell of one is neither present nor a distinct value.
+does: a cell of one is neither present nor a distinct value. Since pack 0.11.0 (D450, slice C2) a
+``Mutation_Status`` that D228 makes a category declares the owner's assumption instead for its
+``NA`` family and its empty cell (``STATUS_TOKENS``): they read as the assumed value, ``Somatic``
+or the file's single case variant of it, counted by the core, and its missing codes are the other
+148 (``status_reading``, the one decision); D228's count, the look-alike's exact set and the
+census still leave all 152 and the empty cell out, so the decision never depends on how many
+cells are ``NA`` or empty. A string status declares the 152, as before.
 
 **The skip predicate** (V:2267-2291): a row is skipped when its ``Hugo_Symbol`` is exactly
 ``Unknown`` and its ``Entrez_Gene_Id`` exactly ``0`` (``0`` when the file has no such column:
@@ -100,14 +106,15 @@ mutation key (V:1786; r05) is exit 1: every row is kept, read without loss.
 
 **For the coverage** (D448, M4.2b-2b-ii slice B): beside D228's sets, the reader keeps each
 ``FILTERED`` column's distinct present values as written (cut at ``FILTER_KEPT`` characters, at
-most ``CATEGORY_VALUES + 1``) and counts its cells that are empty or a spelling of no value
-(``MafFilter``), from which ``genepanels.coverage`` builds the row-kind filter or withholds the
-coverage. Where the study has gene panel definitions (``Defined``), every row's ``Hugo_Symbol``,
-a skipped row's too, is compared with the defined genes: one whose normal form (``folded``,
-bounded at the longest gene's length) is a defined gene's ``str.lower()`` but which is not that
-gene as written is counted with its first line (``Maf.misspelled``; ``GENE_SPELLING`` where the
-coverage is built), and a validated row whose symbol no definition lists and is no spelling of
-no value is counted (``Maf.unlisted``, a note's count). Nothing here refuses.
+most ``CATEGORY_VALUES + 1``; the status's with its assumed value) and counts its cells that are
+empty or a spelling of no value (the status's: one of its 148 codes; ``MafFilter``), from which
+``genepanels.coverage`` builds the row-kind filter or withholds the coverage. Where the study has
+gene panel definitions (``Defined``), every row's ``Hugo_Symbol``, a skipped row's too, is compared
+with the defined genes: one whose normal form (``folded``, bounded at the longest gene's length) is
+a defined gene's ``str.lower()`` but which is not that gene as written is counted with its first
+line (``Maf.misspelled``; ``GENE_SPELLING`` where the coverage is built), and a validated row whose
+symbol no definition lists and is no spelling of no value is counted (``Maf.unlisted``, a note's
+count). Nothing here refuses.
 
 **Memory.** Nothing of a cell outlives its row but per-column state for the columns
 ``CATEGORICAL`` names: their distinct values, at most ``CATEGORY_VALUES + 1``, each as
@@ -119,7 +126,7 @@ past a read (D438).
 import bisect
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
@@ -289,7 +296,49 @@ MISSING_SPELLINGS: Mapping[str, frozenset[str]] = MappingProxyType(
     {CLASSIFICATION: MISSING_FAMILY, STATUS: MISSING_FAMILY}
 )
 """The ``CATEGORICAL`` columns with spellings of no value, and those spellings: a cell of one
-is not counted present by D228's rule. The six other categorical columns have none."""
+is not counted present by D228's rule. The six other categorical columns have none. The status's
+``NA`` family stays here, so D228's count, the look-alike's exact set and the census are the 152
+whether or not the status declares its assumption (``status_reading``)."""
+
+SOMATIC = "Somatic"
+"""The value a ``Mutation_Status`` of ``NA`` or empty is assumed to hold, where the file writes
+no single case variant of it (D450, slice C2): the owner's decision."""
+STATUS_TOKENS = ("", "NA", "Na", "nA", "na")
+"""The status cells read as the assumed value (D450's tokens, in code point order): the empty cell
+and every ASCII case of ``na``, exact text."""
+STATUS_CODES: frozenset[str] = MISSING_FAMILY - frozenset(STATUS_TOKENS)
+"""The status's missing codes where it declares its assumption: the 148 spellings of
+``MISSING_FAMILY`` that are not a token (every ASCII case of ``unknown``, ``n/a`` and ``null``)."""
+
+
+@dataclass(frozen=True)
+class StatusReading:
+    """How the pack reads a ``Mutation_Status`` column (D444, D448, D450): its datatype, its
+    missing codes, the assumed value of its ``NA`` and empty cells (``None`` where it declares no
+    assumption) and the values its row-kind filter lists."""
+
+    datatype: str
+    missing_codes: frozenset[str]
+    assumed: str | None
+    filter_values: tuple[str, ...]
+
+
+def status_reading(category: bool, observed: Iterable[str]) -> StatusReading:
+    """The one decision on a ``Mutation_Status`` column (D450, slice C2), from D228's flag
+    (``category``, the status's ``NA`` family and empty cells counted as no value, as in pack
+    0.10.0) and its observed present values alone, never the number of its ``NA`` or empty cells.
+    A category declares the assumption: the 148 ``STATUS_CODES`` as missing codes, the value the
+    file's single case variant of ``somatic`` (``str.lower()``, never ``casefold()``), else exact
+    ``SOMATIC`` (no variant, or two or more, where the coverage is withheld already), and the
+    filter's values the observed ones and the assumed one. A string declares none: the 152, as in
+    0.10.0, so its ``NA`` and empty cells stay UNKNOWN."""
+    values = frozenset(observed)
+    if not category:
+        return StatusReading("string", MISSING_FAMILY, None, tuple(sorted(values)))
+    variants = [value for value in values if value.lower() == SOMATIC.lower()]
+    assumed = variants[0] if len(variants) == 1 else SOMATIC
+    return StatusReading("category", STATUS_CODES, assumed, tuple(sorted(values | {assumed})))
+
 
 REMOVABLE = 0
 EDGE_SPACE = 1
@@ -473,7 +522,9 @@ filter value may hold (``genepanels.FILTER_VALUE``), so a longer value is seen a
 class MafFilter:
     """A filtered column's values as the reader saw them (D448): its name, its distinct present
     values, each cut at ``FILTER_KEPT`` characters and at most ``CATEGORY_VALUES + 1`` of them,
-    sorted, and the cells empty or a spelling of no value (``unset``)."""
+    sorted, and the cells empty or a spelling of no value (``unset``). The status's values hold
+    its assumed value where it declares one, and its ``unset`` counts only the cells of its
+    ``STATUS_CODES`` (D450: an empty or ``NA`` cell is the assumed value)."""
 
     name: str
     values: tuple[str, ...]
@@ -541,6 +592,10 @@ class Maf:
     """The first such row's line."""
     unlisted: int = 0
     """Validated rows whose symbol no definition lists (D448; with definitions only)."""
+    status: StatusReading | None = None
+    """How the file's ``Mutation_Status`` is read (``status_reading``: its datatype, codes,
+    assumed value and filter's values, made once), or ``None`` where the file has no such
+    column (D450)."""
 
     @property
     def cells(self) -> int:
@@ -691,6 +746,13 @@ class _Reading:
         self.filtered = [at[c] for c in FILTERED if c in at]
         self.exact: dict[int, set[str]] = {index: set() for index in self.filtered}
         self.unset: dict[int, int] = dict.fromkeys(self.filtered, 0)
+        self.status = at.get(STATUS)
+        self.unset_spellings = {
+            index: STATUS_CODES if index == self.status else MISSING_FAMILY | {""}
+            for index in self.filtered
+        }
+        """The cells a filtered column's ``unset`` counts: the status's 148 codes (its tokens are
+        the assumed value), the class's empty cell and 152."""
         self.joined = TAB.join(names)
 
     # --- The data lines -------------------------------------------------------------------------
@@ -755,7 +817,7 @@ class _Reading:
         for index in self.filtered:
             cell = fields[index]
             if cell == "" or cell in MISSING_FAMILY:
-                self.unset[index] += 1
+                self.unset[index] += cell in self.unset_spellings[index]
                 continue
             values = self.exact[index]
             if len(values) <= CATEGORY_VALUES:
@@ -926,20 +988,25 @@ class _Reading:
                 and 2 * distinct <= self.present[index]
             )
             columns.append(MafColumn(found, category))
-        filters = tuple(
-            MafFilter(self.names[index], tuple(sorted(self.exact[index])), self.unset[index])
-            for index in self.filtered
-        )
+        status: StatusReading | None = None
+        filters: list[MafFilter] = []
+        for index in self.filtered:
+            values = tuple(sorted(self.exact[index]))
+            if index == self.status:
+                status = status_reading(columns[index].category, values)
+                values = status.filter_values
+            filters.append(MafFilter(self.names[index], values, self.unset[index]))
         return Maf(
             self.name,
             data,
             settings(self.top, self.bom),
             tuple(columns),
             self.rows,
-            filters,
+            tuple(filters),
             self.misspelled,
             self.misspelled_line,
             self.unlisted,
+            status,
         )
 
 
@@ -1035,10 +1102,15 @@ __all__ = [
     "POSITIONS",
     "REQUIRED",
     "SKIP_DEFAULT",
+    "SOMATIC",
+    "STATUS_CODES",
+    "STATUS_TOKENS",
     "Defined",
     "Maf",
     "MafColumn",
     "MafFilter",
+    "StatusReading",
     "read",
     "settings",
+    "status_reading",
 ]

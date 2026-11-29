@@ -58,6 +58,10 @@ ROWS: dict[str, list[Row]] = {
     "S27": [("TP53", M, "UNCALLED", "p.R175H")],
     "S28": [("KRAS", M, "LOH", "p.G12C")],
     "S29": [("TP53", SIL, "Wildtype", "p.P72P")],
+    "S30": [("TP53", M, "NA", "p.R175H")],
+    "S31": [("TP53", M, "na", "p.R248Q"), ("KRAS", M, "Na", "p.G12D")],
+    "S32": [("KRAS", M, "nA", "p.G12V")],
+    "S33": [("TP53", M, "N/A", "p.R175H")],
 }
 NOT_IN_MATRIX = frozenset({"S23"})
 """Samples the gene panel matrix has no row for."""
@@ -100,15 +104,25 @@ PATIENT: dict[str, list[str]] = {
     "Q19": ["S26"],
     "Q20": ["S27"],
     "Q21": ["S28", "S29"],
+    "Q22": ["S30", "S31"],
+    "Q23": ["S32"],
+    "Q24": ["S33"],
 }
 SAMPLE_TYPE = {s: ("Metastasis" if int(s[1:]) % 3 == 0 else "Primary") for s in ROWS}
 MISSING: dict[str, frozenset[str]] = {
     "hugo_symbol": frozenset({"", "NA", "Unknown"}),
     "variant_classification": frozenset({"", "NA", "UNKNOWN", "Unknown", "unknown", "null"}),
-    "mutation_status": frozenset({"", "NA", "UNKNOWN", "Unknown", "unknown", "null"}),
+    "mutation_status": frozenset({"N/A", "UNKNOWN", "Unknown", "unknown", "null"}),
 }
 """The spellings of no value this truth's cells use, by column: the MAF's ``NA`` and ``Unknown``
-for a symbol, and for a class or a status an empty cell and spellings of D444's family."""
+for a symbol, for a class an empty cell and spellings of D444's family, and for a status the
+family's spellings but its ``NA`` family (D450: the empty and ``NA`` cells are assumed)."""
+ASSUMED: dict[str, tuple[frozenset[str], str]] = {
+    "mutation_status": (frozenset({"", "NA", "Na", "nA", "na"}), SOM),
+}
+"""The owner's declared assumption (D450, slice C2), by column: a status cell empty or of the
+``NA`` family reads as ``Somatic``, the fixture's own spelling of it, before the coverage and
+after it alike."""
 COLUMN = {"hugo_symbol": 0, "variant_classification": 1, "mutation_status": 2, "hgvsp_short": 3}
 NO_DEFINITION_WORDS = frozenset({"NA", "WGS", "WXS", "WXS/WGS"})
 STATES: dict[str, str] = {
@@ -141,8 +155,19 @@ STATES: dict[str, str] = {
     "S27": "P1, a TP53 Missense row of status UNCALLED",
     "S28": "P1, a KRAS row of status LOH",
     "S29": "P1, a TP53 Silent row of status Wildtype",
+    "S30": "P1, a TP53 Missense row of status NA",
+    "S31": "P1, a TP53 Missense row of status na and a KRAS row of status Na",
+    "S32": "P1, a KRAS row of status nA",
+    "S33": "P1, a TP53 Missense row of status N/A",
 }
 """Each sample's state, as the owner-facing table names it."""
+
+
+def cell_of(row: Row, column: str) -> str:
+    """A row's cell as the published column holds it: an assumed token is the assumed value."""
+    cell = row[COLUMN[column]]
+    tokens, value = ASSUMED.get(column, (frozenset(), cell))
+    return value if cell in tokens else cell
 
 
 def implied_filter() -> dict[str, list[str]]:
@@ -151,8 +176,9 @@ def implied_filter() -> dict[str, list[str]]:
     for rows in ROWS.values():
         for row in rows:
             for column, values in found.items():
-                if row[COLUMN[column]] not in MISSING[column]:
-                    values.add(row[COLUMN[column]])
+                cell = cell_of(row, column)
+                if cell not in MISSING[column]:
+                    values.add(cell)
     return {column: sorted(values) for column, values in found.items()}
 
 
@@ -221,10 +247,11 @@ values)``, a lookup up to the row's sample."""
 
 
 def leaf(row: Row, sample: str, clause: Clause) -> V:
-    """A ``where`` leaf on a row (§6.3): a cell spelled as no value is UNKNOWN(NO_INFORMATION)."""
+    """A ``where`` leaf on a row (§6.3): a cell spelled as no value is UNKNOWN(NO_INFORMATION), an
+    assumed one is the assumed value (D450)."""
     if clause[0] == "value":
         _, column, values, negate = clause
-        cell = row[COLUMN[column]]
+        cell = cell_of(row, column)
         if column in MISSING and cell in MISSING[column]:
             return of(U, {"NO_INFORMATION"})
         return of(T if (cell in values) != negate else F)
