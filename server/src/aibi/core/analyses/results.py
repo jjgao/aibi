@@ -38,6 +38,7 @@ from aibi.core.analyses.charts import (
 )
 from aibi.core.analyses.registry import CORE
 from aibi.core.analyses.views import CheckedView
+from aibi.core.engine.assumed import Totals
 from aibi.core.engine.readback import readback
 from aibi.core.schema.analyses import (
     ColumnsValues,
@@ -281,11 +282,13 @@ def _json_text(value: JsonValue) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
-def digested(view: CheckedView, outcome: Outcome) -> Digested:
-    """The digested content of a view run now (module docstring)."""
+def digested(view: CheckedView, outcome: Outcome, totals: Totals | None = None) -> Digested:
+    """The digested content of a view run now (module docstring); ``totals`` are the assumed
+    columns' totals, given only where no disclosure setting applies (D450), which the messages
+    alone hold, outside the digest."""
     typed = None if isinstance(outcome, packs.Outcome) else outcome.values
     values = outcome.values if isinstance(outcome, packs.Outcome) else _generic(outcome.values)
-    caveats = [*outcome.caveats, *view.static_caveats()]
+    caveats = [*outcome.caveats, *view.static_caveats(totals)]
     if _reasons(cast(JsonValue, values.model_dump(mode="json"))) - {
         NotEstimableReason.SUPPRESSED.value
     }:

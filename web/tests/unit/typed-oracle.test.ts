@@ -688,10 +688,11 @@ function untakenArms(made: readonly Body[]): string[] {
  * `describe_column`, typed (its `ColumnDescription` reached as a root, the three arms of its
  * distribution forced; 240 bodies to 285, 38,955 inputs); then by D443's four column answers (a
  * pooled row shown and one suppressed, a declared range's histogram under a floor and without one;
- * 285 bodies to 289, 39,017 inputs). */
+ * 285 bodies to 289, 39,017 inputs); then by D450's caveat code, `ASSUMED_VALUES`, one more word of
+ * the caveat vocabulary (39,041 inputs). */
 const INPUT_COUNTS = {
-  inputs: { additions: 2298, bodies: 289, drops: 3645, keys: 481, misses: 2667, renames: 3645, swaps: 6198, values: 16778, words: 3016 },
-  merged: { additions: 18242, drops: 22806, keys: 1670, misses: 53641, renames: 22806, swaps: 16660, values: 100554, words: 18835 },
+  inputs: { additions: 2298, bodies: 289, drops: 3645, keys: 481, misses: 2667, renames: 3645, swaps: 6210, values: 16778, words: 3028 },
+  merged: { additions: 18242, drops: 22806, keys: 1670, misses: 53641, renames: 22806, swaps: 16819, values: 100554, words: 19378 },
   bodies: { all: 289, small: 287, over: 2 },
 };
 

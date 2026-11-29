@@ -75,6 +75,7 @@ from aibi.core.catalog.cohorts import (
     ENGINE,
     RECORD_SECONDS,
     canonical_document,
+    cohort_totals,
     counted_cohort,
     erased_meanwhile,
     late,
@@ -84,6 +85,7 @@ from aibi.core.catalog.cohorts import (
     table_sources,
     withdrawn,
 )
+from aibi.core.catalog.index import assumed_totals
 from aibi.core.catalog.service import DEADLINE, Catalog, Deadline, ToolRefused
 from aibi.core.engine.canonical import CanonicalCohort, intersection
 from aibi.core.engine.inputs import Listed, TooManyCells, ordered, shared
@@ -793,7 +795,11 @@ def _analysed(catalog: Catalog, request: RunAnalysis, *, cached: bool) -> Analys
                 )
                 issues.append(issue)
             contents = {
-                index: digested(view, outcome)
+                index: digested(
+                    view,
+                    outcome,
+                    assumed_totals(store, view.assumed_reads(), view.disclosure),
+                )
                 for index, (view, outcome) in enumerate(zip(views, outcomes, strict=True))
                 if outcome is not None
             }
@@ -1241,7 +1247,14 @@ def _overlap(
     )
     counted = [
         counted_cohort(
-            cohort, run.accounting, run.sql, run.parameters, written, params, tool="run_analysis"
+            cohort,
+            run.accounting,
+            run.sql,
+            run.parameters,
+            written,
+            params,
+            tool="run_analysis",
+            totals=cohort_totals(catalog.store, cohort),
         )
         for cohort, run in zip(overlaps, runs, strict=True)
     ]

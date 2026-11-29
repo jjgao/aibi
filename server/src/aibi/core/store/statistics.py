@@ -33,10 +33,19 @@ the deployment's floor is configuration and not part of the release.
     §14); ``out_of_range`` for values or a range beyond ±(2^53 − 1); and ``empty`` for a histogram
     with neither a declared range nor a PRESENT value.
 
-The statistics are a deterministic function of the typed tables and of the fields they read (a
-column's stored datatype, ``range``, ``permissible_values`` and whether it is an identifier), so
-a table reused by a draft change keeps its statistics while those fields are unchanged
-(``inputs``). They hold no value of an identifier column.
+- ``assumed``, only for a column that declares an assumption (D450): how many of its cells read
+  as the assumed value, one total. No other column has the key, so a release without an
+  assumption writes the statistics it wrote before D450. It is served by no catalogue statistic
+  (the catalogue's served shape is fixed), only as the count in ``ASSUMED_VALUES``'s message where
+  no disclosure setting applies.
+
+The statistics are a deterministic function of the typed tables, of the fields they read (a
+column's stored datatype, ``range``, ``permissible_values`` and whether it is an identifier) and
+of the carried ``assumed`` totals of a column whose ``assumed`` is unchanged (a typed table no
+longer shows which cells were assumed, and a table whose ``assumed`` changed is rebuilt from its
+raw snapshot), so a table reused by a draft change keeps its statistics while those fields are
+unchanged (``inputs``), and one counted again from its blob keeps its assumed totals. They hold no
+value of an identifier column.
 """
 
 import bisect
@@ -145,14 +154,30 @@ def table_statistics(
     cells: Mapping[str, Sequence[Cell]],
     columns: Mapping[str, ColumnFields],
     identifying: Iterable[str],
+    assumed: Mapping[str, int] | None = None,
 ) -> TableStatistics:
-    """A table's statistics, from its cells by column and its columns' fields."""
+    """A table's statistics, from its cells by column and its columns' fields; ``assumed`` gives
+    the total of assumed cells of each column that declares an assumption (D450), which the
+    cells no longer show."""
     marked = set(identifying)
     found: dict[str, JsonValue] = {}
     for name in sorted(cells):
         fields = columns[name]
-        found[name] = column_statistics(cells[name], fields, identifier=name in marked)
+        counted = column_statistics(cells[name], fields, identifier=name in marked)
+        if assumed is not None and name in assumed and fields.assumed is not None:
+            counted["assumed"] = assumed[name]
+        found[name] = counted
     return {"n_rows": rows, "columns": found}
+
+
+def assumed_totals(found: TableStatistics) -> dict[str, int]:
+    """Each column's total of assumed cells, where the statistics hold one (D450)."""
+    columns = cast(dict[str, dict[str, JsonValue]], found.get("columns", {}))
+    return {
+        name: cast(int, column["assumed"])
+        for name, column in columns.items()
+        if isinstance(column.get("assumed"), int)
+    }
 
 
 def without_distributions(found: TableStatistics, identifying: Iterable[str]) -> TableStatistics:
@@ -332,6 +357,7 @@ __all__ = [
     "MAX_CATEGORIES",
     "STATES",
     "TableStatistics",
+    "assumed_totals",
     "column_statistics",
     "decode",
     "encode",

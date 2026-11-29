@@ -55,6 +55,7 @@ from aibi.core.catalog.index import (
     kept_statistics,
 )
 from aibi.core.catalog.served import leaf_kind_listing
+from aibi.core.engine.assumed import assumed_caveat, reached
 from aibi.core.engine.worker import Workers
 from aibi.core.schema.catalog import (
     MAX_HIT_TABLES,
@@ -253,7 +254,7 @@ def _field_reads(descriptors: Sequence[Descriptor]) -> list[tuple[str, str, str]
             read(descriptor, "/fields/datatype")
             if fields.datatype in _NUMERIC:
                 read(descriptor, "/fields/units", absent_counts=True)
-            for name in ("permissible_values", "missing_codes"):
+            for name in ("permissible_values", "missing_codes", "assumed"):
                 read(descriptor, f"/fields/{name}")
         elif isinstance(descriptor, TableDescriptor):
             read(descriptor, "/fields/primary_key")
@@ -557,7 +558,7 @@ class Catalog:
                     columns=listed,
                 )
             )
-        caveats = self._standing(descriptors, tables, relationships, coverage)
+        caveats = self._standing(descriptors, tables, relationships, coverage, release.manifest)
         if release.label == "draft":
             caveats.append(_draft(["/release"]))
         if suppressed:
@@ -598,8 +599,11 @@ class Catalog:
         tables: Sequence[TableDescriptor],
         relationships: Sequence[RelationshipDescriptor],
         coverage: Sequence[CoverageDescriptor],
+        manifest: str,
     ) -> list[Caveat]:
-        """The caveats a query may raise from these descriptors alone (§11.1, D275)."""
+        """The caveats a query may raise from these descriptors alone (§11.1, D275):
+        ``UNCONFIRMED_SEMANTICS``, ``ASSUMED_VALUES`` for the columns that declare an assumption,
+        with no count (D450), and ``COVERAGE_PROPOSED``."""
         where: dict[str, str] = {"dataset": "/descriptor"}
         where.update({table.id: f"/tables/{i}" for i, table in enumerate(tables)})
         for i, relationship in enumerate(relationships):
@@ -614,6 +618,18 @@ class Catalog:
                 for descriptor, _, _ in reads
             }
             caveats.append(_unconfirmed(reads, sorted(affects)))
+        declared = [
+            descriptor.id
+            for descriptor in descriptors
+            if isinstance(descriptor, ColumnDescriptor) and descriptor.fields.assumed is not None
+        ]
+        assumed = assumed_caveat(
+            [(manifest, column) for column in declared],
+            sorted({where.get(column.split(".", 1)[0], "/descriptor") for column in declared}),
+            None,
+        )
+        if assumed is not None:
+            caveats.append(assumed)
         for i, found in enumerate(coverage):
             entry = found.curation.get("/fields/parents")
             if entry is not None and entry.status == "proposed":
@@ -666,6 +682,24 @@ class Catalog:
         reads = [read for read in _field_reads([column]) if read[0] == column.id]
         if reads:
             caveats.append(_unconfirmed(reads, ["/descriptor"]))
+        lookup = {d.id: d for d in descriptors if isinstance(d, ColumnDescriptor)}
+        found = reached(column, lambda owner, input_: lookup.get(f"{owner}.{input_}"))
+        totals = (
+            None
+            if k is not None
+            else {
+                (release.manifest, f"{table}.{input_}"): total
+                for input_, total in statistics.assumed_totals(kept[table]).items()
+            }
+        )
+        assumed = assumed_caveat(
+            [(release.manifest, input_.id) for input_ in found],
+            ["/statistics"],
+            totals,
+            pooled=True,
+        )
+        if assumed is not None:
+            caveats.append(assumed)
         if release.label == "draft":
             caveats.append(_draft(["/release"]))
         if disclosed.suppressed and (

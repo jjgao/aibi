@@ -34,6 +34,7 @@ from typing import Literal, cast
 from packaging.specifiers import SpecifierSet
 from pydantic import JsonValue
 
+from aibi.core.engine.assumed import ASSUMED, reached
 from aibi.core.engine.data import Release
 from aibi.core.engine.graph import PATH_SEARCH_STEPS, Graph, Path, Step, down_steps, render
 from aibi.core.engine.resolved import (
@@ -2278,6 +2279,9 @@ class _Resolver:
             self._read(context, descriptor, descriptor.id, "/fields/permissible_values")
         if fields.missing_codes is not None:
             self._read(context, descriptor, descriptor.id, "/fields/missing_codes")
+        # A declared assumption, of the column or under its derivation, is read (D450).
+        for assumed in reached(descriptor, context.release.column):
+            self._read(context, assumed, assumed.id, ASSUMED)
 
     def _read_path(self, context: _Cohort, path: Path) -> None:
         for step in path:

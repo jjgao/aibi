@@ -74,6 +74,7 @@ from aibi.core.analyses.registry import (
     disclosure_of,
     withheld_form,
 )
+from aibi.core.engine.assumed import Read, Totals, assumed_caveat, reads_of
 from aibi.core.engine.canonical import (
     CanonicalCohort,
     Canonicalisation,
@@ -81,6 +82,7 @@ from aibi.core.engine.canonical import (
     ViewIdentity,
     predicate_variable,
 )
+from aibi.core.engine.counts import cohort_reads
 from aibi.core.engine.data import Release
 from aibi.core.engine.resolve import (
     FieldRead,
@@ -732,12 +734,35 @@ class CheckedView:
         assert isinstance(self.params, DistributionParams), "the core's analyses are known"
         return distribution.view_readback(len(self.cohorts), self.variables)
 
-    def static_caveats(self) -> list[Caveat]:
+    def static_caveats(self, totals: Totals | None = None) -> list[Caveat]:
         """The caveats its result carries that need no data (module docstring): for
-        ``summary.members``, the key's fields too, which set how its values are carried."""
+        ``summary.members``, the key's fields too, which set how its values are carried;
+        ``totals`` the assumed columns' totals, given only with no disclosure setting (D450)."""
         reads = members.key_reads(self.cohorts[0]) if isinstance(self.params, MembersParams) else []
         reads += [read for endpoint in self.endpoints for read in endpoint.unconfirmed]
-        return static_caveats(self.cohorts, self.predicates, self.variables, reads)
+        assumed = [
+            read
+            for endpoint in self.endpoints
+            for read in reads_of(endpoint.release.manifest, endpoint.fields)
+        ]
+        return static_caveats(self.cohorts, self.predicates, self.variables, reads, totals, assumed)
+
+    def assumed_reads(self) -> list[Read]:
+        """The assumed columns its result reads (D450), whose totals the service layer reads."""
+        return [
+            *(read for cohort in self.cohorts for read in cohort_reads(cohort)),
+            *(read for cohort in self.predicates for read in cohort_reads(cohort)),
+            *(
+                read
+                for variable in self.variables
+                for read in reads_of(variable.resolved.release.manifest, variable.resolved.fields)
+            ),
+            *(
+                read
+                for endpoint in self.endpoints
+                for read in reads_of(endpoint.release.manifest, endpoint.fields)
+            ),
+        ]
 
 
 def static_caveats(
@@ -745,8 +770,30 @@ def static_caveats(
     predicates: Sequence[CanonicalCohort],
     variables: Sequence[CanonicalVariable] = (),
     reads: Sequence[FieldRead] = (),
+    totals: Totals | None = None,
+    assumed: Sequence[Read] = (),
 ) -> list[Caveat]:
+    """The caveats of a result that need no data: ``UNCONFIRMED_SEMANTICS``, ``ASSUMED_VALUES``
+    (D450: the cohorts' assumed columns affect ``/population``, the predicates', variables' and
+    ``assumed``'s ``/values``, each total given only where ``totals`` holds it), the packs'
+    caveat rules' codes and ``DRAFT_RELEASE``."""
     found: list[Caveat] = []
+    values = [
+        *(read for cohort in predicates for read in cohort_reads(cohort)),
+        *(
+            read
+            for variable in variables
+            for read in reads_of(variable.resolved.release.manifest, variable.resolved.fields)
+        ),
+        *assumed,
+    ]
+    for affects, group_reads in (
+        ("/population", [read for cohort in cohorts for read in cohort_reads(cohort)]),
+        ("/values", values),
+    ):
+        caveat = assumed_caveat(group_reads, [affects], totals)
+        if caveat is not None:
+            found.append(caveat)
     groups = (
         (cohorts, [read for cohort in cohorts for read in cohort.resolved.unconfirmed]),
         (

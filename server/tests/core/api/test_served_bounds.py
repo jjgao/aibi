@@ -902,7 +902,7 @@ def test_the_caps_are_the_measured_ones_and_the_core_s_listing_is_well_within() 
         MAX_PACK_CONCEPTS,
     ) == (200_000, 20_000, 4 * 2**20, 500_000, 8 * 2**20, 1_000, 1_000, 4_096, 2_000)
     core, kinds = measured(None)
-    assert (core.values, core.containers) == (9_451, 4_509)
+    assert (core.values, core.containers) == (9_457, 4_509)
     assert 4 * core.values < MAX_SERVED_VALUES
     assert 4 * core.containers < MAX_SERVED_CONTAINERS
     assert 4 * core.bytes < MAX_SERVED_BYTES

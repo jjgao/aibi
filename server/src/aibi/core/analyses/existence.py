@@ -119,6 +119,7 @@ CAVEATS = (
     CaveatCode.SCOPE_PARTIAL,
     CaveatCode.COVERAGE_PROPOSED,
     CaveatCode.UNCONFIRMED_SEMANTICS,
+    CaveatCode.ASSUMED_VALUES,
     CaveatCode.COHORTS_OVERLAP,
     CaveatCode.SMALL_N,
     CaveatCode.DRAFT_RELEASE,

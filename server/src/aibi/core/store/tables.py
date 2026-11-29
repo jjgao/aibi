@@ -71,6 +71,8 @@ class ColumnReport:
     """How many cells did not parse, whatever their tokens."""
     unparsed_rows: tuple[int, ...] = ()
     """The rows (from 0) of the first cells whose token did not parse (at most 5)."""
+    assumed: int | None = None
+    """For a column that declares an assumption (D450), how many cells read as its value."""
 
 
 @dataclass(frozen=True)
@@ -122,7 +124,9 @@ def build_table(
     report: dict[str, ColumnReport] = {}
     for position, name in enumerate(layout):
         fields = columns[name]
-        typer = ColumnCells(fields.datatype, fields.missing_codes, fields.list_syntax)
+        typer = ColumnCells(
+            fields.datatype, fields.missing_codes, fields.list_syntax, fields.assumed
+        )
         cells[name] = tuple(typer.cell(row[position]) for row in parsed.rows)
         report[name] = ColumnReport(
             dict(typer.states),
@@ -130,6 +134,7 @@ def build_table(
             _most_frequent(typer.unparsed),
             typer.unparsed_cells,
             tuple(typer.unparsed_rows),
+            None if fields.assumed is None else typer.assumed,
         )
     for name in derive.order(columns):
         computed = tuple(derive.compute(columns[name], cells, columns))

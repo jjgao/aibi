@@ -61,15 +61,17 @@ from pydantic import JsonValue
 import aibi
 from aibi.core.analyses import views
 from aibi.core.analyses.views import CheckedView
+from aibi.core.catalog.index import assumed_totals
 from aibi.core.catalog.service import ALTERNATIVES, DEADLINE, Catalog, Deadline, ToolRefused
 from aibi.core.engine import grouped
+from aibi.core.engine.assumed import Totals
 from aibi.core.engine.canonical import (
     CanonicalCohort,
     Canonicalisation,
     canonicalise,
     setting_of,
 )
-from aibi.core.engine.counts import CountParts, count_parts, static_caveats
+from aibi.core.engine.counts import CountParts, cohort_reads, count_parts, static_caveats
 from aibi.core.engine.data import Release
 from aibi.core.engine.queries import run_cohorts
 from aibi.core.engine.readback import readback
@@ -121,7 +123,7 @@ from aibi.core.store.derivations import (
     Tool,
     WithdrawnReleaseError,
 )
-from aibi.core.store.store import Pin, StoreRefused
+from aibi.core.store.store import Pin, Store, StoreRefused
 from aibi.core.store.tables import TableSource
 
 ENGINE = f"aibi {aibi.__version__}"
@@ -566,7 +568,15 @@ def count_cohort(catalog: Catalog, request: CountCohort) -> CohortCounts:
         written = dict(request.document)
         params = dict(found.loaded.params_used)
         counted = [
-            counted_cohort(cohort, run.accounting, run.sql, run.parameters, written, params)
+            counted_cohort(
+                cohort,
+                run.accounting,
+                run.sql,
+                run.parameters,
+                written,
+                params,
+                totals=cohort_totals(store, cohort),
+            )
             for cohort, run in zip(cohorts, runs, strict=True)
         ]
 
@@ -634,10 +644,13 @@ def counted_cohort(
     params: dict[str, JsonValue],
     *,
     tool: Tool = "count_cohort",
+    totals: Totals | None = None,
 ) -> tuple[CountParts, Issue]:
     """A cohort's count, disclosed, and the issuance that records it (D300): the call's
-    request, which the log stores once for all its cohorts, and the cohort's SQL."""
-    parts = disclosed(count_parts(cohort, accounting), cohort.identity.disclosure)
+    request, which the log stores once for all its cohorts, and the cohort's SQL. ``totals``
+    are the assumed columns' totals (``cohort_totals``), given only with no disclosure setting
+    (D450)."""
+    parts = disclosed(count_parts(cohort, accounting, totals), cohort.identity.disclosure)
     release = cast(JsonValue, cohort.release.model_dump(mode="json"))
     packs = {pack: version.model_dump(mode="json") for pack, version in cohort.packs.items()}
     issue = Issue(
@@ -653,6 +666,11 @@ def counted_cohort(
         packs=cast(JsonValue, packs),
     )
     return parts, issue
+
+
+def cohort_totals(store: Store, cohort: CanonicalCohort) -> Totals | None:
+    """The totals of the assumed columns a cohort reads, under its effective *k* (D450)."""
+    return assumed_totals(store, cohort_reads(cohort), cohort.identity.disclosure)
 
 
 def named_count(cohort: CanonicalCohort, parts: CountParts, issuance: str) -> NamedCount:

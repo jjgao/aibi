@@ -9,6 +9,8 @@ carry, each code once, affecting ``/population``:
 - ``SCOPE_PARTIAL`` and ``COVERAGE_PROPOSED`` when some unit's cohort-level truth value carries the
   flag, the message naming the relationships;
 - ``UNCONFIRMED_SEMANTICS`` for the fields read whose status is not confirmed (§5.1), listed;
+- ``ASSUMED_VALUES`` when it reads a column that declares an assumption, itself or under a
+  derived column (D450, ``assumed``), each column's total given only with no disclosure setting;
 - ``LIFT_DIFFERS`` when ``lift_differs`` is above zero, with the count;
 - ``NOT_ESTIMABLE`` when the unit table has no rows, and so the size no estimate (D297);
 - ``DRAFT_RELEASE`` over a curation session's draft;
@@ -24,6 +26,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
+from aibi.core.engine.assumed import Read, Totals, assumed_caveat, reads_of
 from aibi.core.engine.canonical import CanonicalCohort
 from aibi.core.engine.ids import count_digest
 from aibi.core.engine.resolve import FieldRead
@@ -78,8 +81,9 @@ class CountParts:
         return count_digest(self.population, self.size, self.caveats)
 
 
-def count_parts(cohort: CanonicalCohort, result: Tally) -> CountParts:
-    """A canonical cohort's population, size and caveats from its evaluation (D288)."""
+def count_parts(cohort: CanonicalCohort, result: Tally, totals: Totals | None = None) -> CountParts:
+    """A canonical cohort's population, size and caveats from its evaluation (D288); ``totals``
+    are the assumed columns' totals, given only where no disclosure setting applies (D450)."""
     units = result.n_true + result.n_false + result.n_unknown
     population = Population(
         n_true=result.n_true,
@@ -98,7 +102,7 @@ def count_parts(cohort: CanonicalCohort, result: Tally) -> CountParts:
         ),
         not_estimable=None if units else {"/estimate": NotEstimableReason.NO_UNITS},
     )
-    return CountParts(population, size, tuple(sort_caveats(_caveats(cohort, result))))
+    return CountParts(population, size, tuple(sort_caveats(_caveats(cohort, result, totals))))
 
 
 def _caveat(code: CaveatCode, *message: Segment) -> Caveat:
@@ -134,7 +138,7 @@ def lift_message(lift_differs: int | None) -> list[Segment]:
     ]
 
 
-def _caveats(cohort: CanonicalCohort, result: Tally) -> list[Caveat]:
+def _caveats(cohort: CanonicalCohort, result: Tally, totals: Totals | None) -> list[Caveat]:
     found: list[Caveat] = []
     if result.n_unknown:
         found.append(_caveat(CaveatCode.UNKNOWN_EXCLUDED, *unknown_message(result.n_unknown)))
@@ -153,14 +157,18 @@ def _caveats(cohort: CanonicalCohort, result: Tally) -> list[Caveat]:
                 text("The unit table has no rows, so the cohort's size is not estimable"),
             )
         )
-    return [*found, *static_caveats(cohort)]
+    return [*found, *static_caveats(cohort, totals)]
 
 
-def static_caveats(cohort: CanonicalCohort) -> list[Caveat]:
+def static_caveats(cohort: CanonicalCohort, totals: Totals | None = None) -> list[Caveat]:
     """The caveats of a cohort's count that need no data (§11.1, ``validate_document``):
-    ``UNCONFIRMED_SEMANTICS`` for the fields read, ``DRAFT_RELEASE`` over a draft, and the codes
-    the packs' caveat rules raised, sorted."""
+    ``UNCONFIRMED_SEMANTICS`` for the fields read, ``ASSUMED_VALUES`` for the assumed columns
+    read (with ``totals``, D450), ``DRAFT_RELEASE`` over a draft, and the codes the packs' caveat
+    rules raised, sorted."""
     found: list[Caveat] = []
+    assumed = assumed_caveat(cohort_reads(cohort), _POPULATION, totals)
+    if assumed is not None:
+        found.append(assumed)
     unconfirmed = cohort.resolved.unconfirmed
     if unconfirmed:
         found.append(
@@ -190,6 +198,11 @@ def static_caveats(cohort: CanonicalCohort) -> list[Caveat]:
     return sort_caveats(found)
 
 
+def cohort_reads(cohort: CanonicalCohort) -> list[Read]:
+    """The assumed columns a cohort reads (D450)."""
+    return reads_of(cohort.resolved.release.manifest, cohort.resolved.fields)
+
+
 def _fields(fields: tuple[FieldRead, ...]) -> list[Segment]:
     segments: list[Segment] = []
     for read in fields:
@@ -202,6 +215,7 @@ def _fields(fields: tuple[FieldRead, ...]) -> list[Segment]:
 __all__ = [
     "CountParts",
     "Tally",
+    "cohort_reads",
     "count_parts",
     "lift_message",
     "static_caveats",
