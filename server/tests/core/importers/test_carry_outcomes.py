@@ -255,7 +255,11 @@ def _asserted(column: str, field: str, inferred: bool, base: str) -> list[dict[s
     if field == "source":
         return [_set(column, "source", HUE)]
     if field == "assumed":
-        # A declared assumption is on a category column (D450): asserted with it.
+        # A declared assumption is on a category column (D450): asserted with it. No cell reaches
+        # the carry's refusal of a no-value spelling made a plain value (D241): the core's
+        # importer infers no assumption, so the merged codes are the base's (an equal inference)
+        # or the new ones and the tokens the operator's, which keep every spelling both imports
+        # read as no value a code or a token; that refusal is pinned in test_no_value_reimport.
         category = [] if base == "cat" else [_set(column, "datatype", "category"), *unlisted]
         return [*category, _set(column, "assumed", ASSUMED)]
     assert field == "absent", field
