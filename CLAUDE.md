@@ -61,7 +61,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `missing.py`, `build.py`, `importer.py`; D409, D437, D438), its MAF and case lists (`mutation.py`,
   `caselists.py`; D444), structural variants (`structural.py`; D445), discrete copy-number matrix
   (`cna.py`; D446), gene panel matrix (`panels.py`; D447, a table) and gene panel definitions, which
-  give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448). It
+  give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448); a category
+  `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
+  (`mutation.status_reading`; D450, slice C2). It
   imports the pack API and, of the rest of
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
   `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
