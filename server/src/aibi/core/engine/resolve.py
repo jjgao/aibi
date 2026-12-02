@@ -35,7 +35,7 @@ from packaging.specifiers import SpecifierSet
 from pydantic import JsonValue
 
 from aibi.core.engine.assumed import ASSUMED, reached
-from aibi.core.engine.data import Release
+from aibi.core.engine.data import Release, UnitBar
 from aibi.core.engine.graph import PATH_SEARCH_STEPS, Graph, Path, Step, down_steps, render
 from aibi.core.engine.resolved import (
     Bounds,
@@ -137,6 +137,26 @@ _MEMBERSHIPS = ("category", "boolean", "list<category>")
 _ORDERED = ("number", "integer", "date", "datetime", "time_offset")
 _LISTED = 64
 """Alternatives listed in a refusal before the rest are counted."""
+_UNIT_BARS: Mapping[UnitBar, tuple[RefusalCode, TextSegment]] = {
+    "unknown": (RefusalCode.UNKNOWN_TABLE, text("The release has no table ")),
+    "coverage": (
+        RefusalCode.INVALID_UNIT,
+        text("A coverage table is not in the table graph, so it cannot be the unit: "),
+    ),
+    "unkeyed": (
+        RefusalCode.INVALID_UNIT,
+        text("The unit is a table with a declared key; this one has none: "),
+    ),
+    "withheld": (
+        RefusalCode.INVALID_UNIT,
+        text(
+            "Under a disclosure setting a table that declares withhold_under_k cannot be the "
+            "unit, since its rows stand in a fixed ratio to another table's (D451): "
+        ),
+    ),
+}
+"""Why a table is not the unit (``Units.bar``): the refusal's code and reason; the refusal
+lists the tables that may be (D451)."""
 _EXPANSION = "~expansion"
 """The token under a pack leaf's position at which its expansion is resolved; no position of
 the document as written has it, and every refusal inside an expansion is placed at the leaf."""
@@ -1305,7 +1325,7 @@ class _Resolver:
                 data(reference),
             )
             return None
-        unit = self._unit(release)
+        unit = self._unit(release, reference in self.under_k)
         if unit is None or not self._dataset_packs(release, at):
             return None
         written = [(clause, (*base, "all", index)) for index, clause in enumerate(cohort.all)]
@@ -2204,7 +2224,10 @@ class _Resolver:
             )
         return members if depth <= MAX_CLAUSE_DEPTH and leaves <= MAX_LEAVES else None
 
-    def _unit(self, release: Release) -> str | None:
+    def _unit(self, release: Release, under_k: bool) -> str | None:
+        """The document's unit, when ``release`` admits it (``Units``, D451): a known table with
+        a declared key, no coverage table, and under a disclosure setting (``under_k``) none
+        that withholds its statistics. A refusal lists the tables that may be the unit."""
         unit = self.document.unit
         if ":" in unit:
             self.refuse(
@@ -2213,38 +2236,19 @@ class _Resolver:
                 text("A concept as the unit is resolved from M6, with cross-dataset queries"),
             )
             return None
-        if release.table(unit) is None:
-            self.refuse(
-                RefusalCode.UNKNOWN_TABLE,
-                ("unit",),
-                text("The release has no table "),
-                data(unit),
-                alternatives=self.listed(
-                    [
-                        t
-                        for t in release.table_ids
-                        if t not in release.coverage_tables and release.primary_key(t) is not None
-                    ]
-                ),
-            )
-            return None
-        if unit in release.coverage_tables:
-            self.refuse(
-                RefusalCode.INVALID_UNIT,
-                ("unit",),
-                text("A coverage table is not in the table graph, so it cannot be the unit: "),
-                data(unit),
-            )
-            return None
-        if release.primary_key(unit) is None:
-            self.refuse(
-                RefusalCode.INVALID_UNIT,
-                ("unit",),
-                text("The unit is a table with a declared key; this one has none: "),
-                data(unit),
-            )
-            return None
-        return unit
+        units = release.units(under_k=under_k)
+        bar = units.bar(unit)
+        if bar is None:
+            return unit
+        code, reason = _UNIT_BARS[bar]
+        self.refuse(
+            code,
+            ("unit",),
+            reason,
+            data(unit),
+            alternatives=self.listed(sorted(units.allowed)),
+        )
+        return None
 
     # --- Fields read (§5.1) ------------------------------------------------------------------
 

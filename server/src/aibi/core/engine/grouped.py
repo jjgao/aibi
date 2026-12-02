@@ -20,8 +20,10 @@ coverage whose tables' sizes are unknown takes main's path.
 A table's rows are the row count in its blob's Parquet footer (``Store.sources``), clamped up to
 the effective ``min_cell_count`` where the sources are built (``clamped``), so that a count the
 catalogue withholds (§8.4, D271) cannot change which statements are compiled: no count below
-k reaches the rule (D449). The rule is a pure function of its arguments, so the SQL is
-a pure function of the document, the release and the effective ``min_cell_count``.
+k reaches the rule (D449), and under k no count of a table withheld whole (D451) reaches it at
+all: its rows are unknown, so a coverage it holds a role in takes main's path. The rule is a
+pure function of its arguments, so the SQL is a pure function of the document, the release and
+the effective ``min_cell_count``.
 """
 
 from collections.abc import Mapping
@@ -77,12 +79,18 @@ def admitted(coverages: Mapping[str, Sizes | None]) -> frozenset[str]:
     return frozenset(found)
 
 
-def clamped(sources: Mapping[str, TableSource], k: int | None) -> dict[str, TableSource]:
+def clamped(
+    sources: Mapping[str, TableSource], k: int | None, withheld: frozenset[str] = frozenset()
+) -> dict[str, TableSource]:
     """Each source with its rows clamped up to ``k``, the effective ``min_cell_count`` of its
     release (``None`` under no disclosure setting): a table of fewer rows than ``k``, none
-    included, is given ``k`` rows, as the catalogue withholds its count (§8.4, D271, D449)."""
+    included, is given ``k`` rows, as the catalogue withholds its count (§8.4, D271, D449); a
+    table ``withheld`` whole under ``k`` (``data.withheld_tables``, D451) is given none
+    (unknown), whatever its rows, so that a coverage it holds a role in takes main's path."""
     return {
-        table: source
+        table: replace(source, n_rows=None)
+        if k is not None and table in withheld
+        else source
         if k is None or source.n_rows is None or source.n_rows >= k
         else replace(source, n_rows=k)
         for table, source in sources.items()

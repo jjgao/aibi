@@ -72,7 +72,7 @@ from aibi.core.engine.canonical import (
     setting_of,
 )
 from aibi.core.engine.counts import CountParts, cohort_reads, count_parts, static_caveats
-from aibi.core.engine.data import Release
+from aibi.core.engine.data import Release, withheld_tables
 from aibi.core.engine.queries import run_cohorts
 from aibi.core.engine.readback import readback
 from aibi.core.engine.resolve import Label
@@ -270,16 +270,16 @@ def table_sources(
     catalog: Catalog, canonical: Canonicalisation, cohorts: Iterable[CanonicalCohort]
 ) -> dict[str, dict[str, TableSource]]:
     """The table blobs of the cohorts' releases, by manifest hash (``Store.sources``), each
-    table's rows clamped to its release's effective ``min_cell_count`` (``grouped.clamped``), so
-    that no count the catalogue withholds reaches the compiler (§8.4, D271, D449)."""
+    table's rows clamped to its release's effective ``min_cell_count`` (``grouped.clamped``), and
+    under it a table withheld whole given no rows (``data.withheld_tables``, D451), so that no
+    count the catalogue withholds reaches the compiler (§8.4, D271, D449)."""
     releases = {cohort.resolved.release.manifest: cohort.resolved.release for cohort in cohorts}
-    return {
-        manifest: grouped.clamped(
-            catalog.store.sources(manifest),
-            setting_of(release, catalog.floor, canonical.published.get(manifest)),
-        )
-        for manifest, release in sorted(releases.items())
-    }
+    found: dict[str, dict[str, TableSource]] = {}
+    for manifest, release in sorted(releases.items()):
+        k = setting_of(release, catalog.floor, canonical.published.get(manifest))
+        withheld = withheld_tables(release.descriptors, under_k=k is not None)
+        found[manifest] = grouped.clamped(catalog.store.sources(manifest), k, withheld)
+    return found
 
 
 def withdrawn(labels: Sequence[str]) -> Refusal:

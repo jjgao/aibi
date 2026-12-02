@@ -35,6 +35,12 @@ under the effective *k*: the largest of the deployment's floor and the dataset's
 Whatever was suppressed, pooled or merged makes the output carry ``SUPPRESSED``. Without *k*
 every count is shown as counted.
 
+**A table withheld whole** (§5.3, D451): with *k* set, a table that declares
+``withhold_under_k: true`` serves no statistic at all (``withheld_table``), whatever its counts,
+since its rows stand in a fixed ratio to another table's and its counts would give that table's
+hidden ones back; the pass above never sees it, and it carries ``SUPPRESSED`` as any table whose
+counts were suppressed. Without *k* it is served as any table.
+
 **References** (D272) point into the disclosed statistics of a descriptor:
 ``stat:<manifest>/<table>/n_rows``; for a column, ``/states/<STATE>``, ``/categories/<value>``,
 ``/pooled``, ``/bins/<i>`` (by position among the disclosed bins), ``/min`` and ``/max``; and for
@@ -43,7 +49,7 @@ report. ``?floor=<n>`` is appended whenever the deployment sets a floor, whichev
 larger, so that a reference names its numbers by its own text.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -172,6 +178,20 @@ def disclose_table(raw: TableStatistics, k: int | None) -> DisclosedTable:
         or any(hidden.values())
         or any(found.suppressed for found in shown.values()),
         pooled=frozenset(name for name, found in shown.items() if found.pooled),
+    )
+
+
+def withheld_table(columns: Iterable[str]) -> DisclosedTable:
+    """A table withheld whole under a disclosure setting (§5.3, D451): every count ``None`` and
+    every distribution suppressed, for each of its ``columns`` and each state, so that the tools
+    read it as any table's and carry ``SUPPRESSED``. It is built from the column names and the
+    states alone, never from a count, so that what it serves does not depend on the rows."""
+    names = list(columns)
+    return DisclosedTable(
+        n_rows=None,
+        states={name: {state.value: None for state in STATES} for name in names},
+        distributions={name: _none("suppressed") for name in names},
+        suppressed=True,
     )
 
 
@@ -357,4 +377,5 @@ __all__ = [
     "column_output",
     "disclose_table",
     "effective_k",
+    "withheld_table",
 ]

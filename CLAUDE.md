@@ -25,7 +25,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   proposal and curation queues), the checks of every descriptor write against the installed packs
   (`writes.py`: extensions, ontology codes, concepts), catalogue statistics (`statistics.py`), the
   derivation log (`derivations.py`, read by `Store.explain`) and the result cache (`cache.py`,
-  `Store.results`), and the coverage and scope links erasure follows (`links.py`).
+  `Store.results`), the coverage and scope links erasure follows (`links.py`), and the carry of
+  curation at a re-import (`carry.py`), whose narrowing fields (`NARROWING_FIELDS`: a table's
+  `withhold_under_k: true`) a re-import never clears (D451).
 - `core/importers/`: confinement, archives and the upload area, CSV/TSV, workbooks, Parquet and
   database snapshots (read in a worker process that can be killed), `import_dataset` and
   `reimport_dataset`, `checks.py`, which takes a pack importer's result apart before any validator,
@@ -47,8 +49,13 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
 - `core/engine/`: canonicalisation, ids and counts, the reference evaluator, the SQL compiler
   (`sql.py`; `grouped.py` admits grouped coverage to its one-group path, D449), the worker
   that runs a document's queries in a child process (the server's process never loads
-  DuckDB), readbacks, the disclosure pass over cohort counts (`suppression.py`), and the one
-  builder of a declared assumption's caveat (`assumed.py`, D450).
+  DuckDB), readbacks, the disclosure pass over cohort counts (`suppression.py`), the one
+  builder of a declared assumption's caveat (`assumed.py`, D450), and in `data.py` the one
+  reading of a table's `withhold_under_k` (`withheld_tables`: under *k* the catalogue serves
+  none of its statistics, the compiler is told none of its rows, D449) and the one predicate of
+  which tables may be the unit (`Units`), which resolution and applicability share (D451; every
+  descriptor field derived from any table's rows is still served under *k*, a stated gap, so a
+  pack that flags a table declares all of them from the format, never infers them from rows).
 - `core/analyses/`: the registry and applicability (a per-call index of the release, D420), phase 2
   of canonicalisation (`views.py`), result envelopes, charts, disclosure of predicate counts, and
   the analyses: `compare.existence`, `summary.distribution`, `summary.members`, `compare.columns`,
@@ -88,8 +95,12 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   entered with `locator.evaluate`, never `fill`, whose step title holds the value, and
   `scan-reporter.ts` fails the run on a secret in the report or in the run's output).
 - `tests/core/domain/`: grouped coverage's one-group path (D449) held to the evaluator over a
-  derived domain, and its cost cells against main's path; they carry the `domain` marker, which
-  `addopts` deselects, and CI runs them in a job of their own.
+  derived domain, and its cost cells against main's path, and the statements' brute force of a
+  table withheld under *k* (D451); they carry the `domain` marker, which `addopts` deselects, and
+  CI runs them in a job of their own.
+- `tests/core/flagsweep/`: the sweep through the tools of every journal of up to four
+  transactions whose entries are withheld under *k* (D451); it carries the `flagsweep` marker,
+  which `addopts` deselects, and CI runs it in a job of its own.
 - `tests/core/determinism/`: thread-count determinism tests (§9.3, D372) over an orchard of a
   million trees; they carry the `million` marker, which `addopts` deselects, and CI runs them in a
   job of their own.
@@ -169,12 +180,13 @@ uv run lint-imports      # core must not import packs; the service layers no web
 uv run pytest tests/core # the core suite must load no pack; it fails if one is loaded
 uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
-uv run pytest tests/core/domain -m domain       # grouped coverage's domain and cost cells (D449)
+uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451)
+uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
-`addopts` deselects the `million`, `measurement`, `mutation` and `domain` tests, so without
-`-m million` (`-m domain`) that directory selects nothing (pytest exits 5).
+`addopts` deselects the `million`, `measurement`, `mutation`, `domain` and `flagsweep` tests, so
+without `-m million` (`-m domain`, `-m flagsweep`) that directory selects nothing (pytest exits 5).
 
 Keep command output out of the context. Run each gate above quietly and read only the end, keeping
 pytest's exit status (a pipe to `tail` would hide it):

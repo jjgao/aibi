@@ -122,6 +122,8 @@ _HAPPENED = {
     "so its new proposal returns",
     "added": "New in this import",
     "gone": "What this names is gone from the source, so it was removed",
+    "kept": "Kept as the previous release has it: the importer no longer infers this value, "
+    "but a re-import never clears it, which only an operator's edit does",
     "dropped": "The importer's proposal was dropped: it does not hold against the carried "
     "curation, or it names a descriptor whose removal stands or that was dropped",
 }

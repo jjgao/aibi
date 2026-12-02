@@ -33,8 +33,14 @@ from typing import cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from aibi.core.catalog.disclosure import DisclosedTable, disclose_table, effective_k
+from aibi.core.catalog.disclosure import (
+    DisclosedTable,
+    disclose_table,
+    effective_k,
+    withheld_table,
+)
 from aibi.core.engine.assumed import Read, Totals
+from aibi.core.engine.data import withheld_tables
 from aibi.core.engine.resolve import LabelledView, Operation
 from aibi.core.schema.copiers import facet_values
 from aibi.core.schema.descriptors import (
@@ -181,14 +187,30 @@ def assumed_totals(store: Store, reads: Iterable[Read], k: int | None) -> Totals
 
 
 def disclosed_tables(
-    store: Store, manifest: Manifest, k: int | None
+    store: Store, manifest: Manifest, k: int | None, descriptors: Sequence[Descriptor]
 ) -> dict[str, DisclosedTable] | None:
-    """Every table's statistics after the disclosure pass (D271), or ``None`` for a release
-    without them (``kept_statistics``)."""
+    """Every table's statistics after the disclosure pass (D271), those of a table the release's
+    ``descriptors`` withhold under ``k`` withheld whole (D451), or ``None`` for a release without
+    them (``kept_statistics``)."""
     raw = kept_statistics(store, manifest)
     if raw is None:
         return None
-    return {table: disclose_table(stats, k) for table, stats in raw.items()}
+    return disclosed_of(raw, k, descriptors)
+
+
+def disclosed_of(
+    raw: Mapping[str, statistics.TableStatistics], k: int | None, descriptors: Sequence[Descriptor]
+) -> dict[str, DisclosedTable]:
+    """``raw``'s tables after the disclosure pass under ``k``: a table the ``descriptors``
+    withhold (``data.withheld_tables``, D451) withheld whole, built from its column names alone
+    (``disclosure.withheld_table``), every other through ``disclose_table`` (D271)."""
+    withheld = withheld_tables(descriptors, under_k=k is not None)
+    return {
+        table: withheld_table(cast(Mapping[str, JsonValue], stats["columns"]))
+        if table in withheld
+        else disclose_table(stats, k)
+        for table, stats in raw.items()
+    }
 
 
 def dataset_k(descriptors: Sequence[Descriptor]) -> int | None:
@@ -214,7 +236,7 @@ def build_entry(
     statistics, which the catalogue leaves out (D270)."""
     descriptors = store.descriptors(manifest)
     k = effective_k(floor, dataset_k(descriptors))
-    disclosed = disclosed_tables(store, pinned, k)
+    disclosed = disclosed_tables(store, pinned, k, descriptors)
     if disclosed is None:
         return None
     by_table: dict[str, list[ColumnDescriptor]] = {}
@@ -362,6 +384,7 @@ __all__ = [
     "basis",
     "build_entry",
     "dataset_k",
+    "disclosed_of",
     "disclosed_tables",
     "entries",
     "facets",

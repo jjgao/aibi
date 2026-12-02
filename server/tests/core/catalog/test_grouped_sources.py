@@ -97,7 +97,8 @@ def _coverage(relationship: str, assignment: str) -> Descriptor:
 
 
 class PlotsImporter:
-    """Reads ``plots.json``: each table's rows."""
+    """Reads ``plots.json``: each table's rows, and under ``flagged`` the tables whose
+    ``withhold_under_k`` it infers, with the value it infers (D451)."""
 
     def import_source(self, source: ConfinedPath, options: ImportOptions) -> ImportResult:
         [entry] = [entry for entry in options.reader.files(source) if entry.name == "plots.json"]
@@ -106,10 +107,13 @@ class PlotsImporter:
         descriptors = [_declared("dataset", "dataset", {"name": "Plots"})]
         sources: dict[str, TypedSource] = {}
         layouts: dict[str, Layout] = {}
+        flagged = cast(dict[str, bool], given.get("flagged", {}))
         for table, (columns, key, role, datatypes) in TABLES.items():
             fields: dict[str, JsonValue] = {"role": role}
             if key is not None:
                 fields["primary_key"] = list(key)
+            if table in flagged:
+                fields["withhold_under_k"] = flagged[table]
             descriptors.append(_declared("table", table, fields))
             for column in columns:
                 datatype = datatypes.get(column, "string")
@@ -237,6 +241,7 @@ EXISTS = {
     "where": [{"kind": "value", "column": "visits.area", "values": ["a"]}],
 }
 NOTED = {"kind": "exists", "table": "notes"}
+VISITED = {"kind": "exists", "table": "visits"}
 VIEW = {
     "analysis": "compare.existence",
     "cohorts": ["c", "d"],
@@ -324,6 +329,105 @@ def test_no_hidden_count_changes_a_statement(
         clamped = base + weight * k
         for tool in ("count_cohort", "run_analysis"):
             assert texts[(tool, clamped)][0] != texts[(tool, clamped - 1)][0], (hidden, tool)
+
+
+WITHHELD_CASES = [*CASES, Case("the floor alone", floor=3, setting=None)]
+"""``CASES`` and one with no dataset setting, so that a gate on the dataset's setting rather than
+the effective *k* is told apart (D451)."""
+
+
+def withheld_counts(k: int) -> list[int]:
+    """The rows a table withheld whole is given in turn: below *k*, at and past it, and at and
+    around ``m * k`` for ``m`` of 2 and 3 (a table of ``m`` rows per row of another's) and
+    well past them, so that withholding only below *k* or below ``m * k`` is told apart."""
+    around = {m * k + d for m in (2, 3) for d in (-1, 0, 1)}
+    return sorted({*range(1, k), k, k + 1, 2 * k + 1, 3 * k, *around})
+
+
+def withheld_brute(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    case: Case,
+    role: str,
+    counts: Sequence[int] | None = None,
+) -> None:
+    """A table that declares ``withhold_under_k`` (D451) in ``role`` of a grouped coverage
+    (``assign``, ``plans`` or ``sites``: assignment, groups, parents), under ``case``'s
+    effective *k*: every count it takes (``withheld_counts``) gives one statement text at each
+    budget where its count would decide (its term, and one below), through both tools that
+    compile, since its rows reach the rule as unknown and the coverage takes main's path. The
+    parents' table cannot be the unit under *k* (``Units``), so its documents have the unit
+    ``notes``, whose clauses reach the coverage through ``sites``. ``counts`` are
+    ``withheld_counts`` unless given. Without the flag (the control: ``count_cohort`` at *k*
+    and *k* + 1 rows, at the term of *k* and one below) the count changes a statement, so the
+    sampling has the power to see one."""
+    k = case.k
+    counts = withheld_counts(k) if counts is None else counts
+    weight = {"assign": 4, "plans": 3 + 1, "sites": 1}[role]
+    unit = "notes" if role == "sites" else "sites"
+    other = NOTED if unit == "sites" else VISITED
+    view = {**VIEW, "params": {"predicates": [EXISTS, other]}}
+    base = 4 * OTHERS + OTHERS + 4 * OTHERS - weight * OTHERS
+    sampled = {True: list(counts), False: [k, k + 1]}
+    differing: dict[bool, list[tuple[str, int]]] = {}
+    for flag in (True, False):
+        budgets = sorted({base + weight * count + d for count in sampled[flag] for d in (-1, 0)})
+        texts: dict[tuple[str, int], dict[int, tuple[str, ...]]] = {}
+        for count in sampled[flag]:
+            sizes = {"sites": OTHERS, "assign": OTHERS, "plans": OTHERS, "assign2": OTHERS}
+            sizes[role] = count
+            given = {**plots(**sizes), "flagged": {role: True} if flag else {}}
+            dataset = _release(world, case, f"w_{role}_{count}_{flag:d}", given)
+            asked = {"count_cohort": {**document(dataset), "unit": unit}}
+            if flag:
+                asked["run_analysis"] = {
+                    **document(dataset, {"c": [EXISTS], "d": [other]}, views=[view]),
+                    "unit": unit,
+                }
+            for budget in budgets:
+                monkeypatch.setattr(grouped, "ROW_BUDGET", budget)
+                for tool, written in asked.items():
+                    texts.setdefault((tool, budget), {})[count] = statements(
+                        world, tool, written, floor=case.floor
+                    )
+        differing[flag] = [key for key, by in texts.items() if len(set(by.values())) != 1]
+    assert differing[True] == [], differing[True][:3]
+    assert differing[False], "the control finds no count that changes a statement"
+
+
+@pytest.mark.parametrize("role", ["assign", "plans", "sites"])
+def test_no_count_of_a_table_withheld_whole_changes_a_statement(
+    world: World, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    """``withheld_brute`` in each role under the floor alone (no dataset setting), so that a gate
+    on the dataset's setting rather than the effective *k* fails, at a count below *k*, one
+    past it below ``2k``, and ones at and past ``2k`` and ``3k``; CI's ``domain`` job runs every
+    count of ``withheld_counts`` under every case (``tests/core/domain/test_withheld_sweep.py``),
+    and the draft case (a draft under its published setting) only there."""
+    k = WITHHELD_CASES[-1].k
+    withheld_brute(world, monkeypatch, WITHHELD_CASES[-1], role, [1, k + 1, 2 * k, 3 * k + 1])
+
+
+@pytest.mark.parametrize("role", ["assign", "plans"])
+def test_a_coverage_whose_table_is_withheld_takes_main_s_path(
+    world: World, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    """Under *k* a coverage whose assignment or groups table is withheld whole (D451) is never
+    admitted to the one-group path, whatever its rows and the budget: at a budget every term fits
+    its statements are those of a budget nothing fits (main's path), while the unflagged twin's
+    differ there (D449). A withheld table given a constant row count instead of none would be
+    admitted and fail here."""
+    found: dict[bool, dict[int, tuple[str, ...]]] = {}
+    for flag in (True, False):
+        given = {**plots(OTHERS, 2, OTHERS), "flagged": {role: True} if flag else {}}
+        publish(world, f"main_{role}_{flag:d}", given, 3)
+        for budget in (0, 10**9):
+            monkeypatch.setattr(grouped, "ROW_BUDGET", budget)
+            found.setdefault(flag, {})[budget] = statements(
+                world, "count_cohort", document(f"main_{role}_{flag:d}"), floor=None
+            )
+    assert found[True][10**9] == found[True][0]
+    assert found[False][10**9] != found[False][0]
 
 
 def test_two_datasets_of_different_k_clamp_each_by_its_own(

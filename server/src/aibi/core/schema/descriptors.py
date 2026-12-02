@@ -1000,6 +1000,11 @@ class TableFields(DescModel):
     """What the rows are instances of: a table concept, without a transform."""
     time_origin: ConceptId | None = None
     source: TableSource | None = None
+    withhold_under_k: StrictBool | None = None
+    """``true`` declares that the table's catalogue statistics are withheld whole wherever a
+    disclosure setting applies, and that it is not a unit there (§5.3, D451): a table whose rows
+    stand in a fixed ratio to another's would give that table's hidden counts back. Absent or
+    ``false``: served as any table's. A re-import never clears a stored ``true`` (D451)."""
 
     @model_validator(mode="after")
     def _check(self) -> Self:

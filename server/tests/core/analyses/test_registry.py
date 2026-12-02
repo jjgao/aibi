@@ -223,9 +223,10 @@ def test_without_a_unit_each_keyed_table_is_tried_and_the_best_kept(shop: Shop) 
         shelves([{"role": "own", "kind": "column", "datatype": "category", "on": "unit"}])
     )
     assert statuses(analyses, shop())["shelves.restock"] == ("available", [], [])
+    # a keyed coverage table is no unit (D451: resolution refuses it, so none is tried)
     assert statuses(analyses, shop(), unit="checked_orders")["shelves.restock"] == (
         "unavailable",
-        ["own"],
+        ["unit"],
         [],
     )
 
@@ -300,7 +301,8 @@ def test_a_comparison_under_a_disclosure_setting_needs_something_it_compares_as_
     assert status([*plain, listed], 3)[0] != "unavailable"
     related = [*plain, *relationships]
     assert status(related, 3, "returns")[0] != "unavailable"
-    assert status(related, 3, "checked_orders") == ("unavailable", ["columns", "min_cell_count"])
+    # a keyed coverage table is no unit (D451), so no unit is tried there
+    assert status(related, 3, "checked_orders") == ("unavailable", ["unit"])
     assert status(related, 3, "customers")[0] != "unavailable"
     later = next(d for d in plain if d.id == "returns.return_id")
     listed_later = later.model_copy(
