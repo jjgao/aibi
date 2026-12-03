@@ -80,7 +80,7 @@ addopts = [
     "--strict-config",
     "--import-mode=importlib",
     "-m",
-    "not million and not measurement and not mutation and not domain and not flagsweep",
+    "not million and not measurement and not mutation and not domain and not flagsweep and not siteclass",
 ]
 xfail_strict = true
 junit_family = "xunit1"  # record_property, which the race tests use, is xunit1 only; CI passes it too
@@ -90,6 +90,7 @@ markers = [
     "mutation: replays the retention guards' mutation table (SPEC D438); run with -m mutation",
     "domain: the derived domain and cost cells of grouped coverage (SPEC D449); run with -m domain",
     "flagsweep: the sweep through the tools of a table withheld under k (SPEC D451); run with -m flagsweep",
+    "siteclass: the structural variant site table's class test under k (SPEC D452); run with -m siteclass",
     "databases: needs a Postgres or MySQL server, named by AIBI_TEST_POSTGRES_URL or AIBI_TEST_MYSQL_URL",
 ]
 filterwarnings = [

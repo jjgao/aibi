@@ -3,9 +3,11 @@
 This is not a test: pytest does not collect it, and it imports nothing of the pack. It loads the
 walker of slice 1b, ``mutation_checks.py``, by its path (a stable helper: its ``checks``,
 ``sites``, ``templates``, ``dropped`` and ``reason_of`` take a module's name) and walks its own
-literal list of modules, ``MODULES``: ``structural`` alone, whose every ``if`` that holds a refusal
-site is a check of D445. Slice 1b's walker keeps its own lists (``READERS`` and ``OTHERS``), to
-which ``structural`` is never added: its corpus, inventory and drop test are unchanged (D445).
+literal list of modules, ``MODULES``: ``structural``, whose every ``if`` that holds a refusal site
+is a check of D445, and ``structural_sites``, the second pass over the SV file's bytes, whose one
+check, the cell bound, is D452's. Slice 1b's walker keeps its own lists (``READERS`` and
+``OTHERS``), to which neither is ever added: its corpus, inventory and drop test are unchanged
+(D445).
 """
 
 import importlib.util
@@ -24,7 +26,7 @@ def _walker() -> ModuleType:
 
 
 WALKER = _walker()
-MODULES = ("structural",)
+MODULES = ("structural", "structural_sites")
 """The modules whose checks the structural variant corpus holds one by one."""
 SHARED = ("study", "meta", "importer")
 """The modules slice 1b's walker holds (its ``OTHERS``), which slice 4 adds no site to."""

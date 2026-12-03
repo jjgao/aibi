@@ -660,6 +660,32 @@ def _sv_read(measure: str) -> Callable[[Shape], int]:
     return held
 
 
+SITES_SIZES: dict[tuple[str, str], list[MafShape]] = {
+    ("blocks", "tall"): [(2_000, 0, "valid"), (20_000, 0, "valid")],
+    ("blocks", "wide"): [(20, 100, "valid"), (20, 1_000, "valid")],
+    ("blocks", "refused"): [(2_000, 0, "refused"), (20_000, 0, "refused")],
+    ("bytes", "tall"): [(200, 0, "valid"), (2_000, 0, "valid")],
+}
+"""The site pass's shapes (D452): events (two rows each), the columns it passes over, and a pass
+refused at its last event (``TOO_MANY_CELLS``)."""
+
+
+def _sites_read(measure: str) -> Callable[[Shape], int]:
+    def held(shape: Shape) -> int:
+        from aibi.packs.onco import structural, structural_sites
+
+        rows, extra, kind = shape  # pyright: ignore[reportAssignmentType]
+        data = sv_file(rows, extra)
+        samples = frozenset(f"S{i}" for i in range(100))
+        fields = structural.StructuralFields(())
+        found = structural.read(data, "v.txt", samples, fields, ImportLimits())
+        cells = 8 * rows - 1 if kind == "refused" else ImportLimits().import_cells
+        limits = ImportLimits(import_cells=cells)
+        return MEASURES[measure](lambda: structural_sites.read(found, limits))
+
+    return held
+
+
 def _maf_read(measure: str) -> Callable[[Shape], int]:
     def held(shape: Shape) -> int:
         from aibi.packs.onco import meta, mutation
@@ -726,6 +752,11 @@ def test_a_maf_read_retains_nothing_that_grows_with_the_file(measure: str, shape
 @pytest.mark.parametrize(("measure", "shape"), SV_SIZES, ids=lambda key: key)
 def test_an_sv_read_retains_nothing_that_grows_with_the_file(measure: str, shape: str) -> None:
     _grown_from(_sv_read(measure), measure, SV_SIZES[(measure, shape)])
+
+
+@pytest.mark.parametrize(("measure", "shape"), SITES_SIZES, ids=lambda key: key)
+def test_a_site_pass_retains_nothing_that_grows_with_the_file(measure: str, shape: str) -> None:
+    _grown_from(_sites_read(measure), measure, SITES_SIZES[(measure, shape)])
 
 
 @pytest.mark.parametrize(("measure", "shape"), CNA_SIZES, ids=lambda key: key)
