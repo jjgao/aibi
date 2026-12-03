@@ -14,7 +14,7 @@ evaluated as ``NO_PARENT``, as §5.5 has it.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cached_property
@@ -207,19 +207,12 @@ class Release:
     @cached_property
     def coverage_tables(self) -> frozenset[str]:
         """Tables with role ``coverage``, and those a coverage descriptor names (§5.6)."""
-        tables = {
-            table.id
-            for table in self.descriptors
-            if isinstance(table, TableDescriptor) and table.fields.role == "coverage"
-        }
-        for descriptor in self.descriptors:
-            if isinstance(descriptor, CoverageDescriptor):
-                parents = descriptor.fields.parents
-                if isinstance(parents, DirectCoverage):
-                    tables.add(parents.table)
-                elif isinstance(parents, GroupedCoverage):
-                    tables.update((parents.assignment.table, parents.groups.table))
-        return frozenset(tables)
+        return coverage_tables(self.descriptors)
+
+    def units(self, *, under_k: bool) -> "Units":
+        """Which of the release's tables may be the unit (``Units``), under a disclosure setting
+        or not."""
+        return Units.of(self.descriptors, under_k=under_k)
 
     def primary_key(self, table: str) -> tuple[str, ...] | None:
         """The declared key's columns; ``None`` when there is none or it is undeclared."""
@@ -340,6 +333,88 @@ def _cell_problem(datatype: str | None, cell: Cell) -> str | None:
 
 Direction = Literal["up", "down"]
 
+
+def coverage_tables(descriptors: Iterable[Descriptor]) -> frozenset[str]:
+    """Tables with role ``coverage``, and those a coverage descriptor names (§5.6)."""
+    given = tuple(descriptors)
+    tables = {
+        table.id
+        for table in given
+        if isinstance(table, TableDescriptor) and table.fields.role == "coverage"
+    }
+    for descriptor in given:
+        if isinstance(descriptor, CoverageDescriptor):
+            parents = descriptor.fields.parents
+            if isinstance(parents, DirectCoverage):
+                tables.add(parents.table)
+            elif isinstance(parents, GroupedCoverage):
+                tables.update((parents.assignment.table, parents.groups.table))
+    return frozenset(tables)
+
+
+def withheld_tables(descriptors: Iterable[Descriptor], *, under_k: bool) -> frozenset[str]:
+    """The tables withheld whole (§5.3, D451): under a disclosure setting (``under_k``: the
+    effective *k*, the floor's and a draft's published setting included, is set), those that
+    declare ``withhold_under_k: true``, whatever its curation status; none without one. The one
+    reading of the flag: the catalogue serves no statistic of these tables (``index.
+    disclosed_tables``, ``describe_column``), the compiler is told none of their row counts
+    (``cohorts.table_sources``, D449), and none is a unit (``Units``). A flag is a descriptor's
+    declaration, never computed from rows."""
+    if not under_k:
+        return frozenset()
+    return frozenset(
+        descriptor.id
+        for descriptor in descriptors
+        if isinstance(descriptor, TableDescriptor) and descriptor.fields.withhold_under_k is True
+    )
+
+
+UnitBar = Literal["unknown", "coverage", "unkeyed", "withheld"]
+"""Why a table may not be the unit: no such table, a coverage table (by its role or named by a
+coverage descriptor, §5.6), a table without a declared key, or one withheld under a disclosure
+setting (D451)."""
+
+
+@dataclass(frozen=True)
+class Units:
+    """Which tables of a release may be the unit (§7.1, D451): the one predicate that resolution
+    (``resolve._unit``) and applicability (``registry._index``, ``list_analyses``) read, so that
+    no table one refuses is offered by the other."""
+
+    keyed: tuple[str, ...]
+    """The tables with a declared key, in the descriptors' order."""
+    known: frozenset[str]
+    coverage: frozenset[str]
+    withheld: frozenset[str]
+
+    @classmethod
+    def of(cls, descriptors: Sequence[Descriptor], *, under_k: bool) -> "Units":
+        tables = [d for d in descriptors if isinstance(d, TableDescriptor)]
+        return cls(
+            keyed=tuple(t.id for t in tables if t.fields.primary_key),
+            known=frozenset(t.id for t in tables),
+            coverage=coverage_tables(descriptors),
+            withheld=withheld_tables(descriptors, under_k=under_k),
+        )
+
+    def bar(self, table: str) -> UnitBar | None:
+        """Why ``table`` may not be the unit; ``None`` when it may."""
+        if table not in self.known:
+            return "unknown"
+        if table in self.coverage:
+            return "coverage"
+        if table not in self.keyed:
+            return "unkeyed"
+        if table in self.withheld:
+            return "withheld"
+        return None
+
+    @property
+    def allowed(self) -> tuple[str, ...]:
+        """The tables that may be the unit, in the descriptors' order."""
+        return tuple(table for table in self.keyed if self.bar(table) is None)
+
+
 __all__ = [
     "EMPTY",
     "PRESENT",
@@ -350,10 +425,14 @@ __all__ = [
     "ReleaseError",
     "Row",
     "Table",
+    "UnitBar",
+    "Units",
     "Value",
+    "coverage_tables",
     "items",
     "key_part",
     "missing",
     "present",
     "state_of",
+    "withheld_tables",
 ]

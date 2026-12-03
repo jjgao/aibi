@@ -4168,6 +4168,10 @@
           "pattern": "^[a-z][a-z0-9_]{0,63}:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})*$",
           "title": "Time Origin",
           "type": "string"
+        },
+        "withhold_under_k": {
+          "title": "Withhold Under K",
+          "type": "boolean"
         }
       },
       "title": "TableFields",

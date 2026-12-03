@@ -1951,7 +1951,8 @@
               "returned",
               "added",
               "gone",
-              "dropped"
+              "dropped",
+              "kept"
             ],
             "title": "Happened",
             "type": "string"

@@ -76,6 +76,7 @@ from typing import Annotated, Union, cast, get_args, get_origin
 from pydantic import BaseModel
 
 from aibi.core.analyses import columns, cox, distribution, existence, members, survival
+from aibi.core.engine.data import Units
 from aibi.core.engine.resolve import UNCONFIRMED, Operation, usable_endpoint
 from aibi.core.schema.analyses import (
     ColumnsParams,
@@ -443,14 +444,17 @@ class Analyses:
         views = Operation() if operation is None else operation
         release = _Release(dataset, manifest, descriptors)
         rowless = _rowless(descriptors)
-        index = _index(descriptors, unit)
+        units = Units.of(descriptors, under_k=k is not None)
+        index = _index(descriptors, unit, units)
+        barred = ["min_cell_count"] if unit is not None and units.bar(unit) == "withheld" else []
         held: dict[str, bool] = {}
         found: list[ApplicableAnalysis] = []
         for analysis in self.all():
             refused = _refused(analysis, k, rowless)
             unrun = _unrun(analysis)
             if not index.units:
-                found.append(_best(analysis, [(_UNAVAILABLE, ["unit", *refused, *unrun], [])]))
+                missing = ["unit", *barred, *refused, *unrun]
+                found.append(_best(analysis, [(_UNAVAILABLE, missing, [])]))
                 continue
             for requirement in analysis.entry.fields.requires:
                 reference = requirement.predicate
@@ -671,10 +675,10 @@ def _shape(kind: str, on: str | None, datatype: str | None) -> _Shape:
     return kind, on if kind == "endpoint" else None, None
 
 
-def _index(descriptors: Sequence[Descriptor], unit: str | None) -> _Index:
-    """The release's ``_Index``, for ``unit`` or, with none, for each keyed table: one pass
-    over the descriptors, each read once."""
-    keyed: list[str] = []
+def _index(descriptors: Sequence[Descriptor], unit: str | None, units: Units) -> _Index:
+    """The release's ``_Index``, for ``unit`` or, with none, for each table that may be the
+    unit (``units``: keyed, no coverage table, none withheld under a disclosure setting, D451;
+    a ``unit`` that may not be leaves none): one pass over the descriptors, each read once."""
     endpoints = [0, 0]
     endpoints_of: dict[str, list[int]] = {}
     columns: dict[tuple[str | None, str], list[int]] = {}
@@ -701,8 +705,6 @@ def _index(descriptors: Sequence[Descriptor], unit: str | None) -> _Index:
                 categorised.add(table)
         elif isinstance(descriptor, TableDescriptor):
             fields = descriptor.fields
-            if fields.primary_key:
-                keyed.append(descriptor.id)
             if fields.role != "coverage":
                 settled = not _unsettled(descriptor)
                 _add(tables, settled)
@@ -710,8 +712,11 @@ def _index(descriptors: Sequence[Descriptor], unit: str | None) -> _Index:
         elif isinstance(descriptor, RelationshipDescriptor):
             fields = descriptor.fields
             categorised.update((fields.child_table, fields.parent_table))
-    units = [unit] if unit is not None else keyed
-    return _Index(units, endpoints, endpoints_of, columns, tables, tables_of, categorised)
+    if unit is not None:
+        listed = [unit] if units.bar(unit) is None else []
+    else:
+        listed = list(units.allowed)
+    return _Index(listed, endpoints, endpoints_of, columns, tables, tables_of, categorised)
 
 
 def _add(counts: list[int], settled: bool) -> None:

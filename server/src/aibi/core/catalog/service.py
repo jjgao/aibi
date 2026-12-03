@@ -44,12 +44,12 @@ from aibi.core.catalog.disclosure import (
     DisclosedTable,
     References,
     column_output,
-    disclose_table,
     effective_k,
 )
 from aibi.core.catalog.index import (
     Entry,
     dataset_k,
+    disclosed_of,
     disclosed_tables,
     entries,
     kept_statistics,
@@ -490,7 +490,7 @@ class Catalog:
             manifest = self._held(pin, release)
             descriptors = self.store.descriptors(release.manifest)
             k = self._k(pin, release, descriptors)
-            disclosed = disclosed_tables(self.store, manifest, k)
+            disclosed = disclosed_tables(self.store, manifest, k, descriptors)
         if disclosed is None:
             raise self._uncounted(release.dataset)
         return self._described(release, descriptors, disclosed, k, request)
@@ -675,7 +675,7 @@ class Catalog:
             kept = kept_statistics(self.store, manifest)
         if kept is None:
             raise self._uncounted(release.dataset)
-        disclosed = disclose_table(kept[table], k)
+        disclosed = disclosed_of({table: kept[table]}, k, descriptors)[table]
         references = self._references(release.manifest)
         output = column_output(table, name, disclosed, references)
         caveats: list[Caveat] = []
@@ -741,7 +741,7 @@ class Catalog:
             manifest = self._held(pin, release)
             descriptors = self.store.descriptors(release.manifest)
             k = effective_k(self.floor, dataset_k(descriptors))
-            disclosed = {} if k is None else disclosed_tables(self.store, manifest, k)
+            disclosed = {} if k is None else disclosed_tables(self.store, manifest, k, descriptors)
         if disclosed is None:
             raise self._uncounted(release.dataset)
         public = _Public(self._references(release.manifest), disclosed, k)

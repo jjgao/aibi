@@ -22,10 +22,14 @@ proposes now, and gives the descriptors to import, by descriptor id:
   or is removed when the new inference is absent. A field with no previous inference that has a
   value is an operator's, and is carried; the importer's new inference is not written into it, so
   that an unchanged re-import changes nothing (D241). A field with no value and no previous
-  inference takes the new proposal. The dataset's ``packs`` is the base's, value and entry: which
-  packs a dataset uses is the operator's, not the source's. ``provenance``, which has no curation
-  entry (§5.1), is the new import's when it has one, else the base's, so that an operator's
-  ``put`` of it survives an importer that sets none;
+  inference takes the new proposal. The one exception is by field (D451, D241): a narrowing
+  field (``NARROWING_FIELDS``) whose base value is its narrowing value is kept, value and entry
+  verbatim (its ``inferred`` the base's), when the importer's inference differs and its proposal
+  is absent or another value (``kept``), so that only an operator's edit clears it. The
+  dataset's ``packs`` is the base's, value and entry: which packs a dataset uses is the
+  operator's, not the source's. ``provenance``, which has no curation entry (§5.1), is the new
+  import's when it has one, else the base's, so that an operator's ``put`` of it survives an
+  importer that sets none;
 - a field tombstone of a descriptor new to the release (one the gate dropped from the base, say)
   keeps the field out of it while the importer's inference is the same, as for a descriptor in
   both, unless the descriptor does not hold without the field, when it returns.
@@ -36,11 +40,15 @@ A tombstone is kept only while the importer's inference equals it: one that diff
 that a check drops, keeps no tombstone of other inferences). So every tombstone a release keeps
 holds the latest import's inference, which an edit that lifts it records in its entry (D245); a
 removal that survived an import without the inference would record a stale one there, which the
-next re-import would read as a change.
+next re-import would read as a change. A kept narrowing value is the one exception: its entry keeps
+the inference of the import that set it, so an operator's removal after a ``kept`` leaves a
+tombstone of that inference, not the latest import's (D240, D451), which keeps the importer from
+bringing the value back while it infers it again, and is consumed as any by an absent one.
 
 A carried value that no longer holds against the new descriptors (its model, or
 ``check_release``) is replaced by the new proposal when its status is ``proposed`` or
-``imported_default``, since it is still a guess. A new proposal of the importer's (status
+``imported_default``, since it is still a guess, unless it is a narrowing value the proposal
+would clear (D451; no check names such a field today). A new proposal of the importer's (status
 ``proposed``) that does not hold against the carried curation is dropped, as at import: the field
 alone when its descriptor holds without it, a descriptor new to the release included; else, in a
 descriptor the base has, the field goes back to the base's value and entry; else the whole
@@ -55,13 +63,15 @@ carried field or a dropped proposal makes it one. The validation gate then runs 
 import mode (D241).
 
 Every change is reported (``Change``): a field that took a new proposal (``proposed``), was
-removed (``removed``) or returned from a tombstone (``returned``); a new proposal dropped
+removed (``removed``), returned from a tombstone (``returned``) or kept against the importer
+(``kept``, D451; a re-import whose manifest is the latest's is refused ``NO_CHANGE`` all the
+same, so nothing reports it then); a new proposal dropped
 (``dropped``), whether the field went or went back to the base's; and a descriptor added
 (``added``), removed (``removed``, the pointer ``""``), returned, gone (``gone``) or dropped.
 Versions are the caller's (``writes.versions``, D243).
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -77,7 +87,14 @@ from aibi.core.store.edits import curated_pointers, remove_field
 from aibi.core.store.tombstones import Tombstone, ordered
 
 Json = dict[str, JsonValue]
-Happened = Literal["proposed", "removed", "returned", "added", "gone", "dropped"]
+Happened = Literal["proposed", "removed", "returned", "added", "gone", "dropped", "kept"]
+NARROWING_FIELDS: Mapping[tuple[str, str], JsonValue] = {
+    ("table", "/fields/withhold_under_k"): True
+}
+"""The narrowing fields (D451), by descriptor kind and pointer, each with its narrowing value: a
+value whose removal can widen what is disclosed. Once the base holds it, a re-import keeps it,
+value and entry verbatim (``kept``), whatever the importer now infers, so that only an operator's
+edit clears it (D239, D241's exception)."""
 _ADAPTER: TypeAdapter[Descriptor] = TypeAdapter(Descriptor)
 
 
@@ -123,6 +140,17 @@ def _put(descriptor: Json, written: str, value: JsonValue) -> None:
     for token in tokens[:-1]:
         node = cast(Json, node.setdefault(token, {}))
     node[tokens[-1]] = value
+
+
+def _narrowed(before: Json, written: str, value: JsonValue, has: bool, proposal: JsonValue) -> bool:
+    """Whether the base's ``value`` of the field at ``written`` is a narrowing field's narrowing
+    value (``NARROWING_FIELDS``) that the importer's proposal would clear or change (absent, or
+    another value), so that it is kept (D451)."""
+    key = (cast(str, before.get("kind")), written)
+    if key not in NARROWING_FIELDS:
+        return False
+    narrowing = NARROWING_FIELDS[key]
+    return _same(value, narrowing) and not (has and _same(proposal, narrowing))
 
 
 def _same(left: JsonValue, right: JsonValue) -> bool:
@@ -351,6 +379,9 @@ class _Carrying:
         inference, from_tombstone = previous
         if inferred is not None and _same(inference, inferred[0]):
             return None if from_tombstone else ("base", value, cast(JsonValue, entry))
+        if not from_tombstone and _narrowed(before, written, value, has, proposal):
+            self.changes[(identifier, written)] = "kept"
+            return ("base", value, cast(JsonValue, entry))
         if from_tombstone:
             del self.tombstones[(identifier, written)]
             if not has:
@@ -384,6 +415,8 @@ class _Carrying:
             return False
         after = self.dump(identifier, new=True)
         has, proposal = _field(after, written)
+        if _narrowed(merged, written, _field(merged, written)[1], has, proposal):
+            return False  # a narrowing value is never replaced by the importer (D451)
         self.carried.discard((identifier, written))
         remove_field(merged, written)
         del _curation(merged)[written]

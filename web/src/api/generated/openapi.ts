@@ -869,7 +869,7 @@ export interface components {
              * Happened
              * @enum {string}
              */
-            readonly happened: "proposed" | "removed" | "returned" | "added" | "gone" | "dropped";
+            readonly happened: "proposed" | "removed" | "returned" | "added" | "gone" | "dropped" | "kept";
             /** Pointer */
             readonly pointer: string;
         };

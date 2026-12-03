@@ -70,6 +70,7 @@ from tests.core.analyses.applicability_oracle import (
     Scan,
     _categories_from,
     _cut,
+    _may_be_unit,  # pyright: ignore[reportPrivateUsage]
     brute_count,
     brute_signature,
     counts_of,
@@ -95,7 +96,8 @@ from tests.core.analyses.applicability_oracle import (
 from aibi.core.analyses import registry
 from aibi.core.analyses.registry import Analyses, Registered
 from aibi.core.engine import build
-from aibi.core.schema.descriptors import ColumnDescriptor, Descriptor
+from aibi.core.engine.data import Units
+from aibi.core.schema.descriptors import ColumnDescriptor, Descriptor, TableDescriptor
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.schema.results import PackVersion
 
@@ -323,10 +325,16 @@ def test_the_index_counts_every_unit_as_the_scan_does_past_64_tables(tables: int
     datatypes, a third proposed, endpoints on two in three, tables of every role and none, a
     coverage table in twelve, a quarter of the tables proposed, two given twice) is the scan's
     count and settled count (``brute_count``, which runs the scan's own ``_matches``): the
-    per-table endpoint and column counts are many (past 64 tables, past 300 keys)."""
+    per-table endpoint and column counts are many (past 64 tables, past 300 keys). The units
+    are the keyed tables that may be the unit, which no coverage table is (D451): the scan's own
+    ``_may_be_unit`` names them."""
     descriptors = scale_release(random.Random(tables), tables)
-    index = registry._index(descriptors, None)
-    assert len(index.units) == tables + 2
+    index = registry._index(descriptors, None, Units.of(descriptors, under_k=False))
+    may = _may_be_unit(descriptors, None)
+    keyed = [d.id for d in descriptors if isinstance(d, TableDescriptor) and d.fields.primary_key]
+    assert index.units == [table for table in keyed if may(table)]
+    assert len(keyed) == tables + 2
+    assert len(index.units) < len(keyed)
     used = USED["brute_count"]
     for unit in index.units:
         for kind, on, datatype in _COMBOS:
@@ -362,7 +370,7 @@ def test_the_scans_count_is_the_scans_and_not_the_index() -> None:
     assert brute_count(descriptors, "column", "unit", "integer", "c") == (0, 0)
     assert brute_count(descriptors, "table", None, None, "a") == (1, 1)
     assert brute_count(descriptors, "endpoint", "unit", None, "a") == (1, 0)
-    index = registry._index(descriptors, None)
+    index = registry._index(descriptors, None, Units.of(descriptors, under_k=False))
     assert index.count("column", "unit", "integer", "a") == (2, 1)
     assert index.count("endpoint", "unit", None, "a") == (1, 0)
 
@@ -619,8 +627,9 @@ def test_a_failing_predicate_of_a_requirement_with_a_kind_misses_it_beside_the_o
 @pytest.mark.parametrize("unit", ["ghost", "u0", "cv0"])
 def test_a_unit_named_that_is_no_keyed_table_is_tried_past_64_keyed_tables(unit: str) -> None:
     """70 keyed tables with integer columns, and the unit named is one that is no keyed table
-    (absent, unkeyed, a coverage table): it alone is tried, whatever the number of keyed tables,
-    and the analysis is unavailable there (it has no integer column), not available at another."""
+    (absent, unkeyed, a coverage table): none is tried, whatever the number of keyed tables, and
+    the analysis is unavailable for want of a unit, not available at another, as resolution
+    refuses that unit (D451)."""
     descriptors = _units(70)
     descriptors.append(build.table("u0", None))
     descriptors.append(build.table("cv0", None, role="coverage"))
@@ -628,7 +637,7 @@ def test_a_unit_named_that_is_no_keyed_table_is_tried_past_64_keyed_tables(unit:
     assert is_the_scan(packs, descriptors, unit, None)
     found, _ = outcome(Quick(packs), descriptors, unit, None)
     judged = next(one for one in found if one["analysis"] == "p.a000")
-    assert (judged["status"], judged["missing"]) == ("unavailable", ["x"])
+    assert (judged["status"], judged["missing"]) == ("unavailable", ["unit"])
 
 
 def test_an_analysis_no_view_can_run_keeps_no_unconfirmed_role() -> None:
@@ -914,7 +923,9 @@ def test_applicable_is_the_scan(
     Draws.graded += names[:1] == ["t000"]
     Draws.core_only += names[:1] == ["t000"] and packs is None
     Draws.named += unit is not None
-    Draws.tried.append(len(registry._index(descriptors, unit).units))
+    Draws.tried.append(
+        len(registry._index(descriptors, unit, Units.of(descriptors, under_k=False)).units)
+    )
     assert outcome(Quick(packs), descriptors, unit, k) == outcome(
         QuickScan(packs), descriptors, unit, k
     )
@@ -1196,7 +1207,7 @@ def test_each_signature_is_the_scan_at_each_unit(
     it is unconfirmed are the scan's at each unit, and so are its counts."""
     descriptors, names = release
     unit = data.draw(st.sampled_from([None, *names, "ghost"]))
-    index = registry._index(descriptors, unit)
+    index = registry._index(descriptors, unit, Units.of(descriptors, under_k=False))
     units = index.units
     counts = counts_of(descriptors)
     for number in chosen:
@@ -1273,7 +1284,7 @@ def test_each_analysis_is_judged_where_the_scan_judged_it(
         ),
     ]
     held = _held(analyses, data.draw)
-    index = registry._index(descriptors, unit)
+    index = registry._index(descriptors, unit, Units.of(descriptors, under_k=False))
     if not index.units:
         return
     rowless = registry._rowless(descriptors)

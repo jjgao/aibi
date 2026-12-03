@@ -2,27 +2,28 @@
 
 ``Scan`` is the registry as it was before applicability was indexed: its ``applicable`` and
 ``_matched``, and the functions ``_matches``, ``_categories`` and ``_unsettled``, kept here
-verbatim, a brute force that scans every descriptor for each analysis, requirement and unit. The
-indexed registry must give exactly what it gives, and call the packs' requirement predicates in
-the same order (``outcome``), for every release and registry ``releases`` and ``registries``
-draw: tables keyed and not (none keyed, none at all, a table given twice, keyed coverage tables),
-columns of every datatype and undeclared, endpoints usable and not, on tables that exist and not,
-statuses on every field, relationships, disclosure settings with row ids allowed and not; and
-packs whose requirements are of every kind, ``on`` and datatype (``on`` and ``datatype`` on
-endpoint and table requirements too), of ``min`` none to 4, 63 to 72 and 2^53-1 (past the width
-of a byte, a word and a float's integers) and, in a third of them, one of the counts of the
-release, less one, as it is or plus one (``Counts``, ``least_of``); without a kind, with only a
-predicate, bare, with a predicate that holds, does not, raises, is not registered or is of a
-pack that is not; entries given twice under two roles, in an order no sort would keep, and
-analyses without a requirement. Releases of none to 20 tables (``releases``), tables of every
-role and none; and graded ones (``graded_release``, ``wide_release``, ``wide_registry``) of 9,
-17, 33, 63, 64, 65, 127, 129 or 200 keyed units, whose tables are poor before a cut and rich
-after it, three of them of 60 to 70 columns: the unit that decides is past a byte, a word, two,
-and the bitsets of the units are wider than that. No domain: tables, columns and roles are
-letters and numbers. Besides them, drawn by seed and not by hypothesis, ``edge_release`` and
-``scale_release``: the deciding unit at each edge of a width, and many tables for the index's
-per-table counts.
-"""
+verbatim but for the units it tries, which since D451 are the tables that may be the unit, scanned
+here on their own (``_may_be_unit``: keyed, no coverage table by role or by a coverage's naming,
+none withheld under *k*; a unit named that may not be leaves none), a brute force that scans every
+descriptor for each analysis, requirement and unit. The indexed registry must give exactly what it
+gives, and call the packs' requirement predicates in the same order (``outcome``), for every
+release and registry ``releases`` and ``registries`` draw: tables keyed and not (none keyed, none
+at all, a table given twice, keyed coverage tables), columns of every datatype and undeclared,
+endpoints usable and not, on tables that exist and not, statuses on every field, relationships,
+disclosure settings with row ids allowed and not; and packs whose requirements are of every kind,
+``on`` and datatype (``on`` and ``datatype`` on endpoint and table requirements too), of ``min``
+none to 4, 63 to 72 and 2^53-1 (past the width of a byte, a word and a float's integers) and, in a
+third of them, one of the counts of the release, less one, as it is or plus one (``Counts``,
+``least_of``); without a kind, with only a predicate, bare, with a predicate that holds, does not,
+raises, is not registered or is of a pack that is not; entries given twice under two roles, in an
+order no sort would keep, and analyses without a requirement. Releases of none to 20 tables
+(``releases``), tables of every role and none; and graded ones (``graded_release``,
+``wide_release``, ``wide_registry``) of 9, 17, 33, 63, 64, 65, 127, 129 or 200 keyed units, whose
+tables are poor before a cut and rich after it, three of them of 60 to 70 columns: the unit that
+decides is past a byte, a word, two, and the bitsets of the units are wider than that. No domain:
+tables, columns and roles are letters and numbers. Besides them, drawn by seed and not by
+hypothesis, ``edge_release`` and ``scale_release``: the deciding unit at each edge of a width, and
+many tables for the index's per-table counts."""
 
 import random
 from collections import Counter
@@ -54,6 +55,7 @@ from aibi.core.schema.catalog import ApplicableAnalysis
 from aibi.core.schema.descriptors import (
     AnalysisDescriptor,
     ColumnDescriptor,
+    CoverageDescriptor,
     Descriptor,
     EndpointDescriptor,
     RelationshipDescriptor,
@@ -78,18 +80,29 @@ class Scan(Analyses):
         views = Operation() if operation is None else operation
         release = _Release(dataset, manifest, descriptors)
         rowless = _rowless(descriptors)
+        may = _may_be_unit(descriptors, k)
         keyed = [
             descriptor.id
             for descriptor in descriptors
-            if isinstance(descriptor, TableDescriptor) and descriptor.fields.primary_key
+            if isinstance(descriptor, TableDescriptor)
+            and descriptor.fields.primary_key
+            and may(descriptor.id)
         ]
-        units = [unit] if unit is not None else keyed
+        units = keyed if unit is None else [unit] if may(unit) else []
+        # the setting is named only for a table that is otherwise a unit (keyed, no coverage)
+        barred = (
+            ["min_cell_count"]
+            if unit is not None
+            and _may_be_unit(descriptors, None)(unit)
+            and _withheld(descriptors, unit, k)
+            else []
+        )
         held: dict[str, bool] = {}
         found: list[ApplicableAnalysis] = []
         for analysis in self.all():
             outcomes = [self._matched(analysis, release, views, table, held) for table in units]
             if not outcomes:
-                outcomes = [(_UNAVAILABLE, ["unit"], list[str]())]
+                outcomes = [(_UNAVAILABLE, ["unit", *barred], list[str]())]
             refused = _refused(analysis, k, rowless)
             if refused:
                 outcomes = [
@@ -145,6 +158,40 @@ class Scan(Analyses):
                 unconfirmed.append(requirement.role)
         rank = _UNAVAILABLE if missing else _CAVEATS if unconfirmed else _AVAILABLE
         return rank, missing, unconfirmed
+
+
+def _may_be_unit(descriptors: Sequence[Descriptor], k: int | None) -> Callable[[str], bool]:
+    """Whether a table may be the unit, scanned (D451; the registry reads ``data.Units``): a
+    keyed table that no coverage names and whose role is not ``coverage``, and under ``k`` one
+    that does not declare ``withhold_under_k: true``. The draws hold no coverage, so ``named``
+    is empty here: the validation gate gives every table a coverage names the role
+    ``coverage``, which makes the naming equivalent to the role in a release; the plots'
+    ``KEYED_COVERAGE`` case in ``test_withheld_tables`` reaches it."""
+    tables = [d for d in descriptors if isinstance(d, TableDescriptor)]
+    named = {
+        table
+        for d in descriptors
+        if isinstance(d, CoverageDescriptor)
+        for table in d.fields.tables()
+    }
+
+    def may(table: str) -> bool:
+        found = [d for d in tables if d.id == table]
+        return (
+            any(d.fields.primary_key for d in found)
+            and not any(d.fields.role == "coverage" for d in found)
+            and table not in named
+            and not _withheld(found, table, k)
+        )
+
+    return may
+
+
+def _withheld(descriptors: Sequence[Descriptor], table: str, k: int | None) -> bool:
+    return k is not None and any(
+        isinstance(d, TableDescriptor) and d.id == table and d.fields.withhold_under_k is True
+        for d in descriptors
+    )
 
 
 def _matches(
@@ -371,6 +418,7 @@ _COLUMNS = [
     for fields in STATUSES
 ]
 ROLES = (None, "entity", "link", "measurement", "event", "coverage")
+UNIT_ROLES = tuple(role for role in ROLES if role != "coverage")
 _TABLES = [
     (role, keyed, status, fields)
     for role in ROLES
@@ -441,6 +489,14 @@ BIG = 16
 """The share (in a hundred) of the releases drawn by ``releases`` that are graded."""
 
 
+def _flagged(number: int) -> _Fields:
+    """A table's ``withhold_under_k`` (D451), from a number the draw already holds, so that the
+    draws are as many as before: absent, ``false`` or ``true`` in turn (the table's status is
+    the flag's too), so that the scan's withheld branch is exercised under *k* and without it."""
+    flag = (None, False, True)[number % 3]
+    return () if flag is None else (("withhold_under_k", flag),)
+
+
 @st.composite
 def releases(draw: st.DrawFn, big: int = BIG) -> tuple[list[Descriptor], list[str]]:
     """A release's descriptors and its tables' names: in most draws ``t0``…, none to 20, and in
@@ -454,10 +510,13 @@ def releases(draw: st.DrawFn, big: int = BIG) -> tuple[list[Descriptor], list[st
         (("disclosure", disclosure),) if disclosure else ()
     )
     found: list[Descriptor] = [_built("dataset", "dataset", fixture, "asserted", ())]
-    for name, ((role, keyed, status, kept), columns, endpoints) in zip(names, tables, strict=True):
+    for position, (name, ((role, keyed, status, kept), columns, endpoints)) in enumerate(
+        zip(names, tables, strict=True)
+    ):
         given: _Fields = (() if role is None else (("role", role),)) + (
             (("primary_key", ("c0",)),) if keyed else ()
         )
+        given += _flagged(position + len(columns) + len(endpoints))
         found.append(_built("table", name, given, status, tuple((one, kept) for one, _ in given)))
         for column, (datatype, status, kept) in enumerate(columns):
             found.append(_column(f"{name}.c{column}", datatype, status, kept))
@@ -774,13 +833,13 @@ def _categories_from(draw: random.Random, units: int, cut: int) -> int:
 
 def graded_release(draw: random.Random, units: int) -> tuple[list[Descriptor], list[str]]:
     """A release of ``units`` keyed tables (and up to two unkeyed, and one keyed twice) of every
-    role and none, graded by a cut (``_cut``; in about one release of three the poor and the
-    rich tables are mixed, not cut): the tables before it are poor (up to two columns of a few
-    datatypes, mostly proposed, in no relationship, with no endpoint) and those from it rich
-    (three to six columns of mostly one datatype, usually integers, and others, mostly asserted,
-    endpoints, relationships; up to three of 60 to 70 columns, mostly of 62 to 65), so that
-    what meets a requirement, settled, or has categories is found only from the ``cut``-th
-    unit on, at a bit past a byte, a word, or two.
+    role but ``coverage`` (none is a unit, D451) and none, graded by a cut (``_cut``; in about one
+    release of three the poor and the rich tables are mixed, not cut): the tables before it are poor
+    (up to two columns of a few datatypes, mostly proposed, in no relationship, with no endpoint)
+    and those from it rich (three to six columns of mostly one datatype, usually integers, and
+    others, mostly asserted, endpoints, relationships; up to three of 60 to 70 columns, mostly of 62
+    to 65), so that what meets a requirement, settled, or has categories is found only from the
+    ``cut``-th unit on, at a bit past a byte, a word, or two.
     The descriptors are in no order but the tables', which are the units'."""
     settings: list[dict[str, Any]] = [
         {},
@@ -799,8 +858,10 @@ def graded_release(draw: random.Random, units: int) -> tuple[list[Descriptor], l
     tables: list[Descriptor] = []
     others: list[Descriptor] = [build.dataset(**draw.choice(settings))]
     for position, name in enumerate(names):
-        given: dict[str, Any] = {"primary_key": ["c0"]}
-        if (role := draw.choice(ROLES)) is not None:
+        given: dict[str, Any] = {"primary_key": ["c0"], **dict(_flagged(position * 5 + units))}
+        # no unit is a coverage table (D451), so a graded release's keyed tables take the other
+        # roles, and its units reach the widths it is drawn for
+        if (role := draw.choice(UNIT_ROLES)) is not None:
             given["role"] = role
         status = draw.choice(STATUSES) if draw.random() < 0.2 else "asserted"
         tables.append(build.descriptor("table", name, given, status=status))

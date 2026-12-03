@@ -359,7 +359,7 @@ class ChangeNote(Output):
     descriptor: DescriptorId
     pointer: CurationPointer
     """``""`` for a whole descriptor."""
-    happened: Literal["proposed", "removed", "returned", "added", "gone", "dropped"]
+    happened: Literal["proposed", "removed", "returned", "added", "gone", "dropped", "kept"]
 
 
 class SkippedProposal(Output):

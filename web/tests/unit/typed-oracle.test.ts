@@ -689,10 +689,11 @@ function untakenArms(made: readonly Body[]): string[] {
  * distribution forced; 240 bodies to 285, 38,955 inputs); then by D443's four column answers (a
  * pooled row shown and one suppressed, a declared range's histogram under a floor and without one;
  * 285 bodies to 289, 39,017 inputs); then by D450's caveat code, `ASSUMED_VALUES`, one more word of
- * the caveat vocabulary (39,041 inputs). */
+ * the caveat vocabulary (39,041 inputs); then by D451's change kind, `kept`, one more word of a
+ * re-import's `ChangeNote.happened` (39,051 inputs). */
 const INPUT_COUNTS = {
-  inputs: { additions: 2298, bodies: 289, drops: 3645, keys: 481, misses: 2667, renames: 3645, swaps: 6210, values: 16778, words: 3028 },
-  merged: { additions: 18242, drops: 22806, keys: 1670, misses: 53641, renames: 22806, swaps: 16819, values: 100554, words: 19378 },
+  inputs: { additions: 2298, bodies: 289, drops: 3645, keys: 481, misses: 2667, renames: 3645, swaps: 6220, values: 16778, words: 3028 },
+  merged: { additions: 18242, drops: 22806, keys: 1670, misses: 53641, renames: 22806, swaps: 16858, values: 100554, words: 19378 },
   bodies: { all: 289, small: 287, over: 2 },
 };
 
