@@ -132,7 +132,19 @@ describe("the committed policy and lockfile", () => {
       .filter(([key, found]) => key !== "" && found.dev !== true)
       .map(([key]) => key.replace(/^node_modules\//u, ""))
       .sort();
-    expect(runtime).toEqual(["@remix-run/route-pattern", "cookie-es", "react", "react-dom", "react-router", "scheduler"]);
+    // @types/react, @types/react-dom and csstype are devOptional: react-router's optional peers, type-only, not in
+    // the bundle, installed even when dev is omitted, and licence-checked like the rest.
+    expect(runtime).toEqual([
+      "@remix-run/route-pattern",
+      "@types/react",
+      "@types/react-dom",
+      "cookie-es",
+      "csstype",
+      "react",
+      "react-dom",
+      "react-router",
+      "scheduler",
+    ]);
   });
 
   it("exits 2 on a usage error", () => {
