@@ -24,7 +24,7 @@ from typing import Any
 from aibi.core.schema.descriptors import ConceptDescriptor
 from aibi.core.schema.pack_api import PackRegistry
 
-MANIFEST = {"id": "onco", "version": "0.11.0", "results_version": 1, "requires_core": ">=0.0.1"}
+MANIFEST = {"id": "onco", "version": "0.12.0", "results_version": 1, "requires_core": ">=0.0.1"}
 
 TEXTS = {
     "onco:patient": ("Patient", "Rows are patients: the people a study follows."),
@@ -43,6 +43,11 @@ TEXTS = {
         "Structural variant",
         "Rows are structural variant events: one event called in one sample, with its two sites, "
         "as a structural variant file gives it.",
+    ),
+    "onco:structural_variant_site": (
+        "Structural variant site",
+        "Rows are the sites of structural variant events: one row for each of an event's two "
+        "sites, with the event's sample and status and the site's gene as written.",
     ),
     "onco:cna_call": (
         "Copy-number call",
@@ -109,6 +114,7 @@ SORTS = {
     "onco:case_list": "table",
     "onco:case_list_member": "table",
     "onco:structural_variant": "table",
+    "onco:structural_variant_site": "table",
     "onco:cna_call": "table",
     "onco:cna_assignment": "table",
     "onco:cna_group": "table",

@@ -121,6 +121,49 @@ def test_the_cell_bound_counts_the_sv_file_s_cells() -> None:
     assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" {reason}")]
 
 
+def sites() -> Any:
+    return importlib.import_module("aibi.packs.onco.structural_sites")
+
+
+def test_the_site_table_s_cells_are_counted_as_its_rows_are_made() -> None:
+    """Stricter (D452): the site table's four cells a row, counted with the cells before it as
+    each event's two rows are made (a count equal to the bound passes), and, for a file of no
+    event, its one counted row at the end; held here, since no corpus cell passes the default bound
+    (``HELD`` of ``test_structural_corpus``)."""
+    reason = (
+        "the study's files, with two rows for each structural variant's sites, have more cells "
+        "than an import may"
+    )
+    c = corpus()
+    module = sites()
+    found = read(c.sv([c.R1, c.R2]))
+    assert module.read(found, ImportLimits(import_cells=16)).cells == 16
+    assert module.read(found, ImportLimits(import_cells=17)).cells == 16
+    with pytest.raises(Refused) as raised:
+        module.read(found, ImportLimits(import_cells=15))
+    assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" line 3: {reason}")]
+    with pytest.raises(Refused) as raised:
+        module.read(found, ImportLimits(import_cells=20), cells_before=5)
+    assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" line 3: {reason}")]
+    assert module.read(found, ImportLimits(import_cells=21), cells_before=5).cells == 16
+    with pytest.raises(Refused) as raised:
+        module.read(found, ImportLimits(import_cells=7))
+    assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" line 2: {reason}")]
+    with pytest.raises(Refused) as raised:
+        module.read(found, ImportLimits(import_cells=8))
+    assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" line 3: {reason}")]
+    empty = read(c.sv([]))
+    assert module.read(empty, ImportLimits(import_cells=4)).cells == 4
+    with pytest.raises(Refused) as raised:
+        module.read(empty, ImportLimits(import_cells=3))
+    assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" {reason}")]
+    # the line counts the file's lines: past two top lines, the second event is line 5
+    topped = read(c.sv([c.R1, c.R2], top=b"#a\n#b\n"))
+    with pytest.raises(Refused) as raised:
+        module.read(topped, ImportLimits(import_cells=15))
+    assert texts(raised.value) == [("onco.TOO_MANY_CELLS", f" line 5: {reason}")]
+
+
 def _least(root: Path, files: Mapping[str, Any]) -> int:
     """The least ``import_cells`` the pack's importer accepts the study at, by bisection."""
     low, high = 1, 2_000
@@ -147,14 +190,24 @@ def test_the_import_counts_the_maf_s_cells_before_the_sv_file_s(tmp_path: Path) 
     assert least_maf - least == 48
     assert _import(tmp_path / "c", with_maf, _cells(least_maf - 1)) == "onco.TOO_MANY_CELLS"
     # review r1 m6 (N33): the least bound is every table's cells, the clinical files' (2 x 3 and
-    # 2 x 3) and the case lists' (4 x 1 and 2 x 3) counted before the SV file's (13 x 2), and the
-    # refusal one below it is the SV reader's own, naming the SV file
-    assert least == 6 + 6 + 10 + 26
+    # 2 x 3) and the case lists' (4 x 1 and 2 x 3) counted before the SV file's (13 x 2), and from
+    # 0.12.0 (D452) its site table's (4 x 4) after it; the refusal one below it is the site pass's
+    # own, and one below the SV file's own count is the SV reader's, each naming the SV file
+    assert least == 6 + 6 + 10 + 26 + 16
     with pytest.raises(Refused) as raised:
         _import_raising(tmp_path / "d", without, _cells(least - 1))
     (refusal,) = raised.value.refusals
     assert str(refusal.code) == "onco.TOO_MANY_CELLS"
     assert getattr(refusal.message[0], "data", None) == "data_sv.txt"
+    assert texts(raised.value)[0][1].endswith(sites().TOO_MANY)
+    with pytest.raises(Refused) as raised:
+        _import_raising(tmp_path / "e", without, _cells(least - 17))
+    (refusal,) = raised.value.refusals
+    assert getattr(refusal.message[0], "data", None) == "data_sv.txt"
+    assert texts(raised.value)[0] == (
+        "onco.TOO_MANY_CELLS",
+        " line 3: the study's files have more cells than an import may",
+    )
 
 
 def _cells(n: int) -> ImportLimits:
@@ -757,6 +810,97 @@ def test_the_census_fails_on_any_branch_added_beside_the_cna_calls(mutant: str) 
     source = (walker.WALKER.PACK / f"{module}.py").read_text(encoding="utf-8")
     assert source.count(anchor) == 1
     assert census(source.replace(anchor, anchor + added)) != MAIN_CENSUS[module], mutant
+
+
+SITES_REASON = (
+    "the study's files, with two rows for each structural variant's sites, have more cells than "
+    "an import may"
+)
+SITES_CENSUS: Mapping[str, int] = {"If": 4, "IfExp": 4, "Raise": 1, "comprehension_if": 1}
+"""``structural_sites``'s branching constructs (D452): its one check, the cell bound, holds its
+one refusal site; the other ``if``s pass the header, stop at the first overflow and return for a
+study with no SV file, the conditional expressions choose a gene and a line, and the filter skips
+a file not read."""
+SITES_ANCHOR = "        sv_status = fields[status]\n"
+SITES_MUTANTS = {
+    "second_site": (
+        "        if sample_id == sv_status:\n"
+        '            raise placed("TOO_MANY_CELLS", sv.name, number, None, TOO_MANY)\n'
+    ),
+    "other_code": (
+        "        if not fields:\n"
+        '            raise placed("ROW_WIDTH", sv.name, number, None, "the line is short")\n'
+    ),
+    "assert": "        assert sample_id != sv_status\n",
+    "ternary": "        _ = None if fields else (_ for _ in ()).throw(ValueError())\n",
+    "short_circuit": "        _ = fields or rows.pop()\n",
+    "filter": "        fields = [x for x in fields if x != sv_status]\n",
+    "raise": "        raise ValueError() from None\n",
+}
+"""A second refusal site, one of another code, and each branch of ``CENSUS_MUTANTS``, added in the
+site pass's row loop."""
+
+
+def _sites_source() -> str:
+    walker = _load("structural_checks")
+    return (walker.WALKER.PACK / "structural_sites.py").read_text(encoding="utf-8")
+
+
+def test_the_site_pass_has_one_refusal_site_and_branches_as_pinned() -> None:
+    """D452: the site pass's one check is the cell bound, one site of one template, held by
+    ``test_the_site_table_s_cells_are_counted_as_its_rows_are_made``; any other branch fails the
+    census."""
+    walker = _load("structural_checks")
+    assert [templates for _, templates in walker.sites("structural_sites")] == [(SITES_REASON,)]
+    assert [check.templates for check in walker.checks("structural_sites")] == [(SITES_REASON,)]
+    assert census(_sites_source()) == SITES_CENSUS
+
+
+@pytest.mark.parametrize("mutant", sorted(SITES_MUTANTS))
+def test_the_site_pass_s_pins_fail_on_any_branch_added(
+    mutant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    walker = _load("structural_checks")
+    source = _sites_source()
+    assert source.count(SITES_ANCHOR) == 1
+    added = source.replace(SITES_ANCHOR, SITES_ANCHOR + SITES_MUTANTS[mutant])
+    original = walker.WALKER.PACK
+
+    class Pack:
+        def __truediv__(self, name: str) -> Any:
+            if name == "structural_sites.py":
+                return _Text(added)
+            return original / name
+
+    monkeypatch.setattr(walker.WALKER, "PACK", Pack())
+    found = [templates for _, templates in walker.sites("structural_sites")]
+    assert census(added) != SITES_CENSUS or found != [(SITES_REASON,)], mutant
+
+
+def test_the_site_pass_neither_imports_nor_calls_the_core_s_parse() -> None:
+    """Review r3 minor 2: the site pass streams the file's lines (``clinical.spans``) and never
+    calls the core's parse of a whole file (``parse_text``, which would hold every cell of it at
+    once) or ``splitlines`` (which splits at ``\\x85`` and U+2028, which the reader keeps in a
+    field)."""
+    tree = ast.parse(_sites_source())
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    names |= {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    names |= {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for alias in node.names
+    }
+    modules = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert not names & {"parse_text", "splitlines", "split_lines", "sources", "csv"}, names
+    assert "aibi.core.store.sources" not in modules
+    assert "spans" in names
+    calls = {
+        node.func.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert "spans" in calls
 
 
 class _Text:

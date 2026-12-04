@@ -134,11 +134,12 @@ jobs:
 
   other:
     name: Other tests
-    # Every test outside tests/core (the pack suites): main's last run took 10.0 minutes of the
-    # step's 20, and M4.2b-2b-ii slice B adds about 4.5 to 5 (the implementer's local estimate,
-    # 15.5 to 16 in all, measured contended: to be replaced by CI's figure); the job has 25 (D340).
+    # Every test outside tests/core (the pack suites) but the site table's class test, which is
+    # siteclass's: main's step took 18 min 51 s of its 20 at b97e003, and slice 2c-1's other site
+    # tests add about 20 s (19.5 minutes locally in all); the PR's first CI run records the real
+    # figure; the step has 25 and the job 30 since v0.8.117 (D340).
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: server
@@ -157,7 +158,7 @@ jobs:
         run: uv sync --locked
       - name: Other tests
         id: other
-        timeout-minutes: 20
+        timeout-minutes: 25
         # pytest exits with 5 when it collects no tests, as before the first pack has any.
         run: >-
           uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1
@@ -172,12 +173,12 @@ jobs:
   server:
     name: Server checks
     # One check for the server's static checks, its core shards and its other tests, under the
-    # name the single server job had, for the domain of grouped coverage (D449) and for the
-    # sweep of a table withheld under k (D451): it runs
+    # name the single server job had, for the domain of grouped coverage (D449), for the
+    # sweep of a table withheld under k (D451) and for the site table's class test (D452): it runs
     # whatever they did (a failed job would otherwise skip it, and a skipped check passes) and
     # fails unless each of them succeeded, so a failed, cancelled or skipped one fails it;
     # tests/core/test_package.py holds it to that.
-    needs: [static, core, other, domain, flagsweep]
+    needs: [static, core, other, domain, flagsweep, siteclass]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -189,12 +190,13 @@ jobs:
           OTHER: ${{ needs.other.result }}
           DOMAIN: ${{ needs.domain.result }}
           FLAGSWEEP: ${{ needs.flagsweep.result }}
-        # The step fails, with an annotation naming each job's result (D334), unless all five
+          SITECLASS: ${{ needs.siteclass.result }}
+        # The step fails, with an annotation naming each job's result (D334), unless all six
         # succeeded, with or without the shell's -e. The results are GitHub's own words.
         run: |
-          echo "static: ${STATIC}; core: ${CORE}; other: ${OTHER}; domain: ${DOMAIN}; flagsweep: ${FLAGSWEEP}"
-          test "${STATIC}" = success && test "${CORE}" = success && test "${OTHER}" = success && test "${DOMAIN}" = success && test "${FLAGSWEEP}" = success || {
-            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}"
+          echo "static: ${STATIC}; core: ${CORE}; other: ${OTHER}; domain: ${DOMAIN}; flagsweep: ${FLAGSWEEP}; siteclass: ${SITECLASS}"
+          test "${STATIC}" = success && test "${CORE}" = success && test "${OTHER}" = success && test "${DOMAIN}" = success && test "${FLAGSWEEP}" = success && test "${SITECLASS}" = success || {
+            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}"
             exit 1
           }
 
@@ -273,6 +275,44 @@ jobs:
         if: failure()
         env:
           OUTCOMES: "Flag sweep tests=${{ steps.flagsweep.outcome }}"
+        run: python3 ../.github/scripts/annotations.py
+
+  siteclass:
+    name: The class test of the structural variant site table
+    # Every whole surface under k = 2 to 5 of 29 studies imported with and without the site table,
+    # with its control and a note mutant (D452): 108 s locally, so about 1.2 to 2.7 minutes on CI
+    # (main's domain step ran at 0.65 to 0.84 of the local time, its retention legs at 1.0 to
+    # 1.5), on a runner of its own; the step has 10 minutes and the job 15 (D340).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.18"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - name: Install Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: The class test of the structural variant site table (SPEC D452)
+        id: siteclass
+        timeout-minutes: 10
+        run: >-
+          uv run pytest tests/packs/onco/siteclass -m siteclass --durations=0 --tb=short
+          -o junit_family=xunit1 --junitxml=reports/siteclass.xml
+      - name: Every site class test ran and passed
+        run: python3 ../.github/scripts/siteclass_report.py reports/siteclass.xml
+      - name: Failed tests as annotations
+        if: failure()
+        env:
+          OUTCOMES: "Site class tests=${{ steps.siteclass.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   determinism:

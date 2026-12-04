@@ -924,7 +924,7 @@ def test_the_earlier_walker_lists_are_unchanged() -> None:
     assert walker.READERS == ("mutation", "caselists")
     assert walker.OTHERS == ("study", "meta", "importer")
     assert checks().MODULES == ("panels",)
-    assert _load("structural_checks").MODULES == ("structural",)
+    assert _load("structural_checks").MODULES == ("structural", "structural_sites")
     assert _load("cna_checks").MODULES == ("cna",)
 
 

@@ -493,9 +493,18 @@ HELD: Mapping[str, tuple[str, str, str]] = {
         STRICTER,
         "test_the_cell_bound_counts_the_sv_file_s_cells",
     ),
+    (
+        "the study's files, with two rows for each structural variant's sites, have more cells "
+        "than an import may"
+    ): (
+        "onco.TOO_MANY_CELLS",
+        STRICTER,
+        "test_the_site_table_s_cells_are_counted_as_its_rows_are_made",
+    ),
 }
-"""The structural variant checks no corpus cell reaches, by template: the cell bound, which a
-small study cannot pass, held by the named test of ``test_structural.py``."""
+"""The structural variant checks no corpus cell reaches, by template: the reader's cell bound and
+the site pass's (``structural_sites``, D452), which a small study cannot pass, each held by the
+named test of ``test_structural.py``."""
 
 _ITEMS = (
     ("NOT_UTF8", SAME),
@@ -1075,11 +1084,12 @@ def test_the_predicates_import_nothing_of_the_pack() -> None:
 
 
 def test_slice_1b_s_walker_lists_are_unchanged() -> None:
-    """Review r3 MJ-B: ``structural`` joins neither of slice 1b's module lists."""
+    """Review r3 MJ-B: ``structural`` joins neither of slice 1b's module lists; the corpus's own
+    list is the reader and, from 0.12.0, the site pass (D452)."""
     walker = checks().WALKER
     assert walker.READERS == ("mutation", "caselists")
     assert walker.OTHERS == ("study", "meta", "importer")
-    assert checks().MODULES == ("structural",)
+    assert checks().MODULES == ("structural", "structural_sites")
 
 
 def test_the_map_reports_a_check_no_cell_names() -> None:

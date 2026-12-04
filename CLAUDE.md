@@ -66,7 +66,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `HGNC`, `NCBIGene` and `SO` validators, its dataset, table and column extensions and its facet, and the
   importer of a cBioPortal study's clinical files with its validator (`study.py`, `clinical.py`,
   `missing.py`, `build.py`, `importer.py`; D409, D437, D438), its MAF and case lists (`mutation.py`,
-  `caselists.py`; D444), structural variants (`structural.py`; D445), discrete copy-number matrix
+  `caselists.py`; D444), structural variants (`structural.py`; D445) and their sites, a table of two
+  rows an event that the pack flags `withhold_under_k` and declares from the format alone
+  (`structural_sites.py`, a second pass over the file's bytes; D452), discrete copy-number matrix
   (`cna.py`; D446), gene panel matrix (`panels.py`; D447, a table) and gene panel definitions, which
   give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448); a category
   `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
@@ -101,6 +103,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
 - `tests/core/flagsweep/`: the sweep through the tools of every journal of up to four
   transactions whose entries are withheld under *k* (D451); it carries the `flagsweep` marker,
   which `addopts` deselects, and CI runs it in a job of its own.
+- `tests/packs/onco/siteclass/`: the structural variant site table's class test, every surface under
+  *k* = 2 to 5 of studies imported with and without the table (D452); it carries the `siteclass`
+  marker, which `addopts` deselects, and CI runs it in a job of its own.
 - `tests/core/determinism/`: thread-count determinism tests (§9.3, D372) over an orchard of a
   million trees; they carry the `million` marker, which `addopts` deselects, and CI runs them in a
   job of their own.
@@ -182,11 +187,13 @@ uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
 uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451)
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
+uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class test (D452): ~2 minutes
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
-`addopts` deselects the `million`, `measurement`, `mutation`, `domain` and `flagsweep` tests, so
-without `-m million` (`-m domain`, `-m flagsweep`) that directory selects nothing (pytest exits 5).
+`addopts` deselects the `million`, `measurement`, `mutation`, `domain`, `flagsweep` and `siteclass`
+tests, so without `-m million` (`-m domain`, `-m flagsweep`, `-m siteclass`) that directory selects
+nothing (pytest exits 5).
 
 Keep command output out of the context. Run each gate above quietly and read only the end, keeping
 pytest's exit status (a pipe to `tail` would hide it):

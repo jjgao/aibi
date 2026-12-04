@@ -37,7 +37,7 @@ from aibi.core.store.edits import EditRefused
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
-BY = "importer:onco@0.11.0"
+BY = "importer:onco@0.12.0"
 
 
 def copy_demo(world: Any, name: str = "demo") -> Path:
@@ -102,6 +102,7 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
         "case_lists",
         "case_list_members",
         "structural_variants",
+        "structural_variant_sites",
         "cna_calls",
         "cna_assignment",
         "cna_groups",
@@ -162,6 +163,10 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
         "structural_variants.sv_status": "category",
         "structural_variants.event_info": "string",
         "structural_variants.class": "string",
+        "structural_variant_sites.sample_id": "string",
+        "structural_variant_sites.site": "integer",
+        "structural_variant_sites.gene": "string",
+        "structural_variant_sites.sv_status": "category",
         "cna_calls.sample_id": "string",
         "cna_calls.gene": "string",
         "cna_calls.cna": "category",
@@ -200,6 +205,7 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
         ("case_list_members", "sample_id", "samples"),
         ("case_list_members", "case_list", "case_lists"),
         ("gene_panel_matrix", "sample_id", "samples"),
+        ("structural_variant_sites", "sample_id", "samples"),
     ):
         found_relationship = found[f"rel:{child}.{column}"]
         assert isinstance(found_relationship, RelationshipDescriptor)

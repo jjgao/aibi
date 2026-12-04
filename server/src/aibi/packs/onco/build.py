@@ -44,7 +44,7 @@ from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.pack_api import ImportNote, Previous, Reshaped
 from aibi.core.store.build import Layout
 from aibi.core.store.sources import RawSource, SourceValue, TextSource, TypedSource
-from aibi.packs.onco import cna, genepanels, panels, structural
+from aibi.packs.onco import cna, genepanels, panels, structural, structural_sites
 from aibi.packs.onco.attributes import MONTHS_UNITS, PATIENT_ID, SAMPLE_ID, TIME_OFFSETS
 from aibi.packs.onco.caselists import CaseList
 from aibi.packs.onco.clinical import SETTINGS, Clinical, Column
@@ -79,6 +79,7 @@ MUTATIONS = "mutations"
 CASE_LISTS = "case_lists"
 MEMBERS = "case_list_members"
 STRUCTURAL_VARIANTS = "structural_variants"
+STRUCTURAL_VARIANT_SITES = "structural_variant_sites"
 CNA_CALLS = "cna_calls"
 CNA_ASSIGNMENT = "cna_assignment"
 CNA_GROUPS = "cna_groups"
@@ -398,6 +399,7 @@ def _plain_table(
     source: dict[str, JsonValue],
     evidence: str,
     extensions: Mapping[str, Entry] | None = None,
+    more: Mapping[str, Entry] | None = None,
 ) -> Descriptor:
     label, grain = label_grain
     fields: dict[str, Entry] = {
@@ -408,6 +410,7 @@ def _plain_table(
         fields["primary_key"] = (key, "imported", evidence)
     fields["maps_to"] = ({"concept": concept}, "imported", evidence)
     fields["source"] = (source, "imported_default", evidence)
+    fields.update(more or {})
     return curation.descriptor(
         "table", table, (label, "imported_default"), fields, extensions=extensions
     )
@@ -540,6 +543,98 @@ def _structural_variants(
     )
     layout = Layout(STRUCTURAL_VARIANTS, tuple(zip(ids, names, strict=True)))
     return descriptors, TextSource(sv.data), layout, notes
+
+
+SITES_FORMAT = (
+    "cBioPortal's structural variant file format, read again: two rows an event, its site 1 then "
+    "its site 2, in the file's order, each with the event's sample and status (D452)"
+)
+SITES_WITHHELD = (
+    "Two rows an event of the structural variants table: its statistics stand in fixed ratio to "
+    "that table's, so they are withheld wherever a disclosure setting applies (D451, D452)"
+)
+SITES_SITE = (
+    "cBioPortal's structural variant format: the event's site the row is, 1 for its Site1 columns "
+    "and 2 for its Site2 columns (D452)"
+)
+SITES_GENE = (
+    "cBioPortal's structural variant format: the site's SiteN_Hugo_Symbol, as written, and a "
+    "spelling of no value where the file has no such column (D452)"
+)
+SITES_STATUS = (
+    "cBioPortal's structural variant format: the event's SV_Status, a column its validator checks "
+    "against a list of two kinds, so a category whatever the rows (D452)"
+)
+SITES_RELATIONSHIP = (
+    "A structural variant file's Sample_Id names the sample of each of its event's sites (D445, "
+    "D452)"
+)
+
+
+def _structural_variant_sites(
+    curation: "_Curation", sites: structural_sites.Sites, sample_key: str
+) -> tuple[list[Descriptor], RawSource, Layout]:
+    """The site table (D452): every field declared from the format, none from the rows, the
+    table withheld under *k* (D451)."""
+    table = STRUCTURAL_VARIANT_SITES
+    source: dict[str, JsonValue] = {"kind": "pack", "name": table, "original_name": sites.name}
+    codes: dict[str, JsonValue] = dict(SV_MISSING_CODES)
+    descriptors = [
+        _plain_table(
+            curation,
+            table,
+            ("Structural variant sites", "One row per site of a structural variant event"),
+            "measurement",
+            None,
+            "onco:structural_variant_site",
+            source,
+            SITES_FORMAT,
+            {"meta": ("STRUCTURAL_VARIANT:SV", "imported", None)},
+            {"withhold_under_k": (True, "imported", SITES_WITHHELD)},
+        ),
+        _cna_column(
+            curation,
+            table,
+            "sample_id",
+            "Sample id",
+            SV_SAMPLE_ID,
+            {"identifier": (True, "imported", SV_SAMPLE_ID)},
+        ),
+        curation.descriptor(
+            "column",
+            f"{table}.site",
+            ("Site", "imported"),
+            {
+                "datatype": ("integer", "imported", SITES_SITE),
+                "source": ({"original_name": "site"}, "imported", None),
+            },
+        ),
+        _cna_column(
+            curation,
+            table,
+            "gene",
+            "Gene",
+            SITES_GENE,
+            {
+                "missing_codes": (codes, "imported", SV_MISSING),
+                "maps_to": ({"concept": "onco:gene_symbol"}, "imported", SITES_GENE),
+            },
+        ),
+        curation.descriptor(
+            "column",
+            f"{table}.sv_status",
+            ("SV status", "imported"),
+            {
+                "datatype": ("category", "imported", SITES_STATUS),
+                "missing_codes": (dict(codes), "imported", SV_MISSING),
+                "source": ({"original_name": "sv_status"}, "imported", None),
+            },
+        ),
+        _relationship(curation, table, "sample_id", SAMPLES, sample_key, SITES_RELATIONSHIP),
+    ]
+    columns = structural_sites.COLUMNS
+    layout = Layout(table, tuple((name, name) for name in columns))
+    return descriptors, TypedSource(columns, sites.rows), layout
 
 
 CNA_FORMAT = (
@@ -1065,13 +1160,15 @@ def describe(
     maf: Maf | None = None,
     lists: Sequence[CaseList] = (),
     sv: structural.Structural | None = None,
+    sites: structural_sites.Sites | None = None,
     copy_number: cna.Cna | None = None,
     matrix: panels.Matrix | None = None,
     coverage: genepanels.Coverage | None = None,
 ) -> Described:
     """The study's descriptors, snapshots, layouts and notes: ``files`` are the clinical files,
     the patient file first where there is one; ``maf`` the study's MAF, read, and ``lists`` its
-    case lists (D444); ``sv`` its structural variant file, read (D445); ``copy_number`` its discrete
+    case lists (D444); ``sv`` its structural variant file, read (D445), and ``sites`` its sites'
+    table (D452); ``copy_number`` its discrete
     copy-number matrix, read, whose table's dropped cells are declared (D401, D446); ``matrix`` its
     gene panel matrix, read (D447); ``coverage`` the MAF's coverage from the study's gene panel
     definitions, built or withheld (D448)."""
@@ -1166,6 +1263,11 @@ def describe(
         sources[STRUCTURAL_VARIANTS] = raw
         layouts[STRUCTURAL_VARIANTS] = layout
         notes.extend(renamed)
+    if sites is not None:
+        found, raw, layout = _structural_variant_sites(curation, sites, sample_key)
+        descriptors.extend(found)
+        sources[STRUCTURAL_VARIANT_SITES] = raw
+        layouts[STRUCTURAL_VARIANT_SITES] = layout
     reshaped: dict[str, Reshaped] = {}
     if copy_number is not None:
         more, raws, laid, said, declared = _cna(curation, copy_number, sample_key)
@@ -1194,6 +1296,7 @@ __all__ = [
     "PATIENTS",
     "SAMPLES",
     "STRUCTURAL_VARIANTS",
+    "STRUCTURAL_VARIANT_SITES",
     "Described",
     "describe",
     "list_cells",

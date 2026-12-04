@@ -7,7 +7,8 @@ concept's ``version`` is bumped when its fields change, each with a pack version
   ``onco:mutation``, ``onco:case_list`` and ``onco:case_list_member``, from 0.5.0 (D445)
   ``onco:structural_variant``, from 0.6.0 (D446) ``onco:cna_call``, ``onco:cna_assignment``
   and ``onco:cna_group``, from 0.7.0 (D447) ``onco:gene_panel_matrix``, and from 0.10.0 (D448)
-  ``onco:mutation_assignment`` and ``onco:mutation_group``.
+  ``onco:mutation_assignment`` and ``onco:mutation_group``, and from 0.12.0 (D452)
+  ``onco:structural_variant_site``.
 - **Values:**
   - ``onco:gene_symbol``, with neither units nor permissible values;
   - ``onco:sample_type``, cBioPortal's seven ``Sample.Type`` constants, labelled with its display
@@ -210,6 +211,13 @@ CONCEPTS: tuple[ConceptDescriptor, ...] = (
         "Structural variant",
         "Rows are structural variant events: one event called in one sample, with its two sites, "
         "as a structural variant file gives it.",
+        "table",
+    ),
+    _concept(
+        "onco:structural_variant_site",
+        "Structural variant site",
+        "Rows are the sites of structural variant events: one row for each of an event's two "
+        "sites, with the event's sample and status and the site's gene as written.",
         "table",
     ),
     _concept(

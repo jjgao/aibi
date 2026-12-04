@@ -1492,7 +1492,7 @@ CARRY_OUTCOMES: Mapping[str, Any] = {
         "cells": ["Missense_Mutation"] * 3 + ["Nonsense_Mutation"] * 3 + [None, None],
     },
 }
-"""Each case's outcome, written here, through the pack as it now is (0.11.0, whose status
+"""Each case's outcome, written here, through the pack as it now is (0.12.0, whose status
 declares its assumption where D228 makes it a category: D450): an operator's codes are carried,
 asserted, and win, whatever they hold (D241 (c)): codes disjoint from the family (``None``
 alone) are carried, and the status's ``NA`` cells, values under 0.8.0, are now the assumed

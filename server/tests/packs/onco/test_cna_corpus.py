@@ -1115,7 +1115,7 @@ def test_the_earlier_walker_lists_are_unchanged() -> None:
     assert walker.READERS == ("mutation", "caselists")
     assert walker.OTHERS == ("study", "meta", "importer")
     assert checks().MODULES == ("cna",)
-    assert _load("structural_checks").MODULES == ("structural",)
+    assert _load("structural_checks").MODULES == ("structural", "structural_sites")
 
 
 def test_the_map_reports_a_check_no_cell_names() -> None:
