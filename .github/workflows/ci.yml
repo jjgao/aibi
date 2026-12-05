@@ -174,11 +174,12 @@ jobs:
     name: Server checks
     # One check for the server's static checks, its core shards and its other tests, under the
     # name the single server job had, for the domain of grouped coverage (D449), for the
-    # sweep of a table withheld under k (D451) and for the site table's class test (D452): it runs
+    # sweep of a table withheld under k (D451), for the site table's class test (D452) and for the
+    # public queue's brute force over label histories (D453): it runs
     # whatever they did (a failed job would otherwise skip it, and a skipped check passes) and
     # fails unless each of them succeeded, so a failed, cancelled or skipped one fails it;
     # tests/core/test_package.py holds it to that.
-    needs: [static, core, other, domain, flagsweep, siteclass]
+    needs: [static, core, other, domain, flagsweep, siteclass, histories]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -191,12 +192,13 @@ jobs:
           DOMAIN: ${{ needs.domain.result }}
           FLAGSWEEP: ${{ needs.flagsweep.result }}
           SITECLASS: ${{ needs.siteclass.result }}
-        # The step fails, with an annotation naming each job's result (D334), unless all six
+          HISTORIES: ${{ needs.histories.result }}
+        # The step fails, with an annotation naming each job's result (D334), unless all seven
         # succeeded, with or without the shell's -e. The results are GitHub's own words.
         run: |
-          echo "static: ${STATIC}; core: ${CORE}; other: ${OTHER}; domain: ${DOMAIN}; flagsweep: ${FLAGSWEEP}; siteclass: ${SITECLASS}"
-          test "${STATIC}" = success && test "${CORE}" = success && test "${OTHER}" = success && test "${DOMAIN}" = success && test "${FLAGSWEEP}" = success && test "${SITECLASS}" = success || {
-            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}"
+          echo "static: ${STATIC}; core: ${CORE}; other: ${OTHER}; domain: ${DOMAIN}; flagsweep: ${FLAGSWEEP}; siteclass: ${SITECLASS}; histories: ${HISTORIES}"
+          test "${STATIC}" = success && test "${CORE}" = success && test "${OTHER}" = success && test "${DOMAIN}" = success && test "${FLAGSWEEP}" = success && test "${SITECLASS}" = success && test "${HISTORIES}" = success || {
+            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}; histories ${HISTORIES}"
             exit 1
           }
 
@@ -205,10 +207,13 @@ jobs:
     # The one-group path of grouped coverage held to the evaluator over a derived domain, and
     # its cost cells against main's path (D449): about 8.5 to 10 minutes of domain and 3.5 to 4
     # of cells (measured locally under contention), and the statements' brute force of a table
-    # withheld under k (D451): about 4.5 minutes, on a runner of their own; the step has 25
-    # minutes and the job 30 (D340). The journals' sweep through the tools is flagsweep's.
+    # withheld under k (D451): about 4.5 minutes, and the public queue's class test, its
+    # repointing brute force and the per-unit calibration over a withheld child (D453): about
+    # 13 minutes, on a runner of their own (the whole job 24 min 50 s locally, 24.3 on CI's first
+    # run); the step has 30 minutes and the job 35 (D340). The journals' sweep through the tools
+    # is flagsweep's, and the label histories are the `histories` job's.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: server
@@ -227,7 +232,7 @@ jobs:
         run: uv sync --locked
       - name: The domain of grouped coverage (SPEC D449)
         id: domain
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: >-
           uv run pytest tests/core/domain -m domain --durations=0 --tb=short
           -o junit_family=xunit1 --junitxml=reports/domain.xml
@@ -280,9 +285,10 @@ jobs:
   siteclass:
     name: The class test of the structural variant site table
     # Every whole surface under k = 2 to 5 of 29 studies imported with and without the site table,
-    # with its control and a note mutant (D452): 108 s locally, so about 1.2 to 2.7 minutes on CI
-    # (main's domain step ran at 0.65 to 0.84 of the local time, its retention legs at 1.0 to
-    # 1.5), on a runner of its own; the step has 10 minutes and the job 15 (D340).
+    # with its control, a note mutant and its not_proposed twin (D452, D453): 91 s locally, so
+    # about 1 to 2.3 minutes on CI (main's domain step ran at 0.65 to 0.84 of the local time, its
+    # retention legs at 1.0 to 1.5), on a runner of its own; the step has 10 minutes and the job
+    # 15 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -313,6 +319,44 @@ jobs:
         if: failure()
         env:
           OUTCOMES: "Site class tests=${{ steps.siteclass.outcome }}"
+        run: python3 ../.github/scripts/annotations.py
+
+  histories:
+    name: The public queue over label histories
+    # The brute force over label histories of the public queue's lineage (D453): 100 histories,
+    # every label served with release= and without, every surface at k = 2 to 5, 8 min 11 s
+    # locally, 10.8 on CI's first run, on a runner of its own;
+    # the step has 15 minutes and the job 20 (D340).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.18"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - name: Install Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: The public queue over label histories (SPEC D453)
+        id: histories
+        timeout-minutes: 15
+        run: >-
+          uv run pytest tests/core/histories -m histories --durations=0 --tb=short
+          -o junit_family=xunit1 --junitxml=reports/histories.xml
+      - name: Every histories test ran and passed
+        run: python3 ../.github/scripts/histories_report.py reports/histories.xml
+      - name: Failed tests as annotations
+        if: failure()
+        env:
+          OUTCOMES: "Histories tests=${{ steps.histories.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   determinism:

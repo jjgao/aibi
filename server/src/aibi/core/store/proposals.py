@@ -39,15 +39,16 @@ whose status is ``imported_default`` or ``proposed``; the fields nobody declared
 number or time offset column, a coverage's ``parents``, and a relationship without coverage); the
 open proposals, marked ``stale`` when made against another release than the latest and
 ``accepted_in_draft`` when the open session's draft accepted them and still holds them; and the
-import report's notes, counts and row references without values. It holds its items in that order
-until ``MAX_QUEUE_ITEMS`` items or ``MAX_QUEUE_BYTES`` bytes of them in JSON, and says how many it
-left out (``truncated``); it reads the open proposals a page at a time and stops once it is full,
-so that 10,000 of 64 KiB each cost no more than a full queue. The release and the open session's
-draft are read and pinned under the store's lock.
+import report's notes, counts and row references without values (the public queue leaves out
+the notes a withheld table's rows can decide, before they are numbered, D453). It holds its items
+in that order until ``MAX_QUEUE_ITEMS`` items or ``MAX_QUEUE_BYTES`` bytes of them in JSON, and
+says how many it left out (``truncated``); it reads the open proposals a page at a time and stops
+once it is full, so that 10,000 of 64 KiB each cost no more than a full queue. The release and the
+open session's draft are read and pinned under the store's lock.
 """
 
 import sqlite3
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -526,8 +527,12 @@ def _bytes(item: Output) -> int:
 
 Shown = Callable[[str, int, Output], Output]
 """What the queue holds of an item, given its kind (``fields``, ``undeclared``, ``proposals`` or
-``notes``) and its position among the items of that kind, a note's being its place in the import
-report."""
+``notes``) and its position among the items of that kind, a note's being its rank among the
+notes the queue lists (D272, D453)."""
+
+Omit = Callable[[Mapping[str, JsonValue], Sequence[Descriptor]], bool]
+"""Whether the queue leaves a note of the import report out, given the note as the report holds
+it and the release's descriptors (the public queue's ``catalog.notes.omits``, D453)."""
 
 
 class _Filling:
@@ -562,13 +567,21 @@ class _Filling:
 
 
 def curation_queue(
-    store: Store, dataset: str, *, release: int | None = None, shown: Shown | None = None
+    store: Store,
+    dataset: str,
+    *,
+    release: int | None = None,
+    shown: Shown | None = None,
+    omit: Omit | None = None,
 ) -> CurationQueue:
     """The curation queue of the latest published release, or of the published label
     ``release``. The release, the open session and its draft are read, and pinned, under the
     store's lock, so that no change, discard or withdrawal sweeps them in between. ``shown``
     gives what the queue holds of each item, before the item is counted against
-    ``MAX_QUEUE_BYTES``, so that a reader who is shown less gets as many items as fit (D277)."""
+    ``MAX_QUEUE_BYTES``, so that a reader who is shown less gets as many items as fit (D277).
+    ``omit`` leaves notes of the import report out before any is numbered or counted, so that a
+    note's position is its rank among the notes listed and no hole, budget or ``truncated``
+    count shows what was left out (D453); without it the report is listed as written."""
     with store.pin() as pin:
         with store.lock:
             latest = store.latest(dataset)
@@ -625,7 +638,8 @@ def curation_queue(
     if queue.full:
         with store.lock:
             queue.truncated += store.db.open_proposals(store.db.connection, dataset, after=last)
-    for position, note in enumerate(notes):
+    listed = notes if omit is None else [note for note in notes if not omit(note, descriptors)]
+    for position, note in enumerate(listed):
         made = QueueNote.model_validate(note, context=admitted_at(Boundary.REPORT_NOTES))
         queue.add("notes", position, made)
     return CurationQueue(
@@ -642,6 +656,7 @@ def curation_queue(
 
 __all__ = [
     "PROPOSER_KINDS",
+    "Omit",
     "ProposersRun",
     "Shown",
     "Skipped",

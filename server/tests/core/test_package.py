@@ -1,4 +1,5 @@
 import ast
+import importlib.util
 import os
 import re
 import subprocess
@@ -46,8 +47,8 @@ def _steps(ci: str, job: str) -> list[list[str]]:
 
 def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_their_own() -> None:
     """D372: ``addopts`` deselects the ``million`` marker (and D422's ``measurement``, a run by
-    hand, and D438's ``mutation``, D449's ``domain``, D451's ``flagsweep`` and D452's ``siteclass``,
-    which jobs of their own run), which is
+    hand, and D438's ``mutation``, D449's ``domain``, D451's ``flagsweep``, D452's ``siteclass``
+    and D453's ``histories``, which jobs of their own run), which is
     registered; every module
     under ``tests/core/determinism`` but its conftests carries it at its top level (pytest
     collects ``*_test.py`` too, and subdirectories); CI's ``determinism`` job runs them with
@@ -61,7 +62,7 @@ def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_
     assert (
         given[given.index("-m") + 1]
         == "not million and not measurement and not mutation and not domain and not flagsweep"
-        " and not siteclass"
+        " and not siteclass and not histories"
     )
     assert any(marker.startswith("million:") for marker in options["ini_options"]["markers"])
     modules = sorted((SERVER / "tests" / "core" / "determinism").rglob("*.py"))
@@ -103,17 +104,19 @@ def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_
         ("domain", "tests/core/domain"),
         ("flagsweep", "tests/core/flagsweep"),
         ("siteclass", "tests/packs/onco/siteclass"),
+        ("histories", "tests/core/histories"),
     ],
 )
 def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_their_own(
     name: str, tests: str
 ) -> None:
-    """D449 (``domain``), D451 (``flagsweep``) and D452 (``siteclass``, a pack's class test, read
-    here as files alone): ``addopts`` deselects the marker, which is registered; every module under
-    ``tests`` but its conftests carries it at its top level; CI's job of that name runs them with
-    ``-m <name>`` in a step that always runs and fails the job, and a later step checks its report
-    holds a passing case of every test function there and nothing else (``<name>_report.py``, so
-    that a run selecting none fails); and ``Server checks`` needs it."""
+    """D449 (``domain``), D451 (``flagsweep``), D453 (``histories``) and D452 (``siteclass``, a
+    pack's class test, read here as files alone): ``addopts`` deselects the marker, which is
+    registered; every module under ``tests`` but its conftests carries it at its top level; CI's
+    job of that name runs them with ``-m <name>`` in a step that always runs and fails the job,
+    and a later step checks its report holds a passing case of every test function there and
+    nothing else (``<name>_report.py``, so that a run selecting none fails); and ``Server
+    checks`` needs it."""
     options = tomllib.loads((SERVER / "pyproject.toml").read_text())["tool"]["pytest"]
     given = options["ini_options"]["addopts"]
     assert f"not {name}" in given[given.index("-m") + 1].split(" and ")
@@ -142,6 +145,56 @@ def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_th
     assert name in yaml.safe_load(ci)["jobs"]["server"]["needs"]
     report = (SERVER.parent / ".github" / "scripts" / f"{name}_report.py").read_text()
     assert f'TESTS = Path("{tests}")' in report
+
+
+HISTORIES_REPORT = SERVER.parent / ".github" / "scripts" / "histories_report.py"
+HISTORIES_TEST = "test_no_label_history_splits_a_served_surface"
+
+
+def test_the_histories_job_s_report_check_refuses_all_but_a_whole_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``histories_report.py``, run from ``server/`` as the job runs it (D453, the shape of
+    ``siteclass_report.py``'s test): it expects every test function of ``tests/core/histories``,
+    and passes a report of it passed; it fails (exit 1) on a skipped, failed or errored case, a
+    pass with a teardown error, an empty report, another test's name or the name with a suffix,
+    and a missing report."""
+    spec = importlib.util.spec_from_file_location("histories_report", HISTORIES_REPORT)
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.chdir(SERVER)
+    assert script.expected() == {HISTORIES_TEST}
+
+    def report(name: str, cases: list[tuple[str, str]]) -> str:
+        body = "".join(
+            f"<testcase classname='x' name='{test}'>{inner}</testcase>" for test, inner in cases
+        )
+        path = tmp_path / name
+        path.write_text(f"<testsuites><testsuite>{body}</testsuite></testsuites>")
+        return str(path)
+
+    passed = (HISTORIES_TEST, "")
+    assert script.main(report("pass.xml", [passed])) == 0
+    broken = {
+        "skipped": [(HISTORIES_TEST, "<skipped/>")],
+        "failed": [(HISTORIES_TEST, "<failure/>")],
+        "errored": [(HISTORIES_TEST, "<error/>")],
+        "a pass and a teardown error": [passed, (HISTORIES_TEST, "<error/>")],
+        "empty": [],
+        "another test": [("test_something_else", "")],
+        "a suffix": [(HISTORIES_TEST + "_suffix", "")],
+    }
+    for name, cases in broken.items():
+        assert script.main(report("broken.xml", cases)) == 1, name
+    ran = subprocess.run(
+        ["python3", str(HISTORIES_REPORT), str(tmp_path / "missing.xml")],
+        cwd=SERVER,
+        capture_output=True,
+        check=False,
+    )
+    assert ran.returncode == 1
 
 
 WORDING_RUN = {
@@ -279,7 +332,8 @@ TOP_LEVEL = "tests/core/test_*.py"
 
 def _core_units() -> list[str]:
     """What the core shards must run between them, each once: every directory of ``tests/core``
-    that holds a test module (but ``determinism``, ``domain`` and ``flagsweep``, their jobs'),
+    that holds a test module (but ``determinism``, ``domain``, ``flagsweep`` and ``histories``,
+    their jobs'),
     and the modules
     at its top level."""
     core = SERVER / "tests" / "core"
@@ -291,7 +345,7 @@ def _core_units() -> list[str]:
         f"tests/core/{directory.name}"
         for directory in sorted(core.iterdir())
         if directory.is_dir()
-        and directory.name not in ("determinism", "domain", "flagsweep")
+        and directory.name not in ("determinism", "domain", "flagsweep", "histories")
         and holds_tests(directory)
     ]
     return [*units, TOP_LEVEL] if any(core.glob("test_*.py")) else units
@@ -319,7 +373,7 @@ def test_every_core_test_runs_in_exactly_one_shard() -> None:
     assert not [directory for directory in core.glob("test_*") if directory.is_dir()]
 
 
-NEEDED = ("static", "core", "other", "domain", "flagsweep", "siteclass")
+NEEDED = ("static", "core", "other", "domain", "flagsweep", "siteclass", "histories")
 """The jobs the ``Server checks`` job stands for."""
 RESULTS = ("success", "failure", "cancelled", "skipped")
 """What a job the ``Server checks`` job needs can end as (``needs.<job>.result``)."""
@@ -395,12 +449,13 @@ AGGREGATE_MUTANTS = {
     "the job is skipped when one it needs failed": ("    if: always()\n", ""),
     "the job runs on success alone": ("    if: always()\n", "    if: success()\n"),
     "a job is not needed": (
+        "needs: [static, core, other, domain, flagsweep, siteclass, histories]",
         "needs: [static, core, other, domain, flagsweep, siteclass]",
-        "needs: [static, core, other, domain, flagsweep]",
     ),
     "the domain's result is not tested": (' && test "${DOMAIN}" = success', ""),
     "the flag sweep's result is not tested": (' && test "${FLAGSWEEP}" = success', ""),
     "the site class test's result is not tested": (' && test "${SITECLASS}" = success', ""),
+    "the histories' result is not tested": (' && test "${HISTORIES}" = success', ""),
     "a result is not tested": (' && test "${OTHER}" = success', ""),
     "a failure is tolerated": ('test "${CORE}" = success', 'test "${CORE}" = success || true'),
     "a cancelled shard passes": ('test "${CORE}" = success', 'test "${CORE}" != failure'),
@@ -416,7 +471,8 @@ AGGREGATE_MUTANTS = {
     "the failure branch passes": ("            exit 1\n", "            exit 0\n"),
     "the failure is not annotated": (
         '            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; '
-        'other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}"\n',
+        "other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}; "
+        'histories ${HISTORIES}"\n',
         "",
     ),
     "the tests run one a line": (' && test "${CORE}"', '\n          test "${CORE}"'),

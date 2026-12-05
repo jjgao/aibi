@@ -265,7 +265,11 @@ def observed(catalog: Any, dataset: str) -> dict[str, str]:
     splits (n_x, 0, N - n_x): the two-valued collapse §8.4's Limits and D297 state, which ``S``
     asks of the transactions alone, so it pins nothing ``S`` does not (a pure brute force over
     D297's pass, every split of up to 12 units at *k* 2 to 6: +90, +144, +75 and +12 pins for
-    *k* 2 to 5 against ``S`` without the collapses, 0 with them, with or without the flag)."""
+    *k* 2 to 5 against ``S`` without the collapses, 0 with them, with or without the flag). This
+    holds of a journal without a coverage over its entries; with one, a FALSE is reachable and
+    the guarantee is per unit (D451, D453: every served member is D297's pass over per-unit
+    answers, independent of the flag), held by ``test_unit_answers.py``'s calibration and pure
+    brute force rather than by this sweep, whose worlds have no coverage."""
     from aibi.core.catalog.tools import BY_NAME, call
 
     def tool(name: str, body: Any) -> Any:
