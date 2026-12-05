@@ -45,8 +45,10 @@ counts were suppressed. Without *k* it is served as any table.
 ``stat:<manifest>/<table>/n_rows``; for a column, ``/states/<STATE>``, ``/categories/<value>``,
 ``/pooled``, ``/bins/<i>`` (by position among the disclosed bins), ``/min`` and ``/max``; and for
 the curation queue's counts, ``stat:<manifest>/dataset/report/<i>``, the *i*-th note of the import
-report. ``?floor=<n>`` is appended whenever the deployment sets a floor, whichever setting is the
-larger, so that a reference names its numbers by its own text.
+report as the curation queue lists it: its rank among the notes listed, which under *k* leaves out
+those a withheld table's rows can decide (D453). ``?floor=<n>`` is appended whenever the
+deployment sets a floor, whichever setting is the larger, so that a reference names its numbers by
+its own text.
 """
 
 from collections.abc import Iterable, Mapping, Sequence

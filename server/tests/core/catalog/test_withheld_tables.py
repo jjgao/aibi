@@ -157,9 +157,10 @@ def test_every_surface_withholds_a_flagged_table_under_k(
     world: World, floor: int | None, setting: int | None
 ) -> None:
     """Under the effective *k*, whichever setting gives it, the flagged ``harvests`` serves no
-    count anywhere, every surface carries ``SUPPRESSED`` for it, and ``min_rows`` and
-    completeness never match it; the unflagged twin under the same *k* serves its rows, its
-    ``grade`` column without ``SUPPRESSED``, its unparsed note's count, and is matched."""
+    count anywhere, every surface carries ``SUPPRESSED`` for it, ``min_rows`` and completeness
+    never match it, and the queue serves no note its rows decide (its ``unparsed`` note, D453);
+    the unflagged twin under the same *k* serves its rows, its ``grade`` column without
+    ``SUPPRESSED``, its unparsed note with its count at reference 0, and is matched."""
     for flag in (True, False):
         dataset = f"o{flag:d}"
         _orchard(world, dataset, harvests=60, flag=flag, setting=setting)
@@ -172,19 +173,27 @@ def test_every_surface_withholds_a_flagged_table_under_k(
         [hit] = cast(CatalogHits, found["search"]).hits
         hit_rows = {table.id: table.rows.count for table in hit.tables}
         queue = cast(QueueOut, found["queue"])
-        [unparsed] = [note for note in queue.queue.notes if note.kind == "unparsed"]
+        unparsed = [note for note in queue.queue.notes if note.kind == "unparsed"]
         grade = cast(ColumnDescription, found["harvests.grade"])
         assert rows["trees"] == hit_rows["trees"] == 24
         least = catalog.search_catalog(SearchCatalog.model_validate({"min_rows": 25}))
         if not flag:
             assert rows["harvests"] == hit_rows["harvests"] == 60
-            assert unparsed.count == 3
+            assert [(note.count, note.reference) for note in unparsed] == [
+                (
+                    3,
+                    f"stat:{_latest(world, dataset)}/dataset/report/0?floor={floor}"
+                    if floor is not None
+                    else f"stat:{_latest(world, dataset)}/dataset/report/0",
+                )
+            ]
             assert SUPPRESSED not in _codes(grade.caveats)
             assert dataset in {one.dataset for one in least.hits}
             continue
         assert rows["harvests"] is None
         assert hit_rows["harvests"] is None
-        assert unparsed.count is None
+        assert unparsed == []
+        assert queue.queue.notes == []
         assert dataset not in {one.dataset for one in least.hits}
         assert SUPPRESSED in _codes(described.caveats)
         assert SUPPRESSED in _codes(cast(CatalogHits, found["search"]).caveats)

@@ -35,6 +35,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import partial
 from typing import Literal, cast
 
 from pydantic import JsonValue, TypeAdapter
@@ -54,8 +55,10 @@ from aibi.core.catalog.index import (
     entries,
     kept_statistics,
 )
+from aibi.core.catalog.notes import SERVED_ONLY, TOUCHES, Lineage, Touched, omits, touches
 from aibi.core.catalog.served import leaf_kind_listing
 from aibi.core.engine.assumed import assumed_caveat, reached
+from aibi.core.engine.data import withheld_tables
 from aibi.core.engine.worker import Workers
 from aibi.core.schema.catalog import (
     MAX_HIT_TABLES,
@@ -106,9 +109,10 @@ from aibi.core.schema.pack_api import NOTE_TEXT, PackRegistry
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.schema.semantics import ObservationState
 from aibi.core.store import statistics
-from aibi.core.store.blobs import MissingBlobError
+from aibi.core.store.blobs import CorruptBlobError, MissingBlobError
+from aibi.core.store.build import read_descriptors
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.manifest import Manifest
+from aibi.core.store.manifest import Manifest, hex_of
 from aibi.core.store.proposals import curation_queue as store_queue
 from aibi.core.store.proposals import propose_descriptor as store_propose
 from aibi.core.store.store import Pin, Store, StoreRefused
@@ -734,7 +738,10 @@ class Catalog:
         without a count lists no rows, and no field or proposal carries its evidence, since all
         may quote counts. What is left out is left out before the queue's byte budget is spent
         (``_Public``), and the release is resolved first, so that the queue is the release's
-        whose statistics disclosed it."""
+        whose statistics disclosed it. Where a table is withheld whole (D451), no note its rows
+        can decide is served (``notes.omits``), judged by the descriptors of the served label and
+        of every label before it (``_lineage``), each note's reference is its rank among those
+        served, and the queue carries ``SUPPRESSED`` whatever is left (D453)."""
         release = self._release(request.dataset, request.release)
         assert release.label != "draft", "the queue's request pins a published label"
         with self.store.pin() as pin:
@@ -745,15 +752,64 @@ class Catalog:
         if disclosed is None:
             raise self._uncounted(release.dataset)
         public = _Public(self._references(release.manifest), disclosed, k)
+        withheld = withheld_tables(descriptors, under_k=k is not None)
+        lineage = self._lineage(release) if withheld else SERVED_ONLY
         try:
-            queue = store_queue(self.store, request.dataset, release=release.label, shown=public)
+            queue = store_queue(
+                self.store,
+                request.dataset,
+                release=release.label,
+                shown=public,
+                omit=partial(omits, withheld=withheld, lineage=lineage),
+            )
         except StoreRefused as refused:
             raise self._refused_release(release.dataset, refused.refusal, "/release") from None
+        hidden = _hidden(queue.notes) or bool(withheld)
         return QueueOut(
             queue=queue,
             disclosure=DisclosureOut(min_cell_count=k),
-            caveats=[_suppressed(["/queue/notes"])] if _hidden(queue.notes) else [],
+            caveats=[_suppressed(["/queue/notes"])] if hidden else [],
         )
+
+    def _lineage(self, release: _Release) -> Lineage:
+        """What the ``REPOINTABLE`` subjects touch in every published label of the dataset before
+        ``release``'s, which the writer of its report may have read (D453). Incomplete, from the
+        label table alone, when any of them is withdrawn: a withdrawn label's manifest is never
+        read nor pinned, so no public call holds off its redaction (D300). Otherwise each label's
+        ``touches`` comes from ``notes.TOUCHES`` by its manifest, or from its descriptors' blob,
+        pinned while it is read; one the cache does not hold and that cannot be read (missing,
+        corrupt, refused by today's models or not openable) makes it incomplete. Descriptors
+        alone are read, never a row."""
+        assert isinstance(release.label, int)
+        earlier = [
+            label for label in self.store.labels(release.dataset) if label.label < release.label
+        ]
+        if any(label.withdrawn for label in earlier):
+            return Lineage(None)
+        states: dict[str, Touched] = {}
+        for label in earlier:
+            cached = TOUCHES.get(label.manifest)
+            if cached is not None:
+                states[label.manifest] = cached
+        missing = [label.manifest for label in earlier if label.manifest not in states]
+        if missing:
+            # Not a background pin, as the queue's own pin above: it pins no label the label
+            # table showed withdrawn, whose redaction alone a pin could keep waiting.
+            with self.store.pin() as pin:
+                for manifest in missing:
+                    try:
+                        pin.add(hex_of(manifest))
+                        described = self.store.manifest(manifest).descriptors
+                        pin.add(described)
+                        data = self.store.blobs.read(described)
+                        states[manifest] = touches(read_descriptors(data))
+                    except (MissingBlobError, CorruptBlobError, ValueError, OSError):
+                        # ValueError holds pydantic's ValidationError, and a manifest today's model
+                        # refuses; OSError, a blob that cannot be opened (the store's own reads).
+                        return Lineage(None)
+            for manifest in missing:
+                TOUCHES.put(manifest, states[manifest])
+        return Lineage([states[label.manifest] for label in earlier])
 
     # --- propose_descriptor --------------------------------------------------------------------
 

@@ -46,13 +46,20 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `validate_document`, `count_cohort`, `explain`, `list_analyses` (typed entries),
   `list_leaf_kinds`, `run_analysis`); `core/mcp/` serves them at `/mcp`. `served.py` bounds what
   the two listings serve alike to every call, checked once by the loader for `check` and `serve`.
+  `notes.py` is the public queue's rule for import report notes under *k* (D453: `NOTE_READS`,
+  total over the note kinds; where a table is withheld no note its rows can decide is served,
+  a note on a `rel:`, `cov:` or `ep:` subject judged in the served label and every label before
+  it (`Lineage`; any earlier label withdrawn, judged from the label table and never read, or
+  unreadable: incomplete, so left out; each label's touches in the bounded `TOUCHES`), and
+  the rest are numbered by rank); the operator's queue is the report as written.
 - `core/engine/`: canonicalisation, ids and counts, the reference evaluator, the SQL compiler
   (`sql.py`; `grouped.py` admits grouped coverage to its one-group path, D449), the worker
   that runs a document's queries in a child process (the server's process never loads
   DuckDB), readbacks, the disclosure pass over cohort counts (`suppression.py`), the one
   builder of a declared assumption's caveat (`assumed.py`, D450), and in `data.py` the one
   reading of a table's `withhold_under_k` (`withheld_tables`: under *k* the catalogue serves
-  none of its statistics, the compiler is told none of its rows, D449) and the one predicate of
+  none of its statistics, the compiler is told none of its rows, D449, the public queue serves
+  none of the notes its rows decide, D453) and the one predicate of
   which tables may be the unit (`Units`), which resolution and applicability share (D451; every
   descriptor field derived from any table's rows is still served under *k*, a stated gap, so a
   pack that flags a table declares all of them from the format, never infers them from rows).
@@ -97,12 +104,18 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   entered with `locator.evaluate`, never `fill`, whose step title holds the value, and
   `scan-reporter.ts` fails the run on a secret in the report or in the run's output).
 - `tests/core/domain/`: grouped coverage's one-group path (D449) held to the evaluator over a
-  derived domain, and its cost cells against main's path, and the statements' brute force of a
-  table withheld under *k* (D451); they carry the `domain` marker, which `addopts` deselects, and
-  CI runs them in a job of their own.
+  derived domain, and its cost cells against main's path, the statements' brute force of a
+  table withheld under *k* (D451), and the public queue's class test at full width with the
+  containment brute force and the repointing brute force, and the per-unit calibration over a
+  coverage of a withheld child with the pure brute force to 12 units (D453); they carry the
+  `domain` marker, which `addopts` deselects, and CI runs them in a job of their own.
 - `tests/core/flagsweep/`: the sweep through the tools of every journal of up to four
-  transactions whose entries are withheld under *k* (D451); it carries the `flagsweep` marker,
-  which `addopts` deselects, and CI runs it in a job of its own.
+  transactions whose entries are withheld under *k* (D451; a coverage over the withheld child is
+  held per unit by `tests/core/catalog/test_unit_answers.py`, not swept); it carries the
+  `flagsweep` marker, which `addopts` deselects, and CI runs it in a job of its own.
+- `tests/core/histories/`: the public queue's brute force over label histories (D453), every
+  surface at *k* 2 to 5 of every label of 100 histories; it carries the `histories` marker, which
+  `addopts` deselects, and CI runs it in a job of its own.
 - `tests/packs/onco/siteclass/`: the structural variant site table's class test, every surface under
   *k* = 2 to 5 of studies imported with and without the table (D452); it carries the `siteclass`
   marker, which `addopts` deselects, and CI runs it in a job of its own.
@@ -185,15 +198,16 @@ uv run lint-imports      # core must not import packs; the service layers no web
 uv run pytest tests/core # the core suite must load no pack; it fails if one is loaded
 uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
-uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451)
+uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451), notes (D453)
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class test (D452): ~2 minutes
+uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
-`addopts` deselects the `million`, `measurement`, `mutation`, `domain`, `flagsweep` and `siteclass`
-tests, so without `-m million` (`-m domain`, `-m flagsweep`, `-m siteclass`) that directory selects
-nothing (pytest exits 5).
+`addopts` deselects the `million`, `measurement`, `mutation`, `domain`, `flagsweep`, `siteclass`
+and `histories` tests, so without `-m million` (`-m domain`, `-m flagsweep`, `-m siteclass`,
+`-m histories`) that directory selects nothing (pytest exits 5).
 
 Keep command output out of the context. Run each gate above quietly and read only the end, keeping
 pytest's exit status (a pipe to `tail` would hide it):
