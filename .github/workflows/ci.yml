@@ -209,9 +209,9 @@ jobs:
     # of cells (measured locally under contention), and the statements' brute force of a table
     # withheld under k (D451): about 4.5 minutes, and the public queue's class test, its
     # repointing brute force and the per-unit calibration over a withheld child (D453): about
-    # 13 minutes, on a runner of their own (the whole job 24 min 50 s locally; CI's first measured
-    # run is recorded after this PR's CI); the step has 30 minutes and the job 35 (D340). The
-    # journals' sweep through the tools is flagsweep's, and the label histories are the `histories` job's.
+    # 13 minutes, on a runner of their own (the whole job 24 min 50 s locally, 24.3 on CI's first
+    # run); the step has 30 minutes and the job 35 (D340). The journals' sweep through the tools
+    # is flagsweep's, and the label histories are the `histories` job's.
     runs-on: ubuntu-latest
     timeout-minutes: 35
     defaults:
@@ -325,7 +325,7 @@ jobs:
     name: The public queue over label histories
     # The brute force over label histories of the public queue's lineage (D453): 100 histories,
     # every label served with release= and without, every surface at k = 2 to 5, 8 min 11 s
-    # locally (CI's first measured run is recorded after this PR's CI), on a runner of its own;
+    # locally, 10.8 on CI's first run, on a runner of its own;
     # the step has 15 minutes and the job 20 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 20
