@@ -285,8 +285,9 @@ jobs:
   siteclass:
     name: The class test of the structural variant site table
     # Every whole surface under k = 2 to 5 of 29 studies imported with and without the site table,
-    # with its control, a note mutant and its not_proposed twin (D452, D453): 91 s locally, so
-    # about 1 to 2.3 minutes on CI (main's domain step ran at 0.65 to 0.84 of the local time, its
+    # with its control, a note mutant and its not_proposed twin (D452, D453), and of 28 studies
+    # with and without the table's coverage, with two controls (D454): 306 s locally, so about 3.3
+    # to 7.7 minutes on CI (main's domain step ran at 0.65 to 0.84 of the local time, its
     # retention legs at 1.0 to 1.5), on a runner of its own; the step has 10 minutes and the job
     # 15 (D340).
     runs-on: ubuntu-latest
@@ -307,7 +308,7 @@ jobs:
         run: uv python install
       - name: Install dependencies
         run: uv sync --locked
-      - name: The class test of the structural variant site table (SPEC D452)
+      - name: The class tests of the structural variant site table (SPEC D452, D454)
         id: siteclass
         timeout-minutes: 10
         run: >-

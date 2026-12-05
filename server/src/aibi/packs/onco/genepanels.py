@@ -1,10 +1,11 @@
-"""A study's gene panel definitions and the MAF's coverage (SPEC D448, M4.2b-2b-ii slice B).
+"""A study's gene panel definitions, the MAF's coverage and the SV site table's (SPEC D448,
+M4.2b-2b-ii slice B; D454, M4.2b-2c-2).
 
 Discovery and the importer reach this module through calls that hold no check of their own
-(``entry`` from ``study.discover``; ``definitions``, ``genes``, ``coverage`` and ``covered`` from
-the importer): every check of the ``gene_panels`` directory, of its definitions and of the
-coverage is here, so that ``study``, ``meta`` and ``importer`` gain no check site, and D447's
-matrix reader (``panels``) keeps its own corpus and inventory.
+(``entry`` from ``study.discover``; ``definitions``, ``genes``, ``coverage``, ``sv_coverage`` and
+``covered`` from the importer): every check of the ``gene_panels`` directory, of its definitions
+and of the coverages is here, so that ``study``, ``meta`` and ``importer`` gain no check site, and
+D447's matrix reader (``panels``) keeps its own corpus and inventory.
 
 **The entry** (``entry``, discovery's phase 12): ``gene_panels`` by its exact name; a directory is
 the study's definitions; a file, a symlink or any other kind is ``GENE_PANELS``.
@@ -54,6 +55,21 @@ whose symbol is a defined gene's but for case, width or invisible code points
 problem only withholds the coverage: D448's stated asymmetry), and the two tables' cells, counted
 as the core counts them after the MAF's, past ``import_cells`` are ``TOO_MANY_CELLS``.
 
+**The SV site table's coverage** (``sv_coverage``, D454, after the site table of D452 and before
+the CNA matrix), where the study has definitions and an SV file: each sample is assigned the
+panel its matrix ``structural_variants`` cell names (``Matrix.assigned_sv``), by the rule the
+``mutations`` cells follow (a cell that is no defined ``stable_id`` as written leaves its sample
+out, counted by reason, ``SV_LEFT_OUT``), and the groups are the same definitions' genes, in
+tables of their own (``structural_variant_assignment``, ``structural_variant_groups``); it has no
+row-kind filter. A matrix with no such column, or no sample assigned, gives no coverage (the
+study imports, ``SvCoverage.absent`` says why; never a refusal: the definitions' contract is the
+``mutations`` column). Where it is built, a site whose symbol is a defined gene's but for case,
+width or invisible code points (``mutation.folded``) is ``GENE_SPELLING``, naming the event's
+line and the site's symbol column, and the two tables' cells, counted after the site table's
+with the MAF's and the SV file's, past ``import_cells`` are ``TOO_MANY_CELLS``. Nothing here
+reads a site row but that check: what it builds and every note it gives follow the matrix and the
+definitions alone (D451's pack duty, the site table being withheld under *k*).
+
 No message holds a value read from a file: a file is named as data (``refusals.shown``), a
 place by its line and column. The module keeps no cache past a read (D438): the definitions
 are held while the import runs, bounded as above.
@@ -72,9 +88,12 @@ from aibi.core.schema.limits import MAX_TEXT, ImportLimits
 from aibi.core.schema.pack_api import ConfinedPath, DirectoryEntry, SourceReader
 from aibi.core.schema.refusals import RefusalCode
 from aibi.packs.onco.clinical import spans
-from aibi.packs.onco.mutation import HUGO, STATUS, Defined, Maf, edged
+from aibi.packs.onco.mutation import HUGO, STATUS, Defined, Maf, edged, folded
 from aibi.packs.onco.panels import BOM, NA, REFUSED, TAB, Matrix
 from aibi.packs.onco.refusals import SHOWN_MOST, Code, entry_refused, placed
+from aibi.packs.onco.structural import HUGO as SITE_HUGO
+from aibi.packs.onco.structural import Structural
+from aibi.packs.onco.structural_sites import Sites
 from aibi.packs.onco.text import written
 
 GENE_PANELS = "gene_panels"
@@ -124,6 +143,8 @@ HIDDEN = "."
 BACKUP = "~"
 MUTATION_ASSIGNMENT = "mutation_assignment"
 MUTATION_GROUPS = "mutation_groups"
+SV_ASSIGNMENT = "structural_variant_assignment"
+SV_GROUPS = "structural_variant_groups"
 ASSIGNMENT_CELLS = 2
 """The assignment table's columns: ``sample_id`` and ``panel``."""
 GROUP_CELLS = 2
@@ -209,6 +230,38 @@ LEFT_OUT: Mapping[str, str] = MappingProxyType(
 )
 """The reasons a sample's ``mutations`` cell leaves it out of the assignment (the owner's D7), each
 a note's text whose count D277 suppresses under *k*; the order is the notes'."""
+SV_LEFT_OUT: Mapping[str, str] = MappingProxyType(
+    {
+        "na": (
+            "Samples whose gene panel matrix structural_variants cell is NA, which gives no panel"
+        ),
+        "whole": (
+            "Samples whose gene panel matrix structural_variants cell is WGS, WXS or WXS/WGS, "
+            "which cBioPortal reads as every gene and the pack has no definition of"
+        ),
+        "near": (
+            "Samples whose gene panel matrix structural_variants cell differs from a defined "
+            "panel's stable_id only in case, which the pack reads as no definition"
+        ),
+        "undefined": (
+            "Samples whose gene panel matrix structural_variants cell names no defined panel"
+        ),
+    }
+)
+"""The reasons a sample's ``structural_variants`` cell leaves it out of the SV site table's
+assignment (D454, as ``LEFT_OUT``), with ``LEFT_OUT``'s keys and order."""
+NO_SV_COLUMN = (
+    "the gene panel matrix has no structural_variants column, so no sample is assigned a panel "
+    "for them (a gene_panel key of the SV meta file is never read)"
+)
+NO_SV_SAMPLE = (
+    "no sample's gene panel matrix structural_variants cell is a defined stable_id, so no sample "
+    "is assigned a panel for them"
+)
+MISSPELLED = (
+    "the gene symbol is a defined gene's but for case, width or invisible code points, and not as "
+    "the definition writes it"
+)
 
 
 @dataclass(frozen=True)
@@ -237,6 +290,29 @@ class Definitions:
     def groups(self) -> tuple[tuple[str, str], ...]:
         """The groups table's rows: each definition's ``stable_id`` and each of its genes."""
         return tuple((panel.stable_id, gene) for panel in self.panels for gene in panel.genes)
+
+
+@dataclass(frozen=True)
+class SvCoverage:
+    """The SV site table's coverage (D454): the definitions, the samples their matrix
+    ``structural_variants`` cell assigns a defined panel (``assignment``, in the matrix's order),
+    those it leaves out by reason (``left``, keys of ``SV_LEFT_OUT``, counts above 0), the
+    definitions no sample is assigned (``unused``), and, where no coverage is built, why
+    (``absent``: no ``structural_variants`` column, or no sample assigned)."""
+
+    definitions: Definitions
+    assignment: tuple[tuple[str, str], ...]
+    left: tuple[tuple[str, int], ...]
+    unused: int
+    absent: str | None
+
+    @property
+    def cells(self) -> int:
+        """The cells the core counts for the coverage's two tables, or none where absent."""
+        if self.absent is not None:
+            return 0
+        groups = self.definitions.groups
+        return ASSIGNMENT_CELLS * max(1, len(self.assignment)) + GROUP_CELLS * max(1, len(groups))
 
 
 @dataclass(frozen=True)
@@ -569,20 +645,7 @@ def definitions(
                     "lists a gene that differs from a gene of the definitions only in case",
                 )
         panels.append(panel)
-    defined = {panel.stable_id for panel in panels}
-    assignment: list[tuple[str, str]] = []
-    counts = dict.fromkeys(LEFT_OUT, 0)
-    for sample, cell in matrix.assigned:
-        if cell in defined:
-            assignment.append((sample, cell))
-        elif cell == NA:
-            counts["na"] += 1
-        elif cell in WHOLE:
-            counts["whole"] += 1
-        elif cell.lower() in ids:
-            counts["near"] += 1
-        else:
-            counts["undefined"] += 1
+    assignment, counts = _assigned(matrix.assigned, panels)
     if not assignment:
         raise entry_refused(
             "GENE_PANELS",
@@ -590,15 +653,47 @@ def definitions(
             "holds gene panel definitions, and no sample's mutations cell in the gene panel "
             "matrix is a defined stable_id",
         )
-    used_ids = {panel for _, panel in assignment}
     longest = max(len(gene) for gene in genes.values())
     return Definitions(
         tuple(panels),
-        tuple(assignment),
-        tuple((reason, count) for reason, count in counts.items() if count),
-        sum(1 for panel in panels if panel.stable_id not in used_ids),
+        assignment,
+        counts,
+        _unused(panels, assignment),
         Defined(MappingProxyType(genes), frozenset(genes.values()), longest),
     )
+
+
+def _assigned(
+    cells: tuple[tuple[str, str], ...], panels: list[Definition] | tuple[Definition, ...]
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, int], ...]]:
+    """The samples whose matrix cell is a defined ``stable_id`` as written, in the matrix's order,
+    and the others counted by reason (the keys of ``LEFT_OUT``, counts above 0, in its order):
+    ``NA``; ``WGS``, ``WXS`` or ``WXS/WGS``; a cell equal to a defined id in lower case; any other
+    (the owner's D7)."""
+    defined = {panel.stable_id for panel in panels}
+    lowered = {panel.stable_id.lower() for panel in panels}
+    assignment: list[tuple[str, str]] = []
+    counts = dict.fromkeys(LEFT_OUT, 0)
+    for sample, cell in cells:
+        if cell in defined:
+            assignment.append((sample, cell))
+        elif cell == NA:
+            counts["na"] += 1
+        elif cell in WHOLE:
+            counts["whole"] += 1
+        elif cell.lower() in lowered:
+            counts["near"] += 1
+        else:
+            counts["undefined"] += 1
+    return tuple(assignment), tuple((reason, count) for reason, count in counts.items() if count)
+
+
+def _unused(
+    panels: list[Definition] | tuple[Definition, ...], assignment: tuple[tuple[str, str], ...]
+) -> int:
+    """The definitions no sample of ``assignment`` is assigned."""
+    used = {panel for _, panel in assignment}
+    return sum(1 for panel in panels if panel.stable_id not in used)
 
 
 def genes(found: Definitions | None) -> Defined | None:
@@ -657,8 +752,7 @@ def coverage(
             maf.name,
             maf.misspelled_line,
             hugo,
-            "the gene symbol is a defined gene's but for case, width or invisible code points, "
-            "and not as the definition writes it",
+            MISSPELLED,
         )
     left = limits.import_cells - cells_before - maf.cells
     assignment = ASSIGNMENT_CELLS * max(1, len(found.assignment))
@@ -676,8 +770,59 @@ def coverage(
     return Coverage(found, record_filter, unset, outside, None)
 
 
-def covered(found: Coverage | None) -> int:
-    """The cells the core counts for the coverage's tables, or none."""
+def sv_coverage(
+    found: Definitions | None,
+    matrix: Matrix | None,
+    files: tuple[Maf | None, Structural | None],
+    sites: Sites | None,
+    limits: ImportLimits,
+    cells_before: int,
+) -> SvCoverage | None:
+    """The SV site table's coverage from the definitions ``found`` and the matrix's
+    ``structural_variants`` cells (D454), after the site table ``sites`` and before the CNA
+    matrix, or ``None`` where the study has no definitions or no SV file. With no such column, or
+    no sample assigned, it is absent (``SvCoverage.absent``) and the study imports without it;
+    where it is built, a site whose symbol is a defined gene's but for case, width or invisible
+    code points is ``GENE_SPELLING`` (the first in the file's order, naming the event's line and
+    the site's symbol column), and the coverage's cells counted after ``cells_before`` and the
+    cells of ``files`` (the MAF's and the SV file's, each where read) past ``import_cells`` are
+    ``TOO_MANY_CELLS``, naming the table that passes them."""
+    if found is None or sites is None:
+        return None
+    sv = files[1]
+    assert sv is not None, "a site table is read only from an SV file"
+    assert matrix is not None, "definitions are read only beside a matrix"
+    if matrix.assigned_sv is None:
+        return SvCoverage(found, (), (), 0, NO_SV_COLUMN)
+    assignment, left = _assigned(matrix.assigned_sv, found.panels)
+    if not assignment:
+        return SvCoverage(found, (), left, 0, NO_SV_SAMPLE)
+    defined = found.defined
+    names = [column.name for column in sv.columns]
+    first = sv.settings.skip_rows + 2
+    for index, (_, site, gene, _) in enumerate(sites.rows):
+        if gene in defined.listed:
+            continue
+        key = folded(gene, defined.longest)
+        if key is not None and key in defined.lowered:
+            column = names.index(SITE_HUGO[site - 1]) + 1
+            raise placed("GENE_SPELLING", sv.name, first + index // 2, column, MISSPELLED)
+    counted = sum(file.cells for file in files if file is not None)
+    left_cells = limits.import_cells - cells_before - counted
+    cells = ASSIGNMENT_CELLS * max(1, len(assignment))
+    for table, total in (
+        (SV_ASSIGNMENT, cells),
+        (SV_GROUPS, cells + GROUP_CELLS * max(1, len(found.groups))),
+    ):
+        if total > left_cells:
+            raise entry_refused(
+                "TOO_MANY_CELLS", table, "takes the study's files past the cells an import may"
+            )
+    return SvCoverage(found, assignment, left, _unused(found.panels, assignment), None)
+
+
+def covered(found: Coverage | SvCoverage | None) -> int:
+    """The cells the core counts for a coverage's tables, or none."""
     return 0 if found is None else found.cells
 
 
@@ -690,13 +835,18 @@ __all__ = [
     "MUTATION_ASSIGNMENT",
     "MUTATION_GROUPS",
     "PANEL_GENES_MOST",
+    "SV_ASSIGNMENT",
+    "SV_GROUPS",
+    "SV_LEFT_OUT",
     "Coverage",
     "Definition",
     "Definitions",
+    "SvCoverage",
     "coverage",
     "covered",
     "definitions",
     "entry",
     "genes",
     "parse",
+    "sv_coverage",
 ]

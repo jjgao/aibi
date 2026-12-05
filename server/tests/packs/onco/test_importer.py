@@ -37,7 +37,7 @@ from aibi.core.store.edits import EditRefused
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
-BY = "importer:onco@0.12.0"
+BY = "importer:onco@0.13.0"
 
 
 def copy_demo(world: Any, name: str = "demo") -> Path:
@@ -109,6 +109,8 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
         "gene_panel_matrix",
         "mutation_assignment",
         "mutation_groups",
+        "structural_variant_assignment",
+        "structural_variant_groups",
     }
     patients = found["patients"]
     assert isinstance(patients, TableDescriptor)
@@ -167,6 +169,10 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
         "structural_variant_sites.site": "integer",
         "structural_variant_sites.gene": "string",
         "structural_variant_sites.sv_status": "category",
+        "structural_variant_assignment.sample_id": "string",
+        "structural_variant_assignment.panel": "string",
+        "structural_variant_groups.panel": "string",
+        "structural_variant_groups.gene": "string",
         "cna_calls.sample_id": "string",
         "cna_calls.gene": "string",
         "cna_calls.cna": "category",
@@ -217,6 +223,8 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
         "cna_groups",
         "mutation_assignment",
         "mutation_groups",
+        "structural_variant_assignment",
+        "structural_variant_groups",
     }
     os_months = found["patients.os_months"]
     assert isinstance(os_months, ColumnDescriptor)
@@ -244,6 +252,8 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
 
 
 DEMO_NOTES = [
+    "gap cov:structural_variant_sites.sample_id: Child rows whose parent the coverage does not "
+    "list; they are kept, as evidence (4; rows [3, 4, 5, 6])",
     "not_proposed cna_calls.cna: The column \u00abcna\u00bb holds -1.5, as the matrix writes it; "
     "cBioPortal's loader is said to read it as -2 (not verified against its source), which the "
     "column's value map states, for a curator to assert (1; rows [])",
@@ -251,6 +261,8 @@ DEMO_NOTES = [
     "gives no panel (7; rows [])",
     "not_proposed patients.sex: The column \u00abSEX\u00bb has cells with spaces around them, "
     "read as written; cBioPortal trims them, and trimming is not proposed (1; rows [7])",
+    "not_proposed structural_variant_assignment: Samples whose gene panel matrix "
+    "structural_variants cell is NA, which gives no panel (7; rows [])",
     "reshaped cna_calls.cna: Source cells the pack's importer dropped because their value means "
     "nothing there: \u00ab0\u00bb (20; rows [])",
     "reshaped cna_calls.cna: Empty source cells the pack's importer dropped as not assessed; the "
@@ -259,7 +271,9 @@ DEMO_NOTES = [
     "datatype, which are UNKNOWN (1; rows [5])",
 ]
 """The demo study's notes, exactly, in order: nothing is noted of a key column, of a column that
-reads clean or of a table, and each note is the template's text with its data."""
+reads clean or of a table, and each note is the template's text with its data; the gate's gap note
+on the site table's coverage (D454) counts the sites of the two unassigned samples' events, a
+core note D453 leaves out of the public queue under *k*."""
 
 
 def test_the_demo_study_s_notes_are_exactly_these(world: Any, registry: PackRegistry) -> None:

@@ -77,8 +77,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   rows an event that the pack flags `withhold_under_k` and declares from the format alone
   (`structural_sites.py`, a second pass over the file's bytes; D452), discrete copy-number matrix
   (`cna.py`; D446), gene panel matrix (`panels.py`; D447, a table) and gene panel definitions, which
-  give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448); a category
-  `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
+  give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448) and the site table
+  its grouped coverage by the matrix's `structural_variants` column, with no filter (`sv_coverage`;
+  D454); a category `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
   (`mutation.status_reading`; D450, slice C2). It
   imports the pack API and, of the rest of
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
@@ -116,9 +117,10 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
 - `tests/core/histories/`: the public queue's brute force over label histories (D453), every
   surface at *k* 2 to 5 of every label of 100 histories; it carries the `histories` marker, which
   `addopts` deselects, and CI runs it in a job of its own.
-- `tests/packs/onco/siteclass/`: the structural variant site table's class test, every surface under
-  *k* = 2 to 5 of studies imported with and without the table (D452); it carries the `siteclass`
-  marker, which `addopts` deselects, and CI runs it in a job of its own.
+- `tests/packs/onco/siteclass/`: the structural variant site table's class tests, every surface under
+  *k* = 2 to 5 of studies imported with and without the table (D452), and with and without its
+  coverage (D454); they carry the `siteclass` marker, which `addopts` deselects, and CI runs them
+  in a job of its own.
 - `tests/core/determinism/`: thread-count determinism tests (§9.3, D372) over an orchard of a
   million trees; they carry the `million` marker, which `addopts` deselects, and CI runs them in a
   job of their own.
@@ -200,7 +202,7 @@ uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
 uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451), notes (D453)
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
-uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class test (D452): ~2 minutes
+uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454): ~5 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```

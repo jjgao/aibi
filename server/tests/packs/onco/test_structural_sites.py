@@ -809,7 +809,7 @@ def test_the_site_table_s_six_descriptors_are_pinned(tmp_path: Path) -> None:
         assert _entries(result, _site_id) == SITE_DESCRIPTORS, name
         for descriptor in result.descriptors:
             if _site_id(descriptor.id):
-                assert {e.by for e in descriptor.curation.values()} == {"importer:onco@0.12.0"}
+                assert {e.by for e in descriptor.curation.values()} == {"importer:onco@0.13.0"}
 
 
 SV_NAMES = ("data_structural_variants.txt", "Data_SV.tsv", "data sv.txt", "data sv \u00e9.txt")
@@ -1209,6 +1209,9 @@ def test_erasing_a_sample_with_site_rows_follows_the_site_table_s_relationship(
 SERVER = HERE.parents[2]
 REPORT = SERVER.parent / ".github" / "scripts" / "siteclass_report.py"
 CLASS_TEST = "test_no_surface_under_k_splits_what_a_site_less_build_serves_alike"
+COVERAGE_CLASS_TEST = "test_no_surface_under_k_splits_what_a_coverage_less_build_serves_alike"
+"""The site table's class test (D452) and its coverage's (D454), named apart so that the report
+check sees each."""
 
 
 def _report_xml(path: Path, cases: Sequence[tuple[str, str]]) -> Path:
@@ -1224,22 +1227,26 @@ def test_the_siteclass_job_s_report_check_refuses_all_but_a_whole_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``siteclass_report.py``, run from ``server/`` as the job runs it: it expects every test
-    function of ``tests/packs/onco/siteclass`` (the class test), and passes a report of it passed;
-    it fails (exit 1) on a skipped, failed or errored case, a pass with a teardown error, an empty
-    report, another test's name or the name with a suffix, and a missing report."""
+    function of ``tests/packs/onco/siteclass`` (the site table's class test and its coverage's),
+    and passes a report of both passed; it fails (exit 1) on one of them alone, a skipped, failed
+    or errored case, a pass with a teardown error, an empty report, another test's name or the
+    name with a suffix, and a missing report."""
     script = _load_path(REPORT, "siteclass_report")
     monkeypatch.chdir(SERVER)
-    assert script.expected() == {CLASS_TEST}
+    assert script.expected() == {CLASS_TEST, COVERAGE_CLASS_TEST}
+    other = (COVERAGE_CLASS_TEST, "")
     passed = (CLASS_TEST, "")
-    assert script.main(str(_report_xml(tmp_path / "pass.xml", [passed]))) == 0
+    assert script.main(str(_report_xml(tmp_path / "pass.xml", [passed, other]))) == 0
+    assert script.main(str(_report_xml(tmp_path / "one.xml", [passed]))) == 1
+    assert script.main(str(_report_xml(tmp_path / "other.xml", [other]))) == 1
     broken = {
-        "skipped": [(CLASS_TEST, "<skipped/>")],
-        "failed": [(CLASS_TEST, "<failure/>")],
-        "errored": [(CLASS_TEST, "<error/>")],
-        "a pass and a teardown error": [passed, (CLASS_TEST, "<error/>")],
+        "skipped": [(CLASS_TEST, "<skipped/>"), other],
+        "failed": [(CLASS_TEST, "<failure/>"), other],
+        "errored": [(CLASS_TEST, "<error/>"), other],
+        "a pass and a teardown error": [passed, other, (CLASS_TEST, "<error/>")],
         "empty": [],
-        "another test": [("test_something_else", "")],
-        "a suffix": [(CLASS_TEST + "_suffix", "")],
+        "another test": [("test_something_else", ""), other],
+        "a suffix": [(CLASS_TEST + "_suffix", ""), other],
     }
     for name, cases in broken.items():
         assert script.main(str(_report_xml(tmp_path / "broken.xml", cases))) == 1, name

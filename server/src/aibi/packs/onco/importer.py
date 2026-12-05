@@ -1,5 +1,5 @@
 """The oncology pack's importer of a cBioPortal study directory (SPEC §10.1, §13.1, D409, D444,
-D445, D446, D452; M4.2a-1b, M4.2b-1b, M4.2b-4, M4.2b-3, M4.2b-2c-1).
+D445, D446, D452, D454; M4.2a-1b, M4.2b-1b, M4.2b-4, M4.2b-3, M4.2b-2c-1, M4.2b-2c-2).
 
 ``OncoImporter.import_source`` is ``PACK.importer``'s: it discovers the study (``study.discover``,
 D409's phases, which refuse or let the reader's refusal out), reads the patient file, when the
@@ -9,7 +9,8 @@ has a ``case_lists`` directory (``caselists.read``), then the MAF when it has a 
 (``mutation.read``, at ``import_bytes``), then the SV file when it has an SV meta
 (``structural.imported``, which holds every check of it, D445), then the SV file's sites, read
 again from its bytes into a table of two rows an event (``structural_sites.imported``, whose one
-check is the cell bound, D452), then the discrete copy-number
+check is the cell bound, D452), then the site table's coverage (``genepanels.sv_coverage``, D454),
+then the discrete copy-number
 matrix when it has a discrete CNA meta (``cna.imported``, which holds every check of it and of the
 ``<study>_cna`` case list it needs, D446), and describes them (``build.describe``), the matrix's
 table with what it dropped (``ImportResult.reshaped``, D401). A study with a
@@ -23,7 +24,10 @@ directory (D448) is read after the matrix and before the MAF (``genepanels.defin
 reader compares each symbol with the defined genes; the MAF's coverage is decided after the MAF
 (``genepanels.coverage``: built, withheld, or refused), and its cells are counted before the SV
 file's and the CNA matrix's, so that the pack's ``TOO_MANY_CELLS`` comes before the core's; the
-site table's cells are counted after the SV file's and before the CNA matrix's.
+site table's cells are counted after the SV file's and before the CNA matrix's. The site table's
+coverage from the same definitions and the matrix's ``structural_variants`` cells
+(``genepanels.sv_coverage``, D454: built, absent, or refused) is decided after the site table, and
+its cells are counted before the CNA matrix's.
 Every note, discovery's first, goes through one ``notes.Budget``. It returns the importer's
 result, which the core checks (``importers.checks``), or raises ``Refused`` with one of
 ``refusals.CODES``; what the reader refuses passes out as the reader's instance.
@@ -63,7 +67,7 @@ from aibi.packs.onco.notes import Budget
 from aibi.packs.onco.refusals import entry_refused
 from aibi.packs.onco.study import ClinicalMeta, MutationMeta, discover
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 """The pack's version, which its manifest states and its curation entries name."""
 BY = f"importer:{PACK_ID}@{VERSION}"
 NO_LOCATION = (
@@ -168,6 +172,7 @@ class OncoImporter:
             identifier,
             study.mutation,
             options.previous,
+            study.structural,
         )
         cells += panels.counted(matrix)
         definitions = genepanels.definitions(
@@ -184,6 +189,10 @@ class OncoImporter:
         )
         sites = structural_sites.imported((maf, sv), options.limits, cells)
         cells += structural_sites.counted(sites)
+        sv_covered = genepanels.sv_coverage(
+            definitions, matrix, (maf, sv), sites, options.limits, cells
+        )
+        cells += genepanels.covered(sv_covered)
         copies = cna.imported(
             reader, study.cna, sample.samples, options.limits, cells, (maf, sv), lists, identifier
         )
@@ -206,6 +215,7 @@ class OncoImporter:
             copy_number=copies,
             matrix=matrix,
             coverage=covered,
+            sv_coverage=sv_covered,
         )
         budget = Budget()
         budget.add(study.notes)
