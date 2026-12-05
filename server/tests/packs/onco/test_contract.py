@@ -24,7 +24,7 @@ from typing import Any
 from aibi.core.schema.descriptors import ConceptDescriptor
 from aibi.core.schema.pack_api import PackRegistry
 
-MANIFEST = {"id": "onco", "version": "0.12.0", "results_version": 1, "requires_core": ">=0.0.1"}
+MANIFEST = {"id": "onco", "version": "0.13.0", "results_version": 1, "requires_core": ">=0.0.1"}
 
 TEXTS = {
     "onco:patient": ("Patient", "Rows are patients: the people a study follows."),
@@ -70,6 +70,16 @@ TEXTS = {
     "onco:mutation_group": (
         "Mutation panel gene",
         "Rows are the genes a gene panel definition lists, one row per panel and gene.",
+    ),
+    "onco:structural_variant_assignment": (
+        "Structural variant panel assignment",
+        "Rows assign a sample to the gene panel its structural variants were called on, by a gene "
+        "panel definition's stable_id.",
+    ),
+    "onco:structural_variant_group": (
+        "Structural variant panel gene",
+        "Rows are the genes a gene panel definition lists, one row per panel and gene, for the "
+        "structural variants' coverage.",
     ),
     "onco:gene_panel_matrix": (
         "Gene panel matrix",
@@ -120,6 +130,8 @@ SORTS = {
     "onco:cna_group": "table",
     "onco:mutation_assignment": "table",
     "onco:mutation_group": "table",
+    "onco:structural_variant_assignment": "table",
+    "onco:structural_variant_group": "table",
     "onco:gene_panel_matrix": "table",
     "onco:gene_symbol": "value",
     "onco:sample_type": "value",

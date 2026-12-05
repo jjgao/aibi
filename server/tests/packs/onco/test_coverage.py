@@ -43,7 +43,7 @@ from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.pack_api import PackRegistry, Refused
 
 HERE = Path(__file__).resolve().parent
-BY = "importer:onco@0.12.0"
+BY = "importer:onco@0.13.0"
 NEW = (
     "mutation_assignment",
     "mutation_assignment.sample_id",
@@ -1214,6 +1214,26 @@ def test_a_symbol_spelled_otherwise_refuses_only_a_built_coverage(tmp_path: Path
     assert outcome(tmp_path / "e", longer) == "ok"
 
 
+def test_the_sv_study_s_cells(tmp_path: Path) -> None:
+    """``SV_OK_CELLS`` is the ``sv ok`` study's cells but one, as the core counts them, so the
+    battery's limit stops the SV site table's groups table (D454)."""
+    from aibi.core.importers import checks as core_checks
+
+    result = imported(tmp_path / "a", sv_study(), limits=ImportLimits(import_cells=10**6))
+    assert not isinstance(result, tuple)
+    assert "cov:structural_variant_sites.sample_id" in {d.id for d in result.descriptors}
+    low, high = 1, 10**6
+    while low < high:
+        middle = (low + high) // 2
+        try:
+            core_checks._limits(result, ImportLimits(import_cells=middle))  # pyright: ignore[reportPrivateUsage]
+        except Exception:
+            low = middle + 1
+        else:
+            high = middle
+    assert low - 1 == SV_OK_CELLS
+
+
 def test_the_coverage_s_cells_are_counted_before_the_core_s(tmp_path: Path) -> None:
     """The pack counts the coverage's cells as the core does (two a row of each table) after the
     MAF's and before the SV file's and the CNA matrix's: ``TOO_MANY_CELLS`` naming the table that
@@ -1449,8 +1469,10 @@ def test_erasing_a_sample_with_an_assignment_row(world: Any, registry: PackRegis
 def test_the_demo_study_s_coverage(world: Any, registry: PackRegistry, notes_of: Any) -> None:
     """The demo study (synthetic ``gene_panels/`` of ``IMPACT468`` and ``IMPACT341``, a MAF of two
     rows of one class and no ``Mutation_Status``) is built with a class-only filter, its seven
-    ``NA`` samples noted; with one MAF row its class column is a ``string`` by D228 and the
-    coverage is withheld (errata v10), noted."""
+    ``NA`` samples noted, and its SV site table's coverage from the same panels (D454: the demo's
+    ``structural_variants`` cells are its ``mutations`` cells, and both panels list ALK); with one
+    MAF row its class column is a ``string`` by D228 and the coverage is withheld (errata v10),
+    noted."""
     import shutil
 
     target = world.root / "imports" / "demo"
@@ -1471,9 +1493,22 @@ def test_the_demo_study_s_coverage(world: Any, registry: PackRegistry, notes_of:
         for r in release.tables["mutation_groups"].rows
     )
     assert groups == sorted(
-        [("IMPACT341", gene) for gene in ("TP53", "KRAS", "EGFR")]
-        + [("IMPACT468", gene) for gene in ("TP53", "KRAS", "EGFR", "BRAF", "PIK3CA", "PTEN")]
+        [("IMPACT341", gene) for gene in ("TP53", "KRAS", "EGFR", "ALK")]
+        + [
+            ("IMPACT468", gene)
+            for gene in ("TP53", "KRAS", "EGFR", "BRAF", "PIK3CA", "PTEN", "ALK", "EML4")
+        ]
     )
+    sv_assigned = sorted(
+        (str(r["sample_id"].value), str(r["panel"].value))
+        for r in release.tables["structural_variant_assignment"].rows
+    )
+    assert sv_assigned == assigned
+    sv_groups = sorted(
+        (str(r["panel"].value), str(r["gene"].value))
+        for r in release.tables["structural_variant_groups"].rows
+    )
+    assert sv_groups == groups
     one = world.root / "imports" / "demo_one"
     shutil.copytree(FIXTURE, one)
     lines = (one / "data_mutations.txt").read_bytes().splitlines(keepends=True)
@@ -1623,6 +1658,8 @@ def battery(root: Path) -> dict[str, Any]:
         meta_expression_DOT_txt=other.encode(),
         d_mrna_DOT_txt=b"x\n",
     )
+    cases["sv ok"] = sv_study()
+    cases["sv spelling"] = sv_study(data_sv_DOT_txt=c.SV.replace(b"ALK", b"braf"))
     return {
         name: directory(root / f"c{index}", files)
         for index, (name, files) in enumerate(cases.items())
@@ -1632,6 +1669,28 @@ def battery(root: Path) -> dict[str, Any]:
 OK_CELLS = 85
 """The cells of the ``ok`` study but one (``test_the_coverage_s_cells_are_counted_before_the_
 core_s`` holds that count to the core's): its groups table passes the limit."""
+SV_OK_CELLS = 110
+"""The cells of the ``sv ok`` study but one (``test_the_sv_study_s_cells`` holds that count to
+the core's): the SV site table's groups table passes the limit (D454)."""
+
+
+def sv_study(**over: Any) -> dict[str, Any]:
+    """The ``ok`` study with an SV file (one EML4-ALK event in S1) and the matrix's
+    ``structural_variants`` column (S1 and S3 on ``IMPACT1``, S2 ``NA``), so that the SV site
+    table's coverage is built (D454)."""
+    c = corpus()
+    header = ("SAMPLE_ID", "mutations", "structural_variants")
+    rows = [header, ("S1", "IMPACT1", "IMPACT1"), ("S2", "IMPACT1", "NA"), ("S3", "NA", "IMPACT1")]
+    files: dict[str, Any] = {
+        "meta_sv_DOT_txt": c.SV_META,
+        "data_sv_DOT_txt": c.SV,
+        "data_gene_panel_matrix_DOT_txt": c.tsv(rows),
+    }
+    return base(**{**files, **over})
+
+
+LIMITED = {"ok": OK_CELLS, "sv ok": SV_OK_CELLS}
+"""The cases imported at a cell limit, which their coverage's groups table passes."""
 
 
 def outcomes(written: Mapping[str, Path]) -> dict[str, Any]:
@@ -1641,7 +1700,7 @@ def outcomes(written: Mapping[str, Path]) -> dict[str, Any]:
     onco = importlib.import_module("aibi.packs.onco")
     found: dict[str, Any] = {}
     for name, place in written.items():
-        limits = ImportLimits(import_cells=OK_CELLS) if name == "ok" else ImportLimits()
+        limits = ImportLimits(import_cells=LIMITED[name]) if name in LIMITED else ImportLimits()
         confinement = Confinement.of(place.parent)
         options = ImportOptions(
             dataset="s", reader=confinement, limits=limits, at="2026-01-01T00:00:00Z"
@@ -1649,7 +1708,10 @@ def outcomes(written: Mapping[str, Path]) -> dict[str, Any]:
         try:
             result = onco.PACK.importer.import_source(confinement.confine(place), options)
             found[name] = sorted(
-                d.id for d in result.descriptors if d.id.startswith(("mutation_", "cov:mutations"))
+                d.id
+                for d in result.descriptors
+                if d.id.startswith(("mutation_", "cov:", "structural_variant_a"))
+                or d.id.startswith("structural_variant_g")
             )
         except (Refused, ImportRefused) as error:
             found[name] = message(error)
@@ -1676,11 +1738,16 @@ def test_dropping_any_check_of_the_definitions_changes_an_outcome(tmp_path: Path
     written = battery(tmp_path)
     expected = outcomes(written)
     assert expected["ok"][0] == "onco.TOO_MANY_CELLS"
+    assert expected["sv ok"] == (
+        "onco.TOO_MANY_CELLS",
+        "«structural_variant_groups» takes the study's files past the cells an import may",
+    )
+    assert expected["sv spelling"][0] == "onco.GENE_SPELLING"
     assert expected["withheld"] == []
     names = ("genepanels", "study", "importer")
     pack = {name: importlib.import_module(f"aibi.packs.onco.{name}") for name in names}
     found = walker().checks("genepanels")
-    assert len(found) >= 29
+    assert len(found) >= 31
     survivors = []
     for check in found:
         with walker().dropped(check, pack):

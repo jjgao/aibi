@@ -7,8 +7,9 @@ concept's ``version`` is bumped when its fields change, each with a pack version
   ``onco:mutation``, ``onco:case_list`` and ``onco:case_list_member``, from 0.5.0 (D445)
   ``onco:structural_variant``, from 0.6.0 (D446) ``onco:cna_call``, ``onco:cna_assignment``
   and ``onco:cna_group``, from 0.7.0 (D447) ``onco:gene_panel_matrix``, and from 0.10.0 (D448)
-  ``onco:mutation_assignment`` and ``onco:mutation_group``, and from 0.12.0 (D452)
-  ``onco:structural_variant_site``.
+  ``onco:mutation_assignment`` and ``onco:mutation_group``, from 0.12.0 (D452)
+  ``onco:structural_variant_site``, and from 0.13.0 (D454) ``onco:structural_variant_assignment``
+  and ``onco:structural_variant_group``.
 - **Values:**
   - ``onco:gene_symbol``, with neither units nor permissible values;
   - ``onco:sample_type``, cBioPortal's seven ``Sample.Type`` constants, labelled with its display
@@ -250,6 +251,20 @@ CONCEPTS: tuple[ConceptDescriptor, ...] = (
         "onco:mutation_group",
         "Mutation panel gene",
         "Rows are the genes a gene panel definition lists, one row per panel and gene.",
+        "table",
+    ),
+    _concept(
+        "onco:structural_variant_assignment",
+        "Structural variant panel assignment",
+        "Rows assign a sample to the gene panel its structural variants were called on, by a gene "
+        "panel definition's stable_id.",
+        "table",
+    ),
+    _concept(
+        "onco:structural_variant_group",
+        "Structural variant panel gene",
+        "Rows are the genes a gene panel definition lists, one row per panel and gene, for the "
+        "structural variants' coverage.",
         "table",
     ),
     _concept(

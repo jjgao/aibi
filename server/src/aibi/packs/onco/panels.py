@@ -8,7 +8,11 @@ Discovery and the importer reach this module through calls that hold no check of
 file is here. The matrix is a table and nothing more (D447): it declares no coverage, reads no
 gene panel definition and claims nothing about what a panel assays. From D448 it hands its rows'
 ``mutations`` cells to ``genepanels`` (``Matrix.assigned``), which reads the study's definitions
-and builds the MAF's coverage from them; ``used`` takes the ``gene_panels`` entry too.
+and builds the MAF's coverage from them; ``used`` takes the ``gene_panels`` entry too. From D454
+it hands, where the study has an SV meta, its rows' ``structural_variants`` cells too
+(``Matrix.assigned_sv``), from which ``genepanels`` builds the SV site table's coverage; that
+column is checked for nothing more than any other (the reference checks the MAF's column alone,
+V:3343-3433), so the matrix gains no check.
 
 **The meta** (``discovered``, after the discrete copy-number meta's): a second matrix meta is
 ``DUPLICATE_PROFILE_META`` (the reference validates neither, V:5582); the data file is resolved
@@ -118,6 +122,10 @@ SAMPLE_ID = "SAMPLE_ID"
 MAF_COLUMN = "mutations"
 """The column the reference reads as the MAF's: the ``stable_id`` a ``MUTATION_EXTENDED:MAF`` meta
 must hold (C:747), where the study has one (V:3363-3369)."""
+SV_COLUMN = "structural_variants"
+"""The column of the SV profile: the ``stable_id`` a ``STRUCTURAL_VARIANT:SV`` meta must hold
+(``structural``, D445), whose cells assign the SV site table's panels where the study has an SV
+meta (D454)."""
 NA = "NA"
 """The cell that gives no panel, exactly as written (V:3420): a declared missing code, UNKNOWN."""
 SNIFFED_LINES = 5
@@ -275,6 +283,10 @@ class Matrix:
     assigned: tuple[tuple[str, str], ...] | None = None
     """Each row's sample id and its ``mutations`` cell, in the file's order, where the study has a
     mutation meta and the matrix the column ``mutations``; ``None`` otherwise (D448)."""
+    assigned_sv: tuple[tuple[str, str], ...] | None = None
+    """Each row's sample id and its ``structural_variants`` cell, in the file's order, where the
+    study has an SV meta and the matrix the column ``structural_variants``; ``None`` otherwise
+    (D454)."""
 
     @property
     def cells(self) -> int:
@@ -372,8 +384,10 @@ class _Reading:
         limits: ImportLimits,
         cells_before: int,
         previous: Sequence[tuple[str, str]] | None = None,
+        structural: bool = False,
     ) -> None:
         self.name = name
+        self.structural = structural
         self.previous = previous
         self.samples = samples
         self.profiles = found
@@ -388,8 +402,10 @@ class _Reading:
         self.rows = 0
         self.joined = ""
         self.maf: int | None = None
+        self.sv: int | None = None
         self.seen: set[str] = set()
         self.assigned: list[tuple[str, str]] = []
+        self.assigned_sv: list[tuple[str, str]] = []
         self.distinct: list[set[str | bytes]] = []
         self.present: list[int] = []
 
@@ -456,6 +472,8 @@ class _Reading:
         self.names = names
         self.joined = line
         self.maf = names.index(maf) if maf in names else None
+        sv = SV_COLUMN if self.structural else None
+        self.sv = names.index(sv) if sv in names else None
         self.distinct = [set() for _ in names]
         self.present = [0 for _ in names]
         return None
@@ -511,6 +529,8 @@ class _Reading:
         self.seen.add(fields[0])
         if self.maf is not None:
             self.assigned.append((fields[0], fields[self.maf]))
+        if self.sv is not None:
+            self.assigned_sv.append((fields[0], fields[self.sv]))
         for index in range(1, self.width):
             cell = fields[index]
             if cell == NA:
@@ -584,8 +604,15 @@ class _Reading:
             category = 0 < distinct <= CATEGORY_VALUES and 2 * distinct <= self.present[index]
             columns.append(MatrixColumn(name, category))
         assigned = None if self.maf is None else tuple(self.assigned)
+        assigned_sv = None if self.sv is None else tuple(self.assigned_sv)
         return Matrix(
-            self.name, data, settings(self.top, False), tuple(columns), self.rows, assigned
+            self.name,
+            data,
+            settings(self.top, False),
+            tuple(columns),
+            self.rows,
+            assigned,
+            assigned_sv,
         )
 
 
@@ -599,14 +626,16 @@ def read(
     sequenced: frozenset[str] | None = None,
     cells_before: int = 0,
     previous: Sequence[tuple[str, str]] | None = None,
+    structural: bool = False,
 ) -> Matrix:
     """The gene panel matrix ``name``, read from its bytes ``data`` against the sample ids
     ``samples``, the reference's dictionary ``found`` and, where the study has a mutation meta,
     the ids of its ``<study>_sequenced`` list (``sequenced``), with ``cells_before`` cells of the
     import counted before it (the module's docstring), and the previous release's ``(name, id)``
-    pairs of the table's columns (``previous``), which a name's id may keep. Raises
-    ``Refused``."""
-    reading = _Reading(name, samples, found, sequenced, limits, cells_before, previous)
+    pairs of the table's columns (``previous``), which a name's id may keep; where the study has
+    an SV meta (``structural``), the ``structural_variants`` cells are kept
+    (``Matrix.assigned_sv``). Raises ``Refused``."""
+    reading = _Reading(name, samples, found, sequenced, limits, cells_before, previous, structural)
     view = memoryview(data)
     for number, start, end in spans(data):
         try:
@@ -662,13 +691,16 @@ def imported(
     identifier: str,
     mutation: object | None,
     previous: Previous | None = None,
+    structural: object | None = None,
 ) -> Matrix | None:
     """The study's gene panel matrix, read through ``reader`` at the operator's ``import_bytes``
     after the import's ``cells_before`` cells, or ``None`` for a study with no matrix meta. Where
     the study has a mutation meta (``mutation``), the column ``mutations`` is the MAF's and its
     samples are held to the case list ``<identifier>_sequenced`` among ``lists``, which the
-    importer has required. The data file's name becomes the table's ``original_name``: one that is
-    not Unicode text is ``DATA_FILE`` (stricter, as the MAF's)."""
+    importer has required. Where the study has an SV meta (``structural``), the column
+    ``structural_variants``'s cells are kept for the SV site table's coverage (D454). The data
+    file's name becomes the table's ``original_name``: one that is not Unicode text is
+    ``DATA_FILE`` (stricter, as the MAF's)."""
     if found is None:
         return None
     wanted = identifier + SEQUENCED
@@ -691,6 +723,7 @@ def imported(
         sequenced=sequenced,
         cells_before=cells_before,
         previous=None if previous is None else previous.columns.get(GENE_PANEL_TABLE),
+        structural=structural is not None,
     )
 
 
@@ -703,6 +736,7 @@ __all__ = [
     "MAF_COLUMN",
     "NA",
     "SAMPLE_ID",
+    "SV_COLUMN",
     "Matrix",
     "MatrixColumn",
     "PanelMeta",

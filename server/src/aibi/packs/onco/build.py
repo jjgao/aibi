@@ -1071,6 +1071,118 @@ def _mutation_coverage(
     return descriptors, sources, layouts, notes
 
 
+SV_COVERAGE = (
+    "The study's gene panel definitions (gene_panels/), each sample assigned the panel its gene "
+    "panel matrix structural_variants cell names, and the genes each panel lists (D454)"
+)
+SV_NO_COVERAGE = (
+    "The study's gene panel definitions are read, and the structural variant sites have no "
+    "coverage: "
+)
+SV_UNUSED = "Gene panel definitions no sample's gene panel matrix structural_variants cell names"
+
+
+def _sv_coverage(
+    curation: "_Curation", found: genepanels.SvCoverage, sample_key: str
+) -> tuple[list[Descriptor], dict[str, RawSource], dict[str, Layout], list[ImportNote]]:
+    """The SV site table's coverage (D454): its two tables, their columns and the coverage
+    descriptor of the site table's relationship, scope ``gene``, no row-kind filter; or a note of
+    why there is none. Every note follows the matrix and the definitions, none the site rows
+    (D451's pack duty)."""
+    assignment, groups = genepanels.SV_ASSIGNMENT, genepanels.SV_GROUPS
+    notes: list[ImportNote] = [
+        ImportNote("not_proposed", assignment, [text(genepanels.SV_LEFT_OUT[reason])], count=count)
+        for reason, count in found.left
+    ]
+    if found.absent is not None:
+        notes.append(
+            ImportNote(
+                "not_proposed",
+                STRUCTURAL_VARIANT_SITES,
+                [text(SV_NO_COVERAGE + found.absent)],
+            )
+        )
+        return [], {}, {}, notes
+    if found.unused:
+        notes.append(ImportNote("not_proposed", groups, [text(SV_UNUSED)], count=found.unused))
+
+    def source(table: str) -> dict[str, JsonValue]:
+        return {"kind": "pack", "name": table, "original_name": genepanels.GENE_PANELS}
+
+    meta: Mapping[str, Entry] = {"meta": ("STRUCTURAL_VARIANT:SV", "imported", None)}
+    descriptors = [
+        _plain_table(
+            curation,
+            assignment,
+            (
+                "Structural variant panel assignments",
+                "One row per sample assigned a defined gene panel for its structural variants",
+            ),
+            "coverage",
+            None,
+            "onco:structural_variant_assignment",
+            source(assignment),
+            SV_COVERAGE,
+            meta,
+        ),
+        _cna_column(curation, assignment, "sample_id", "Sample id", MATRIX_SAMPLE),
+        _cna_column(curation, assignment, "panel", "Panel", MUTATION_PANEL),
+        _plain_table(
+            curation,
+            groups,
+            (
+                "Structural variant panel genes",
+                "One row per defined gene panel and gene it lists",
+            ),
+            "coverage",
+            None,
+            "onco:structural_variant_group",
+            source(groups),
+            SV_COVERAGE,
+            meta,
+        ),
+        _cna_column(curation, groups, "panel", "Panel", MUTATION_PANEL),
+        _cna_column(curation, groups, "gene", "Gene", MUTATION_GENE),
+    ]
+    parents: dict[str, JsonValue] = {
+        "assignment": {
+            "table": assignment,
+            "parent_columns": {"sample_id": sample_key},
+            "group_column": "panel",
+        },
+        "groups": {
+            "table": groups,
+            "group_column": "panel",
+            "scope_columns": {"gene": "gene"},
+        },
+    }
+    child = STRUCTURAL_VARIANT_SITES
+    descriptors.append(
+        curation.descriptor(
+            "coverage",
+            f"cov:{child}.sample_id",
+            (f"{child}.sample_id coverage", "imported_default"),
+            {
+                "relationship": (f"rel:{child}.sample_id", "imported", SV_COVERAGE),
+                "parents": (parents, "imported", SV_COVERAGE),
+            },
+        )
+    )
+    columns = {assignment: ("sample_id", "panel"), groups: ("panel", "gene")}
+    rows: dict[str, tuple[tuple[SourceValue, ...], ...]] = {
+        assignment: found.assignment,
+        groups: found.definitions.groups,
+    }
+    sources: dict[str, RawSource] = {
+        table: TypedSource(names, rows[table]) for table, names in columns.items()
+    }
+    layouts = {
+        table: Layout(table, tuple((name, name) for name in names))
+        for table, names in columns.items()
+    }
+    return descriptors, sources, layouts, notes
+
+
 LIST_COLUMNS = ("stable_id", "name", "description", "category")
 MEMBER_COLUMNS = ("case_list", "sample_id")
 
@@ -1164,6 +1276,7 @@ def describe(
     copy_number: cna.Cna | None = None,
     matrix: panels.Matrix | None = None,
     coverage: genepanels.Coverage | None = None,
+    sv_coverage: genepanels.SvCoverage | None = None,
 ) -> Described:
     """The study's descriptors, snapshots, layouts and notes: ``files`` are the clinical files,
     the patient file first where there is one; ``maf`` the study's MAF, read, and ``lists`` its
@@ -1171,7 +1284,8 @@ def describe(
     table (D452); ``copy_number`` its discrete
     copy-number matrix, read, whose table's dropped cells are declared (D401, D446); ``matrix`` its
     gene panel matrix, read (D447); ``coverage`` the MAF's coverage from the study's gene panel
-    definitions, built or withheld (D448)."""
+    definitions, built or withheld (D448); ``sv_coverage`` the site table's from the same
+    definitions, built or absent (D454)."""
     curation = _Curation(by, at)
     descriptors: list[Descriptor] = [_dataset(curation, fields, name, location)]
     sources: dict[str, RawSource] = {}
@@ -1268,6 +1382,12 @@ def describe(
         descriptors.extend(found)
         sources[STRUCTURAL_VARIANT_SITES] = raw
         layouts[STRUCTURAL_VARIANT_SITES] = layout
+        if sv_coverage is not None:
+            more, raws, laid, said = _sv_coverage(curation, sv_coverage, sample_key)
+            descriptors.extend(more)
+            sources.update(raws)
+            layouts.update(laid)
+            notes.extend(said)
     reshaped: dict[str, Reshaped] = {}
     if copy_number is not None:
         more, raws, laid, said, declared = _cna(curation, copy_number, sample_key)
