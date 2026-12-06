@@ -78,8 +78,11 @@ study directory with it (copied whole into the site; the clinical files become t
 `samples` tables, a `MUTATION_EXTENDED` profile's MAF the `mutations` table, the case lists the
 `case_lists` and `case_list_members` tables, SPEC D444, a `STRUCTURAL_VARIANT` profile's file the
 `structural_variants` table, one row per event as the file holds it, SPEC D445, and its sites the
-`structural_variant_sites` table, two rows an event, with no coverage yet and its statistics withheld
-wherever a disclosure setting applies, SPEC D452, and a discrete
+`structural_variant_sites` table, two rows an event, its statistics withheld wherever a disclosure
+setting applies, SPEC D452, with its coverage per gene by the gene panel matrix's `structural_variants`
+column and the study's panel definitions, `structural_variant_assignment` and
+`structural_variant_groups`, where the definitions are read (they need the MAF's meta) and that
+column assigns a sample a defined panel, else no coverage and a note, SPEC D454, and a discrete
 `COPY_NUMBER_ALTERATION` matrix the `cna_calls` table, one row per call other than `0` and `NA`, with
 its coverage by the samples' `NA` patterns, `cna_assignment` and `cna_groups`, which needs the
 `<study>_cna` case list, SPEC D446, and a `GENE_PANEL_MATRIX` file the `gene_panel_matrix` table, one
@@ -100,7 +103,8 @@ admits (published in about 35 s at a peak of about 320 MiB, SPEC D446); with its
 over the default, and the matrix adds its cells to the MAF's, so raise `import_cells` for the sum. The gene panel
 matrix adds its columns times its rows (the real one 4 by 25,040, 100,160 cells, SPEC D447), counted
 before the MAF's. An SV file's site table adds 8 cells an event after the file's own, and 4 for a file
-of no event; an SV study at the default limits needs about 9 GiB of memory (SPEC D452). A discrete
+of no event, and its coverage 2 cells a row of its two tables, counted before the CNA matrix's (SPEC
+D454); an SV study at the default limits needs about 9 GiB of memory (SPEC D452). A discrete
 CNA matrix's memory at the default limit is a measured range, not a bound: about 3.0-3.5 GiB,
 depending on its cells, its number of `NA` groups and the run (SPEC D446: an all-calls matrix of
 19.6M cells peaked at 3.3 GiB, ones with a group per sample at 3.0-3.5 GiB); give a server that imports one 6 GiB, and more in

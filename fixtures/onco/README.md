@@ -11,11 +11,14 @@ M4.2b-2a, SPEC D447: nine samples' panels for the mutation, copy-number and stru
 profiles, `NA` where none is given, the tenth sample left out; the gene panel definitions from
 M4.2b-2b-ii slice B, SPEC D448: `gene_panels/` defines `IMPACT468` and `IMPACT341` by short
 synthetic gene lists, not MSK-IMPACT's, and the MAF's two rows of one class make its class column
-a category, so that the MAF's coverage is built): no row describes a real
+a category, so that the MAF's coverage is built; from M4.2b-2c-2, SPEC D454, both lists also name
+`ALK` and `IMPACT468` `EML4`, so that the site table's coverage lists the `EML4`-`ALK` fusion's sample and leaves the
+other two events' samples, whose `structural_variants` cell is `NA`, out): no row describes a real
 person, and no file is taken from a real study (a study such as `msk_chord_2024` is CC BY-NC-ND
 and stays out of the repository). The pack imports its clinical files, its MAF, its case lists,
 its structural variants and their sites, its copy-number matrix (with the `<study>_cna` case list it needs), its
-gene panel matrix and its gene panel definitions, from which the MAF gets its coverage:
+gene panel matrix and its gene panel definitions, from which the MAF and the structural variant
+sites get their coverage:
 
 ```bash
 scripts/testsite.sh import-study demo_onco fixtures/onco/demo_study
