@@ -639,11 +639,24 @@ MAIN_SHARED: Mapping[str, tuple[int, int, Mapping[str, int]]] = {
         },
     ),
     "meta": (
-        12,
-        10,
+        16,
+        13,
         {
             "has a line without ':'": 1,
             "has no meta file type cBioPortal defines": 2,
+            (
+                "holds a backslash-u escape without four hexadecimal digits, so cBioPortal's "
+                "loader cannot read it"
+            ): 1,
+            (
+                "holds a variant_classification_filter class of more than {} characters, or of a "
+                "character outside printable ASCII"
+            ): 1,
+            "holds a variant_classification_filter of more than {} distinct classes": 1,
+            (
+                "holds a variant_classification_filter that cBioPortal's validator and its loader "
+                "read differently"
+            ): 1,
             "holds a cancer_study_identifier that M4.2a does not accept": 1,
             "holds a pmid that M4.2a does not accept": 1,
             "holds a reference_genome that M4.2a does not accept": 1,
@@ -673,7 +686,9 @@ as main held them before slice 4 (7a99a62) and after it (2017b82, re-pinned for 
 counts did not change), which slices 4 and 3 change in place only (review r4 MJ-B', M4.2b-3 plan
 r2 MJ4 (h)): every check of the SV meta and file is in ``structural``, and every check of the
 discrete CNA meta, its case list and its file in ``cna``, each reached through calls that hold
-none."""
+none. Re-pinned for M4.3-2a (D456): ``meta`` gains the four refusals of the mutation meta's
+``variant_classification_filter`` (``loader_filter``: four sites, three checks; the load's throw is
+caught, not tested), which are the mutation meta's, not the SV's or the CNA's."""
 
 
 def test_the_shared_modules_are_main_s() -> None:
@@ -772,14 +787,17 @@ def census(source: str) -> dict[str, int]:
 
 MAIN_CENSUS: Mapping[str, Mapping[str, int]] = {
     "study": {"BoolOp": 11, "If": 38, "IfExp": 5, "Raise": 23, "Try": 1, "comprehension_if": 3},
-    "meta": {"BoolOp": 14, "If": 31, "IfExp": 4, "Raise": 12, "Try": 1},
+    "meta": {"BoolOp": 16, "If": 37, "IfExp": 6, "Raise": 16, "Try": 2},
     "importer": {"BoolOp": 3, "If": 8, "IfExp": 2, "Raise": 3},
 }
 """The shared modules' branching constructs as main held them (54804b3), which slice 3 leaves as
 they were (review r2 minor 2): the walker sees an ``if`` that raises a template; this census sees
 an ``assert``, a conditional expression, a short-circuit, a comprehension's filter or a ``raise``
 of any kind added to ``study``, ``meta`` or ``importer``. What it cannot see is stated in D446: a
-plain call to a function that refuses (a refuser under another name, a helper)."""
+plain call to a function that refuses (a refuser under another name, a helper). Re-pinned for
+M4.3-2a (D456): ``meta``'s ``loader_filter`` adds one ``try``, two conditional expressions, six
+``if`` and four ``raise``, and ``filter_item`` adds two short-circuits (its ``and`` chain, and the
+character test: a printable character that is neither ``,`` nor a backslash)."""
 
 
 def test_the_shared_modules_branch_as_main_s() -> None:

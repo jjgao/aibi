@@ -4,9 +4,19 @@ copy-number calls and the structural variant sites.
 
 **The leaf.** ``{"kind": "onco.genomic", "q": "<text>", "skip": [<class>, …]}``: ``q`` at most
 ``Q_MOST`` characters; ``skip`` (optional) at most ``SKIP_MOST`` distinct classes of at most
-``SKIP_LENGTH`` characters, which *replaces* the default skip set (``mutation.SKIP_DEFAULT``, the
-eight classes cBioPortal does not load). The schema holds no ``pattern`` (§10.1): ``q`` is read
-here by a hand-written parser, linear in its length.
+``SKIP_LENGTH`` characters. The schema holds no ``pattern`` (§10.1): ``q`` is read here by a
+hand-written parser, linear in its length.
+
+**The effective skip set** (``Skip``, D456, as cBioPortal's loader at cbioportal-core 47890bb
+skips a MAF row): the leaf's ``skip`` where it writes one, compared in ASCII case (the study's
+filter is then not read); else the study's ``variant_classification_filter`` where the mutation
+meta lists one (the mutations table's member, ``required.FILTER``), compared exactly as written, as
+the loader's study branch does; else the loader's default (``DEFAULT_SKIP``: ``Silent``,
+``Intron``, ``3'UTR``, ``3'Flank``, ``5'UTR``, ``5'Flank``, ``IGR`` in ASCII case, the TERT
+promoter kept). ``RNA``, which the loader skips in either branch in any case, is in each. A release
+without the member (imported by pack 0.14.0, or the member removed in a session) refuses a
+mutation term with no ``skip`` (``GENOMIC_FILTER_UNKNOWN``); a ``FUSION`` or copy-number term does
+not read it.
 
 **The grammar** (``parse``)::
 
@@ -39,18 +49,19 @@ D448's and D454's refused shapes is emitted. Terms of one entry on one table mer
 - *Mutation terms* (over ``mutations``). With the mutations coverage (``cov:mutations.*``) its
   row-kind filter lists the file's classes and statuses (D448): the class conjunct is those of its
   classes the terms select (``selects``: cBioPortal's lower-cased switch of a class to a simplified
-  type, ``x.ts``; the skip set compared in ASCII case only; never ``Fusion``), the status conjunct
+  type, ``x.ts``; the effective skip set; never ``Fusion``), the status conjunct
   its statuses but ``NOT_MUTATED`` (``Wildtype``, ``LOH``, ``None``, ``UNCALLED``, in any ASCII
   case). With no coverage (no ``gene_panels/``, or a filter the importer withheld) nothing closes
   FALSE, so the lists are the pack's constants, never rows (``Lists``): ``MUT`` a ``negate`` list of
-  every ASCII case form of the skip set and ``Fusion``, the status a ``negate`` list of every case
+  every ASCII case form of the skip set and ``Fusion`` (under the study's filter, its classes as
+  written and every case form of ``RNA`` and ``Fusion``), the status a ``negate`` list of every case
   form of ``NOT_MUTATED``, every other term a positive list of its spellings in four forms each
   (``four_forms``), a term whose list is empty refused ``GENOMIC_EMPTY_CLASS`` with ``MUT`` beside
   it or not, as the filter path refuses it; an unlisted spelling is UNKNOWN where the filter would
   say TRUE, never a wrong TRUE or a wrong FALSE (D455's stated residual). ``TRUNC`` is cBioPortal's
   "neither missense nor in-frame" (``other`` included, ``Fusion`` not); the TERT promoter is
-  ``5'Flank`` on gene ``TERT``, in ``MUT``, ``TRUNC`` and ``PROMOTER`` whatever ``skip`` says
-  (unverified against cBioPortal's loader: D455).
+  ``5'Flank`` on gene ``TERT``, in ``MUT``, ``TRUNC`` and ``PROMOTER`` where the skip set keeps it,
+  and under the default always (D456).
 - *Copy number* (over ``cna_calls``): ``AMP`` ``2``, ``GAIN`` ``1``, ``HETLOSS`` ``-1``, ``HOMDEL``
   ``-2``, the format's levels, while the column's value map is not ``asserted``; once it is, the
   levels are the asserted map inverted. ``-1.5`` (listed by the importer only where the file holds
@@ -61,7 +72,8 @@ D448's and D454's refused shapes is emitted. Terms of one entry on one table mer
 
 The gene column is the pack's own (``Hugo_Symbol``'s, ``gene``), never the coverage's scope column:
 a coverage grouped by another column is refused (``GENOMIC_NO_CLASSES``). What the compile reads is
-descriptors, served under every *k* (the filter is row-derived and served, D448); its output
+descriptors, served under every *k* (the row-kind filter is row-derived and served, D448; the
+study's filter is declared by its meta, D456); its output
 channels are the expansion (core clauses, ``copiers.expansion``), the summary (static text,
 ``SUMMARY``) and the refusals (the pack's text, positions and a bounded ASCII token).
 """
@@ -82,6 +94,7 @@ from aibi.core.schema.pack_api import JsonSchema, Refused, ReleaseView
 from aibi.core.schema.refusals import Refusal
 from aibi.packs.onco.build import CNA_CALLS, MUTATIONS, STRUCTURAL_VARIANT_SITES
 from aibi.packs.onco.mutation import CLASSIFICATION, HUGO, SKIP_DEFAULT, STATUS
+from aibi.packs.onco.required import FILTER, read
 
 KIND = "onco.genomic"
 Q_MOST = 2_000
@@ -177,7 +190,11 @@ these statuses are values, not mutations; whether cBioPortal's loader drops exac
 unverified, D455)."""
 TERT = "TERT"
 PROMOTER_CLASS = "5'Flank"
-"""The class of the TERT promoter rows (D455's rule, unverified against cBioPortal's loader)."""
+"""The class of the TERT promoter rows: the loader's default skips ``5'Flank`` but on gene TERT
+(Entrez 7015), D456."""
+RNA = "RNA"
+"""The class the loader skips in either branch, compared in any case (``equalsIgnoreCase``, D456):
+in every effective skip set."""
 
 NARROW: Mapping[str, str] = MappingProxyType(
     {
@@ -269,16 +286,47 @@ def portal_type(value: str) -> str:
     return _TYPE_OF.get(fold(value), OTHER)
 
 
-def selects(term: str, value: str, gene: str, skip: frozenset[str]) -> bool:
-    """Whether a mutation term selects a row of class ``value`` on ``gene``, ``skip`` the folded
+@dataclass(frozen=True)
+class Skip:
+    """The effective skip set (D456): the classes a mutation term leaves out, and how they are
+    compared. ``exact``: the study's filter, compared exactly as written, as the loader's study
+    branch does; otherwise in ASCII case (the loader's default and a leaf's ``skip``). ``RNA`` is
+    skipped in any case whatever the classes (the loader's row skip, in either branch); ``tert``:
+    the TERT promoter is kept though ``5'Flank`` is skipped (the default's alone)."""
+
+    classes: tuple[str, ...]
+    exact: bool = False
+    tert: bool = False
+
+    @property
+    def folded(self) -> frozenset[str]:
+        return frozenset(fold(value) for value in self.classes)
+
+    def skipped(self, value: str) -> bool:
+        """Whether a row of class ``value`` is skipped."""
+        if fold(value) == fold(RNA):
+            return True
+        if self.exact:
+            return value in self.classes
+        return fold(value) in self.folded
+
+
+DEFAULT_SKIP = Skip(SKIP_DEFAULT, tert=True)
+"""The loader's default branch: its seven classes and ``RNA``, in ASCII case, the TERT promoter
+kept (prefix reading is a stated gap, D456)."""
+
+
+def selects(term: str, value: str, gene: str, skip: Skip) -> bool:
+    """Whether a mutation term selects a row of class ``value`` on ``gene`` under the effective
     skip set: the definition both paths implement (the filter path by it, the no-coverage lists
     by ``Lists``, which the property test holds to it)."""
     folded = fold(value)
-    promoter = gene == TERT and folded == fold(PROMOTER_CLASS)
+    kept = not skip.skipped(value)
+    promoter = gene == TERT and folded == fold(PROMOTER_CLASS) and (skip.tert or kept)
     if term == "PROMOTER":
         return promoter
     kind = portal_type(value)
-    kept = folded not in skip and kind != "fusion"
+    kept = kept and kind != "fusion"
     if term == "MUT":
         return kept or promoter
     if term == "TRUNC":
@@ -303,32 +351,35 @@ class TooManyFormsError(Exception):
 
 @dataclass(frozen=True)
 class Lists:
-    """The no-coverage path's lists, from the pack's constants and the leaf's ``skip`` alone
-    (never rows): ``skip`` the classes as the caller wrote them (or the default)."""
+    """The no-coverage path's lists, from the pack's constants and the effective skip set alone
+    (never rows)."""
 
-    skip: tuple[str, ...]
-
-    @property
-    def folded(self) -> frozenset[str]:
-        return frozenset(fold(value) for value in self.skip)
+    skip: Skip
 
     def mut_negated(self, gene: str) -> list[str]:
-        """``MUT``'s ``negate`` list: every ASCII case form of the skip set and ``Fusion``; on
-        ``TERT`` without ``5'Flank``'s forms (the promoter)."""
-        firsts: dict[str, str] = {}
-        for value in (*self.skip, FUSION_CLASS):
-            firsts.setdefault(fold(value), value)
-        if gene == TERT:
-            firsts.pop(fold(PROMOTER_CLASS), None)
-        if sum(form_count(value) for value in firsts.values()) > FORMS_MOST:
-            raise TooManyFormsError
-        return sorted({form for value in firsts.values() for form in every_form(value)})
+        """``MUT``'s ``negate`` list: the skip set and ``Fusion``, every ASCII case form of each
+        (under the study's filter its classes as written, and every case form of ``RNA`` and
+        ``Fusion``); on ``TERT`` under the default, without ``5'Flank``'s forms (the promoter)."""
+        skip = self.skip
+        if skip.exact:
+            values = {*skip.classes, *every_form(RNA), *every_form(FUSION_CLASS)}
+        else:
+            firsts: dict[str, str] = {}
+            for value in (*skip.classes, RNA, FUSION_CLASS):
+                firsts.setdefault(fold(value), value)
+            if sum(form_count(value) for value in firsts.values()) > FORMS_MOST:
+                raise TooManyFormsError
+            values = {form for value in firsts.values() for form in every_form(value)}
+        if gene == TERT and skip.tert:
+            values -= set(every_form(PROMOTER_CLASS))
+        return sorted(values)
 
     def positive(self, term: str, gene: str) -> list[str]:
         """A term's positive list: four forms of each spelling the term selects (cBioPortal's
-        switch, and for ``TRUNC`` the MAF format's named ``other`` classes), none in the skip set;
-        on ``TERT``, every case form of ``5'Flank`` for ``TRUNC`` and ``PROMOTER``."""
-        skip = self.folded
+        switch, and for ``TRUNC`` the MAF format's named ``other`` classes), none the skip set
+        skips; on ``TERT``, the case forms of ``5'Flank`` the promoter rule keeps, for ``TRUNC``
+        and ``PROMOTER``."""
+        skip = self.skip
         found: set[str] = set()
         if term == "PROMOTER":
             spellings: list[str] = []
@@ -338,9 +389,11 @@ class Lists:
         else:
             spellings = list(SWITCH[NARROW[term]])
         for spelling in spellings:
-            found.update(form for form in four_forms(spelling) if fold(form) not in skip)
+            found.update(form for form in four_forms(spelling) if not skip.skipped(form))
         if term in ("TRUNC", "PROMOTER") and gene == TERT:
-            found.update(every_form(PROMOTER_CLASS))
+            found.update(
+                form for form in every_form(PROMOTER_CLASS) if skip.tert or not skip.skipped(form)
+            )
         return sorted(found)
 
     def status_negated(self) -> list[str]:
@@ -679,12 +732,11 @@ def _mutations(release: ReleaseView) -> _Mutations | None:
 
 
 def _mutation_where(
-    found: _Mutations, entry: Entry, terms: list[str], skip: tuple[str, ...]
+    found: _Mutations, entry: Entry, terms: list[str], skip: Skip
 ) -> list[dict[str, JsonValue]]:
     """The ``where`` of an entry's ``exists`` over the mutations."""
     gene = entry.gene
     where = [_values(found.gene, [gene])]
-    folded = frozenset(fold(value) for value in skip)
     if found.filter is not None:
         allowed = found.filter.get(found.classes)
         if allowed is None:
@@ -695,16 +747,16 @@ def _mutation_where(
             )
         chosen: set[str] = set()
         for term in terms:
-            picked = {value for value in allowed if selects(term, value, gene, folded)}
+            picked = {value for value in allowed if selects(term, value, gene, skip)}
             if not picked:
-                raise _empty(term)
+                raise _empty(term, skip)
             chosen |= picked
         where.append(_values(found.classes, sorted(chosen)))
     else:
         lists = Lists(skip)
         for term in terms:  # each term is refused empty on both paths, MUT beside it or not
             if term != "MUT" and not lists.positive(term, gene):
-                raise _empty(term)
+                raise _empty(term, skip)
         if "MUT" in terms:
             try:
                 where.append(_values(found.classes, lists.mut_negated(gene), negate=True))
@@ -739,13 +791,41 @@ def _mutation_where(
     return where
 
 
-def _empty(term: str) -> _RefusalError:
-    return _q(
-        "onco.GENOMIC_EMPTY_CLASS",
+def _empty(term: str, skip: Skip) -> _RefusalError:
+    said = [
         text("No class of the study's mutations is of the kind "),
         text(term),
-        text(" (PROMOTER is TERT's alone); the term would be false for every row"),
-    )
+        text(" (PROMOTER is TERT's alone)"),
+    ]
+    if skip.exact:
+        said.append(text(" outside the study's variant_classification_filter"))
+    said.append(text("; the term would be false for every row"))
+    return _q("onco.GENOMIC_EMPTY_CLASS", *said)
+
+
+def _skip(release: ReleaseView, written: tuple[str, ...] | None) -> Skip:
+    """The effective skip set (D456): the leaf's ``skip`` where it writes one (the study's filter
+    is then not read), else the study's filter where its mutation meta lists one, else the
+    loader's default; ``RNA`` in each (``Skip.skipped``). A release without the member the pack
+    writes (``required.FILTER``) is refused, never read as the default."""
+    if written is not None:
+        return Skip(written)
+    value = read(release, FILTER)
+    if not isinstance(value, dict):
+        raise _q(
+            f"onco.{FILTER.absent}",
+            text("The release does not say which classes the study's loader skips: its "),
+            text(f"{FILTER.table} table has no {FILTER.member} member the pack writes "),
+            text("(imported before pack "),
+            text("0.15.0, or removed in a session), so "),
+            text(FILTER.reads),
+            text(" cannot be answered: re-import with the pack that writes it, or, after a "),
+            text("removal in a session, re-add the member"),
+        )
+    listed = value.get("listed")
+    if isinstance(listed, list):
+        return Skip(tuple(item for item in listed if isinstance(item, str)), exact=True)
+    return DEFAULT_SKIP
 
 
 def _cna_levels(release: ReleaseView, terms: list[str]) -> list[str]:
@@ -807,21 +887,24 @@ def _sort_key(clause: Mapping[str, JsonValue]) -> bytes:
 
 
 def expansion(
-    entries: Sequence[Entry], release: ReleaseView, skip: tuple[str, ...]
+    entries: Sequence[Entry], release: ReleaseView, written: tuple[str, ...] | None
 ) -> dict[str, JsonValue]:
     """The leaf's one clause as JSON: an ``exists`` per entry and table, in an ``any`` when there
-    is more than one, sorted by their canonical bytes, repeats dropped."""
+    is more than one, sorted by their canonical bytes, repeats dropped; ``written`` the leaf's
+    ``skip``, or ``None``."""
     found: _Mutations | None = None
-    read = False
+    skip: Skip | None = None
     out: dict[bytes, dict[str, JsonValue]] = {}
     for entry in entries:
         mutation_terms = [t for t in MUTATION_TERMS if t in entry.terms]
         level_terms = [t for t in LEVELS if t in entry.terms]
         if mutation_terms:
-            if not read:
-                found, read = _mutations(release), True
-            if found is None:
-                raise _no_table(mutation_terms[0], "mutation file")
+            if skip is None:
+                found = _mutations(release)
+                if found is None:
+                    raise _no_table(mutation_terms[0], "mutation file")
+                skip = _skip(release, written)
+            assert found is not None
             clause = _exists(MUTATIONS, _mutation_where(found, entry, mutation_terms, skip))
             out[_sort_key(clause)] = clause
         if level_terms:
@@ -882,13 +965,17 @@ SUMMARY: tuple[str, ...] = (
     "mutations have no coverage (no gene panel definitions, or a row-kind filter the importer "
     "withheld) a mutation question is TRUE or UNKNOWN only, and a class spelling outside the "
     "pack's lists is UNKNOWN. ",
-    "Mutations leave out the skip set (by default cBioPortal's eight: Silent, Intron, 3'UTR, "
-    "3'Flank, 5'UTR, 5'Flank, IGR and RNA; a skip given replaces it), Fusion-class rows, and the "
-    "statuses Wildtype, LOH, None and UNCALLED, all in any ASCII case; a row whose class or status "
-    "is missing is UNKNOWN. ",
+    "Mutations leave out the skip set: a skip given, in any ASCII case; else the study's "
+    "variant_classification_filter as cBioPortal's loader reads it, compared exactly as written; "
+    "else the loader's default, Silent, Intron, 3'UTR, 3'Flank, 5'UTR, 5'Flank and IGR in any "
+    "ASCII case. RNA in any case is left out whatever the skip set, and so are Fusion-class rows "
+    "and the statuses Wildtype, LOH, None and UNCALLED in any ASCII case; a row whose class or "
+    "status is missing is UNKNOWN, and a mutation term with no skip given is refused on a release "
+    "that does not record the study's filter. ",
     "TRUNC is cBioPortal's: neither missense nor in-frame, other classes included. The TERT "
-    "promoter is a TERT row of class 5'Flank, counted by MUT, TRUNC and PROMOTER whatever the skip "
-    "set (a rule not verified against cBioPortal's loader, nor is the list of statuses). ",
+    "promoter is a TERT row of class 5'Flank, counted by MUT, TRUNC and PROMOTER where the skip "
+    "set keeps it, and under the loader's default always (the list of statuses is not verified "
+    "against cBioPortal's loader). ",
     "AMP, GAIN, HETLOSS and HOMDEL are the levels 2, 1, -1 and -2; -1.5 counts as HOMDEL only "
     "once a curator asserts the column's value map, and HOMDEL is refused while it is listed "
     "unasserted. FUSION is a structural variant with the gene at either site. ",
@@ -926,7 +1013,7 @@ class GenomicLeaf:
         q = members.get("q")
         skip_written = members.get("skip")
         assert isinstance(q, str)
-        skip = SKIP_DEFAULT if skip_written is None else tuple(_texts(skip_written))
+        skip = None if skip_written is None else tuple(_texts(skip_written))
         try:
             entries = parse(q)
             written = expansion(entries, release, skip)
@@ -951,6 +1038,7 @@ LEAF = GenomicLeaf()
 LEAF_KINDS: Mapping[str, GenomicLeaf] = MappingProxyType({KIND: LEAF})
 
 __all__ = [
+    "DEFAULT_SKIP",
     "ENTRIES_MOST",
     "KIND",
     "LEAF",
@@ -959,6 +1047,7 @@ __all__ = [
     "Entry",
     "GenomicLeaf",
     "Lists",
+    "Skip",
     "every_form",
     "fold",
     "four_forms",

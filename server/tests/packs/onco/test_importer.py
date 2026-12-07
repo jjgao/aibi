@@ -37,7 +37,7 @@ from aibi.core.store.edits import EditRefused
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
-BY = "importer:onco@0.14.0"
+BY = "importer:onco@0.15.0"
 
 
 def copy_demo(world: Any, name: str = "demo") -> Path:
@@ -190,7 +190,10 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
     assert (mutations.fields.role, mutations.fields.primary_key) == ("measurement", None)
     assert mutations.fields.maps_to is not None
     assert mutations.fields.maps_to.concept == "onco:mutation"
-    assert mutations.extensions["onco"] == {"meta": "MUTATION_EXTENDED:MAF"}
+    assert mutations.extensions["onco"] == {
+        "meta": "MUTATION_EXTENDED:MAF",
+        "variant_classification_filter": {"default": True},
+    }
     assert mutations.fields.source is not None
     assert mutations.fields.source.original_name == "data_mutations.txt"
     barcode = found["mutations.tumor_sample_barcode"]

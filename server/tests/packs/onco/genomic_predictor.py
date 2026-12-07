@@ -97,39 +97,65 @@ def kind_of(value: str) -> str:
     return PORTAL.get(ascii_lower(value), "other")
 
 
-def promoter(gene: str, value: str) -> bool:
-    """The TERT promoter: a TERT row of class ``5'Flank``, in any ASCII case."""
-    return gene == "TERT" and ascii_lower(value) == "5'flank"
+@dataclass(frozen=True)
+class Regime:
+    """What cBioPortal's loader skips (D456, from ``ImportExtendedMutationData`` at cbioportal-core
+    47890bb): ``classes`` compared in ASCII case (its default branch, and a leaf's ``skip``) or,
+    ``exact``, as written (its study branch, the meta's ``variant_classification_filter``); a row
+    of class ``RNA`` in any case is skipped in every branch; ``tert``: the default branch keeps
+    ``5'Flank`` on TERT."""
+
+    classes: tuple[str, ...]
+    exact: bool = False
+    tert: bool = False
 
 
-def portal_counts(term: str, value: str, gene: str, skip: tuple[str, ...]) -> bool:
+DEFAULT = Regime(DEFAULT_SKIP, tert=True)
+
+
+def loaded(value: str, regime: Regime) -> bool:
+    """Whether the loader keeps a row of class ``value``."""
+    if ascii_lower(value) == "rna":
+        return False
+    if regime.exact:
+        return value not in regime.classes
+    return ascii_lower(value) not in {ascii_lower(s) for s in regime.classes}
+
+
+def promoter(gene: str, value: str, regime: Regime) -> bool:
+    """The TERT promoter: a TERT row of class ``5'Flank``, in any ASCII case, that the loader
+    keeps (the default branch keeps it whatever)."""
+    is_flank = gene == "TERT" and ascii_lower(value) == "5'flank"
+    return is_flank and (regime.tert or loaded(value, regime))
+
+
+def portal_counts(term: str, value: str, gene: str, regime: Regime) -> bool:
     """Whether cBioPortal's term counts a row of class ``value`` on ``gene`` (the classes it
-    loads: none in the skip set, but the TERT promoter; ``Fusion`` has no mutation type)."""
-    lower = ascii_lower(value)
-    loaded = lower not in {ascii_lower(s) for s in skip}
+    loads, and the TERT promoter; ``Fusion`` has no mutation type)."""
+    kept = loaded(value, regime)
     kind = kind_of(value)
     if term == "PROMOTER":
-        return promoter(gene, value)
+        return promoter(gene, value, regime)
     if term == "MUT":
-        return (loaded and kind != "fusion") or promoter(gene, value)
+        return (kept and kind != "fusion") or promoter(gene, value, regime)
     if term == "TRUNC":
-        return (loaded and kind not in ("missense", "inframe", "fusion")) or promoter(gene, value)
-    return loaded and kind == TERM_TYPE[term]
+        truncating = kind not in ("missense", "inframe", "fusion")
+        return (kept and truncating) or promoter(gene, value, regime)
+    return kept and kind == TERM_TYPE[term]
 
 
-def listed(term: str, value: str, gene: str, skip: tuple[str, ...]) -> bool:
+def listed(term: str, value: str, gene: str, regime: Regime) -> bool:
     """Whether a row of class ``value`` is TRUE for ``term`` with no mutations coverage (D455):
-    ``MUT`` by the case forms of the skip set and ``Fusion`` (exact, in every ASCII case); every
-    other term only for a spelling it lists in four forms (as written, the MAF format's
-    capitalisation, upper and lower case), and ``5'Flank`` in any case for TERT's ``TRUNC`` and
-    ``PROMOTER``."""
+    ``MUT`` by its negated list, which leaves out exactly what the loader skips; every other term
+    only for a spelling it lists in four forms (as written, the MAF format's capitalisation, upper
+    and lower case) that the loader keeps, and ``5'Flank`` in any case the promoter rule keeps for
+    TERT's ``TRUNC`` and ``PROMOTER``."""
     if term == "MUT":
-        return portal_counts(term, value, gene, skip)
-    if term in ("TRUNC", "PROMOTER") and promoter(gene, value):
+        return portal_counts(term, value, gene, regime)
+    if term in ("TRUNC", "PROMOTER") and promoter(gene, value, regime):
         return True
     if term == "PROMOTER":
         return False
-    skipped = {ascii_lower(s) for s in skip}
     if term == "TRUNC":
         kinds = ("frameshift", "nonsense", "splice", "nonstart", "nonstop")
         spellings = [s for s, k in PORTAL.items() if k in kinds]
@@ -139,9 +165,28 @@ def listed(term: str, value: str, gene: str, skip: tuple[str, ...]) -> bool:
     for spelling in spellings:
         forms = {spelling, CAPITALISED.get(spelling.lower(), spelling)}
         forms |= {ascii_upper(spelling), ascii_lower(spelling)}
-        if value in forms and ascii_lower(value) not in skipped:
+        if value in forms and loaded(value, regime):
             return True
     return False
+
+
+def case_forms(value: str) -> set[str]:
+    """Every ASCII case form of ``value``."""
+    choices = [(ascii_lower(c), ascii_upper(c)) for c in value]
+    found = {""}
+    for lower, upper in choices:
+        found = {f + lower for f in found} | {f + upper for f in found}
+    return found
+
+
+def candidates() -> set[str]:
+    """Every value a no-coverage positive list may hold: four forms of each spelling, and every
+    case form of ``5'Flank``."""
+    found = set(case_forms("5'Flank"))
+    for spelling in [*PORTAL, *CAPITALISED.values()]:
+        found |= {spelling, CAPITALISED.get(spelling.lower(), spelling)}
+        found |= {ascii_upper(spelling), ascii_lower(spelling)}
+    return found
 
 
 # --- The studies ----------------------------------------------------------------------------------
@@ -193,6 +238,9 @@ class Study:
     sv: dict[str, list[Event]] | None = None
     asserted: bool = False
     """Whether a curator asserted the copy-number column's value map."""
+    filter: tuple[str, ...] | None = None
+    """The mutation meta's ``variant_classification_filter``'s items as written (``None``: no
+    key; ``()``: the key with an empty value)."""
 
     @property
     def samples(self) -> list[str]:
@@ -409,6 +457,14 @@ D_EXTRA: dict[str, list[Maf]] = {
 case form, a status equal to another in lower case, and a class with U+212A KELVIN SIGN (not
 ASCII: ``5'Flan`` + K, which no ASCII fold makes ``5'Flank``)."""
 
+K_EXTRA: dict[str, list[Maf]] = {
+    "S15": [("TP53", "MISSENSE_MUTATION", SOM), ("TERT", "5'FLANK", SOM)],
+    "S16": [("TP53", "silent", SOM), ("KRAS", "5'Flank", SOM)],
+    "S17": [("TP53", "rna", SOM), ("TP53", "Rna", SOM)],
+}
+"""What ``k`` adds: classes the filter lists in another case (loaded), ``5'Flank`` as listed on
+another gene (skipped) and ``RNA`` in two other cases (skipped whatever the filter)."""
+
 STUDIES: dict[str, Study] = {
     "a": Study(
         "a", A_ROWS, A_PATIENTS, DEFINITIONS, A_MATRIX, True, fillers=30, cna=A_CNA, sv=A_SV
@@ -461,13 +517,63 @@ STUDIES: dict[str, Study] = {
         sv=A_SV,
         asserted=True,
     ),
+    "g": Study(
+        "g",
+        A_ROWS,
+        A_PATIENTS,
+        DEFINITIONS,
+        A_MATRIX,
+        True,
+        fillers=30,
+        cna=A_CNA,
+        sv=A_SV,
+        filter=("Missense_Mutation", "Nonsense_Mutation"),
+    ),
+    "h": Study("h", A_ROWS, A_PATIENTS, DEFINITIONS, A_MATRIX, True, fillers=30, filter=()),
+    "i": Study(
+        "i",
+        B_ROWS,
+        B_PATIENTS,
+        DEFINITIONS,
+        B_MATRIX,
+        True,
+        fillers=20,
+        filler_class="missense",
+        filler_status="SOMATIC",
+        filter=("Missense", "Silent", "5'Flank", "Splicing", "Indel"),
+    ),
+    "j": Study(
+        "j",
+        A_ROWS,
+        A_PATIENTS,
+        DEFINITIONS,
+        A_MATRIX,
+        True,
+        fillers=30,
+        filter=("5'Flank", "Silent", "Intron"),
+    ),
+    "k": Study(
+        "k",
+        {s: A_ROWS.get(s, []) + K_EXTRA.get(s, []) for s in A_ROWS},
+        A_PATIENTS,
+        None,
+        A_MATRIX,
+        False,
+        fillers=30,
+        filter=("5'Flank", "Silent", "Missense_Mutation"),
+    ),
 }
 """``a`` MAF spellings, a legal filter, every table, ``-1.5`` cells; ``b`` cBioPortal's lower-case
 spellings and upper-case statuses, a legal filter, no ``-1.5``, no SV file; ``c`` ``a`` without
 ``gene_panels/`` (no MAF or SV coverage); ``d`` ``a`` with cells that withhold the filter; ``e``
 a class column that is a string by D228 (three rows, three classes); ``f`` ``b`` without
 ``Mutation_Status`` (a class-only filter); ``a_asserted`` ``a`` once a curator asserts the
-copy-number value map."""
+copy-number value map. The study's filter (D456): ``g`` ``a`` whose meta lists two classes (the
+corpus's filter), so its Silent, Intron, UTR and 5'Flank rows load; ``h`` ``a`` with the key and
+an empty value (nothing is filtered but RNA); ``i`` ``b`` whose filter names its classes in another
+case only (none is skipped: the filter is exact); ``j`` ``a`` whose filter lists ``5'Flank`` (the
+TERT promoter is skipped: PROMOTER is refused); ``k`` ``a`` without ``gene_panels/`` (the
+no-coverage path) under a filter, with case forms of the listed classes."""
 
 
 # --- Answers --------------------------------------------------------------------------------------
@@ -527,9 +633,7 @@ def status_value(study: Study, cell: str) -> str | None:
     return cell
 
 
-def mutation_row(
-    study: Study, row: Maf, gene: str, terms: frozenset[str], skip: tuple[str, ...]
-) -> V:
+def mutation_row(study: Study, row: Maf, gene: str, terms: frozenset[str], skip: Regime) -> V:
     """A MAF row against an entry's mutation terms (ORed): its gene, class and status."""
     symbol, value, status = row
     if symbol != gene:
@@ -573,9 +677,7 @@ def exists(rows: list[V], closed: bool, covered: bool) -> V:
     return of(U, reason)
 
 
-def mutations_q(
-    study: Study, sample: str, gene: str, terms: frozenset[str], skip: tuple[str, ...]
-) -> V:
+def mutations_q(study: Study, sample: str, gene: str, terms: frozenset[str], skip: Regime) -> V:
     rows = [mutation_row(study, r, gene, terms, skip) for r in study.all_rows(sample)]
     panel = panel_of(study, sample, 0)
     closed = study.maf_coverage and panel is not None and gene in panel
@@ -633,7 +735,7 @@ def members(entries: list[tuple[str, frozenset[str]]]) -> list[Member]:
     return found
 
 
-def member_sample(study: Study, member: Member, sample: str, skip: tuple[str, ...]) -> V:
+def member_sample(study: Study, member: Member, sample: str, skip: Regime) -> V:
     kind, gene, terms = member
     if kind == "mutations":
         return mutations_q(study, sample, gene, terms, skip)
@@ -642,7 +744,7 @@ def member_sample(study: Study, member: Member, sample: str, skip: tuple[str, ..
     return sv_q(study, sample, gene)
 
 
-def member_patient(study: Study, member: Member, patient: str, skip: tuple[str, ...]) -> V:
+def member_patient(study: Study, member: Member, patient: str, skip: Regime) -> V:
     """patient -> samples (no coverage declared: never closed) -> rows, ``some``/``some``,
     ``strict`` (§6.5 step 7: only ``OUT_OF_SCOPE`` children dropped, which none is here)."""
     children = [member_sample(study, member, s, skip) for s in study.patients[patient]]
@@ -653,9 +755,7 @@ def member_patient(study: Study, member: Member, patient: str, skip: tuple[str, 
     return of(U, frozenset().union(*(v.r for v in maybe), extra))
 
 
-def refusal(
-    study: Study, entries: list[tuple[str, frozenset[str]]], skip: tuple[str, ...]
-) -> str | None:
+def refusal(study: Study, entries: list[tuple[str, frozenset[str]]], skip: Regime) -> str | None:
     """The leaf's refusal code, or ``None``: each member in order, mutations, then copy number,
     then fusion."""
     for kind, gene, terms in members(entries):
@@ -666,11 +766,12 @@ def refusal(
                         return "onco.GENOMIC_EMPTY_CLASS"
             else:
                 # each term but MUT is refused empty, MUT beside it or not (as the filter path)
-                if "PROMOTER" in terms and gene != "TERT":
-                    return "onco.GENOMIC_EMPTY_CLASS"
-                if "MUT" in terms:
-                    kept = {ascii_lower(v): v for v in (*skip, "Fusion")}
-                    if gene == "TERT":
+                for term in sorted(terms - {"MUT"}):
+                    if not any(listed(term, c, gene, skip) for c in candidates()):
+                        return "onco.GENOMIC_EMPTY_CLASS"
+                if "MUT" in terms and not skip.exact:
+                    kept = {ascii_lower(v): v for v in (*skip.classes, "RNA", "Fusion")}
+                    if gene == "TERT" and skip.tert:
                         kept.pop("5'flank", None)
                     letters = [sum(c.isascii() and c.isalpha() for c in v) for v in kept.values()]
                     if sum(2**n for n in letters) > 10_000:
@@ -707,34 +808,40 @@ def case(q: str, *studies: str, skip: tuple[str, ...] | None = None) -> Case:
     return Case(q, entries, skip, studies)
 
 
-MUTATIONS_ALL = ("a", "b", "c", "d", "e", "f")
+MUTATIONS_ALL = ("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k")
+FILTERED = ("g", "h", "i", "j", "k")
+"""The studies whose meta lists a filter (D456)."""
 CASES: list[Case] = [
     case("TP53: MUT", *MUTATIONS_ALL),
     case("TP53: MISSENSE", *MUTATIONS_ALL),
     case("TP53: NONSENSE", *MUTATIONS_ALL),
-    case("TP53: NONSTART", "a", "b", "c", "d", "f"),
-    case("TP53: NONSTOP", "a", "b", "c", "d"),
-    case("TP53: FRAMESHIFT", "a", "b", "c", "d", "f"),
-    case("TP53: INFRAME", "a", "b", "c", "d", "f"),
-    case("TP53: SPLICE", "a", "b", "c", "d", "f"),
+    case("TP53: NONSTART", "a", "b", "c", "d", "f", *FILTERED),
+    case("TP53: NONSTOP", "a", "b", "c", "d", *FILTERED),
+    case("TP53: FRAMESHIFT", "a", "b", "c", "d", "f", *FILTERED),
+    case("TP53: INFRAME", "a", "b", "c", "d", "f", *FILTERED),
+    case("TP53: SPLICE", "a", "b", "c", "d", "f", *FILTERED),
     case("TP53: TRUNC", *MUTATIONS_ALL),
-    case("TERT: MUT", "a", "b", "c", "d", "f"),
-    case("TERT: TRUNC", "a", "b", "c", "d", "f"),
-    case("TERT: PROMOTER", "a", "b", "c", "d", "f"),
-    case("TERT: MISSENSE", "a", "c", "d"),
-    case("KRAS: MUT", "a", "b", "c", "d", "f"),
-    case("KRAS: PROMOTER", "a", "c"),
-    case("KRAS: TRUNC", "a", "c", "d"),
-    case("PTEN: MUT", "a", "c"),
-    case("EGFR: MUT", "a", "c", "d"),
-    case("TP53: MISSENSE TRUNC", "a", "b", "c", "d"),
-    case("TP53: MUT MISSENSE", "a", "c", "d"),
-    case("TP53: MISSENSE; TERT: PROMOTER", "a", "b", "c", "d"),
-    case("TP53: MUT", "a", "c", "d", skip=("Missense_Mutation",)),
-    case("TP53: TRUNC", "a", "b", "c", "d", skip=()),
-    case("TERT: MUT", "a", "b", "c", skip=("5'Flank", "silent")),
-    case("TERT: TRUNC", "a", "c", skip=("5'FLANK",)),
-    case("TP53: MISSENSE", "a", "c", skip=("missense_mutation", "Silent")),
+    case("TERT: MUT", "a", "b", "c", "d", "f", *FILTERED),
+    case("TERT: TRUNC", "a", "b", "c", "d", "f", *FILTERED),
+    case("TERT: PROMOTER", "a", "b", "c", "d", "f", *FILTERED),
+    case("TERT: MISSENSE", "a", "c", "d", *FILTERED),
+    case("KRAS: MUT", "a", "b", "c", "d", "f", *FILTERED),
+    case("KRAS: PROMOTER", "a", "c", "k"),
+    case("KRAS: TRUNC", "a", "c", "d", *FILTERED),
+    case("PTEN: MUT", "a", "c", *FILTERED),
+    case("EGFR: MUT", "a", "c", "d", *FILTERED),
+    case("TP53: MISSENSE TRUNC", "a", "b", "c", "d", *FILTERED),
+    case("TP53: MUT MISSENSE", "a", "c", "d", *FILTERED),
+    case("TP53: MISSENSE; TERT: PROMOTER", "a", "b", "c", "d", *FILTERED),
+    case("TP53: MUT", "a", "c", "d", "g", "k", skip=("Missense_Mutation",)),
+    case("TP53: TRUNC", "a", "b", "c", "d", "g", "i", skip=()),
+    case("TERT: MUT", "a", "b", "c", "i", "k", skip=("5'Flank", "silent")),
+    case("TERT: TRUNC", "a", "c", "j", "k", skip=("5'FLANK",)),
+    case("TERT: PROMOTER", "a", "c", "k", skip=("5'flank",)),
+    case("TERT: PROMOTER", "a", "j", "k", skip=("Silent",)),
+    case("TP53: MISSENSE", "a", "c", "g", "k", skip=("missense_mutation", "Silent")),
+    case("TP53: MUT", "a", "c", "h", "k", skip=("Silent", "rna")),
+    case("TP53: MUT", "b", "i", skip=("SILENT",)),
     case("CDKN2A: AMP", "a", "b", "c", "a_asserted"),
     case("CDKN2A: GAIN", "a", "b"),
     case("CDKN2A: HETLOSS", "a", "b", "a_asserted"),
@@ -745,7 +852,8 @@ CASES: list[Case] = [
     case("ERBB2: AMP GAIN HETLOSS", "a"),
     case("PTEN: AMP", "a"),
     case("TP53: HETLOSS", "a", "b"),
-    case("ALK: FUSION", "a", "b", "c", "d"),
+    case("ALK: FUSION", "a", "b", "c", "d", "g"),
+    case("ERBB2: AMP; ALK: FUSION", "g"),
     case("EML4: FUSION", "a", "c", "d"),
     case("KRAS: FUSION", "a", "d"),
     case("TP53: FUSION", "a"),
@@ -763,8 +871,18 @@ def cases(study: Study) -> Iterator[Case]:
             yield found
 
 
+def regime(study: Study, found: Case) -> Regime:
+    """The case's skip regime: its ``skip`` where it writes one (in ASCII case, RNA always),
+    else the study's filter (exact), else the loader's default."""
+    if found.skip is not None:
+        return Regime(found.skip)
+    if study.filter is not None:
+        return Regime(study.filter, exact=True)
+    return DEFAULT
+
+
 def answer(study: Study, found: Case, unit: str, uid: str) -> V:
-    skip = DEFAULT_SKIP if found.skip is None else found.skip
+    skip = regime(study, found)
     answers = [
         member_sample(study, m, uid, skip)
         if unit == "samples"
@@ -775,8 +893,7 @@ def answer(study: Study, found: Case, unit: str, uid: str) -> V:
 
 
 def refused(study: Study, found: Case) -> str | None:
-    skip = DEFAULT_SKIP if found.skip is None else found.skip
-    return refusal(study, found.entries, skip)
+    return refusal(study, found.entries, regime(study, found))
 
 
 __all__ = ["CASES", "STUDIES", "Study", "answer", "cases", "refused", "render"]

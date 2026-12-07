@@ -1012,13 +1012,13 @@ PROPOSED = ["/fields/maps_to proposed", "/fields/permissible_values proposed"]
 UPGRADES: Mapping[tuple[bool, bool], tuple[Any, ...]] = {
     (True, True): (["-2", "-1.5", "-1", "1", "2"], FIVE, "asserted", "operator:Ada", []),
     (True, False): (["-2", "-1.5", "-1", "1", "2"], FIVE, "imported", "importer:onco@0.13.0", []),
-    (False, True): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.14.0", PROPOSED),
-    (False, False): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.14.0", PROPOSED),
+    (False, True): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.15.0", PROPOSED),
+    (False, False): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.15.0", PROPOSED),
 }
 """By (the new file holds ``-1.5``, the curator asserted the map on the 0.13.0 release): the level
-column after the re-import by 0.14.0. The assertion carries where ``-1.5`` remains (the inference
-is the same); where it is gone the inference changed, so the new map is proposed (D241 (b)) and
-the curator asserts it again."""
+column after the re-import by 0.14.0 or later. The assertion carries where ``-1.5`` remains (the
+inference is the same); where it is gone the inference changed, so the new map is proposed
+(D241 (b)) and the curator asserts it again."""
 
 
 @pytest.mark.parametrize(("half", "asserted"), list(UPGRADES))

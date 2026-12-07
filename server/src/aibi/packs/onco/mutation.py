@@ -596,6 +596,10 @@ class Maf:
     """How the file's ``Mutation_Status`` is read (``status_reading``: its datatype, codes,
     assumed value and filter's values, made once), or ``None`` where the file has no such
     column (D450)."""
+    listed: tuple[str, ...] | None = None
+    """The mutation meta's ``variant_classification_filter`` as cBioPortal's loader reads it
+    (``meta.loader_filter``), ``None`` where the meta has none (D456): what the mutations table's
+    ``variant_classification_filter`` member states."""
 
     @property
     def cells(self) -> int:
@@ -1007,6 +1011,7 @@ class _Reading:
             self.misspelled_line,
             self.unlisted,
             status,
+            self.fields.listed,
         )
 
 

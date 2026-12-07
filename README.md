@@ -89,11 +89,14 @@ its coverage by the samples' `NA` patterns, `cna_assignment` and `cna_groups`, w
 row per sample and a column per profile's panel, `NA` unknown, with no coverage yet, so that it
 answers whether a sample was given a panel, TRUE or UNKNOWN, never FALSE, SPEC D447), restarting the
 server first if it is running.
-A cohort over such a study can be written with the pack's `onco.genomic` leaf (pack 0.14.0, SPEC
-D455), `{"kind": "onco.genomic", "q": "TP53: MUT; ERBB2: AMP; ALK: FUSION"}`: a subset of cBioPortal's
+A cohort over such a study can be written with the pack's `onco.genomic` leaf (pack 0.15.0, SPEC
+D455, D456), `{"kind": "onco.genomic", "q": "TP53: MUT; ERBB2: AMP; ALK: FUSION"}`: a subset of cBioPortal's
 OQL (`MUT`, `MISSENSE`, `NONSENSE`, `NONSTART`, `NONSTOP`, `FRAMESHIFT`, `INFRAME`, `SPLICE`, `TRUNC`,
 `PROMOTER`, `AMP`, `GAIN`, `HETLOSS`, `HOMDEL` and `FUSION`; anything else is refused with a reason),
-leaving out cBioPortal's eight skip classes unless the leaf's `skip` names others. A sample its panel
+leaving out the classes cBioPortal's loader skips: the leaf's `skip` where it names some, else the
+study's `variant_classification_filter` as the loader reads it (exactly as written), else the loader's
+default, `RNA` always. A study imported before 0.15.0 has no record of its filter, so a mutation term
+without `skip` is refused until it is re-imported. A sample its panel
 did not assess for the gene is UNKNOWN, not FALSE. `HOMDEL` is refused while the copy-number column
 lists `-1.5` with its value map unasserted: confirm `/fields/maps_to` of `cna_calls.cna` in a curation
 session first (from 0.14.0 the column lists `-1.5` only where the matrix holds one; a study imported by

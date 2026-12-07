@@ -7,7 +7,8 @@ spellings and upper-case statuses and no ``-1.5`` (``b``), and the no-filter stu
 without ``gene_panels/`` (``c``), ``a`` with cells that withhold the filter (``d``), a string class
 column (``e``); and ``b`` without ``Mutation_Status`` (``f``, a class-only filter). This module
 writes each as a cBioPortal study, imports it through the real pack and holds, on every case of the
-predictor:
+predictor (D456 adds the studies whose mutation meta lists a ``variant_classification_filter``:
+``g`` to ``k``, each regime of the effective skip set at both units and by both of D449's paths):
 
 - the evaluator's answer, its reasons and flags, unit by unit, at the samples and the patients, to
   the predictor's, and a refusal's code to the predictor's;
@@ -122,6 +123,9 @@ def study_files(study: Any) -> dict[str, Any]:
         ).encode(),
         "data_gene_panel_matrix_DOT_txt": matrix.encode(),
     }
+    if study.filter is not None:
+        listed = "variant_classification_filter: " + ", ".join(study.filter) + "\n"
+        files["meta_mutations_DOT_txt"] = (c.META + listed).encode()
     for panel, genes in (study.definitions or {}).items():
         body = f"stable_id: {panel}\ndescription: a panel\ngene_list: " + "\t".join(genes) + "\n"
         files[f"gene_panels__data_gene_panel_{panel}_DOT_txt"] = body.encode()
@@ -251,6 +255,12 @@ def test_the_engine_is_the_predictor_s(
         release = world.store.load(manifest)
         ids = {d.id for d in release.descriptors}
         assert ("cov:mutations.tumor_sample_barcode" in ids) == study.maf_coverage, name
+        (table,) = [d for d in release.descriptors if d.id == "mutations"]
+        member = table.extensions["onco"]["variant_classification_filter"]
+        want_member = (
+            {"default": True} if study.filter is None else {"listed": sorted(set(study.filter))}
+        )
+        assert member == want_member, name
         sources = {manifest: world.store.sources(manifest)}
         cohorts: list[Any] = []
         expected: list[tuple[Any, ...]] = []

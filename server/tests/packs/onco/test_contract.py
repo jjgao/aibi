@@ -24,7 +24,7 @@ from typing import Any
 from aibi.core.schema.descriptors import ConceptDescriptor
 from aibi.core.schema.pack_api import PackRegistry
 
-MANIFEST = {"id": "onco", "version": "0.14.0", "results_version": 1, "requires_core": ">=0.0.1"}
+MANIFEST = {"id": "onco", "version": "0.15.0", "results_version": 2, "requires_core": ">=0.0.1"}
 
 TEXTS = {
     "onco:patient": ("Patient", "Rows are patients: the people a study follows."),
@@ -637,6 +637,29 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "meta": {"enum": PAIRS},
         "stable_id": {"type": "string", "minLength": 1, "maxLength": 200},
         "case_list_category": {"type": "string", "minLength": 1, "maxLength": 64},
+        "variant_classification_filter": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"default": {"const": True}},
+                    "required": ["default"],
+                    "additionalProperties": False,
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "listed": {
+                            "type": "array",
+                            "maxItems": 64,
+                            "uniqueItems": True,
+                            "items": {"type": "string", "minLength": 1, "maxLength": 64},
+                        }
+                    },
+                    "required": ["listed"],
+                    "additionalProperties": False,
+                },
+            ]
+        },
     },
     "column": {
         "attribute_priority": {"type": "integer", "minimum": -1, "maximum": 2**53 - 1},
