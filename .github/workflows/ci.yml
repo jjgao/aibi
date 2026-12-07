@@ -327,7 +327,7 @@ jobs:
 
   genomic:
     name: The onco.genomic leaf's oracle
-    # The leaf held to its independent predictor on eight studies at both units, the SQL compiler
+    # The leaf held to its independent predictor on seven studies at both units, the SQL compiler
     # to the evaluator by both of D449's paths, and the shape brute force over every term and
     # pair of terms (D455): 94 s locally (the oracle 72 s, the shape brute force 19 s), moved
     # out of the other tests' step to keep its margin, on a runner of its own; the step has 10

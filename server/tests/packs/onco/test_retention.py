@@ -310,6 +310,34 @@ LEAF_REFLECTION = frozenset(
     }
 )  # fmt: skip
 """Names refused as a name or an attribute wherever they are written, whatever binds them."""
+LEAF_MODEL_STATE = frozenset({"model_fields_set", "model_fields", "model_config"})
+"""Pydantic's attributes of a model's own state, refused as attributes: a frozen model the
+allow-list admits (``_ALTERNATIVES``' segments) still holds a mutable ``model_fields_set``."""
+
+
+def _owner_use(node: ast.Name, parents: dict[int, ast.AST]) -> bool:
+    """Whether a reference to an owner class is one the rule allows: an instantiation (``raise``
+    included), a bare ``raise``, an ``except`` clause or an annotation; never a receiver or a
+    value passed on (``_Reader.step(_Reader)``, ``x = _Reader``)."""
+    parent = parents.get(id(node))
+    if isinstance(parent, ast.Call) and parent.func is node:
+        return True
+    if isinstance(parent, ast.Raise) and parent.exc is node:
+        return True
+    if isinstance(parent, ast.ExceptHandler) and parent.type is node:
+        return True
+    child: ast.AST = node
+    while parent is not None:
+        if isinstance(parent, ast.arg | ast.AnnAssign) and parent.annotation is child:
+            return True
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef) and parent.returns is child:
+            return True
+        if not isinstance(parent, ast.Subscript | ast.Tuple | ast.BinOp | ast.Attribute):
+            return False
+        child, parent = parent, parents.get(id(parent))
+    return False
+
+
 LEAF_MUTATORS = frozenset({"add", "append", "pop", "setdefault", "update"})
 """The mutating methods the module calls, each on a container made in the same function."""
 LEAF_METHODS = LEAF_MUTATORS | frozenset(
@@ -402,12 +430,15 @@ def leaf_rule(source: str, owners: frozenset[str] = LEAF_OWNERS) -> list[str]:
     """Each place where ``source`` may keep a call's data past the call, by a whitelist: imports
     only ``LEAF_IMPORTS``, at the top level; no ``global`` or ``nonlocal``; reads only the
     built-ins of ``LEAF_BUILTINS`` and no name or attribute of ``LEAF_REFLECTION``; no dunder
-    attribute but ``super().__init__``; calls only the methods of ``LEAF_METHODS``, a mutating
-    one (``LEAF_MUTATORS``) on a container made in the same function, as every subscript store
-    and augmented assignment is; and stores an attribute only on the first parameter, ``self``, of
-    a method of one of ``owners``. Each item says what and where."""
+    attribute but ``super().__init__``, and none of pydantic's ``LEAF_MODEL_STATE``; calls only
+    the methods of ``LEAF_METHODS``, a mutating one (``LEAF_MUTATORS``) on a container made in
+    the same function, as every subscript store and augmented assignment is; stores an attribute
+    only on the first parameter, ``self``, of a method of one of ``owners``; and names an owner
+    class only to make or raise one, to catch it or in an annotation (``_owner_use``), so that
+    no owner's method is handed another receiver. Each item says what and where."""
     tree = ast.parse(source)
     found: list[str] = []
+    parents = {id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     module = _scope_bindings(tree)
     classes = {
         node.name: _scope_bindings(node)
@@ -473,9 +504,13 @@ def leaf_rule(source: str, owners: frozenset[str] = LEAF_OWNERS) -> list[str]:
                 found.append(f"{where}: uses {node.id}")
             elif isinstance(node.ctx, ast.Load) and not bound and node.id not in LEAF_BUILTINS:
                 found.append(f"{where}: reads the built-in {node.id}")
+            if node.id in owners and not _owner_use(node, parents):
+                found.append(f"{where}: names the owner class {node.id}")
         elif isinstance(node, ast.Attribute):
             if node.attr in LEAF_REFLECTION:
                 found.append(f"{where}: uses {node.attr}")
+            if node.attr in LEAF_MODEL_STATE:
+                found.append(f"{where}: reaches pydantic's {node.attr}")
             if node.attr.startswith("__") and not (
                 node.attr == "__init__"
                 and isinstance(node.value, ast.Call)
@@ -610,6 +645,35 @@ STORES = {
     "builtins.setattr": "def f(a, q):\n    __builtins__.setattr(a, 'q', q)\n",
     "object.__setattr__": "def f(a, q):\n    object.__setattr__(a, 'q', q)\n",
     "a reflection attribute": "def f(a):\n    return a.modules\n",
+    "an owner's method on its class (V9)": (
+        "class _Reader:\n    def step(self):\n        self.at = 1\n"
+        "def f(q):\n    _Reader.step(_Reader)\n"
+    ),
+    "an owner's method keeping q on its class (V10)": (
+        "class _Reader:\n    def step(self, value):\n        self.q = value\n"
+        "def f(q):\n    _Reader.step(_Reader, q)\n"
+    ),
+    "an owner class passed on": (
+        "class _Reader:\n    def step(self):\n        self.at = 1\n"
+        "class GenomicLeaf: ...\ndef f(q):\n    r = _Reader(q)\n    r.step.__func__(GenomicLeaf)\n"
+        "    return _Reader\n"
+    ),
+    "an owner's method on another class": (
+        "class GenomicLeaf: ...\nclass _Reader:\n    def step(self):\n        self.at = 1\n"
+        "def f(q):\n    _Reader.step(GenomicLeaf)\n"
+    ),
+    "an owner class as an argument": (
+        "class _Reader: ...\ndef g(c):\n    return c\ndef f(q):\n    g(_Reader)\n"
+    ),
+    "an owner class as an annotated value": (
+        "class _Reader: ...\ndef f(q):\n    kept: object = _Reader\n    return kept\n"
+    ),
+    "pydantic's field set (V2)": (
+        "from aibi.core.schema.output import text\nT = text('x')\n"
+        "def f(q):\n    held = {}\n    held.setdefault(0, T.model_fields_set).add(q)\n"
+    ),
+    "pydantic's fields": "def f(a):\n    return a.model_fields\n",
+    "pydantic's config": "def f(a):\n    return a.model_config\n",
     "__dict__": "def f(a, q):\n    a.__dict__['q'] = q\n",
     "__dict__ read": "def f(a):\n    return a.__dict__\n",
     "__delattr__": "def f(a):\n    a.__delattr__('q')\n",
@@ -680,6 +744,15 @@ REASONS = {
     "builtins.setattr": "uses __builtins__",
     "object.__setattr__": "reaches __setattr__",
     "a reflection attribute": "uses modules",
+    "an owner's method on its class (V9)": "names the owner class _Reader",
+    "an owner's method keeping q on its class (V10)": "names the owner class _Reader",
+    "an owner class passed on": "names the owner class _Reader",
+    "an owner's method on another class": "names the owner class _Reader",
+    "an owner class as an argument": "names the owner class _Reader",
+    "an owner class as an annotated value": "names the owner class _Reader",
+    "pydantic's field set (V2)": "reaches pydantic's model_fields_set",
+    "pydantic's fields": "reaches pydantic's model_fields",
+    "pydantic's config": "reaches pydantic's model_config",
     "__dict__": "reaches __dict__",
     "__dict__ read": "reaches __dict__",
     "__delattr__": "reaches __delattr__",
@@ -744,8 +817,13 @@ OWNED = (
     "    chosen = set()\n    chosen |= {q}\n"
     "    merged = {}\n    merged.setdefault(q, set()).update(q)\n"
     "    out = [x for x in q]\n    out[0] = q\n    return len(found), sorted(where), out, Any\n"
+    "def g(q: str, readers: list[_Reader] | None) -> _RefusalError:\n"
+    "    reader: _Reader = _Reader(q)\n    try:\n        reader.step()\n"
+    "    except _RefusalError as error:\n        raise _RefusalError('x') from error\n"
+    "    if q:\n        raise _RefusalError\n    return _RefusalError('y')\n"
 )
-"""What the rule allows: the owners' stores on ``self``, containers made in the function."""
+"""What the rule allows: the owners' stores on ``self``, containers made in the function, and
+an owner class made, raised, caught or named in an annotation."""
 
 
 @pytest.mark.parametrize(("name", "source"), STORES.items(), ids=STORES.keys())
