@@ -27,6 +27,9 @@ fixtures; they are small copies of the core tests' own, made from the core's pub
   plan's live reference cells.
 """
 
+import ast
+import contextlib
+import functools
 import importlib
 import importlib.util
 import itertools
@@ -283,6 +286,109 @@ def scan() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(scope="session")
+def retention_state() -> ModuleType:
+    """``retention_state.py``, loaded by its path: D438's allow-list and snapshot."""
+    spec = importlib.util.spec_from_file_location("retention_state", HERE / "retention_state.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+LEAF_METHODS = frozenset({"schema", "compile", "summary"})
+"""``GenomicLeaf``'s own names, its dunders aside: the class binds nothing else."""
+
+
+def _leaf_class(genomic: ModuleType) -> list[tuple[str, str, str]]:
+    """``GenomicLeaf``'s namespace as names, value types and, for a text or number, the value."""
+    found: list[tuple[str, str, str]] = []
+    for name, value in sorted(vars(genomic.GenomicLeaf).items()):
+        shown = repr(value) if isinstance(value, str | int | tuple) else ""
+        found.append((name, type(value).__name__, shown))
+    return found
+
+
+LEAF_NAMES = frozenset({"onco.genomic", "aibi.packs.onco.genomic"})
+"""The leaf kind and its module, as a test module writes them to call the leaf."""
+LEAF_IDENTIFIERS = frozenset({"GenomicLeaf", "LEAF_KINDS"})
+
+
+@functools.cache
+def calls_the_leaf(source: str) -> bool:
+    """Whether a test module's source names the ``onco.genomic`` leaf as code: a string that is the
+    kind or its module (a leaf written to compile, a module imported by name), an import of the
+    module, or its class or its kinds by name (never a docstring or a twin that mentions them)."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and node.value in LEAF_NAMES:
+            return True
+        if isinstance(node, ast.ImportFrom) and (
+            node.module in LEAF_NAMES
+            or (node.module == MODULE and any(a.name == "genomic" for a in node.names))
+        ):
+            return True
+        if isinstance(node, ast.Name) and node.id in LEAF_IDENTIFIERS:
+            return True
+        if isinstance(node, ast.Attribute) and node.attr in LEAF_IDENTIFIERS:
+            return True
+    return False
+
+
+def unguarded(items: Sequence[Any]) -> list[str]:
+    """The tests under this directory, of a module that calls the leaf (``calls_the_leaf``), that
+    ``leaf_state_guard`` does not wrap (by the module's ``pytestmark``, a conftest's autouse
+    fixture or its own arguments: what pytest resolved for the item)."""
+    found: list[str] = []
+    for item in items:
+        path = Path(str(item.path))
+        if path.is_relative_to(HERE) and path.suffix == ".py":
+            source = path.read_text(encoding="utf-8")
+            if calls_the_leaf(source) and "leaf_state_guard" not in item.fixturenames:
+                found.append(item.nodeid)
+    return found
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """D438's state guards wrap every test that calls the leaf (D455, round 3): a test module that
+    calls it without ``leaf_state_guard`` fails the collection, whatever runs."""
+    found = unguarded(items)
+    if found:
+        raise pytest.UsageError(
+            "These tests call the onco.genomic leaf without leaf_state_guard: " + ", ".join(found)
+        )
+
+
+@contextlib.contextmanager
+def leaf_state_guarded(state: ModuleType) -> Iterator[None]:
+    """D438's state guards around every test of a module that calls the ``onco.genomic`` leaf
+    (D455, round 2), which the marker scan does not drive: once the pack's modules are imported
+    for the test (``_unload_packs`` drops them after each one, so no earlier test's state is in
+    the baseline), the snapshot of every module of the pack and the allow-list's verdict before
+    the test equal those after it, whatever branch the test drove; ``GenomicLeaf`` binds its three
+    methods and nothing else, and its one instance nothing at all."""
+    modules = state.pack_modules()
+    names = state.pack_names(modules)
+    before = state.snapshot(modules, names)
+    rejects = state.allowed(modules, state.exemptions(modules), names).rejects
+    genomic = importlib.import_module("aibi.packs.onco.genomic")
+    leaf_class = _leaf_class(genomic)
+    assert {name for name, _, _ in leaf_class if not name.startswith("__")} == LEAF_METHODS
+    assert vars(genomic.LEAF) == {}
+    yield
+    assert _leaf_class(genomic) == leaf_class
+    assert vars(genomic.LEAF) == {}
+    assert state.differences(before, state.snapshot(modules, names)) == []
+    assert state.allowed(modules, state.exemptions(modules), names).rejects == rejects == []
+
+
+@pytest.fixture
+def leaf_state_guard(retention_state: ModuleType) -> Iterator[None]:
+    """``leaf_state_guarded`` around the test."""
+    with leaf_state_guarded(retention_state):
+        yield
 
 
 @pytest.fixture

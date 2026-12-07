@@ -648,7 +648,7 @@ CNA_COVERAGE = (
 )
 CNA_LEVELS = (
     "cBioPortal's discrete copy-number format: its calls other than 0, the absent value, which "
-    "the column never holds (D401, D407)"
+    "the column never holds, and -1.5 only where the file holds it (D401, D407, D446)"
 )
 CNA_MAP = (
     "cBioPortal's discrete copy-number levels; -1.5 as -2, as cBioPortal's loader is said to read "
@@ -680,19 +680,31 @@ def _cna_column(
     return curation.descriptor("column", f"{table}.{id}", (label, "imported"), fields)
 
 
+def cna_levels(halves: int) -> tuple[str, ...]:
+    """The ``cna`` column's levels: ``cna.LEVELS``, ``-1.5`` only where the file holds a ``-1.5``
+    cell (``halves`` of them; pack 0.14.0, D446, D455). It is a one-bit fact of the cells, which
+    lets the ``onco.genomic`` leaf see whether ``HOMDEL`` needs a curator's assertion of the value
+    map; the value map keeps the entries of these. The permissible values are served under every
+    *k*, so where the table is withheld under *k* they still give that bit away: D451's stated gap
+    of descriptor fields derived from rows, not a bit served elsewhere already (D455)."""
+    return tuple(level for level in cna.LEVELS if level != cna.HALF or halves)
+
+
 def _cna(
     curation: "_Curation", found: cna.Cna, sample_key: str
 ) -> tuple[list[Descriptor], dict[str, RawSource], dict[str, Layout], list[ImportNote], Reshaped]:
     def source(table: str) -> dict[str, JsonValue]:
         return {"kind": "pack", "name": table, "original_name": found.name}
 
+    held = cna_levels(found.halves)
     levels: dict[str, JsonValue] = {
-        "values": [{"value": level} for level in cna.LEVELS],
+        "values": [{"value": level} for level in held],
         "ordered": True,
     }
+    value_map = {raw: level for raw, level in cna.VALUE_MAP.items() if raw in held}
     mapping: dict[str, JsonValue] = {
         "concept": "onco:cna_level",
-        "transform": {"value_map": dict(cna.VALUE_MAP)},
+        "transform": {"value_map": dict(value_map)},
     }
     meta: Mapping[str, Entry] = {"meta": ("COPY_NUMBER_ALTERATION:DISCRETE", "imported", None)}
     descriptors = [

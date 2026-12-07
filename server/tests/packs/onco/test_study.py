@@ -1669,8 +1669,16 @@ def test_the_refusal_codes_are_pinned() -> None:
         "TOKEN_CLASS",
         "TOO_MANY_GENES",
         "GENE_SPELLING",
+        "GENOMIC_SYNTAX",
+        "GENOMIC_UNSUPPORTED",
+        "GENOMIC_GENE_TOKEN",
+        "GENOMIC_TOO_LARGE",
+        "GENOMIC_NO_CLASSES",
+        "GENOMIC_EMPTY_CLASS",
+        "GENOMIC_NO_TABLE",
+        "GENOMIC_CNA_UNASSERTED",
     )
-    assert len(importlib.import_module(REFUSALS).CODES) == 79
+    assert len(importlib.import_module(REFUSALS).CODES) == 87
 
 
 # --- Sentinel: no value a file holds is shown -----------------------------------------------------

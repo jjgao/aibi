@@ -13,8 +13,9 @@ at the import, before the validator would see it, and then each ontology system 
 code, as the core asks of a code written), the catalogue's ``facet`` and the curation proposer
 ``propose``; each import's result is handed to ``validate_source``, as the core hands it. Every
 entry point of the pack (``entry_points``, derived from ``Pack``'s fields and the protocols they
-name) is driven (``DRIVEN``) or named with why it is not (``EXCLUDED``: none). Every value of
-every call carries that call's marker, as ``FIELDS`` holds against what the pack's entry points
+name) is driven (``DRIVEN``) or named with why it is not (``EXCLUDED``: the ``onco.genomic``
+leaf kind's ``compile`` and ``summary``, D455). Every value of every call carries that call's
+marker, as ``FIELDS`` holds against what the pack's entry points
 receive (``received``): random letters, in lower and upper case (a name is upper case, a dataset
 id lower), and, for a missing spelling, which may hold no letter that is not the spelling's own,
 a random run of ``[``, ``]`` and ``|`` (a spelling folds them away); what carries none carries
@@ -1309,8 +1310,32 @@ DRIVEN = frozenset(
     | {f"ontology_systems[{name}]" for name in ("OncoTree", "HGNC", "NCBIGene", "SO")}
 )
 """Every entry point of the pack (``entry_points``) that ``run`` drives: all of them."""
-EXCLUDED: Mapping[str, str] = {}
-"""The entry points of the pack ``run`` does not drive, each with why: none."""
+_LEAF_WHY = (
+    "the onco.genomic leaf kind (M4.3-1, D455) reads no file: it is handed a leaf and a release's "
+    "descriptors; driving it here would add a twelfth call and move every range of D438's mutant "
+    "table, a change of its own; instead four guards hold it: test_retention's "
+    "test_the_leaf_kind_s_source_is_its_whitelist, a whitelist over genomic.py's source on every "
+    "branch (leaf_rule: its imports, its built-ins and its method names pinned, no global or "
+    "nonlocal, no reflection, no dunder but super().__init__, none of pydantic's model_fields_set, "
+    "model_fields or model_config, a mutation, a subscript store or an in-place update only on a "
+    "container made in the same function, an attribute stored only on self in _Reader and "
+    "_RefusalError, either class named only to make, raise or catch one or in an annotation) "
+    "and over its compiled code (leaf_opcodes: no global or "
+    "enclosing cell stored, no import but the module's, no attribute stored outside those two "
+    "classes' methods); conftest's leaf_state_guard around every test of a module that calls the "
+    "leaf, which the collection requires, and which compares the state guards' snapshot of every "
+    "module of the pack and the allow-list after the test with those once the pack is imported "
+    "for it, and pins GenomicLeaf's namespace to its three methods and its instance's to nothing; "
+    "test_genomic's test_the_corpus_reaches_every_line_of_the_leaf, under that guard, whose "
+    "corpus executes every line of every function of genomic.py (every line, not every "
+    "combination of branches); and test_compiling_retains_nothing_that_grows_with_the_leaves, "
+    "that the calls retain nothing that grows with the leaves"
+)
+EXCLUDED: Mapping[str, str] = {
+    "leaf_kinds[onco.genomic].compile": _LEAF_WHY,
+    "leaf_kinds[onco.genomic].summary": _LEAF_WHY,
+}
+"""The entry points of the pack ``run`` does not drive, each with why: the leaf kind's two."""
 
 
 def _protocols(hint: Any) -> list[type]:

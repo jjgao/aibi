@@ -1,0 +1,970 @@
+"""The oncology pack's ``onco.genomic`` leaf kind (SPEC §7.3, §10.2; D455, M4.3 slice 1): a gene
+query in a subset of cBioPortal's OQL, compiled to core ``exists`` clauses over the mutations, the
+copy-number calls and the structural variant sites.
+
+**The leaf.** ``{"kind": "onco.genomic", "q": "<text>", "skip": [<class>, …]}``: ``q`` at most
+``Q_MOST`` characters; ``skip`` (optional) at most ``SKIP_MOST`` distinct classes of at most
+``SKIP_LENGTH`` characters, which *replaces* the default skip set (``mutation.SKIP_DEFAULT``, the
+eight classes cBioPortal does not load). The schema holds no ``pattern`` (§10.1): ``q`` is read
+here by a hand-written parser, linear in its length.
+
+**The grammar** (``parse``)::
+
+    q     := entry (';' entry)*            at most ENTRIES_MOST entries
+    entry := GENE ':' term+                one gene a entry
+    term  := MUT | MISSENSE | NONSENSE | NONSTART | NONSTOP | FRAMESHIFT | INFRAME | SPLICE
+           | TRUNC | PROMOTER | AMP | GAIN | HETLOSS | HOMDEL | FUSION
+
+Whitespace is the ASCII space, tab and line feed, and nothing else; keywords are read in any ASCII
+case (one canonical form, so one id). A gene token is ``[A-Z](?:[A-Z0-9][A-Za-z0-9._-]{0,62})?``
+(``GENE_TOKEN``, checked by hand): its first two characters are no lower-case letter, so ``tp53``,
+``Tp53`` and ``cdkn2a`` are refused (they would close a wrong FALSE: the panels write ``TP53``)
+while ``CDKN2Ap16INK4A`` and ``C1orf112`` are read. Refused by name, each with its rewrite
+(``GENOMIC_UNSUPPORTED``): a run of genes before ``:`` (OQL reads ``A B: MUT`` as two queries, a
+bare ``A`` and ``B: MUT``), a bare gene, ``,``, merged tracks ``[A B]``, ``MUT = X``, ``MUT != X``
+and ``CNA >= X``, ``DRIVER`` (and ``_DRIVER``), ``GERMLINE``, ``SOMATIC``, ranges ``(a-b)``, a
+protein change (``V600E``; ``Q61*`` is ``GENOMIC_SYNTAX`` at the ``*``), ``EXP``, ``PROT``, partner
+fusions ``A::B``, ``DATATYPES`` and ``PROFILED`` (slice 2). A refusal points at ``/q`` (or
+``/skip``) below the leaf (§7.3), names a position counted from 1 and echoes nothing of ``q`` but a
+gene token the rule refuses, which is of ASCII letters, digits, ``.``, ``_`` and ``-`` and at most
+``TOKEN_MOST`` characters (an unknown term is named by its position alone).
+
+**The compile** (``GenomicLeaf.compile``) reads the release's descriptors once and emits one
+clause: an ``exists`` per entry and table, or an ``any`` of them, sorted. Gene, class and status
+appear only as top-level ``values`` conjuncts of an ``exists`` (§6.5 steps 1 and 4), positive but
+for ``MUT``'s class list and the status list where no filter lists them (``negate``), so none of
+D448's and D454's refused shapes is emitted. Terms of one entry on one table merge into one class
+(or level) list, so an entry costs at most one ``exists`` a table.
+
+- *Mutation terms* (over ``mutations``). With the mutations coverage (``cov:mutations.*``) its
+  row-kind filter lists the file's classes and statuses (D448): the class conjunct is those of its
+  classes the terms select (``selects``: cBioPortal's lower-cased switch of a class to a simplified
+  type, ``x.ts``; the skip set compared in ASCII case only; never ``Fusion``), the status conjunct
+  its statuses but ``NOT_MUTATED`` (``Wildtype``, ``LOH``, ``None``, ``UNCALLED``, in any ASCII
+  case). With no coverage (no ``gene_panels/``, or a filter the importer withheld) nothing closes
+  FALSE, so the lists are the pack's constants, never rows (``Lists``): ``MUT`` a ``negate`` list of
+  every ASCII case form of the skip set and ``Fusion``, the status a ``negate`` list of every case
+  form of ``NOT_MUTATED``, every other term a positive list of its spellings in four forms each
+  (``four_forms``), a term whose list is empty refused ``GENOMIC_EMPTY_CLASS`` with ``MUT`` beside
+  it or not, as the filter path refuses it; an unlisted spelling is UNKNOWN where the filter would
+  say TRUE, never a wrong TRUE or a wrong FALSE (D455's stated residual). ``TRUNC`` is cBioPortal's
+  "neither missense nor in-frame" (``other`` included, ``Fusion`` not); the TERT promoter is
+  ``5'Flank`` on gene ``TERT``, in ``MUT``, ``TRUNC`` and ``PROMOTER`` whatever ``skip`` says
+  (unverified against cBioPortal's loader: D455).
+- *Copy number* (over ``cna_calls``): ``AMP`` ``2``, ``GAIN`` ``1``, ``HETLOSS`` ``-1``, ``HOMDEL``
+  ``-2``, the format's levels, while the column's value map is not ``asserted``; once it is, the
+  levels are the asserted map inverted. ``-1.5`` (listed by the importer only where the file holds
+  one, D446) is ``HOMDEL`` only by an asserted map: a ``HOMDEL`` question on a column that lists it,
+  or lists no values (an operator's edit that drops the list), unasserted is refused
+  (``GENOMIC_CNA_UNASSERTED``), never answered without it.
+- *Fusion* (over ``structural_variant_sites``): a site row of the gene, at either site.
+
+The gene column is the pack's own (``Hugo_Symbol``'s, ``gene``), never the coverage's scope column:
+a coverage grouped by another column is refused (``GENOMIC_NO_CLASSES``). What the compile reads is
+descriptors, served under every *k* (the filter is row-derived and served, D448); its output
+channels are the expansion (core clauses, ``copiers.expansion``), the summary (static text,
+``SUMMARY``) and the refusals (the pack's text, positions and a bounded ASCII token).
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import product
+from types import MappingProxyType
+from typing import Any
+
+from pydantic import JsonValue
+
+from aibi.core.schema.document import AnyClause, Clause, ExistsLeaf, PackLeaf
+from aibi.core.schema.jsonio import canonical
+from aibi.core.schema.limits import MAX_LIST
+from aibi.core.schema.output import Segment, TextSegment, data, text
+from aibi.core.schema.pack_api import JsonSchema, Refused, ReleaseView
+from aibi.core.schema.refusals import Refusal
+from aibi.packs.onco.build import CNA_CALLS, MUTATIONS, STRUCTURAL_VARIANT_SITES
+from aibi.packs.onco.mutation import CLASSIFICATION, HUGO, SKIP_DEFAULT, STATUS
+
+KIND = "onco.genomic"
+Q_MOST = 2_000
+"""The longest ``q``, in characters (the schema's ``maxLength``)."""
+ENTRIES_MOST = 4
+"""The most entries of one ``q``: four worst entries take 36 leaves at the samples and 48 at the
+patients of a cohort's 64 (``MAX_LEAVES``)."""
+SKIP_MOST = 32
+SKIP_LENGTH = 64
+TOKEN_MOST = 64
+"""The longest token ``q`` may hold, and the longest a refusal echoes."""
+FORMS_MOST = MAX_LIST
+"""The most values one list of the no-coverage path may hold: a list of every ASCII case form
+of a ``skip`` the caller wrote is refused past it, never cut (a cut ``negate`` list would be a
+wrong TRUE)."""
+
+# --- cBioPortal's classes (x.ts, getSimplifiedMutationType; oqlfilter.ts) -------------------------
+
+SWITCH: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "missense": ("missense_mutation", "missense", "missense_variant"),
+        "frameshift": (
+            "frame_shift_ins",
+            "frame_shift_del",
+            "frameshift",
+            "frameshift_deletion",
+            "frameshift_insertion",
+            "de_novo_start_outofframe",
+            "frameshift_variant",
+        ),
+        "nonsense": ("nonsense_mutation", "nonsense", "stopgain_snv"),
+        "splice": (
+            "splice_site",
+            "splice",
+            "splice site",
+            "splicing",
+            "splice_site_snp",
+            "splice_site_del",
+            "splice_site_indel",
+            "splice_region",
+        ),
+        "nonstart": ("translation_start_site", "start_codon_snp", "start_codon_del"),
+        "nonstop": ("nonstop_mutation",),
+        "fusion": ("fusion",),
+        "inframe": (
+            "in_frame_del",
+            "in_frame_ins",
+            "in_frame_deletion",
+            "in_frame_insertion",
+            "indel",
+            "nonframeshift_deletion",
+            "nonframeshift",
+            "nonframeshift insertion",
+            "nonframeshift_insertion",
+        ),
+    }
+)
+"""cBioPortal's simplified mutation types and the lower-cased classes its switch maps to each;
+every other class is ``other``."""
+_TYPE_OF: Mapping[str, str] = MappingProxyType(
+    {spelling: kind for kind, spellings in SWITCH.items() for spelling in spellings}
+)
+OTHER = "other"
+FUSION_CLASS = "Fusion"
+MAF_CLASSES = (
+    "Frame_Shift_Del",
+    "Frame_Shift_Ins",
+    "In_Frame_Del",
+    "In_Frame_Ins",
+    "Missense_Mutation",
+    "Nonsense_Mutation",
+    "Silent",
+    "Splice_Site",
+    "Splice_Region",
+    "Translation_Start_Site",
+    "Nonstop_Mutation",
+    "3'UTR",
+    "3'Flank",
+    "5'UTR",
+    "5'Flank",
+    "IGR",
+    "Intron",
+    "RNA",
+    "Targeted_Region",
+    "De_novo_Start_InFrame",
+    "De_novo_Start_OutOfFrame",
+)
+"""The MAF format's variant classifications as it capitalises them (the classes of
+``genepanels.MAF_KINDS``, which holds its statuses too)."""
+NOT_MUTATED = ("Wildtype", "LOH", "None", "UNCALLED")
+"""The statuses a mutation term leaves out, compared in ASCII case only (D448's list: rows of
+these statuses are values, not mutations; whether cBioPortal's loader drops exactly these is
+unverified, D455)."""
+TERT = "TERT"
+PROMOTER_CLASS = "5'Flank"
+"""The class of the TERT promoter rows (D455's rule, unverified against cBioPortal's loader)."""
+
+NARROW: Mapping[str, str] = MappingProxyType(
+    {
+        "MISSENSE": "missense",
+        "NONSENSE": "nonsense",
+        "NONSTART": "nonstart",
+        "NONSTOP": "nonstop",
+        "FRAMESHIFT": "frameshift",
+        "INFRAME": "inframe",
+        "SPLICE": "splice",
+    }
+)
+"""Each narrow mutation term and the simplified type it selects."""
+TRUNCATING = ("frameshift", "nonsense", "splice", "nonstart", "nonstop", OTHER)
+"""The simplified types ``TRUNC`` selects: every type but missense and in-frame (and fusion,
+which cBioPortal's ``getMutationSubType`` makes no mutation type at all)."""
+MUTATION_TERMS = ("MUT", *NARROW, "TRUNC", "PROMOTER")
+LEVELS: Mapping[str, str] = MappingProxyType(
+    {"AMP": "2", "GAIN": "1", "HETLOSS": "-1", "HOMDEL": "-2"}
+)
+"""Each copy-number term and its level in cBioPortal's discrete format (GISTIC's)."""
+HALF = "-1.5"
+FUSION = "FUSION"
+TERMS = (*MUTATION_TERMS, *LEVELS, FUSION)
+"""Every term ``q`` may hold, in canonical order."""
+CNA_CONCEPT = "onco:cna_level"
+MAPS_TO = "/fields/maps_to"
+
+UNSUPPORTED_WORDS: Mapping[str, str] = MappingProxyType(
+    {
+        "DRIVER": "driver annotations are not supported",
+        "GERMLINE": "a germline or somatic modifier is not supported",
+        "SOMATIC": "a germline or somatic modifier is not supported",
+        "EXP": "expression terms are not supported",
+        "PROT": "protein terms are not supported",
+        "PROFILED": "PROFILED is not supported yet: write a covered clause",
+        "DATATYPES": "DATATYPES is not supported",
+        "CNA": "CNA comparisons are not supported: write the level, AMP, GAIN, HETLOSS or HOMDEL",
+    }
+)
+"""Words OQL knows that slice 1 refuses by name, each with its rewrite."""
+
+
+# --- ASCII case -----------------------------------------------------------------------------------
+
+_LOWER = MappingProxyType(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"))
+_UPPER = MappingProxyType(str.maketrans("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+"""Frozen, as every module value of the pack is (D438's retention guards)."""
+
+
+def fold(value: str) -> str:
+    """``value`` with its ASCII letters in lower case and every other code point as it is: never
+    ``str.lower()``, which maps U+212A KELVIN SIGN to ``k`` (D455's v1)."""
+    return value.translate(_LOWER)
+
+
+def upper(value: str) -> str:
+    return value.translate(_UPPER)
+
+
+def _is_letter(point: str) -> bool:
+    return "a" <= point <= "z" or "A" <= point <= "Z"
+
+
+def form_count(value: str) -> int:
+    """How many ASCII case forms ``value`` has: 2 to the power of its ASCII letters."""
+    return 1 << sum(1 for point in value if _is_letter(point))
+
+
+def every_form(value: str) -> list[str]:
+    """Every ASCII case form of ``value``, sorted."""
+    choices = [(p.translate(_LOWER), p.translate(_UPPER)) if _is_letter(p) else (p,) for p in value]
+    return sorted({"".join(parts) for parts in product(*choices)})
+
+
+_MAF_CAPITAL: Mapping[str, str] = MappingProxyType({fold(kind): kind for kind in MAF_CLASSES})
+
+
+def four_forms(spelling: str) -> list[str]:
+    """A spelling in four forms: as written, as the MAF format capitalises it (where it is one of
+    its classes), in upper case and in lower case (ASCII), sorted."""
+    return sorted(
+        {spelling, _MAF_CAPITAL.get(fold(spelling), spelling), upper(spelling), fold(spelling)}
+    )
+
+
+def portal_type(value: str) -> str:
+    """cBioPortal's simplified type of a class (its switch, on the ASCII-folded class)."""
+    return _TYPE_OF.get(fold(value), OTHER)
+
+
+def selects(term: str, value: str, gene: str, skip: frozenset[str]) -> bool:
+    """Whether a mutation term selects a row of class ``value`` on ``gene``, ``skip`` the folded
+    skip set: the definition both paths implement (the filter path by it, the no-coverage lists
+    by ``Lists``, which the property test holds to it)."""
+    folded = fold(value)
+    promoter = gene == TERT and folded == fold(PROMOTER_CLASS)
+    if term == "PROMOTER":
+        return promoter
+    kind = portal_type(value)
+    kept = folded not in skip and kind != "fusion"
+    if term == "MUT":
+        return kept or promoter
+    if term == "TRUNC":
+        return (kept and kind in TRUNCATING) or promoter
+    return kept and kind == NARROW[term]
+
+
+def mutated(status: str) -> bool:
+    """Whether a status is a mutation's (not one of ``NOT_MUTATED``, in ASCII case)."""
+    return fold(status) not in _NOT_MUTATED
+
+
+_NOT_MUTATED = frozenset(fold(status) for status in NOT_MUTATED)
+
+
+# --- The no-coverage lists ------------------------------------------------------------------------
+
+
+class TooManyFormsError(Exception):
+    """A list of the no-coverage path would pass ``FORMS_MOST`` values."""
+
+
+@dataclass(frozen=True)
+class Lists:
+    """The no-coverage path's lists, from the pack's constants and the leaf's ``skip`` alone
+    (never rows): ``skip`` the classes as the caller wrote them (or the default)."""
+
+    skip: tuple[str, ...]
+
+    @property
+    def folded(self) -> frozenset[str]:
+        return frozenset(fold(value) for value in self.skip)
+
+    def mut_negated(self, gene: str) -> list[str]:
+        """``MUT``'s ``negate`` list: every ASCII case form of the skip set and ``Fusion``; on
+        ``TERT`` without ``5'Flank``'s forms (the promoter)."""
+        firsts: dict[str, str] = {}
+        for value in (*self.skip, FUSION_CLASS):
+            firsts.setdefault(fold(value), value)
+        if gene == TERT:
+            firsts.pop(fold(PROMOTER_CLASS), None)
+        if sum(form_count(value) for value in firsts.values()) > FORMS_MOST:
+            raise TooManyFormsError
+        return sorted({form for value in firsts.values() for form in every_form(value)})
+
+    def positive(self, term: str, gene: str) -> list[str]:
+        """A term's positive list: four forms of each spelling the term selects (cBioPortal's
+        switch, and for ``TRUNC`` the MAF format's named ``other`` classes), none in the skip set;
+        on ``TERT``, every case form of ``5'Flank`` for ``TRUNC`` and ``PROMOTER``."""
+        skip = self.folded
+        found: set[str] = set()
+        if term == "PROMOTER":
+            spellings: list[str] = []
+        elif term == "TRUNC":
+            spellings = [s for kind in TRUNCATING if kind != OTHER for s in SWITCH[kind]]
+            spellings += [k for k in MAF_CLASSES if portal_type(k) == OTHER]
+        else:
+            spellings = list(SWITCH[NARROW[term]])
+        for spelling in spellings:
+            found.update(form for form in four_forms(spelling) if fold(form) not in skip)
+        if term in ("TRUNC", "PROMOTER") and gene == TERT:
+            found.update(every_form(PROMOTER_CLASS))
+        return sorted(found)
+
+    def status_negated(self) -> list[str]:
+        """The status's ``negate`` list: every ASCII case form of ``NOT_MUTATED``."""
+        return sorted({form for status in NOT_MUTATED for form in every_form(status)})
+
+
+# --- Parsing --------------------------------------------------------------------------------------
+
+_SPACE = frozenset(" \t\n")
+_WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+_GENE_REST = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+_GENE_SECOND = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+_UPPER_LETTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_DIGITS = frozenset("0123456789")
+_AMINO = frozenset("ACDEFGHIKLMNPQRSTVWY")
+
+
+def gene_token(token: str) -> bool:
+    """Whether ``token`` is a gene token: ``[A-Z](?:[A-Z0-9][A-Za-z0-9._-]{0,62})?``."""
+    if not 1 <= len(token) <= TOKEN_MOST or token[0] not in _UPPER_LETTERS:
+        return False
+    if len(token) == 1:
+        return True
+    return token[1] in _GENE_SECOND and all(point in _GENE_REST for point in token[2:])
+
+
+def _protein_change(token: str) -> bool:
+    """Whether a term token reads as a protein change (``V600E``, ``V600``, ``E746FS``); ``*`` is no
+    word character, so ``Q61*`` is ``GENOMIC_SYNTAX`` at the ``*``."""
+    word = upper(token)
+    if len(word) < 2 or word[0] not in _AMINO:
+        return False
+    rest = word[1:]
+    digits = len(rest) - len(rest.lstrip("0123456789"))
+    return digits > 0 and (digits == len(rest) or rest[digits:] in _AMINO or rest[digits:] == "FS")
+
+
+@dataclass(frozen=True)
+class Entry:
+    gene: str
+    terms: frozenset[str]
+
+
+class _RefusalError(Exception):
+    def __init__(self, code: str, path: str, *message: Segment) -> None:
+        super().__init__(code)
+        self.code = code
+        self.path = path
+        self.message = list(message)
+
+
+def _at(position: int) -> TextSegment:
+    return text(f" (at character {position} of q)")
+
+
+def _q(code: str, *message: Segment) -> _RefusalError:
+    return _RefusalError(code, "/q", *message)
+
+
+_ALTERNATIVES: tuple[Segment, ...] = (text("Supported terms: " + ", ".join(TERMS)),)
+
+
+class _Reader:
+    """``q``, read once from left to right: tokens are words, ``:``, ``;`` and the end."""
+
+    def __init__(self, q: str) -> None:
+        self.q = q
+        self.at = 0
+
+    def step(self) -> None:
+        """Past one character (``:`` or ``;``): the reader's position moves only by its own
+        methods, so ``self`` is the one attribute store of the module (D455's whitelist)."""
+        self.at += 1
+
+    def skip_space(self) -> None:
+        while self.at < len(self.q) and self.q[self.at] in _SPACE:
+            self.at += 1
+
+    def peek(self) -> str:
+        """The next token's first character, after whitespace, or ``""`` at the end; a character
+        no token starts with is refused here."""
+        self.skip_space()
+        if self.at >= len(self.q):
+            return ""
+        point = self.q[self.at]
+        if point in _WORD or point in ":;":
+            return point
+        raise self._stray(point)
+
+    def _stray(self, point: str) -> _RefusalError:
+        where = _at(self.at + 1)
+        named = {
+            ",": "a comma: entries are separated by ';'",
+            "[": "merged tracks [A B] are not supported: write one entry a gene",
+            "]": "merged tracks [A B] are not supported: write one entry a gene",
+            "=": "a comparison is not supported: write the term itself, e.g. MISSENSE",
+            "!": "a comparison is not supported: write the term itself, e.g. MISSENSE",
+            ">": "a comparison is not supported: write the level, AMP, GAIN, HETLOSS or HOMDEL",
+            "<": "a comparison is not supported: write the level, AMP, GAIN, HETLOSS or HOMDEL",
+            "(": "a range (a-b) is not supported",
+            ")": "a range (a-b) is not supported",
+        }
+        if point in named:
+            return _q("onco.GENOMIC_UNSUPPORTED", text(named[point]), where)
+        return _q(
+            "onco.GENOMIC_SYNTAX",
+            text("A character q may not hold here: words, ':', ';' and ASCII spaces, tabs and "),
+            text("line feeds only"),
+            where,
+        )
+
+    def word(self) -> tuple[str, int]:
+        """The word at the reader, and its position counted from 1."""
+        start = self.at
+        while self.at < len(self.q) and self.q[self.at] in _WORD:
+            self.at += 1
+            if self.at - start > TOKEN_MOST:
+                raise _q(
+                    "onco.GENOMIC_SYNTAX",
+                    text(f"A token longer than {TOKEN_MOST} characters"),
+                    _at(start + 1),
+                )
+        return self.q[start : self.at], start + 1
+
+
+def parse(q: str) -> list[Entry]:
+    """``q``'s entries, merged by gene in their first order, or ``_RefusalError``."""
+    if len(q) > Q_MOST:
+        raise _q("onco.GENOMIC_TOO_LARGE", text(f"q holds more than {Q_MOST} characters"))
+    reader = _Reader(q)
+    entries: list[tuple[str, set[str]]] = []
+    while True:
+        entry = _entry(reader)  # read before it is counted: a trailing ';' is SYNTAX at its place
+        if len(entries) == ENTRIES_MOST:
+            raise _q(
+                "onco.GENOMIC_TOO_LARGE",
+                text(f"q holds more than {ENTRIES_MOST} entries; write the rest as another leaf"),
+                text(" in an any"),
+            )
+        entries.append(entry)
+        if reader.peek() == "":
+            break
+        reader.step()  # the ';'
+    merged: dict[str, set[str]] = {}
+    for gene, terms in entries:
+        merged.setdefault(gene, set()).update(terms)
+    return [Entry(gene, frozenset(terms)) for gene, terms in merged.items()]
+
+
+def _entry(reader: _Reader) -> tuple[str, set[str]]:
+    first = reader.peek()
+    if first == ":":
+        reader.step()
+        if reader.at < len(reader.q) and reader.q[reader.at] == ":":
+            raise _q(
+                "onco.GENOMIC_UNSUPPORTED",
+                text("A partner fusion ::B is not supported: write B: FUSION"),
+                _at(reader.at),
+            )
+        raise _q("onco.GENOMIC_SYNTAX", text("A gene is missing before ':'"), _at(reader.at))
+    if first in ("", ";"):
+        raise _q(
+            "onco.GENOMIC_SYNTAX", text("An entry is missing: write GENE: TERM"), _at(reader.at + 1)
+        )
+    genes: list[tuple[str, int]] = []
+    while reader.peek() not in ("", ";", ":"):
+        genes.append(reader.word())
+    gene, position = genes[0]
+    if upper(gene) == "DATATYPES":
+        raise _q("onco.GENOMIC_UNSUPPORTED", text(UNSUPPORTED_WORDS["DATATYPES"]), _at(position))
+    if reader.peek() != ":":
+        raise _q(
+            "onco.GENOMIC_UNSUPPORTED",
+            text("A gene without terms is not supported (OQL's defaults are not assumed): "),
+            text("write GENE: MUT FUSION AMP HOMDEL, or the terms meant"),
+            _at(position),
+        )
+    if len(genes) > 1:
+        raise _q(
+            "onco.GENOMIC_UNSUPPORTED",
+            text("Several genes before ':' are not supported (OQL reads them as separate "),
+            text("queries): write one entry a gene, A: MUT; B: MUT"),
+            _at(genes[1][1]),
+        )
+    if not gene_token(gene):
+        raise _q(
+            "onco.GENOMIC_GENE_TOKEN",
+            text("The gene "),
+            data(gene),
+            text(" is not a gene token: an upper-case letter, then an upper-case letter or a "),
+            text("digit, then letters, digits, '.', '_' or '-', at most 64 characters, as the "),
+            text("study writes its symbols (TP53, not tp53)"),
+            _at(position),
+        )
+    colon = reader.at
+    reader.step()
+    if reader.at < len(reader.q) and reader.q[reader.at] == ":":
+        raise _q(
+            "onco.GENOMIC_UNSUPPORTED",
+            text("A partner fusion A::B is not supported: write A: FUSION"),
+            _at(colon + 1),
+        )
+    terms: set[str] = set()
+    while reader.peek() not in ("", ";"):
+        if reader.peek() == ":":
+            raise _q("onco.GENOMIC_SYNTAX", text("A ':' out of place"), _at(reader.at + 1))
+        token, at = reader.word()
+        word = upper(token)
+        if reader.peek() == ":":
+            raise _q(
+                "onco.GENOMIC_SYNTAX",
+                text("A new entry begins without ';': entries are separated by ';'"),
+                _at(at),
+            )
+        if word in TERMS:
+            terms.add(word)
+        elif word in UNSUPPORTED_WORDS:
+            raise _q("onco.GENOMIC_UNSUPPORTED", text(UNSUPPORTED_WORDS[word]), _at(at))
+        elif word.endswith("_DRIVER"):
+            raise _q("onco.GENOMIC_UNSUPPORTED", text(UNSUPPORTED_WORDS["DRIVER"]), _at(at))
+        elif _protein_change(token):
+            raise _q("onco.GENOMIC_UNSUPPORTED", text("A protein change is not supported"), _at(at))
+        else:
+            raise _q("onco.GENOMIC_SYNTAX", text("A term q does not know"), _at(at))
+    if not terms:
+        raise _q("onco.GENOMIC_SYNTAX", text("No term after ':'"), _at(colon + 1))
+    return gene, terms
+
+
+# --- The release ----------------------------------------------------------------------------------
+
+
+def _fields(release: ReleaseView, key: str) -> dict[str, Any]:
+    return release.descriptors[key].fields.model_dump(mode="json")
+
+
+def _column(release: ReleaseView, table: str, original: str) -> str | None:
+    """The id of ``table``'s column read from the file's column ``original``."""
+    prefix = table + "."
+    for key in sorted(release.descriptors):
+        if key.startswith(prefix):
+            found = _fields(release, key)
+            source = found.get("source") or {}
+            if source.get("original_name") == original:
+                return key
+    return None
+
+
+def _coverage(release: ReleaseView, table: str) -> tuple[str, dict[str, Any]] | None:
+    """The coverage of ``table``'s rows (``cov:<table>.<column>``), and its fields."""
+    prefix = f"cov:{table}."
+    for key in sorted(release.descriptors):
+        if key.startswith(prefix):
+            return key, _fields(release, key)
+    return None
+
+
+def _gene_column(release: ReleaseView, table: str, gene: str | None) -> str | None:
+    """``gene``, the pack's own gene column of ``table`` (``None`` if the release lacks it), held
+    against the table's coverage: a coverage grouped by one scope column must be grouped by this
+    one, else the coverage closes no gene question and the leaf is refused (``GENOMIC_NO_CLASSES``),
+    never answered from a column the coverage does not name or by its scope column instead."""
+    if gene is None or gene not in release.descriptors:
+        return None
+    coverage = _coverage(release, table)
+    if coverage is not None:
+        parents = coverage[1].get("parents")
+        if isinstance(parents, dict):
+            groups = parents.get("groups") or {}
+            scope = groups.get("scope_columns") or {}
+            if scope and [f"{table}.{column}" for column in scope.values()] != [gene]:
+                raise _q(
+                    "onco.GENOMIC_NO_CLASSES",
+                    text("The coverage of "),
+                    text(table),
+                    text(" is grouped by another column than the pack's gene column, so no gene "),
+                    text("can be named"),
+                )
+    return gene
+
+
+def _no_table(term: str, table: str) -> _RefusalError:
+    return _q(
+        "onco.GENOMIC_NO_TABLE",
+        text("The release has no table for the term "),
+        text(term),
+        text(": the study holds no "),
+        text(table),
+    )
+
+
+def _values(column: str, values: Sequence[str], negate: bool = False) -> dict[str, JsonValue]:
+    found: dict[str, JsonValue] = {"kind": "value", "column": column, "values": list(values)}
+    if negate:
+        found["negate"] = True
+    return found
+
+
+def _exists(table: str, where: list[dict[str, JsonValue]]) -> dict[str, JsonValue]:
+    return {"kind": "exists", "table": table, "where": list[JsonValue](where)}
+
+
+@dataclass(frozen=True)
+class _Mutations:
+    """What the release says of its mutations, read once."""
+
+    gene: str
+    classes: str
+    status: str | None
+    filter: Mapping[str, Sequence[str]] | None
+    """The row-kind filter's lists by column id (with the table), ``None`` with no coverage."""
+
+
+def _mutations(release: ReleaseView) -> _Mutations | None:
+    if MUTATIONS not in release.descriptors:
+        return None
+    classes = _column(release, MUTATIONS, CLASSIFICATION)
+    status = _column(release, MUTATIONS, STATUS)
+    coverage = _coverage(release, MUTATIONS)
+    fields = None if coverage is None else coverage[1]
+    gene = _gene_column(release, MUTATIONS, _column(release, MUTATIONS, HUGO))
+    if classes is None or gene is None:
+        return None
+    flt: dict[str, list[str]] | None = None
+    if fields is not None:
+        written = fields.get("record_filter")
+        if isinstance(written, dict):
+            flt = {
+                f"{MUTATIONS}.{k}": [v for v in vs if isinstance(v, str)]
+                for k, vs in written.items()
+            }
+        else:
+            flt = {}
+    return _Mutations(gene, classes, status, flt)
+
+
+def _mutation_where(
+    found: _Mutations, entry: Entry, terms: list[str], skip: tuple[str, ...]
+) -> list[dict[str, JsonValue]]:
+    """The ``where`` of an entry's ``exists`` over the mutations."""
+    gene = entry.gene
+    where = [_values(found.gene, [gene])]
+    folded = frozenset(fold(value) for value in skip)
+    if found.filter is not None:
+        allowed = found.filter.get(found.classes)
+        if allowed is None:
+            raise _q(
+                "onco.GENOMIC_NO_CLASSES",
+                text("The mutations' coverage has no row-kind filter on the class column, so no "),
+                text("class can be named"),
+            )
+        chosen: set[str] = set()
+        for term in terms:
+            picked = {value for value in allowed if selects(term, value, gene, folded)}
+            if not picked:
+                raise _empty(term)
+            chosen |= picked
+        where.append(_values(found.classes, sorted(chosen)))
+    else:
+        lists = Lists(skip)
+        for term in terms:  # each term is refused empty on both paths, MUT beside it or not
+            if term != "MUT" and not lists.positive(term, gene):
+                raise _empty(term)
+        if "MUT" in terms:
+            try:
+                where.append(_values(found.classes, lists.mut_negated(gene), negate=True))
+            except TooManyFormsError:
+                raise _RefusalError(
+                    "onco.GENOMIC_TOO_LARGE",
+                    "/skip",
+                    text("With no mutations coverage, MUT is the classes outside skip in every "),
+                    text(
+                        f"ASCII case, which would pass {FORMS_MOST} values: skip fewer or shorter "
+                    ),
+                    text("classes"),
+                ) from None
+        else:
+            union: set[str] = set()
+            for term in terms:
+                union.update(lists.positive(term, gene))
+            where.append(_values(found.classes, sorted(union)))
+    if found.status is not None:
+        statuses = None if found.filter is None else found.filter.get(found.status)
+        if statuses is None:
+            where.append(_values(found.status, Lists(skip).status_negated(), negate=True))
+        else:
+            kept = sorted(value for value in statuses if mutated(value))
+            if not kept:
+                raise _q(
+                    "onco.GENOMIC_EMPTY_CLASS",
+                    text("No mutation status of the study's mutations is a mutation's: each is "),
+                    text(", ".join(NOT_MUTATED)),
+                )
+            where.append(_values(found.status, kept))
+    return where
+
+
+def _empty(term: str) -> _RefusalError:
+    return _q(
+        "onco.GENOMIC_EMPTY_CLASS",
+        text("No class of the study's mutations is of the kind "),
+        text(term),
+        text(" (PROMOTER is TERT's alone); the term would be false for every row"),
+    )
+
+
+def _cna_levels(release: ReleaseView, terms: list[str]) -> list[str]:
+    """The raw values of the ``cna`` column the copy-number terms select."""
+    column = release.descriptors[f"{CNA_CALLS}.cna"]
+    fields = column.fields.model_dump(mode="json")
+    listed = fields.get("permissible_values") or {}
+    permitted = [v.get("value") for v in listed.get("values") or [] if isinstance(v, dict)]
+    mapping = fields.get("maps_to") or {}
+    status = column.curation.get(MAPS_TO)
+    asserted = (
+        status is not None and status.status == "asserted" and mapping.get("concept") == CNA_CONCEPT
+    )
+    chosen: set[str] = set()
+    for term in terms:
+        level = LEVELS[term]
+        if asserted:
+            transform = mapping.get("transform") or {}
+            value_map = transform.get("value_map")
+            if isinstance(value_map, dict):
+                raw = {str(k) for k, v in value_map.items() if v == level}
+            else:
+                raw = {level}
+        else:
+            if term == "HOMDEL" and (not permitted or HALF in permitted):
+                # A column that lists no values may hold -1.5: refused as one that lists it.
+                raise _q(
+                    "onco.GENOMIC_CNA_UNASSERTED",
+                    text(
+                        "The copy-number column lists -1.5 (or lists no values), which its value "
+                    ),
+                    text(
+                        "map reads as -2 unasserted: HOMDEL is answered once a curator asserts the "
+                    ),
+                    text("column's value map (or a re-import finds no -1.5 cell)"),
+                )
+            raw = {level}
+        if permitted:
+            raw &= {str(v) for v in permitted}
+        if not raw:
+            raise _q(
+                "onco.GENOMIC_EMPTY_CLASS",
+                text("No value of the copy-number column is the level "),
+                text(term),
+            )
+        chosen |= raw
+    return sorted(chosen, key=_level_order)
+
+
+def _level_order(value: str) -> tuple[float, str]:
+    try:
+        return (float(value), value)
+    except ValueError:
+        return (0.0, value)
+
+
+def _sort_key(clause: Mapping[str, JsonValue]) -> bytes:
+    return canonical(dict(clause))
+
+
+def expansion(
+    entries: Sequence[Entry], release: ReleaseView, skip: tuple[str, ...]
+) -> dict[str, JsonValue]:
+    """The leaf's one clause as JSON: an ``exists`` per entry and table, in an ``any`` when there
+    is more than one, sorted by their canonical bytes, repeats dropped."""
+    found: _Mutations | None = None
+    read = False
+    out: dict[bytes, dict[str, JsonValue]] = {}
+    for entry in entries:
+        mutation_terms = [t for t in MUTATION_TERMS if t in entry.terms]
+        level_terms = [t for t in LEVELS if t in entry.terms]
+        if mutation_terms:
+            if not read:
+                found, read = _mutations(release), True
+            if found is None:
+                raise _no_table(mutation_terms[0], "mutation file")
+            clause = _exists(MUTATIONS, _mutation_where(found, entry, mutation_terms, skip))
+            out[_sort_key(clause)] = clause
+        if level_terms:
+            gene = _gene_column(release, CNA_CALLS, f"{CNA_CALLS}.gene")
+            if (
+                CNA_CALLS not in release.descriptors
+                or f"{CNA_CALLS}.cna" not in release.descriptors
+                or gene is None
+            ):
+                raise _no_table(level_terms[0], "discrete copy-number matrix")
+            levels = _cna_levels(release, level_terms)
+            clause = _exists(
+                CNA_CALLS, [_values(gene, [entry.gene]), _values(f"{CNA_CALLS}.cna", levels)]
+            )
+            out[_sort_key(clause)] = clause
+        if FUSION in entry.terms:
+            gene = _gene_column(
+                release, STRUCTURAL_VARIANT_SITES, f"{STRUCTURAL_VARIANT_SITES}.gene"
+            )
+            if STRUCTURAL_VARIANT_SITES not in release.descriptors or gene is None:
+                raise _no_table(FUSION, "structural variant file")
+            clause = _exists(STRUCTURAL_VARIANT_SITES, [_values(gene, [entry.gene])])
+            out[_sort_key(clause)] = clause
+    members = [out[key] for key in sorted(out)]
+    if len(members) == 1:
+        return members[0]
+    return {"any": list[JsonValue](members)}
+
+
+# --- The leaf kind --------------------------------------------------------------------------------
+
+
+def schema() -> dict[str, JsonValue]:
+    """The leaf's JSON Schema, made afresh at each read (a module-level dict would be state the
+    retention guards refuse, D438)."""
+    return {
+        "type": "object",
+        "properties": {
+            "kind": {"const": KIND},
+            "q": {"type": "string", "minLength": 1, "maxLength": Q_MOST},
+            "skip": {
+                "type": "array",
+                "maxItems": SKIP_MOST,
+                "uniqueItems": True,
+                "items": {"type": "string", "maxLength": SKIP_LENGTH},
+            },
+        },
+        "required": ["kind", "q"],
+        "additionalProperties": False,
+    }
+
+
+SUMMARY: tuple[str, ...] = (
+    "A gene query in a subset of cBioPortal's OQL (entries separated by ';' are alternatives, "
+    "and so are the terms of an entry), compiled to existence questions over the study's "
+    "mutations, copy-number calls and structural variant sites. ",
+    "A sample its panel or matrix did not assess for the gene is UNKNOWN, not FALSE; where the "
+    "mutations have no coverage (no gene panel definitions, or a row-kind filter the importer "
+    "withheld) a mutation question is TRUE or UNKNOWN only, and a class spelling outside the "
+    "pack's lists is UNKNOWN. ",
+    "Mutations leave out the skip set (by default cBioPortal's eight: Silent, Intron, 3'UTR, "
+    "3'Flank, 5'UTR, 5'Flank, IGR and RNA; a skip given replaces it), Fusion-class rows, and the "
+    "statuses Wildtype, LOH, None and UNCALLED, all in any ASCII case; a row whose class or status "
+    "is missing is UNKNOWN. ",
+    "TRUNC is cBioPortal's: neither missense nor in-frame, other classes included. The TERT "
+    "promoter is a TERT row of class 5'Flank, counted by MUT, TRUNC and PROMOTER whatever the skip "
+    "set (a rule not verified against cBioPortal's loader, nor is the list of statuses). ",
+    "AMP, GAIN, HETLOSS and HOMDEL are the levels 2, 1, -1 and -2; -1.5 counts as HOMDEL only "
+    "once a curator asserts the column's value map, and HOMDEL is refused while it is listed "
+    "unasserted. FUSION is a structural variant with the gene at either site. ",
+    "Samples whose panel cell is WGS or WXS read as not assessed; a row written with a previous "
+    "symbol of the gene is not the gene. For samples, the wild-type form is all of a covered "
+    "question and not the alteration (the negation of an AND is not it); at the patients a "
+    "wild-type question stays UNKNOWN.",
+)
+"""The leaf's summary: static text naming the rules (it sees the leaf alone, §10.1)."""
+
+
+def _refused(error: _RefusalError) -> Refused:
+    return Refused(
+        [
+            Refusal(
+                code=error.code,
+                path=error.path,
+                message=error.message,
+                alternatives=list(_ALTERNATIVES),
+            )
+        ]
+    )
+
+
+class GenomicLeaf:
+    """The ``onco.genomic`` leaf kind (``Pack.leaf_kinds``): a plain class that binds nothing, its
+    one instance ``LEAF`` (which D438's allow-list admits by identity)."""
+
+    @property
+    def schema(self) -> JsonSchema:
+        return schema()
+
+    def compile(self, leaf: PackLeaf, release: ReleaseView, pack_version: str) -> list[Clause]:
+        members = leaf.model_extra or {}
+        q = members.get("q")
+        skip_written = members.get("skip")
+        assert isinstance(q, str)
+        skip = SKIP_DEFAULT if skip_written is None else tuple(_texts(skip_written))
+        try:
+            entries = parse(q)
+            written = expansion(entries, release, skip)
+        except _RefusalError as error:
+            raise _refused(error) from None
+        if "any" in written:
+            return [AnyClause.model_validate(written)]
+        return [ExistsLeaf.model_validate(written)]
+
+    def summary(self, leaf: PackLeaf) -> list[Segment]:
+        return [text(sentence) for sentence in SUMMARY]
+
+
+def _texts(values: object) -> Iterable[str]:
+    assert isinstance(values, list)
+    for value in values:
+        assert isinstance(value, str)
+        yield value
+
+
+LEAF = GenomicLeaf()
+LEAF_KINDS: Mapping[str, GenomicLeaf] = MappingProxyType({KIND: LEAF})
+
+__all__ = [
+    "ENTRIES_MOST",
+    "KIND",
+    "LEAF",
+    "LEAF_KINDS",
+    "SUMMARY",
+    "Entry",
+    "GenomicLeaf",
+    "Lists",
+    "every_form",
+    "fold",
+    "four_forms",
+    "gene_token",
+    "parse",
+    "portal_type",
+    "schema",
+    "selects",
+]

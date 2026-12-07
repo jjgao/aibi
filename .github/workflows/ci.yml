@@ -135,9 +135,9 @@ jobs:
   other:
     name: Other tests
     # Every test outside tests/core (the pack suites) but the site table's class test, which is
-    # siteclass's: main's step took 18 min 51 s of its 20 at b97e003, and slice 2c-1's other site
-    # tests add about 20 s (19.5 minutes locally in all); the PR's first CI run records the real
-    # figure; the step has 25 and the job 30 since v0.8.117 (D340).
+    # siteclass's, and the onco.genomic leaf's oracle, which is genomic's (D455): the step took
+    # 19.2 minutes on CI at M4.3-1's first run, with the oracle in the genomic job (1.7 minutes);
+    # the step has 25 and the job 30 since v0.8.117 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -175,11 +175,12 @@ jobs:
     # One check for the server's static checks, its core shards and its other tests, under the
     # name the single server job had, for the domain of grouped coverage (D449), for the
     # sweep of a table withheld under k (D451), for the site table's class test (D452) and for the
-    # public queue's brute force over label histories (D453): it runs
+    # public queue's brute force over label histories (D453) and for the onco.genomic leaf's
+    # oracle (D455): it runs
     # whatever they did (a failed job would otherwise skip it, and a skipped check passes) and
     # fails unless each of them succeeded, so a failed, cancelled or skipped one fails it;
     # tests/core/test_package.py holds it to that.
-    needs: [static, core, other, domain, flagsweep, siteclass, histories]
+    needs: [static, core, other, domain, flagsweep, siteclass, histories, genomic]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -193,12 +194,13 @@ jobs:
           FLAGSWEEP: ${{ needs.flagsweep.result }}
           SITECLASS: ${{ needs.siteclass.result }}
           HISTORIES: ${{ needs.histories.result }}
-        # The step fails, with an annotation naming each job's result (D334), unless all seven
+          GENOMIC: ${{ needs.genomic.result }}
+        # The step fails, with an annotation naming each job's result (D334), unless all eight
         # succeeded, with or without the shell's -e. The results are GitHub's own words.
         run: |
-          echo "static: ${STATIC}; core: ${CORE}; other: ${OTHER}; domain: ${DOMAIN}; flagsweep: ${FLAGSWEEP}; siteclass: ${SITECLASS}; histories: ${HISTORIES}"
-          test "${STATIC}" = success && test "${CORE}" = success && test "${OTHER}" = success && test "${DOMAIN}" = success && test "${FLAGSWEEP}" = success && test "${SITECLASS}" = success && test "${HISTORIES}" = success || {
-            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}; histories ${HISTORIES}"
+          echo "static: ${STATIC}; core: ${CORE}; other: ${OTHER}; domain: ${DOMAIN}; flagsweep: ${FLAGSWEEP}; siteclass: ${SITECLASS}; histories: ${HISTORIES}; genomic: ${GENOMIC}"
+          test "${STATIC}" = success && test "${CORE}" = success && test "${OTHER}" = success && test "${DOMAIN}" = success && test "${FLAGSWEEP}" = success && test "${SITECLASS}" = success && test "${HISTORIES}" = success && test "${GENOMIC}" = success || {
+            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}; histories ${HISTORIES}; genomic ${GENOMIC}"
             exit 1
           }
 
@@ -320,6 +322,45 @@ jobs:
         if: failure()
         env:
           OUTCOMES: "Site class tests=${{ steps.siteclass.outcome }}"
+        run: python3 ../.github/scripts/annotations.py
+
+  genomic:
+    name: The onco.genomic leaf's oracle
+    # The leaf held to its independent predictor on seven studies at both units, the SQL compiler
+    # to the evaluator by both of D449's paths, and the shape brute force over every term and
+    # pair of terms (D455): 94 s locally (the oracle 72 s, the shape brute force 19 s), moved
+    # out of the other tests' step to keep its margin, on a runner of its own; the step has 10
+    # minutes and the job 15 (D340).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.18"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - name: Install Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: The onco.genomic leaf's oracle and shape brute force (SPEC D455)
+        id: genomic
+        timeout-minutes: 10
+        run: >-
+          uv run pytest tests/packs/onco/genomic -m genomic --durations=0 --tb=short
+          -o junit_family=xunit1 --junitxml=reports/genomic.xml
+      - name: Every genomic oracle test ran and passed
+        run: python3 ../.github/scripts/genomic_report.py reports/genomic.xml
+      - name: Failed tests as annotations
+        if: failure()
+        env:
+          OUTCOMES: "Genomic oracle tests=${{ steps.genomic.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   histories:

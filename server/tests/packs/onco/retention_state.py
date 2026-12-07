@@ -597,6 +597,7 @@ EXEMPT = (
     ("aibi.packs.onco", "PACK", "the core's frozen Pack the registry reads"),
     ("aibi.packs.onco", "PACK.importer", "the pack's importer, of a plain class"),
     ("aibi.packs.onco", "PACK.validator", "the pack's validator, of a plain class"),
+    ("aibi.packs.onco.genomic", "LEAF", "the onco.genomic leaf kind, of a plain class"),
     ("aibi.packs.onco.build", "_ADAPTER", "pydantic's TypeAdapter of the core's Descriptor"),
     ("aibi.packs.onco.schemas", "SCHEMAS", "the extension schemas: JSON under a mappingproxy"),
     ("aibi.packs.onco.schemas", "DATASET", "the dataset extension's schema, JSON"),

@@ -80,7 +80,7 @@ addopts = [
     "--strict-config",
     "--import-mode=importlib",
     "-m",
-    "not million and not measurement and not mutation and not domain and not flagsweep and not siteclass and not histories",
+    "not million and not measurement and not mutation and not domain and not flagsweep and not siteclass and not histories and not genomic",
 ]
 xfail_strict = true
 junit_family = "xunit1"  # record_property, which the race tests use, is xunit1 only; CI passes it too
@@ -92,6 +92,7 @@ markers = [
     "flagsweep: the sweep through the tools of a table withheld under k (SPEC D451); run with -m flagsweep",
     "siteclass: the structural variant site table's class test under k (SPEC D452); run with -m siteclass",
     "histories: the public queue's brute force over label histories (SPEC D453); run with -m histories",
+    "genomic: the onco.genomic leaf's oracle and shape brute force (SPEC D455); run with -m genomic",
     "databases: needs a Postgres or MySQL server, named by AIBI_TEST_POSTGRES_URL or AIBI_TEST_MYSQL_URL",
 ]
 filterwarnings = [
