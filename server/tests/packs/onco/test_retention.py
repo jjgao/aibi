@@ -250,6 +250,525 @@ def test_the_guard_allows_a_frozen_constant_and_a_local_list() -> None:
     assert banned(FROZEN) == []
 
 
+# --- The leaf kind's source, by a whitelist (D455) -------------------------------------------
+
+LEAF_MODULE = PACK / "genomic.py"
+"""The ``onco.genomic`` leaf kind, which the marker scan does not drive
+(``retention_scan.EXCLUDED``): its source is held by a whitelist of its own, on every branch,
+and every line of it is driven under ``leaf_state_guard`` (``test_genomic``'s corpus)."""
+LEAF_OWNERS = frozenset({"_Reader", "_RefusalError"})
+"""The classes whose methods may store on their first parameter, ``self``: the parser's reader
+(its position) and the refusal (its fields), both made and dropped within one call."""
+LEAF_IMPORTS = frozenset(
+    {
+        ("collections.abc", "Iterable"),
+        ("collections.abc", "Mapping"),
+        ("collections.abc", "Sequence"),
+        ("dataclasses", "dataclass"),
+        ("itertools", "product"),
+        ("types", "MappingProxyType"),
+        ("typing", "Any"),
+        ("pydantic", "JsonValue"),
+        ("aibi.core.schema.document", "AnyClause"),
+        ("aibi.core.schema.document", "Clause"),
+        ("aibi.core.schema.document", "ExistsLeaf"),
+        ("aibi.core.schema.document", "PackLeaf"),
+        ("aibi.core.schema.jsonio", "canonical"),
+        ("aibi.core.schema.limits", "MAX_LIST"),
+        ("aibi.core.schema.output", "Segment"),
+        ("aibi.core.schema.output", "TextSegment"),
+        ("aibi.core.schema.output", "data"),
+        ("aibi.core.schema.output", "text"),
+        ("aibi.core.schema.pack_api", "JsonSchema"),
+        ("aibi.core.schema.pack_api", "Refused"),
+        ("aibi.core.schema.pack_api", "ReleaseView"),
+        ("aibi.core.schema.refusals", "Refusal"),
+        ("aibi.packs.onco.build", "CNA_CALLS"),
+        ("aibi.packs.onco.build", "MUTATIONS"),
+        ("aibi.packs.onco.build", "STRUCTURAL_VARIANT_SITES"),
+        ("aibi.packs.onco.mutation", "CLASSIFICATION"),
+        ("aibi.packs.onco.mutation", "HUGO"),
+        ("aibi.packs.onco.mutation", "SKIP_DEFAULT"),
+        ("aibi.packs.onco.mutation", "STATUS"),
+    }
+)
+"""Every name the module imports, each ``from <module> import <name>`` at its top level: no
+``sys``, ``builtins``, ``operator``, ``functools``, ``gc``, ``importlib`` or ``ctypes``."""
+LEAF_BUILTINS = frozenset(
+    {
+        "Exception", "ValueError", "all", "bool", "bytes", "dict", "float", "frozenset", "int",
+        "isinstance", "len", "list", "object", "property", "set", "sorted", "str", "sum",
+        "super", "tuple",
+    }
+)  # fmt: skip
+"""Every built-in name the module reads: no ``setattr``, ``getattr``, ``delattr``, ``vars``,
+``globals``, ``locals``, ``exec``, ``eval``, ``compile``, ``__import__``, ``type`` or ``id``."""
+LEAF_REFLECTION = frozenset(
+    {
+        "setattr", "getattr", "delattr", "vars", "globals", "locals", "exec", "eval", "compile",
+        "__import__", "__builtins__", "builtins", "modules", "type", "breakpoint",
+    }
+)  # fmt: skip
+"""Names refused as a name or an attribute wherever they are written, whatever binds them."""
+LEAF_MUTATORS = frozenset({"add", "append", "pop", "setdefault", "update"})
+"""The mutating methods the module calls, each on a container made in the same function."""
+LEAF_METHODS = LEAF_MUTATORS | frozenset(
+    {
+        "__init__", "_stray", "endswith", "get", "items", "join", "lstrip", "maketrans",
+        "model_dump", "model_validate", "mut_negated", "peek", "positive", "skip_space",
+        "startswith", "status_negated", "step", "translate", "values", "word",
+    }
+)  # fmt: skip
+"""Every method name the module calls: a new one (``extend``, ``__setitem__``, ``write``) is
+added here only with a reason, and a mutating one to ``LEAF_MUTATORS``."""
+_FRESH_MAKERS = frozenset({"list", "dict", "set", "frozenset", "tuple", "sorted"})
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_FRESH = (
+    ast.List, ast.Dict, ast.Set, ast.Tuple, ast.ListComp, ast.SetComp, ast.DictComp,
+    ast.GeneratorExp, ast.Constant,
+)  # fmt: skip
+
+
+def _scope_bindings(function: ast.AST) -> dict[str, list[ast.AST | None]]:
+    """Each name ``function`` binds (its own scope and its comprehensions', not its nested
+    functions'), with the values bound (``None`` for a parameter or a binding of no value)."""
+    found: dict[str, list[ast.AST | None]] = {}
+
+    def bind(target: ast.AST, value: ast.AST | None) -> None:
+        for node in ast.walk(target):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                found.setdefault(node.id, []).append(
+                    value if isinstance(target, ast.Name) else None
+                )
+
+    if isinstance(function, _FUNCTIONS):
+        arguments = function.args
+        for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
+            found.setdefault(arg.arg, []).append(None)
+        for arg in (arguments.vararg, arguments.kwarg):
+            if arg is not None:
+                found.setdefault(arg.arg, []).append(None)
+    todo = list(ast.iter_child_nodes(function))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                bind(target, node.value)
+        elif isinstance(node, ast.AnnAssign | ast.NamedExpr):
+            bind(node.target, node.value)
+        elif isinstance(node, ast.AugAssign):
+            bind(node.target, None if not isinstance(node.target, ast.Name) else node.target)
+        elif isinstance(node, ast.For | ast.comprehension):
+            bind(node.target, None)
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            bind(node.optional_vars, None)
+        elif isinstance(node, ast.ExceptHandler) and node.name is not None:
+            found.setdefault(node.name, []).append(None)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            for alias in node.names:
+                found.setdefault(alias.asname or alias.name, []).append(None)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            found.setdefault(node.name, []).append(None)
+        if not isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
+            todo += ast.iter_child_nodes(node)
+    return found
+
+
+def _fresh(value: ast.AST | None, name: str) -> bool:
+    """Whether a binding's value is a container (or a constant) made where it is bound."""
+    if isinstance(value, ast.Name) and value.id == name:  # an augmented assignment to itself
+        return True
+    if isinstance(value, _FRESH):
+        return True
+    return (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Name)
+        and value.func.id in _FRESH_MAKERS
+    )
+
+
+def _root(node: ast.AST) -> ast.AST:
+    """The object a chain of calls, attributes and subscripts is read from."""
+    while True:
+        if isinstance(node, ast.Call):
+            node = node.func
+        elif isinstance(node, ast.Attribute | ast.Subscript):
+            node = node.value
+        else:
+            return node
+
+
+def leaf_rule(source: str, owners: frozenset[str] = LEAF_OWNERS) -> list[str]:
+    """Each place where ``source`` may keep a call's data past the call, by a whitelist: imports
+    only ``LEAF_IMPORTS``, at the top level; no ``global`` or ``nonlocal``; reads only the
+    built-ins of ``LEAF_BUILTINS`` and no name or attribute of ``LEAF_REFLECTION``; no dunder
+    attribute but ``super().__init__``; calls only the methods of ``LEAF_METHODS``, a mutating
+    one (``LEAF_MUTATORS``) on a container made in the same function, as every subscript store
+    and augmented assignment is; and stores an attribute only on the first parameter, ``self``, of
+    a method of one of ``owners``. Each item says what and where."""
+    tree = ast.parse(source)
+    found: list[str] = []
+    module = _scope_bindings(tree)
+    classes = {
+        node.name: _scope_bindings(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+    }
+    scoped: dict[int, dict[str, list[ast.AST | None]]] = {}
+
+    def bound_in(scope: ast.AST) -> dict[str, list[ast.AST | None]]:
+        if id(scope) not in scoped:
+            scoped[id(scope)] = _scope_bindings(scope)
+        return scoped[id(scope)]
+
+    def visit(
+        node: ast.AST, scopes: list[ast.AST], owner: str | None, method: ast.AST | None
+    ) -> None:
+        where = f"line {getattr(node, 'lineno', 0)}"
+        if isinstance(node, ast.ClassDef):
+            for child in node.body:
+                visit(child, scopes, node.name, None)
+            for child in (*node.decorator_list, *node.bases, *node.keywords):
+                visit(child, scopes, owner, method)
+            return
+        if isinstance(node, _FUNCTIONS):
+            is_method = owner is not None and method is None and not isinstance(node, ast.Lambda)
+            for child in ast.iter_child_nodes(node):
+                visit(
+                    child,
+                    [*scopes, node],
+                    owner if is_method else None,
+                    node if is_method else None,
+                )
+            return
+        names = bound_in(scopes[-1]) if scopes else module
+
+        def fresh(target: ast.AST) -> bool:
+            root = _root(target)
+            if not isinstance(root, ast.Name) or not scopes:
+                return False
+            values = names.get(root.id, [])
+            return bool(values) and all(_fresh(value, root.id) for value in values)
+
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            pairs = {(getattr(node, "module", None) or "", a.name) for a in node.names}
+            if (
+                isinstance(node, ast.Import)
+                or scopes
+                or owner
+                or node.level
+                or any(a.asname for a in node.names)
+                or not pairs <= LEAF_IMPORTS
+            ):
+                found.append(f"{where}: imports {ast.unparse(node)}")
+        elif isinstance(node, ast.Global | ast.Nonlocal):
+            found.append(f"{where}: {ast.unparse(node)}")
+        elif isinstance(node, ast.Name):
+            bound = (
+                any(node.id in bound_in(scope) for scope in scopes)
+                or node.id in module
+                or (owner is not None and method is None and node.id in classes.get(owner, {}))
+            )
+            if node.id in LEAF_REFLECTION:
+                found.append(f"{where}: uses {node.id}")
+            elif isinstance(node.ctx, ast.Load) and not bound and node.id not in LEAF_BUILTINS:
+                found.append(f"{where}: reads the built-in {node.id}")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in LEAF_REFLECTION:
+                found.append(f"{where}: uses {node.attr}")
+            if node.attr.startswith("__") and not (
+                node.attr == "__init__"
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name)
+                and node.value.func.id == "super"
+            ):
+                found.append(f"{where}: reaches {node.attr}")
+            if isinstance(node.ctx, ast.Store | ast.Del):
+                first = None
+                if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+                    params = [*method.args.posonlyargs, *method.args.args]
+                    first = params[0].arg if params else None
+                on_first = (
+                    owner in owners
+                    and first == "self"
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id == first
+                    and isinstance(method, ast.FunctionDef)
+                    and not method.decorator_list
+                )
+                if not on_first:
+                    found.append(f"{where}: stores the attribute {node.attr}")
+        elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store | ast.Del):
+            if not fresh(node):
+                found.append(f"{where}: stores into {ast.unparse(node.value)}")
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            if not fresh(node.target):
+                found.append(f"{where}: updates {node.target.id} in place")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if node.func.attr not in LEAF_METHODS:
+                found.append(f"{where}: calls the method {node.func.attr}")
+            elif node.func.attr in LEAF_MUTATORS and not fresh(node.func.value):
+                found.append(f"{where}: {node.func.attr} on {ast.unparse(node.func.value)}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, scopes, owner, method)
+
+    visit(tree, [], None, None)
+    return found
+
+
+_GLOBAL_OPS = frozenset({"STORE_GLOBAL", "DELETE_GLOBAL"})
+_NAME_OPS = frozenset({"STORE_NAME", "DELETE_NAME", "IMPORT_NAME", "IMPORT_FROM", "IMPORT_STAR"})
+_ATTR_OPS = frozenset({"STORE_ATTR", "DELETE_ATTR"})
+_DEREF_OPS = frozenset({"STORE_DEREF", "DELETE_DEREF"})
+
+
+def leaf_opcodes(source: str, owners: frozenset[str] = LEAF_OWNERS) -> list[str]:
+    """The same rule on ``source``'s compiled code, exhaustive for the direct stores: no code
+    object stores or deletes a global; a function stores no cell of an enclosing scope (its own
+    cells only); only the module's body imports; only the methods of ``owners`` store an
+    attribute (a function, a lambda or a class body has the qualified name of its own, so one
+    nested in an owner's method is not the owner's). Each item says what and where."""
+    import dis
+    import inspect
+
+    found: list[str] = []
+    todo = [(compile(source, "<leaf>", "exec"), "module")]
+    while todo:
+        code, kind = todo.pop()
+        todo += [
+            (c, "function" if c.co_flags & inspect.CO_OPTIMIZED else "class")
+            for c in code.co_consts
+            if inspect.iscode(c)
+        ]
+        owner = code.co_qualname.rpartition(".")[0]
+        for op in dis.get_instructions(code):
+            where = f"{code.co_qualname} line {op.positions.lineno if op.positions else 0}"
+            refused = (
+                op.opname in _GLOBAL_OPS
+                or (op.opname in _DEREF_OPS and op.argval not in code.co_cellvars)
+                or (op.opname in _NAME_OPS and kind != "module" and "IMPORT" in op.opname)
+                or (op.opname in _ATTR_OPS and owner not in owners)
+            )
+            if refused:
+                found.append(f"{where}: {op.opname} {op.argval}")
+    return found
+
+
+def test_the_leaf_kind_s_source_is_its_whitelist() -> None:
+    """D438 for the leaf kind on every branch (M4.3-1, D455, round 3): ``genomic.py`` holds the
+    whitelist ``leaf_rule`` states, and its compiled code the one ``leaf_opcodes`` states."""
+    source = LEAF_MODULE.read_text(encoding="utf-8")
+    assert leaf_rule(source) == []
+    assert leaf_opcodes(source) == []
+
+
+LEAF_CLASS = "class GenomicLeaf:\n    def compile(self, leaf):\n"
+STORES = {
+    # attribute stores
+    "on the instance": LEAF_CLASS + "        self.last = leaf\n",
+    "on the class": LEAF_CLASS + "        type(self).q = leaf\n",
+    "on the class by name": "class GenomicLeaf: ...\ndef f(q):\n    GenomicLeaf.q = q\n",
+    "augmented": LEAF_CLASS + "        self.n += 1\n",
+    "annotated": LEAF_CLASS + "        self.n: int = 1\n",
+    "a delete": LEAF_CLASS + "        del self.n\n",
+    "a tuple target": "def f(a, q):\n    a.x, b = q, 1\n",
+    "a for target": "def f(a, qs):\n    for a.x in qs: ...\n",
+    "a with target": "def f(a, q):\n    with q as a.x: ...\n",
+    "a core object": "from aibi.core.schema.output import text\ndef f(q):\n    text.q = q\n",
+    "a module-level store": "from aibi.core.schema.output import data\ndata.z = 1\n",
+    "self outside the owners": "class Other:\n    def f(self, q):\n        self.q = q\n",
+    "self in an owner's nested function": (
+        "class _Reader:\n    def f(self, q):\n        def g(self):\n            self.q = q\n"
+    ),
+    "self in an owner's lambda": "class _Reader:\n    f = lambda self, q: q\n    f.q = 1\n",
+    "self in an owner's class body": "class _Reader:\n    self = None\n    self.q = 1\n",
+    "another name in an owner's method": (
+        "class GenomicLeaf: ...\nclass _Reader:\n    def f(self, q):\n        GenomicLeaf.q = q\n"
+    ),
+    "a parameter in an owner's method": (
+        "class _Reader:\n    def f(self, other, q):\n        other.q = q\n"
+    ),
+    "an owner's method whose first parameter is not self": (
+        "class _Reader:\n    def f(this, q):\n        this.q = q\n"
+    ),
+    "an owner's static method": (
+        "class _Reader:\n    @staticmethod\n    def f(self):\n        self.x = 1\n"
+    ),
+    # module and closure scope
+    "global": "Z = ''\ndef f(q):\n    global Z\n    Z = q\n",
+    "global delete": "Z = ''\ndef f():\n    global Z\n    del Z\n",
+    "nonlocal": (
+        "def m():\n    n = []\n    def f(q):\n        nonlocal n\n        n = q\n    return f\n"
+    ),
+    "globals()": "def f(q):\n    globals()['Z'] = q\n",
+    "locals()": "def f(q):\n    return locals()\n",
+    "vars": "def f(a, q):\n    vars(a)['q'] = q\n",
+    # reflection
+    "setattr": "def f(a, q):\n    setattr(a, 'q', q)\n",
+    "getattr of a dunder": "def f(a, q):\n    getattr(object, '__set' + 'attr__')(a, 'q', q)\n",
+    "delattr": "def f(a):\n    delattr(a, 'q')\n",
+    "builtins.setattr": "def f(a, q):\n    __builtins__.setattr(a, 'q', q)\n",
+    "object.__setattr__": "def f(a, q):\n    object.__setattr__(a, 'q', q)\n",
+    "a reflection attribute": "def f(a):\n    return a.modules\n",
+    "__dict__": "def f(a, q):\n    a.__dict__['q'] = q\n",
+    "__dict__ read": "def f(a):\n    return a.__dict__\n",
+    "__delattr__": "def f(a):\n    a.__delattr__('q')\n",
+    "__class__": "def f(a, q):\n    a.__class__.q = q\n",
+    "an __init__ of another object": "def f(a, q):\n    a.__init__(q)\n",
+    "exec": "def f(q):\n    exec('Z = q')\n",
+    "eval": "def f(q):\n    return eval(q)\n",
+    "compile": "def f(q):\n    return compile(q, 'x', 'exec')\n",
+    "__import__": "def f(q):\n    __import__('sys').modules['x'] = q\n",
+    "type": "def f(q):\n    return type('X', (), {'q': q})\n",
+    "a built-in outside the list": "def f(q):\n    return id(q)\n",
+    "sys.modules": "from sys import modules\ndef f(q):\n    modules['x'] = q\n",
+    # imports
+    "import sys": "import sys\ndef f(q):\n    sys.x = q\n",
+    "from builtins import setattr": "from builtins import setattr as _s\n",
+    "from operator import setitem": "from operator import setitem\n",
+    "from functools import cache": "from functools import cache\n",
+    "an import in a function": "def f(q):\n    from typing import Any\n",
+    "a relative import": "from .typing import Any\n",
+    "an alias": "from typing import Any as A\n",
+    "an import in a class": "class X:\n    from typing import Any\n",
+    # containers
+    "a subscript store on a parameter": "def f(a, q):\n    a['q'] = q\n",
+    "a subscript store on a module value": "Z = {}\ndef f(q):\n    Z['q'] = q\n",
+    "a subscript store on an alias": "Z = {}\ndef f(q):\n    d = Z\n    d['q'] = q\n",
+    "a subscript store on a call's result": (
+        "Z = {}\ndef g():\n    return Z\ndef f(q):\n    d = g()\n    d['q'] = q\n"
+    ),
+    "a subscript delete": "def f(a):\n    del a['q']\n",
+    "a mutator on a parameter": "def f(a, q):\n    a.append(q)\n",
+    "a mutator on a module value": "Z = []\ndef f(q):\n    Z.append(q)\n",
+    "a mutator on an attribute": "def f(a, q):\n    a.items.update(q)\n",
+    "a mutator on a built-in": "def f(a, q):\n    dict.update(a, q)\n",
+    "an in-place update of a parameter": "def f(a, q):\n    a |= q\n",
+    "a method outside the list": "def f(a, q):\n    a.extend(q)\n",
+    "__setitem__": "def f(a, q):\n    a.__setitem__('q', q)\n",
+}
+"""One twin a channel: each is refused by ``leaf_rule`` for its channel (``REASONS``)."""
+REASONS = {
+    "on the instance": "stores the attribute last",
+    "on the class": "stores the attribute q",
+    "on the class by name": "stores the attribute q",
+    "augmented": "stores the attribute n",
+    "annotated": "stores the attribute n",
+    "a delete": "stores the attribute n",
+    "a tuple target": "stores the attribute x",
+    "a for target": "stores the attribute x",
+    "a with target": "stores the attribute x",
+    "a core object": "stores the attribute q",
+    "a module-level store": "stores the attribute z",
+    "self outside the owners": "stores the attribute q",
+    "self in an owner's nested function": "stores the attribute q",
+    "self in an owner's lambda": "stores the attribute q",
+    "self in an owner's class body": "stores the attribute q",
+    "another name in an owner's method": "stores the attribute q",
+    "a parameter in an owner's method": "stores the attribute q",
+    "an owner's method whose first parameter is not self": "stores the attribute q",
+    "an owner's static method": "stores the attribute x",
+    "global": "global Z",
+    "global delete": "global Z",
+    "nonlocal": "nonlocal n",
+    "globals()": "uses globals",
+    "locals()": "uses locals",
+    "vars": "uses vars",
+    "setattr": "uses setattr",
+    "getattr of a dunder": "uses getattr",
+    "delattr": "uses delattr",
+    "builtins.setattr": "uses __builtins__",
+    "object.__setattr__": "reaches __setattr__",
+    "a reflection attribute": "uses modules",
+    "__dict__": "reaches __dict__",
+    "__dict__ read": "reaches __dict__",
+    "__delattr__": "reaches __delattr__",
+    "__class__": "reaches __class__",
+    "an __init__ of another object": "reaches __init__",
+    "exec": "uses exec",
+    "eval": "uses eval",
+    "compile": "uses compile",
+    "__import__": "uses __import__",
+    "type": "uses type",
+    "a built-in outside the list": "reads the built-in id",
+    "sys.modules": "imports from sys",
+    "import sys": "imports import sys",
+    "from builtins import setattr": "imports from builtins",
+    "from operator import setitem": "imports from operator",
+    "from functools import cache": "imports from functools",
+    "an import in a function": "imports from typing",
+    "a relative import": "imports from .typing",
+    "an alias": "as A",
+    "an import in a class": "imports from typing",
+    "a subscript store on a parameter": "stores into a",
+    "a subscript store on a module value": "stores into Z",
+    "a subscript store on an alias": "stores into d",
+    "a subscript store on a call's result": "stores into d",
+    "a subscript delete": "stores into a",
+    "a mutator on a parameter": "append on a",
+    "a mutator on a module value": "append on Z",
+    "a mutator on an attribute": "update on a.items",
+    "a mutator on a built-in": "update on dict",
+    "an in-place update of a parameter": "updates a in place",
+    "a method outside the list": "calls the method extend",
+    "__setitem__": "calls the method __setitem__",
+}
+"""What ``leaf_rule`` says of each twin of ``STORES``."""
+OPCODE_STORES = {
+    name: STORES[name]
+    for name in (
+        "on the instance",
+        "on the class by name",
+        "a delete",
+        "a core object",
+        "self outside the owners",
+        "self in an owner's nested function",
+        "self in an owner's lambda",
+        "global",
+        "global delete",
+        "nonlocal",
+        "import sys",
+        "an import in a function",
+        "an import in a class",
+    )
+}
+"""The twins of direct stores, each refused by ``leaf_opcodes`` too."""
+OWNED = (
+    "from typing import Any\n"
+    "class _Reader:\n    def __init__(self, q):\n        self.q = q\n        self.at = 0\n"
+    "    def step(self):\n        self.at += 1\n"
+    "class _RefusalError(Exception):\n    def __init__(self, code):\n"
+    "        super().__init__(code)\n        self.code = code\n"
+    "def f(reader, q):\n    reader.step()\n    found = {}\n    found['q'] = q\n"
+    "    where = [q]\n    where.append(q)\n    union: set[str] = set()\n    union.update(q)\n"
+    "    chosen = set()\n    chosen |= {q}\n"
+    "    merged = {}\n    merged.setdefault(q, set()).update(q)\n"
+    "    out = [x for x in q]\n    out[0] = q\n    return len(found), sorted(where), out, Any\n"
+)
+"""What the rule allows: the owners' stores on ``self``, containers made in the function."""
+
+
+@pytest.mark.parametrize(("name", "source"), STORES.items(), ids=STORES.keys())
+def test_the_leaf_rule_refuses_each_channel(name: str, source: str) -> None:
+    assert any(REASONS[name] in found for found in leaf_rule(source, LEAF_OWNERS)), name
+
+
+def test_each_twin_has_its_reason() -> None:
+    assert set(REASONS) == set(STORES)
+
+
+@pytest.mark.parametrize("source", OPCODE_STORES.values(), ids=OPCODE_STORES.keys())
+def test_the_opcode_rule_refuses_each_direct_store(source: str) -> None:
+    assert leaf_opcodes(source) != []
+
+
+def test_the_rules_allow_their_owners_stores_on_self_and_local_containers() -> None:
+    assert leaf_rule(OWNED, LEAF_OWNERS) == []
+    assert leaf_opcodes(OWNED) == []
+    assert leaf_rule(OWNED, frozenset()) != []
+    assert leaf_opcodes(OWNED, frozenset()) != []
+
+
 # --- What a call leaves behind, by the size of the file ---------------------------------------
 
 SMALL, LARGE = 10_000, 100_000
@@ -864,7 +1383,7 @@ def test_the_allow_list_admits_the_clean_pack_by_its_rules(
     assert set(clean["admitted"]) | set(clean["frozen admitted"]) == set(clean["rules"])
     assert len(clean["rules"]) == len(set(clean["rules"])) == 26
     assert set(clean["stopped"]) == set(clean["stop set"])
-    assert clean["exempt"] == 8
+    assert clean["exempt"] == 9  # the ninth from M4.3-1: the leaf kind (D455)
 
 
 def test_the_allow_list_refuses_each_way_a_module_holds_state(

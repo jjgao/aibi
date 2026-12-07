@@ -47,7 +47,8 @@ def _steps(ci: str, job: str) -> list[list[str]]:
 
 def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_their_own() -> None:
     """D372: ``addopts`` deselects the ``million`` marker (and D422's ``measurement``, a run by
-    hand, and D438's ``mutation``, D449's ``domain``, D451's ``flagsweep``, D452's ``siteclass``
+    hand, and D438's ``mutation``, D449's ``domain``, D451's ``flagsweep``, D452's ``siteclass``,
+    D455's ``genomic``
     and D453's ``histories``, which jobs of their own run), which is
     registered; every module
     under ``tests/core/determinism`` but its conftests carries it at its top level (pytest
@@ -62,7 +63,7 @@ def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_
     assert (
         given[given.index("-m") + 1]
         == "not million and not measurement and not mutation and not domain and not flagsweep"
-        " and not siteclass and not histories"
+        " and not siteclass and not histories and not genomic"
     )
     assert any(marker.startswith("million:") for marker in options["ini_options"]["markers"])
     modules = sorted((SERVER / "tests" / "core" / "determinism").rglob("*.py"))
@@ -105,18 +106,19 @@ def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_
         ("flagsweep", "tests/core/flagsweep"),
         ("siteclass", "tests/packs/onco/siteclass"),
         ("histories", "tests/core/histories"),
+        ("genomic", "tests/packs/onco/genomic"),
     ],
 )
 def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_their_own(
     name: str, tests: str
 ) -> None:
-    """D449 (``domain``), D451 (``flagsweep``), D453 (``histories``) and D452 (``siteclass``, a
-    pack's class test, read here as files alone): ``addopts`` deselects the marker, which is
-    registered; every module under ``tests`` but its conftests carries it at its top level; CI's
-    job of that name runs them with ``-m <name>`` in a step that always runs and fails the job,
-    and a later step checks its report holds a passing case of every test function there and
-    nothing else (``<name>_report.py``, so that a run selecting none fails); and ``Server
-    checks`` needs it."""
+    """D449 (``domain``), D451 (``flagsweep``), D453 (``histories``), D452 (``siteclass``, a pack's
+    class test, read here as files alone) and D455 (``genomic``, the pack's leaf oracle):
+    ``addopts`` deselects the marker, which is registered; every module under ``tests`` but its
+    conftests carries it at its top level; CI's job of that name runs them with ``-m <name>`` in a
+    step that always runs and fails the job, and a later step checks its report holds a passing case
+    of every test function there and nothing else (``<name>_report.py``, so that a run selecting
+    none fails); and ``Server checks`` needs it."""
     options = tomllib.loads((SERVER / "pyproject.toml").read_text())["tool"]["pytest"]
     given = options["ini_options"]["addopts"]
     assert f"not {name}" in given[given.index("-m") + 1].split(" and ")
@@ -373,7 +375,7 @@ def test_every_core_test_runs_in_exactly_one_shard() -> None:
     assert not [directory for directory in core.glob("test_*") if directory.is_dir()]
 
 
-NEEDED = ("static", "core", "other", "domain", "flagsweep", "siteclass", "histories")
+NEEDED = ("static", "core", "other", "domain", "flagsweep", "siteclass", "histories", "genomic")
 """The jobs the ``Server checks`` job stands for."""
 RESULTS = ("success", "failure", "cancelled", "skipped")
 """What a job the ``Server checks`` job needs can end as (``needs.<job>.result``)."""
@@ -449,13 +451,14 @@ AGGREGATE_MUTANTS = {
     "the job is skipped when one it needs failed": ("    if: always()\n", ""),
     "the job runs on success alone": ("    if: always()\n", "    if: success()\n"),
     "a job is not needed": (
+        "needs: [static, core, other, domain, flagsweep, siteclass, histories, genomic]",
         "needs: [static, core, other, domain, flagsweep, siteclass, histories]",
-        "needs: [static, core, other, domain, flagsweep, siteclass]",
     ),
     "the domain's result is not tested": (' && test "${DOMAIN}" = success', ""),
     "the flag sweep's result is not tested": (' && test "${FLAGSWEEP}" = success', ""),
     "the site class test's result is not tested": (' && test "${SITECLASS}" = success', ""),
     "the histories' result is not tested": (' && test "${HISTORIES}" = success', ""),
+    "the genomic oracle's result is not tested": (' && test "${GENOMIC}" = success', ""),
     "a result is not tested": (' && test "${OTHER}" = success', ""),
     "a failure is tolerated": ('test "${CORE}" = success', 'test "${CORE}" = success || true'),
     "a cancelled shard passes": ('test "${CORE}" = success', 'test "${CORE}" != failure'),
@@ -472,7 +475,7 @@ AGGREGATE_MUTANTS = {
     "the failure is not annotated": (
         '            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; '
         "other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}; "
-        'histories ${HISTORIES}"\n',
+        'histories ${HISTORIES}; genomic ${GENOMIC}"\n',
         "",
     ),
     "the tests run one a line": (' && test "${CORE}"', '\n          test "${CORE}"'),
@@ -579,9 +582,9 @@ NEEDED_JOB_MUTANTS = {
     ),
     "pyright does not run": ("run: uv run pyright", 'run: "true"'),
     "the other job's default shell": (
-        "since v0.8.117 (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n"
+        "minutes of margin (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 33\n"
         "    defaults:\n      run:\n        working-directory: server\n",
-        "since v0.8.117 (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n"
+        "minutes of margin (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 33\n"
         "    defaults:\n      run:\n        working-directory: server\n        shell: true {0}\n",
     ),
     "the workflow's env": ("\njobs:\n", "\nenv:\n  PYTEST_ADDOPTS: -x\n\njobs:\n"),

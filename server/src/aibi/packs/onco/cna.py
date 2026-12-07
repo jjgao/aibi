@@ -112,13 +112,14 @@ ABSENT = "0"
 VALUES = ("-2", "-1.5", "-1", ABSENT, "1", "2", NA)
 """The cells the reference reads, once ``str.strip()``\\ ed (V:1235)."""
 LEVELS = ("-2", "-1.5", "-1", "1", "2")
-"""The calls: the ``cna`` column's permissible values, in order; ``0`` is the absent value and
-``NA`` an empty cell (D401, D407)."""
+"""The calls, in order: the ``cna`` column's permissible values, ``-1.5`` only where the file holds
+one (pack 0.14.0, D446, D455); ``0`` is the absent value and ``NA`` an empty cell (D401, D407)."""
 VALUE_MAP: Mapping[str, str] = MappingProxyType(
     {"-2": "-2", "-1.5": "-2", "-1": "-1", "1": "1", "2": "2"}
 )
 """The ``cna`` column's value map onto ``onco:cna_level``: every level as itself, and ``-1.5`` as
-``-2``, which cBioPortal's loader is said to do (not in the pinned reference: D446)."""
+``-2``, which cBioPortal's loader is said to do (not in the pinned reference: D446); its ``-1.5``
+entry only where the file holds one (pack 0.14.0, D455)."""
 HALF = "-1.5"
 SNIFFED_LINES = 5
 """The lines after the header the reference's sniffer reads with it (V:485-490)."""

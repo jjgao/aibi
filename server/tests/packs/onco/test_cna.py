@@ -127,6 +127,7 @@ def test_the_tables_columns_relationship_and_coverage(world: Any, registry: Pack
     assert level.fields.datatype == "category"
     assert level.fields.permissible_values is not None
     values = [v.value for v in level.fields.permissible_values.values]
+    # The corpus's matrix holds a -1.5 cell: from 0.14.0 the level is listed only then (D446, D455).
     assert values == ["-2", "-1.5", "-1", "1", "2"]
     assert level.fields.permissible_values.ordered is True
     assert level.fields.absent == ["0"]
@@ -927,3 +928,123 @@ def test_erasing_a_sample_with_cna_rows(world: Any, registry: PackRegistry) -> N
     world.reimport("e", write(world, "e", clean), registry, pack="onco")
     erased = erase(world.store, "e", "samples", ["S2"], "operator:Ada")
     assert erased.withdrawn
+
+
+# --- -1.5 only where the file holds it (pack 0.14.0, D446, D455) ---------------------------------
+
+CNA_LEVEL = "cna_calls.cna"
+NO_HALF = ("EGFR", "-2", "-2", "0")
+"""``R2`` with its ``-1.5`` cell written ``-2``: the twin matrix holds every other level as
+before."""
+
+
+def _descriptors(world: Any, published: Any) -> dict[str, Any]:
+    """Each descriptor as written, without its version and its curation entries' times."""
+    found = {}
+    for d in world.store.descriptors(published.manifest):
+        written = d.model_dump(mode="json", exclude={"version"})
+        for entry in written.get("curation", {}).values():
+            entry.pop("at", None)
+        found[d.id] = written
+    return found
+
+
+def test_the_half_level_is_listed_only_where_the_file_holds_it(
+    world: Any, registry: PackRegistry
+) -> None:
+    """Twin studies, one with a ``-1.5`` cell and one with that cell ``-2``: their descriptors are
+    one but for the level column's permissible values and value map (and those fields' curation
+    entries), which list ``-1.5`` only in the first (option A: an unasserted map cannot hold a
+    level the file never has, so ``HOMDEL`` is refused only where the reading matters)."""
+    c = corpus()
+    # One source directory for both, so that the datasets' sources are written alike.
+    first = write(world, "twin", c.study())
+    held = _descriptors(world, world.publish("h", first, registry, pack="onco"))
+    twin = c.study(data_cna_DOT_txt=c.tsv([c.HEADER, c.R1, NO_HALF]))
+    second = write(world, "twin", twin)
+    none = _descriptors(world, world.publish("n", second, registry, pack="onco"))
+    assert held.keys() == none.keys()
+    assert {key for key in held if held[key] != none[key]} == {CNA_LEVEL}
+    one, other = held[CNA_LEVEL], none[CNA_LEVEL]
+    fields = {k for k in one["fields"] if one["fields"][k] != other["fields"].get(k)}
+    assert fields == {"permissible_values", "maps_to"}
+    assert [v["value"] for v in other["fields"]["permissible_values"]["values"]] == [
+        "-2",
+        "-1",
+        "1",
+        "2",
+    ]
+    assert other["fields"]["maps_to"]["transform"] == {
+        "value_map": {"-1": "-1", "-2": "-2", "1": "1", "2": "2"}
+    }
+    entries = {k for k in one["curation"] if one["curation"][k] != other["curation"][k]}
+    assert entries <= {"/fields/permissible_values", "/fields/maps_to"}
+
+
+CONFIRM_MAP = {"op": "confirm", "descriptor": CNA_LEVEL, "pointers": ["/fields/maps_to"]}
+
+
+def _as_0_13_0(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pack as 0.13.0 declared the level column: all five levels whatever the file holds."""
+    build = importlib.import_module("aibi.packs.onco.build")
+    importer = importlib.import_module("aibi.packs.onco.importer")
+    levels = importlib.import_module("aibi.packs.onco.cna").LEVELS
+    monkeypatch.setattr(build, "cna_levels", lambda halves: tuple(levels))
+    monkeypatch.setattr(importer, "BY", "importer:onco@0.13.0")
+
+
+def _level(world: Any, published: Any) -> tuple[Any, ...]:
+    found = {d.id: d for d in world.store.descriptors(published.manifest)}[CNA_LEVEL]
+    fields = found.fields
+    entry = found.curation["/fields/maps_to"]
+    return (
+        [v.value for v in fields.permissible_values.values],
+        fields.maps_to.transform.model_dump(mode="json")["value_map"],
+        entry.status,
+        entry.by,
+        sorted(f"{c.pointer} {c.happened}" for c in published.changes if c.descriptor == CNA_LEVEL),
+    )
+
+
+FIVE = {"-1": "-1", "-1.5": "-2", "-2": "-2", "1": "1", "2": "2"}
+FOUR = {"-1": "-1", "-2": "-2", "1": "1", "2": "2"}
+PROPOSED = ["/fields/maps_to proposed", "/fields/permissible_values proposed"]
+UPGRADES: Mapping[tuple[bool, bool], tuple[Any, ...]] = {
+    (True, True): (["-2", "-1.5", "-1", "1", "2"], FIVE, "asserted", "operator:Ada", []),
+    (True, False): (["-2", "-1.5", "-1", "1", "2"], FIVE, "imported", "importer:onco@0.13.0", []),
+    (False, True): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.14.0", PROPOSED),
+    (False, False): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.14.0", PROPOSED),
+}
+"""By (the new file holds ``-1.5``, the curator asserted the map on the 0.13.0 release): the level
+column after the re-import by 0.14.0. The assertion carries where ``-1.5`` remains (the inference
+is the same); where it is gone the inference changed, so the new map is proposed (D241 (b)) and
+the curator asserts it again."""
+
+
+@pytest.mark.parametrize(("half", "asserted"), list(UPGRADES))
+def test_a_0_13_0_release_re_imported_by_0_14_0(
+    half: bool, asserted: bool, world: Any, registry: PackRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``UPGRADES`` through the real session and re-import; a second re-import of the same bytes
+    under 0.14.0 is ``NO_CHANGE``."""
+    c = corpus()
+    with monkeypatch.context() as patched:
+        _as_0_13_0(patched)
+        old = world.publish("u", write(world, "u", c.study()), registry, pack="onco")
+        assert _level(world, old)[:4] == (
+            ["-2", "-1.5", "-1", "1", "2"],
+            FIVE,
+            "imported",
+            "importer:onco@0.13.0",
+        )
+    if asserted:
+        world.curate("u", registry, CONFIRM_MAP)
+    files = c.study() if half else c.study(data_cna_DOT_txt=c.tsv([c.HEADER, c.R1, NO_HALF]))
+    directory = write(world, "u", files)
+    assert (
+        _level(world, world.reimport("u", directory, registry, pack="onco"))
+        == UPGRADES[(half, asserted)]
+    )
+    with pytest.raises(ImportRefused) as raised:
+        world.reimport("u", directory, registry, pack="onco")
+    assert [str(r.code) for r in raised.value.refusals] == ["NO_CHANGE"]

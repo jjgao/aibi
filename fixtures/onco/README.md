@@ -18,7 +18,9 @@ person, and no file is taken from a real study (a study such as `msk_chord_2024`
 and stays out of the repository). The pack imports its clinical files, its MAF, its case lists,
 its structural variants and their sites, its copy-number matrix (with the `<study>_cna` case list it needs), its
 gene panel matrix and its gene panel definitions, from which the MAF and the structural variant
-sites get their coverage:
+sites get their coverage. Its matrix's `-1.5` keeps that level in the copy-number column (pack
+0.14.0 lists it only where the file holds one, SPEC D446, D455), so an `onco.genomic` leaf's `HOMDEL`
+over it is refused until a curator asserts the column's value map:
 
 ```bash
 scripts/testsite.sh import-study demo_onco fixtures/onco/demo_study

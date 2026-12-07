@@ -80,7 +80,12 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448) and the site table
   its grouped coverage by the matrix's `structural_variants` column, with no filter (`sv_coverage`;
   D454); a category `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
-  (`mutation.status_reading`; D450, slice C2). It
+  (`mutation.status_reading`; D450, slice C2); and the `onco.genomic` leaf kind (`genomic.py`; D455,
+  M4.3-1): a subset of OQL compiled to one `exists` per entry and table over the mutations, the
+  copy-number calls and the structural variant sites, the filter path reading the MAF's row-kind
+  filter and the no-coverage path the pack's ASCII-case lists, `HOMDEL` refused while the matrix
+  lists `-1.5` (since 0.14.0 only where it holds one, `build.cna_levels`) unasserted, held to a
+  stdlib predictor (`tests/packs/onco/genomic_predictor.py`). It
   imports the pack API and, of the rest of
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
   `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
@@ -121,6 +126,10 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   *k* = 2 to 5 of studies imported with and without the table (D452), and with and without its
   coverage (D454); they carry the `siteclass` marker, which `addopts` deselects, and CI runs them
   in a job of its own.
+- `tests/packs/onco/genomic/`: the `onco.genomic` leaf held to its independent predictor on whole
+  studies at both units (the SQL compiler to the evaluator by both of D449's paths), and its shape
+  brute force (D455); they carry the `genomic` marker, which `addopts` deselects, and CI runs them
+  in a job of its own (`test_genomic.py` keeps a smoke of the oracle in the default run).
 - `tests/core/determinism/`: thread-count determinism tests (§9.3, D372) over an orchard of a
   million trees; they carry the `million` marker, which `addopts` deselects, and CI runs them in a
   job of their own.
@@ -204,12 +213,13 @@ uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454): ~5 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
+uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455): ~2 minutes
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
-`addopts` deselects the `million`, `measurement`, `mutation`, `domain`, `flagsweep`, `siteclass`
-and `histories` tests, so without `-m million` (`-m domain`, `-m flagsweep`, `-m siteclass`,
-`-m histories`) that directory selects nothing (pytest exits 5).
+`addopts` deselects the `million`, `measurement`, `mutation`, `domain`, `flagsweep`, `siteclass`,
+`histories` and `genomic` tests, so without `-m million` (`-m domain`, `-m flagsweep`,
+`-m siteclass`, `-m histories`, `-m genomic`) that directory selects nothing (pytest exits 5).
 
 Keep command output out of the context. Run each gate above quietly and read only the end, keeping
 pytest's exit status (a pipe to `tail` would hide it):

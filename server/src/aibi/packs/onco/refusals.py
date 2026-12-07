@@ -12,6 +12,14 @@ counts rows or cells. No value read from a file (a meta file's value, a header f
 ever part of a message: a value is named by its key or its position, and an attribute by its
 position, or by the pack's own constant where the pack's rule names it (a predefined or banned
 attribute).
+
+**The leaf compiler's regime** (D455, §7.3): the ``GENOMIC_*`` codes are raised by
+``genomic.GenomicLeaf.compile``, not the importer, and point below the leaf, at ``/q`` (or
+``/skip``), which the core places under the leaf's position; like the importer's they name no limit
+and hold no counts (the core turns either into ``PACK_FAILED``, ``copiers._refusal``), and a bound
+is said in the message. A message is the pack's text, positions in ``q`` counted from 1 and, for a
+gene token the rule refuses, that token as ``data``: of ASCII letters, digits, ``.``, ``_`` and
+``-`` and at most 64 characters; nothing else of ``q``, no row value and no descriptor value.
 """
 
 from typing import Literal, get_args
@@ -101,6 +109,14 @@ Code = Literal[
     "TOKEN_CLASS",
     "TOO_MANY_GENES",
     "GENE_SPELLING",
+    "GENOMIC_SYNTAX",
+    "GENOMIC_UNSUPPORTED",
+    "GENOMIC_GENE_TOKEN",
+    "GENOMIC_TOO_LARGE",
+    "GENOMIC_NO_CLASSES",
+    "GENOMIC_EMPTY_CLASS",
+    "GENOMIC_NO_TABLE",
+    "GENOMIC_CNA_UNASSERTED",
 ]
 CODES: tuple[Code, ...] = get_args(Code)
 """Every code the pack refuses with, without its ``onco.`` prefix: discovery's eleven (M4.2a-1a),
@@ -114,7 +130,11 @@ M4.2b-2a's (D447): the gene panel matrix's ``STABLE_ID_KEYS``, ``DUPLICATE_SAMPL
 ``NOT_SEQUENCED`` (``panels``); then M4.2b-2b-ii-a's (D444): the MAF's ``MISSING_SPELLING``
 (``mutation``); then M4.2b-2b-ii slice B's (D448): the gene panel definitions' ``GENE_PANELS``,
 ``GENE_PANEL``, ``PANEL_ID``, ``GENE_LIST``, ``COMBINED_TOKEN``, ``TOKEN_CLASS``,
-``TOO_MANY_GENES`` and ``GENE_SPELLING`` (``genepanels``).
+``TOO_MANY_GENES`` and ``GENE_SPELLING`` (``genepanels``); then M4.3 slice 1's (D455): the
+``onco.genomic`` leaf compiler's ``GENOMIC_SYNTAX``, ``GENOMIC_UNSUPPORTED``,
+``GENOMIC_GENE_TOKEN``, ``GENOMIC_TOO_LARGE``, ``GENOMIC_NO_CLASSES``, ``GENOMIC_EMPTY_CLASS``,
+``GENOMIC_NO_TABLE`` and ``GENOMIC_CNA_UNASSERTED`` (``genomic``), raised by the compiler, not the
+importer: a second regime, below.
 ``UNREADABLE_ROWS`` is the settled list's code for a clinical file the core's parse would read
 otherwise than the pack's reader; no input reaches it (the parse
 differential of the pack's tests holds the two readers to one reading), so nothing raises it."""
