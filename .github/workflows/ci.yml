@@ -135,12 +135,11 @@ jobs:
   other:
     name: Other tests
     # Every test outside tests/core (the pack suites) but the site table's class test, which is
-    # siteclass's, and the onco.genomic leaf's oracle, which is genomic's (D455): main's step took
-    # 20 min 21 s of its 25 at 02ea283, and slice M4.3-1's default tests add about 1.5 minutes
-    # (18 min 35 s locally in all); the step has 28 and the job 33 since v0.8.120, for at least 5
-    # minutes of margin (D340).
+    # siteclass's, and the onco.genomic leaf's oracle, which is genomic's (D455): the step took
+    # 19.2 minutes on CI at M4.3-1's first run, with the oracle in the genomic job (1.7 minutes);
+    # the step has 25 and the job 30 since v0.8.117 (D340).
     runs-on: ubuntu-latest
-    timeout-minutes: 33
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: server
@@ -159,7 +158,7 @@ jobs:
         run: uv sync --locked
       - name: Other tests
         id: other
-        timeout-minutes: 28
+        timeout-minutes: 25
         # pytest exits with 5 when it collects no tests, as before the first pack has any.
         run: >-
           uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1

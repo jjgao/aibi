@@ -582,9 +582,9 @@ NEEDED_JOB_MUTANTS = {
     ),
     "pyright does not run": ("run: uv run pyright", 'run: "true"'),
     "the other job's default shell": (
-        "minutes of margin (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 33\n"
+        "since v0.8.117 (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n"
         "    defaults:\n      run:\n        working-directory: server\n",
-        "minutes of margin (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 33\n"
+        "since v0.8.117 (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n"
         "    defaults:\n      run:\n        working-directory: server\n        shell: true {0}\n",
     ),
     "the workflow's env": ("\njobs:\n", "\nenv:\n  PYTEST_ADDOPTS: -x\n\njobs:\n"),
