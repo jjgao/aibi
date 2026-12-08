@@ -15,6 +15,11 @@ structural variant events and the patients; and, per study, whether the importer
 coverage (which ``test_genomic_oracle`` holds against the descriptors). At the patients every clause
 is lifted ``assessed`` over the pack's patient coverage, ``parents: "all"`` (D457).
 
+The profiled terms (D458) are written again from the plan's rule, never the pack's code: a sample is
+profiled for a data type and a gene iff its matrix cell for the data type names a defined panel
+that lists the gene as written; a term is refused unless the study's coverage for the data type is
+built and every sample of the sample file is so assigned (the flag, ``mut_flag``, ``sv_flag``).
+
 A case's entries are read from its ``q`` by the simplest reading of the grammar (split at ``;``,
 then at ``:``, then at spaces), never by the pack's parser.
 """
@@ -82,6 +87,8 @@ TERM_TYPE = {
     "SPLICE": "splice",
 }
 MUTATION_TERMS = frozenset({"MUT", "TRUNC", "PROMOTER", *TERM_TYPE})
+PROFILED_TERMS = {"MUT_PROFILED": "mut_profiled", "SV_PROFILED": "sv_profiled"}
+"""Each profiled term and its member kind (D458); ``CNA_PROFILED`` is refused."""
 LEVEL = {"AMP": "2", "GAIN": "1", "HETLOSS": "-1", "HOMDEL": "-2"}
 NOT_A_MUTATION = ("wildtype", "loh", "none", "uncalled")
 
@@ -210,6 +217,7 @@ ENTREZ = {
     "EML4": "27436",
     "BRAF": "673",
     "PTEN": "5728",
+    "MLL2": "8085",
 }
 
 
@@ -457,6 +465,32 @@ D_EXTRA: dict[str, list[Maf]] = {
 case form, a status equal to another in lower case, and a class with U+212A KELVIN SIGN (not
 ASCII: ``5'Flan`` + K, which no ASCII fold makes ``5'Flank``)."""
 
+M_ROWS: dict[str, list[Maf]] = {
+    "S1": [("TP53", "Missense_Mutation", SOM)],
+    "S2": [("KRAS", "Missense_Mutation", SOM), ("MLL2", "Nonsense_Mutation", SOM)],
+    "S3": [("MLL2", "Missense_Mutation", SOM)],
+    "S4": [],
+    "S5": [("TP53", "Silent", SOM)],
+    "S6": [("EGFR", "Missense_Mutation", SOM)],
+}
+M_PATIENTS = {"Q1": ["S1", "S2"], "Q2": ["S3"], "Q3": ["S4", "S5"], "Q4": ["S6"]}
+M_DEFINITIONS = {"P1": [*DEFINITIONS["P1"], "KMT2D"], "P2": DEFINITIONS["P2"]}
+"""The definitions write ``KMT2D``; the MAF writes its previous symbol ``MLL2`` (#177)."""
+M_MATRIX: dict[str, tuple[str, str]] = {
+    "S1": ("P1", "P1"),
+    "S2": ("P2", "P2"),
+    "S3": ("P1", "P2"),
+    "S4": ("P2", "P1"),
+    "S5": ("P2", "P2"),
+    "S6": ("P1", "P1"),
+}
+"""Every sample assigned a defined panel for both data types; patients on two panels."""
+M_SV: dict[str, list[Event]] = {
+    "S1": [("EML4", "ALK", "SOMATIC")],
+    "S4": [("ALK", "ALK", "SOMATIC")],
+    "S6": [],
+}
+
 K_EXTRA: dict[str, list[Maf]] = {
     "S15": [("TP53", "MISSENSE_MUTATION", SOM), ("TERT", "5'FLANK", SOM)],
     "S16": [("TP53", "silent", SOM), ("KRAS", "5'Flank", SOM)],
@@ -562,6 +596,17 @@ STUDIES: dict[str, Study] = {
         fillers=30,
         filter=("5'Flank", "Silent", "Missense_Mutation"),
     ),
+    "m": Study("m", M_ROWS, M_PATIENTS, M_DEFINITIONS, M_MATRIX, True, fillers=20, sv=M_SV),
+    "n": Study(
+        "n",
+        M_ROWS,
+        M_PATIENTS,
+        M_DEFINITIONS,
+        M_MATRIX | {"S5": ("NA", "P2")},
+        True,
+        fillers=20,
+        sv=M_SV,
+    ),
 }
 """``a`` MAF spellings, a legal filter, every table, ``-1.5`` cells; ``b`` cBioPortal's lower-case
 spellings and upper-case statuses, a legal filter, no ``-1.5``, no SV file; ``c`` ``a`` without
@@ -573,7 +618,10 @@ corpus's filter), so its Silent, Intron, UTR and 5'Flank rows load; ``h`` ``a`` 
 an empty value (nothing is filtered but RNA); ``i`` ``b`` whose filter names its classes in another
 case only (none is skipped: the filter is exact); ``j`` ``a`` whose filter lists ``5'Flank`` (the
 TERT promoter is skipped: PROMOTER is refused); ``k`` ``a`` without ``gene_panels/`` (the
-no-coverage path) under a filter, with case forms of the listed classes."""
+no-coverage path) under a filter, with case forms of the listed classes. The profiled terms (D458):
+``m`` every sample assigned a defined panel for both data types (both flags true), patients on two
+panels, a previous symbol (``MLL2``) in the MAF where the definitions write ``KMT2D``; ``n`` ``m``
+with one ``mutations`` cell ``NA`` (the mutations' flag false, the SV flag true)."""
 
 
 # --- Answers --------------------------------------------------------------------------------------
@@ -732,7 +780,42 @@ def members(entries: list[tuple[str, frozenset[str]]]) -> list[Member]:
             found.append(("cna", gene, cna))
         if "FUSION" in terms:
             found.append(("sv", gene, frozenset({"FUSION"})))
+        for term, kind in PROFILED_TERMS.items():
+            if term in terms:
+                found.append((kind, gene, frozenset({term})))
     return found
+
+
+def mut_flag(study: Study) -> bool:
+    """The mutations' ``all_assessed``: the study has definitions and every sample's matrix
+    ``mutations`` cell names a defined panel (a sample the matrix omits is not)."""
+    return study.definitions is not None and all(
+        panel_of(study, s, 0) is not None for s in study.samples
+    )
+
+
+def sv_coverage(study: Study) -> bool:
+    """Whether the importer builds the SV site table's coverage: an SV file, definitions, and a
+    sample whose ``structural_variants`` cell names a defined panel."""
+    if study.sv is None or study.definitions is None:
+        return False
+    return any(panel_of(study, s, 1) is not None for s in study.samples)
+
+
+def sv_flag(study: Study) -> bool | None:
+    """The site table's ``all_assessed`` (``None`` with no SV file, which has no site table)."""
+    if study.sv is None:
+        return None
+    return study.definitions is not None and all(
+        panel_of(study, s, 1) is not None for s in study.samples
+    )
+
+
+def covered_q(study: Study, sample: str, column: int, gene: str) -> V:
+    """``covered`` of a gene for a sample (§6.5): TRUE iff its cell for the data type names a
+    defined panel that lists the gene as written, else FALSE (two-valued)."""
+    panel = panel_of(study, sample, column)
+    return of(T if panel is not None and gene in panel else F)
 
 
 def member_sample(study: Study, member: Member, sample: str, skip: Regime) -> V:
@@ -741,6 +824,10 @@ def member_sample(study: Study, member: Member, sample: str, skip: Regime) -> V:
         return mutations_q(study, sample, gene, terms, skip)
     if kind == "cna":
         return cna_q(study, sample, gene, terms)
+    if kind == "mut_profiled":
+        return covered_q(study, sample, 0, gene)
+    if kind == "sv_profiled":
+        return covered_q(study, sample, 1, gene)
     return sv_q(study, sample, gene)
 
 
@@ -762,8 +849,16 @@ def member_patient(study: Study, member: Member, patient: str, skip: Regime) -> 
 
 
 def refusal(study: Study, entries: list[tuple[str, frozenset[str]]], skip: Regime) -> str | None:
-    """The leaf's refusal code, or ``None``: each member in order, mutations, then copy number,
-    then fusion."""
+    """The leaf's refusal code, or ``None``: the grammar's first (an entry's ``CNA_PROFILED``,
+    then a leaf that has held profiled and alteration terms by the end of an entry); then each
+    member in order, mutations, then copy number, then fusion, then the profiled terms."""
+    seen: set[str] = set()
+    for _, terms in entries:
+        if "CNA_PROFILED" in terms:
+            return "onco.GENOMIC_CNA_PROFILED"
+        seen |= terms
+        if seen & set(PROFILED_TERMS) and seen - set(PROFILED_TERMS):
+            return "onco.GENOMIC_MIXED_PROFILED"
     for kind, gene, terms in members(entries):
         if kind == "mutations":
             if study.maf_coverage:
@@ -787,8 +882,18 @@ def refusal(study: Study, entries: list[tuple[str, frozenset[str]]], skip: Regim
                 return "onco.GENOMIC_NO_TABLE"
             if "HOMDEL" in terms and study.holds_half() and not study.asserted:
                 return "onco.GENOMIC_CNA_UNASSERTED"
+        elif kind == "mut_profiled":
+            if not study.maf_coverage:
+                return "onco.GENOMIC_NO_COVERAGE"
+            if not mut_flag(study):
+                return "onco.GENOMIC_NOT_ASSESSED"
         elif study.sv is None:
             return "onco.GENOMIC_NO_TABLE"
+        elif kind == "sv_profiled":
+            if not sv_coverage(study):
+                return "onco.GENOMIC_NO_COVERAGE"
+            if not sv_flag(study):
+                return "onco.GENOMIC_NOT_ASSESSED"
     return None
 
 
@@ -868,6 +973,26 @@ CASES: list[Case] = [
     case("TP53: MISSENSE; CDKN2A: HOMDEL; ALK: FUSION; TERT: PROMOTER", "a_asserted"),
     case("TP53: MISSENSE; TP53: AMP", "a", "c"),
     case("ERBB2: AMP; TP53: MUT", "a", "b"),
+    case("TP53: MUT", "m", "n"),
+    case("MLL2: MUT", "m"),
+    case("ALK: FUSION", "m", "n"),
+    case("TP53: MUT_PROFILED", "a", "b", "c", "d", "e", "f", "m", "n"),
+    case("KRAS: MUT_PROFILED", "b", "m", "n"),
+    case("EGFR: MUT_PROFILED", "b", "f", "m"),
+    case("PTEN: MUT_PROFILED", "m"),
+    case("MLL2: MUT_PROFILED", "m"),
+    case("KMT2D: MUT_PROFILED", "m"),
+    case("ALK: SV_PROFILED", "a", "b", "c", "m", "n"),
+    case("EML4: SV_PROFILED", "m", "n"),
+    case("TP53: MUT_PROFILED SV_PROFILED", "m", "n"),
+    case("TP53: MUT_PROFILED; EGFR: MUT_PROFILED", "b", "m"),
+    case("TP53: MUT_PROFILED; KRAS: SV_PROFILED", "m"),
+    case("TP53: CNA_PROFILED", "a", "m"),
+    case("TP53: MUT MUT_PROFILED", "a", "m"),
+    case("TP53: MUT_PROFILED; TP53: AMP", "m"),
+    case("ALK: FUSION SV_PROFILED", "m"),
+    case("TP53: MUT_PROFILED; KRAS: CNA_PROFILED", "m"),
+    case("TP53: MUT; KRAS: MUT_PROFILED", "m"),
 ]
 
 
@@ -902,4 +1027,15 @@ def refused(study: Study, found: Case) -> str | None:
     return refusal(study, found.entries, regime(study, found))
 
 
-__all__ = ["CASES", "STUDIES", "Study", "answer", "cases", "refused", "render"]
+__all__ = [
+    "CASES",
+    "STUDIES",
+    "Study",
+    "answer",
+    "cases",
+    "covered_q",
+    "mut_flag",
+    "refused",
+    "render",
+    "sv_flag",
+]

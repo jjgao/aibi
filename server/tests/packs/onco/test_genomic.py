@@ -381,6 +381,10 @@ SYNTAX: list[tuple[str, str, str]] = [
     ("::ALK", "onco.GENOMIC_UNSUPPORTED", "character 1"),
     ("DATATYPES: MUT", "onco.GENOMIC_UNSUPPORTED", "character 1"),
     ("TP53: PROFILED", "onco.GENOMIC_UNSUPPORTED", "character 7"),
+    ("TP53: MUT CNA_PROFILED", "onco.GENOMIC_CNA_PROFILED", "character 11"),
+    ("TP53: MUT_PROFILED AMP", "onco.GENOMIC_MIXED_PROFILED", "character 20"),
+    ("TP53: AMP; KRAS: SV_PROFILED", "onco.GENOMIC_MIXED_PROFILED", "character 18"),
+    ("TP53: MUT_PROFILED; KRAS: SV_PROFILED MUT", "onco.GENOMIC_MIXED_PROFILED", "character 39"),
     ("tp53: MUT", "onco.GENOMIC_GENE_TOKEN", "character 1"),
     ("TP53: CNA", "onco.GENOMIC_UNSUPPORTED", "CNA comparisons"),
     ("TP53: MUT*", "onco.GENOMIC_SYNTAX", "character 10"),
@@ -438,14 +442,17 @@ def test_no_refusal_echoes_q_but_a_refused_gene_token(genomic: ModuleType) -> No
 
 def test_the_grammar_reads_case_whitespace_and_merges_a_gene(genomic: ModuleType) -> None:
     """Keywords in any ASCII case are one term; space, tab and line feed separate; entries of one
-    gene merge; at most four entries (four read, five refused)."""
+    gene merge; at most four entries (four read, five refused); every alteration term in one
+    entry, and the profiled terms in another (a leaf mixing them is refused, D458)."""
     entries = genomic.parse("TP53:\tmut Missense\n; EGFR : amp ;TP53: Fusion")
     assert entries == [
         genomic.Entry("TP53", frozenset({"MUT", "MISSENSE", "FUSION"})),
         genomic.Entry("EGFR", frozenset({"AMP"})),
     ]
     assert len(genomic.parse("A: MUT; B: MUT; C: MUT; D: MUT")) == 4
-    assert genomic.parse("TP53: " + " ".join(genomic.TERMS))[0].terms == frozenset(genomic.TERMS)
+    alterations = [t for t in genomic.TERMS if t not in genomic.PROFILED]
+    assert genomic.parse("TP53: " + " ".join(alterations))[0].terms == frozenset(alterations)
+    assert genomic.parse("TP53: sv_profiled Mut_Profiled")[0].terms == frozenset(genomic.PROFILED)
 
 
 @settings(max_examples=300, deadline=None)
@@ -473,7 +480,7 @@ def test_the_parser_is_linear(genomic: ModuleType) -> None:
     assert len(genomic.parse(longest[: genomic.Q_MOST].rsplit(" ", 1)[0])) == 1
 
 
-SUMMARY_DIGEST = "e53747ce51a94381558a81693b8c799eb656a4a086f7da24beee8776cead15b7"
+SUMMARY_DIGEST = "659b38e9a178673034c8a43b57fac6cde94475325bc9cfaa14028f1a4eb590f7"
 """The digest of the seven sentences of ``SUMMARY`` (``_digest``, D455; the seventh D457's)."""
 
 
@@ -515,6 +522,8 @@ def test_the_schema_and_summary(genomic: ModuleType, registry: PackRegistry) -> 
         "-1.5",
         "WGS",
         "RNA",
+        "MUT_PROFILED",
+        "CNA_PROFILED",
     ):
         assert rule in words, rule
     assert len(summary) <= 64
@@ -866,7 +875,7 @@ def test_what_an_operator_may_change_under_the_leaf(
             column = written["cna_calls.cna"]
             entry = column["curation"]["/fields/maps_to"]
             entry["status"] = status
-            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.16.0"
+            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.17.0"
             column["fields"]["maps_to"]["concept"] = concept
 
         return edit
@@ -1308,6 +1317,29 @@ def _both(*edits: Any) -> Any:
     return edit
 
 
+def _ungrouped(table: str) -> Any:
+    """``table``'s coverage declared ``parents: "all"``, grouped by no column."""
+
+    def edit(written: dict[str, Any]) -> None:
+        _coverage_of(written, table)["fields"]["parents"] = "all"
+
+    return edit
+
+
+def _assessed(table: str, value: Any) -> Any:
+    """``table``'s ``all_assessed`` member (D458) written as ``value``, or removed (``None``)."""
+
+    def edit(written: dict[str, Any]) -> None:
+        members = written[table].setdefault("extensions", {}).setdefault("onco", {})
+        if value is None:
+            members.pop("all_assessed", None)
+            written[table]["curation"].pop("/extensions/onco/all_assessed", None)
+        else:
+            members["all_assessed"] = value
+
+    return edit
+
+
 CORPUS_QUESTIONS = (
     "TP53: MUT",
     "TP53: MUT MISSENSE NONSENSE NONSTART NONSTOP FRAMESHIFT INFRAME SPLICE TRUNC PROMOTER",
@@ -1315,6 +1347,11 @@ CORPUS_QUESTIONS = (
     "TP53: MISSENSE TRUNC; ALK: FUSION; ERBB2: AMP; CDKN2A: HOMDEL HETLOSS GAIN",
     "TP53: MUT; TP53: AMP",
     "ALK: FUSION",
+    "ALK: SV_PROFILED",
+    "TP53: MUT_PROFILED SV_PROFILED; ALK: SV_PROFILED",
+    "TP53: SV_PROFILED; ALK: MUT_PROFILED",
+    "TP53: MUT_PROFILED AMP",
+    "TP53: CNA_PROFILED",
 )
 """Asked of every study and every edit by the line test: each table, each term, both paths."""
 
@@ -1340,6 +1377,12 @@ CORPUS_EDITS: tuple[tuple[str, Any], ...] = (
     ("a", _member({"listed": "Silent"})),
     ("a", _member({"listed": ["5'Flank", "Silent"]})),
     ("c", _member({"listed": ["Missense_Mutation", "Silent"]})),
+    ("a", _both(_assessed("mutations", True), _assessed("structural_variant_sites", True))),
+    ("a", _assessed("mutations", None)),
+    ("a", _assessed("structural_variant_sites", "true")),
+    ("a", _without("cov:mutations.tumor_sample_barcode", "cov:structural_variant_sites.sample_id")),
+    ("a", _scoped_by("structural_variant_sites", "sample_id")),
+    ("a", _both(_assessed("mutations", True), _ungrouped("mutations"))),
 )
 """The studies, and the operator's edits that reach each branch of the compile."""
 

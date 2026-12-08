@@ -271,6 +271,7 @@ LEAF_IMPORTS = frozenset(
         ("pydantic", "JsonValue"),
         ("aibi.core.schema.document", "AnyClause"),
         ("aibi.core.schema.document", "Clause"),
+        ("aibi.core.schema.document", "CoveredLeaf"),
         ("aibi.core.schema.document", "ExistsLeaf"),
         ("aibi.core.schema.document", "PackLeaf"),
         ("aibi.core.schema.jsonio", "canonical"),
@@ -291,6 +292,9 @@ LEAF_IMPORTS = frozenset(
         ("aibi.packs.onco.mutation", "SKIP_DEFAULT"),
         ("aibi.packs.onco.mutation", "STATUS"),
         ("aibi.packs.onco.required", "FILTER"),
+        ("aibi.packs.onco.required", "MUT_ASSESSED"),
+        ("aibi.packs.onco.required", "Required"),
+        ("aibi.packs.onco.required", "SV_ASSESSED"),
         ("aibi.packs.onco.required", "read"),
     }
 )

@@ -821,6 +821,15 @@ def sv_coverage(
     return SvCoverage(found, assignment, left, _unused(found.panels, assignment), None)
 
 
+def all_assessed(assignment: tuple[tuple[str, str], ...], samples: frozenset[str]) -> bool:
+    """Whether every sample of the sample file (``samples``) is in ``assignment``, a data type's
+    assignment of defined panels (D458): no sample's cell ``NA``, ``WGS``, ``WXS``, ``WXS/WGS``,
+    an id with no definition or one that differs from a defined id only in case, and no sample
+    missing from the matrix. Read from the matrix's cells and the sample file alone, never from a
+    measurement row."""
+    return samples <= {sample for sample, _ in assignment}
+
+
 def covered(found: Coverage | SvCoverage | None) -> int:
     """The cells the core counts for a coverage's tables, or none."""
     return 0 if found is None else found.cells
@@ -842,6 +851,7 @@ __all__ = [
     "Definition",
     "Definitions",
     "SvCoverage",
+    "all_assessed",
     "coverage",
     "covered",
     "definitions",

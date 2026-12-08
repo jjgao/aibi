@@ -14,7 +14,11 @@ declares from the source's own metadata, never a value computed from the rows (Â
   and, from pack 0.15.0 (D456), ``variant_classification_filter``, the mutations table's alone
   (``validators`` refuses it on another table): ``{"default": true}`` where the mutation meta has
   no such key, else ``{"listed": [...]}``, the classes cBioPortal's loader skips, as it reads them
-  (``meta.loader_filter``), at most ``FILTER_MOST`` of at most ``FILTER_MOST`` characters each.
+  (``meta.loader_filter``), at most ``FILTER_MOST`` of at most ``FILTER_MOST`` characters each;
+  and, from pack 0.17.0 (D458), ``all_assessed``, a boolean on the ``mutations`` and the
+  ``structural_variant_sites`` tables alone: whether every sample of the sample file is assigned
+  a defined gene panel for that data type by the gene panel matrix (derived from the matrix's
+  cells and the sample file, never from a measurement row: D451's stated gap).
 - ``column``: ``attribute_priority``, the fourth header row of a clinical file, a member so that a
   proposer can read it by name; none does (the endpoint proposer, D439, does not).
 
@@ -137,6 +141,7 @@ TABLE: JsonSchema = MappingProxyType(
                     },
                 ]
             },
+            "all_assessed": {"type": "boolean"},
         },
         "additionalProperties": False,
     }

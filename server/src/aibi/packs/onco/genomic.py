@@ -1,6 +1,7 @@
-"""The oncology pack's ``onco.genomic`` leaf kind (SPEC §7.3, §10.2; D455, M4.3 slice 1): a gene
-query in a subset of cBioPortal's OQL, compiled to core ``exists`` clauses over the mutations, the
-copy-number calls and the structural variant sites.
+"""The oncology pack's ``onco.genomic`` leaf kind (SPEC §7.3, §10.2; D455, M4.3 slice 1; D458,
+slice 2c): a gene query in a subset of cBioPortal's OQL, compiled to core ``exists`` clauses over
+the mutations, the copy-number calls and the structural variant sites, or to ``covered`` clauses
+for its profiled terms.
 
 **The leaf.** ``{"kind": "onco.genomic", "q": "<text>", "skip": [<class>, …]}``: ``q`` at most
 ``Q_MOST`` characters; ``skip`` (optional) at most ``SKIP_MOST`` distinct classes of at most
@@ -24,6 +25,7 @@ not read it.
     entry := GENE ':' term+                one gene a entry
     term  := MUT | MISSENSE | NONSENSE | NONSTART | NONSTOP | FRAMESHIFT | INFRAME | SPLICE
            | TRUNC | PROMOTER | AMP | GAIN | HETLOSS | HOMDEL | FUSION
+           | MUT_PROFILED | SV_PROFILED              never beside an alteration term (D458)
 
 Whitespace is the ASCII space, tab and line feed, and nothing else; keywords are read in any ASCII
 case (one canonical form, so one id). A gene token is ``[A-Z](?:[A-Z0-9][A-Za-z0-9._-]{0,62})?``
@@ -34,7 +36,9 @@ while ``CDKN2Ap16INK4A`` and ``C1orf112`` are read. Refused by name, each with i
 bare ``A`` and ``B: MUT``), a bare gene, ``,``, merged tracks ``[A B]``, ``MUT = X``, ``MUT != X``
 and ``CNA >= X``, ``DRIVER`` (and ``_DRIVER``), ``GERMLINE``, ``SOMATIC``, ranges ``(a-b)``, a
 protein change (``V600E``; ``Q61*`` is ``GENOMIC_SYNTAX`` at the ``*``), ``EXP``, ``PROT``, partner
-fusions ``A::B``, ``DATATYPES`` and ``PROFILED`` (slice 2). A refusal points at ``/q`` (or
+fusions ``A::B``, ``DATATYPES`` and a bare ``PROFILED`` (write the data type's term). A leaf that
+holds a profiled term and an alteration term is ``GENOMIC_MIXED_PROFILED`` at the first term of the
+second kind, and ``CNA_PROFILED`` is ``GENOMIC_CNA_PROFILED`` (D458). A refusal points at ``/q`` (or
 ``/skip``) below the leaf (§7.3), names a position counted from 1 and echoes nothing of ``q`` but a
 gene token the rule refuses, which is of ASCII letters, digits, ``.``, ``_`` and ``-`` and at most
 ``TOKEN_MOST`` characters (an unknown term is named by its position alone).
@@ -78,6 +82,18 @@ another for copy number alone), and a sample profiled for mutations alone is UNK
   or lists no values (an operator's edit that drops the list), unasserted is refused
   (``GENOMIC_CNA_UNASSERTED``), never answered without it.
 - *Fusion* (over ``structural_variant_sites``): a site row of the gene, at either site.
+- *Profiled* (D458): ``MUT_PROFILED`` is ``{"kind": "covered", "table": "mutations", "scope":
+  {<gene column>: [GENE]}, "lift": "assessed"}``, ``SV_PROFILED`` the same over
+  ``structural_variant_sites``: TRUE for a sample whose panel for the data type lists the gene as
+  the study's definitions spell it, FALSE otherwise; at the patients TRUE if one sample is. Each
+  is answered only where its table's ``all_assessed`` flag is true (``required.MUT_ASSESSED``,
+  ``required.SV_ASSESSED``: every sample of the study assigned a defined panel for the data type,
+  so the coverage is cBioPortal's profiled), and the table's coverage is declared and grouped by
+  the gene column; refused otherwise, in that order: the table (``GENOMIC_NO_TABLE``), the coverage
+  (``GENOMIC_NO_COVERAGE``, or ``GENOMIC_NO_CLASSES`` where it is not grouped by the gene), the
+  flag absent (``GENOMIC_ASSESSED_UNKNOWN``) or false (``GENOMIC_NOT_ASSESSED``).
+  ``CNA_PROFILED`` is refused while the copy-number coverage is the matrix's ``NA`` pattern (it
+  would claim genes the sample's panel does not list).
 
 The gene column is the pack's own (``Hugo_Symbol``'s, ``gene``), never the coverage's scope column:
 a coverage grouped by another column is refused (``GENOMIC_NO_CLASSES``). What the compile reads is
@@ -95,7 +111,7 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from aibi.core.schema.document import AnyClause, Clause, ExistsLeaf, PackLeaf
+from aibi.core.schema.document import AnyClause, Clause, CoveredLeaf, ExistsLeaf, PackLeaf
 from aibi.core.schema.jsonio import canonical
 from aibi.core.schema.limits import MAX_LIST
 from aibi.core.schema.output import Segment, TextSegment, data, text
@@ -103,7 +119,7 @@ from aibi.core.schema.pack_api import JsonSchema, Refused, ReleaseView
 from aibi.core.schema.refusals import Refusal
 from aibi.packs.onco.build import CNA_CALLS, MUTATIONS, STRUCTURAL_VARIANT_SITES
 from aibi.packs.onco.mutation import CLASSIFICATION, HUGO, SKIP_DEFAULT, STATUS
-from aibi.packs.onco.required import FILTER, read
+from aibi.packs.onco.required import FILTER, MUT_ASSESSED, SV_ASSESSED, Required, read
 
 KIND = "onco.genomic"
 Q_MOST = 2_000
@@ -227,8 +243,14 @@ LEVELS: Mapping[str, str] = MappingProxyType(
 """Each copy-number term and its level in cBioPortal's discrete format (GISTIC's)."""
 HALF = "-1.5"
 FUSION = "FUSION"
-TERMS = (*MUTATION_TERMS, *LEVELS, FUSION)
-"""Every term ``q`` may hold, in canonical order."""
+PROFILED: Mapping[str, Required] = MappingProxyType(
+    {"MUT_PROFILED": MUT_ASSESSED, "SV_PROFILED": SV_ASSESSED}
+)
+"""Each profiled term and the required flag of the table it asks of (D458)."""
+CNA_PROFILED = "CNA_PROFILED"
+TERMS = (*MUTATION_TERMS, *LEVELS, FUSION, *PROFILED)
+"""Every term ``q`` may hold, in canonical order: the alteration terms, then the profiled ones,
+which a leaf never mixes."""
 CNA_CONCEPT = "onco:cna_level"
 MAPS_TO = "/fields/maps_to"
 
@@ -239,7 +261,8 @@ UNSUPPORTED_WORDS: Mapping[str, str] = MappingProxyType(
         "SOMATIC": "a germline or somatic modifier is not supported",
         "EXP": "expression terms are not supported",
         "PROT": "protein terms are not supported",
-        "PROFILED": "PROFILED is not supported yet: write a covered clause",
+        "PROFILED": "a bare PROFILED names no data type: write MUT_PROFILED or SV_PROFILED, or "
+        "an any of one leaf each for several",
         "DATATYPES": "DATATYPES is not supported",
         "CNA": "CNA comparisons are not supported: write the level, AMP, GAIN, HETLOSS or HOMDEL",
     }
@@ -535,15 +558,28 @@ def parse(q: str) -> list[Entry]:
         raise _q("onco.GENOMIC_TOO_LARGE", text(f"q holds more than {Q_MOST} characters"))
     reader = _Reader(q)
     entries: list[tuple[str, set[str]]] = []
+    profiled: bool | None = None
     while True:
-        entry = _entry(reader)  # read before it is counted: a trailing ';' is SYNTAX at its place
+        gene, terms, order = _entry(reader)  # read before it is counted: a trailing ';' is SYNTAX
+        for word, at in order:
+            if profiled is None:
+                profiled = word in PROFILED
+            elif profiled != (word in PROFILED):
+                raise _q(
+                    "onco.GENOMIC_MIXED_PROFILED",
+                    text("A profiled term and an alteration term in one leaf are not "),
+                    text("supported (profiled is TRUE or FALSE, and an OR with an alteration "),
+                    text("would hide its UNKNOWN): write the wild-type form as an all of a "),
+                    text("profiled leaf and the not of an alteration leaf"),
+                    _at(at),
+                )
         if len(entries) == ENTRIES_MOST:
             raise _q(
                 "onco.GENOMIC_TOO_LARGE",
                 text(f"q holds more than {ENTRIES_MOST} entries; write the rest as another leaf"),
                 text(" in an any"),
             )
-        entries.append(entry)
+        entries.append((gene, terms))
         if reader.peek() == "":
             break
         reader.step()  # the ';'
@@ -553,7 +589,8 @@ def parse(q: str) -> list[Entry]:
     return [Entry(gene, frozenset(terms)) for gene, terms in merged.items()]
 
 
-def _entry(reader: _Reader) -> tuple[str, set[str]]:
+def _entry(reader: _Reader) -> tuple[str, set[str], list[tuple[str, int]]]:
+    """An entry's gene, its terms, and each term as read with its position, in order."""
     first = reader.peek()
     if first == ":":
         reader.step()
@@ -607,6 +644,7 @@ def _entry(reader: _Reader) -> tuple[str, set[str]]:
             _at(colon + 1),
         )
     terms: set[str] = set()
+    order: list[tuple[str, int]] = []
     while reader.peek() not in ("", ";"):
         if reader.peek() == ":":
             raise _q("onco.GENOMIC_SYNTAX", text("A ':' out of place"), _at(reader.at + 1))
@@ -620,6 +658,15 @@ def _entry(reader: _Reader) -> tuple[str, set[str]]:
             )
         if word in TERMS:
             terms.add(word)
+            order.append((word, at))
+        elif word == CNA_PROFILED:
+            raise _q(
+                "onco.GENOMIC_CNA_PROFILED",
+                text("CNA_PROFILED is not supported: the copy-number coverage is the matrix's "),
+                text("NA pattern, which says assessed for genes a sample's panel does not list, "),
+                text("so it would say profiled where cBioPortal does not"),
+                _at(at),
+            )
         elif word in UNSUPPORTED_WORDS:
             raise _q("onco.GENOMIC_UNSUPPORTED", text(UNSUPPORTED_WORDS[word]), _at(at))
         elif word.endswith("_DRIVER"):
@@ -630,7 +677,7 @@ def _entry(reader: _Reader) -> tuple[str, set[str]]:
             raise _q("onco.GENOMIC_SYNTAX", text("A term q does not know"), _at(at))
     if not terms:
         raise _q("onco.GENOMIC_SYNTAX", text("No term after ':'"), _at(colon + 1))
-    return gene, terms
+    return gene, terms, order
 
 
 # --- The release ----------------------------------------------------------------------------------
@@ -825,20 +872,102 @@ def _skip(release: ReleaseView, written: tuple[str, ...] | None) -> Skip:
         return Skip(written)
     value = read(release, FILTER)
     if not isinstance(value, dict):
-        raise _q(
-            f"onco.{FILTER.absent}",
-            text("The release does not say which classes the study's loader skips: its "),
-            text(f"{FILTER.table} table has no {FILTER.member} member the pack writes "),
-            text("(imported before pack "),
-            text("0.15.0, or removed in a session), so "),
-            text(FILTER.reads),
-            text(" cannot be answered: re-import with the pack that writes it, or, after a "),
-            text("removal in a session, re-add the member"),
-        )
+        raise _absent(FILTER)
     listed = value.get("listed")
     if isinstance(listed, list):
         return Skip(tuple(item for item in listed if isinstance(item, str)), exact=True)
     return DEFAULT_SKIP
+
+
+def _absent(required: Required) -> _RefusalError:
+    """Class rule A's refusal (D456, D458): the release lacks a member the term reads, or holds a
+    value the pack would not write; one text naming both remedies."""
+    return _q(
+        f"onco.{required.absent}",
+        text(f"The release does not say {required.says}: its "),
+        text(f"{required.table} table has no {required.member} member the pack writes "),
+        text("(imported before pack "),
+        text(f"{required.since}, or removed in a session), so "),
+        text(required.reads),
+        text(" cannot be answered: re-import with the pack that writes it, or, after a "),
+        text("removal in a session, re-add the member"),
+    )
+
+
+_DATA_TYPE: Mapping[str, str] = MappingProxyType(
+    {MUTATIONS: "mutation file", STRUCTURAL_VARIANT_SITES: "structural variant file"}
+)
+
+
+_NO_COVERAGE_CAUSES: Mapping[str, str] = MappingProxyType(
+    {
+        MUTATIONS: (
+            " (no gene panel definitions, a mutations coverage the importer withheld, a "
+            "matrix with no column for the data type, or a coverage removed in a session), "
+        ),
+        STRUCTURAL_VARIANT_SITES: (
+            " (no gene panel definitions, a matrix with no structural_variants column, no "
+            "sample assigned a defined panel for it, or a coverage removed in a session), "
+        ),
+    }
+)
+"""Why each table's coverage may be absent (D458), each cause true of that table alone."""
+
+
+def _profiled(release: ReleaseView, term: str, gene: str) -> dict[str, JsonValue]:
+    """A profiled term's ``covered`` over its table (D458), lifted ``assessed``, or its refusal:
+    the table, its coverage grouped by the pack's gene column, then the table's flag, absent or
+    false."""
+    required = PROFILED[term]
+    table = required.table
+    original = _column(release, MUTATIONS, HUGO) if table == MUTATIONS else f"{table}.gene"
+    column = _gene_column(release, table, original)
+    if table not in release.descriptors or column is None:
+        raise _no_table(term, _DATA_TYPE[table])
+    coverage = _coverage(release, table)
+    if coverage is None:
+        raise _q(
+            "onco.GENOMIC_NO_COVERAGE",
+            text("The release declares no coverage of the study's "),
+            text(table),
+            text(_NO_COVERAGE_CAUSES[table]),
+            text("so "),
+            text(term),
+            text(" cannot be answered"),
+        )
+    parents = coverage[1].get("parents")
+    groups = parents.get("groups") if isinstance(parents, dict) else None
+    scope = (groups.get("scope_columns") if isinstance(groups, dict) else None) or {}
+    if [f"{table}.{name}" for name in scope.values()] != [column]:
+        raise _q(
+            "onco.GENOMIC_NO_CLASSES",
+            text("The coverage of "),
+            text(table),
+            text(" is not grouped by the pack's gene column, so no gene can be named"),
+        )
+    flag = read(release, required)
+    if not isinstance(flag, bool):
+        raise _absent(required)
+    if not flag:
+        raise _q(
+            "onco.GENOMIC_NOT_ASSESSED",
+            text("Not every sample of the study was assigned a defined gene panel for its "),
+            text(table),
+            text(" (a gene panel matrix cell NA, WGS, WXS or WXS/WGS, a panel with no "),
+            text("definition, or a sample missing from the matrix: the table's all_assessed "),
+            text("member is false), "),
+            text("so a sample's coverage is not cBioPortal's profiled and "),
+            text(term),
+            text(" is refused"),
+        )
+    return _covered(table, column[len(table) + 1 :], gene)
+
+
+def _covered(table: str, column: str, gene: str) -> dict[str, JsonValue]:
+    """One ``covered`` over ``table`` scoped by its gene ``column``, lifted ``assessed`` as
+    ``_exists`` is (D457, D458): at the patients a sample the coverage leaves out is dropped, so a
+    patient is TRUE if one of its samples is profiled for the gene."""
+    return {"kind": "covered", "table": table, "scope": {column: [gene]}, "lift": "assessed"}
 
 
 def _cna_levels(release: ReleaseView, terms: list[str]) -> list[str]:
@@ -941,6 +1070,10 @@ def expansion(
                 raise _no_table(FUSION, "structural variant file")
             clause = _exists(STRUCTURAL_VARIANT_SITES, [_values(gene, [entry.gene])])
             out[_sort_key(clause)] = clause
+        for term in PROFILED:
+            if term in entry.terms:
+                clause = _profiled(release, term, entry.gene)
+                out[_sort_key(clause)] = clause
     members = [out[key] for key in sorted(out)]
     if len(members) == 1:
         return members[0]
@@ -973,7 +1106,8 @@ def schema() -> dict[str, JsonValue]:
 SUMMARY: tuple[str, ...] = (
     "A gene query in a subset of cBioPortal's OQL (entries separated by ';' are alternatives, "
     "and so are the terms of an entry), compiled to existence questions over the study's "
-    "mutations, copy-number calls and structural variant sites. ",
+    "mutations, copy-number calls and structural variant sites, and its profiled terms to "
+    "coverage questions. ",
     "A sample its panel or matrix did not assess for the gene is UNKNOWN, not FALSE; where the "
     "mutations have no coverage (no gene panel definitions, or a row-kind filter the importer "
     "withheld) a mutation question is TRUE or UNKNOWN only, and a class spelling outside the "
@@ -993,14 +1127,25 @@ SUMMARY: tuple[str, ...] = (
     "once a curator asserts the column's value map, and HOMDEL is refused while it is listed "
     "unasserted. FUSION is a structural variant with the gene at either site. ",
     "Samples whose panel cell is WGS or WXS read as not assessed; a row written with a previous "
-    "symbol of the gene is not the gene. For samples, the wild-type form is all of a covered "
-    "question and not the alteration (the negation of an AND is not it). ",
+    "symbol of the gene is not the gene. The wild-type form is all of a profiled leaf and the not "
+    "of an alteration leaf (the negation of an AND is not it). ",
+    "MUT_PROFILED and SV_PROFILED are TRUE for a sample whose gene panel for the data type lists "
+    "the gene as the study's definitions spell it, else FALSE (a gene written by an alias or a "
+    "previous symbol is FALSE for every sample, where cBioPortal may say profiled); each is "
+    "answered only where the release declares the data type's coverage and says every sample of "
+    "the study was assigned a defined panel for it, and is refused otherwise; CNA_PROFILED is "
+    "refused (the copy-number coverage is the matrix's NA pattern, which claims more genes than "
+    "the panels list), and so are a bare PROFILED and a leaf that mixes profiled and alteration "
+    "terms. ",
     "At the patients each term is read by its table: for the table, a patient is TRUE if one of "
     "its samples is; where the release declares the patient coverage, FALSE if a sample was "
     "assessed for the table and every sample assessed for it is FALSE, and UNKNOWN where none "
     "was; the terms are joined by OR, so a patient can be FALSE while each of its samples is "
     "UNKNOWN for the whole question; on a release without that coverage it is TRUE or UNKNOWN "
-    "only.",
+    "only. ",
+    "A profiled term is TRUE for a patient one of whose samples is profiled and FALSE for the "
+    "others where the release declares the patient coverage, and UNKNOWN for every patient on a "
+    "release without it.",
 )
 """The leaf's summary: static text naming the rules (it sees the leaf alone, §10.1)."""
 
@@ -1039,6 +1184,8 @@ class GenomicLeaf:
             raise _refused(error) from None
         if "any" in written:
             return [AnyClause.model_validate(written)]
+        if written.get("kind") == "covered":
+            return [CoveredLeaf.model_validate(written)]
         return [ExistsLeaf.model_validate(written)]
 
     def summary(self, leaf: PackLeaf) -> list[Segment]:
@@ -1056,11 +1203,13 @@ LEAF = GenomicLeaf()
 LEAF_KINDS: Mapping[str, GenomicLeaf] = MappingProxyType({KIND: LEAF})
 
 __all__ = [
+    "CNA_PROFILED",
     "DEFAULT_SKIP",
     "ENTRIES_MOST",
     "KIND",
     "LEAF",
     "LEAF_KINDS",
+    "PROFILED",
     "SUMMARY",
     "Entry",
     "GenomicLeaf",

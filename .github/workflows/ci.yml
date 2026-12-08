@@ -288,12 +288,12 @@ jobs:
     name: The class test of the structural variant site table
     # Every whole surface under k = 2 to 5 of 29 studies imported with and without the site table,
     # with its control, a note mutant and its not_proposed twin (D452, D453), and of 28 studies
-    # with and without the table's coverage, with two controls (D454): 306 s locally, so about 3.3
-    # to 7.7 minutes on CI (main's domain step ran at 0.65 to 0.84 of the local time, its
-    # retention legs at 1.0 to 1.5), on a runner of its own; the step has 10 minutes and the job
-    # 15 (D340).
+    # with and without the table's coverage, with two controls (D454), and of 19 studies under two
+    # gene panel matrices with the table's all_assessed flag and SV_PROFILED's counts (D458): 470 s
+    # locally at v0.8.123 (306 s before it) and 541 s under load, on a runner of its own; the step
+    # has 15 minutes and the job 20 on that local basis (D340: CI's first run took 8.4 minutes for the step).
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
@@ -310,9 +310,9 @@ jobs:
         run: uv python install
       - name: Install dependencies
         run: uv sync --locked
-      - name: The class tests of the structural variant site table (SPEC D452, D454)
+      - name: The class tests of the structural variant site table (SPEC D452, D454, D458)
         id: siteclass
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: >-
           uv run pytest tests/packs/onco/siteclass -m siteclass --durations=0 --tb=short
           -o junit_family=xunit1 --junitxml=reports/siteclass.xml

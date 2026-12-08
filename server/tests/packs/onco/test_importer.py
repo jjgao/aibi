@@ -37,7 +37,7 @@ from aibi.core.store.edits import EditRefused
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
-BY = "importer:onco@0.16.0"
+BY = "importer:onco@0.17.0"
 
 
 def copy_demo(world: Any, name: str = "demo") -> Path:
@@ -193,6 +193,8 @@ def test_the_demo_study_imports(world: Any, registry: PackRegistry) -> None:
     assert mutations.extensions["onco"] == {
         "meta": "MUTATION_EXTENDED:MAF",
         "variant_classification_filter": {"default": True},
+        # The demo's matrix leaves a sample unassigned, so not every sample was assessed (D458).
+        "all_assessed": False,
     }
     assert mutations.fields.source is not None
     assert mutations.fields.source.original_name == "data_mutations.txt"

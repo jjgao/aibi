@@ -7,8 +7,9 @@ set (SPEC D456, M4.3 slice 2a).
 - the leaf's precedence: a ``skip`` over the study's filter over the loader's default, ``RNA``
   skipped in each; the TERT promoter by provenance (the default's alone); the filter compared
   exactly as written;
-- class rule A: every member the leaf requires (``required.REQUIRED``) through every state of a
-  release (written fresh; absent in a 0.14.0 release, before and after a re-import by 0.15.0;
+- class rule A: every member the leaf requires (``required.REQUIRED``: the filter and, D458, the
+  two ``all_assessed`` flags) through every state of a release (written fresh; absent in a release
+  of the pack before it, before and after a re-import;
   removed in a session, which a re-import does not undo; edited to an invalid value, which the
   session refuses; an operator's edit carried through a re-import while the importer's inference
   is unchanged), the leaf refusing only the terms that read it, with one text naming both
@@ -66,24 +67,30 @@ def maf_corpus() -> ModuleType:
     return _load("mutation_corpus_filter", HERE / "mutation_corpus.py")
 
 
+_M_MATRIX: Mapping[str, tuple[str, str]] = predictor().M_MATRIX
+
+
 @pytest.fixture
 def genomic() -> ModuleType:
     return importlib.import_module(MODULE)
 
 
 def _files(name: str, **over: Any) -> dict[str, Any]:
-    """The predictor's study ``name`` as files, its ``filter`` replaced where ``over`` says."""
-    study = predictor().STUDIES[name]
-    if "filter" in over:
-        from dataclasses import replace
+    """The predictor's study ``name`` as files, its fields replaced where ``over`` says."""
+    from dataclasses import replace
 
-        study = replace(study, filter=over["filter"])
-    return oracle().study_files(study)
+    return oracle().study_files(replace(predictor().STUDIES[name], **over))
 
 
 def _publish(world: Any, registry: PackRegistry, name: str, **over: Any) -> Any:
+    return _publish_as(world, registry, name, name, **over)
+
+
+def _publish_as(world: Any, registry: PackRegistry, name: str, dataset: str, **over: Any) -> Any:
+    """The predictor's study ``name`` imported as the dataset ``dataset``."""
     files = _files(name, **over)
-    published = world.publish(name, oracle().write(world, name, files), registry, pack="onco")
+    directory = oracle().write(world, dataset, files)
+    published = world.publish(dataset, directory, registry, pack="onco")
     return world.store.load(published.manifest)
 
 
@@ -162,7 +169,7 @@ def test_the_importer_always_writes_the_member(released: dict[str, Any]) -> None
     assert _member(released["k"]) == {"listed": ["5'Flank", "Missense_Mutation", "Silent"]}
     (table,) = [d for d in released["g"].descriptors if d.id == "mutations"]
     entry = table.curation[POINTER]
-    assert (entry.status, entry.by) == ("imported", "importer:onco@0.16.0")
+    assert (entry.status, entry.by) == ("imported", "importer:onco@0.17.0")
     assert "loader" in (entry.evidence or "")
 
 
@@ -691,58 +698,142 @@ def test_the_extension_schema(registry: PackRegistry) -> None:
 # --- Class rule A: the required members through every state --------------------------------------
 
 
-STATES: Mapping[str, Mapping[str, Any]] = {
-    MEMBER: {
+ASSESSED = "all_assessed"
+FLAG_INVALID: tuple[Any, ...] = ("true", 1, 0, [], {}, {"value": True}, "")
+"""Flag values an operator's session might write that the pack never would (a boolean only)."""
+
+
+def _flag(value: bool) -> str:
+    """What a profiled term answers under a flag of ``value`` (its coverage declared)."""
+    return "answered" if value else "onco.GENOMIC_NOT_ASSESSED"
+
+
+STATES: Mapping[tuple[str, str], Mapping[str, Any]] = {
+    ("mutations", MEMBER): {
         "study": "g",
         "fresh": {"listed": ["Missense_Mutation", "Nonsense_Mutation"]},
         "other": {"listed": ["Silent"]},
-        "changed": ("Intron",),
+        "changed": {"filter": ("Intron",)},
+        "changed_value": {"listed": ["Intron"]},
         "reading": "TP53: MUT",
         "not_reading": ("ALK: FUSION", "ERBB2: AMP"),
         "elsewhere": "samples",
-    }
+        "invalid": INVALID,
+        "outcome": lambda value: "answered",
+        "before": "0.14.0",
+    },
+    ("mutations", ASSESSED): {
+        "study": "m",
+        "fresh": True,
+        "other": False,
+        "changed": {"matrix": {**_M_MATRIX, "S5": ("NA", "P2")}},
+        "changed_value": False,
+        "reading": "TP53: MUT_PROFILED",
+        "not_reading": ("ALK: SV_PROFILED", "TP53: MUT", "ALK: FUSION"),
+        "elsewhere": "samples",
+        "invalid": FLAG_INVALID,
+        "outcome": _flag,
+        "before": "0.16.0",
+    },
+    ("structural_variant_sites", ASSESSED): {
+        "study": "m",
+        "fresh": True,
+        "other": False,
+        "changed": {"matrix": {**_M_MATRIX, "S5": ("P2", "WXS")}},
+        "changed_value": False,
+        "reading": "ALK: SV_PROFILED",
+        "not_reading": ("TP53: MUT_PROFILED", "TP53: MUT", "ALK: FUSION"),
+        "elsewhere": "patients",
+        "invalid": FLAG_INVALID,
+        "outcome": _flag,
+        "before": "0.16.0",
+    },
 }
-"""Per required member: the predictor's study that writes it, its fresh value, another value an
-operator may write, a change of the source that changes the importer's inference, a question that
-reads it and questions that do not, and another table. A member joins ``required.REQUIRED`` with an
-entry here."""
+CLAIMS: Mapping[tuple[str, str], Mapping[str, Any]] = {
+    ("mutations", ASSESSED): {
+        **STATES[("mutations", ASSESSED)],
+        "study": "n",
+        "fresh": False,
+        "other": True,
+        "changed": {"matrix": _M_MATRIX},
+        "changed_value": True,
+        "moved": {"matrix": {**_M_MATRIX, "S6": ("NA", "P1")}},
+        "tag": "mut_all_claim",
+    },
+    ("structural_variant_sites", ASSESSED): {
+        **STATES[("structural_variant_sites", ASSESSED)],
+        "study": "m",
+        "base": {"matrix": {**_M_MATRIX, "S2": ("P2", "NA")}},
+        "fresh": False,
+        "other": True,
+        "changed": {"matrix": _M_MATRIX},
+        "changed_value": True,
+        "moved": {"matrix": {**_M_MATRIX, "S6": ("P1", "NA")}},
+        "tag": "sv_all_claim",
+    },
+}
+"""Rule A for a flag whose fresh value is false and whose operator's value is the claim (D458): the
+operator sets it true, a re-import whose inference stays false carries it (D241), even where the
+set of samples left out changed (``moved``: ``n``'s sample fixed, another left out), and one whose
+inference turns true writes the importer's value."""
 
 
-def _as_0_14_0(monkeypatch: pytest.MonkeyPatch, member: str) -> None:
-    """The pack as 0.14.0 wrote the mutations table: without ``member``."""
+"""Per required member, by its table and name: the predictor's study that writes it, its fresh
+value, another value an operator may write, a change of the source that changes the importer's
+inference and the value it then writes, a question that reads it and questions that do not, another
+table, the values a session refuses, what the reading question answers under a value the check
+accepts, and the pack version before the member. A member joins ``required.REQUIRED`` with an
+entry here (D456, D458: the two flags, one member name on two tables, join by registration)."""
+
+
+def _as_older(monkeypatch: pytest.MonkeyPatch, table: str, member: str, version: str) -> None:
+    """The pack as ``version`` wrote ``table``: without ``member``."""
     build = importlib.import_module("aibi.packs.onco.build")
     importer = importlib.import_module("aibi.packs.onco.importer")
     plain = build._plain_table
 
     def without(*args: Any, **kwargs: Any) -> Any:
         found = list(args)
-        if found[1] == build.MUTATIONS and len(found) > 8:
+        if found[1] == table and len(found) > 8:
             found[8] = {k: v for k, v in found[8].items() if k != member}
         return plain(*found, **kwargs)
 
     monkeypatch.setattr(build, "_plain_table", without)
-    monkeypatch.setattr(importer, "BY", "importer:onco@0.14.0")
+    monkeypatch.setattr(importer, "BY", f"importer:onco@{version}")
 
 
 def test_every_required_member_through_every_state(
     genomic: ModuleType, world: Any, registry: PackRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Class rule A (D456), for each member of ``required.REQUIRED``: written fresh, the leaf
-    answers; absent (a 0.14.0 release under 0.15.0) only the terms that read it are refused, and a
-    re-import by 0.15.0 writes it; removed in a session it is refused, and a re-import whose
-    inference is unchanged does not restore it (a tombstone, D240) while one whose inference
-    changed does; a session re-adds it; a session refuses an invalid value and the member on
-    another table; an operator's value is carried through a re-import while the importer's
-    inference is unchanged, and replaced where it changes."""
+    """Class rule A (D456, D458), for each member of ``required.REQUIRED``: written fresh, the leaf
+    answers as the value says; absent (a release of the pack before it) only the terms that read
+    it are refused, and a re-import by this pack writes it; removed in a session it is refused, and
+    a re-import whose inference is unchanged does not restore it (a tombstone, D240) while one
+    whose inference changed does; a session re-adds it; a session refuses an invalid value and the
+    member on another table; an operator's value is carried through a re-import while the
+    importer's inference is unchanged, and replaced where it changes (and stays the importer's
+    after: a second change brings the inference back)."""
     from aibi.packs.onco import required
 
-    assert set(STATES) == {r.member for r in required.REQUIRED}
+    assert set(STATES) == {(r.table, r.member) for r in required.REQUIRED}
+    assert len(required.REQUIRED) == 3
     for entry in required.REQUIRED:
-        _through_every_state(entry, genomic, world, registry, monkeypatch)
+        _through_every_state(
+            entry, STATES[(entry.table, entry.member)], genomic, world, registry, monkeypatch
+        )
+    flags = {(r.table, r.member) for r in required.REQUIRED if r.check is required.assessed_checked}
+    assert len(flags) == 2
+    assert set(CLAIMS) == flags, "every boolean member of REQUIRED has an operator's claim"
+    for entry in required.REQUIRED:
+        if (entry.table, entry.member) in CLAIMS:
+            _through_every_state(
+                entry, CLAIMS[(entry.table, entry.member)], genomic, world, registry, monkeypatch
+            )
 
 
 def _through_every_state(
     entry: Any,
+    state: Mapping[str, Any],
     genomic: ModuleType,
     world: Any,
     registry: PackRegistry,
@@ -753,10 +844,11 @@ def _through_every_state(
     from aibi.core.store import sessions
     from aibi.core.store.edits import EditRefused
 
-    state = STATES[entry.member]
     study = state["study"]
+    base = state.get("base", {})
     pointer = f"/extensions/onco/{entry.member}"
     code = f"onco.{entry.absent}"
+    tag = state.get("tag", f"{entry.table[:3]}_{entry.member[:3]}")
 
     def latest(dataset: str) -> Any:
         found = world.store.latest(dataset)
@@ -767,16 +859,18 @@ def _through_every_state(
         (descriptor,) = [d for d in release.descriptors if d.id == table]
         return descriptor.extensions.get("onco", {}).get(entry.member, "absent")
 
-    def answers(release: Any) -> bool:
-        """Whether the term that reads the member is answered; the others always are."""
+    def outcome(release: Any) -> str:
+        """What the term that reads the member gives (the others always answer): ``answered`` or
+        the refusal's code; held to the state's rule for the member's value."""
         view = _view(release)
         others = [_compile(genomic, view, q) for q in state["not_reading"]]
-        assert all(isinstance(o, dict) for o in others), others
         reading = _compile(genomic, view, state["reading"])
-        if isinstance(reading, tuple):
-            assert reading[0] == code, reading
-            return False
-        return True
+        found = reading[0] if isinstance(reading, tuple) else "answered"
+        held = value(release)
+        want = code if held == "absent" else state["outcome"](held)
+        assert found == want, (entry.table, entry.member, held, reading)
+        assert all(isinstance(o, dict) for o in others), others
+        return found
 
     def reimport(dataset: str, files: Mapping[str, Any]) -> Any:
         directory = oracle().write(world, f"{dataset}_{len(list(world.root.iterdir()))}", files)
@@ -805,47 +899,63 @@ def _through_every_state(
     def set_to(member: Any) -> dict[str, Any]:
         return {"op": "set", "descriptor": entry.table, "pointer": pointer, "value": member}
 
-    unchanged = _files(study)
-    changed = _files(study, filter=state["changed"])
-    changed_value = {"listed": sorted(state["changed"])}
+    unchanged = _files(study, **base)
+    changed = _files(study, **{**base, **state["changed"]})
+    changed_value = state["changed_value"]
 
     # Written fresh.
-    fresh = _publish(world, registry, study)
+    fresh_name = f"{study}_{tag}"
+    fresh = _publish_as(world, registry, study, fresh_name, **base)
     assert value(fresh) == state["fresh"]
-    assert answers(fresh)
-    # Absent: a 0.14.0 release, before and after a re-import by 0.15.0.
-    old = f"{study}_old"
+    assert outcome(fresh) == state["outcome"](state["fresh"])
+    # Absent: a release of the pack before the member, before and after a re-import by this one.
+    old = f"{tag}_old"
     with monkeypatch.context() as patched:
-        _as_0_14_0(patched, entry.member)
-        world.publish(old, oracle().write(world, old, _files(study)), registry, pack="onco")
+        _as_older(patched, entry.table, entry.member, state["before"])
+        world.publish(old, oracle().write(world, old, _files(study, **base)), registry, pack="onco")
     assert value(latest(old)) == "absent"
-    assert not answers(latest(old))
-    upgraded = reimport(old, _files(study))
+    assert outcome(latest(old)) == code
+    upgraded = reimport(old, _files(study, **base))
     assert value(upgraded) == state["fresh"]
-    assert answers(upgraded)
+    assert outcome(upgraded) == state["outcome"](state["fresh"])
     # Removed in a session: refused; kept out by an unchanged inference; back on a change.
-    world.curate(study, registry, {"op": "remove", "descriptor": entry.table, "pointer": pointer})
-    assert value(latest(study)) == "absent"
-    assert not answers(latest(study))
-    assert value(reimport(study, unchanged)) == "absent"
-    assert not answers(latest(study))
-    assert value(reimport(study, changed)) == changed_value
-    assert answers(latest(study))
+    world.curate(
+        fresh_name, registry, {"op": "remove", "descriptor": entry.table, "pointer": pointer}
+    )
+    assert value(latest(fresh_name)) == "absent"
+    assert outcome(latest(fresh_name)) == code
+    assert value(reimport(fresh_name, unchanged)) == "absent"
+    assert outcome(latest(fresh_name)) == code
+    assert value(reimport(fresh_name, changed)) == changed_value
+    outcome(latest(fresh_name))
     # Removed again, then re-added by a session.
-    world.curate(study, registry, {"op": "remove", "descriptor": entry.table, "pointer": pointer})
-    assert not answers(latest(study))
-    world.curate(study, registry, set_to(state["other"]))
-    assert value(latest(study)) == state["other"]
-    assert answers(latest(study))
+    world.curate(
+        fresh_name, registry, {"op": "remove", "descriptor": entry.table, "pointer": pointer}
+    )
+    assert outcome(latest(fresh_name)) == code
+    world.curate(fresh_name, registry, set_to(state["other"]))
+    assert value(latest(fresh_name)) == state["other"]
+    outcome(latest(fresh_name))
     # An invalid value, or the member on another table: the session refuses it.
     elsewhere = {**set_to(state["other"]), "descriptor": state["elsewhere"]}
-    for edit in [*(set_to(wrong) for wrong in INVALID), elsewhere]:
-        assert refused_edit(study, edit), edit
-    assert f"onco.{entry.invalid}" in refused_edit(study, elsewhere)
-    assert value(latest(study)) == state["other"]
-    # Carried: an operator's value survives an unchanged inference, not a changed one.
-    carried = f"{study}_carried"
-    world.publish(carried, oracle().write(world, carried, _files(study)), registry, pack="onco")
+    for edit in [*(set_to(wrong) for wrong in state["invalid"]), elsewhere]:
+        assert refused_edit(fresh_name, edit), edit
+    assert f"onco.{entry.invalid}" in refused_edit(fresh_name, elsewhere)
+    assert value(latest(fresh_name)) == state["other"]
+    # Carried: an operator's value survives an unchanged inference, not a changed one, and the
+    # importer's value stands after it (a change back brings the fresh inference).
+    carried = f"{tag}_carried"
+    world.publish(
+        carried, oracle().write(world, carried, _files(study, **base)), registry, pack="onco"
+    )
     world.curate(carried, registry, set_to(state["other"]))
     assert value(reimport(carried, unchanged)) == state["other"]
+    if "moved" in state:
+        # The claim outlives a change of what it was made about while the inference is unchanged.
+        assert (
+            value(reimport(carried, _files(study, **{**base, **state["moved"]}))) == state["other"]
+        )
+        outcome(latest(carried))
     assert value(reimport(carried, changed)) == changed_value
+    assert value(reimport(carried, unchanged)) == state["fresh"]
+    outcome(latest(carried))

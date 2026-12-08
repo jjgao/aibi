@@ -8,13 +8,16 @@ without ``gene_panels/`` (``c``), ``a`` with cells that withhold the filter (``d
 column (``e``); and ``b`` without ``Mutation_Status`` (``f``, a class-only filter). This module
 writes each as a cBioPortal study, imports it through the real pack and holds, on every case of the
 predictor (D456 adds the studies whose mutation meta lists a ``variant_classification_filter``:
-``g`` to ``k``, each regime of the effective skip set at both units and by both of D449's paths):
+``g`` to ``k``, each regime of the effective skip set at both units and by both of D449's paths;
+D458 adds the profiled terms, compiled to ``covered``, and the studies ``m`` and ``n``, every sample
+assigned a defined panel for both data types, and for the SV variants alone):
 
 - the evaluator's answer, its reasons and flags, unit by unit, at the samples and the patients, to
   the predictor's, and a refusal's code to the predictor's;
 - the SQL compiler's to the evaluator's by both of D449's paths (main's and the one-group path,
   forced as ``tests/core/engine/forcing.py`` forces them), through the server's worker;
-- that the coverage the importer builds is the one the predictor states;
+- that the coverages the importer builds and its ``all_assessed`` flags are the ones the predictor
+  states;
 - the predictor module's imports (none of ``aibi``).
 
 *k* is not an axis: a per-unit answer does not depend on it (D453's per-unit statement).
@@ -250,6 +253,7 @@ def test_the_engine_is_the_predictor_s(
     p = predictor()
     manifests = releases(world, registry)
     totals = {"cases": 0, "refused": 0, "answers": 0, "false": 0, "unknown": 0, "true": 0}
+    totals["profiled"] = 0
     for name, study in p.STUDIES.items():
         manifest = manifests[name]
         release = world.store.load(manifest)
@@ -261,6 +265,14 @@ def test_the_engine_is_the_predictor_s(
             {"default": True} if study.filter is None else {"listed": sorted(set(study.filter))}
         )
         assert member == want_member, name
+        assert ("cov:structural_variant_sites.sample_id" in ids) == p.sv_coverage(study), name
+        flags = {
+            d.id: d.extensions["onco"].get("all_assessed")
+            for d in release.descriptors
+            if d.id in ("mutations", "structural_variant_sites")
+        }
+        assert flags.get("mutations") == p.mut_flag(study), name
+        assert flags.get("structural_variant_sites") == p.sv_flag(study), name
         sources = {manifest: world.store.sources(manifest)}
         cohorts: list[Any] = []
         expected: list[tuple[Any, ...]] = []
@@ -284,6 +296,7 @@ def test_the_engine_is_the_predictor_s(
                     totals["false"] += want.startswith("FALSE")
                     totals["true"] += want.startswith("TRUE")
                     totals["unknown"] += want.startswith("U(")
+                totals["profiled"] += "_PROFILED" in case.q
                 cohorts.append(found)
                 expected.append(tuple(values))
         for path in ("main", "one_group"):
@@ -294,6 +307,7 @@ def test_the_engine_is_the_predictor_s(
             assert mismatched == [], (name, path, len(mismatched))
     assert totals["refused"] > 0
     assert totals["false"] > 0
+    assert totals["profiled"] > 0
     print(f"genomic oracle: {totals}")
 
 

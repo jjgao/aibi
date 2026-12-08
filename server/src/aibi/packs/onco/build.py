@@ -451,6 +451,42 @@ FILTER_EVIDENCE = (
 )
 
 
+ASSESSED_MEMBER = "all_assessed"
+"""The member of the ``mutations`` and the ``structural_variant_sites`` tables that says whether
+every sample of the study was assessed for that data type (D458)."""
+MUT_ASSESSED_EVIDENCE = (
+    "Whether every sample of the sample file is assigned a defined gene panel by its gene panel "
+    "matrix mutations cell (none NA, WGS, WXS, WXS/WGS or an id with no definition, none missing "
+    "from the matrix), read from the matrix and the sample file, never from a row (D458)"
+)
+SV_ASSESSED_EVIDENCE = (
+    "Whether every sample of the sample file is assigned a defined gene panel by its gene panel "
+    "matrix structural_variants cell (none NA, WGS, WXS, WXS/WGS or an id with no definition, "
+    "none missing from the matrix), read from the matrix and the sample file, never from a site "
+    "row (D458)"
+)
+
+
+def mutations_assessed(coverage: genepanels.Coverage | None, samples: frozenset[str]) -> bool:
+    """The ``mutations`` table's ``all_assessed`` (D458): the study's definitions assign every
+    sample of the sample file a defined panel by its ``mutations`` cell; ``False`` where the study
+    has no definitions. A coverage withheld for its filter does not change it: the flag and the
+    coverage are separate fields."""
+    if coverage is None:
+        return False
+    return genepanels.all_assessed(coverage.definitions.assignment, samples)
+
+
+def sites_assessed(coverage: genepanels.SvCoverage | None, samples: frozenset[str]) -> bool:
+    """The site table's ``all_assessed`` (D458): every sample of the sample file is assigned a
+    defined panel by its ``structural_variants`` cell; ``False`` where the study has no
+    definitions or the matrix no such column. From the matrix and the sample file alone, never
+    from a site row (D451's pack duty, D452)."""
+    if coverage is None:
+        return False
+    return genepanels.all_assessed(coverage.assignment, samples)
+
+
 def skip_member(listed: Sequence[str] | None) -> dict[str, JsonValue]:
     """The ``variant_classification_filter`` member: ``{"default": true}`` where the mutation meta
     has no filter, else ``{"listed": [...]}``, its classes as the loader reads them (D456)."""
@@ -460,7 +496,7 @@ def skip_member(listed: Sequence[str] | None) -> dict[str, JsonValue]:
 
 
 def _mutations(
-    curation: "_Curation", maf: Maf, previous: Previous | None, sample_key: str
+    curation: "_Curation", maf: Maf, previous: Previous | None, sample_key: str, assessed: bool
 ) -> tuple[list[Descriptor], RawSource, Layout, list[ImportNote]]:
     before = previous.columns.get(MUTATIONS) if previous is not None else None
     names = [column.name for column in maf.columns]
@@ -484,6 +520,7 @@ def _mutations(
             {
                 "meta": ("MUTATION_EXTENDED:MAF", "imported", None),
                 FILTER_MEMBER: (skip_member(maf.listed), "imported", FILTER_EVIDENCE),
+                ASSESSED_MEMBER: (assessed, "imported", MUT_ASSESSED_EVIDENCE),
             },
         )
     ]
@@ -608,10 +645,11 @@ SITES_RELATIONSHIP = (
 
 
 def _structural_variant_sites(
-    curation: "_Curation", sites: structural_sites.Sites, sample_key: str
+    curation: "_Curation", sites: structural_sites.Sites, sample_key: str, assessed: bool
 ) -> tuple[list[Descriptor], RawSource, Layout]:
     """The site table (D452): every field declared from the format, none from the rows, the
-    table withheld under *k* (D451)."""
+    table withheld under *k* (D451); its ``all_assessed`` from the matrix and the sample file
+    (D458)."""
     table = STRUCTURAL_VARIANT_SITES
     source: dict[str, JsonValue] = {"kind": "pack", "name": table, "original_name": sites.name}
     codes: dict[str, JsonValue] = dict(SV_MISSING_CODES)
@@ -625,7 +663,10 @@ def _structural_variant_sites(
             "onco:structural_variant_site",
             source,
             SITES_FORMAT,
-            {"meta": ("STRUCTURAL_VARIANT:SV", "imported", None)},
+            {
+                "meta": ("STRUCTURAL_VARIANT:SV", "imported", None),
+                ASSESSED_MEMBER: (assessed, "imported", SV_ASSESSED_EVIDENCE),
+            },
             {"withhold_under_k": (True, "imported", SITES_WITHHELD)},
         ),
         _cna_column(
@@ -1409,7 +1450,8 @@ def describe(
         notes.append(ImportNote("not_proposed", None, [text(NO_PATIENTS)]))
     sample_key = ids_of[SAMPLES][[column.name for column in sample.columns].index(SAMPLE_ID)]
     if maf is not None:
-        found, raw, layout, renamed = _mutations(curation, maf, previous, sample_key)
+        assessed = mutations_assessed(coverage, sample.samples)
+        found, raw, layout, renamed = _mutations(curation, maf, previous, sample_key, assessed)
         descriptors.extend(found)
         sources[MUTATIONS] = raw
         layouts[MUTATIONS] = layout
@@ -1442,7 +1484,8 @@ def describe(
         layouts[STRUCTURAL_VARIANTS] = layout
         notes.extend(renamed)
     if sites is not None:
-        found, raw, layout = _structural_variant_sites(curation, sites, sample_key)
+        assessed = sites_assessed(sv_coverage, sample.samples)
+        found, raw, layout = _structural_variant_sites(curation, sites, sample_key, assessed)
         descriptors.extend(found)
         sources[STRUCTURAL_VARIANT_SITES] = raw
         layouts[STRUCTURAL_VARIANT_SITES] = layout
@@ -1470,6 +1513,7 @@ def describe(
 
 
 __all__ = [
+    "ASSESSED_MEMBER",
     "CASE_LISTS",
     "CNA_ASSIGNMENT",
     "CNA_CALLS",
@@ -1485,5 +1529,7 @@ __all__ = [
     "Described",
     "describe",
     "list_cells",
+    "mutations_assessed",
+    "sites_assessed",
     "skip_member",
 ]

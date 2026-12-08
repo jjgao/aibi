@@ -94,7 +94,13 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   beside `rel:samples.<patient id>` (`cov:samples.<patient id>`, `parents: "all"`, with the
   relationship's status, and not at all where a patient has no sample; D457, M4.3-2b), so that for
   each table a term reads a patient is TRUE if one of its samples is and FALSE if a sample was
-  assessed for that table and every sample assessed for it is FALSE, the entries joined by OR. It
+  assessed for that table and every sample assessed for it is FALSE, the entries joined by OR; and
+  its profiled terms `MUT_PROFILED` and `SV_PROFILED` (D458, M4.3-2c), each a `covered` clause over
+  its table's grouped coverage, answered only where the table's `all_assessed` member, which the
+  importer declares from the gene panel matrix and the sample file and never from a row
+  (`build.mutations_assessed`, `build.sites_assessed`), says every sample has a defined panel,
+  `CNA_PROFILED`, a bare `PROFILED` and a leaf mixing profiled and alteration terms refused; the
+  flags join the filter in rule A's registry. It
   imports the pack API and, of the rest of
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
   `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
@@ -132,9 +138,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   surface at *k* 2 to 5 of every label of 100 histories; it carries the `histories` marker, which
   `addopts` deselects, and CI runs it in a job of its own.
 - `tests/packs/onco/siteclass/`: the structural variant site table's class tests, every surface under
-  *k* = 2 to 5 of studies imported with and without the table (D452), and with and without its
-  coverage (D454); they carry the `siteclass` marker, which `addopts` deselects, and CI runs them
-  in a job of its own.
+  *k* = 2 to 5 of studies imported with and without the table (D452), with and without its
+  coverage (D454), and its `all_assessed` flag with `SV_PROFILED`'s counts (D458); they carry the
+  `siteclass` marker, which `addopts` deselects, and CI runs them in a job of its own.
 - `tests/packs/onco/genomic/`: the `onco.genomic` leaf held to its independent predictor on whole
   studies at both units (the SQL compiler to the evaluator by both of D449's paths), and its shape
   brute force (D455); they carry the `genomic` marker, which `addopts` deselects, and CI runs them
@@ -220,7 +226,7 @@ uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
 uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451), notes (D453)
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
-uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454): ~5 minutes
+uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454, D458): ~8 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
 uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455-D457): 140 s locally, 134 s on CI at D456
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
