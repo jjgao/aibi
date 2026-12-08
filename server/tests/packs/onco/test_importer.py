@@ -37,7 +37,7 @@ from aibi.core.store.edits import EditRefused
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
-BY = "importer:onco@0.15.0"
+BY = "importer:onco@0.16.0"
 
 
 def copy_demo(world: Any, name: str = "demo") -> Path:
@@ -461,7 +461,9 @@ def rewrite(directory: Path, files: dict[str, bytes]) -> Path:
 
 
 CLOSED = study_files(["P1\tS1", "P2\tS2"], ["P1\tF", "P2\tM"])
-DANGLING = study_files(["P1\tS1", "P9\tS2", "P8\tS3"], ["P1\tF", "P2\tM"])
+COVERAGE = "cov:samples.patient_id"
+"""The pack's patient coverage (D457), declared beside the relationship."""
+DANGLING = study_files(["P1\tS1", "P9\tS2", "P8\tS3", "P2\tS4"], ["P1\tF", "P2\tM"])
 
 
 def test_a_dangling_sample_drops_the_relationship_with_a_note(
@@ -470,8 +472,10 @@ def test_a_dangling_sample_drops_the_relationship_with_a_note(
     published = world.publish("s", world.write("s", DANGLING), registry, pack="onco")
     found = descriptors(world, published.manifest)
     assert "rel:samples.patient_id" not in found
+    assert COVERAGE not in found
     said = notes_said(published.notes)
     assert any(s.startswith("dropped rel:samples.patient_id") for s in said)
+    assert any(s.startswith(f"dropped {COVERAGE}") for s in said)
     (dangling,) = [
         n
         for n in published.notes
@@ -492,23 +496,31 @@ def test_no_patient_file(world: Any, registry: PackRegistry) -> None:
 def test_the_relationship_through_re_imports_and_sessions(
     world: Any, registry: PackRegistry
 ) -> None:
-    """Imported while closed; a dangling re-import refused; removed in a session, the dangling
-    re-import publishes; closed again, it stays removed (its tombstone holds the same inference),
-    until a session puts it back; a closed re-import then keeps it (D239, D241)."""
+    """Imported while closed, with the patient coverage (D457); a dangling re-import refused; the
+    relationship cannot be removed while the coverage names it; both removed in a session, the
+    dangling re-import publishes; closed again, both stay removed (their tombstones hold the same
+    inference), until a session puts the relationship back; a closed re-import then keeps it and
+    leaves the coverage removed (its tombstone holds), so the patients are never closed until a
+    session puts the coverage back too, which a re-import then keeps (D239, D241, D457)."""
     directory = world.write("s", CLOSED)
     world.publish("s", directory, registry, pack="onco")
-    assert "rel:samples.patient_id" in latest(world, "s")
+    assert {"rel:samples.patient_id", COVERAGE} <= set(latest(world, "s"))
     rewrite(directory, DANGLING)
     with pytest.raises(ImportRefused) as raised:
         world.reimport("s", directory, registry, pack="onco")
     assert refusal_of(raised)[0] == "DANGLING_REFERENCE"
-    world.curate("s", registry, {"op": "remove_descriptor", "descriptor": "rel:samples.patient_id"})
-    assert "rel:samples.patient_id" not in latest(world, "s")
+    world.curate(
+        "s",
+        registry,
+        {"op": "remove_descriptor", "descriptor": COVERAGE},
+        {"op": "remove_descriptor", "descriptor": "rel:samples.patient_id"},
+    )
+    assert not {"rel:samples.patient_id", COVERAGE} & set(latest(world, "s"))
     world.reimport("s", directory, registry, pack="onco")
-    assert "rel:samples.patient_id" not in latest(world, "s")
+    assert not {"rel:samples.patient_id", COVERAGE} & set(latest(world, "s"))
     rewrite(directory, CLOSED)
     world.reimport("s", directory, registry, pack="onco")
-    assert "rel:samples.patient_id" not in latest(world, "s")
+    assert not {"rel:samples.patient_id", COVERAGE} & set(latest(world, "s"))
     put: JsonValue = {
         "op": "put",
         "descriptor": {
@@ -528,7 +540,39 @@ def test_the_relationship_through_re_imports_and_sessions(
     assert "rel:samples.patient_id" in latest(world, "s")
     rewrite(directory, study_files(["P1\tS1", "P2\tS2", "P2\tS3"], ["P1\tF", "P2\tM"]))
     world.reimport("s", directory, registry, pack="onco")
-    assert "rel:samples.patient_id" in latest(world, "s")
+    found = latest(world, "s")
+    assert "rel:samples.patient_id" in found
+    assert COVERAGE not in found
+    coverage: JsonValue = {
+        "op": "put",
+        "descriptor": {
+            "kind": "coverage",
+            "id": COVERAGE,
+            "label": "samples.patient_id coverage",
+            "fields": {"relationship": "rel:samples.patient_id", "parents": "all"},
+        },
+    }
+    world.curate("s", registry, coverage)  # type: ignore[arg-type]
+    assert COVERAGE in latest(world, "s")
+    rewrite(directory, study_files(["P1\tS1", "P2\tS2", "P2\tS4"], ["P1\tF", "P2\tM"]))
+    world.reimport("s", directory, registry, pack="onco")
+    assert {"rel:samples.patient_id", COVERAGE} <= set(latest(world, "s"))
+
+
+def test_the_relationship_is_not_removed_while_the_coverage_names_it(
+    world: Any, registry: PackRegistry
+) -> None:
+    """A session that removes ``rel:samples.<patient id>`` alone is refused while the patient
+    coverage names it (D457): the operator removes the coverage first, or both."""
+    world.publish("s", world.write("s", CLOSED), registry, pack="onco")
+    with pytest.raises(EditRefused) as raised:
+        world.curate(
+            "s", registry, {"op": "remove_descriptor", "descriptor": "rel:samples.patient_id"}
+        )
+    assert [(r.code, r.path) for r in raised.value.refusals] == [
+        ("UNKNOWN_DESCRIPTOR", f"/draft/{COVERAGE}/fields/relationship")
+    ]
+    assert {"rel:samples.patient_id", COVERAGE} <= set(latest(world, "s"))
 
 
 def test_a_re_import_of_the_same_bytes_changes_nothing(world: Any, registry: PackRegistry) -> None:

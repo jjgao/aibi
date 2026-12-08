@@ -950,7 +950,8 @@ def test_the_table_s_columns_and_relationship(world: Any, registry: PackRegistry
     them; the Entrez ids and positions integers, the status and build categories where D228 makes
     them so, the symbols mapped to ``onco:gene_symbol``; the four null spellings declared for the
     seven columns but the sample id (which is refused as no sample instead); ``Sample_Id`` an
-    identifier and the child of an imported relationship to ``samples``; no coverage."""
+    identifier and the child of an imported relationship to ``samples``; no coverage (the
+    patients' alone, D457)."""
     c = corpus()
     published = world.publish("t", write(world, "t", c.study()), registry, pack="onco")
     found = {d.id: d for d in world.store.descriptors(published.manifest)}
@@ -1002,7 +1003,8 @@ def test_the_table_s_columns_and_relationship(world: Any, registry: PackRegistry
     assert relationship.fields.parent_table == "samples"
     for field in ("child_table", "child_columns", "parent_table", "parent_columns", "cardinality"):
         assert relationship.curation[f"/fields/{field}"].status == "imported", field
-    assert not any(d.kind == "coverage" for d in found.values())
+    # The one coverage is the patients' (D457), never one of the SV file's.
+    assert [d.id for d in found.values() if d.kind == "coverage"] == ["cov:samples.patient_id"]
 
 
 def test_a_one_row_file_s_status_and_build_are_strings(world: Any, registry: PackRegistry) -> None:

@@ -176,7 +176,8 @@ class Column:
 class Clinical:
     """A clinical file, read: its entry's name, its bytes, its columns in source order, its rows,
     the patient file's ``PATIENT_ID`` values, and, for a sample file read with a patient file,
-    the samples whose patient has no row there (their count and first row positions)."""
+    the samples whose patient has no row there (their count and first row positions) and the
+    patients that have no sample row (their count, D457)."""
 
     name: str
     role: Role
@@ -186,6 +187,7 @@ class Clinical:
     keys: frozenset[str] = frozenset()
     dangling: int = 0
     dangling_rows: tuple[int, ...] = ()
+    unsampled: int = 0
     samples: frozenset[str] = frozenset()
     """For a sample file: its ``SAMPLE_ID`` values, which the MAF's and the case lists'
     sample ids are checked against (D444)."""
@@ -274,6 +276,8 @@ class _Reading:
         self.samples: set[str] = set()
         self.dangling = 0
         self.dangling_rows: list[int] = []
+        self.sampled: set[str] = set()
+        """For a sample file read with a patient file: the ``PATIENT_ID`` values its rows hold."""
 
     def refuse(self, code: Code, line: int | None, column: int | None, reason: str) -> Refused:
         return placed(code, self.name, line, column, reason)
@@ -580,6 +584,8 @@ class _Reading:
                 self.dangling_rows.append(row)
         if self.role == "sample":
             self.samples.add(fields[self.sample_index])
+            if self.patient is not None:
+                self.sampled.add(identifier)
         for index, cell in enumerate(fields):
             if cell == "" or self.is_key[index]:
                 continue
@@ -662,6 +668,7 @@ class _Reading:
             keys=frozenset(self.keys),
             dangling=self.dangling,
             dangling_rows=tuple(self.dangling_rows),
+            unsampled=0 if self.patient is None else len(self.patient.keys - self.sampled),
             samples=frozenset(self.samples),
         )
 

@@ -473,8 +473,8 @@ def test_the_parser_is_linear(genomic: ModuleType) -> None:
     assert len(genomic.parse(longest[: genomic.Q_MOST].rsplit(" ", 1)[0])) == 1
 
 
-SUMMARY_DIGEST = "9d4193466102876a7f92fcff1f06a792ce5013fba851e65ab8ac7d8288fb73f2"
-"""The digest of the six sentences of ``SUMMARY`` (``_digest``, D455)."""
+SUMMARY_DIGEST = "e53747ce51a94381558a81693b8c799eb656a4a086f7da24beee8776cead15b7"
+"""The digest of the seven sentences of ``SUMMARY`` (``_digest``, D455; the seventh D457's)."""
 
 
 def test_the_schema_and_summary(genomic: ModuleType, registry: PackRegistry) -> None:
@@ -608,6 +608,7 @@ def test_the_expansions_as_written(released: dict[str, Any]) -> None:
                 {"kind": "value", "column": C, "values": ["Missense_Mutation"]},
                 {"kind": "value", "column": S, "values": statuses},
             ],
+            "lift": "assessed",
         }
     ]
     found = _expansion(a, {"kind": "onco.genomic", "q": "TERT: PROMOTER"})
@@ -655,7 +656,8 @@ def test_the_truth_is_what_the_plan_asks() -> None:
     status (``Wildtype``, ``LOH``, ``None``, ``UNCALLED``, missing, ``NA``, empty); classes of every
     term, the skip set, ``Fusion``, an ``other`` class; ``-1.5`` cells; SV events at either site and
     one site spelled as no value; ``WGS`` and ``WXS`` cells; an off-panel gene; a sample the matrix
-    omits; a patient with no sample; studies with and without a filter."""
+    omits; a patient on two panels and one with an unassessed sample
+    (D457); studies with and without a filter."""
     p = predictor()
     a = p.STUDIES["a"]
     statuses = {st for s in a.samples for _, _, st in a.all_rows(s)}
@@ -672,7 +674,16 @@ def test_the_truth_is_what_the_plan_asks() -> None:
     cells = {c for pair in a.matrix.values() for c in pair}
     assert {"WGS", "WXS", "NA"} <= cells
     assert set(a.samples) - set(a.matrix)
-    assert any(not found for found in a.patients.values())
+    assert all(
+        a.patients.values()
+    )  # D457: no patient without a sample, which prevents the coverage
+    # D457: a patient whose samples are on different panels, and one with an unassessed sample,
+    # so that the lift decides a patient's answer.
+    panels = [[a.matrix.get(s, ("-",))[0] for s in found] for found in a.patients.values()]
+    assert any(len(set(cells)) > 1 and set(cells) <= set(a.definitions) for cells in panels)
+    assert any(
+        set(cells) & set(a.definitions) and set(cells) - set(a.definitions) for cells in panels
+    )
     assert any(
         g not in a.definitions[a.matrix[s][0]]
         for s in a.samples
@@ -855,7 +866,7 @@ def test_what_an_operator_may_change_under_the_leaf(
             column = written["cna_calls.cna"]
             entry = column["curation"]["/fields/maps_to"]
             entry["status"] = status
-            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.15.0"
+            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.16.0"
             column["fields"]["maps_to"]["concept"] = concept
 
         return edit

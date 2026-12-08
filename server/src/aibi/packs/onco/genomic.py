@@ -44,7 +44,16 @@ clause: an ``exists`` per entry and table, or an ``any`` of them, sorted. Gene, 
 appear only as top-level ``values`` conjuncts of an ``exists`` (§6.5 steps 1 and 4), positive but
 for ``MUT``'s class list and the status list where no filter lists them (``negate``), so none of
 D448's and D454's refused shapes is emitted. Terms of one entry on one table merge into one class
-(or level) list, so an entry costs at most one ``exists`` a table.
+(or level) list, so an entry costs at most one ``exists`` a table. Every ``exists`` is lifted
+``assessed`` (D457): at the samples the lift of a final question is inert (§6.5), so a sample's
+answer is the same; at the patients, through the pack's patient coverage (``cov:samples.*``,
+``parents: "all"``), the lift applies to each ``exists`` by itself, never to the whole question: for
+each table a term reads, a patient is TRUE if one of its samples is and FALSE if a sample was
+assessed for that table and every sample assessed for it is FALSE, and the entries' ``exists`` are
+joined by OR. So a patient can be FALSE while each of its samples is UNKNOWN for the whole
+question (``TP53: MISSENSE; TP53: AMP`` where one sample was assessed for mutations alone and
+another for copy number alone), and a sample profiled for mutations alone is UNKNOWN for
+``MUT AMP`` where cBioPortal calls it profiled and unaltered.
 
 - *Mutation terms* (over ``mutations``). With the mutations coverage (``cov:mutations.*``) its
   row-kind filter lists the file's classes and statuses (D448): the class conjunct is those of its
@@ -694,7 +703,11 @@ def _values(column: str, values: Sequence[str], negate: bool = False) -> dict[st
 
 
 def _exists(table: str, where: list[dict[str, JsonValue]]) -> dict[str, JsonValue]:
-    return {"kind": "exists", "table": table, "where": list[JsonValue](where)}
+    """One ``exists`` over ``table``, lifted ``assessed`` (D457): at the patients a sample the
+    coverage leaves out is dropped, so for this table a patient is TRUE if a sample is, FALSE if a
+    sample was assessed for it and every assessed sample is FALSE; at the samples the lift of the
+    final question is inert (§6.5)."""
+    return {"kind": "exists", "table": table, "where": list[JsonValue](where), "lift": "assessed"}
 
 
 @dataclass(frozen=True)
@@ -981,8 +994,13 @@ SUMMARY: tuple[str, ...] = (
     "unasserted. FUSION is a structural variant with the gene at either site. ",
     "Samples whose panel cell is WGS or WXS read as not assessed; a row written with a previous "
     "symbol of the gene is not the gene. For samples, the wild-type form is all of a covered "
-    "question and not the alteration (the negation of an AND is not it); at the patients a "
-    "wild-type question stays UNKNOWN.",
+    "question and not the alteration (the negation of an AND is not it). ",
+    "At the patients each term is read by its table: for the table, a patient is TRUE if one of "
+    "its samples is; where the release declares the patient coverage, FALSE if a sample was "
+    "assessed for the table and every sample assessed for it is FALSE, and UNKNOWN where none "
+    "was; the terms are joined by OR, so a patient can be FALSE while each of its samples is "
+    "UNKNOWN for the whole question; on a release without that coverage it is TRUE or UNKNOWN "
+    "only.",
 )
 """The leaf's summary: static text naming the rules (it sees the leaf alone, §10.1)."""
 

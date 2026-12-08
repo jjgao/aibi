@@ -43,7 +43,7 @@ from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.pack_api import PackRegistry, Refused
 
 HERE = Path(__file__).resolve().parent
-BY = "importer:onco@0.15.0"
+BY = "importer:onco@0.16.0"
 NEW = (
     "mutation_assignment",
     "mutation_assignment.sample_id",
@@ -1707,11 +1707,15 @@ def outcomes(written: Mapping[str, Path]) -> dict[str, Any]:
         )
         try:
             result = onco.PACK.importer.import_source(confinement.confine(place), options)
+            # The patient coverage (D457) is declared whatever the definitions: not an outcome.
             found[name] = sorted(
                 d.id
                 for d in result.descriptors
-                if d.id.startswith(("mutation_", "cov:", "structural_variant_a"))
-                or d.id.startswith("structural_variant_g")
+                if (
+                    d.id.startswith(("mutation_", "cov:", "structural_variant_a"))
+                    or d.id.startswith("structural_variant_g")
+                )
+                and not d.id.startswith("cov:samples.")
             )
         except (Refused, ImportRefused) as error:
             found[name] = message(error)

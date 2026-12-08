@@ -24,7 +24,12 @@ notes, whose counts D277 suppresses under *k*.
   four survival times are a ``time_offset`` in months (``attributes.TIME_OFFSETS``).
 - **The relationship** ``rel:samples.<patient id>``, many-to-one to the patients' key:
   ``imported`` when every sample's patient has a row, ``proposed`` otherwise, so that the gate
-  drops it (D230), with a note of the samples whose patient has none.
+  drops it (D230), with a note of the samples whose patient has none; and beside it **the patient
+  coverage** ``cov:samples.<patient id>``, ``parents: "all"`` (D457: every patient of the patient
+  file has a sample in the sample file), declared only where no patient lacks a sample (a
+  proposed coverage that holds survives the gate, so it is left out, with a note of the count of
+  the patients with no sample), with the relationship's status, so that the gate drops it with a
+  dangling relationship. No ``parent_scope``.
 
 Every entry is ``importer:onco@<version>`` at the import's ``at``; the core writes each entry's
 ``inferred`` (``carry.with_inferences``). Ids come from ``normalise_names`` with the previous
@@ -101,14 +106,26 @@ FIXED_ONLY = "cBioPortal's null words, as its importer defines them (MissingAttr
 WITH_ADDITIONS = FIXED_ONLY + ", and spellings of them that occur in this column (D437)"
 MONTHS = "cBioPortal's clinical file format: the survival time in months"
 RELATIONSHIP = "A sample file's PATIENT_ID names the sample's patient"
+PATIENT_COVERAGE = "Every patient of the patient file has a sample in the sample file (D457)"
 PADDED = (
     " has cells with spaces around them, read as written; cBioPortal trims them, and trimming is "
     "not proposed"
 )
-DANGLING = (
+DANGLING_RELATIONSHIP = (
     "samples whose patient has no row in the patient file; the relationship is proposed and the "
     "gate drops it; it returns when the patient file holds every sample's patient. If an operator "
     "removed it in a session, only putting it back in a session restores it"
+)
+DANGLING = (
+    "samples whose patient has no row in the patient file; the relationship and the patient "
+    "coverage are proposed and the gate drops them; they return when the patient file holds every "
+    "sample's patient. If an operator removed either in a session, only putting it back in a "
+    "session restores it"
+)
+UNSAMPLED = (
+    "patients that have no sample in the sample file; the patient coverage is not declared by the "
+    "importer (a question through the samples is not closed FALSE at a patient unless an operator "
+    "declares it in a session); it is declared when every patient has a sample"
 )
 NO_PATIENTS = "the study has no patient file, so there is no patients table and no relationship"
 
@@ -1362,12 +1379,28 @@ def describe(
                 },
             )
         )
+        if sample.unsampled:
+            notes.append(
+                ImportNote("not_proposed", relationship, [text(UNSAMPLED)], count=sample.unsampled)
+            )
+        else:
+            descriptors.append(
+                curation.descriptor(
+                    "coverage",
+                    f"cov:{SAMPLES}.{child}",
+                    (f"{SAMPLES}.{child} coverage", "imported_default"),
+                    {
+                        "relationship": (relationship, status, PATIENT_COVERAGE),
+                        "parents": ("all", status, PATIENT_COVERAGE),
+                    },
+                )
+            )
         if sample.dangling:
             notes.append(
                 ImportNote(
                     "not_proposed",
                     relationship,
-                    [text(DANGLING)],
+                    [text(DANGLING_RELATIONSHIP if sample.unsampled else DANGLING)],
                     count=sample.dangling,
                     rows=sample.dangling_rows,
                 )

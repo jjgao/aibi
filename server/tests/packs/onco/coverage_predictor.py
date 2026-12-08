@@ -1,7 +1,8 @@
 """The predictor of the MAF's coverage (SPEC D448, M4.2b-2b-ii slice B): what a question over the
 ``mutations`` rows answers, at the sample and the patient unit, before and after the coverage the
 pack builds from a study's gene panel definitions, written from SPEC §6.5 (steps 1, 4, 5 and 7),
-§6.3's three-valued logic and the coverage's rule as D448 states it.
+§6.3's three-valued logic and the coverage's rule as D448 states it; at the patients through the
+pack's patient coverage (``parents: "all"``, D457), declared before and after.
 
 This is not a test: pytest does not collect it, and it imports nothing of ``aibi`` (neither the
 engine nor the pack, which ``test_coverage_oracle`` holds by its AST), so that a mutant of the
@@ -96,7 +97,6 @@ PATIENT: dict[str, list[str]] = {
     "Q11": ["S15", "S16"],
     "Q12": ["S17"],
     "Q13": ["S18", "S19"],
-    "Q14": [],
     "Q15": ["S20", "S22"],
     "Q16": ["S21"],
     "Q17": ["S23"],
@@ -350,7 +350,9 @@ Quantifier = Any
 def patient_q(
     where: list[Clause], outer: Quantifier, inner: Quantifier, lift: str, patient: str, after: bool
 ) -> V:
-    """patient -> samples (no coverage declared: never closed, NO_INFORMATION) -> mutations."""
+    """patient -> samples (the pack's patient coverage, ``parents: "all"``, D457: every patient
+    closed) -> mutations: §6.5 steps 3, 5 and 7 for an intermediate question whose conditions are
+    TRUE (it has none but the nested question)."""
     k_inner = inner["some"] if isinstance(inner, dict) else 1
     children = [
         sample_q(where, "every" if inner == "every" else "some", k_inner, s, after)
@@ -362,7 +364,7 @@ def patient_q(
     maybe = [v for v in kept if v.t == U]
 
     def unknown(reasons: set[str]) -> V:
-        return of(U, reasons | {"NO_INFORMATION"}, flags_of(maybe + dropped))
+        return of(U, reasons, flags_of(maybe + dropped))
 
     if outer == "every":
         if false:
@@ -371,13 +373,15 @@ def patient_q(
             return unknown({"NOT_COVERED"})
         if maybe:
             return unknown(set().union(*(v.r for v in maybe)))
-        return unknown(set())
+        return of(T, flags=flags_of(kept + dropped))
     k_outer = outer["some"] if isinstance(outer, dict) else 1
     if len(true) >= k_outer:
         return of(T, flags=flags_of(true))
     if len(true) + len(maybe) >= k_outer:
         return unknown(set().union(*(v.r for v in maybe)))
-    return unknown({"NOT_COVERED"} if not kept else set())
+    if not kept:
+        return unknown({"NOT_COVERED"})
+    return of(F, flags=flags_of(kept + dropped))
 
 
 def covered_sample(scope: list[str] | None, sample: str, after: bool) -> V:
@@ -392,13 +396,17 @@ def covered_sample(scope: list[str] | None, sample: str, after: bool) -> V:
 
 
 def covered_patient(scope: list[str] | None, lift: str, patient: str, after: bool) -> V:
+    """``covered`` at a patient through the patient coverage (``all``: closed, D457): its earlier
+    step drops children by the lift; none left, UNKNOWN(NOT_COVERED); ``strict`` the ``every`` of
+    the rest, ``assessed`` TRUE if one is TRUE, FALSE if every one is FALSE (§6.5)."""
     children = [covered_sample(scope, s, after) for s in PATIENT[patient]]
     kept, dropped = lifted(children, lift)
+    true = [v for v in kept if v.t == T]
     maybe = [v for v in kept if v.t == U]
     false = [v for v in kept if v.t == F]
 
     def unknown(reasons: set[str]) -> V:
-        return of(U, reasons | {"NO_INFORMATION"}, flags_of(maybe + dropped))
+        return of(U, reasons, flags_of(maybe + dropped))
 
     if not kept:
         return unknown({"NOT_COVERED"})
@@ -407,8 +415,12 @@ def covered_patient(scope: list[str] | None, lift: str, patient: str, after: boo
             return of(F, flags=flags_of(false))
         if maybe:
             return unknown(set().union(*(v.r for v in maybe)))
-        return unknown(set())
-    return unknown(set().union(*(v.r for v in maybe)) if maybe else set())
+        return of(T, flags=flags_of(kept + dropped))
+    if true:
+        return of(T, flags=flags_of(true))
+    if not maybe:
+        return of(F, flags=flags_of(kept + dropped))
+    return unknown(set().union(*(v.r for v in maybe)))
 
 
 def refused(where: list[Clause], every: bool, after: bool, scope: list[str] = ()) -> str | None:  # type: ignore[assignment]
@@ -715,7 +727,9 @@ def table() -> str:
         "(SPEC D448), which `test_coverage_oracle` holds equal to the engine on the pack's built "
         "release; a test holds this file equal to the predictor. Each row: the unit, the "
         "questions (joined where their changes are the same) and the units whose answer changes, "
-        "before the coverage -> after it. Questions whose answers do not change are not listed.",
+        "before the coverage -> after it. Questions whose answers do not change are not listed. "
+        'The pack\'s patient coverage (`parents: "all"`, SPEC D457) is declared before and '
+        "after, so every patient is closed.",
         "",
         "## The fixture's units",
         "",

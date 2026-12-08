@@ -267,7 +267,8 @@ def test_a_case_list_entry_of_no_file_kind() -> None:
 def test_no_coverage_is_declared_and_every_relationship_is_imported(
     world: Any, registry: PackRegistry
 ) -> None:
-    """D444 (B1'): no table is a coverage, whatever the study; the relationships from the MAF's
+    """D444 (B1'): no table is a coverage, whatever the study, and the MAF has none (the patient
+    coverage, D457, is the only one declared); the relationships from the MAF's
     barcodes and the case lists' ids to the samples are always ``imported`` (B2, M-D)."""
     c = corpus()
     meta = c.META + "gene_panel: IMPACT468\n"
@@ -279,7 +280,8 @@ def test_no_coverage_is_declared_and_every_relationship_is_imported(
         found = {d.id: d for d in world.store.descriptors(published.manifest)}
         tables = [d for d in found.values() if isinstance(d, TableDescriptor)]
         assert all(table.fields.role != "coverage" for table in tables)
-        assert not any(d.kind == "coverage" for d in found.values())
+        # The one coverage is the patients' (D457), never one of the MAF's.
+        assert [d.id for d in found.values() if d.kind == "coverage"] == ["cov:samples.patient_id"]
         for relationship in (d for d in found.values() if isinstance(d, RelationshipDescriptor)):
             if relationship.fields.child_table in ("mutations", "case_list_members"):
                 for field in (

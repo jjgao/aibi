@@ -90,7 +90,11 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   writes as cBioPortal's loader reads the meta (`properties.py`, a port of JDK 21's
   `Properties.load` held to a pinned table of Java's outputs, `fixtures/onco/properties/`), else the
   loader's default, the members the leaf requires declared in one registry (`required.py`, class
-  rule A). It
+  rule A); every clause it emits lifted `assessed` over the patient coverage the importer declares
+  beside `rel:samples.<patient id>` (`cov:samples.<patient id>`, `parents: "all"`, with the
+  relationship's status, and not at all where a patient has no sample; D457, M4.3-2b), so that for
+  each table a term reads a patient is TRUE if one of its samples is and FALSE if a sample was
+  assessed for that table and every sample assessed for it is FALSE, the entries joined by OR. It
   imports the pack API and, of the rest of
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
   `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
@@ -218,7 +222,7 @@ uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454): ~5 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
-uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455, D456): 199 s locally, 134 s on CI
+uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455-D457): 140 s locally, 134 s on CI at D456
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
