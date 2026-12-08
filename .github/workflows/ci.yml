@@ -291,7 +291,7 @@ jobs:
     # with and without the table's coverage, with two controls (D454), and of 19 studies under two
     # gene panel matrices with the table's all_assessed flag and SV_PROFILED's counts (D458): 470 s
     # locally at v0.8.123 (306 s before it) and 541 s under load, on a runner of its own; the step
-    # has 15 minutes and the job 20 on that local basis (D340 records CI's time after its first run).
+    # has 15 minutes and the job 20 on that local basis (D340: CI's first run took 8.4 minutes for the step).
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
