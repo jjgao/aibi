@@ -117,6 +117,12 @@ Code = Literal[
     "GENOMIC_EMPTY_CLASS",
     "GENOMIC_NO_TABLE",
     "GENOMIC_CNA_UNASSERTED",
+    "META_LOAD",
+    "FILTER_READING",
+    "FILTER_ITEMS",
+    "FILTER_ITEM",
+    "FILTER_MEMBER",
+    "GENOMIC_FILTER_UNKNOWN",
 ]
 CODES: tuple[Code, ...] = get_args(Code)
 """Every code the pack refuses with, without its ``onco.`` prefix: discovery's eleven (M4.2a-1a),
@@ -134,7 +140,9 @@ M4.2b-2a's (D447): the gene panel matrix's ``STABLE_ID_KEYS``, ``DUPLICATE_SAMPL
 ``onco.genomic`` leaf compiler's ``GENOMIC_SYNTAX``, ``GENOMIC_UNSUPPORTED``,
 ``GENOMIC_GENE_TOKEN``, ``GENOMIC_TOO_LARGE``, ``GENOMIC_NO_CLASSES``, ``GENOMIC_EMPTY_CLASS``,
 ``GENOMIC_NO_TABLE`` and ``GENOMIC_CNA_UNASSERTED`` (``genomic``), raised by the compiler, not the
-importer: a second regime, below.
+importer: a second regime, below; then M4.3 slice 2a's (D456): the mutation meta's ``META_LOAD``,
+``FILTER_READING``, ``FILTER_ITEMS`` and ``FILTER_ITEM`` (``meta.loader_filter``), the validator's
+``FILTER_MEMBER`` (``validators``) and the compiler's ``GENOMIC_FILTER_UNKNOWN`` (``genomic``).
 ``UNREADABLE_ROWS`` is the settled list's code for a clinical file the core's parse would read
 otherwise than the pack's reader; no input reaches it (the parse
 differential of the pack's tests holds the two readers to one reading), so nothing raises it."""

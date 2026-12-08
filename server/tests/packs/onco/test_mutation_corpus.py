@@ -587,11 +587,20 @@ D409_HELD: frozenset[str] = frozenset(
         "{} a {} that is not a file name M4.2a accepts",
         "{} a {} that names a symlink, exactly or under case and normalisation folding",
         "{} a {} that names no regular file in the study's directory",
+        # D456's, held by ``test_genomic_filter.py``'s meta cells and ``test_properties.py``.
+        "holds a backslash-u escape without four hexadecimal digits, so cBioPortal's loader "
+        "cannot read it",
+        "holds a variant_classification_filter class of more than {} characters, or of a "
+        "character outside printable ASCII",
+        "holds a variant_classification_filter of more than {} distinct classes",
+        "holds a variant_classification_filter that cBioPortal's validator and its loader read "
+        "differently",
     }
 )
 """The other templates of discovery, the meta files and the importer, which D409's corpora hold
-(``test_study.py``, ``test_meta.py``, ``test_paths.py``, ``test_clinical.py``): no MAF cell is
-needed for them, and a new one is a visible edit here."""
+(``test_study.py``, ``test_meta.py``, ``test_paths.py``, ``test_clinical.py``) and, for the mutation
+meta's ``variant_classification_filter`` (D456), ``test_genomic_filter.py`` and
+``test_properties.py``: no MAF cell is needed for them, and a new one is a visible edit here."""
 
 
 def code_of(found: str) -> str:

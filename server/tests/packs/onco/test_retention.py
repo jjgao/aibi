@@ -290,6 +290,8 @@ LEAF_IMPORTS = frozenset(
         ("aibi.packs.onco.mutation", "HUGO"),
         ("aibi.packs.onco.mutation", "SKIP_DEFAULT"),
         ("aibi.packs.onco.mutation", "STATUS"),
+        ("aibi.packs.onco.required", "FILTER"),
+        ("aibi.packs.onco.required", "read"),
     }
 )
 """Every name the module imports, each ``from <module> import <name>`` at its top level: no
@@ -344,7 +346,7 @@ LEAF_METHODS = LEAF_MUTATORS | frozenset(
     {
         "__init__", "_stray", "endswith", "get", "items", "join", "lstrip", "maketrans",
         "model_dump", "model_validate", "mut_negated", "peek", "positive", "skip_space",
-        "startswith", "status_negated", "step", "translate", "values", "word",
+        "skipped", "startswith", "status_negated", "step", "translate", "values", "word",
     }
 )  # fmt: skip
 """Every method name the module calls: a new one (``extend``, ``__setitem__``, ``write``) is

@@ -52,7 +52,10 @@ by name:
 From M4.2b-1b (D444) the mutation meta's data file is an imported role, as a clinical meta's is
 (phases 6 and 7, ``meta.DISCOVERED``): a second mutation meta is ``DUPLICATE_PROFILE_META``
 (phase 6), and the mutation meta's values (``meta.mutation_fields``) are checked after the study
-meta's (phase 8); the MAF is a member of Reads(S), so phase 9 refuses another meta naming it.
+meta's (phase 8), its ``variant_classification_filter`` read as cBioPortal's loader reads it too
+(``meta.loader_filter``, D456: a meta the loader cannot load, or whose filter the loader and the
+validator read differently, is refused); the MAF is a member of Reads(S), so phase 9 refuses
+another meta naming it.
 From M4.2b-4 (D445) the SV meta's data file is an imported role too (``meta.IMPORTED``), taken
 after phase 8 by ``structural.discovered``, which holds every check of it: its value is resolved by
 phase 9's rule over Reads(S) (``STRUCTURAL_DATA``, so that a value naming the MAF or a clinical
@@ -72,7 +75,7 @@ note, at most ``NOTES_MOST`` of them and then one that counts the rest.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from aibi.core.importers.errors import ImportRefused
@@ -108,6 +111,7 @@ from aibi.packs.onco.meta import (
     excluded,
     file_name,
     fold,
+    loader_filter,
     meta_named,
     mutation_fields,
     one_name,
@@ -527,6 +531,7 @@ def discover(reader: SourceReader, source: ConfinedPath, limits: ImportLimits) -
     if MUTATION in clinical:
         name = clinical[MUTATION]
         found = mutation_fields(metas[name][1], name, fields.reference_genome)
+        found = replace(found, listed=loader_filter(raws[name], metas[name][1], name))
         mutation = MutationMeta(name, data[MUTATION], found)
 
     reads = frozenset({*in_meta, *(entry.name for entry in data.values())})

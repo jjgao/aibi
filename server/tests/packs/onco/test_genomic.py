@@ -96,7 +96,7 @@ def test_the_lists_are_pinned(genomic: ModuleType) -> None:
     """D455: MUT's ``negate`` list (288 values; 256 on TERT, without ``5'Flank``'s 32), the
     status's (536), PROMOTER's 32 and each term's four-form list, by size and digest; their union
     85 values, every list far inside ``MAX_LIST`` and four entries' inside ``MAX_VALUES``."""
-    lists = genomic.Lists(genomic.SKIP_DEFAULT)
+    lists = genomic.Lists(genomic.DEFAULT_SKIP)
     found = {
         "mut": lists.mut_negated("TP53"),
         "mut_tert": lists.mut_negated("TERT"),
@@ -156,18 +156,41 @@ SKIPS: tuple[tuple[str, ...], ...] = (
     ("silent", "5'FLANK"),
     ("Splice_Site", "IGR", "RNA"),
 )
+"""Leaf ``skip`` sets (D456: compared in ASCII case, ``RNA`` added, no TERT exception)."""
+FILTERS: tuple[tuple[str, ...], ...] = (
+    ("Missense_Mutation", "Nonsense_Mutation"),
+    (),
+    ("5'Flank", "Silent", "Intron"),
+    ("silent", "MISSENSE_MUTATION", "5'FLANK", "Fusion", "rna"),
+)
+"""Study filters (D456: compared exactly as written, ``RNA`` in any case added)."""
+
+
+def regimes(genomic: ModuleType) -> list[tuple[str, Any, Any]]:
+    """Each regime of the effective skip set (D456) as the pack builds it and as the predictor
+    writes it: the loader's default, each leaf ``skip`` and each study filter."""
+    p = predictor()
+    found: list[tuple[str, Any, Any]] = [("default", genomic.DEFAULT_SKIP, p.DEFAULT)]
+    for skip in SKIPS:
+        found.append((f"skip {skip}", genomic.Skip(skip), p.Regime(skip)))
+    for listed in FILTERS:
+        found.append(
+            (f"filter {listed}", genomic.Skip(listed, exact=True), p.Regime(listed, exact=True))
+        )
+    return found
 
 
 def test_the_class_partition_is_cbioportal_s(genomic: ModuleType) -> None:
     """The filter path's definition (``selects``) against the predictor's table, written again
-    from cBioPortal's switch and ``TRUNC`` rule (it imports nothing of the pack), on every value of
-    the domain, every mutation term, a TERT and another gene and several skip sets; and the
-    no-coverage lists against the predictor's four-form rule, value for value."""
+    from cBioPortal's switch and ``TRUNC`` rule and the loader's skip (it imports nothing of the
+    pack), on every value of the domain, every mutation term, a TERT and another gene and each
+    regime of the effective skip set (the default, leaf ``skip`` sets, study filters, D456); and
+    the no-coverage lists against the predictor's four-form rule, value for value."""
     p = predictor()
     domain = _domain(random.Random(7))
     assert len(domain) > 4_000
     checked = 0
-    for skip in SKIPS:
+    for name, skip, regime in regimes(genomic):
         lists = genomic.Lists(skip)
         listed = {
             (term, gene): set(lists.positive(term, gene))
@@ -175,16 +198,15 @@ def test_the_class_partition_is_cbioportal_s(genomic: ModuleType) -> None:
             for gene in ("TP53", "TERT")
         }
         negated = {gene: set(lists.mut_negated(gene)) for gene in ("TP53", "TERT")}
-        folded = frozenset(genomic.fold(s) for s in skip)
         for value, term, gene in itertools.product(
             domain, ("MUT", *NARROW_AND_TRUNC, "PROMOTER"), ("TP53", "TERT")
         ):
-            want = p.portal_counts(term, value, gene, skip)
-            assert genomic.selects(term, value, gene, folded) == want, (value, term, gene, skip)
+            want = p.portal_counts(term, value, gene, regime)
+            assert genomic.selects(term, value, gene, skip) == want, (value, term, gene, name)
             got = value not in negated[gene] if term == "MUT" else value in listed[(term, gene)]
-            assert got == p.listed(term, value, gene, skip), (value, term, gene, skip)
+            assert got == p.listed(term, value, gene, regime), (value, term, gene, name)
             checked += 1
-    assert checked > 100_000
+    assert checked > 400_000
 
 
 def test_the_no_coverage_path_never_says_true_where_the_filter_would_not(
@@ -200,28 +222,27 @@ def test_the_no_coverage_path_never_says_true_where_the_filter_would_not(
     since nothing closes without a coverage), never from FALSE to TRUE."""
     p = predictor()
     domain = _domain(random.Random(11))
-    for skip in SKIPS:
+    for _, skip, _ in regimes(genomic):
         lists = genomic.Lists(skip)
-        folded = frozenset(genomic.fold(s) for s in skip)
         for gene in ("TP53", "TERT"):
             negated = set(lists.mut_negated(gene))
             for value in domain:
-                assert (value not in negated) == genomic.selects("MUT", value, gene, folded)
+                assert (value not in negated) == genomic.selects("MUT", value, gene, skip)
             for term in (*NARROW_AND_TRUNC, "PROMOTER"):
                 positive = lists.positive(term, gene)
                 assert len(positive) <= MAX_LIST
                 for value in positive:
-                    assert genomic.selects(term, value, gene, folded), (term, value)
+                    assert genomic.selects(term, value, gene, skip), (term, value)
                     assert value not in negated, (term, value)
             for value in lists.positive("TRUNC", gene):
                 kind = p.kind_of(value)
                 assert kind not in ("missense", "inframe", "fusion"), value
-                if not (gene == "TERT" and genomic.fold(value) == "5'flank"):
-                    assert genomic.fold(value) not in folded, value
+                if not (gene == "TERT" and genomic.fold(value) == "5'flank" and skip.tert):
+                    assert not skip.skipped(value), value
     for look in ("5'Flan\u212a", "\u017filent", "Splice_\u017fite"):
-        assert genomic.selects("MUT", look, "KRAS", frozenset(genomic.fold(s) for s in SKIPS[0]))
-        assert look not in genomic.Lists(SKIPS[0]).mut_negated("KRAS")
-    statuses = set(genomic.Lists(()).status_negated())
+        assert genomic.selects("MUT", look, "KRAS", genomic.Skip(SKIPS[0]))
+        assert look not in genomic.Lists(genomic.Skip(SKIPS[0])).mut_negated("KRAS")
+    statuses = set(genomic.Lists(genomic.DEFAULT_SKIP).status_negated())
     for status in sorted(
         {f for s in ("Wildtype", "LOH", "None", "UNCALLED", "Somatic") for f in _forms(s)}
     ):
@@ -233,10 +254,14 @@ def test_the_no_coverage_path_never_says_true_where_the_filter_would_not(
 def test_a_long_skip_with_no_coverage_is_refused_never_cut(genomic: ModuleType) -> None:
     """Every ASCII case form of a long class passes ``MAX_LIST``: the list is refused, never cut
     (a cut ``negate`` list would be a wrong TRUE)."""
-    lists = genomic.Lists(("Missense_Mutation",))
+    lists = genomic.Lists(genomic.Skip(("Missense_Mutation",)))
     with pytest.raises(genomic.TooManyFormsError):
         lists.mut_negated("TP53")
-    assert len(genomic.Lists(("Silent", "Intron")).mut_negated("TP53")) == 64 + 64 + 64
+    two = genomic.Lists(genomic.Skip(("Silent", "Intron"))).mut_negated("TP53")
+    assert len(two) == 64 + 64 + 64 + 8
+    # A study's filter compares as written: its classes, and RNA's and Fusion's forms, alone.
+    exact = genomic.Lists(genomic.Skip(("Missense_Mutation",), exact=True)).mut_negated("TP53")
+    assert len(exact) == 1 + 8 + 64
 
 
 # --- The gene token -------------------------------------------------------------------------------
@@ -448,7 +473,7 @@ def test_the_parser_is_linear(genomic: ModuleType) -> None:
     assert len(genomic.parse(longest[: genomic.Q_MOST].rsplit(" ", 1)[0])) == 1
 
 
-SUMMARY_DIGEST = "c7b674be97052926bbacab08b21388ecc96af5736eb050e01a694008df75faa8"
+SUMMARY_DIGEST = "9d4193466102876a7f92fcff1f06a792ce5013fba851e65ab8ac7d8288fb73f2"
 """The digest of the six sentences of ``SUMMARY`` (``_digest``, D455)."""
 
 
@@ -480,7 +505,17 @@ def test_the_schema_and_summary(genomic: ModuleType, registry: PackRegistry) -> 
     leaf = PackLeaf.model_validate({"kind": "onco.genomic", "q": "TP53: MUT"})
     summary = genomic.GenomicLeaf().summary(leaf)
     words = "".join(s.text for s in summary)
-    for rule in ("Silent", "Fusion", "Wildtype", "UNCALLED", "TERT", "5'Flank", "-1.5", "WGS"):
+    for rule in (
+        "Silent",
+        "Fusion",
+        "Wildtype",
+        "UNCALLED",
+        "TERT",
+        "5'Flank",
+        "-1.5",
+        "WGS",
+        "RNA",
+    ):
         assert rule in words, rule
     assert len(summary) <= 64
     assert len(words) <= 10_000
@@ -754,13 +789,13 @@ def test_the_bounds_at_their_edges(genomic: ModuleType) -> None:
     assert _refusal(genomic, "X" * 64 + ": MUT")[0] == "onco.GENOMIC_NO_TABLE"
     assert _refusal(genomic, "X" * 65 + ": MUT")[0] == "onco.GENOMIC_SYNTAX"
     assert _refusal(genomic, q + " " * (2001 - len(q)))[0] == "onco.GENOMIC_TOO_LARGE"
-    # Fusion's 64 forms and 2^13 + 2^10 + 2^9 + 2^7 + 2^6 + 2^4: MAX_LIST exactly.
-    edge = ("a" * 13, "b" * 10, "c" * 9, "d" * 7, "e" * 6, "f" * 4)
-    assert len(genomic.Lists(edge).mut_negated("KRAS")) == MAX_LIST
+    # Fusion's 64 forms, RNA's 8 (D456) and 2^13 + 2^10 + 2^9 + 2^7 + 2^6 + 2^3: MAX_LIST exactly.
+    edge = ("a" * 13, "b" * 10, "c" * 9, "d" * 7, "e" * 6, "f" * 3)
+    assert len(genomic.Lists(genomic.Skip(edge)).mut_negated("KRAS")) == MAX_LIST
     with pytest.raises(genomic.TooManyFormsError):
-        genomic.Lists((*edge, "g")).mut_negated("KRAS")
+        genomic.Lists(genomic.Skip((*edge, "g"))).mut_negated("KRAS")
     assert genomic.form_count("\u017f" * 20) == 1
-    assert len(genomic.Lists(("\u017f" * 20,)).mut_negated("KRAS")) == 65
+    assert len(genomic.Lists(genomic.Skip(("\u017f" * 20,))).mut_negated("KRAS")) == 73
     with pytest.raises(Refused) as raised:
         _compile(genomic, "tp53: MUT")
     (refusal,) = raised.value.refusals
@@ -820,7 +855,7 @@ def test_what_an_operator_may_change_under_the_leaf(
             column = written["cna_calls.cna"]
             entry = column["curation"]["/fields/maps_to"]
             entry["status"] = status
-            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.14.0"
+            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.15.0"
             column["fields"]["maps_to"]["concept"] = concept
 
         return edit
@@ -1062,7 +1097,7 @@ def test_a_negated_status_under_a_coverage_is_a_shape_it_admits(
     assert found["where"][2] == {
         "kind": "value",
         "column": S,
-        "values": genomic.Lists(()).status_negated(),
+        "values": genomic.Lists(genomic.DEFAULT_SKIP).status_negated(),
         "negate": True,
     }
     queries = ("TP53: MUT", "TP53: MISSENSE TRUNC", "TERT: PROMOTER", "TP53: MUT AMP FUSION")
@@ -1237,6 +1272,23 @@ def _no_levels(written: dict[str, Any]) -> None:
     written["cna_calls.cna"]["curation"].pop("/fields/permissible_values", None)
 
 
+def _member(value: Any) -> Any:
+    """The mutations table's ``variant_classification_filter`` member (D456) written as ``value``,
+    or removed (``None``), as an operator's session could."""
+
+    def edit(written: dict[str, Any]) -> None:
+        members = written["mutations"].setdefault("extensions", {}).setdefault("onco", {})
+        if value is None:
+            members.pop("variant_classification_filter", None)
+            written["mutations"]["curation"].pop(
+                "/extensions/onco/variant_classification_filter", None
+            )
+        else:
+            members["variant_classification_filter"] = value
+
+    return edit
+
+
 def _both(*edits: Any) -> Any:
     def edit(written: dict[str, Any]) -> None:
         for each in edits:
@@ -1273,6 +1325,10 @@ CORPUS_EDITS: tuple[tuple[str, Any], ...] = (
     ("a", _without("cna_calls.gene", "structural_variant_sites.gene")),
     ("a", _renamed("mutations.variant_classification")),
     ("a", _renamed("mutations.mutation_status")),
+    ("a", _member(None)),
+    ("a", _member({"listed": "Silent"})),
+    ("a", _member({"listed": ["5'Flank", "Silent"]})),
+    ("c", _member({"listed": ["Missense_Mutation", "Silent"]})),
 )
 """The studies, and the operator's edits that reach each branch of the compile."""
 
@@ -1376,14 +1432,24 @@ def test_a_filter_of_no_mutated_status_and_a_skip_of_every_truncation_are_refuse
         genomic.GenomicLeaf().compile(leaf, view, "0.14.0")
     (refusal,) = raised.value.refusals
     assert (str(refusal.code), refusal.path) == ("onco.GENOMIC_EMPTY_CLASS", "/q")
-    every = sorted({genomic.fold(f) for f in genomic.Lists(()).positive("TRUNC", "TP53")})
-    assert len(every) == genomic.SKIP_MOST == 32
+    every = sorted(
+        {genomic.fold(f) for f in genomic.Lists(genomic.Skip(())).positive("TRUNC", "TP53")}
+    )
+    assert len(every) == 31
+    assert "rna" not in every
+    assert len(every) < genomic.SKIP_MOST
     c = PackView.of(released["c"])
     truncated = {"kind": "onco.genomic", "q": "TP53: TRUNC", "skip": every}
     with pytest.raises(Refused) as raised:
         genomic.GenomicLeaf().compile(PackLeaf.model_validate(truncated), c, "0.14.0")
     assert _codes(raised.value) == {"onco.GENOMIC_EMPTY_CLASS"}
+    # A skip given keeps no TERT promoter it names (D456: the exception is the default's).
     tert = PackLeaf.model_validate({**truncated, "q": "TERT: TRUNC"})
+    with pytest.raises(Refused) as raised:
+        genomic.GenomicLeaf().compile(tert, c, "0.14.0")
+    assert _codes(raised.value) == {"onco.GENOMIC_EMPTY_CLASS"}
+    kept = [f for f in every if f != "5'flank"]
+    tert = PackLeaf.model_validate({**truncated, "q": "TERT: TRUNC", "skip": kept})
     (clause,) = genomic.GenomicLeaf().compile(tert, c, "0.14.0")
     found = clause.model_dump(mode="json", by_alias=True, exclude_defaults=True)
     assert set(found["where"][1]["values"]) == set(genomic.every_form("5'Flank"))

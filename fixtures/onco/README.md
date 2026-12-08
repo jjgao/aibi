@@ -29,3 +29,23 @@ scripts/testsite.sh import-study demo_onco fixtures/onco/demo_study
 The patient file holds missing values (`NA`, `[Not Available]`, an empty cell), a value with a
 trailing space (a padded cell, read as written and noted) and a `BOOLEAN` column; the sample file
 holds a bounded number (`>9`, which the core counts as a value it cannot parse).
+
+## The loader's reading of a meta file
+
+`properties/jdk21.tsv` is the pinned table of what JDK 21's `java.util.Properties.load` (through
+cBioPortal's `TrimmedProperties`, then `split(",")` and a trim of each item) reads as a mutation
+meta's `variant_classification_filter`, one result for each case of the generated corpus
+(`server/tests/packs/onco/properties_corpus.py`), run-length encoded: `null` (no key), `EXC` (the
+load throws) or `SET<n>:` and the items. Its header names the JDK and the corpus's digest, which
+`test_properties.py` compares, so a changed generator fails until the table is written again; CI
+needs no Java (SPEC D456). `properties/Probe.java` is the dev tool that writes it. To write it again,
+from the repository's root, with a JDK 21:
+
+```bash
+(cd server && uv run python tests/packs/onco/properties_corpus.py ../records.bin)
+javac -d /tmp/probe fixtures/onco/properties/Probe.java
+java -cp /tmp/probe Probe records.bin fixtures/onco/properties/jdk21.tsv
+rm records.bin
+```
+
+No case is taken from a real study.

@@ -809,7 +809,7 @@ def test_the_site_table_s_six_descriptors_are_pinned(tmp_path: Path) -> None:
         assert _entries(result, _site_id) == SITE_DESCRIPTORS, name
         for descriptor in result.descriptors:
             if _site_id(descriptor.id):
-                assert {e.by for e in descriptor.curation.values()} == {"importer:onco@0.14.0"}
+                assert {e.by for e in descriptor.curation.values()} == {"importer:onco@0.15.0"}
 
 
 SV_NAMES = ("data_structural_variants.txt", "Data_SV.tsv", "data sv.txt", "data sv \u00e9.txt")

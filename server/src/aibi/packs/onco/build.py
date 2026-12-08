@@ -426,6 +426,22 @@ def _text_column(
     return curation.descriptor("column", f"{table}.{id}", (label, "imported"), fields)
 
 
+FILTER_MEMBER = "variant_classification_filter"
+"""The mutations table's member that states the mutation meta's skip set (D456)."""
+FILTER_EVIDENCE = (
+    "The mutation meta's variant_classification_filter as cBioPortal's loader reads it, or the "
+    "loader's default where the meta has none (D456)"
+)
+
+
+def skip_member(listed: Sequence[str] | None) -> dict[str, JsonValue]:
+    """The ``variant_classification_filter`` member: ``{"default": true}`` where the mutation meta
+    has no filter, else ``{"listed": [...]}``, its classes as the loader reads them (D456)."""
+    if listed is None:
+        return {"default": True}
+    return {"listed": list[JsonValue](listed)}
+
+
 def _mutations(
     curation: "_Curation", maf: Maf, previous: Previous | None, sample_key: str
 ) -> tuple[list[Descriptor], RawSource, Layout, list[ImportNote]]:
@@ -448,7 +464,10 @@ def _mutations(
             "onco:mutation",
             source,
             MAF_FORMAT,
-            {"meta": ("MUTATION_EXTENDED:MAF", "imported", None)},
+            {
+                "meta": ("MUTATION_EXTENDED:MAF", "imported", None),
+                FILTER_MEMBER: (skip_member(maf.listed), "imported", FILTER_EVIDENCE),
+            },
         )
     ]
     notes: list[ImportNote] = []
@@ -1422,6 +1441,7 @@ __all__ = [
     "CNA_ASSIGNMENT",
     "CNA_CALLS",
     "CNA_GROUPS",
+    "FILTER_MEMBER",
     "GENE_PANEL_MATRIX",
     "MEMBERS",
     "MUTATIONS",
@@ -1432,4 +1452,5 @@ __all__ = [
     "Described",
     "describe",
     "list_cells",
+    "skip_member",
 ]

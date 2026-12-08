@@ -81,11 +81,16 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   its grouped coverage by the matrix's `structural_variants` column, with no filter (`sv_coverage`;
   D454); a category `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
   (`mutation.status_reading`; D450, slice C2); and the `onco.genomic` leaf kind (`genomic.py`; D455,
-  M4.3-1): a subset of OQL compiled to one `exists` per entry and table over the mutations, the
+  M4.3-1, and D456, M4.3-2a): a subset of OQL compiled to one `exists` per entry and table over the mutations, the
   copy-number calls and the structural variant sites, the filter path reading the MAF's row-kind
   filter and the no-coverage path the pack's ASCII-case lists, `HOMDEL` refused while the matrix
   lists `-1.5` (since 0.14.0 only where it holds one, `build.cna_levels`) unasserted, held to a
-  stdlib predictor (`tests/packs/onco/genomic_predictor.py`). It
+  stdlib predictor (`tests/packs/onco/genomic_predictor.py`); its skip set the leaf's `skip`, else
+  the study's `variant_classification_filter`, a member of the mutations table the importer always
+  writes as cBioPortal's loader reads the meta (`properties.py`, a port of JDK 21's
+  `Properties.load` held to a pinned table of Java's outputs, `fixtures/onco/properties/`), else the
+  loader's default, the members the leaf requires declared in one registry (`required.py`, class
+  rule A). It
   imports the pack API and, of the rest of
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
   `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
@@ -213,7 +218,7 @@ uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454): ~5 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
-uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455): ~2 minutes
+uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455, D456): 199 s locally, 134 s on CI
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 

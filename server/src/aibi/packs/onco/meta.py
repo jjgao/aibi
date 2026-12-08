@@ -20,6 +20,7 @@ from types import MappingProxyType
 
 from aibi.core.schema.pack_api import Refused
 from aibi.packs.onco.ontology import oncotree
+from aibi.packs.onco.properties import KEY, MalformedError, loader_items
 from aibi.packs.onco.refusals import entry_refused
 from aibi.packs.onco.text import Checked, written
 
@@ -437,6 +438,9 @@ class MutationFields:
     normals: frozenset[str] | None
     namespaces: tuple[str, ...]
     build: str
+    listed: tuple[str, ...] | None = None
+    """The loader's skip set, ``None`` where the meta has no ``variant_classification_filter``:
+    ``loader_filter``'s reading (D456), which the mutations table's extension member states."""
 
 
 def mutation_fields(found: Mapping[str, str], name: str, genome: str | None) -> MutationFields:
@@ -465,6 +469,86 @@ def mutation_fields(found: Mapping[str, str], name: str, genome: str | None) -> 
         else tuple(item.strip().lower() for item in spaces.split(",")),
         build=DEFAULT_BUILD if genome is None else GENOME_BUILDS[genome],
     )
+
+
+# --- The loader's reading of the filter (D456) ----------------------------------------------------
+
+FILTER_MOST = 64
+"""The most items, counted after repeats and empty items are dropped, and the longest item, in
+characters, of a ``variant_classification_filter`` the pack imports (the member's bounds)."""
+
+
+def filter_item(item: object) -> bool:
+    """Whether ``item`` is a class the mutations table's ``variant_classification_filter`` member
+    may list (D456), the one rule of the importer (``loader_filter``) and of the session's write
+    check (``required.filter_checked``): text of 1 to ``FILTER_MOST`` printable ASCII characters,
+    none of them ``,`` or a backslash, with no space at either edge (inner spaces are allowed). A
+    ``,`` splits the value, so the importer can never write an item holding one; a backslash is an
+    escape in the loader's reading and a literal in the validator's, so a meta holding one is
+    refused ``FILTER_READING``; and the loader trims each item, so one that starts or ends with a
+    character up to U+0020 is not one it reads. The check accepts exactly what the importer
+    writes."""
+    return (
+        type(item) is str
+        and 1 <= len(item) <= FILTER_MOST
+        and all(" " <= point <= "~" and point not in ",\\" for point in item)
+        and item[0] != " "
+        and item[-1] != " "
+    )
+
+
+def loader_filter(raw: bytes, found: Mapping[str, str], name: str) -> tuple[str, ...] | None:
+    """The mutation meta ``name``'s ``variant_classification_filter`` as cBioPortal's loader reads
+    it (``properties``, a port of ``Properties.load`` over the raw bytes ``raw``), checked against
+    the validator's reading of the same file (``found``, ``parse``'s): ``None`` where neither has
+    the key, else the loader's items, the empty ones dropped, repeats dropped, sorted.
+
+    Refused, each naming the entry and never a value: ``META_LOAD`` where the load throws (a
+    malformed ``\\uXXXX`` in any key or value: the loader does not import such a profile, whether
+    or not it holds the key); ``FILTER_READING`` where the two readings differ, in the key's
+    presence or in the items once empty ones are dropped (the loader's reading decides what the
+    portal stores, and a wrong TRUE or FALSE is worse than a refused import); ``FILTER_ITEMS``
+    past ``FILTER_MOST`` items; ``FILTER_ITEM`` for an item ``filter_item`` refuses."""
+    try:
+        loaded = loader_items(raw)
+    except MalformedError:
+        raise entry_refused(
+            "META_LOAD",
+            name,
+            "holds a backslash-u escape without four hexadecimal digits, so cBioPortal's loader "
+            "cannot read it",
+        ) from None
+    value = found.get(KEY)
+    validated = None if value is None else {item.strip() for item in value.split(",")}
+    loader = None if loaded is None else set(loaded)
+    if validated is not None:
+        validated.discard("")
+    if loader is not None:
+        loader.discard("")
+    if loader != validated:
+        raise entry_refused(
+            "FILTER_READING",
+            name,
+            "holds a variant_classification_filter that cBioPortal's validator and its loader read "
+            "differently",
+        )
+    if loader is None:
+        return None
+    if len(loader) > FILTER_MOST:
+        raise entry_refused(
+            "FILTER_ITEMS",
+            name,
+            f"holds a variant_classification_filter of more than {FILTER_MOST} distinct classes",
+        )
+    for item in sorted(loader):
+        if not filter_item(item):
+            raise entry_refused(
+                "FILTER_ITEM",
+                name,
+                f"holds a variant_classification_filter class of more than {FILTER_MOST} "
+                "characters, or of a character outside printable ASCII",
+            )
+    return tuple(sorted(loader))
 
 
 # --- A meta file's types and stable_id (C:731-805) ---------------------------------------------
@@ -612,6 +696,7 @@ __all__ = [
     "CLINICAL",
     "CNA_DISCRETE",
     "DISCOVERED",
+    "FILTER_MOST",
     "GENE_PANEL_MATRIX",
     "GENOME_BUILDS",
     "IMPORTED",
@@ -631,7 +716,9 @@ __all__ = [
     "classify",
     "excluded",
     "file_name",
+    "filter_item",
     "fold",
+    "loader_filter",
     "meta_named",
     "mutation_fields",
     "one_name",

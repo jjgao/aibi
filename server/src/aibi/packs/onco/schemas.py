@@ -9,8 +9,12 @@ declares from the source's own metadata, never a value computed from the rows (Â
 - ``dataset``: a cBioPortal study's ``meta_study.txt`` fields: ``cancer_study_identifier``,
   ``type_of_cancer`` and ``reference_genome``.
 - ``table``: ``meta``, the ``<genetic_alteration_type>:<datatype>`` of the meta file the table
-  came from, one of cBioPortal's 28 pairs (``PAIRS``); ``stable_id``; and ``case_list_category``,
-  for a coverage table made from a case list (case lists have no ``genetic_alteration_type``).
+  came from, one of cBioPortal's 28 pairs (``PAIRS``); ``stable_id``; ``case_list_category``,
+  for a coverage table made from a case list (case lists have no ``genetic_alteration_type``);
+  and, from pack 0.15.0 (D456), ``variant_classification_filter``, the mutations table's alone
+  (``validators`` refuses it on another table): ``{"default": true}`` where the mutation meta has
+  no such key, else ``{"listed": [...]}``, the classes cBioPortal's loader skips, as it reads them
+  (``meta.loader_filter``), at most ``FILTER_MOST`` of at most ``FILTER_MOST`` characters each.
 - ``column``: ``attribute_priority``, the fourth header row of a clinical file, a member so that a
   proposer can read it by name; none does (the endpoint proposer, D439, does not).
 
@@ -21,6 +25,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from aibi.core.schema.pack_api import JsonSchema
+from aibi.packs.onco.meta import FILTER_MOST
 
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
@@ -105,6 +110,33 @@ TABLE: JsonSchema = MappingProxyType(
             "meta": {"enum": list(PAIRS)},
             "stable_id": {"type": "string", "minLength": 1, "maxLength": 200},
             "case_list_category": {"type": "string", "minLength": 1, "maxLength": 64},
+            "variant_classification_filter": {
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "properties": {"default": {"const": True}},
+                        "required": ["default"],
+                        "additionalProperties": False,
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "listed": {
+                                "type": "array",
+                                "maxItems": FILTER_MOST,
+                                "uniqueItems": True,
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": FILTER_MOST,
+                                },
+                            }
+                        },
+                        "required": ["listed"],
+                        "additionalProperties": False,
+                    },
+                ]
+            },
         },
         "additionalProperties": False,
     }
