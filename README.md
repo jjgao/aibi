@@ -89,8 +89,8 @@ its coverage by the samples' `NA` patterns, `cna_assignment` and `cna_groups`, w
 row per sample and a column per profile's panel, `NA` unknown, with no coverage yet, so that it
 answers whether a sample was given a panel, TRUE or UNKNOWN, never FALSE, SPEC D447), restarting the
 server first if it is running.
-A cohort over such a study can be written with the pack's `onco.genomic` leaf (pack 0.16.0, SPEC
-D455, D456, D457), `{"kind": "onco.genomic", "q": "TP53: MUT; ERBB2: AMP; ALK: FUSION"}`: a subset of cBioPortal's
+A cohort over such a study can be written with the pack's `onco.genomic` leaf (pack 0.17.0, SPEC
+D455, D456, D457, D458), `{"kind": "onco.genomic", "q": "TP53: MUT; ERBB2: AMP; ALK: FUSION"}`: a subset of cBioPortal's
 OQL (`MUT`, `MISSENSE`, `NONSENSE`, `NONSTART`, `NONSTOP`, `FRAMESHIFT`, `INFRAME`, `SPLICE`, `TRUNC`,
 `PROMOTER`, `AMP`, `GAIN`, `HETLOSS`, `HOMDEL` and `FUSION`; anything else is refused with a reason),
 leaving out the classes cBioPortal's loader skips: the leaf's `skip` where it names some, else the
@@ -101,6 +101,12 @@ did not assess for the gene is UNKNOWN, not FALSE. At the patients each table a 
 itself: a patient is TRUE if one of its samples is, and FALSE if one of its samples was assessed for
 that table and every sample assessed for it is FALSE, and the terms are joined by OR.
 A sample profiled for mutations alone is UNKNOWN for `MUT AMP`, where cBioPortal calls it profiled and unaltered.
+`MUT_PROFILED` and `SV_PROFILED` ask whether a sample's panel for the data type lists the gene, as the
+study's panel definitions spell it (an alias or a previous symbol is FALSE everywhere): they are answered
+only where every sample of the study has a defined panel for the data type (the table's `all_assessed`,
+from 0.17.0), and otherwise refused, as are `CNA_PROFILED`, a bare `PROFILED` and a leaf mixing them
+with alteration terms. A wild-type question is two leaves: `{"all": [<TP53: MUT_PROFILED>, {"not":
+<TP53: MUT>}]}`.
 From 0.16.0 the importer declares that every patient of the patient file has a sample (the coverage
 `cov:samples.patient_id`, `parents: "all"`), unless a patient has none, which an import note counts, so
 every question through the samples, clinical ones included, can close FALSE at a patient; a study

@@ -6,12 +6,13 @@
 - ``validate_descriptors`` refuses ``onco.TYPE_OF_CANCER`` at
   ``/dataset/extensions/onco/type_of_cancer`` when the dataset's member is present and not a code
   the ``OncoTree`` validator accepts (``ontology.oncotree``: its form, as written, any case); and,
-  for each member the ``onco.genomic`` leaf requires (``required.REQUIRED``, D456), its code
-  (``onco.FILTER_MEMBER`` for the mutations table's ``variant_classification_filter``) at
-  ``/<descriptor id>/extensions/onco/<member>`` where a descriptor other than the member's table
-  holds the member, or the table holds a value its check refuses. It binds an operator's edit in a
-  session as well as an import. The dataset's member is served as written (D407): the study's own
-  spelling, ``mixed`` or ``MIXED``, is kept.
+  for each member the ``onco.genomic`` leaf requires (``required.REQUIRED``, D456, D458), its code
+  (``onco.FILTER_MEMBER`` for the mutations table's ``variant_classification_filter``,
+  ``onco.ASSESSED_MEMBER`` for an ``all_assessed`` flag) at
+  ``/<descriptor id>/extensions/onco/<member>`` where a descriptor other than the tables the
+  member is required on holds it, or such a table holds a value its check refuses. It binds an
+  operator's edit in a session as well as an import. The dataset's member is served as written
+  (D407): the study's own spelling, ``mixed`` or ``MIXED``, is kept.
 
 Both are total: they read only exact built-in values, and catch nothing.
 """
@@ -23,7 +24,7 @@ from aibi.core.schema.pack_api import ImportResult, ImportSource, Refusals, Rele
 from aibi.core.schema.refusals import Refusal
 from aibi.packs.onco.facets import PACK_ID
 from aibi.packs.onco.ontology import oncotree
-from aibi.packs.onco.required import REQUIRED
+from aibi.packs.onco.required import REQUIRED, tables
 
 TYPE_OF_CANCER = "type_of_cancer"
 POINTER = f"/dataset/extensions/{PACK_ID}/{TYPE_OF_CANCER}"
@@ -58,30 +59,32 @@ class OncoValidator:
 
 
 def _required(release: ReleaseView) -> Refusals:
-    """The members the leaf requires (``required.REQUIRED``): on their own table alone, each a
-    value its check accepts."""
+    """The members the leaf requires (``required.REQUIRED``): each on the tables it is required
+    on alone, each a value its entry's check accepts. A member name required on several tables
+    (the ``all_assessed`` flags) is held on each by that table's entry."""
     found: list[Refusal] = []
+    names = list(dict.fromkeys(r.member for r in REQUIRED))
     for key in sorted(release.descriptors):
         members = release.descriptors[key].extensions.get(PACK_ID)
         if members is None:
             continue
-        for required in REQUIRED:
-            if required.member not in members:
+        for name in names:
+            if name not in members:
                 continue
-            if key != required.table:
-                why = f"The {required.member} member belongs to the {required.table} table alone"
-            elif not required.check(members[required.member]):
-                why = (
-                    f"The {required.member} member is not one the pack writes: "
-                    "default true, or a sorted list of distinct classes of printable ASCII, "
-                    "none holding a comma or a backslash"
-                )
+            owners = [r for r in REQUIRED if r.member == name]
+            own = [r for r in owners if r.table == key]
+            if not own:
+                where = " and ".join(tables(name))
+                kind = "table" if len(owners) == 1 else "tables"
+                why = f"The {name} member belongs to the {where} {kind} alone"
+                code = owners[0].invalid
+            elif not own[0].check(members[name]):
+                why = f"The {name} member is not one the pack writes: {own[0].written}"
+                code = own[0].invalid
             else:
                 continue
-            pointer = f"/{escape_token(key)}/extensions/{PACK_ID}/{required.member}"
-            found.append(
-                Refusal(code=f"{PACK_ID}.{required.invalid}", path=pointer, message=[text(why)])
-            )
+            pointer = f"/{escape_token(key)}/extensions/{PACK_ID}/{name}"
+            found.append(Refusal(code=f"{PACK_ID}.{code}", path=pointer, message=[text(why)]))
     return found
 
 

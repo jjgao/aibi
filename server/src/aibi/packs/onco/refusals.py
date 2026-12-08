@@ -123,6 +123,12 @@ Code = Literal[
     "FILTER_ITEM",
     "FILTER_MEMBER",
     "GENOMIC_FILTER_UNKNOWN",
+    "GENOMIC_MIXED_PROFILED",
+    "GENOMIC_CNA_PROFILED",
+    "GENOMIC_NO_COVERAGE",
+    "GENOMIC_NOT_ASSESSED",
+    "GENOMIC_ASSESSED_UNKNOWN",
+    "ASSESSED_MEMBER",
 ]
 CODES: tuple[Code, ...] = get_args(Code)
 """Every code the pack refuses with, without its ``onco.`` prefix: discovery's eleven (M4.2a-1a),
@@ -142,7 +148,10 @@ M4.2b-2a's (D447): the gene panel matrix's ``STABLE_ID_KEYS``, ``DUPLICATE_SAMPL
 ``GENOMIC_NO_TABLE`` and ``GENOMIC_CNA_UNASSERTED`` (``genomic``), raised by the compiler, not the
 importer: a second regime, below; then M4.3 slice 2a's (D456): the mutation meta's ``META_LOAD``,
 ``FILTER_READING``, ``FILTER_ITEMS`` and ``FILTER_ITEM`` (``meta.loader_filter``), the validator's
-``FILTER_MEMBER`` (``validators``) and the compiler's ``GENOMIC_FILTER_UNKNOWN`` (``genomic``).
+``FILTER_MEMBER`` (``validators``) and the compiler's ``GENOMIC_FILTER_UNKNOWN`` (``genomic``);
+then M4.3 slice 2c's (D458): the compiler's ``GENOMIC_MIXED_PROFILED``, ``GENOMIC_CNA_PROFILED``,
+``GENOMIC_NO_COVERAGE``, ``GENOMIC_NOT_ASSESSED`` and ``GENOMIC_ASSESSED_UNKNOWN`` (``genomic``)
+and the validator's ``ASSESSED_MEMBER`` (``validators``).
 ``UNREADABLE_ROWS`` is the settled list's code for a clinical file the core's parse would read
 otherwise than the pack's reader; no input reaches it (the parse
 differential of the pack's tests holds the two readers to one reading), so nothing raises it."""

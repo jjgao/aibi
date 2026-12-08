@@ -24,7 +24,7 @@ from typing import Any
 from aibi.core.schema.descriptors import ConceptDescriptor
 from aibi.core.schema.pack_api import PackRegistry
 
-MANIFEST = {"id": "onco", "version": "0.16.0", "results_version": 3, "requires_core": ">=0.0.1"}
+MANIFEST = {"id": "onco", "version": "0.17.0", "results_version": 3, "requires_core": ">=0.0.1"}
 
 TEXTS = {
     "onco:patient": ("Patient", "Rows are patients: the people a study follows."),
@@ -660,6 +660,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 },
             ]
         },
+        "all_assessed": {"type": "boolean"},
     },
     "column": {
         "attribute_priority": {"type": "integer", "minimum": -1, "maximum": 2**53 - 1},

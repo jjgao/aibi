@@ -549,7 +549,7 @@ def test_the_table_is_declared_from_the_format(world: Any, registry: PackRegistr
     assert table.fields.maps_to is not None
     assert table.fields.maps_to.concept == "onco:structural_variant_site"
     assert table.fields.withhold_under_k is True
-    assert table.extensions["onco"] == {"meta": "STRUCTURAL_VARIANT:SV"}
+    assert table.extensions["onco"] == {"meta": "STRUCTURAL_VARIANT:SV", "all_assessed": False}
     assert table.fields.source is not None
     source = table.fields.source.model_dump(mode="json", exclude_none=True)
     assert source == {"kind": "pack", "name": SITES, "original_name": "data_sv.txt"}
@@ -623,6 +623,12 @@ def test_the_notes_are_a_site_less_build_s(
         assert not any(SITES in said for said in notes_said(found.notes))
 
 
+ASSESSED = (
+    "Whether every sample of the sample file is assigned a defined gene panel by its gene panel "
+    "matrix structural_variants cell (none NA, WGS, WXS, WXS/WGS or an id with no definition, "
+    "none missing from the matrix), read from the matrix and the sample file, never from a site "
+    "row (D458)"
+)
 SAMPLE_ID_FORMAT = "cBioPortal's structural variant format: a sample's id"
 SITE_FORMAT = (
     "cBioPortal's structural variant format: the event's site the row is, 1 for its Site1 columns "
@@ -643,7 +649,7 @@ SITE_DESCRIPTORS: dict[str, tuple[dict[str, Any], dict[str, tuple[str, str | Non
     "structural_variant_sites": (
         {
             "label": "Structural variant sites",
-            "extensions": {"onco": {"meta": "STRUCTURAL_VARIANT:SV"}},
+            "extensions": {"onco": {"meta": "STRUCTURAL_VARIANT:SV", "all_assessed": False}},
             "kind": "table",
             "id": "structural_variant_sites",
             "version": 1,
@@ -660,6 +666,7 @@ SITE_DESCRIPTORS: dict[str, tuple[dict[str, Any], dict[str, tuple[str, str | Non
             },
         },
         {
+            "/extensions/onco/all_assessed": ("imported", ASSESSED),
             "/extensions/onco/meta": ("imported", None),
             "/fields/grain": ("imported", FORMAT),
             "/fields/maps_to": ("imported", FORMAT),
@@ -802,14 +809,15 @@ def _site_id(found: str) -> bool:
 
 def test_the_site_table_s_six_descriptors_are_pinned(tmp_path: Path) -> None:
     """Every field and curation entry of the site table, its four columns and its relationship,
-    as a literal: nothing of them depends on the rows, so the literal holds for any study."""
+    as a literal: nothing of them depends on the rows, so the literal holds for any study of the
+    corpus (none with a gene panel matrix, so the table's ``all_assessed`` is false, D458)."""
     c = corpus()
     for name, rows in (("m", [c.row(**x) for x in SHAPE_ROWS]), ("e", []), ("p", [c.R1])):
         result = checked(put(tmp_path / name, c.data(c.sv(rows))))
         assert _entries(result, _site_id) == SITE_DESCRIPTORS, name
         for descriptor in result.descriptors:
             if _site_id(descriptor.id):
-                assert {e.by for e in descriptor.curation.values()} == {"importer:onco@0.16.0"}
+                assert {e.by for e in descriptor.curation.values()} == {"importer:onco@0.17.0"}
 
 
 SV_NAMES = ("data_structural_variants.txt", "Data_SV.tsv", "data sv.txt", "data sv \u00e9.txt")
@@ -1210,8 +1218,9 @@ SERVER = HERE.parents[2]
 REPORT = SERVER.parent / ".github" / "scripts" / "siteclass_report.py"
 CLASS_TEST = "test_no_surface_under_k_splits_what_a_site_less_build_serves_alike"
 COVERAGE_CLASS_TEST = "test_no_surface_under_k_splits_what_a_coverage_less_build_serves_alike"
-"""The site table's class test (D452) and its coverage's (D454), named apart so that the report
-check sees each."""
+FLAG_CLASS_TEST = "test_the_flag_and_sv_profiled_serve_no_site_row_under_k"
+"""The site table's class test (D452), its coverage's (D454) and its flag's (D458), named apart so
+that the report check sees each."""
 
 
 def _report_xml(path: Path, cases: Sequence[tuple[str, str]]) -> Path:
@@ -1227,26 +1236,28 @@ def test_the_siteclass_job_s_report_check_refuses_all_but_a_whole_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``siteclass_report.py``, run from ``server/`` as the job runs it: it expects every test
-    function of ``tests/packs/onco/siteclass`` (the site table's class test and its coverage's),
-    and passes a report of both passed; it fails (exit 1) on one of them alone, a skipped, failed
-    or errored case, a pass with a teardown error, an empty report, another test's name or the
-    name with a suffix, and a missing report."""
+    function of ``tests/packs/onco/siteclass`` (the site table's class test, its coverage's and its
+    flag's), and passes a report of all three passed; it fails (exit 1) on one or two of them
+    alone, a skipped, failed or errored case, a pass with a teardown error, an empty report,
+    another test's name or the name with a suffix, and a missing report."""
     script = _load_path(REPORT, "siteclass_report")
     monkeypatch.chdir(SERVER)
-    assert script.expected() == {CLASS_TEST, COVERAGE_CLASS_TEST}
+    assert script.expected() == {CLASS_TEST, COVERAGE_CLASS_TEST, FLAG_CLASS_TEST}
     other = (COVERAGE_CLASS_TEST, "")
+    flag = (FLAG_CLASS_TEST, "")
     passed = (CLASS_TEST, "")
-    assert script.main(str(_report_xml(tmp_path / "pass.xml", [passed, other]))) == 0
+    assert script.main(str(_report_xml(tmp_path / "pass.xml", [passed, other, flag]))) == 0
     assert script.main(str(_report_xml(tmp_path / "one.xml", [passed]))) == 1
-    assert script.main(str(_report_xml(tmp_path / "other.xml", [other]))) == 1
+    assert script.main(str(_report_xml(tmp_path / "other.xml", [other, flag]))) == 1
+    assert script.main(str(_report_xml(tmp_path / "two.xml", [passed, other]))) == 1
     broken = {
-        "skipped": [(CLASS_TEST, "<skipped/>"), other],
-        "failed": [(CLASS_TEST, "<failure/>"), other],
-        "errored": [(CLASS_TEST, "<error/>"), other],
-        "a pass and a teardown error": [passed, other, (CLASS_TEST, "<error/>")],
+        "skipped": [(CLASS_TEST, "<skipped/>"), other, flag],
+        "failed": [(CLASS_TEST, "<failure/>"), other, flag],
+        "errored": [(CLASS_TEST, "<error/>"), other, flag],
+        "a pass and a teardown error": [passed, other, flag, (CLASS_TEST, "<error/>")],
         "empty": [],
-        "another test": [("test_something_else", ""), other],
-        "a suffix": [(CLASS_TEST + "_suffix", ""), other],
+        "another test": [("test_something_else", ""), other, flag],
+        "a suffix": [(CLASS_TEST + "_suffix", ""), other, flag],
     }
     for name, cases in broken.items():
         assert script.main(str(_report_xml(tmp_path / "broken.xml", cases))) == 1, name

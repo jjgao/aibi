@@ -56,7 +56,7 @@ DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
 MODULE = "aibi.packs.onco.genomic"
 COVERAGE = "cov:samples.patient_id"
 RELATIONSHIP = "rel:samples.patient_id"
-BY = "importer:onco@0.16.0"
+BY = "importer:onco@0.17.0"
 CLAIM = "Every patient of the patient file has a sample in the sample file (D457)"
 
 
@@ -545,7 +545,8 @@ def test_the_lift_changes_no_sample_and_every_patient_key(
     samples the resolved clause (its canonical document, so its key) and every sample's answer are
     the same, on every answered case of the predictor on studies ``a``, ``b`` and ``c``; at the
     patients the resolved clauses differ (the lift is in the key of an intermediate question); and
-    every ``exists`` of the expansion, each member of an ``any`` among them, is lifted."""
+    every ``exists`` and ``covered`` of the expansion (D458), each member of an ``any`` among them,
+    is lifted."""
     from aibi.core.engine.resolve import PackView
     from aibi.core.engine.resolved import document
     from aibi.core.schema.document import PackLeaf
@@ -553,9 +554,15 @@ def test_the_lift_changes_no_sample_and_every_patient_key(
     genomic = importlib.import_module(MODULE)
     p, o = predictor(), oracle()
     lifted = genomic._exists
+    lifted_covered = genomic._covered
 
     def unlifted(table: str, where: list[dict[str, JsonValue]]) -> dict[str, JsonValue]:
         found = dict(lifted(table, where))
+        assert found.pop("lift") == "assessed"
+        return found
+
+    def unlifted_covered(table: str, column: str, gene: str) -> dict[str, JsonValue]:
+        found = dict(lifted_covered(table, column, gene))
         assert found.pop("lift") == "assessed"
         return found
 
@@ -574,18 +581,20 @@ def test_the_lift_changes_no_sample_and_every_patient_key(
             patient = _resolved(release, leaf, "patients", registry)
             answers = _answers(release, leaf, "samples", registry)
             monkeypatch.setattr(genomic, "_exists", unlifted)
+            monkeypatch.setattr(genomic, "_covered", unlifted_covered)
             try:
                 bare_sample = _resolved(release, leaf, "samples", registry)
                 bare_patient = _resolved(release, leaf, "patients", registry)
                 bare_answers = _answers(release, leaf, "samples", registry)
             finally:
                 monkeypatch.setattr(genomic, "_exists", lifted)
+                monkeypatch.setattr(genomic, "_covered", lifted_covered)
             assert [document(c) for c in sample.clauses] == [
                 document(c) for c in bare_sample.clauses
             ], (name, case.q)
             assert answers == bare_answers, (name, case.q)
             compiled = genomic.GenomicLeaf().compile(
-                PackLeaf.model_validate(leaf), PackView.of(release), "0.16.0"
+                PackLeaf.model_validate(leaf), PackView.of(release), "0.17.0"
             )
             (written,) = [
                 c.model_dump(mode="json", by_alias=True, exclude_defaults=True) for c in compiled
@@ -790,10 +799,11 @@ def test_the_memberships_at_the_patients_are_disclosed_as_without_the_coverage(
 
 
 def test_the_summary_states_the_patients_conditionally(onco: ModuleType) -> None:
-    """The seventh sentence: TRUE if a sample is; FALSE only where the release declares the
+    """The patients' sentence (the summary's last but one, the profiled terms' after it, D458):
+    TRUE if a sample is; FALSE only where the release declares the
     patient coverage; TRUE or UNKNOWN only on a release without it (D457 iv)."""
     genomic = importlib.import_module(MODULE)
-    sentence = genomic.SUMMARY[-1]
+    sentence = genomic.SUMMARY[-2]
     assert sentence.startswith("At the patients")
     assert "where the release declares the patient coverage, FALSE" in sentence
     assert "each term is read by its table" in sentence

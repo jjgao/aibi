@@ -1683,8 +1683,14 @@ def test_the_refusal_codes_are_pinned() -> None:
         "FILTER_ITEM",
         "FILTER_MEMBER",
         "GENOMIC_FILTER_UNKNOWN",
+        "GENOMIC_MIXED_PROFILED",
+        "GENOMIC_CNA_PROFILED",
+        "GENOMIC_NO_COVERAGE",
+        "GENOMIC_NOT_ASSESSED",
+        "GENOMIC_ASSESSED_UNKNOWN",
+        "ASSESSED_MEMBER",
     )
-    assert len(importlib.import_module(REFUSALS).CODES) == 93
+    assert len(importlib.import_module(REFUSALS).CODES) == 99
 
 
 # --- Sentinel: no value a file holds is shown -----------------------------------------------------
