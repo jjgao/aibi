@@ -13,7 +13,8 @@ filter from the rows, a site row dropped) cannot pass both sides. Its inputs are
 truth, written here as literals: each sample's two matrix cells (they differ for most samples),
 the definitions, each event's two site symbols (with an Entrez id where the symbol is spelled as
 no value, as the SV reader requires of an event that names a gene at one site only) and its
-status, with the four spellings of no value, and the patients' samples.
+status, with the four spellings of no value, and the patients' samples. At the patients the pack's
+patient coverage (``parents: "all"``, D457) closes every patient, before and after.
 """
 
 import itertools
@@ -83,7 +84,6 @@ PATIENT: dict[str, list[str]] = {
     "Q7": ["S11"],
     "Q8": ["S12", "S13"],
     "Q9": ["S14", "S15", "S16"],
-    "Q10": [],
 }
 NULL = frozenset({"", "NA", "Unknown", "0"})
 """The four spellings of no value of a site's symbol and of the status (D445, D452)."""
@@ -261,8 +261,8 @@ def flags_of(vs: list[V]) -> frozenset[str]:
 
 
 def patient_q(where: list[Clause], outer: str, lift: str, patient: str, after: bool) -> V:
-    """patient -> samples (no coverage: never closed, NO_INFORMATION) -> sites, ``some`` inside;
-    ``outer`` ``some`` or ``every``."""
+    """patient -> samples (the pack's patient coverage, ``parents: "all"``, D457: every patient
+    closed) -> sites, ``some`` inside; ``outer`` ``some`` or ``every``."""
     children = [sample_q(where, "some", 1, s, after) for s in PATIENT[patient]]
     kept, dropped = lifted(children, lift)
     true = [v for v in kept if v.t == T]
@@ -270,7 +270,7 @@ def patient_q(where: list[Clause], outer: str, lift: str, patient: str, after: b
     maybe = [v for v in kept if v.t == U]
 
     def unknown(reasons: set[str]) -> V:
-        return of(U, reasons | {"NO_INFORMATION"}, flags_of(maybe + dropped))
+        return of(U, reasons, flags_of(maybe + dropped))
 
     if outer == "every":
         if false:
@@ -279,12 +279,14 @@ def patient_q(where: list[Clause], outer: str, lift: str, patient: str, after: b
             return unknown({"NOT_COVERED"})
         if maybe:
             return unknown(set().union(*(v.r for v in maybe)))
-        return unknown(set())
+        return of(T, flags=flags_of(kept + dropped))
     if true:
         return of(T, flags=flags_of(true))
     if maybe:
         return unknown(set().union(*(v.r for v in maybe)))
-    return unknown({"NOT_COVERED"} if not kept else set())
+    if not kept:
+        return unknown({"NOT_COVERED"})
+    return of(F, flags=flags_of(kept + dropped))
 
 
 def covered_sample(scope: list[str] | None, sample: str, after: bool) -> V:

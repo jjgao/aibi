@@ -12,7 +12,8 @@ the wrong way) cannot pass both sides. Its inputs are the studies' truth, writte
 literals: each sample's MAF rows (symbol, class, status, with the spellings of no value and the
 assumed tokens), the gene panel definitions and matrix cells, the discrete copy-number cells, the
 structural variant events and the patients; and, per study, whether the importer builds the MAF's
-coverage (which ``test_genomic_oracle`` holds against the descriptors).
+coverage (which ``test_genomic_oracle`` holds against the descriptors). At the patients every clause
+is lifted ``assessed`` over the pack's patient coverage, ``parents: "all"`` (D457).
 
 A case's entries are read from its ``q`` by the simplest reading of the grammar (split at ``;``,
 then at ``:``, then at spaces), never by the pack's parser.
@@ -313,7 +314,6 @@ A_PATIENTS: dict[str, list[str]] = {
     "Q13": ["S20"],
     "Q14": ["S21", "S22"],
     "Q15": ["S23"],
-    "Q16": [],
 }
 DEFINITIONS = {
     "P1": ["TP53", "TERT", "KRAS", "CDKN2A", "ERBB2", "ALK", "EML4"],
@@ -745,14 +745,20 @@ def member_sample(study: Study, member: Member, sample: str, skip: Regime) -> V:
 
 
 def member_patient(study: Study, member: Member, patient: str, skip: Regime) -> V:
-    """patient -> samples (no coverage declared: never closed) -> rows, ``some``/``some``,
-    ``strict`` (§6.5 step 7: only ``OUT_OF_SCOPE`` children dropped, which none is here)."""
+    """patient -> samples (the pack's patient coverage, ``parents: "all"``: closed, D457) -> rows,
+    ``some``/``some``, ``assessed`` (the leaf's lift): a child UNKNOWN for ``NOT_COVERED`` alone is
+    dropped (§6.5 step 3); TRUE if a kept child is, UNKNOWN with the kept UNKNOWNs' reasons if one
+    is, UNKNOWN(NOT_COVERED) if none is kept, else FALSE (steps 4, 5)."""
     children = [member_sample(study, member, s, skip) for s in study.patients[patient]]
-    if any(v.t == T for v in children):
+    kept = [v for v in children if not (v.t == U and v.r <= {"NOT_COVERED", "OUT_OF_SCOPE"})]
+    if any(v.t == T for v in kept):
         return of(T)
-    maybe = [v for v in children if v.t == U]
-    extra = {"NO_INFORMATION"} | (set() if children else {"NOT_COVERED"})
-    return of(U, frozenset().union(*(v.r for v in maybe), extra))
+    maybe = [v for v in kept if v.t == U]
+    if maybe:
+        return of(U, frozenset().union(*(v.r for v in maybe)))
+    if not kept:
+        return of(U, {"NOT_COVERED"})
+    return of(F)
 
 
 def refusal(study: Study, entries: list[tuple[str, frozenset[str]]], skip: Regime) -> str | None:

@@ -392,46 +392,72 @@ def test_each_category_of_the_class_is_the_predictor_s(
     assert checked > 0
 
 
-def test_d448_s_patient_unit_sentences_hold_over_the_predictor() -> None:
-    """D448's owner-facing patient-unit sentences (errata v1), each checked over the predictor's
-    every patient-unit case after the coverage (the predictor being held equal to the engine):
-    no question whose outer quantifier is ``some`` (or a count) closes FALSE, nor its negation
-    TRUE, under either lift; ``[every, some]`` closes FALSE for some patients; ``covered`` closes
-    FALSE under ``strict`` for some and never closes under ``assessed``; ``assessed`` answers
-    NOT_COVERED where every sample is dropped; and for survival's "TP53-mutant or not" the second
-    arm (``not exists TP53``) holds no patient before or after, the first losing the patients
-    whose only TP53 rows have a missing-coded status (``UNKNOWN``, ``N/A``); an empty or ``NA``
-    status is the assumed ``Somatic`` (D450), so its patients (Q5, Q22) keep their TRUE."""
+def test_d457_s_patient_unit_sentences_hold_over_the_predictor() -> None:
+    """D448's patient-unit sentences as D457 amends them (the pack's patient coverage,
+    ``parents: "all"``), each checked over the predictor's every patient-unit case (the predictor
+    being held equal to the engine): before the MAF's coverage no question whose outer quantifier
+    is ``some`` over a ``some`` closes FALSE at a patient, nor its negation TRUE, under either lift
+    (a sample is TRUE or UNKNOWN(NO_INFORMATION), which no lift drops; a count of two samples now
+    closes FALSE on a patient with one sample and none UNKNOWN, and an inner ``every`` on a
+    patient whose every sample is FALSE); after it a patient closes
+    FALSE under ``assessed`` where a sample was assessed and every assessed sample is FALSE, and
+    under ``strict`` only where every sample is FALSE; ``assessed`` answers NOT_COVERED where
+    every sample is dropped; ``covered`` under ``assessed`` is TRUE where a sample is covered and
+    FALSE where none is; and for survival's "TP53-mutant or not" the second arm (``not exists
+    TP53``) holds no patient before the coverage and, after it, the patients whose assessed
+    samples hold no TP53 row, the first arm losing the patients whose only TP53 rows have a
+    missing-coded status (``UNKNOWN``, ``N/A``); an empty or ``NA`` status is the assumed
+    ``Somatic`` (D450), so its patients (Q5, Q22) keep their TRUE."""
     p = predictor()
-    before = {(c.unit, c.shape): c for c in p.cases(False)}
-    every_false, covered_false = set(), set()
-    for case in p.cases(True):
-        if case.unit != "patients" or case.refused is not None:
-            continue
-        negated = case.shape.startswith("not ")
-        for patient in p.PATIENT:
-            answer = p.render(case.answer(patient))
-            if "exists[" in case.shape:
-                outer = case.shape.split("[", 1)[1].split(",", 1)[0]
-                if outer.startswith("some"):
+    for after in (False, True):
+        for case in p.cases(after):
+            if case.unit != "patients" or case.refused is not None:
+                continue
+            negated = case.shape.startswith("not ")
+            assessed = "assessed" in case.shape
+            for patient in p.PATIENT:
+                answer = p.render(case.answer(patient))
+                if "exists[" not in case.shape:
+                    if after and assessed:
+                        assert not answer.startswith("U("), (case.shape, patient, answer)
+                    continue
+                outer, inner = case.shape.split("[", 1)[1].split(";", 1)[0].split(",")
+                if outer == "some" and inner.startswith("some") and not after:
                     closed = "TRUE" if negated else "FALSE"
                     assert not answer.startswith(closed), (case.shape, patient, answer)
-                if outer == "every" and not negated and answer.startswith("FALSE"):
-                    every_false.add(patient)
-            elif "assessed" in case.shape:
-                assert answer.startswith("U("), (case.shape, patient, answer)
-            elif not negated and answer.startswith("FALSE"):
-                covered_false.add(patient)
-    assert every_false
-    assert covered_false
-    shape = "exists[some,some; strict; nested](hugo_symbol=TP53)"
-    arms: list[set[str]] = []
-    for after in (False, True):
-        cases = {c.shape: c for c in p.cases(after) if c.unit == "patients"}
-        negation = cases["not " + shape]
-        assert [q for q in p.PATIENT if p.render(negation.answer(q)) == "TRUE"] == []
-        arms.append({q for q in p.PATIENT if p.render(cases[shape].answer(q)) == "TRUE"})
-    assert arms[1] <= arms[0]
-    assert arms[0] - arms[1] == {"Q8", "Q24"}
-    assert {"Q5", "Q22"} <= arms[1]
-    assert before
+    after = {c.shape: c for c in p.cases(True) if c.unit == "patients"}
+    shape = "exists[some,some; {}; nested](hugo_symbol=TP53)"
+
+    def holding(written: str) -> set[str]:
+        return {q for q in p.PATIENT if p.render(after[written].answer(q)) == "FALSE"}
+
+    assert holding(shape.format("assessed")) == {"Q1", "Q2", "Q6", "Q11", "Q23"}
+    assert holding(shape.format("strict")) == {"Q6", "Q11", "Q23"}
+    dropped = {
+        q
+        for q in p.PATIENT
+        if p.render(after[shape.format("assessed")].answer(q)) == "U(NOT_COVERED)"
+    }
+    assert dropped == {"Q12", "Q17", "Q18"}
+    covered = after["covered[assessed]"]
+    assert {q for q in p.PATIENT if p.render(covered.answer(q)) == "FALSE"} == {
+        "Q4",
+        "Q16",
+        "Q17",
+        "Q18",
+        "Q19",
+    }
+    for lift in ("strict", "assessed"):
+        arms: list[set[str]] = []
+        seconds: list[set[str]] = []
+        for when in (False, True):
+            cases = {c.shape: c for c in p.cases(when) if c.unit == "patients"}
+            written = shape.format(lift)
+            negation = cases["not " + written]
+            seconds.append({q for q in p.PATIENT if p.render(negation.answer(q)) == "TRUE"})
+            arms.append({q for q in p.PATIENT if p.render(cases[written].answer(q)) == "TRUE"})
+        assert seconds[0] == set()
+        assert seconds[1] == holding(shape.format(lift))
+        assert arms[1] <= arms[0]
+        assert arms[0] - arms[1] == {"Q8", "Q24"}
+        assert {"Q5", "Q22"} <= arms[1]

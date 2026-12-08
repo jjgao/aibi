@@ -17,7 +17,7 @@ from aibi.packs.onco.schemas import SCHEMAS
 from aibi.packs.onco.validators import OncoValidator
 
 PACK = Pack(
-    manifest=PackManifest(id=PACK_ID, version=VERSION, results_version=2, requires_core=">=0.0.1"),
+    manifest=PackManifest(id=PACK_ID, version=VERSION, results_version=3, requires_core=">=0.0.1"),
     concepts=CONCEPTS,
     ontology_systems=SYSTEMS,
     extension_schemas=SCHEMAS,
