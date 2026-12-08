@@ -218,7 +218,7 @@ uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454): ~5 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
-uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455, D456): 199 s locally, about 3.5 minutes on CI (to be measured by CI)
+uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455, D456): 199 s locally, 134 s on CI
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
