@@ -105,6 +105,10 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
   `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
   `tests/packs/test_imports.py`).
+  The altered-percentage comparison is `compare.existence` over `onco.genomic` predicates (D459:
+  `onco.alteration_frequency` is retired, a reserved identifier); its four forms are one table of
+  formulas in `tests/packs/onco/test_alteration_frequency.py`, held on every study by the
+  `genomic` job's `genomic/test_alteration_frequency_oracle.py`.
 - `web/` (D418): the web bundle's package (React, react-router's hash router, Vite 8), so far a
   skeleton of fixed words: the catalogue entry (`src/catalogue/`, with a lazy not-found screen)
   and the operator entry (`src/operator/`, which reads nothing from its URL: the token's shell,
@@ -228,7 +232,7 @@ uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454, D458): ~8 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
-uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle (D455-D457): 140 s locally, 134 s on CI at D456
+uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle and D459's table (D455-D459): 319 s locally (149 s the table, 143 s the leaf's oracle, 25 s its shape brute force), 134 s on CI at D456
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 

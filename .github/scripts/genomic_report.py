@@ -39,11 +39,11 @@ def main(report: str) -> int:
     if not want or len(passed) != len(cases) or not want <= ran:
         missing = ", ".join(sorted(want - ran)) or "none"
         print(
-            f"::error title=Genomic oracle tests incomplete::{len(passed)} of {len(cases)} cases passed "
+            f"::error title=Genomic tests incomplete::{len(passed)} of {len(cases)} cases passed "
             f"in {report}; {len(want)} test functions are in {TESTS}; not run: {missing}"
         )
         return 1
-    print(f"{len(passed)} cases of {len(want)} genomic oracle tests passed")
+    print(f"{len(passed)} cases of {len(want)} genomic tests passed")
     return 0
 
 
