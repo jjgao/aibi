@@ -107,6 +107,10 @@ only where every sample of the study has a defined panel for the data type (the 
 from 0.17.0), and otherwise refused, as are `CNA_PROFILED`, a bare `PROFILED` and a leaf mixing them
 with alteration terms. A wild-type question is two leaves: `{"all": [<TP53: MUT_PROFILED>, {"not":
 <TP53: MUT>}]}`.
+The altered percentage is `compare.existence` over such leaves (SPEC D459; there is no
+`onco.alteration_frequency` analysis): `TP53: MUT` over the units for which it is known, `TP53:
+MUT_PROFILED`, the wild-type pair, or `{"not": <TP53: MUT>}` over a cohort restricted to `TP53:
+MUT_PROFILED`.
 From 0.16.0 the importer declares that every patient of the patient file has a sample (the coverage
 `cov:samples.patient_id`, `parents: "all"`), unless a patient has none, which an import note counts, so
 every question through the samples, clinical ones included, can close FALSE at a patient; a study

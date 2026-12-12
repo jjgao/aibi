@@ -136,10 +136,11 @@ jobs:
     name: Other tests
     # Every test outside tests/core (the pack suites) but the site table's class test, which is
     # siteclass's, and the onco.genomic leaf's oracle, which is genomic's (D455): the step took
-    # 19.2 minutes on CI at M4.3-1's first run, with the oracle in the genomic job (1.7 minutes);
-    # the step has 25 and the job 30 since v0.8.117 (D340).
+    # 19.2 minutes on CI at M4.3-1's first run, with the oracle in the genomic job (1.7 minutes),
+    # then 23 min 07 s of its 25 at 3c4ef7e and a timeout at 25 minutes at 88fd27c, and M4.4-a's
+    # table adds about 70 s: the step has 30 and the job 35 since v0.8.124 (D340).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: server
@@ -158,7 +159,7 @@ jobs:
         run: uv sync --locked
       - name: Other tests
         id: other
-        timeout-minutes: 25
+        timeout-minutes: 30
         # pytest exits with 5 when it collects no tests, as before the first pack has any.
         run: >-
           uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1
@@ -328,9 +329,10 @@ jobs:
     name: The onco.genomic leaf's oracle
     # The leaf held to its independent predictor on seven studies at both units, the SQL compiler
     # to the evaluator by both of D449's paths, and the shape brute force over every term and
-    # pair of terms (D455): 94 s locally (the oracle 72 s, the shape brute force 19 s), moved
-    # out of the other tests' step to keep its margin, on a runner of its own; the step has 10
-    # minutes and the job 15 (D340).
+    # pair of terms (D455), and D459's table of the altered-percentage forms on seven studies at
+    # both units: 319 s locally (the table 149 s, the oracle 143 s, the shape brute force 25 s),
+    # moved out of the other tests' step to keep its margin, on a runner of its own; the step has
+    # 10 minutes and the job 15 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -349,18 +351,18 @@ jobs:
         run: uv python install
       - name: Install dependencies
         run: uv sync --locked
-      - name: The onco.genomic leaf's oracle and shape brute force (SPEC D455)
+      - name: The onco.genomic leaf's oracle, shape brute force and D459's forms (SPEC D455, D459)
         id: genomic
         timeout-minutes: 10
         run: >-
           uv run pytest tests/packs/onco/genomic -m genomic --durations=0 --tb=short
           -o junit_family=xunit1 --junitxml=reports/genomic.xml
-      - name: Every genomic oracle test ran and passed
+      - name: Every genomic test ran and passed
         run: python3 ../.github/scripts/genomic_report.py reports/genomic.xml
       - name: Failed tests as annotations
         if: failure()
         env:
-          OUTCOMES: "Genomic oracle tests=${{ steps.genomic.outcome }}"
+          OUTCOMES: "Genomic tests=${{ steps.genomic.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   histories:

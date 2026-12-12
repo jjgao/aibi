@@ -1578,6 +1578,7 @@ REPORT = HERE.parents[2].parent / ".github" / "scripts" / "genomic_report.py"
 ORACLE_TESTS = (
     "test_the_engine_is_the_predictor_s",
     "test_no_compile_gives_a_shape_the_coverage_refuses",
+    "test_every_form_is_its_formula_on_every_study",
 )
 
 
@@ -1586,9 +1587,10 @@ def test_the_genomic_job_s_report_check_refuses_all_but_a_whole_pass(
 ) -> None:
     """``genomic_report.py``, run from ``server/`` as the job runs it (the shape of
     ``siteclass_report.py``'s test): it expects every test function of ``tests/packs/onco/genomic``
-    (the oracle and the shape brute force), and passes a report of both passed; it fails (exit 1)
-    on one of them alone, a skipped, failed or errored case, a pass with a teardown error, an
-    empty report, another test's name or the name with a suffix, and a missing report."""
+    (the oracle, the shape brute force and D459's table), and passes a report of all of them
+    passed; it fails (exit 1) on one of them alone, on the others without it, on all but any
+    one of them, a skipped, failed or errored case, a pass with a teardown error, an empty
+    report, another test's name or the name with a suffix, and a missing report."""
     script = _load("genomic_report", REPORT)
     monkeypatch.chdir(HERE.parents[2])
     assert script.expected() == set(ORACLE_TESTS)
@@ -1601,19 +1603,22 @@ def test_the_genomic_job_s_report_check_refuses_all_but_a_whole_pass(
         path.write_text(f"<testsuites><testsuite>{body}</testsuite></testsuites>")
         return str(path)
 
-    first, second = ORACLE_TESTS
-    passed, other = (first, ""), (second, "")
-    assert script.main(report("pass.xml", [passed, other])) == 0
+    first, *rest = ORACLE_TESTS
+    passed, others = (first, ""), [(name, "") for name in rest]
+    assert script.main(report("pass.xml", [passed, *others])) == 0
     assert script.main(report("one.xml", [passed])) == 1
-    assert script.main(report("other.xml", [other])) == 1
+    assert script.main(report("other.xml", others)) == 1
+    for omitted in ORACLE_TESTS:
+        whole = [(name, "") for name in ORACLE_TESTS if name != omitted]
+        assert script.main(report("without.xml", whole)) == 1, omitted
     broken = {
-        "skipped": [(first, "<skipped/>"), other],
-        "failed": [(first, "<failure/>"), other],
-        "errored": [(first, "<error/>"), other],
-        "a pass and a teardown error": [passed, other, (first, "<error/>")],
+        "skipped": [(first, "<skipped/>"), *others],
+        "failed": [(first, "<failure/>"), *others],
+        "errored": [(first, "<error/>"), *others],
+        "a pass and a teardown error": [passed, *others, (first, "<error/>")],
         "empty": [],
-        "another test": [("test_something_else", ""), other],
-        "a suffix": [(first + "_suffix", ""), other],
+        "another test": [("test_something_else", ""), *others],
+        "a suffix": [(first + "_suffix", ""), *others],
     }
     for name, cases in broken.items():
         assert script.main(report("broken.xml", cases)) == 1, name
