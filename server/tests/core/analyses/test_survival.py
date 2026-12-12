@@ -759,6 +759,15 @@ def test_an_invalid_row_in_one_cohort_raises_invalid_excluded(survive: Survive) 
     assert CaveatCode.INVALID_EXCLUDED not in codes(survive([clean, clean]))
 
 
+def test_units_left_out_as_not_applicable_raise_no_unknown_excluded(survive: Survive) -> None:
+    clean = given_rows(spread(12, lambda i: i % 2 == 0))
+    left = given_rows(spread(12, lambda i: i % 2 == 0), NOT_APPLICABLE=2)
+    found = survive([clean, left])
+    assert all(one.n_unknown == 0 for one in found.population)
+    assert CaveatCode.UNKNOWN_EXCLUDED not in codes(found)
+    assert CaveatCode.INVALID_EXCLUDED not in codes(found)
+
+
 def test_the_readback_of_one_cohort_names_no_contrast(check: Check, shop: Shop) -> None:
     [view] = check(document({"old": [OLD]}), shop(survived="origin")).views
     shown = said(view.readback())
