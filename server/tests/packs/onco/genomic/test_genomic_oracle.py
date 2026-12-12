@@ -134,11 +134,17 @@ def study_files(study: Any) -> dict[str, Any]:
         files[f"gene_panels__data_gene_panel_{panel}_DOT_txt"] = body.encode()
     if study.cna is not None:
         n = cna_corpus()
-        header = ("Hugo_Symbol", *study.cna_samples())
+        header: tuple[str, ...] = ("Hugo_Symbol", *study.cna_samples())
         lines = [header] + [
             (gene, *(cells.get(s, "NA") for s in study.cna_samples()))
             for gene, cells in study.cna.items()
         ]
+        if study.cna_rows is not None:
+            header = ("Hugo_Symbol", "Entrez_Gene_Id", *study.cna_samples())
+            lines = [header] + [
+                (gene, entrez, *(cells.get(s, "NA") for s in study.cna_samples()))
+                for gene, entrez, cells in study.cna_rows
+            ]
         files["meta_cna_DOT_txt"] = n.meta()
         files["data_cna_DOT_txt"] = n.tsv(lines)
         files["case_lists__cases_cna_DOT_txt"] = n.cna_list(study.cna_samples())

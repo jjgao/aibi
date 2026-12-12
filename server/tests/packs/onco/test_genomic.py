@@ -875,7 +875,7 @@ def test_what_an_operator_may_change_under_the_leaf(
             column = written["cna_calls.cna"]
             entry = column["curation"]["/fields/maps_to"]
             entry["status"] = status
-            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.17.0"
+            entry["by"] = "operator:Ada" if status == "asserted" else "importer:onco@0.18.0"
             column["fields"]["maps_to"]["concept"] = concept
 
         return edit

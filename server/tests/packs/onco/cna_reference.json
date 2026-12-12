@@ -3008,6 +3008,30 @@
 ],
 "rc": 1
 },
+"dup:entrez_then_symbol_crossed": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
+"dup:half_and_na_in_ignored_row": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
+"dup:ignored_padded_alone_and_bad": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
+"dup:key_of_a_symbol_ignored_row": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
 "dup:leading_zero": {
 "crash": false,
 "crash_file": null,
@@ -3096,6 +3120,29 @@
 "errors": [],
 "rc": 3
 },
+"dup:same_symbol_other_entrez_bad_later": {
+"crash": false,
+"crash_file": null,
+"errors": [
+[
+"cna-value",
+"data_cna.txt"
+]
+],
+"rc": 1
+},
+"dup:same_symbol_other_entrez_same_cells": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
+"dup:same_symbol_same_entrez": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
 "dup:sharp_s": {
 "crash": false,
 "crash_file": null,
@@ -3132,6 +3179,12 @@
 "rc": 1
 },
 "dup:symbol_is_other_entrez": {
+"crash": false,
+"crash_file": null,
+"errors": [],
+"rc": 3
+},
+"dup:third_row_repeats_the_first": {
 "crash": false,
 "crash_file": null,
 "errors": [],

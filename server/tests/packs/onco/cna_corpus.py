@@ -24,7 +24,8 @@ by the three samples and the ``_cna`` case list. The generators:
 - ``cell``: a token in a sample's cell, on a row of a class (``plain``: a symbol alone; ``entrez``:
   a symbol and an Entrez id; ``cyto``: a ``Cytoband`` before them);
 - ``gene``: a row's symbol and Entrez id;
-- ``dup``: pairs of rows the reference keys alike or not, and rows aibi keys alike;
+- ``dup``: pairs of rows the reference keys alike or not, and rows aibi keys alike, and the
+  repeated rows D460 ignores or refuses (``REPEATS``);
 - ``meta``: the CNA meta's values, a second one, its case list, its PD file, the CNA meta naming
   another imported file, and another meta naming the CNA file;
 - ``role``: each line role (a top line, the header, a data line) crossed with hostile atoms;
@@ -636,6 +637,56 @@ def _dups() -> None:
         "repeat_after_bad",
         data(tsv([HEADER, ("TP53", "x", "2", "0"), ("TP53", "0", "0", "0")])),
     )
+    for name, rows in REPEATS:
+        cell("dup", name, data(tsv(rows)))
+
+
+REPEATS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
+    (
+        "same_symbol_same_entrez",
+        (HEADER_E, ("TP53", "7157", "0", "2", "0"), ("TP53", "7157", "2", "-2", "0")),
+    ),
+    (
+        "same_symbol_other_entrez_same_cells",
+        (HEADER_E, ("TP53", "7157", "0", "2", "NA"), ("TP53", "999", "0", "2", "NA")),
+    ),
+    (
+        "same_symbol_other_entrez_bad_later",
+        (HEADER_E, ("TP53", "7157", "0", "2", "0"), ("TP53", "999", "x", "2", "0")),
+    ),
+    (
+        "key_of_a_symbol_ignored_row",
+        (
+            HEADER_E,
+            ("TP53", "7157", "0", "2", "0"),
+            ("TP53", "999", "0", "2", "0"),
+            ("P53", "999", "2", "2", "2"),
+        ),
+    ),
+    (
+        "entrez_then_symbol_crossed",
+        (HEADER_E, ("P53", "7157", "0", "2", "0"), ("7157", "", "2", "2", "2")),
+    ),
+    (
+        "ignored_padded_alone_and_bad",
+        (
+            HEADER_E,
+            ("TP53", "7157", "0", "2", "0"),
+            (" P53", " 7157", " 2", "x", ""),
+            ("", "7157", "2", "2", "2"),
+        ),
+    ),
+    ("half_and_na_in_ignored_row", (HEADER, ("TP53", "0", "2", "0"), ("tp53", "-1.5", "NA", "2"))),
+    (
+        "third_row_repeats_the_first",
+        (HEADER_E, E1, E2, ("P53", "7157", "2", "2", "2"), ("TP53", "7157", "-1", "-1", "-1")),
+    ),
+)
+"""D460's repeated rows: a symbol and Entrez id written alike (ignored by the key), a symbol under
+another Entrez id with the same cells (ignored by the symbol), and with a bad cell (refused); a
+row keyed as a row ignored by its symbol (ignored by the key); an Entrez id then a symbol written
+as it (refused); a repeat padded, named by its Entrez id alone or holding a bad cell (ignored,
+unchecked); ``-1.5`` and ``NA`` only in an ignored row; two repeats of the first row."""
 
 
 # --- meta -----------------------------------------------------------------------------------------

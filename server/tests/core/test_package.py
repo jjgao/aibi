@@ -22,6 +22,18 @@ def test_version_comes_from_the_package_metadata() -> None:
     assert aibi.__version__ == version("aibi")
 
 
+def test_the_specs_status_is_its_newest_changelog_entry() -> None:
+    """The status line names the version of the changelog's newest entry, which are listed newest
+    first, each once (a change to the spec bumps both in the same commit)."""
+    text = (SERVER.parent / "SPEC.md").read_text(encoding="utf-8")
+    (status,) = re.findall(r"^\*\*Status:\*\* Draft v(\S+) \u00b7 \d{4}-\d{2}-\d{2}$", text, re.M)
+    entries = re.findall(r"^- \*\*v(\d+\.\d+\.\d+)\*\* \u2014 ", text, re.M)
+    assert entries
+    assert entries[0] == status
+    order = [tuple(int(part) for part in entry.split(".")) for entry in entries]
+    assert order == sorted(set(order), reverse=True)
+
+
 def _marked(module: Path, marker: str = "million") -> bool:
     """Whether a module assigns ``pytestmark = pytest.mark.<marker>`` at its top level."""
     for node in ast.parse(module.read_text()).body:

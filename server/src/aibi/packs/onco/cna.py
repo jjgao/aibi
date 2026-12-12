@@ -46,16 +46,24 @@ within the cells, the first row's first item in the order below:
    fails over ``FIELD_CHARACTERS``) and ``TOO_MANY_CELLS`` (stricter, below);
 4. the rows' cells. A row's same-outcome gene items first: ``ENTREZ_VALUE`` for an Entrez id
    ``int()`` reads, stripped, as 0 or less (V:822-827), ``NO_GENE`` for a row with neither a
-   symbol nor an Entrez id once stripped (V:830-835); then the rows the reference does not load or
-   check (stricter): ``ENTREZ_VALUE`` for an Entrez id ``int()`` does not read (V:815-821: "will not
-   be loaded", its cells never checked), ``DUPLICATE_GENE`` for a symbol an earlier row holds as
-   written (the table's key) and for a gene the reference keys as an earlier row's (``entrez``
-   stripped, else the symbol stripped, cut at its first ``|`` and upper-cased: V:1094-1106, V:1225,
-   V:766, V:853; it keeps the earlier row alone); then ``CNA_VALUE``, a cell whose ``str.strip()``
-   is not one of ``VALUES`` (V:1237-1245; ``NA`` as written alone, a blank cell one); then the
-   stricter items: ``NO_GENE`` for a row named by its Entrez id alone (the pack keys a gene by its
-   symbol), ``PADDED_VALUE`` for a symbol, an Entrez id or a cell with whitespace around it (the
-   reference strips each; the published column would keep it);
+   symbol nor an Entrez id once stripped (V:830-835); then the row the reference does not load
+   (stricter): ``ENTREZ_VALUE`` for an Entrez id ``int()`` does not read (V:815-821: "will not
+   be loaded", its cells never checked). Then a repeated gene (D460, pack 0.18.0;
+   ``FeaturewiseFileValidator.checkLine``, V:1069-1089, which keeps the earlier row and checks no
+   cell of the later one): a row whose reference key (``entrez`` stripped, else the symbol
+   stripped, cut at its first ``|`` and upper-cased: V:1178-1198, V:1225, V:766, V:853), tagged
+   with its kind, is a kept row's is **ignored**, reason ``key``, its cells never read; a symbol's
+   key equal to a kept row's Entrez id, or the reverse, is ``DUPLICATE_GENE`` (stricter: only
+   cBioPortal's gene table resolves them); a row whose symbol as written a published row holds
+   (under another key) is **ignored**, reason ``symbol``, where its cells as written are the
+   published row's, its key then kept, and else ``DUPLICATE_GENE`` (stricter: the reference keeps
+   both rows, which the table, keyed by the symbol, cannot), as is each such
+   row past the ``SYMBOL_REPEATS``-th. Then ``CNA_VALUE``, a cell whose ``str.strip()`` is not one
+   of ``VALUES`` (V:1237-1245; ``NA`` as written alone, a blank cell one); then the stricter items:
+   ``NO_GENE`` for a row named by its Entrez id alone (the pack keys a gene by its symbol),
+   ``PADDED_VALUE`` for a symbol, an Entrez id or a cell with whitespace around it (the reference
+   strips each; the published column would keep it). An ignored row is in no table, no count and
+   no coverage: two notes count the rows by reason (``Cna.ignored``);
 5. ``LINE_ENDS``, the file's line ends of more than one kind, or none (V:708-713).
 
 **The table** (D401, D446): ``calls``, one row per cell that is neither ``0`` (assessed, neutral:
@@ -72,11 +80,18 @@ the coverage is counted.
 
 **Memory.** One byte of code a cell (a call, ``0`` or ``NA``), the calls' rows and the header's
 names; a sample's column is sliced from the codes when its group and its dropped cells are found,
-and a group is kept by the SHA-256 of its pattern and one sample of it. The module keeps no cache
-past a read (D438).
+and a group is kept by the SHA-256 of its pattern and one sample of it. A published row adds its
+symbol, its tagged key and its line's offset in the file (eight bytes, ``offsets``), so that a
+later row's cells are compared with its own in the file's text, which the read holds; a row
+ignored by its key adds nothing, and one ignored by its symbol its key alone, at most
+``SYMBOL_REPEATS`` of them. From the first row ignored or refused by its symbol, a dict from each
+published symbol to its offset (``where``, about 64 bytes a published row) finds the row a symbol
+repeats, so that the repeats cost one pass and a lookup each, never a scan. The module keeps no
+cache past a read (D438).
 """
 
 import hashlib
+from array import array
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -86,7 +101,7 @@ from aibi.core.schema.limits import MAX_STRING, ImportLimits
 from aibi.core.schema.pack_api import CellDigest, DirectoryEntry, Refused, SourceReader, cell_digest
 from aibi.core.store.sources import FIELD_CHARACTERS
 from aibi.packs.onco.caselists import CaseList
-from aibi.packs.onco.clinical import CONTROL, LINE_END, spans
+from aibi.packs.onco.clinical import CONTROL, LINE_END, ROWS_SHOWN, spans
 from aibi.packs.onco.meta import CNA_DISCRETE, stable_id
 from aibi.packs.onco.mutation import Maf
 from aibi.packs.onco.refusals import Code, entry_refused, placed
@@ -112,14 +127,15 @@ ABSENT = "0"
 VALUES = ("-2", "-1.5", "-1", ABSENT, "1", "2", NA)
 """The cells the reference reads, once ``str.strip()``\\ ed (V:1235)."""
 LEVELS = ("-2", "-1.5", "-1", "1", "2")
-"""The calls, in order: the ``cna`` column's permissible values, ``-1.5`` only where the file holds
-one (pack 0.14.0, D446, D455); ``0`` is the absent value and ``NA`` an empty cell (D401, D407)."""
+"""The calls, in order: the ``cna`` column's permissible values, ``-1.5`` only where a published
+row holds one (pack 0.14.0, D446, D455, D460); ``0`` is the absent value and ``NA`` an empty cell
+(D401, D407)."""
 VALUE_MAP: Mapping[str, str] = MappingProxyType(
     {"-2": "-2", "-1.5": "-2", "-1": "-1", "1": "1", "2": "2"}
 )
 """The ``cna`` column's value map onto ``onco:cna_level``: every level as itself, and ``-1.5`` as
 ``-2``, which cBioPortal's loader is said to do (not in the pinned reference: D446); its ``-1.5``
-entry only where the file holds one (pack 0.14.0, D455)."""
+entry only where a published row holds one (pack 0.14.0, D455, D460)."""
 HALF = "-1.5"
 SNIFFED_LINES = 5
 """The lines after the header the reference's sniffer reads with it (V:485-490)."""
@@ -136,8 +152,30 @@ _LEVELS: Mapping[str, str] = MappingProxyType({level: level for level in LEVELS}
 _NA_MASK = bytes(1 if code == _EMPTY else 0 for code in range(256))
 """A column's codes to its ``NA`` pattern: 1 where not assessed, else 0."""
 
+SYMBOL_REPEATS = 10_000
+"""The most rows ignored by their symbol (``SYMBOL``) a file may hold: each adds its key to the
+keys kept, so the bound holds what ignored rows add to memory (stricter, D460)."""
+KEY = "key"
+SYMBOL = "symbol"
+REASONS = (KEY, SYMBOL)
+"""Why a row is ignored (D460): its reference key is a kept row's (``key``, the reference's own
+rule), or its symbol as written is a published row's, under another key, with the same cells
+(``symbol``)."""
+_ENTREZ_KEY = "E"
+_SYMBOL_KEY = "S"
+"""The tags of a reference key: an Entrez id's and a symbol's, so that a symbol written as an
+Entrez id is never the key of that id (D460)."""
 NOT_LOADED = "the Entrez gene id is not an integer, so cBioPortal would not load the row"
-KEYED_ALIKE = "cBioPortal keys the gene as an earlier row's and keeps that row alone"
+KEY_CROSSED = (
+    "the gene's key is an earlier row's Entrez gene id written as a symbol, or the reverse, which "
+    "only cBioPortal's gene table resolves"
+)
+OTHER_CELLS = (
+    "the gene symbol is an earlier row's under another key, and the two rows' values differ"
+)
+TOO_MANY_REPEATS = (
+    "the file repeats gene symbols under other keys on more rows than the pack ignores"
+)
 INVALID = "the value is none cBioPortal reads as a discrete copy number"
 ENTREZ_ALONE = (
     "the row names its gene by its Entrez gene id alone, and the pack keys a gene by its symbol"
@@ -154,6 +192,19 @@ PADDED_CELL = (
     "the value has whitespace around it, which cBioPortal strips and the published column would "
     "keep"
 )
+
+
+@dataclass(frozen=True)
+class Ignored:
+    """The rows the reader ignored for one of ``REASONS`` (D460): how many, the first
+    ``ROWS_SHOWN`` of their line numbers in the file, and, for ``key``, how many of their cells
+    are other than ``0`` and ``NA`` as written (unchecked: an invalid cell is one); no symbol and
+    no sample's count."""
+
+    reason: str
+    rows: int
+    lines: tuple[int, ...]
+    cells: int
 
 
 @dataclass(frozen=True)
@@ -180,6 +231,7 @@ class Cna:
     empty: int
     halves: int
     unread: tuple[str, ...]
+    ignored: tuple["Ignored", ...] = ()
 
     @property
     def cells(self) -> int:
@@ -257,12 +309,19 @@ def _tabbed(data: bytes, end: int) -> bool:
 
 
 def reference_key(symbol: str, entrez: str | None) -> str:
-    """The reference's key of a row it loads (V:1178-1198, V:1225, V:766, V:853): the Entrez id,
-    stripped, where there is one, else the symbol stripped, cut at its first ``|`` and
-    upper-cased."""
+    """The reference's key of a row it loads (V:1178-1198, V:1225, V:766, V:853), tagged with its
+    kind (D460): the Entrez id, stripped, where there is one, else the symbol stripped, cut at its
+    first ``|`` and upper-cased."""
     if entrez is not None and entrez.strip() != "":
-        return entrez.strip()
-    return symbol.strip().split("|", 1)[0].upper()
+        return _ENTREZ_KEY + entrez.strip()
+    return _SYMBOL_KEY + symbol.strip().split("|", 1)[0].upper()
+
+
+def _crossed(key: str) -> str:
+    """The key of the other kind with the same text: what the reference keys alike and the
+    portal's gene table tells apart."""
+    other = _SYMBOL_KEY if key[0] == _ENTREZ_KEY else _ENTREZ_KEY
+    return other + key[1:]
 
 
 def _padded(cell: str) -> bool:
@@ -275,6 +334,15 @@ def _encoded(value: str) -> bytes:
 
 
 Failure = tuple[int, Code, str]
+
+
+class _Ignoring:
+    """One reason's ignored rows while the file is read (``Ignored``)."""
+
+    def __init__(self) -> None:
+        self.rows = 0
+        self.lines: list[int] = []
+        self.cells = 0
 
 
 class _Reading:
@@ -295,8 +363,23 @@ class _Reading:
         self.genes: list[str] = []
         self.calls: list[tuple[str, str, str]] = []
         self.halves = 0
-        self.symbols: set[str] = set()
+        self.published: set[str] = set()
+        """The symbols, as written, of the rows published."""
         self.keys: set[str] = set()
+        """The tagged reference keys of the rows the reference keeps: those published and those
+        ignored by their symbol."""
+        self.offsets = array("Q")
+        """Where each published row's line begins in ``text``, in the order of ``genes``."""
+        self.where: dict[str, int] | None = None
+        """Each published symbol's offset, built by one pass at the first row ignored or refused by
+        its symbol and kept up by each row published after it: a file with no such row never builds
+        it, and the work of the repeats is one build and one lookup each, never a scan."""
+        self.text = b""
+        """The file's bytes, which the read holds (``read``)."""
+        self.repeats = 0
+        """The rows ignored by their symbol so far."""
+        self.ignored = {reason: _Ignoring() for reason in REASONS}
+        """Each reason's rows, first line numbers and cells, so far."""
 
     def refuse(self, code: Code, line: int | None, column: int | None, reason: str) -> Refused:
         return placed(code, self.name, line, column, reason)
@@ -372,7 +455,7 @@ class _Reading:
 
     # --- The data lines -------------------------------------------------------------------------
 
-    def data_line(self, number: int, line: str) -> None:
+    def data_line(self, number: int, line: str, start: int) -> None:
         if line == "" or line.isspace():
             self.structure = self.refuse("BLANK_LINE", number, None, "the line is blank")
             return
@@ -409,10 +492,19 @@ class _Reading:
         if self.cell is not None:
             return
         fields = line.split(TAB)
-        failure, codes = self.row(fields)
+        failure, ignored, codes = self.row(fields, start)
         if failure is not None:
             column, code, reason = failure
             self.cell = self.refuse(code, number, column + 1, reason)
+            return
+        if ignored is not None:
+            counted = self.ignored[ignored]
+            counted.rows += 1
+            if len(counted.lines) < ROWS_SHOWN:
+                counted.lines.append(number)
+            if ignored == KEY:
+                cells = fields[self.prefix :]
+                counted.cells += len(cells) - cells.count(ABSENT) - cells.count(NA)
             return
         calls = codes.count(_CALL)
         self.counted += 3 * calls + codes.count(_ZERO) + codes.count(_EMPTY)
@@ -420,7 +512,6 @@ class _Reading:
             self.structure = self.too_many(number)
             return
         gene = fields[self.hugo]
-        self.genes.append(gene)
         self.codes += codes
         cells = fields[self.prefix :]
         at = codes.find(_CALL)
@@ -434,14 +525,33 @@ class _Reading:
             "TOO_MANY_CELLS", number, None, "the study's files have more cells than an import may"
         )
 
-    def checked(self, fields: Sequence[str]) -> Failure | None:
-        """The row's first failure in the order of the module's docstring, or ``None``; a row that
-        passes is the file's (its symbol and key are an earlier row's for the rows after it)."""
-        return self.row(fields)[0]
+    def checked(self, fields: Sequence[str]) -> Failure | str | None:
+        """The row's first failure in the order of the module's docstring, the reason it is
+        ignored (``REASONS``), or ``None`` where it is published; the row is put after the rows
+        checked before it, as a line of its own, so that a published row's symbol, key and cells
+        are an earlier row's for the rows after it."""
+        start = len(self.text)
+        self.text += (TAB.join(fields) + "\n").encode()
+        failure, ignored, _ = self.row(fields, start)
+        return failure if failure is not None else ignored
 
-    def row(self, fields: Sequence[str]) -> tuple[Failure | None, bytes]:
-        """The row's first failure, or ``None``, and its cells' codes. Every item is tested, in
-        the order of the module's docstring, and the first that holds is the row's."""
+    def _cells(self, start: int) -> bytes:
+        """The cells, as written, of the line that begins at ``start`` in ``text``: the line's
+        bytes past its gene columns."""
+        text = self.text
+        found = LINE_END.search(text, start)
+        end = len(text) if found is None else found.start()
+        at = start
+        for _ in range(self.prefix):
+            at = text.index(b"\t", at, end) + 1
+        return text[at:end]
+
+    def row(self, fields: Sequence[str], start: int) -> tuple[Failure | None, str | None, bytes]:
+        """The row's first failure, or ``None``; the reason it is ignored, or ``None``; and its
+        cells' codes (none for a row refused before them or ignored). Every item of a class is
+        tested, in the order of the module's docstring, and the first that holds is the row's; a
+        repeated gene is decided before a cell is read (D460). ``start`` is where the row's line
+        begins in ``text``."""
         found: list[Failure] = []
         symbol = fields[self.hugo]
         entrez = None if self.entrez is None else fields[self.entrez]
@@ -453,11 +563,24 @@ class _Reading:
             found.append((self.hugo, "NO_GENE", "the row names its gene by neither symbol nor id"))
         if self.entrez is not None and number is not None and value is None:
             found.append((self.entrez, "ENTREZ_VALUE", NOT_LOADED))
-        if symbol in self.symbols:
-            found.append((self.hugo, "DUPLICATE_GENE", "the gene symbol is an earlier row's"))
+        if found:
+            return found[0], None, b""
         key = reference_key(symbol, entrez)
         if key in self.keys:
-            found.append((self.hugo, "DUPLICATE_GENE", KEYED_ALIKE))
+            return None, KEY, b""
+        if _crossed(key) in self.keys:
+            found.append((self.hugo, "DUPLICATE_GENE", KEY_CROSSED))
+        elif symbol in self.published:
+            if self._cells(self._offset(symbol)) != self._cells(start):
+                found.append((self.hugo, "DUPLICATE_GENE", OTHER_CELLS))
+            elif self.repeats >= SYMBOL_REPEATS:
+                found.append((self.hugo, "DUPLICATE_GENE", TOO_MANY_REPEATS))
+            else:
+                self.repeats += 1
+                self.keys.add(key)
+                return None, SYMBOL, b""
+        if found:
+            return found[0], None, b""
         cells = fields[self.prefix :]
         codes = bytes([_CODES.get(cell, 0) for cell in cells])
         unread = [index for index, code in enumerate(codes) if code == 0]
@@ -473,10 +596,20 @@ class _Reading:
         if unread:
             found.append((self.prefix + unread[0], "PADDED_VALUE", PADDED_CELL))
         if found:
-            return found[0], codes
-        self.symbols.add(symbol)
+            return found[0], None, codes
+        self.published.add(symbol)
         self.keys.add(key)
-        return None, codes
+        self.genes.append(symbol)
+        self.offsets.append(start)
+        if self.where is not None:
+            self.where[symbol] = start
+        return None, None, codes
+
+    def _offset(self, symbol: str) -> int:
+        """Where the published row of ``symbol`` begins in ``text``."""
+        if self.where is None:
+            self.where = dict(zip(self.genes, self.offsets, strict=True))
+        return self.where[symbol]
 
     # --- The end --------------------------------------------------------------------------------
 
@@ -584,6 +717,11 @@ class _Coverage:
             codes.count(_EMPTY),
             reading.halves,
             reading.unread,
+            tuple(
+                Ignored(reason, found.rows, tuple(found.lines), found.cells)
+                for reason, found in reading.ignored.items()
+                if found.rows
+            ),
         )
 
 
@@ -599,6 +737,7 @@ def read(
     ``samples`` (the module's docstring), with ``cells_before`` cells of the import counted before
     it. Raises ``Refused``."""
     reading = _Reading(name, samples, limits, cells_before)
+    reading.text = data
     view = memoryview(data)
     for number, start, end in spans(data):
         try:
@@ -619,7 +758,7 @@ def read(
         if reading.structure is not None:
             continue
         if reading.names is not None:
-            reading.data_line(number, line)
+            reading.data_line(number, line, start)
             continue
         if number == 1 and line.startswith(BOM):
             reading.structure = reading.refuse(
@@ -684,15 +823,20 @@ __all__ = [
     "CNA_LIST",
     "ENTREZ",
     "HUGO",
+    "KEY",
     "LEVELS",
     "NA",
     "PREFIX",
+    "REASONS",
     "STABLE_IDS",
+    "SYMBOL",
+    "SYMBOL_REPEATS",
     "UNREAD",
     "VALUES",
     "VALUE_MAP",
     "Cna",
     "CnaMeta",
+    "Ignored",
     "discovered",
     "imported",
     "read",

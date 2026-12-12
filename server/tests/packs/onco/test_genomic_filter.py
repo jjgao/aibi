@@ -169,7 +169,7 @@ def test_the_importer_always_writes_the_member(released: dict[str, Any]) -> None
     assert _member(released["k"]) == {"listed": ["5'Flank", "Missense_Mutation", "Silent"]}
     (table,) = [d for d in released["g"].descriptors if d.id == "mutations"]
     entry = table.curation[POINTER]
-    assert (entry.status, entry.by) == ("imported", "importer:onco@0.17.0")
+    assert (entry.status, entry.by) == ("imported", "importer:onco@0.18.0")
     assert "loader" in (entry.evidence or "")
 
 

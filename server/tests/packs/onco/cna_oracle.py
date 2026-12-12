@@ -6,9 +6,12 @@ and D446, and importing nothing of the pack.
 
 This is not a test: pytest does not collect it. ``expected(cell)`` is the outcome the items give a
 whole cell, in the pack's refusal order (D446): the first item whose predicate holds, ``ok`` when
-none does; ``row_item(...)`` the same for one row of the matrix, given its header and the rows
-before it, which the brute forces call directly; ``collision(first, second)`` the one predicate
-over both gene keys of a pair of rows (review r2 MJ1). The judge (``test_cna_corpus.py``) holds the
+none does; ``row_item(...)`` the same for one row of the matrix alone, which the brute forces call
+directly; ``kept_rows(names, rows)`` what becomes of each row of a matrix, in turn (published,
+ignored by its key or by its symbol, or the first refusing item), written from the reference's
+repeated-row rule (V:1069-1089, D460) and held to the live reference's ignored lines
+(``cna_repeats.json``); ``collision(first, second)`` the one predicate over both gene keys of a
+pair of rows (review r2 MJ1, D460). The judge (``test_cna_corpus.py``) holds the
 pack's outcome of every cell to it, so that a check narrowed in the reader (and its outcomes
 re-recorded) still fails: the predicate, not the recorded outcome, says what must be refused.
 
@@ -87,9 +90,17 @@ REASONS: Mapping[str, str] = {
     "not_integer": (
         "ENTREZ_VALUE|the Entrez gene id is not an integer, so cBioPortal would not load the row"
     ),
-    "symbol_repeat": "DUPLICATE_GENE|the gene symbol is an earlier row's",
-    "key_repeat": (
-        "DUPLICATE_GENE|cBioPortal keys the gene as an earlier row's and keeps that row alone"
+    "key_crossed": (
+        "DUPLICATE_GENE|the gene's key is an earlier row's Entrez gene id written as a symbol, or "
+        "the reverse, which only cBioPortal's gene table resolves"
+    ),
+    "other_cells": (
+        "DUPLICATE_GENE|the gene symbol is an earlier row's under another key, and the two rows' "
+        "values differ"
+    ),
+    "too_many_repeats": (
+        "DUPLICATE_GENE|the file repeats gene symbols under other keys on more rows than the pack "
+        "ignores"
     ),
     "value": "CNA_VALUE|the value is none cBioPortal reads as a discrete copy number",
     "entrez_alone": (
@@ -148,20 +159,22 @@ REASONS: Mapping[str, str] = {
 }
 """Each item's refusal, ``<CODE>|<reason>`` (``{}`` a field), as the pack writes it."""
 
-ROW_ORDER = (
-    "nonpositive",
-    "no_gene",
-    "not_integer",
-    "symbol_repeat",
-    "key_repeat",
-    "value",
-    "entrez_alone",
-    "padded_symbol",
-    "padded_entrez",
-    "padded_value",
-)
-"""The row items in the pack's refusal order (D446): the same-outcome gene items; the rows the
-reference neither loads nor checks; the same-outcome value; then the stricter."""
+GENE_ORDER = ("nonpositive", "no_gene", "not_integer")
+"""The row's gene items, before its repeat is judged: the same-outcome ones, then the row the
+reference does not load."""
+REPEAT_ORDER = ("key_crossed", "other_cells", "too_many_repeats")
+"""A repeated gene's refusals (D460, stricter): a key across the reference's two kinds; a symbol
+repeated under another key with other cells; past ``SYMBOL_REPEATS`` such rows."""
+CELL_ORDER = ("value", "entrez_alone", "padded_symbol", "padded_entrez", "padded_value")
+"""The row's cell items: the same-outcome value, then the stricter."""
+ROW_ORDER = (*GENE_ORDER, *REPEAT_ORDER, *CELL_ORDER)
+"""The row items in the pack's refusal order (D446, D460)."""
+PUBLISHED = "published"
+IGNORED = ("key", "symbol")
+"""What ``kept_rows`` says of a row that is not refused: published, or ignored by its reference
+key (the reference's own rule) or by its symbol as written (cells equal, D460)."""
+SYMBOL_REPEATS = 10_000
+"""D460: the most rows ignored by their symbol a matrix may hold."""
 
 
 def said(item: str, *fields: str) -> str:
@@ -192,7 +205,7 @@ def entrez_of(entrez: str | None) -> str | None:
 
 
 def reference_key(symbol: str, entrez: str | None) -> str | None:
-    """The key the reference gives a row it loads (V:1094-1106 with V:1178-1198, V:1225-1230,
+    """The key the reference gives a row it loads (V:1069-1089 with V:1178-1198, V:1225-1230,
     V:766-771, V:853): the Entrez id stripped where there is one, else the symbol stripped, cut at
     its first ``|`` (nothing stripped after the cut) and upper-cased; ``None`` for a row it skips
     (an Entrez id ``int()`` does not read, or one of 0 or less) or does not identify (neither)."""
@@ -206,56 +219,116 @@ def reference_key(symbol: str, entrez: str | None) -> str | None:
     return stripped.split("|", 1)[0].upper()
 
 
+def key_kind(entrez: str | None) -> str:
+    """Which of the reference's two kinds of key a row's is: ``entrez`` where it has an Entrez id
+    once stripped, else ``symbol`` (D460: the reference compares the two as one string)."""
+    return "entrez" if entrez_of(entrez) is not None else "symbol"
+
+
 def collision(first: tuple[str, str | None], second: tuple[str, str | None]) -> str | None:
-    """Review r2 MJ1: the one predicate over both keys of a later row ``second`` after a row
-    ``first`` the file kept: ``symbol_repeat`` when aibi's keys (the symbols as written) collide,
-    else ``key_repeat`` when the reference's do, else ``None``."""
-    if second[0] == first[0]:
-        return "symbol_repeat"
+    """Review r2 MJ1, as D460 reads it: the one predicate over both keys of a later row ``second``
+    after a row ``first`` the file published: ``key`` when the reference keys them alike, of one
+    kind (the later row is ignored); ``crossed`` when alike across the two kinds (refused);
+    ``symbol`` when the symbols as written are one and the keys are not (ignored where the cells
+    are equal, else refused); else ``None``."""
     one, two = reference_key(*first), reference_key(*second)
     if one is not None and one == two:
-        return "key_repeat"
+        return "key" if key_kind(first[1]) == key_kind(second[1]) else "crossed"
+    if second[0] == first[0]:
+        return "symbol"
     return None
 
 
-def row_items(
-    names: Sequence[str],
-    fields: Sequence[str],
-    kept: Sequence[tuple[str, str | None]] = (),
-) -> list[str]:
-    """Every row item whose predicate holds on the row ``fields`` under the header ``names`` (whose
-    gene columns are its prefix), in ``ROW_ORDER``, given the rows ``kept`` before it (each as its
-    symbol and Entrez id)."""
+def _columns(names: Sequence[str]) -> tuple[int, int, int | None]:
     prefix = 0
     while prefix < len(names) and names[prefix] in PREFIX:
         prefix += 1
     genes = names[:prefix]
-    symbol = fields[genes.index(HUGO)]
-    entrez = fields[genes.index(ENTREZ)] if ENTREZ in genes else None
+    return prefix, genes.index(HUGO), genes.index(ENTREZ) if ENTREZ in genes else None
+
+
+def _gene_items(symbol: str, entrez: str | None) -> list[str]:
     number = entrez_of(entrez)
     value = None if number is None else as_int(number)
-    cells = fields[prefix:]
-    holds = dict.fromkeys(ROW_ORDER, False)
-    holds["nonpositive"] = value is not None and value <= 0
-    holds["no_gene"] = symbol.strip() == "" and number is None
-    holds["not_integer"] = number is not None and value is None
-    found = [collision(row, (symbol, entrez)) for row in kept]
-    holds["symbol_repeat"] = "symbol_repeat" in found
-    holds["key_repeat"] = "key_repeat" in found
-    holds["value"] = any(cell.strip() not in VALUES for cell in cells)
-    holds["entrez_alone"] = symbol.strip() == "" and number is not None
-    holds["padded_symbol"] = symbol != symbol.strip()
-    holds["padded_entrez"] = entrez is not None and entrez != entrez.strip()
-    holds["padded_value"] = any(cell != cell.strip() for cell in cells)
-    return [item for item in ROW_ORDER if holds[item]]
+    holds = {
+        "nonpositive": value is not None and value <= 0,
+        "no_gene": symbol.strip() == "" and number is None,
+        "not_integer": number is not None and value is None,
+    }
+    return [item for item in GENE_ORDER if holds[item]]
 
 
-def row_item(
-    names: Sequence[str], fields: Sequence[str], kept: Sequence[tuple[str, str | None]] = ()
-) -> str | None:
-    """The row's first item, or ``None``."""
-    found = row_items(names, fields, kept)
+def _cell_items(symbol: str, entrez: str | None, cells: Sequence[str]) -> list[str]:
+    holds = {
+        "value": any(cell.strip() not in VALUES for cell in cells),
+        "entrez_alone": symbol.strip() == "" and entrez_of(entrez) is not None,
+        "padded_symbol": symbol != symbol.strip(),
+        "padded_entrez": entrez is not None and entrez != entrez.strip(),
+        "padded_value": any(cell != cell.strip() for cell in cells),
+    }
+    return [item for item in CELL_ORDER if holds[item]]
+
+
+def row_items(names: Sequence[str], fields: Sequence[str]) -> list[str]:
+    """Every item whose predicate holds on the row ``fields`` alone (no row before it) under the
+    header ``names`` (whose gene columns are its prefix), in ``ROW_ORDER``."""
+    prefix, hugo, at = _columns(names)
+    symbol, entrez = fields[hugo], None if at is None else fields[at]
+    return [*_gene_items(symbol, entrez), *_cell_items(symbol, entrez, fields[prefix:])]
+
+
+def row_item(names: Sequence[str], fields: Sequence[str]) -> str | None:
+    """The row's first item, alone, or ``None``."""
+    found = row_items(names, fields)
     return found[0] if found else None
+
+
+def kept_rows(
+    names: Sequence[str], rows: Sequence[Sequence[str]], repeats: int = SYMBOL_REPEATS
+) -> list[str]:
+    """What becomes of each row of a matrix under the header ``names``, in turn, up to the first
+    refused (D460): ``published``, ``key`` or ``symbol`` (ignored), or the refusing item, which
+    ends the list. The reference keeps a row whose key no kept row has, of either kind as one
+    string (V:1076-1089), and ignores the rest, reading none of their cells; the pack publishes
+    what the reference keeps, by the symbol as written, but refuses a key the reference merges
+    across its kinds, and ignores a symbol repeated under another key only where the cells as
+    written are the published row's, at most ``repeats`` times."""
+    prefix, hugo, at = _columns(names)
+    published: dict[str, tuple[str, ...]] = {}
+    kept: dict[str, str] = {}
+    """Each kept row's reference key (as the reference compares it, one string) to its kind."""
+    out: list[str] = []
+    ignored_by_symbol = 0
+    for fields in rows:
+        symbol, entrez = fields[hugo], None if at is None else fields[at]
+        cells = tuple(fields[prefix:])
+        gene = _gene_items(symbol, entrez)
+        if gene:
+            return [*out, gene[0]]
+        key = reference_key(symbol, entrez)
+        assert key is not None
+        kind = key_kind(entrez)
+        if kept.get(key) == kind:
+            out.append("key")
+            continue
+        if key in kept:
+            return [*out, "key_crossed"]
+        if symbol in published:
+            if published[symbol] != cells:
+                return [*out, "other_cells"]
+            if ignored_by_symbol == repeats:
+                return [*out, "too_many_repeats"]
+            ignored_by_symbol += 1
+            kept[key] = kind
+            out.append("symbol")
+            continue
+        found = _cell_items(symbol, entrez, cells)
+        if found:
+            return [*out, found[0]]
+        published[symbol] = cells
+        kept[key] = kind
+        out.append(PUBLISHED)
+    return out
 
 
 # --- The file -------------------------------------------------------------------------------------
@@ -359,17 +432,26 @@ def read_item(data: bytes, samples: Collection[str]) -> tuple[str, tuple[str, ..
         if any(len(field) > FIELD_MOST for field in fields):
             return "long_field", ()
         rows.append(fields)
-    genes = names[:prefix]
-    kept: list[tuple[str, str | None]] = []
-    for fields in rows:
-        found = row_item(names, fields, kept)
-        if found is not None:
-            return found, ()
-        entrez = fields[genes.index(ENTREZ)] if ENTREZ in genes else None
-        kept.append((fields[genes.index(HUGO)], entrez))
+    outcomes = kept_rows(names, rows)
+    if outcomes and outcomes[-1] in ROW_ORDER:
+        return outcomes[-1], ()
     if line_ends(data):
         return "line_ends", ()
     return None
+
+
+def kept_lines(data: bytes) -> list[tuple[int, str]]:
+    """Each data row of a matrix with a header, by its line number in the file, with what
+    ``kept_rows`` says of it, up to the first refused; the header is the first line that does not
+    start with ``#``, and a line that is not UTF-8 is read with replacement characters (the
+    reference reads it so)."""
+    decoded = [line.decode("utf-8", "replace") for line in _lines(data)]
+    at = next(index for index, line in enumerate(decoded) if not line.startswith("#"))
+    names = decoded[at].split("\t")
+    if HUGO not in names:
+        return []  # a mark or no symbol column: the reference errs on the header, no row is read
+    rows = [line.split("\t") for line in decoded[at + 1 :]]
+    return [(at + 2 + index, found) for index, found in enumerate(kept_rows(names, rows))]
 
 
 # --- The study ------------------------------------------------------------------------------------

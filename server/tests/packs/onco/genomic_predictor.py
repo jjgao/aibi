@@ -22,9 +22,14 @@ built and every sample of the sample file is so assigned (the flag, ``mut_flag``
 
 A case's entries are read from its ``q`` by the simplest reading of the grammar (split at ``;``,
 then at ``:``, then at spaces), never by the pack's parser.
+
+A repeated gene in the matrix (D460) is written again from cBioPortal's validator, never the pack's
+code (``kept_cna``): a row whose key (the Entrez id stripped, else the symbol stripped, cut at
+``|`` and upper-cased) an earlier kept row has is dropped, the first row kept; a symbol repeated
+under another key with the same cells is the kept row's.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -221,6 +226,31 @@ ENTREZ = {
 }
 
 
+CnaRow = tuple[str, str, Mapping[str, str]]
+"""A matrix row as written: the symbol, the Entrez id and the cells by sample."""
+
+
+def kept_cna(rows: Sequence[CnaRow]) -> dict[str, dict[str, str]]:
+    """The genes the matrix ``rows`` gives, each by its symbol (D460): the first row of each key
+    kept and every later row of the key dropped, a later row whose symbol a kept row holds under
+    another key dropped too where its cells are the kept row's (a fixture that would refuse, a key
+    across the two kinds or a symbol with other cells, is not written here)."""
+    kept: dict[str, dict[str, str]] = {}
+    keys: dict[str, str] = {}
+    for symbol, entrez, cells in rows:
+        number = entrez.strip()
+        key, kind = (number, "id") if number else (symbol.strip().split("|")[0].upper(), "name")
+        if key in keys:
+            assert keys[key] == kind, (symbol, entrez)
+            continue
+        keys[key] = kind
+        if symbol in kept:
+            assert kept[symbol] == dict(cells), symbol
+            continue
+        kept[symbol] = dict(cells)
+    return kept
+
+
 @dataclass(frozen=True)
 class Study:
     """One study's truth."""
@@ -250,6 +280,14 @@ class Study:
     filter: tuple[str, ...] | None = None
     """The mutation meta's ``variant_classification_filter``'s items as written (``None``: no
     key; ``()``: the key with an empty value)."""
+    cna_rows: tuple[CnaRow, ...] | None = None
+    """The matrix's rows as written, with an Entrez column, where it repeats a gene (D460): the
+    study's ``cna`` is then the genes ``kept_cna`` gives."""
+
+    def __post_init__(self) -> None:
+        if self.cna_rows is not None:
+            assert self.cna is None
+            object.__setattr__(self, "cna", kept_cna(self.cna_rows))
 
     @property
     def samples(self) -> list[str]:
@@ -448,6 +486,23 @@ B_CNA = {
     "TP53": {"S1": "0", "S2": "-2", "S3": "0", "S4": "NA", "S5": "0", "S6": "0", "S7": "2"},
 }
 
+R_EGFR = {"S1": "2", "S2": "0", "S3": "NA", "S4": "-2", "S5": "0", "S6": "0", "S7": "1"}
+R_CNA_ROWS: tuple[CnaRow, ...] = (
+    ("CDKN2A", "1029", B_CNA["CDKN2A"]),
+    ("TP53", "7157", B_CNA["TP53"]),
+    ("KRAS", "1029", dict.fromkeys(B_CNA["TP53"], "2")),
+    ("TP53", "7157", {"S1": "-1.5", "S2": "2", "S3": "-2", "S4": "2", "S5": "NA", "S6": "2"}),
+    ("EGFR", "1956", R_EGFR),
+    ("EGFR", "999", R_EGFR),
+    ("ERBB2", "999", dict.fromkeys(B_CNA["TP53"], "2")),
+    ("tp53", "", dict.fromkeys(B_CNA["TP53"], "-2")),
+)
+"""``b``'s matrix with its genes repeated (D460): ``KRAS`` under ``CDKN2A``'s Entrez id and a
+second ``TP53`` row (its ``-1.5`` cell the only one) dropped by the key; ``EGFR`` under another
+Entrez id with the same cells, dropped by the symbol, then ``ERBB2`` under that id, dropped by
+the key it left; ``tp53`` with no Entrez id, a key of its own (``TP53`` by the symbol, not the
+Entrez id ``7157``), kept."""
+
 E_ROWS: dict[str, list[Maf]] = {
     "S1": [("TP53", "Missense_Mutation", SOM)],
     "S2": [("TP53", "Nonsense_Mutation", SOM)],
@@ -597,6 +652,18 @@ STUDIES: dict[str, Study] = {
         filter=("5'Flank", "Silent", "Missense_Mutation"),
     ),
     "m": Study("m", M_ROWS, M_PATIENTS, M_DEFINITIONS, M_MATRIX, True, fillers=20, sv=M_SV),
+    "r": Study(
+        "r",
+        B_ROWS,
+        B_PATIENTS,
+        DEFINITIONS,
+        B_MATRIX,
+        True,
+        fillers=20,
+        filler_class="missense",
+        filler_status="SOMATIC",
+        cna_rows=R_CNA_ROWS,
+    ),
     "n": Study(
         "n",
         M_ROWS,
@@ -621,7 +688,8 @@ TERT promoter is skipped: PROMOTER is refused); ``k`` ``a`` without ``gene_panel
 no-coverage path) under a filter, with case forms of the listed classes. The profiled terms (D458):
 ``m`` every sample assigned a defined panel for both data types (both flags true), patients on two
 panels, a previous symbol (``MLL2``) in the MAF where the definitions write ``KMT2D``; ``n`` ``m``
-with one ``mutations`` cell ``NA`` (the mutations' flag false, the SV flag true)."""
+with one ``mutations`` cell ``NA`` (the mutations' flag false, the SV flag true). A repeated gene
+(D460): ``r`` ``b`` with its matrix's genes repeated (``R_CNA_ROWS``)."""
 
 
 # --- Answers --------------------------------------------------------------------------------------
@@ -993,6 +1061,15 @@ CASES: list[Case] = [
     case("ALK: FUSION SV_PROFILED", "m"),
     case("TP53: MUT_PROFILED; KRAS: CNA_PROFILED", "m"),
     case("TP53: MUT; KRAS: MUT_PROFILED", "m"),
+    case("CDKN2A: HOMDEL", "r"),
+    case("CDKN2A: AMP GAIN", "r"),
+    case("TP53: HOMDEL", "r"),
+    case("TP53: AMP", "r"),
+    case("KRAS: AMP", "r"),
+    case("EGFR: AMP; EGFR: HOMDEL", "r"),
+    case("EGFR: HETLOSS GAIN", "r"),
+    case("ERBB2: AMP", "r"),
+    case("TP53: MUT AMP", "r"),
 ]
 
 
@@ -1029,11 +1106,13 @@ def refused(study: Study, found: Case) -> str | None:
 
 __all__ = [
     "CASES",
+    "R_CNA_ROWS",
     "STUDIES",
     "Study",
     "answer",
     "cases",
     "covered_q",
+    "kept_cna",
     "mut_flag",
     "refused",
     "render",
