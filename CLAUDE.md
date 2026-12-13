@@ -8,8 +8,8 @@ the same PR or don't make the change.
 
 ## Status
 
-Milestones M1, M2 and M3 (SPEC.md §15) are in progress; the roadmap issue lists the work order and
-`git log` what has landed. The code is the record of what exists: find a module by its package below,
+Milestone M4 (SPEC.md §15) is done (2026-12-13); M1, M2, M3 and M5 are in progress; the roadmap issue lists the
+work order and `git log` what has landed. The code is the record of what exists: find a module by its package below,
 and read its docstrings and tests rather than a history of the milestones. The reference
 evaluator defines the semantics and the SQL compiler agrees with it (§13.3), and every analysis with
 a golden test is held to R where a reference fixture exists (`tests/core/analyses/reference/`).
