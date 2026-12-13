@@ -76,7 +76,8 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `caselists.py`; D444), structural variants (`structural.py`; D445) and their sites, a table of two
   rows an event that the pack flags `withhold_under_k` and declares from the format alone
   (`structural_sites.py`, a second pass over the file's bytes; D452), discrete copy-number matrix
-  (`cna.py`; D446), gene panel matrix (`panels.py`; D447, a table) and gene panel definitions, which
+  (`cna.py`; D446; a row the loader keys as an earlier row's ignored as the loader ignores it and
+  counted in the report, D460), gene panel matrix (`panels.py`; D447, a table) and gene panel definitions, which
   give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448) and the site table
   its grouped coverage by the matrix's `structural_variants` column, with no filter (`sv_coverage`;
   D454); a category `Mutation_Status` declares the owner's assumption of its `NA` and empty cells

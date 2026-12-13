@@ -85,11 +85,12 @@ column and the study's panel definitions, `structural_variant_assignment` and
 column assigns a sample a defined panel, else no coverage and a note, SPEC D454, and a discrete
 `COPY_NUMBER_ALTERATION` matrix the `cna_calls` table, one row per call other than `0` and `NA`, with
 its coverage by the samples' `NA` patterns, `cna_assignment` and `cna_groups`, which needs the
-`<study>_cna` case list, SPEC D446, and a `GENE_PANEL_MATRIX` file the `gene_panel_matrix` table, one
+`<study>_cna` case list, SPEC D446, and which from pack 0.18.0 ignores a row cBioPortal's loader
+keys as an earlier row's, as the loader does, counting it in the import report (SPEC D460), and a `GENE_PANEL_MATRIX` file the `gene_panel_matrix` table, one
 row per sample and a column per profile's panel, `NA` unknown, with no coverage yet, so that it
 answers whether a sample was given a panel, TRUE or UNKNOWN, never FALSE, SPEC D447), restarting the
 server first if it is running.
-A cohort over such a study can be written with the pack's `onco.genomic` leaf (pack 0.17.0, SPEC
+A cohort over such a study can be written with the pack's `onco.genomic` leaf (pack 0.18.0, SPEC
 D455, D456, D457, D458), `{"kind": "onco.genomic", "q": "TP53: MUT; ERBB2: AMP; ALK: FUSION"}`: a subset of cBioPortal's
 OQL (`MUT`, `MISSENSE`, `NONSENSE`, `NONSTART`, `NONSTOP`, `FRAMESHIFT`, `INFRAME`, `SPLICE`, `TRUNC`,
 `PROMOTER`, `AMP`, `GAIN`, `HETLOSS`, `HOMDEL` and `FUSION`; anything else is refused with a reason),

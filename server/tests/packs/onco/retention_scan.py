@@ -752,13 +752,20 @@ CNA_GENES = 40
 def cna_file(marker: Marker) -> bytes:
     """A discrete CNA matrix (M4.2b-3, D446) of ``CNA_GENES`` genes by the sample file's ``ROWS``
     samples, a value of the marker in every value-bearing position: the header's sample ids (the
-    sample file's) and the genes' symbols; its cells are the format's seven tokens, in turn."""
+    sample file's) and the genes' symbols; its cells are the format's seven tokens, in turn, and
+    its Entrez ids numbers. Two rows the reader ignores (D460) carry the marker too: one whose
+    symbol is its own and whose Entrez id is the first gene's (ignored by the key), and one that
+    repeats the second gene's symbol and cells under another Entrez id (ignored by the symbol)."""
     _, up, _ = marker
-    out = ["\t".join(["Hugo_Symbol", *(f"S{i}{up}" for i in range(ROWS))]) + "\n"]
+    out = ["\t".join(["Hugo_Symbol", "Entrez_Gene_Id", *(f"S{i}{up}" for i in range(ROWS))])]
     for gene in range(CNA_GENES):
         cells = [CNA_LEVELS[(gene + i) % len(CNA_LEVELS)] for i in range(ROWS)]
-        out.append("\t".join([f"G{gene}{up}", *cells]) + "\n")
-    return "".join(out).encode()
+        out.append("\t".join([f"G{gene}{up}", str(gene + 1), *cells]))
+    first = [CNA_LEVELS[(5 + i) % len(CNA_LEVELS)] for i in range(ROWS)]
+    second = [CNA_LEVELS[(1 + i) % len(CNA_LEVELS)] for i in range(ROWS)]
+    out.append("\t".join([f"K{up}", "1", *first]))
+    out.append("\t".join([f"G1{up}", str(CNA_GENES + 1), *second]))
+    return ("\n".join(out) + "\n").encode()
 
 
 def cna_list_file(marker: Marker) -> bytes:
@@ -1179,8 +1186,9 @@ FIELDS: Mapping[str, frozenset[str]] = {
     "meta_cna.txt: profile_name": frozenset(),
     "meta_cna.txt: profile_description": frozenset(),
     "meta_cna.txt: data_filename": frozenset(),
-    "cna: column name": frozenset({"Hugo_Symbol"}),
+    "cna: column name": frozenset({"Hugo_Symbol", "Entrez_Gene_Id"}),
     "cna: Hugo_Symbol": frozenset(),
+    "cna: Entrez_Gene_Id": frozenset({"#"}),
     "cna: S#{up}": frozenset({"-#", "-#.#", "#", "NA"}),
     "meta_gene_panel_matrix.txt: cancer_study_identifier": frozenset(),
     "meta_gene_panel_matrix.txt: genetic_alteration_type": frozenset({"GENE_PANEL_MATRIX"}),

@@ -56,7 +56,7 @@ DEMO = HERE.parents[3] / "fixtures" / "onco" / "demo_study"
 MODULE = "aibi.packs.onco.genomic"
 COVERAGE = "cov:samples.patient_id"
 RELATIONSHIP = "rel:samples.patient_id"
-BY = "importer:onco@0.17.0"
+BY = "importer:onco@0.18.0"
 CLAIM = "Every patient of the patient file has a sample in the sample file (D457)"
 
 
@@ -594,7 +594,7 @@ def test_the_lift_changes_no_sample_and_every_patient_key(
             ], (name, case.q)
             assert answers == bare_answers, (name, case.q)
             compiled = genomic.GenomicLeaf().compile(
-                PackLeaf.model_validate(leaf), PackView.of(release), "0.17.0"
+                PackLeaf.model_validate(leaf), PackView.of(release), "0.18.0"
             )
             (written,) = [
                 c.model_dump(mode="json", by_alias=True, exclude_defaults=True) for c in compiled

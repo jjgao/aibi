@@ -382,10 +382,21 @@ INVENTORY: frozenset[tuple[str, str, str, str]] = frozenset(
         (
             "cna",
             "onco.DUPLICATE_GENE",
-            "cBioPortal keys the gene as an earlier row's and keeps that row alone",
+            (
+                "the gene's key is an earlier row's Entrez gene id written as a symbol, or the "
+                "reverse, which only cBioPortal's gene table resolves"
+            ),
             STRICTER,
         ),
-        ("cna", "onco.DUPLICATE_GENE", "the gene symbol is an earlier row's", STRICTER),
+        (
+            "cna",
+            "onco.DUPLICATE_GENE",
+            (
+                "the gene symbol is an earlier row's under another key, and the two rows' values "
+                "differ"
+            ),
+            STRICTER,
+        ),
         (
             "cna",
             "onco.DUPLICATE_PROFILE_META",
@@ -560,9 +571,15 @@ HELD: Mapping[str, tuple[str, str, str]] = {
         STRICTER,
         "test_the_running_count_is_the_core_s_and_refuses_at_its_first_overflow",
     ),
+    "the file repeats gene symbols under other keys on more rows than the pack ignores": (
+        "onco.DUPLICATE_GENE",
+        STRICTER,
+        "test_the_symbol_repeats_are_bounded",
+    ),
 }
 """The checks no corpus cell reaches, by template: the cell bound, which a small study cannot pass,
-held by the named test of ``test_cna.py``."""
+and the bound on rows ignored by their symbol (D460), which a cell would need 10,001 rows to pass,
+held by the named tests of ``test_cna.py``."""
 
 _ITEMS: tuple[tuple[str, str], ...] = (
     ("NOT_UTF8", SAME),

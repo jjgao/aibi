@@ -1825,7 +1825,6 @@ def test_d459_states_the_table() -> None:
     assert figures() in row
     (log,) = [line for line in text.splitlines() if line.startswith("- **v0.8.124**")]
     assert "D459" in log
-    assert "**Status:** Draft v0.8.124" in text
 
 
 def test_the_exit_is_reworded_and_no_stale_text_is_left() -> None:

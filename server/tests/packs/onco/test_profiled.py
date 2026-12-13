@@ -117,12 +117,32 @@ def _compile(genomic: ModuleType, view: Any, q: str) -> Any:
     """The leaf's clause as JSON, or its refusal's (code, path, text)."""
     leaf = PackLeaf.model_validate({"kind": "onco.genomic", "q": q})
     try:
-        (clause,) = genomic.GenomicLeaf().compile(leaf, view, "0.17.0")
+        (clause,) = genomic.GenomicLeaf().compile(leaf, view, "0.18.0")
     except Refused as refused:
         (refusal,) = refused.refusals
         said = "".join(s.text for s in refusal.message if isinstance(s, TextSegment))
         return (str(refusal.code), refusal.path, said)
     return clause.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+
+
+def test_homdel_compiles_where_a_half_is_only_in_an_ignored_row(
+    world: Any, registry: PackRegistry, genomic: ModuleType
+) -> None:
+    """D460 with D455: a ``-1.5`` cell only in a row the importer ignores (its key a kept row's)
+    lists no ``-1.5`` level, so ``HOMDEL`` compiles unasserted; the twin whose kept row holds it is
+    refused until a curator asserts the value map."""
+    corpus = _load("cna_corpus_profiled", HERE / "cna_corpus.py")
+    found: dict[str, Any] = {}
+    for name, rows in (
+        ("ignored", [("TP53", "0", "-2", "NA"), ("tp53", "-1.5", "-1.5", "2")]),
+        ("kept", [("TP53", "0", "-1.5", "NA"), ("tp53", "-1.5", "-1.5", "2")]),
+    ):
+        files = corpus.data(corpus.tsv([corpus.HEADER, *rows]))
+        directory = oracle().write(world, name, files)
+        release = world.store.load(world.publish(name, directory, registry, pack="onco").manifest)
+        found[name] = _compile(genomic, _view(release), "TP53: HOMDEL")
+    assert isinstance(found["ignored"], dict), found["ignored"]
+    assert isinstance(found["kept"], tuple), found["kept"]
 
 
 def _flag(release: Any, table: str) -> Any:

@@ -743,6 +743,21 @@ CNA_HALVES = (
     "verified against its source), which the column's value map states, for a curator to assert"
 )
 
+CNA_IGNORED_KEY = (
+    " repeats genes on rows that cBioPortal keys as an earlier row's (by the Entrez gene id, else "
+    "the symbol): it keeps the earlier row and ignores these, reading none of their cells, and so "
+    "does the pack (D460); {cells} of their cells are other than 0 and NA as written, unchecked"
+)
+CNA_IGNORED_SYMBOL = (
+    " repeats gene symbols under other keys on rows whose values are an earlier row's: cBioPortal "
+    "keeps both rows, the table, keyed by the symbol, one, so the pack ignores these, losing no "
+    "value (D460)"
+)
+CNA_IGNORED_LINES = (
+    "; the rows listed are lines of the file, counted from 1, not data rows as other notes' are"
+)
+"""Said after each ignored-rows note: its ``rows`` are the file's own line numbers."""
+
 
 def _cna_column(
     curation: "_Curation",
@@ -758,8 +773,9 @@ def _cna_column(
 
 
 def cna_levels(halves: int) -> tuple[str, ...]:
-    """The ``cna`` column's levels: ``cna.LEVELS``, ``-1.5`` only where the file holds a ``-1.5``
-    cell (``halves`` of them; pack 0.14.0, D446, D455). It is a one-bit fact of the cells, which
+    """The ``cna`` column's levels: ``cna.LEVELS``, ``-1.5`` only where a published row holds a
+    ``-1.5`` cell (``halves`` of them; pack 0.14.0, D446, D455; a row ignored as a repeat, D460,
+    holds none that counts). It is a one-bit fact of the cells, which
     lets the ``onco.genomic`` leaf see whether ``HOMDEL`` needs a curator's assertion of the value
     map; the value map keeps the entries of these. The permissible values are served under every
     *k*, so where the table is withheld under *k* they still give that bit away: D451's stated gap
@@ -905,6 +921,16 @@ def _cna(
         for index, column in enumerate(found.unread):
             said.extend([text(", " if index else ""), data(column)])
         notes.append(ImportNote("not_proposed", CNA_CALLS, said))
+    for ignored in found.ignored:
+        told: list[Segment] = [text("The discrete copy-number file ")]
+        told.extend(shown(found.name))
+        if ignored.reason == cna.KEY:
+            told.append(text(CNA_IGNORED_KEY.format(cells=ignored.cells) + CNA_IGNORED_LINES))
+        else:
+            told.append(text(CNA_IGNORED_SYMBOL + CNA_IGNORED_LINES))
+        notes.append(
+            ImportNote("not_proposed", CNA_CALLS, told, count=ignored.rows, rows=ignored.lines)
+        )
     reshaped = Reshaped(
         column="cna",
         absent=(cna.ABSENT,),
