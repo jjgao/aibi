@@ -340,6 +340,8 @@ probe, never to ship.
 - **Study data (clinical, MAF, SV, CNA, panel matrix, derived tables):** through the cBioPortal MCP server
   (`get_study_guide`, `clickhouse_list_table_columns`, `clickhouse_run_select_query`) when it is connected
   and authorised; the datahub study files are LFS stubs too and are fetched the same way.
+- **Study archives:** a whole study (MAF and SV bodies included) is `https://datahub.assets.cbioportal.org/<study>.tar.gz`
+  (for example `msk_chord_2024`, `gbm_tcga_pan_can_atlas_2018`); a panel study's archive holds no gene panel definitions.
 - **Read the real files before settling a grammar, a bound or a refusal that a real study would meet** (the
   five panel files each carry a `number_of_profiled_coding_base_pairs` key that a first plan refused).
   State in the plan and the PR which outcomes the real data decides and which stay unknown.
