@@ -622,6 +622,33 @@ Finite = Annotated[
 ]
 """A finite number within ±(2^53 - 1), as JSON text carries it unchanged (SPEC §8.2)."""
 
+NonNegativeFinite = Annotated[
+    float,
+    AllowInfNan(False),
+    Field(ge=0),
+    AfterValidator(_safe_float),
+    Field(json_schema_extra={"maximum": MAX_SAFE_INTEGER}),
+]
+"""``Finite`` with a floor of 0 included: a time (``Time``, §5.8)."""
+PositiveFinite = Annotated[
+    float,
+    AllowInfNan(False),
+    Field(gt=0),
+    AfterValidator(_safe_float),
+    Field(json_schema_extra={"maximum": MAX_SAFE_INTEGER}),
+]
+"""``Finite`` with a floor of 0 excluded: a Welch test's degrees of freedom (D338).
+
+**A bound on a ``Finite`` is written before the after-validator, in a type of its own, never beside
+``Finite``:** on top of ``Finite`` Pydantic cannot apply ``ge``, ``gt``, ``le`` or ``lt`` to the
+number schema and writes the raw keyword into the served schema (``ge``, no keyword of 2020-12:
+#103), which a client ignores. Three tests hold it: ``test_vocabulary`` (every keyword of every
+core analysis's served ``params`` and ``returns``), ``test_export`` and the OpenAPI keyword check
+(the documents), and ``test_numbers_schema`` (every numeric field of every ``aibi.core.schema``
+model but the JSON-value fields, as served, against its model, value by value). A value below
+-(2^53 - 1) is refused for its floor now, not for its range: the model's error type differs there,
+no served refusal does (the document's reader refuses a number beyond ±(2^53 - 1) first)."""
+
 Count = Annotated[StrictInt, Field(ge=0, le=MAX_SAFE_INTEGER)]
 """A count of units or rows."""
 

@@ -17,7 +17,16 @@ from aibi.core.schema.errors import problem
 from aibi.core.schema.ids import MAX_SAFE_INTEGER, Identifier, LeafKey
 from aibi.core.schema.jsonio import MISSING, escape_token, lookup
 from aibi.core.schema.limits import MAX_COHORTS, MAX_POINTER
-from aibi.core.schema.output import COMPUTED, DATA_MARK, LAX, Count, Finite, Output, Segment
+from aibi.core.schema.output import (
+    COMPUTED,
+    DATA_MARK,
+    LAX,
+    Count,
+    Finite,
+    Output,
+    PositiveFinite,
+    Segment,
+)
 from aibi.core.schema.semantics import ExclusionReason
 
 RELATIVE_POINTER = r"^(?:/(?:[^~/]|~[01])*)+$"
@@ -412,10 +421,7 @@ Probability = Annotated[float, AllowInfNan(False), Field(ge=0, le=1)]
 """A p-value or a q-value: from 0 to 1."""
 
 
-DegreesOfFreedom = (
-    Annotated[int, Field(ge=1, le=MAX_SAFE_INTEGER)]
-    | Annotated[Finite, Field(gt=0, le=MAX_SAFE_INTEGER)]
-)
+DegreesOfFreedom = Annotated[int, Field(ge=1, le=MAX_SAFE_INTEGER)] | PositiveFinite
 """A test's degrees of freedom: an integer, or for Welch's tests a positive number (D338)."""
 
 
@@ -429,7 +435,7 @@ class HypothesisTest(Estimable):
     positions: Annotated[list[Position], Field(max_length=MAX_COHORTS)]
     statistic: Annotated[Finite | None, COMPUTED] = None
     df: DegreesOfFreedom | None = None
-    df_denominator: Annotated[Finite, Field(gt=0, le=MAX_SAFE_INTEGER)] | None = None
+    df_denominator: PositiveFinite | None = None
     p: Annotated[Probability | None, COMPUTED]
     q: Annotated[Probability | None, COMPUTED] = None
 

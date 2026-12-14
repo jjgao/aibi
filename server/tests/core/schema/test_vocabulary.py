@@ -21,12 +21,6 @@ ROOT = Path(__file__).resolve().parents[4]
 SCHEMA_DIR = ROOT / "schemas"
 METASCHEMA = "https://json-schema.org/draft/2020-12/schema"
 ANNOTATIONS = {"title", "description", "default", "examples", "readOnly", "deprecated", "$comment"}
-STRAY = {"ge"}
-"""The keywords the core's ``params`` hold that the dialect does not have: Pydantic writes the
-constraint ``Field(ge=0)`` of ``Time`` (``Annotated[Finite, ...]``) as ``ge`` where it should write
-``minimum`` (``survival.km``, ``landmarks`` and ``grid``). A renderer refuses them by the rule
-(D422); fixing it changes the analysis's output and so its version. This pin fails when it is
-fixed, and when another appears."""
 
 
 def _metaschema() -> dict[str, Any]:
@@ -267,16 +261,21 @@ def test_every_keyword_of_the_core_s_params_is_rendered() -> None:
     } <= used, "the walk finds what the core uses"
     inside = used & (RENDERED | REFUSED)
     assert inside <= RENDERED, f"refused by the renderer: {sorted(inside - RENDERED)}"
-    assert used - (RENDERED | REFUSED) == STRAY, "outside the vocabulary"
+    assert not used - (RENDERED | REFUSED), "outside the vocabulary"
 
 
-def test_the_stray_keyword_is_in_survival_km_alone() -> None:
-    where = {
-        analysis.entry.id
-        for analysis in CORE.values()
-        if STRAY & keywords_used(analysis.entry.fields.params)
-    }
-    assert where == {"survival.km"}
+def test_no_schema_a_core_analysis_serves_holds_a_keyword_outside_the_vocabulary() -> None:
+    """``params`` and ``returns`` both (#103: ``survival.km``'s ``params`` held ``ge``, and every
+    the ``returns`` of three analyses held ``gt`` and ``le`` for a test's degrees of freedom); the
+    ``x-aibi-`` marks are extensions the web client reads, not keywords."""
+    for analysis in CORE.values():
+        for served in (analysis.entry.fields.params, analysis.entry.fields.returns):
+            stray = {
+                keyword
+                for keyword in keywords_used(served) - (RENDERED | REFUSED)
+                if not keyword.startswith("x-")
+            }
+            assert not stray, (analysis.entry.id, sorted(stray))
 
 
 # --- The classification itself is a decision: a golden, so that moving a keyword is an edit ------
@@ -423,14 +422,6 @@ def listed(items: Sequence[str]) -> str:
     return f"{', '.join(ticked[:-1])} and {ticked[-1]}"
 
 
-def stray_analyses() -> list[str]:
-    return sorted(
-        analysis.entry.id
-        for analysis in CORE.values()
-        if STRAY & keywords_used(analysis.entry.fields.params)
-    )
-
-
 def ticked(items: Sequence[str]) -> str:
     return ", ".join(f"`{item}`" for item in items)
 
@@ -438,8 +429,6 @@ def ticked(items: Sequence[str]) -> str:
 def vocabulary_sentences() -> list[str]:
     per = ", ".join(f"{name} {len(held.keywords)}" for name, held in VOCABULARIES.items())
     outside = sorted(OUTSIDE, key=lambda keyword: (keyword.startswith("$"), keyword))
-    [where] = stray_analyses()
-    [stray] = STRAY
     every = len(RENDERED | REFUSED)
     return [
         f"partitions the {every} keywords of the {NUMBERS[len(VOCABULARIES)]} vocabularies of "
@@ -453,8 +442,7 @@ def vocabulary_sentences() -> list[str]:
         "shown, never applied, and so is `format`",
         f"{len(UNUSED)} rendered keywords are used by no core `params` ({ticked(sorted(UNUSED))})",
         f"{ticked(CORE_USES)} and `$schema` among them",
-        f"**A known defect, not fixed here:** `{where}`'s `params` hold `{stray}`",
-        f"a test pins `{stray}` as the only keyword of the core's `params` outside the vocabulary",
+        "every keyword of the core's `params` is in the vocabulary, a test holds it",
         f"M5.3 renders every one of the {len(RENDERED)} or moves the ones it does not render to "
         "*refused*",
     ]
@@ -474,7 +462,6 @@ def test_what_the_sentences_name_is_what_the_code_has() -> None:
     for analysis in CORE.values():
         used |= keywords_used(analysis.entry.fields.params)
     assert {*CORE_USES, "$schema"} <= used
-    assert stray_analyses() == ["survival.km"]
     assert set(CORE_USES) <= RENDERED
 
 
