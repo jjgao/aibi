@@ -83,25 +83,10 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `tests/packs/onco/test_alteration_frequency.py`, held on every study by the `genomic` job's
   `genomic/test_alteration_frequency_oracle.py`). The pack imports the pack API and, of the
   rest of the core, only what the packs' import-linter contract allows (D438, `tests/packs/test_imports.py`).
-- `web/` (D418): the web bundle's package (React, react-router's hash router, Vite 8), so far a
-  skeleton of fixed words: the catalogue entry (`src/catalogue/`, with a lazy not-found screen)
-  and the operator entry (`src/operator/`, which reads nothing from its URL: the token's shell,
-  the forget action, the confirmation step), the operator's client (`src/api/curator.ts`; the
-  page's one, `src/api/operator.ts`, which the index never re-exports; the token, the CSRF token
-  and handles in its closure alone, the epoch, the idle lock: read D423 before touching it; its four
-  flows that send an id back take the decoded node and check its provenance, a private-field brand
-  stamped as `decode` reads a 2xx answer (`origin.ts`, `provenance.ts`, the grammar in `ids.ts`):
-  read D425 before touching them; the lint
-  takes the page's objects, `window`, `location`, `history`, `navigator` and `document`, by member
-  access alone, by name and by type (`aibi/page-objects`, whatever a value is called, its lists held against `lib.dom` by
-  `tests/gates/page-types.test.ts`), and bans the channels out of the page's memory), the
-  end-to-end harness (`src/harness/`, in `dist-e2e/` alone, never showing a secret), the build's
-  gate (`plugins/gate.ts`: no harness in production, an allow-list for the operator entry's graph,
-  no operator module in the catalogue's), `scripts/check-bundle.mjs` (names, hashes, caps, the
-  budget, then the real loader) and `scripts/check-licenses.mjs`, and the policy and operator
-  matrices (`e2e/`: Playwright against the built bundles served by the real server; a token is
-  entered with `locator.evaluate`, never `fill`, whose step title holds the value, and
-  `scan-reporter.ts` fails the run on a secret in the report or in the run's output).
+- `web/` (D418): the web bundle's package (React, react-router's hash router, Vite 8): the catalogue entry,
+  the operator entry and its client, the end-to-end harness, the build's gate and the policy and operator
+  matrices. Its rules (D423, D425, the page-object lint, the bundle budget) are in `.claude/rules/web.md`,
+  which loads when you touch `web/`.
 - Marked suites, which `addopts` deselects and CI runs in jobs of their own (commands under Tooling):
   `tests/core/determinism` (`million`: thread-count determinism over an orchard of a million trees, §9.3,
   D372), `tests/core/domain` (`domain`: grouped coverage, withheld tables and the public queue held to brute
@@ -109,13 +94,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `tests/packs/onco/siteclass` (D452, D454, D458) and `tests/packs/onco/genomic` (D455 to D459; a smoke of the
   oracle stays in the default run).
 
-Disclosure under *k* (§8.4) is per analysis and per form: `registry.CoreAnalysis` states the class and
-`withheld_forms` the forms withheld under any *k*. Row counts (`count: "rows"`) are withheld under
-any *k* (D379: `registry.withheld_form`, `views._withheld_form`). Category memberships (`each:
-"category"`) are disclosed under *k* only on a list or one open down step from the unit to another
-table (D383, D384: `disclosure.membership_shown`, `resolve.open_path`, `resolve.open_step`,
-`resolve.GATE_CHECKS`), and are otherwise withheld (`distribution.withheld_under_k`). Read those
-before touching either.
+Disclosure under *k* (§8.4) is per analysis and per form; the rules (D379, D383, D384) are in
+`.claude/rules/disclosure.md`, which loads when you touch `core/analyses/`, `core/engine/` or `core/catalog/`.
+Read them before touching the registry, the views or resolution.
 
 ## Non-negotiables
 
@@ -254,6 +235,26 @@ AIBI_CHROMIUM=/path/to/chrome npm run e2e     # the policy matrix; CI installs i
 CI's `web` job runs these; the `server` job builds nothing of `web/`. A bundle that outgrows
 `web/budget.json` (the measured build and 15%) fails `check-bundle`: measure it again and change
 the budget in the same PR, saying why.
+
+## If you touch X, run Y
+
+Each row restates a rule from this file, SPEC.md or CI; the commands are under Tooling. The table is a floor,
+not the list: CI runs every job on every pull request.
+
+| You change | Also do |
+|---|---|
+| A model in `core/schema/`, or a route | Regenerate `schemas/*.schema.json` and `schemas/openapi.json`; then `npm run generate` in `web/` |
+| `core/schema/visible.py` | Rewrite `schemas/visible-form.json` under the pinned Python; then `npm run generate` |
+| A result envelope; `auth.valid_name` or `encode_operator` | `scripts/export_envelopes.py`; `scripts/export_operator_names.py` (CI fails while stale) |
+| A `text()` template or a result's text | Raise `CACHE_WORDING` (`core/schema/output.py`) and write `tests/core/wording.json` and the text-projection golden again with `AIBI_WRITE_GOLDEN=1`; CI compares them with the base's (D374, D399) |
+| An analysis's output for the same inputs | Bump its version; the golden id and digest tests fail otherwise |
+| `core/engine/` (the evaluator, `sql.py`, `grouped.py`) or `core/analyses/` | `-m million`, `-m domain` and `-m genomic`: the genomic oracle holds the compiler to the evaluator on whole studies by both of D449's paths |
+| A table's `withhold_under_k` (`engine/data.py`), grouped coverage (`engine/grouped.py`), import report notes (`catalog/notes.py`) | `-m domain`, `-m flagsweep` and `-m histories` (D449, D451, D453) |
+| An onco importer (`cna.py`, `mutation.py`, `panels.py`, `structural.py`, `structural_sites.py`) | `-m siteclass` and `-m genomic`: both import studies through the whole importer (D452, D454, D458) |
+| `packs/onco/genomic.py` or an OQL leaf | `-m genomic` (D455 to D459) |
+| `packs/onco/{build,clinical,endpoints,facets,importer,validators}.py` | `tests/packs/onco/test_retention_mutants.py -m mutation` (D438; CI's `mutation` job) |
+| `CLAUDE.md`, `README.md` or the M4 row, D70, D407, D455, D458, D459 or Q1 of `SPEC.md` | `tests/packs/onco/test_alteration_frequency.py::test_the_exit_is_reworded_and_no_stale_text_is_left` reads them: `CLAUDE.md` must still name D459 and `test_alteration_frequency.py`, `README.md` D459, and every line of `SPEC.md` that names `alteration_frequency` D459 |
+| Anything under `web/` | The web gates under Tooling; a bundle over `web/budget.json` is measured again in the same PR |
 
 ## Working on issues
 
