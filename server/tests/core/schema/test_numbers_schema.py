@@ -2,9 +2,9 @@
 (#103): a served schema, checked by a 2020-12 validator, accepts and refuses exactly what the
 model does, on every value of a grid of the cases that matter (the bounds, both sides of them,
 the signs of zero, the largest safe integer and what is beyond it, integers and floats). Held for
-the four number types, and for **every numeric field of every model of ``aibi.core.schema``**, as
-the field is served (a type alias held alone is not what a model serves: a bound can be lost or
-copied where the alias is used).
+the four number types, and for **every numeric field of every model of ``aibi.core.schema``**
+(the JSON-value fields, whose schemas are ``{}``, aside), as the field is served: a type alias held
+alone is not what a model serves, as a bound can be lost or copied where the alias is used.
 
 A client validates from the served schema (the web's form renderer, D422); a keyword the dialect
 does not have (``ge``, ``gt``, ``le``) is ignored, and the schema then allows what the server
@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, TypeAdapter, ValidationError, create_model
 
 import aibi.core.schema as schema_package
-from aibi.core.schema.analyses import SurvivalParams
+from aibi.core.schema.analyses import CurveStep, Landmark, SurvivalParams
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.numbers import DegreesOfFreedom, HypothesisTest
 from aibi.core.schema.output import Finite, NonNegativeFinite, PositiveFinite
@@ -155,6 +155,11 @@ def test_the_served_nodes_of_the_times_and_the_degrees_of_freedom_are_pinned() -
     params = SurvivalParams.model_json_schema()["properties"]
     assert params["landmarks"]["anyOf"][0]["items"] == time
     assert params["grid"]["anyOf"][0]["items"] == time
+    assert CurveStep.model_json_schema()["properties"]["time"] == {
+        **time,
+        "title": "Time",
+    }
+    assert Landmark.model_json_schema()["properties"]["time"] == {**time, "title": "Time"}
     shown = HypothesisTest.model_json_schema()["properties"]
     assert shown["df"]["anyOf"][:2] == [
         {"type": "integer", "minimum": 1, "maximum": SAFE},

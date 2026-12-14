@@ -644,10 +644,10 @@ PositiveFinite = Annotated[
 number schema and writes the raw keyword into the served schema (``ge``, no keyword of 2020-12:
 #103), which a client ignores. Three tests hold it: ``test_vocabulary`` (every keyword of every
 core analysis's served ``params`` and ``returns``), ``test_export`` and the OpenAPI keyword check
-(the documents), and ``test_numbers_schema`` (every numeric field of every core model, as served,
-against its model, value by value). A value below -(2^53 - 1) is refused for its floor now, not
-for its range: the model's error type differs there, no served byte does (the document's reader
-refuses a number beyond ±(2^53 - 1) first)."""
+(the documents), and ``test_numbers_schema`` (every numeric field of every ``aibi.core.schema``
+model but the JSON-value fields, as served, against its model, value by value). A value below
+-(2^53 - 1) is refused for its floor now, not for its range: the model's error type differs there,
+no served refusal does (the document's reader refuses a number beyond ±(2^53 - 1) first)."""
 
 Count = Annotated[StrictInt, Field(ge=0, le=MAX_SAFE_INTEGER)]
 """A count of units or rows."""
