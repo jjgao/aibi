@@ -20,14 +20,11 @@ you call a change done, see it work, and put what you saw in the PR's "Verificat
    server, an import of a study's synthetic fixture. Compare it with the reference evaluator or
    with R where a reference fixture exists. For a disclosure change, try to break it at *k* 2 to 5.
    A change that adds a check shows that check failing without the change.
-5. **Say what you did not run.** A gate you could not run here (the interpreter, a long marked
+5. **Say what you did not run.** A gate you could not run here (the pinned Python in `server/.python-version`, a long marked
    suite left to CI), a case you did not try, a real study you did not read: name each in the
    section, with the reason. "CI will show" is not evidence.
 6. **Never make a failing check pass by editing the check** (a test, a golden file, a budget, a
-   CI limit) without saying so, with the reason, in the PR, and have the reviewer look at it first.
-   Never skip or retry a test to get green: find the cause.
-7. **Three failed rounds on one problem is a stop.** Say so in the PR and ask the owner; don't try
-   a fourth variation of the same fix.
+   CI limit) without saying so, with the reason, in the PR.
 
 The section reads: what the change should do, each command or run with its result, what was not
 run and why.

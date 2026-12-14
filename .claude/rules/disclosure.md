@@ -3,6 +3,8 @@ paths:
   - "server/src/aibi/core/analyses/**"
   - "server/src/aibi/core/engine/**"
   - "server/src/aibi/core/catalog/**"
+  - "server/tests/core/analyses/**"
+  - "server/tests/core/domain/**"
 ---
 
 # Disclosure under *k*

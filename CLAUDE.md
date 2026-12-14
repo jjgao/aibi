@@ -94,9 +94,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `tests/packs/onco/siteclass` (D452, D454, D458) and `tests/packs/onco/genomic` (D455 to D459; a smoke of the
   oracle stays in the default run).
 
-Disclosure under *k* (§8.4) is per analysis and per form; the rules (D379, D383, D384, D353) are in
+Disclosure under *k* (§8.4) is per analysis and per form; the rules (D379, D383, D384) are in
 `.claude/rules/disclosure.md`, which loads when you touch `core/analyses/`, `core/engine/` or `core/catalog/`.
-Read them before touching either.
+Read them before touching the registry, the views or resolution.
 
 ## Non-negotiables
 
@@ -238,20 +238,22 @@ the budget in the same PR, saying why.
 
 ## If you touch X, run Y
 
-Each row restates a rule from this file, SPEC.md or CI; the commands are under Tooling.
+Each row restates a rule from this file, SPEC.md or CI; the commands are under Tooling. The table is a floor,
+not the list: CI runs every job on every pull request.
 
 | You change | Also do |
 |---|---|
 | A model in `core/schema/`, or a route | Regenerate `schemas/*.schema.json` and `schemas/openapi.json`; then `npm run generate` in `web/` |
 | `core/schema/visible.py` | Rewrite `schemas/visible-form.json` under the pinned Python; then `npm run generate` |
 | A result envelope; `auth.valid_name` or `encode_operator` | `scripts/export_envelopes.py`; `scripts/export_operator_names.py` (CI fails while stale) |
-| A `text()` template or a result's text | Raise `CACHE_WORDING` (`core/schema/output.py`); CI compares the wording files with the base's (D374, D399) |
+| A `text()` template or a result's text | Raise `CACHE_WORDING` (`core/schema/output.py`) and write `tests/core/wording.json` and the text-projection golden again with `AIBI_WRITE_GOLDEN=1`; CI compares them with the base's (D374, D399) |
 | An analysis's output for the same inputs | Bump its version; the golden id and digest tests fail otherwise |
-| `core/engine/`, the SQL compiler, `core/analyses/` | `pytest tests/core/determinism -m million` |
-| A table's `withhold_under_k`, grouped coverage, import report notes | `-m domain`, `-m flagsweep` and `-m histories` (D449, D451, D453) |
-| `packs/onco/structural_sites.py` | `-m siteclass` (D452, D454, D458) |
+| `core/engine/` (the evaluator, `sql.py`, `grouped.py`) or `core/analyses/` | `-m million`, `-m domain` and `-m genomic`: the genomic oracle holds the compiler to the evaluator on whole studies by both of D449's paths |
+| A table's `withhold_under_k` (`engine/data.py`), grouped coverage (`engine/grouped.py`), import report notes (`catalog/notes.py`) | `-m domain`, `-m flagsweep` and `-m histories` (D449, D451, D453) |
+| An onco importer (`cna.py`, `mutation.py`, `panels.py`, `structural.py`, `structural_sites.py`) | `-m siteclass` and `-m genomic`: both import studies through the whole importer (D452, D454, D458) |
 | `packs/onco/genomic.py` or an OQL leaf | `-m genomic` (D455 to D459) |
-| `CLAUDE.md`, `README.md` or the M4 row, D70, D407, D455, D458, D459 or Q1 of `SPEC.md` | `tests/packs/onco/test_alteration_frequency.py::test_the_exit_is_reworded_and_no_stale_text_is_left` reads them: `CLAUDE.md` must still name D459 and `test_alteration_frequency.py` |
+| `packs/onco/{build,clinical,endpoints,facets,importer,validators}.py` | `tests/packs/onco/test_retention_mutants.py -m mutation` (D438; CI's `mutation` job) |
+| `CLAUDE.md`, `README.md` or the M4 row, D70, D407, D455, D458, D459 or Q1 of `SPEC.md` | `tests/packs/onco/test_alteration_frequency.py::test_the_exit_is_reworded_and_no_stale_text_is_left` reads them: `CLAUDE.md` must still name D459 and `test_alteration_frequency.py`, `README.md` D459, and every line of `SPEC.md` that names `alteration_frequency` D459 |
 | Anything under `web/` | The web gates under Tooling; a bundle over `web/budget.json` is measured again in the same PR |
 
 ## Working on issues
