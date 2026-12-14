@@ -1431,6 +1431,12 @@ def _id(name: str) -> exp.Identifier:
     return exp.Identifier(this=name, quoted=True)
 
 
+JOINED_OPERANDS = 16
+"""The most operands of one ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
+and groups (D461): the join held the least memory and time at 2, 3, 4, 6, 8, 12 and 16 operands of
+four million rows (``joined``); a combinator of more keeps the one aggregate."""
+
+
 def _col(alias: str, name: str) -> exp.Column:
     return exp.Column(this=_id(name), table=_id(alias))
 
@@ -3519,8 +3525,11 @@ class _Compiler:
                 )
                 for code in (FALSE_CODE, UNKNOWN_CODE, TRUE_CODE)
             ]
-        select = _select(*columns).from_(self.stacked(relations, "x"), copy=False)
-        grouped = self.cte(select.group_by(_col("x", "rid"), copy=False))
+        if len(relations) <= JOINED_OPERANDS:
+            grouped = self.cte(self.joined(kind, relations))
+        else:
+            select = _select(*columns).from_(self.stacked(relations, "x"), copy=False)
+            grouped = self.cte(select.group_by(_col("x", "rid"), copy=False))
         result = _col("g", "v")
         reasons = _case([(_eq(result, _num(UNKNOWN_CODE)), _col("g", "ra"))], _num(0))
         words = [
@@ -3535,6 +3544,38 @@ class _Compiler:
         ]
         outer = _select(*self.truth_row("g", result, reasons, words))
         return self.cte(outer.from_(_table(grouped, "g"), copy=False))
+
+    def joined(self, kind: Literal["all", "any"], relations: Sequence[str]) -> exp.Select:
+        """What ``combine`` groups the stacked operands into, as a join of them on ``rid``: every
+        operand holds one row for each row of the table (``constant``, ``cell``, ``through``,
+        ``answer`` and the rest build one for each row of their source, keyed by its row number),
+        so the least or greatest code (``LEAST`` and ``GREATEST`` skip a NULL, as ``MIN`` and
+        ``MAX`` do), the OR of the reasons and, for each code, the OR of the flag words of the
+        operands that have it are the same values per row, without a hash aggregate that holds a
+        group for every row (D461)."""
+        aliases = [f"j{at}" for at in range(len(relations))]
+        picked = exp.Least if kind == "all" else exp.Greatest
+        v = picked(this=_col(aliases[0], "v"), expressions=[_col(a, "v") for a in aliases[1:]])
+        columns: list[Expression] = [
+            _as(_col(aliases[0], "rid"), "rid"),
+            _as(v, "v"),
+            _as(_bits(*(_zero(_col(a, "r")) for a in aliases)), "ra"),
+        ]
+        for at in range(self.words):
+            for code in (FALSE_CODE, UNKNOWN_CODE, TRUE_CODE):
+                parts = [
+                    _case([(_eq(_col(a, "v"), _num(code)), _zero(_col(a, f"m{at}")))], _num(0))
+                    for a in aliases
+                ]
+                columns.append(_as(_bits(*parts), f"m{at}_{code}"))
+        select = _select(*columns).from_(_table(relations[0], aliases[0]), copy=False)
+        for relation, alias in zip(relations[1:], aliases[1:], strict=True):
+            select = select.join(
+                _table(relation, alias),
+                on=_eq(_col(alias, "rid"), _col(aliases[0], "rid")),
+                copy=False,
+            )
+        return select
 
     def stacked(
         self, relations: Sequence[str], alias: str, *, tagged: bool = False
