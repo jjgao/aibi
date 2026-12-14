@@ -1432,7 +1432,8 @@ def _id(name: str) -> exp.Identifier:
     return exp.Identifier(this=name, quoted=True)
 
 
-JOINED_OPERANDS = 4
+JOINED_OPERANDS = 2
+JOIN_BUDGET = 64
 """The most operands of one ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
 and groups (D461): up to four operands the join is no slower than the aggregate at a hundred
 thousand rows, twice as fast at a million and smaller at every size; at eight and sixteen it plans
@@ -1557,6 +1558,7 @@ class _Compiler:
         self.admitted: frozenset[str] = frozenset()
         """The grouped coverages, by relationship id, listed by the one-group path (``decide``)."""
         self.decided = False
+        self.joins = 0
         """Whether the compiler has decided (``admit``), which it does once."""
         self.split_tables: frozenset[str] = frozenset()
         """The assignment, groups and parent tables of those coverages, whose relations are
@@ -3528,7 +3530,8 @@ class _Compiler:
                 )
                 for code in (FALSE_CODE, UNKNOWN_CODE, TRUE_CODE)
             ]
-        if len(relations) <= JOINED_OPERANDS:
+        if len(relations) <= JOINED_OPERANDS and self.joins < JOIN_BUDGET:
+            self.joins += 1
             grouped = self.cte(self.joined(kind, relations))
         else:
             select = _select(*columns).from_(self.stacked(relations, "x"), copy=False)
