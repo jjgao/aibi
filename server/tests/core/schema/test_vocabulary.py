@@ -264,11 +264,18 @@ def test_every_keyword_of_the_core_s_params_is_rendered() -> None:
     assert not used - (RENDERED | REFUSED), "outside the vocabulary"
 
 
-def test_no_core_params_holds_a_keyword_outside_the_vocabulary() -> None:
+def test_no_schema_a_core_analysis_serves_holds_a_keyword_outside_the_vocabulary() -> None:
+    """``params`` and ``returns`` both (#103: ``survival.km``'s ``params`` held ``ge``, and every
+    analysis's ``returns`` held ``gt`` and ``le`` for a test's degrees of freedom); the
+    ``x-aibi-`` marks are extensions the web client reads, not keywords."""
     for analysis in CORE.values():
-        assert not keywords_used(analysis.entry.fields.params) - (RENDERED | REFUSED), (
-            analysis.entry.id
-        )
+        for served in (analysis.entry.fields.params, analysis.entry.fields.returns):
+            stray = {
+                keyword
+                for keyword in keywords_used(served) - (RENDERED | REFUSED)
+                if not keyword.startswith("x-")
+            }
+            assert not stray, (analysis.entry.id, sorted(stray))
 
 
 # --- The classification itself is a decision: a golden, so that moving a keyword is an edit ------

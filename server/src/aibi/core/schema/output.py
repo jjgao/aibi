@@ -629,8 +629,20 @@ NonNegativeFinite = Annotated[
     AfterValidator(_safe_float),
     Field(json_schema_extra={"maximum": MAX_SAFE_INTEGER}),
 ]
-"""``Finite`` with a floor of 0. The floor comes before the after-validator, so that Pydantic
-writes it as ``minimum``: on top of ``Finite`` it wrote ``ge``, no keyword of the dialect (#103)."""
+PositiveFinite = Annotated[
+    float,
+    AllowInfNan(False),
+    Field(gt=0),
+    AfterValidator(_safe_float),
+    Field(json_schema_extra={"maximum": MAX_SAFE_INTEGER}),
+]
+"""``Finite`` with a floor of 0 (included, or excluded for ``PositiveFinite``). **A bound on a
+``Finite`` is written before the after-validator, in a type of its own, never beside ``Finite``:**
+on top of ``Finite`` Pydantic cannot apply ``ge``, ``gt``, ``le`` or ``lt`` to the number schema
+and writes the raw keyword into the served schema (``ge``, no keyword of 2020-12: #103), which a
+client ignores. ``tests/core/schema/test_numbers_schema.py`` holds each of these types, and every
+schema the core serves, to the dialect. A value below -(2^53 - 1) is refused for its floor, not for
+its range (the same code, ``INVALID_VALUE``, and the same place)."""
 
 Count = Annotated[StrictInt, Field(ge=0, le=MAX_SAFE_INTEGER)]
 """A count of units or rows."""
