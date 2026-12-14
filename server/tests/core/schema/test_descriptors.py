@@ -1179,24 +1179,38 @@ def test_derived_columns_form_no_cycle() -> None:
     ]
 
 
-def test_derived_column_cycles_take_linear_time() -> None:
+def _cycle_release(columns: int) -> list[Any]:
+    """One derived-column cycle through ``columns`` columns of one table."""
     chain = [
         column(
             f"loans.c{i}",
             datatype="number",
-            derived={"op": "unit_convert", "input": f"c{(i + 1) % 4000}", "units": "h"},
+            derived={"op": "unit_convert", "input": f"c{(i + 1) % columns}", "units": "h"},
         )
-        for i in range(4000)
+        for i in range(columns)
     ]
-    release = _release(table("loans"), *chain)
-    start = time.perf_counter()
-    refusals = check_release(release)
-    # 0.05-0.1 s on a developer machine. The bound is 5 s because a loaded CI runner measured 1.04
-    # and 1.09 s against the former 1.0 s. It catches a cubic walk or a set-based quadratic one
-    # (several seconds), not a lean quadratic one (about 4 s idle): a ratio test (n=1,000 vs 4,000)
-    # would hold the shape: follow-up.
-    assert time.perf_counter() - start < 5.0
-    assert len(refusals) == 1001
+    return _release(table("loans"), *chain)
+
+
+def _best_seconds(release: list[Any], runs: int = 5) -> float:
+    best = float("inf")
+    for _ in range(runs):
+        start = time.perf_counter()
+        check_release(release)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+def test_derived_column_cycles_take_linear_time() -> None:
+    """The shape, not the clock (#122): four times the columns take about four times as long, not
+    sixteen. Best of five at 1,000 and at 4,000 columns; the ratio is about 4 for a linear walk
+    and about 16 for a quadratic one, whatever the runner's speed (the absolute bound is only a
+    loose guard against a cubic walk)."""
+    small, large = _cycle_release(1_000), _cycle_release(4_000)
+    assert len(check_release(large)) == 1001
+    fast, slow = _best_seconds(small), _best_seconds(large)
+    assert slow / fast < 8, (fast, slow)
+    assert slow < 30.0, slow
 
 
 def test_nodes_on_cycles() -> None:
