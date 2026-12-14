@@ -1180,12 +1180,18 @@ def test_derived_columns_form_no_cycle() -> None:
 
 
 def _cycle_release(columns: int) -> list[Any]:
-    """One derived-column cycle through ``columns`` columns of one table."""
+    """A derived-column cycle through ``columns`` columns of one table, with a chord: column ``i``
+    is derived from columns ``i + 1`` and ``i + 2`` (every column has two successors, so a walk
+    that scans a stack or a visited list for each edge, and not only for each node, shows)."""
     chain = [
         column(
             f"loans.c{i}",
             datatype="number",
-            derived={"op": "unit_convert", "input": f"c{(i + 1) % columns}", "units": "h"},
+            derived={
+                "op": "arith",
+                "operator": "+",
+                "args": [f"c{(i + 1) % columns}", f"c{(i + 2) % columns}"],
+            },
         )
         for i in range(columns)
     ]
@@ -1221,37 +1227,63 @@ class _Counted:
         return isinstance(other, _Counted) and self.name == other.name
 
 
+def _lookups(graph: dict[_Counted, list[_Counted]]) -> float:
+    _Counted.calls = 0
+    on_cycles(graph)
+    return _Counted.calls
+
+
 def _lookups_per_node(nodes: int) -> float:
     """``on_cycles``' hashes and comparisons per node on a ring of ``nodes`` with a chord from
-    each node to the one after next, no clock involved."""
+    each node to the one after next (the walk does 22 of them per node), no clock involved."""
     members = [_Counted(i) for i in range(nodes)]
     graph = {members[i]: [members[(i + 1) % nodes], members[(i + 2) % nodes]] for i in range(nodes)}
-    _Counted.calls = 0
-    assert len(on_cycles(graph)) == nodes
-    return _Counted.calls / nodes
+    return _lookups(graph) / nodes
 
 
-def test_cycle_search_does_the_same_work_per_node_at_every_size() -> None:
-    """The count, not the clock (#122, review): a walk that scans a list for each node (a stack
-    kept as a list, a visited list) does work per node that grows with the graph, however fast
-    the runner; Tarjan's does a fixed number of hashes and comparisons per node (16 at the time of
-    writing, a bound of 24 for a change to its bookkeeping)."""
-    per_node = [_lookups_per_node(nodes) for nodes in (250, 1_000, 4_000)]
-    assert max(per_node) < 24, per_node
-    assert max(per_node) - min(per_node) < 0.1, per_node
+def _lookups_per_edge_of_a_star(leaves: int) -> float:
+    """The same per edge, on a hub with an edge to each of ``leaves`` leaves and one back from
+    each, so one node's degree grows with the graph (a walk that scans a node's successors for
+    each successor is quadratic here and not on a ring)."""
+    hub = _Counted(-1)
+    members = [_Counted(i) for i in range(leaves)]
+    graph = {hub: list(members), **{member: [hub] for member in members}}
+    return _lookups(graph) / (2 * leaves)
+
+
+def test_cycle_search_does_the_same_work_per_node_and_per_edge_at_every_size() -> None:
+    """The count, not the clock (#122, review): a walk that scans a list for each node or each edge
+    (a stack kept as a list, a visited list, successors deduplicated by a scan) does work per
+    node that grows with the graph, however fast the runner; Tarjan's does a fixed number of
+    hashes and comparisons (22 per node on the ring, a cap of 26 that a correct change adding a
+    lookup or two survives). Each size is asserted before the next, smallest first, so a walk
+    that is far worse than quadratic fails at the first size and not after all three. What this
+    cannot see (a cost that is not a lookup of a node) the clock test below holds."""
+    for count, size in (
+        (_lookups_per_node, 250),
+        (_lookups_per_node, 1_000),
+        (_lookups_per_node, 4_000),
+    ):
+        assert count(size) < 26, (count.__name__, size)
+    ring = [_lookups_per_node(size) for size in (250, 1_000, 4_000)]
+    assert max(ring) - min(ring) < 0.1, ring
+    for size in (250, 1_000, 4_000):
+        assert _lookups_per_edge_of_a_star(size) < 26, size
+    star = [_lookups_per_edge_of_a_star(size) for size in (250, 1_000, 4_000)]
+    assert max(star) - min(star) < 0.1, star
 
 
 def test_derived_column_cycles_take_linear_time() -> None:
     """The shape, not the clock (#122): sixteen times the columns take about sixteen times as
-    long at most, not 256. The ratio of the best of five at 1,000 columns and at 16,000 is about
-    12 for the real walk, which has a fixed cost (a second of it under load only lowers the
-    ratio) and 100 for a quadratic one with a small constant; the line is 40. The
-    count of lookups per node above is the sharp test of the walk itself; this one holds the
-    walk's use, ``check_release``'s whole."""
+    long at most, not 256. The ratio of the best of five at 1,000 columns and at 16,000 is 12 to
+    22 for the real walk (a fixed cost lowers it, a busy runner raises it) and 55 to 130 for a
+    quadratic one with a small constant; the line is 40. Each column has a chord (two
+    successors), so a walk that scans a stack for each edge shows here as well. The count above is
+    the sharp test of the walk itself; this one holds ``check_release``'s whole."""
     small, large = _cycle_release(1_000), _cycle_release(16_000)
     assert len(check_release(small)) == 1000
-    assert len(check_release(large)) == 1001
     fast, slow = _best_seconds(small, large)
+    assert len(check_release(large)) == 1001
     assert slow / fast < 40, (fast, slow)
 
 
