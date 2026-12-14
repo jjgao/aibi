@@ -5,8 +5,8 @@ a members query and two coverages over one assignment and one groups table. With
 the bound (``grouped.ROW_BUDGET``), with sizes unknown, and with main's path forced, the compiler
 emits exactly those statements; the inputs path emits them whatever the sizes (D342).
 
-D461 changed main's SQL once, on purpose: ``combine`` joins up to ``sql.JOINED_OPERANDS`` operands on
-``rid`` where it stacked and grouped them, so the digests of the statements with a combinator of
+D461 changed main's SQL once, on purpose: ``combine`` joins up to ``sql.JOINED_OPERANDS`` operands
+on ``rid`` where it stacked and grouped them, so the digests of the statements with a combinator of
 two operands or more (``two``, ``materialised``, ``crossing``) were written again then; the
 others, which have none, did not change.
 
