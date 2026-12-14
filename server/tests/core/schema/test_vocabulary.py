@@ -435,7 +435,7 @@ def vocabulary_sentences() -> list[str]:
         "shown, never applied, and so is `format`",
         f"{len(UNUSED)} rendered keywords are used by no core `params` ({ticked(sorted(UNUSED))})",
         f"{ticked(CORE_USES)} and `$schema` among them",
-        "every keyword of the core's `params` is in the vocabulary, a test holds it (#103)",
+        "every keyword of the core's `params` is in the vocabulary, a test holds it",
         f"M5.3 renders every one of the {len(RENDERED)} or moves the ones it does not render to "
         "*refused*",
     ]
