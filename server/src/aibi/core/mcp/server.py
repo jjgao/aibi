@@ -44,7 +44,9 @@ draft>/<descriptor id>``, ``aibi://concept/<id>``, ``aibi://analysis/<id>@<versi
 registry's entries, D316) and ``aibi://model/<id>``, read as its RFC 8785 JSON; the list names
 each dataset's descriptor in its latest release, the concepts, the analyses and the model cards,
 and the templates name the rest. A resource that cannot be read is a JSON-RPC error
-(``RESOURCE_NOT_FOUND``, -32002, or ``INTERNAL_ERROR``) with its refusals as data.
+(``RESOURCE_NOT_FOUND``, -32002; ``SERVER_ERROR``, -32000, for a ``LIMIT_EXCEEDED`` refusal: no
+place freed, or the call ran past ``tool_seconds``; or ``INTERNAL_ERROR``) with its refusals as
+data.
 """
 
 import json
@@ -91,7 +93,9 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 SERVER_ERROR = -32000
-"""A limit the server reached: no place for a call freed in time (JSON-RPC's server errors)."""
+"""A limit the server reached: no place for a call freed in time, or a call past ``tool_seconds``
+(JSON-RPC's server errors; the SDKs name -32000 a closed connection, which a client that branches
+on it retries, as it should a busy server)."""
 JSON = "application/json"
 INLINE_BYTES = 4 * 1024
 """Bodies of at most this many bytes are read on the event loop, not as a call (module
@@ -181,6 +185,9 @@ def _error(refusals: Iterable[Refusal]) -> McpError:
     code = RESOURCE_NOT_FOUND
     if any(refusal.code == RefusalCode.INTERNAL_ERROR for refusal in listed):
         code = types.INTERNAL_ERROR
+    elif any(refusal.code == RefusalCode.LIMIT_EXCEEDED for refusal in listed):
+        # A busy server is not a missing resource: a client that read -32002 might not retry (#105).
+        code = SERVER_ERROR
     written = cast(dict[str, Any], json.loads(Refusals(refusals=listed).model_dump_json()))
     message = " ".join(
         segment.text for segment in listed[0].message if isinstance(segment, TextSegment)
