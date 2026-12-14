@@ -10,7 +10,7 @@ the same PR or don't make the change.
 
 Milestone M4 (SPEC.md §15) is done (2026-12-13); M1, M2, M3 and M5 are in progress; the roadmap issue lists the
 work order and `git log` what has landed. The code is the record of what exists: find a module by its package below,
-and read its docstrings and tests rather than a history of the milestones. The reference
+and read its docstrings and tests. The reference
 evaluator defines the semantics and the SQL compiler agrees with it (§13.3), and every analysis with
 a golden test is held to R where a reference fixture exists (`tests/core/analyses/reference/`).
 
@@ -69,47 +69,20 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `survival.km`, `survival.cox` and a pack's analyses (`packs.py`). Their statistical methods
   (`stats.py`, `timetoevent.py`, `coxfit.py`, `coxph.py`, `cone.py`, `cox.py`) are held to R, with
   `ieee.py` doing their arithmetic as C does.
-- `packs/onco/`: the oncology pack (D407), installed by `[packs] modules`: its concepts, the `OncoTree`,
-  `HGNC`, `NCBIGene` and `SO` validators, its dataset, table and column extensions and its facet, and the
-  importer of a cBioPortal study's clinical files with its validator (`study.py`, `clinical.py`,
-  `missing.py`, `build.py`, `importer.py`; D409, D437, D438), its MAF and case lists (`mutation.py`,
-  `caselists.py`; D444), structural variants (`structural.py`; D445) and their sites, a table of two
-  rows an event that the pack flags `withhold_under_k` and declares from the format alone
-  (`structural_sites.py`, a second pass over the file's bytes; D452), discrete copy-number matrix
-  (`cna.py`; D446; a row the loader keys as an earlier row's ignored as the loader ignores it and
-  counted in the report, D460), gene panel matrix (`panels.py`; D447, a table) and gene panel definitions, which
-  give the MAF its grouped coverage and row-kind filter (`genepanels.py`; D448) and the site table
-  its grouped coverage by the matrix's `structural_variants` column, with no filter (`sv_coverage`;
-  D454); a category `Mutation_Status` declares the owner's assumption of its `NA` and empty cells
-  (`mutation.status_reading`; D450, slice C2); and the `onco.genomic` leaf kind (`genomic.py`; D455,
-  M4.3-1, and D456, M4.3-2a): a subset of OQL compiled to one `exists` per entry and table over the mutations, the
-  copy-number calls and the structural variant sites, the filter path reading the MAF's row-kind
-  filter and the no-coverage path the pack's ASCII-case lists, `HOMDEL` refused while the matrix
-  lists `-1.5` (since 0.14.0 only where it holds one, `build.cna_levels`) unasserted, held to a
-  stdlib predictor (`tests/packs/onco/genomic_predictor.py`); its skip set the leaf's `skip`, else
-  the study's `variant_classification_filter`, a member of the mutations table the importer always
-  writes as cBioPortal's loader reads the meta (`properties.py`, a port of JDK 21's
-  `Properties.load` held to a pinned table of Java's outputs, `fixtures/onco/properties/`), else the
-  loader's default, the members the leaf requires declared in one registry (`required.py`, class
-  rule A); every clause it emits lifted `assessed` over the patient coverage the importer declares
-  beside `rel:samples.<patient id>` (`cov:samples.<patient id>`, `parents: "all"`, with the
-  relationship's status, and not at all where a patient has no sample; D457, M4.3-2b), so that for
-  each table a term reads a patient is TRUE if one of its samples is and FALSE if a sample was
-  assessed for that table and every sample assessed for it is FALSE, the entries joined by OR; and
-  its profiled terms `MUT_PROFILED` and `SV_PROFILED` (D458, M4.3-2c), each a `covered` clause over
-  its table's grouped coverage, answered only where the table's `all_assessed` member, which the
-  importer declares from the gene panel matrix and the sample file and never from a row
-  (`build.mutations_assessed`, `build.sites_assessed`), says every sample has a defined panel,
-  `CNA_PROFILED`, a bare `PROFILED` and a leaf mixing profiled and alteration terms refused; the
-  flags join the filter in rule A's registry. It
-  imports the pack API and, of the rest of
-  the core, only what the packs' import-linter contract allows: `aibi.core.schema`,
-  `aibi.core.importers.errors` and `infer`, `aibi.core.store.sources` and `build` (D438,
-  `tests/packs/test_imports.py`).
-  The altered-percentage comparison is `compare.existence` over `onco.genomic` predicates (D459:
-  `onco.alteration_frequency` is retired, a reserved identifier); its four forms are one table of
-  formulas in `tests/packs/onco/test_alteration_frequency.py`, held on every study by the
-  `genomic` job's `genomic/test_alteration_frequency_oracle.py`.
+- `packs/onco/`: the oncology pack (D407), installed by `[packs] modules`: its concepts, validators
+  (`OncoTree`, `HGNC`, `NCBIGene`, `SO`), extensions and facet; the importer of a cBioPortal study, which reads
+  the clinical files (`study.py`, `clinical.py`, `missing.py`, `build.py`, `importer.py`; D409, D437, D438), the
+  MAF and case lists (`mutation.py`, `caselists.py`; D444), structural variants and their site table
+  (`structural.py`, `structural_sites.py`; D445, D452, D454), the discrete copy-number matrix (`cna.py`; D446,
+  D460), the gene panel matrix and definitions (`panels.py`, `genepanels.py`; D447, D448) and a declared
+  assumption for `Mutation_Status` (D450); and the `onco.genomic` leaf kind (`genomic.py`, `properties.py`,
+  `required.py`; D455 to D458): a subset of OQL compiled to one `exists` per entry and table, held to a stdlib
+  predictor (`tests/packs/onco/genomic_predictor.py`). Read D455 to D458 before changing it. The
+  altered-percentage comparison is `compare.existence` over `onco.genomic` predicates (D459:
+  `onco.alteration_frequency` is retired, a reserved identifier; its four forms are one table of formulas in
+  `tests/packs/onco/test_alteration_frequency.py`, held on every study by the `genomic` job's
+  `genomic/test_alteration_frequency_oracle.py`). The pack imports the pack API and, of the
+  rest of the core, only what the packs' import-linter contract allows (D438, `tests/packs/test_imports.py`).
 - `web/` (D418): the web bundle's package (React, react-router's hash router, Vite 8), so far a
   skeleton of fixed words: the catalogue entry (`src/catalogue/`, with a lazy not-found screen)
   and the operator entry (`src/operator/`, which reads nothing from its URL: the token's shell,
@@ -129,30 +102,12 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   matrices (`e2e/`: Playwright against the built bundles served by the real server; a token is
   entered with `locator.evaluate`, never `fill`, whose step title holds the value, and
   `scan-reporter.ts` fails the run on a secret in the report or in the run's output).
-- `tests/core/domain/`: grouped coverage's one-group path (D449) held to the evaluator over a
-  derived domain, and its cost cells against main's path, the statements' brute force of a
-  table withheld under *k* (D451), and the public queue's class test at full width with the
-  containment brute force and the repointing brute force, and the per-unit calibration over a
-  coverage of a withheld child with the pure brute force to 12 units (D453); they carry the
-  `domain` marker, which `addopts` deselects, and CI runs them in a job of their own.
-- `tests/core/flagsweep/`: the sweep through the tools of every journal of up to four
-  transactions whose entries are withheld under *k* (D451; a coverage over the withheld child is
-  held per unit by `tests/core/catalog/test_unit_answers.py`, not swept); it carries the
-  `flagsweep` marker, which `addopts` deselects, and CI runs it in a job of its own.
-- `tests/core/histories/`: the public queue's brute force over label histories (D453), every
-  surface at *k* 2 to 5 of every label of 100 histories; it carries the `histories` marker, which
-  `addopts` deselects, and CI runs it in a job of its own.
-- `tests/packs/onco/siteclass/`: the structural variant site table's class tests, every surface under
-  *k* = 2 to 5 of studies imported with and without the table (D452), with and without its
-  coverage (D454), and its `all_assessed` flag with `SV_PROFILED`'s counts (D458); they carry the
-  `siteclass` marker, which `addopts` deselects, and CI runs them in a job of its own.
-- `tests/packs/onco/genomic/`: the `onco.genomic` leaf held to its independent predictor on whole
-  studies at both units (the SQL compiler to the evaluator by both of D449's paths), and its shape
-  brute force (D455); they carry the `genomic` marker, which `addopts` deselects, and CI runs them
-  in a job of its own (`test_genomic.py` keeps a smoke of the oracle in the default run).
-- `tests/core/determinism/`: thread-count determinism tests (§9.3, D372) over an orchard of a
-  million trees; they carry the `million` marker, which `addopts` deselects, and CI runs them in a
-  job of their own.
+- Marked suites, which `addopts` deselects and CI runs in jobs of their own (commands under Tooling):
+  `tests/core/determinism` (`million`: thread-count determinism over an orchard of a million trees, §9.3,
+  D372), `tests/core/domain` (`domain`: grouped coverage, withheld tables and the public queue held to brute
+  forces, D449, D451, D453), `tests/core/flagsweep` (D451), `tests/core/histories` (D453),
+  `tests/packs/onco/siteclass` (D452, D454, D458) and `tests/packs/onco/genomic` (D455 to D459; a smoke of the
+  oracle stays in the default run).
 
 Disclosure under *k* (§8.4) is per analysis and per form: `registry.CoreAnalysis` states the class and
 `withheld_forms` the forms withheld under any *k*. Row counts (`count: "rows"`) are withheld under
@@ -233,7 +188,7 @@ uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454, D458): ~8 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
-uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle and D459's table (D455-D459): 319 s locally (149 s the table, 143 s the leaf's oracle, 25 s its shape brute force), 134 s on CI at D456
+uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle and D459's table (D455-D459): about 5 minutes
 uv run pytest tests/core/measurement -m measurement -s  # by hand: page-load costs, ~4 minutes
 ```
 
@@ -304,8 +259,20 @@ the budget in the same PR, saying why.
 
 - Plan before coding: read the spec sections the issue cites, write the plan (modules, tests,
   open decisions) into the PR description, then implement.
-- After a PR is written, review it and fix what the review finds, for at least two rounds,
-  before asking for review.
+- After a PR is written, review it and fix what the review finds before asking for review, with
+  the depth scaled to risk (issue #2, "Review", has the full rules). A PR touching security,
+  disclosure, erasure or untrusted input gets at least two cold rounds with probes and a mutation
+  pass over the changed code. Any other PR gets one cold round, and a second only if the first
+  finds a blocker or major. When a finding is another instance of an earlier one (in this PR or a
+  lower one), fix the class, with a test that covers it, not the instances. If round 3 still finds
+  a blocker or major in the same area, stop: redesign or split the PR and restart at round 1, or,
+  when the fix is bounded, run one verification round (round 4: the diff since round 3 only; a
+  blocker or major there means redesign or split, never a round 5). Record the choice in the PR
+  and in #31. Sign-off means the last round found no blocker or major and its minor fixes are
+  pushed with CI green.
+- Open the PR from `.github/pull_request_template.md` and fill every section (write "n/a" with a
+  reason where one doesn't apply). Run `/retro` (`.claude/skills/retro/`) after a PR merges and at
+  the end of a milestone; a new rule in this file must meet its earned-rules bar.
 - Subagents are defined in `.claude/agents/`, each with its model and tools: `cold-reviewer`
   (Opus) for every cold review of a plan or code, carrying issue #2's rules (a cold plan review
   before code; probes and a mutation pass in every round for security, disclosure, erasure or
@@ -317,10 +284,7 @@ the budget in the same PR, saying why.
   checks it is unchanged and reviews every result before anything is pushed.
 - Session hygiene: one issue per session. In a delegation prompt, name the files and the SPEC
   sections the subagent should read, so they are read once; don't paste a file or a log into the
-  conversation twice. For the operator who starts the session (the agent can't do these): pick the
-  model and effort before the first turn, since changing either mid-session breaks the prompt
-  cache; check `/context` in a fresh session and turn off connectors the work doesn't use; before
-  a long break `/compact` while the cache is warm; between issues `/rename`, then `/clear`.
+  conversation twice.
 - Stacked PRs: when the parent gets new commits, rebase the child onto it and push. After the
   parent is squash-merged, change the child's base to `main` (GitHub retargets it only if the
   parent's branch is deleted), replay only the child's own commits onto `main` with
@@ -342,8 +306,7 @@ probe, never to ship.
   and authorised; the datahub study files are LFS stubs too and are fetched the same way.
 - **Study archives:** a whole study (MAF and SV bodies included) is `https://datahub.assets.cbioportal.org/<study>.tar.gz`
   (for example `msk_chord_2024`, `gbm_tcga_pan_can_atlas_2018`); a panel study's archive holds no gene panel definitions.
-- **Read the real files before settling a grammar, a bound or a refusal that a real study would meet** (the
-  five panel files each carry a `number_of_profiled_coding_base_pairs` key that a first plan refused).
+- **Read the real files before settling a grammar, a bound or a refusal that a real study would meet.**
   State in the plan and the PR which outcomes the real data decides and which stay unknown.
 - **Never check real study data in** (CC BY-NC-ND 4.0: the probe, not the repository): keep it in the
   scratchpad, and let tests use synthetic fixtures that have the real files' shapes.
