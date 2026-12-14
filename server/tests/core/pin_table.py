@@ -49,6 +49,16 @@ PINS: dict[str, tuple[str, ...]] = {
         "result['isError'] is True",
         "refusal['limit'] == {'name': 'client_tool_calls', 'max': PER_CLIENT}",
     ),
+    f"{PLACE}::test_a_resource_call_with_no_place_is_a_server_error_and_not_a_missing_resource": (
+        "resource_error(served.rpc(method, params)) == "
+        "(200, -32000, 'LIMIT_EXCEEDED', 'client_tool_calls')",
+        "resource_error(served.rpc(method, params)) == "
+        "(200, -32000, 'LIMIT_EXCEEDED', 'tool_calls')",
+    ),
+    f"{PLACE}::test_a_resource_call_past_tool_seconds_is_a_server_error_naming_tool_seconds": (
+        "resource_error(served.rpc(method, params)) == "
+        "(200, -32000, 'LIMIT_EXCEEDED', 'tool_seconds')",
+    ),
     f"{PLACE}::test_an_mcp_body_of_inline_bytes_is_inline_and_one_byte_more_is_not": (
         "inline.status_code == 200",
         "inline.json()['result']['isError'] is True",
