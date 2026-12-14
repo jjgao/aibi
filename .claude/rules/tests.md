@@ -14,10 +14,11 @@ for a clock, on a busy runner as well as an idle one, and choose the line from t
 
 - Prefer a count of the work (lookups, calls) to the clock: it is deterministic, and where the work is a
   hash or an equality the count can be taken with a counting node.
-- A fixed cost in a ratio's denominator hides a small quadratic term (`check_release`'s 20 ms hid a walk of
-  1 ms at 1,000 nodes): time the part itself, and keep the whole as a correctness check or a coarse bound.
-- Load raises a ratio (the longer run is preempted more), never only lowers it: a line needs a margin on both
-  sides, measured, not a threshold set from the real code alone.
+- A fixed cost squeezes a ratio: it is in both runs and dominates the short one, so it hides a small quadratic
+  term (`check_release`'s 20 ms hid a walk of 1 ms at 1,000 nodes). Time the part itself, and keep the whole as
+  a correctness check or a coarse bound.
+- Load raises a ratio (the longer run is preempted more), not only an idle machine's: a line needs a margin on
+  both sides, measured, not a threshold set from the real code alone.
 
 Source: #121 (round 4: a 5 s bound lets a lean quadratic walk pass) and PR 210 (rounds 1 to 3, one class of
 major each round).
