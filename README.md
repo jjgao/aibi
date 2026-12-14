@@ -166,3 +166,14 @@ server binds 127.0.0.1 only, which needs no TLS: to open it from another machine
 The server's read-only catalogue page, at `http://127.0.0.1:8000/`, lists the published datasets
 and shows each one's descriptors and table graph; it takes no token and shows what the public
 tools show.
+
+## Running agent sessions
+
+For the person who starts a session (the agent can't do these; they were moved here from
+`CLAUDE.md`):
+
+- Pick the model and effort before the first turn: changing either mid-session breaks the prompt
+  cache.
+- Check `/context` in a fresh session and turn off connectors the work doesn't use.
+- Before a long break, `/compact` while the cache is warm.
+- Between issues, `/rename`, then `/clear`.
