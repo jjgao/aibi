@@ -1765,5 +1765,7 @@ def test_the_keyword_census_covers_the_value_components(monkeypatch: pytest.Monk
     refused. The control: the listed roots alone pass."""
     assert openapi.document()[openapi.VALUES_KEY]
     monkeypatch.setattr(openapi, "WEB_VALUES", (*openapi.WEB_VALUES, "compare.columns"))
-    with pytest.raises(SchemaNameError, match=r"the document is refused:\nopenapi.json: gt at "):
+    with pytest.raises(
+        SchemaNameError, match=r"the document is refused:\nopenapi.json: exclusiveMinimum at "
+    ):
         openapi.document()
