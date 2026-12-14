@@ -98,11 +98,13 @@ ANSWERED = (
     f"`Retry-After: {errors.RETRY_IMPORT}` (`RETRY_IMPORT`, {errors.RETRY_IMPORT} s), and over "
     "JSON to a call refused `tool_calls` (all of its places held) the same (a pin); over MCP, "
     f"for an inline `tools/call` (a body of at most `INLINE_BYTES` ({KIB} KiB)), HTTP 200 with "
-    "a tool error (`isError`) naming the limit and no `Retry-After`; and the server's own "
+    "a tool error (`isError`) naming the limit and no `Retry-After`, and for `resources/list` "
+    "and `resources/read` HTTP 200 with the JSON-RPC error -32000 (`SERVER_ERROR`) carrying the "
+    "`LIMIT_EXCEEDED` refusal as data and no `Retry-After`, -32002 being a resource that is "
+    "not found; and the server's own "
     "request limit (`max_connections`, uvicorn's `limit_concurrency`) is a 503 `text/plain` "
     "with no `Retry-After` on every path alike (a test with a real uvicorn pins it).",
     "**Not stated here:** every other path, among them an MCP body over `INLINE_BYTES`, "
-    "`resources/list` and `resources/read` (which answer -32002 `RESOURCE_NOT_FOUND`: #105), "
     "`ping` and `resources/templates/list` (which take no place), a call past `tool_seconds` "
     "and the per-client connection cap (D255 closes the connection with no answer); to state "
     "and test each path is #106. The operator router, `/assets` and `/curate` take no tool "
@@ -342,6 +344,83 @@ def test_an_mcp_call_with_no_place_is_a_200_tool_error_without_retry_after(
     refusal = result["structuredContent"]["refusals"][0]
     assert refusal["code"] == "LIMIT_EXCEEDED"
     assert refusal["limit"] == {"name": "client_tool_calls", "max": PER_CLIENT}
+
+
+def resource_error(answered: Any) -> tuple[int, int, str, str]:
+    """(HTTP status, JSON-RPC code, refusal code, limit name) of a refused ``resources/*``."""
+    assert "retry-after" not in answered.headers
+    error = answered.json()["error"]
+    refusal = error["data"]["refusals"][0]
+    return answered.status_code, error["code"], refusal["code"], refusal["limit"]["name"]
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [("resources/list", None), ("resources/read", {"uri": "aibi://concept/core:person"})],
+)
+def test_a_resource_call_with_no_place_is_a_server_error_and_not_a_missing_resource(
+    make_served: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    params: Any,
+) -> None:
+    """#105: a busy server answered -32002, which a client reads as "there is no such resource"
+    and may not retry; it is -32000 naming the limit, for the client's places and for all."""
+    served = make_served(seconds=0.4)
+    with holding(served, monkeypatch):
+        assert resource_error(served.rpc(method, params)) == (
+            200,
+            -32000,
+            "LIMIT_EXCEEDED",
+            "client_tool_calls",
+        )
+    with ExitStack() as stack:
+        clients = [
+            stack.enter_context(
+                TestClient(
+                    served.app,
+                    base_url=str(served.client.base_url),
+                    client=(f"192.0.2.{n}", 50_000 + n),
+                )
+            )
+            for n in range(1, 5)
+        ]
+        with holding(served, monkeypatch, clients=clients):
+            assert resource_error(served.rpc(method, params)) == (
+                200,
+                -32000,
+                "LIMIT_EXCEEDED",
+                "tool_calls",
+            )
+
+
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [("resources/list", None), ("resources/read", {"uri": "aibi://concept/core:person"})],
+)
+def test_a_resource_call_past_tool_seconds_is_a_server_error_naming_tool_seconds(
+    make_served: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    params: Any,
+) -> None:
+    served = make_served(seconds=0.3)
+    release = threading.Event()
+    monkeypatch.setattr(
+        type(served.calls.catalog), "resources", lambda self: release.wait(10) or ()
+    )
+    monkeypatch.setattr(
+        type(served.calls.catalog), "read_resource", lambda self, uri: release.wait(10) or ""
+    )
+    try:
+        assert resource_error(served.rpc(method, params)) == (
+            200,
+            -32000,
+            "LIMIT_EXCEEDED",
+            "tool_seconds",
+        )
+    finally:
+        release.set()
 
 
 def mcp_call_of(size: int) -> bytes:
