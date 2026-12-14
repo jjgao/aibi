@@ -79,7 +79,9 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   `required.py`; D455 to D458): a subset of OQL compiled to one `exists` per entry and table, held to a stdlib
   predictor (`tests/packs/onco/genomic_predictor.py`). Read D455 to D458 before changing it. The
   altered-percentage comparison is `compare.existence` over `onco.genomic` predicates (D459:
-  `onco.alteration_frequency` is retired, a reserved identifier). The pack imports the pack API and, of the
+  `onco.alteration_frequency` is retired, a reserved identifier; its four forms are one table of formulas in
+  `tests/packs/onco/test_alteration_frequency.py`, held on every study by the `genomic` job's
+  `genomic/test_alteration_frequency_oracle.py`). The pack imports the pack API and, of the
   rest of the core, only what the packs' import-linter contract allows (D438, `tests/packs/test_imports.py`).
 - `web/` (D418): the web bundle's package (React, react-router's hash router, Vite 8), so far a
   skeleton of fixed words: the catalogue entry (`src/catalogue/`, with a lazy not-found screen)
