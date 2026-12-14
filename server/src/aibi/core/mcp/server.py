@@ -93,7 +93,9 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 SERVER_ERROR = -32000
-"""A limit the server reached: no place for a call freed in time (JSON-RPC's server errors)."""
+"""A limit the server reached: no place for a call freed in time, or a call past ``tool_seconds``
+(JSON-RPC's server errors; the SDKs name -32000 a closed connection, which a client that branches
+on it retries, as it should a busy server)."""
 JSON = "application/json"
 INLINE_BYTES = 4 * 1024
 """Bodies of at most this many bytes are read on the event loop, not as a call (module

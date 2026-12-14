@@ -26,12 +26,14 @@ from aibi.core.api.config import Rates
 from aibi.core.api.protection import Policy
 from aibi.core.api.serve import uvicorn_config
 from aibi.core.mcp.calls import CONCURRENT, PER_CLIENT, SECONDS, Calls
-from aibi.core.mcp.server import INLINE_BYTES
+from aibi.core.mcp.server import INLINE_BYTES, _error
 from aibi.core.schema.catalog import (
     DEFAULT_DESCRIBED_COLUMNS,
     MAX_DESCRIBED_COLUMNS,
     CatalogHits,
 )
+from aibi.core.schema.output import text
+from aibi.core.schema.refusals import Refusal, RefusalCode
 
 Served = Any
 ACCEPT = {"Accept": "application/json, text/event-stream"}
@@ -99,16 +101,19 @@ ANSWERED = (
     "JSON to a call refused `tool_calls` (all of its places held) the same (a pin); over MCP, "
     f"for an inline `tools/call` (a body of at most `INLINE_BYTES` ({KIB} KiB)), HTTP 200 with "
     "a tool error (`isError`) naming the limit and no `Retry-After`, and for `resources/list` "
-    "and `resources/read` HTTP 200 with the JSON-RPC error -32000 (`SERVER_ERROR`) carrying the "
-    "`LIMIT_EXCEEDED` refusal as data and no `Retry-After`, -32002 being a resource that is "
-    "not found; and the server's own "
+    "and `resources/read` refused a place or ended past `tool_seconds` HTTP 200 with the "
+    "JSON-RPC error -32000 (`SERVER_ERROR`) carrying the `LIMIT_EXCEEDED` refusal as data and "
+    "no `Retry-After`, -32002 being every other refusal (a resource that is not found, an "
+    "unknown or withdrawn release; -32000 is the SDKs' name for a closed connection, which a "
+    "client that branches on it reads as one to retry, the outcome wanted: the transport "
+    "already answers a limit with -32000); and the server's own "
     "request limit (`max_connections`, uvicorn's `limit_concurrency`) is a 503 `text/plain` "
     "with no `Retry-After` on every path alike (a test with a real uvicorn pins it).",
     "**Not stated here:** every other path, among them an MCP body over `INLINE_BYTES`, "
     "`ping` and `resources/templates/list` (which take no place), a call past `tool_seconds` "
-    "and the per-client connection cap (D255 closes the connection with no answer); to state "
-    "and test each path is #106. The operator router, `/assets` and `/curate` take no tool "
-    "place; their 429 and 503 are D259, D265 and D413.",
+    "other than a `resources/*` one and the per-client connection cap (D255 closes the "
+    "connection with no answer); to state and test each path is #106. The operator router, "
+    "`/assets` and `/curate` take no tool place; their 429 and 503 are D259, D265 and D413.",
 )
 """What D422 says is answered, and what it leaves to #106 (a table of every path)."""
 
@@ -537,3 +542,38 @@ def test_the_servers_own_request_limit_is_a_503_without_retry_after_on_every_pat
         server.should_exit = True
         thread.join(30)
         listener.close()
+
+
+@pytest.mark.parametrize("code", sorted(RefusalCode, key=str))
+def test_every_refusal_code_has_its_resource_error_code(code: RefusalCode) -> None:
+    """A code new to ``RefusalCode`` cannot fall to -32002 ("not found") by default: this table
+    names the answer of every code, and a code the table lacks fails (#105 review)."""
+    answers = {RefusalCode.LIMIT_EXCEEDED: -32000, RefusalCode.INTERNAL_ERROR: -32603}
+    refusal = Refusal(code=code, path=None, message=[text("x")])
+    assert _error([refusal]).error.code == answers.get(code, -32002)
+
+
+@pytest.mark.parametrize(
+    ("method", "params", "attribute"),
+    [
+        ("resources/list", None, "resources"),
+        ("resources/read", {"uri": "aibi://concept/core:person"}, "read_resource"),
+    ],
+)
+def test_a_resource_call_that_fails_is_an_internal_error_and_not_a_missing_resource(
+    make_served: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    params: Any,
+    attribute: str,
+) -> None:
+    def failing(*args: Any) -> Any:
+        raise RuntimeError("secret detail")
+
+    served = make_served()
+    monkeypatch.setattr(type(served.calls.catalog), attribute, failing)
+    answered = served.rpc(method, params)
+    error = answered.json()["error"]
+    assert (answered.status_code, error["code"]) == (200, -32603)
+    assert error["data"]["refusals"][0]["code"] == "INTERNAL_ERROR"
+    assert "secret detail" not in answered.text
