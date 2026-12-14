@@ -622,6 +622,16 @@ Finite = Annotated[
 ]
 """A finite number within ±(2^53 - 1), as JSON text carries it unchanged (SPEC §8.2)."""
 
+NonNegativeFinite = Annotated[
+    float,
+    AllowInfNan(False),
+    Field(ge=0),
+    AfterValidator(_safe_float),
+    Field(json_schema_extra={"maximum": MAX_SAFE_INTEGER}),
+]
+"""``Finite`` with a floor of 0. The floor comes before the after-validator, so that Pydantic
+writes it as ``minimum``: on top of ``Finite`` it wrote ``ge``, no keyword of the dialect (#103)."""
+
 Count = Annotated[StrictInt, Field(ge=0, le=MAX_SAFE_INTEGER)]
 """A count of units or rows."""
 

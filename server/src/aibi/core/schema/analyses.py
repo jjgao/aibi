@@ -128,7 +128,7 @@ from aibi.core.schema.numbers import (
     Probability,
     Proportion,
 )
-from aibi.core.schema.output import COMPUTED, LAX, Count, Data, Finite, Output
+from aibi.core.schema.output import COMPUTED, LAX, Count, Data, Finite, NonNegativeFinite, Output
 from aibi.core.schema.results import AnalysedCounts
 
 MAX_LEVEL = 1 - 1e-9
@@ -682,7 +682,7 @@ def _times(value: list[float]) -> list[float]:
     return value
 
 
-Time = Annotated[Finite, Field(ge=0)]
+Time = NonNegativeFinite
 """A time since the origin, in the units of the endpoint's time (§5.8)."""
 Times = Annotated[list[Time], AfterValidator(_times)]
 
