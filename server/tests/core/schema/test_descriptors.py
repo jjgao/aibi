@@ -1192,25 +1192,69 @@ def _cycle_release(columns: int) -> list[Any]:
     return _release(table("loans"), *chain)
 
 
-def _best_seconds(release: list[Any], runs: int = 5) -> float:
-    best = float("inf")
+def _best_seconds(small: list[Any], large: list[Any], runs: int = 5) -> tuple[float, float]:
+    """The best of ``runs`` seconds of ``check_release`` for each release, the two interleaved
+    so that a runner's load while the test runs falls on both."""
+    best = [float("inf"), float("inf")]
     for _ in range(runs):
-        start = time.perf_counter()
-        check_release(release)
-        best = min(best, time.perf_counter() - start)
-    return best
+        for at, release in enumerate((small, large)):
+            start = time.perf_counter()
+            check_release(release)
+            best[at] = min(best[at], time.perf_counter() - start)
+    return best[0], best[1]
+
+
+class _Counted:
+    """A graph node that counts its hashes and comparisons (``on_cycles``' every lookup)."""
+
+    calls = 0
+
+    def __init__(self, name: int) -> None:
+        self.name = name
+
+    def __hash__(self) -> int:
+        _Counted.calls += 1
+        return hash(self.name)
+
+    def __eq__(self, other: object) -> bool:
+        _Counted.calls += 1
+        return isinstance(other, _Counted) and self.name == other.name
+
+
+def _lookups_per_node(nodes: int) -> float:
+    """``on_cycles``' hashes and comparisons per node on a ring of ``nodes`` with a chord from
+    each node to the one after next, no clock involved."""
+    members = [_Counted(i) for i in range(nodes)]
+    graph = {
+        members[i]: [members[(i + 1) % nodes], members[(i + 2) % nodes]] for i in range(nodes)
+    }
+    _Counted.calls = 0
+    assert len(on_cycles(graph)) == nodes
+    return _Counted.calls / nodes
+
+
+def test_cycle_search_does_the_same_work_per_node_at_every_size() -> None:
+    """The count, not the clock (#122, review): a walk that scans a list for each node (a stack
+    kept as a list, a visited list) does work per node that grows with the graph, however fast
+    the runner; Tarjan's does a fixed number of hashes and comparisons per node (16 at the time of
+    writing, a bound of 24 for a change to its bookkeeping)."""
+    per_node = [_lookups_per_node(nodes) for nodes in (250, 1_000, 4_000)]
+    assert max(per_node) < 24, per_node
+    assert max(per_node) - min(per_node) < 0.1, per_node
 
 
 def test_derived_column_cycles_take_linear_time() -> None:
-    """The shape, not the clock (#122): four times the columns take about four times as long, not
-    sixteen. Best of five at 1,000 and at 4,000 columns; the ratio is about 4 for a linear walk
-    and about 16 for a quadratic one, whatever the runner's speed (the absolute bound is only a
-    loose guard against a cubic walk)."""
-    small, large = _cycle_release(1_000), _cycle_release(4_000)
+    """The shape, not the clock (#122): sixteen times the columns take about sixteen times as
+    long at most, not 256. The ratio of the best of five at 1,000 columns and at 16,000 is about
+    12 for the real walk, which has a fixed cost (a second of it under load only lowers the
+    ratio) and 100 for a quadratic one with a small constant; the line is 40. The
+    count of lookups per node above is the sharp test of the walk itself; this one holds the
+    walk's use, ``check_release``'s whole."""
+    small, large = _cycle_release(1_000), _cycle_release(16_000)
+    assert len(check_release(small)) == 1000
     assert len(check_release(large)) == 1001
-    fast, slow = _best_seconds(small), _best_seconds(large)
-    assert slow / fast < 8, (fast, slow)
-    assert slow < 30.0, slow
+    fast, slow = _best_seconds(small, large)
+    assert slow / fast < 40, (fast, slow)
 
 
 def test_nodes_on_cycles() -> None:
