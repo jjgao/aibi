@@ -254,6 +254,7 @@ not the list: CI runs every job on every pull request.
 | `packs/onco/genomic.py` or an OQL leaf | `-m genomic` (D455 to D459) |
 | `packs/onco/{build,clinical,endpoints,facets,importer,validators}.py` | `tests/packs/onco/test_retention_mutants.py -m mutation` (D438; CI's `mutation` job) |
 | `CLAUDE.md`, `README.md` or the M4 row, D70, D407, D455, D458, D459 or Q1 of `SPEC.md` | `tests/packs/onco/test_alteration_frequency.py::test_the_exit_is_reworded_and_no_stale_text_is_left` reads them: `CLAUDE.md` must still name D459 and `test_alteration_frequency.py`, `README.md` D459, and every line of `SPEC.md` that names `alteration_frequency` D459 |
+| D422's row of `SPEC.md`, or a test it cites as a pin (`tests/core/pin_table.py`) | `tests/core/mcp/test_place_policy.py`, `tests/core/test_pins.py` and `tests/core/schema/test_vocabulary.py` before the push: tests read D422's sentences and its list of pins, and a pin added to the SPEC list needs its needles in `pin_table.py` (PRs 209 and 211) |
 | Anything under `web/` | The web gates under Tooling; a bundle over `web/budget.json` is measured again in the same PR |
 
 ## Working on issues
@@ -318,3 +319,8 @@ probe, never to ship.
   result shape; JSON Schema, OpenAPI, MCP tool schemas and TS types are generated from them.
 - Commit messages: `type: description` (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`).
 - Branch from `main`; open a draft PR early. Never merge a PR unless asked to.
+- A test of a cost's shape (a timing or a ratio test) is written from its mutants: list the slow variants a
+  change could introduce (a list scan for each node, a copy for each visit, a term that is small against a fixed
+  cost), measure each against each candidate test on two input shapes, idle and under load, and choose the line
+  from those numbers, never from the real code's alone; where a count of the work (lookups, calls) can replace
+  the clock, use it (PR 210, #121).
