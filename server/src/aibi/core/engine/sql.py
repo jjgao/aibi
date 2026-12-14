@@ -12,8 +12,8 @@ its table blob (the order ``Release`` numbers rows in); ``v``, its truth value c
 ``1`` UNKNOWN, ``2`` TRUE, so that ``all`` is the least of its operands, ``any`` the greatest and
 ``not`` is ``2 - v``; ``r``, the reasons of an UNKNOWN as bits in ``Reason``'s order (0
 otherwise); and ``m0``, ``m1``, … the flags as bits, one for each flag and relationship the
-cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator stacks its operands
-and groups them by row. A lookup (an up step, or several)
+cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator of up to ``JOINED_OPERANDS`` operands joins them on ``rid``, one of
+more stacks its operands and groups them by row (D461). A lookup (an up step, or several)
 is a relation from a row to the row it reaches, or none (``NO_PARENT``). An existence question
 counts and ORs its children's values per parent row (per row it starts from, with
 ``exclude_self``), and a coverage's listing is aggregated per parent row, so §6.5's steps are
@@ -3499,8 +3499,9 @@ class _Compiler:
     def combine(self, kind: Literal["all", "any"], relations: Sequence[str], table: str) -> str:
         """``all`` or ``any`` of relations over one table (§6.3): the least or greatest code; the
         reasons of the UNKNOWN operands, for an UNKNOWN; the flags of the operands that have the
-        result's value. The operands are stacked and grouped by row, so that a combinator of
-        many operands is one aggregate rather than a join of as many relations."""
+        result's value. Up to ``JOINED_OPERANDS`` operands are joined on ``rid`` (``joined``); more are
+        stacked and grouped by row, so that a combinator of very many operands is one aggregate
+        rather than a join of as many relations (D461)."""
         if not relations:
             return self.constant(table, TRUE_CODE if kind == "all" else FALSE_CODE)
         if len(relations) == 1:

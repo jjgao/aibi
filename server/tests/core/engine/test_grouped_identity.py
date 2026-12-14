@@ -200,7 +200,8 @@ DIGESTS: dict[str, list[str]] = {
     "two": ["bf8950f6b424c56d", "c3cb995c72caae65"],
     "value": ["a854dd700674b00e", "7450fba52412a60b"],
 }
-"""Recorded on the tree before the one-group path, with SQLGlot 30.19.0."""
+"""Recorded on the tree before the one-group path, with SQLGlot 30.19.0, but for ``two``,
+``materialised`` and ``crossing``, written again with D461's join (#199)."""
 SQLGLOT = "30.19.0"
 
 
