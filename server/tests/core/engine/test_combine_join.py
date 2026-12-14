@@ -7,7 +7,7 @@ Two things hold it:
   bits and of one, by both of D449's grouped paths: the aggregate kept for more operands than the
   bound is tested as the join is;
 - the join's invariant, that every operand relation a combinator receives has exactly one row, with
-  no NULL code, for each row of its table, checked in SQL on random releases, for cohorts and for
+  no NULL cell, for each row of its table, checked in SQL on random releases, for cohorts and for
   materialised variables."""
 
 from typing import Any
@@ -88,9 +88,18 @@ def _probe_class(base: type) -> type:
     return Probe
 
 
+def nulls(ctes: Any, relation: str) -> str:
+    """SQL for the NULL cells of a relation's every column (``rid``, ``v``, ``r`` and the flag
+    words): none may be, which is what lets ``joined`` read reasons and words as they are."""
+    [cte] = [one for one in ctes if one.alias == relation]
+    names = [column.alias_or_name for column in cte.this.expressions]
+    assert {"rid", "v", "r"} <= set(names), names
+    return " + ".join(f'(SELECT count(*) - count("{name}") FROM {relation})' for name in names)
+
+
 def _check(sessions: Any, paths: Any, parameters: Any) -> None:
     """Each operand a combinator was given: one row for each row of its table's base relation, no
-    ``rid`` twice, none missing, no NULL code."""
+    ``rid`` twice, none missing, no NULL cell."""
     assert SEEN, "the statement holds no combinator"
     assert CTES
     ctes = CTES[0]
@@ -104,7 +113,7 @@ def _check(sessions: Any, paths: Any, parameters: Any) -> None:
             f"(SELECT count(*) - count(DISTINCT rid) FROM {relation}) AS dup, "
             f"(SELECT count(*) FROM {base} b WHERE NOT EXISTS "
             f"(SELECT 1 FROM {relation} r WHERE r.rid = b.rid)) AS missing, "
-            f"(SELECT count(*) FROM {relation} r WHERE r.v IS NULL) AS nulls"
+            f"({nulls(ctes, relation)}) AS nulls"
         )
     body = parse_one(" UNION ALL ".join(parts), dialect="duckdb")
     body.set("with_", exp.With(expressions=[cte.copy() for cte in ctes]))

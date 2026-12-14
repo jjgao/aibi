@@ -13,7 +13,7 @@ its table blob (the order ``Release`` numbers rows in); ``v``, its truth value c
 ``not`` is ``2 - v``; ``r``, the reasons of an UNKNOWN as bits in ``Reason``'s order (0
 otherwise); and ``m0``, ``m1``, … the flags as bits, one for each flag and relationship the
 cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator of up to
-``JOINED_OPERANDS`` operands joins them on ``rid``, one of more stacks its operands and
+``JOINED_OPERANDS`` (four) operands joins them on ``rid``, one of more stacks its operands and
 groups them by row (D461). A lookup (an up step, or several) is a relation from a row to the
 row it reaches, or none (``NO_PARENT``). An existence question
 counts and ORs its children's values per parent row (per row it starts from, with
@@ -1432,10 +1432,11 @@ def _id(name: str) -> exp.Identifier:
     return exp.Identifier(this=name, quoted=True)
 
 
-JOINED_OPERANDS = 16
+JOINED_OPERANDS = 4
 """The most operands of one ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
-and groups (D461): the join held the least memory and time at 2, 3, 4, 6, 8, 12 and 16 operands of
-four million rows (``joined``); a combinator of more keeps the one aggregate."""
+and groups (D461): up to four operands the join is no slower than the aggregate at a hundred
+thousand rows, twice as fast at a million and smaller at every size; at eight and sixteen it plans
+and runs longer on small tables, so a combinator of more than four keeps the one aggregate."""
 
 
 def _col(alias: str, name: str) -> exp.Column:
