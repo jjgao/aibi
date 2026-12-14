@@ -1179,24 +1179,141 @@ def test_derived_columns_form_no_cycle() -> None:
     ]
 
 
-def test_derived_column_cycles_take_linear_time() -> None:
+def _cycle_release(columns: int) -> list[Any]:
+    """A derived-column cycle through ``columns`` columns of one table, with a chord: column ``i``
+    is derived from columns ``i + 1`` and ``i + 2`` (every column has two successors, so a walk
+    that scans a stack or a visited list for each edge, and not only for each node, shows)."""
     chain = [
         column(
             f"loans.c{i}",
             datatype="number",
-            derived={"op": "unit_convert", "input": f"c{(i + 1) % 4000}", "units": "h"},
+            derived={
+                "op": "arith",
+                "operator": "+",
+                "args": [f"c{(i + 1) % columns}", f"c{(i + 2) % columns}"],
+            },
         )
-        for i in range(4000)
+        for i in range(columns)
     ]
-    release = _release(table("loans"), *chain)
+    return _release(table("loans"), *chain)
+
+
+def _best_seconds(
+    small: Callable[[], object], large: Callable[[], object], runs: int = 5
+) -> tuple[float, float]:
+    """The best of ``runs`` seconds of each call, the two interleaved so that a runner's load while
+    the test runs falls on both."""
+    best = [float("inf"), float("inf")]
+    for _ in range(runs):
+        for at, call in enumerate((small, large)):
+            start = time.perf_counter()
+            call()
+            best[at] = min(best[at], time.perf_counter() - start)
+    return best[0], best[1]
+
+
+class _Counted:
+    """A graph node that counts its hashes and comparisons (``on_cycles``' every lookup)."""
+
+    calls = 0
+
+    def __init__(self, name: int) -> None:
+        self.name = name
+
+    def __hash__(self) -> int:
+        _Counted.calls += 1
+        return hash(self.name)
+
+    def __eq__(self, other: object) -> bool:
+        _Counted.calls += 1
+        return isinstance(other, _Counted) and self.name == other.name
+
+
+def _lookups(graph: dict[_Counted, list[_Counted]], on_a_cycle: int) -> float:
+    """The lookups ``on_cycles`` makes on ``graph``, whose nodes are all on a cycle but for the
+    ones that make ``on_a_cycle`` the number of nodes found (a walk that lost a node would do less
+    work and pass a count of work alone)."""
+    _Counted.calls = 0
+    found = on_cycles(graph)
+    assert len(found) == on_a_cycle
+    return _Counted.calls
+
+
+def _lookups_per_node(nodes: int) -> float:
+    """``on_cycles``' hashes and comparisons per node on a ring of ``nodes`` with a chord from
+    each node to the one after next (the walk does 22 of them per node), no clock involved."""
+    members = [_Counted(i) for i in range(nodes)]
+    graph = {members[i]: [members[(i + 1) % nodes], members[(i + 2) % nodes]] for i in range(nodes)}
+    return _lookups(graph, nodes) / nodes
+
+
+def _lookups_per_edge_of_a_star(leaves: int) -> float:
+    """The same per edge, on a hub with an edge to each of ``leaves`` leaves and one back from
+    each, so one node's degree grows with the graph (a walk that scans a node's successors for
+    each successor is quadratic here and not on a ring)."""
+    hub = _Counted(-1)
+    members = [_Counted(i) for i in range(leaves)]
+    graph = {hub: list(members), **{member: [hub] for member in members}}
+    return _lookups(graph, leaves + 1) / (2 * leaves)
+
+
+def test_cycle_search_does_the_same_work_per_node_and_per_edge_at_every_size() -> None:
+    """The count, not the clock (#122, review): a walk that scans a list for each node or each edge
+    (a stack kept as a list, a visited list, successors deduplicated by a node lookup) does work
+    per node that grows with the graph, however fast the runner; Tarjan's does a fixed number of
+    hashes and comparisons (22 per node on the ring, 11 per edge on the star, a cap of 26 that a
+    correct change adding a lookup or two survives). Each size is asserted before the next,
+    smallest first, so a walk that is far worse than quadratic fails at the first size and not
+    after all three. What this cannot see, work that is not a lookup of a node (copying a node's
+    successors on every visit, a stack of indices kept as a list), the clock test below holds."""
+    ring: list[float] = []
+    star: list[float] = []
+    for size in (250, 1_000, 4_000):
+        ring.append(_lookups_per_node(size))
+        assert ring[-1] < 26, ring
+        star.append(_lookups_per_edge_of_a_star(size))
+        assert star[-1] < 26, star
+    assert max(ring) - min(ring) < 0.1, ring
+    assert max(star) - min(star) < 0.1, star
+
+
+def _ring(nodes: int) -> dict[int, list[int]]:
+    """``nodes`` nodes in a ring with a chord from each to the one after next."""
+    return {i: [(i + 1) % nodes, (i + 2) % nodes] for i in range(nodes)}
+
+
+def _star(leaves: int) -> dict[int, list[int]]:
+    """A hub (``-1``) with an edge to each of ``leaves`` leaves and one back from each."""
+    return {-1: list(range(leaves)), **{leaf: [-1] for leaf in range(leaves)}}
+
+
+@pytest.mark.parametrize("shape", [_ring, _star])
+def test_cycle_search_takes_linear_time(shape: Callable[[int], dict[int, list[int]]]) -> None:
+    """The shape, not the clock (#122): sixteen times the nodes take about sixteen times as long
+    at most, not 256. ``on_cycles`` alone, so that ``check_release``'s fixed cost (about 20 ms
+    against the walk's 1 ms at 1,000 nodes) does not hide it: the ratio of the best of five at
+    1,000 nodes and at 16,000 is 15 to 38 for the real walk (a busy runner raises it) and 134 to
+    296 for a stack of indices kept as a list; the line is 80, about twice each. Two shapes, the
+    ring (every node of degree 2) and the star (one node of degree 16,000)."""
+    small, large = shape(1_000), shape(16_000)
+    assert len(on_cycles(small)) == len(small)
+    fast, slow = _best_seconds(lambda: on_cycles(small), lambda: on_cycles(large))
+    assert slow / fast < 80, (fast, slow)
+
+
+def test_derived_column_cycles_are_found_and_their_check_takes_linear_time() -> None:
+    """``check_release`` on a chorded derived-column cycle: every column is refused (up to the
+    limit, one more says so), and a coarse bound of its own, since the graph it builds could
+    be quadratic where the walk is not: the ratio of the best of five at 1,000 columns and at
+    16,000 is 14 to 30 for the real code (a line at 100). A precondition bounds the first run, so
+    a walk far worse than quadratic fails there and not after the larger one."""
+    small, large = _cycle_release(1_000), _cycle_release(16_000)
     start = time.perf_counter()
-    refusals = check_release(release)
-    # 0.05-0.1 s on a developer machine. The bound is 5 s because a loaded CI runner measured 1.04
-    # and 1.09 s against the former 1.0 s. It catches a cubic walk or a set-based quadratic one
-    # (several seconds), not a lean quadratic one (about 4 s idle): a ratio test (n=1,000 vs 4,000)
-    # would hold the shape: follow-up.
+    assert len(check_release(small)) == 1000
     assert time.perf_counter() - start < 5.0
-    assert len(refusals) == 1001
+    assert len(check_release(large)) == 1001
+    fast, slow = _best_seconds(lambda: check_release(small), lambda: check_release(large))
+    assert slow / fast < 100, (fast, slow)
 
 
 def test_nodes_on_cycles() -> None:
