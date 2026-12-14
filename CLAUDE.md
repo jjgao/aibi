@@ -8,7 +8,7 @@ the same PR or don't make the change.
 
 ## Status
 
-Milestones M0 to M4 (SPEC.md §15) are done and M5, the web UI, is in progress; the roadmap issue lists the
+Milestone M4 (SPEC.md §15) is done (2026-12-13); M1, M2, M3 and M5 are in progress; the roadmap issue lists the
 work order and `git log` what has landed. The code is the record of what exists: find a module by its package below,
 and read its docstrings and tests. The reference
 evaluator defines the semantics and the SQL compiler agrees with it (§13.3), and every analysis with
@@ -261,8 +261,13 @@ the budget in the same PR, saying why.
   the depth scaled to risk (issue #2, "Review", has the full rules). A PR touching security,
   disclosure, erasure or untrusted input gets at least two cold rounds with probes and a mutation
   pass over the changed code. Any other PR gets one cold round, and a second only if the first
-  finds a blocker or major. Round 3 is the cap; a verification round (round 4) follows a bounded
-  fix. When a later round finds the same class of bug again, fix the class, not the instances.
+  finds a blocker or major. When a finding is another instance of an earlier one (in this PR or a
+  lower one), fix the class, with a test that covers it, not the instances. If round 3 still finds
+  a blocker or major in the same area, stop: redesign or split the PR and restart at round 1, or,
+  when the fix is bounded, run one verification round (round 4: the diff since round 3 only; a
+  blocker or major there means redesign or split, never a round 5). Record the choice in the PR
+  and in #31. Sign-off means the last round found no blocker or major and its minor fixes are
+  pushed with CI green.
 - Open the PR from `.github/pull_request_template.md` and fill every section (write "n/a" with a
   reason where one doesn't apply). Run `/retro` (`.claude/skills/retro/`) after a PR merges and at
   the end of a milestone; a new rule in this file must meet its earned-rules bar.

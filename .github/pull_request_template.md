@@ -14,7 +14,7 @@ Closes #  <!-- or "Part of #N" -->
 
 <!-- Each command run with its result, from the gates in CLAUDE.md. For a behaviour change, how you
      saw it work (a golden or reference test, a probe, a run of the real server), not only that
-     the suite passes. Never retry or skip a flaky test; say what failed. -->
+     the suite passes. Say what failed, and what you did about it. -->
 
 ## Risk and how to revert
 
@@ -24,7 +24,8 @@ Closes #  <!-- or "Part of #N" -->
 ## Reviewer findings
 
 <!-- Rounds so far and each finding with what was done about it; the class-level change if a class
-     repeated. Sign-off only when the last round found no blocker or major. -->
+     repeated. Sign-off only when the last round found no blocker or major and its minor fixes are pushed
+     with CI green. -->
 
 ## Assumptions
 
