@@ -1201,14 +1201,14 @@ def _cycle_release(columns: int) -> list[Any]:
 def _best_seconds(
     small: Callable[[], object], large: Callable[[], object], runs: int = 5
 ) -> tuple[float, float]:
-    """The best of ``runs`` seconds of each call, the two interleaved so that a runner's load while
-    the test runs falls on both."""
+    """The best of ``runs`` CPU seconds of each call (this thread's, so that a busy runner's
+    preemption of the longer run does not raise the ratio), the two interleaved."""
     best = [float("inf"), float("inf")]
     for _ in range(runs):
         for at, call in enumerate((small, large)):
-            start = time.perf_counter()
+            start = time.thread_time()
             call()
-            best[at] = min(best[at], time.perf_counter() - start)
+            best[at] = min(best[at], time.thread_time() - start)
     return best[0], best[1]
 
 
@@ -1265,7 +1265,10 @@ def test_cycle_search_does_the_same_work_per_node_and_per_edge_at_every_size() -
     correct change adding a lookup or two survives). Each size is asserted before the next,
     smallest first, so a walk that is far worse than quadratic fails at the first size and not
     after all three. What this cannot see, work that is not a lookup of a node (copying a node's
-    successors on every visit, a stack of indices kept as a list), the clock test below holds."""
+    successors on every visit, a stack of indices kept as a list), the clock test below holds, but
+    not a quadratic that is a memory move (``list.insert(0, x)`` on a component): it passes both,
+    its cost at 16,000 nodes is about 25 ms, and no size a test can afford separates it from the
+    real walk (a stated gap)."""
     ring: list[float] = []
     star: list[float] = []
     for size in (250, 1_000, 4_000):
@@ -1292,11 +1295,15 @@ def test_cycle_search_takes_linear_time(shape: Callable[[int], dict[int, list[in
     """The shape, not the clock (#122): sixteen times the nodes take about sixteen times as long
     at most, not 256. ``on_cycles`` alone, so that ``check_release``'s fixed cost (about 20 ms
     against the walk's 1 ms at 1,000 nodes) does not hide it: the ratio of the best of five at
-    1,000 nodes and at 16,000 is 15 to 38 for the real walk (a busy runner raises it) and 134 to
-    296 for a stack of indices kept as a list; the line is 80, about twice each. Two shapes, the
-    ring (every node of degree 2) and the star (one node of degree 16,000)."""
+    1,000 nodes and at 16,000 is 15 to 50 for the real walk (the high end under load, so the line
+    is 1.6 times it) and 134 to 296 for a stack of indices kept as a list (at least 1.7 times the
+    line). Measured in the thread's CPU time. Two shapes, the ring (every node of degree 2)
+    and the star (one node of degree 16,000). A precondition bounds the 1,000-node run (1 ms for
+    the real walk), so a walk far worse than quadratic fails there and not after the larger one."""
     small, large = shape(1_000), shape(16_000)
+    start = time.perf_counter()
     assert len(on_cycles(small)) == len(small)
+    assert time.perf_counter() - start < 0.5
     fast, slow = _best_seconds(lambda: on_cycles(small), lambda: on_cycles(large))
     assert slow / fast < 80, (fast, slow)
 
@@ -1305,8 +1312,8 @@ def test_derived_column_cycles_are_found_and_their_check_takes_linear_time() -> 
     """``check_release`` on a chorded derived-column cycle: every column is refused (up to the
     limit, one more says so), and a coarse bound of its own, since the graph it builds could
     be quadratic where the walk is not: the ratio of the best of five at 1,000 columns and at
-    16,000 is 14 to 30 for the real code (a line at 100). A precondition bounds the first run, so
-    a walk far worse than quadratic fails there and not after the larger one."""
+    16,000 is 14 to 30 for the real code (a line at 100), in CPU time. A precondition bounds the
+    first run, so a walk far worse than quadratic fails there and not after the larger one."""
     small, large = _cycle_release(1_000), _cycle_release(16_000)
     start = time.perf_counter()
     assert len(check_release(small)) == 1000
