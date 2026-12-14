@@ -17,8 +17,9 @@ for a clock, on a busy runner as well as an idle one, and choose the line from t
 - A fixed cost squeezes a ratio: it is in both runs and dominates the short one, so it hides a small quadratic
   term (`check_release`'s 20 ms hid a walk of 1 ms at 1,000 nodes). Time the part itself, and keep the whole as
   a correctness check or a coarse bound.
-- Load raises a ratio (the longer run is preempted more), not only an idle machine's: a line needs a margin on
-  both sides, measured, not a threshold set from the real code alone.
+- Load raises the real code's ratio (the longer run is preempted more): set the line between the real code's
+  ratio on a busy runner and the slowest surviving mutant's ratio on an idle one, with a measured margin on each
+  side, never from the real code alone.
 
 Source: #121 (round 4: a 5 s bound lets a lean quadratic walk pass) and PR 210 (rounds 1 to 3, one class of
 major each round).
