@@ -1225,9 +1225,7 @@ def _lookups_per_node(nodes: int) -> float:
     """``on_cycles``' hashes and comparisons per node on a ring of ``nodes`` with a chord from
     each node to the one after next, no clock involved."""
     members = [_Counted(i) for i in range(nodes)]
-    graph = {
-        members[i]: [members[(i + 1) % nodes], members[(i + 2) % nodes]] for i in range(nodes)
-    }
+    graph = {members[i]: [members[(i + 1) % nodes], members[(i + 2) % nodes]] for i in range(nodes)}
     _Counted.calls = 0
     assert len(on_cycles(graph)) == nodes
     return _Counted.calls / nodes
