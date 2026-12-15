@@ -91,6 +91,14 @@ ACROSS: dict[str, list[Any]] = {
 }
 """Cohorts of the statements whose parts share one compiler's budget."""
 
+PAIRED: dict[str, Any] = {
+    "column": "visits.flag",
+    "aggregate": "count",
+    "where": [_value("visits.s", "a", "b"), {"not": _value("visits.flag", "y")}],
+}
+"""A variable whose ``where`` is a combinator of two operands: the inputs build it before their
+cohorts, a materialisation after them."""
+
 
 Event = tuple[int, bool]
 
@@ -116,6 +124,18 @@ def spied(monkeypatch: pytest.MonkeyPatch) -> dict[int, list[Event]]:
         found[-1] = (width, True)
         return joined(self, kind, relations)
 
+    def watch(self: Any, name: str, value: Any) -> None:
+        # The count is set once, to 0, when the compiler is made, and only ever grows by one:
+        # a reset anywhere, at a new cohort, predicate, variable or lift rule, fails here.
+        if name == "joins":
+            if "joins" in vars(self):
+                assert value == vars(self)["joins"] + 1, "the join count is only ever raised by one"
+            else:
+                assert value == 0
+        setattr_(self, name, value)
+
+    setattr_ = sql._Compiler.__setattr__  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(sql._Compiler, "__setattr__", watch)  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(sql._Compiler, "combine", spy_combine)  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(sql._Compiler, "joined", spy_joined)  # pyright: ignore[reportPrivateUsage]
     return events
@@ -137,6 +157,7 @@ def _resolved(
     blobs: Callable[[Any], dict[str, Any]],
     cohorts: Mapping[str, list[Any]],
     made: Release,
+    variables: list[dict[str, Any]],
 ) -> tuple[Resolution, dict[str, TableSource]]:
     written = {
         "aibi": "1",
@@ -144,7 +165,7 @@ def _resolved(
         "unit": "sites",
         "cohorts": {name: {"all": clauses} for name, clauses in cohorts.items()},
     }
-    found = variables_of(written, made, VARIABLES)
+    found = variables_of(written, made, variables)
     assert found.refusals == [], found.refusals
     return found, blobs(found.cohorts["plain"].release)
 
@@ -153,14 +174,14 @@ def _resolved(
 def cases(
     variables_of: Callable[..., Resolution], blobs: Callable[[Any], dict[str, Any]]
 ) -> tuple[Resolution, dict[str, TableSource]]:
-    return _resolved(variables_of, blobs, COHORTS, release())
+    return _resolved(variables_of, blobs, COHORTS, release(), VARIABLES)
 
 
 @pytest.fixture(scope="module")
 def shared(
     variables_of: Callable[..., Resolution], blobs: Callable[[Any], dict[str, Any]]
 ) -> tuple[Resolution, dict[str, TableSource]]:
-    return _resolved(variables_of, blobs, ACROSS, chained())
+    return _resolved(variables_of, blobs, ACROSS, chained(), [*VARIABLES, PAIRED])
 
 
 def entries(
@@ -242,10 +263,11 @@ def test_the_budgets_edge_in_the_cohort_entry(
 
 def across(resolution: Resolution, sources: Mapping[str, TableSource], case: str) -> Any:
     """Statements whose compiler spends its budget in one part and builds two-operand combinators
-    after it in another: a second cohort, a cohort's other lift rule, a predicate that is also the
-    crossing's cohort."""
+    after it in another: a second cohort, a cohort's other lift rule, a variable after its cohorts
+    (a materialisation) or before them (the inputs); and, apart, a predicate that is also the
+    crossing's cohort, which builds its top combinator again."""
     c = resolution.cohorts
-    some, count = (resolution.variables[f"0/{index}"] for index in (1, 2))
+    some, count, paired = (resolution.variables[f"0/{index}"] for index in (1, 2, 3))
     if case == "crossing":
         return sql.compile_crossing([c["edge"]], [c["later"]], sources).statements
     if case == "lift":
@@ -254,15 +276,33 @@ def across(resolution: Resolution, sources: Mapping[str, TableSource], case: str
     if case == "lifted predicate":
         return sql.compile_crossing([c["plain"]], [c["lifted"]], sources).statements
     if case == "materialised":
-        return sql.compile_materialised([c["edge"], c["later"]], [some, count], sources).statements
+        return sql.compile_materialised(
+            [c["edge"], c["later"]], [some, count, paired], sources
+        ).statements
+    if case == "variable":
+        return sql.compile_materialised([c["edge"]], [paired], sources).statements
     if case == "inputs":
-        return sql.compile_inputs([c["edge"], c["later"]], [some, count], sources).statements
+        return sql.compile_inputs(
+            [c["edge"], c["later"]], [some, count, paired], sources
+        ).statements
+    if case == "variable first":
+        return sql.compile_inputs([c["edge"]], [paired], sources).statements
     assert case == "itself"
     return sql.compile_crossing([c["pair"]], [c["pair"]], sources).statements
 
 
 @pytest.mark.parametrize(
-    "case", ["crossing", "lift", "lifted predicate", "materialised", "inputs", "itself"]
+    "case",
+    [
+        "crossing",
+        "lift",
+        "lifted predicate",
+        "materialised",
+        "inputs",
+        "variable",
+        "variable first",
+        "itself",
+    ],
 )
 def test_the_count_runs_across_the_parts_of_a_statement(
     shared: tuple[Resolution, dict[str, TableSource]], spied: dict[int, list[Event]], case: str
