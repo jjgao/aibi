@@ -588,6 +588,40 @@ def test_the_leaf_budget_at_both_units(released: dict[str, Any], registry: PackR
             assert leaves == want <= MAX_LEAVES, (name, unit, leaves)
 
 
+def test_issue_199s_leaf_compiles_as_it_was_measured(
+    released: dict[str, Any], registry: PackRegistry, world: Any
+) -> None:
+    """Issue #199's leaf, ``EGFR: AMP HOMDEL GAIN HETLOSS``, at both units on every study that
+    answers it (``a`` and ``c`` refuse ``HOMDEL`` until a curator asserts their copy-number
+    map), compiles under D461's
+    rule (two operands, ``JOIN_BUDGET`` joins) to the very text the four-operand rule with no
+    budget gave, which is the statement D461 measured answering at the default ``query_memory``:
+    none of its combinators is wider than two and it builds fewer joins than the budget."""
+    from aibi.core.engine import sql
+
+    leaf = {"kind": "onco.genomic", "q": "EGFR: AMP HOMDEL GAIN HETLOSS"}
+    checked = []
+    for name in ("a", "b", "c"):
+        release = released[name]
+        sources = world.store.sources(release.manifest)
+        for unit in ("samples", "patients"):
+            found = _resolve(release, {"c": leaf}, unit, registry)
+            if found.refusals:
+                assert name in {"a", "c"}, (name, found.refusals)
+                continue
+            cohort = found.cohorts["c"]
+            shipped = sql.compile_cohort(cohort, sources)
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(sql, "JOINED_OPERANDS", 4)
+                patch.setattr(sql, "JOIN_BUDGET", 10**6)
+                measured = sql.compile_cohort(cohort, sources)
+            assert shipped.counts_sql == measured.counts_sql, (name, unit)
+            assert shipped.values_sql == measured.values_sql, (name, unit)
+            assert "LEAST(" in shipped.counts_sql or "GREATEST(" in shipped.counts_sql
+            checked.append((name, unit))
+    assert checked == [("b", "samples"), ("b", "patients")], checked
+
+
 def _expansion(release: Any, leaf: Mapping[str, Any]) -> Any:
     genomic = importlib.import_module(MODULE)
     from aibi.core.engine.resolve import PackView

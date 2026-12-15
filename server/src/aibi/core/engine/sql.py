@@ -12,8 +12,8 @@ its table blob (the order ``Release`` numbers rows in); ``v``, its truth value c
 ``1`` UNKNOWN, ``2`` TRUE, so that ``all`` is the least of its operands, ``any`` the greatest and
 ``not`` is ``2 - v``; ``r``, the reasons of an UNKNOWN as bits in ``Reason``'s order (0
 otherwise); and ``m0``, ``m1``, … the flags as bits, one for each flag and relationship the
-cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator of up to
-``JOINED_OPERANDS`` (four) operands joins them on ``rid``, one of more stacks its operands and
+cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator of two operands
+joins them on ``rid``, up to ``JOIN_BUDGET`` joins a compiler; any other stacks its operands and
 groups them by row (D461). A lookup (an up step, or several) is a relation from a row to the
 row it reaches, or none (``NO_PARENT``). An existence question
 counts and ORs its children's values per parent row (per row it starts from, with
@@ -1433,11 +1433,16 @@ def _id(name: str) -> exp.Identifier:
 
 
 JOINED_OPERANDS = 2
-JOIN_BUDGET = 64
-"""The most operands of one ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
-and groups (D461): up to four operands the join is no slower than the aggregate at a hundred
-thousand rows, twice as fast at a million and smaller at every size; at eight and sixteen it plans
-and runs longer on small tables, so a combinator of more than four keeps the one aggregate."""
+"""The most operands of an ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
+and groups (D461): two (a combinator has at least two), the shape of a leaf's ``where`` of two
+clauses, such as a gene and a call; a combinator of three or more keeps the one aggregate."""
+
+JOIN_BUDGET = 16
+"""The most joins one compiler builds (D461); a combinator of two operands built after them keeps
+the aggregate. Each hash join costs DuckDB a fixed amount of memory whatever the table's rows (more
+for each thread), so the budget bounds what the joins cost a statement over small tables; it is a
+constant and reads no size, so the statements stay a function of the document, the release and
+the effective *k* (D449)."""
 
 
 def _col(alias: str, name: str) -> exp.Column:
@@ -1558,8 +1563,10 @@ class _Compiler:
         self.admitted: frozenset[str] = frozenset()
         """The grouped coverages, by relationship id, listed by the one-group path (``decide``)."""
         self.decided = False
-        self.joins = 0
         """Whether the compiler has decided (``admit``), which it does once."""
+        self.joins = 0
+        """The joins ``combine`` has built, in the order it builds combinators; at most
+        ``JOIN_BUDGET``."""
         self.split_tables: frozenset[str] = frozenset()
         """The assignment, groups and parent tables of those coverages, whose relations are
         ``NOT MATERIALIZED`` (``base_cte``)."""
@@ -3503,9 +3510,11 @@ class _Compiler:
     def combine(self, kind: Literal["all", "any"], relations: Sequence[str], table: str) -> str:
         """``all`` or ``any`` of relations over one table (§6.3): the least or greatest code; the
         reasons of the UNKNOWN operands, for an UNKNOWN; the flags of the operands that have the
-        result's value. Up to ``JOINED_OPERANDS`` operands are joined on ``rid`` (``joined``);
-        more are stacked and grouped by row, so that a combinator of very many operands is one
-        aggregate rather than a join of as many relations (D461)."""
+        result's value. A combinator of up to ``JOINED_OPERANDS`` (two) operands is joined on
+        ``rid`` (``joined``) while the compiler has built fewer than ``JOIN_BUDGET`` joins; any
+        other is stacked and grouped by row, so that a combinator of very many operands is one
+        aggregate rather than a join of as many relations, and a statement holds a bounded number
+        of joins (D461)."""
         if not relations:
             return self.constant(table, TRUE_CODE if kind == "all" else FALSE_CODE)
         if len(relations) == 1:

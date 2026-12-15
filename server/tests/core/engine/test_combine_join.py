@@ -1,11 +1,13 @@
-"""``combine`` joins up to ``sql.JOINED_OPERANDS`` operands on ``rid`` (SPEC D461).
+"""``combine`` joins combinators of up to ``sql.JOINED_OPERANDS`` operands on ``rid``, up to
+``sql.JOIN_BUDGET`` joins a compiler (SPEC D461; ``test_combine_join_rule.py`` holds which).
 
 Two things hold it:
 
 - the compiler agrees with the evaluator on combinators of two to 24 operands with the bound at
-  1 (the stacked aggregate everywhere) and far above (the join everywhere), with flag words of 63
-  bits and of one, by both of D449's grouped paths: the aggregate kept for more operands than the
-  bound is tested as the join is;
+  1 (the stacked aggregate everywhere), far above with no budget to speak of (the join
+  everywhere) and at the shipped bound of two with a budget of three (joins and aggregates in one
+  statement), with flag words of 63 bits and of one, by both of D449's grouped paths: the
+  aggregate is tested as the join is;
 - the join's invariant, that every operand relation a combinator receives has exactly one row, with
   no NULL cell, for each row of its table, checked in SQL on random releases, for cohorts and for
   materialised variables."""
@@ -49,11 +51,19 @@ def wide(scoped: bool, size: int = 24) -> st.SearchStrategy[Any]:
 
 @FEWER
 @pytest.mark.usefixtures("grouped_path")
-@pytest.mark.parametrize("bound", [1, 10_000])
+@pytest.mark.parametrize(("bound", "budget"), [(1, 10_000), (10_000, 10_000), (2, 3)])
 @pytest.mark.parametrize("bits", [63, 1])
 @given(data=city_data(), extra=st.data())
 def test_wide_combinators_agree_with_the_evaluator_on_either_side_of_the_bound(
-    run: Any, city: Any, doc: Any, sql: Any, data: Any, extra: st.DataObject, bound: int, bits: int
+    run: Any,
+    city: Any,
+    doc: Any,
+    sql: Any,
+    data: Any,
+    extra: st.DataObject,
+    bound: int,
+    budget: int,
+    bits: int,
 ) -> None:
     rows, options = data
     release = city(rows, **options)
@@ -62,6 +72,7 @@ def test_wide_combinators_agree_with_the_evaluator_on_either_side_of_the_bound(
     result = _resolved(run, doc, release, written)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(compiler, "JOINED_OPERANDS", bound)
+        patch.setattr(compiler, "JOIN_BUDGET", budget)
         patch.setattr(compiler, "MARK_BITS", bits)
         for name, cohort in result.resolution.cohorts.items():
             _agrees(sql(cohort), result.results[name])
