@@ -1,7 +1,9 @@
 """CI's shape, held by tests (issue #191): every job's and every test step's time limit is
-D340's list; every script under ``.github/scripts`` that decides a job's result has its logic and
-its command line's exit held against synthetic reports; and the other tests' step selects nothing
-of its own.
+D340's list; every script under ``.github/scripts`` that decides a job's result is run by exactly
+one step, as its exact command, whose result decides the job; each directory script's logic, and
+the mutation script's command line, are held against synthetic reports (the mutation script's logic
+is held by ``tests/packs/onco/test_retention_mutants.py``); and the core and other tests' steps
+select nothing of their own.
 
 Each holder is a function that returns what is wrong, and a table of mutants (edits a mistake would
 make to the workflow, SPEC or a script) asserts that each is noticed, with the reason expected."""
@@ -103,16 +105,22 @@ def _limit_violations(ci: str, spec: str) -> list[str]:
             label = _label(step)
             own = step.get("timeout-minutes")
             if own is not None:
-                given[(name, label)] = own
+                if not isinstance(own, int) or isinstance(own, bool) or own <= 0:
+                    found.append(f"{name}: {label}'s limit {own!r} is not a number of minutes")
+                    own = None
+                elif (name, label) in given:
+                    found.append(f"{name}: two steps are named {label} and have limits")
+                else:
+                    given[(name, label)] = own
             if not PYTEST.search(str(step.get("run", ""))):
                 continue
             if "id" not in step:
                 found.append(f"{name}: {label} runs pytest without an id")
             else:
                 tests.append(str(step["id"]))
-            if own is None:
+            if own is None and "timeout-minutes" not in step:
                 found.append(f"{name}: {label} runs pytest without a time limit of its own")
-            elif isinstance(limit, int) and not own < limit:
+            elif own is not None and isinstance(limit, int) and not own < limit:
                 found.append(f"{name}: {label}'s limit {own} is not below the job's {limit}")
         if not tests:
             continue
@@ -125,8 +133,10 @@ def _limit_violations(ci: str, spec: str) -> list[str]:
             found.append(f"{name}: {len(annotations)} annotation steps, not one")
             continue
         [step] = annotations
-        if step.get("run") != ANNOTATIONS or step.get("if") != "failure()":
-            found.append(f"{name}: the annotation step does not run annotations.py on failure")
+        if step.get("run") != ANNOTATIONS:
+            found.append(f"{name}: the annotation step does not run annotations.py")
+        if step.get("if") != "failure()":
+            found.append(f"{name}: the annotation step does not run on failure")
         outcomes = str((step.get("env") or {}).get("OUTCOMES", ""))
         for test in tests:
             if f"${{{{ steps.{test}.outcome }}}}" not in outcomes:
@@ -174,7 +184,7 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
         ("`domain` 35 (`domain` 30)", "`domain` 35 (`domain` 35)"),
         "domain: domain's limit 35 is not below the job's 35",
     ),
-    "the histories job's limit removed in both": (
+    "the histories job's limit removed (D340 still lists one)": (
         (
             "(D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 20\n    defaults:",
             "(D340).\n    runs-on: ubuntu-latest\n    defaults:",
@@ -217,12 +227,58 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
             '          OUTCOMES: "Determinism tests=',
         ),
         ("", ""),
-        "determinism: the annotation step does not run annotations.py on failure",
+        "determinism: the annotation step does not run on failure",
     ),
     "the annotation step's OUTCOMES names another step": (
         ("Domain tests=${{ steps.domain.outcome }}", "Domain tests=${{ steps.flagsweep.outcome }}"),
         ("", ""),
         "domain: the annotation step's OUTCOMES does not name domain",
+    ),
+    "the domain job's annotation step removed": (
+        (
+            "      - name: Failed tests as annotations\n        if: failure()\n        env:\n"
+            '          OUTCOMES: "Domain tests=${{ steps.domain.outcome }}"\n'
+            "        run: python3 ../.github/scripts/annotations.py\n",
+            "",
+        ),
+        ("", ""),
+        "domain: 0 annotation steps, not one",
+    ),
+    "a second annotation step in the genomic job": (
+        (
+            "      - name: Every genomic test ran and passed\n",
+            "      - name: Failed tests as annotations\n        if: failure()\n"
+            "        run: python3 ../.github/scripts/annotations.py\n"
+            "      - name: Every genomic test ran and passed\n",
+        ),
+        ("", ""),
+        "genomic: 2 annotation steps, not one",
+    ),
+    "the histories job's annotation step runs something else": (
+        (
+            '          OUTCOMES: "Histories tests=${{ steps.histories.outcome }}"\n'
+            "        run: python3 ../.github/scripts/annotations.py\n",
+            '          OUTCOMES: "Histories tests=${{ steps.histories.outcome }}"\n'
+            '        run: "true"\n',
+        ),
+        ("", ""),
+        "histories: the annotation step does not run annotations.py",
+    ),
+    "a new job without a limit or an entry in D340": (
+        (
+            "\n  web:\n",
+            "\n  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n\n  web:\n",
+        ),
+        ("", ""),
+        "extra: the job has no time limit of its own",
+    ),
+    "a step's limit that is not a number": (
+        (
+            "        id: genomic\n        timeout-minutes: 10\n",
+            '        id: genomic\n        timeout-minutes: "10"\n',
+        ),
+        ("", ""),
+        "genomic: genomic's limit '10' is not a number of minutes",
     ),
     "D340's figure changed": (
         ("", ""),
@@ -239,6 +295,21 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
         ("`server` 5", "`server` five"),
         "D340: the entry '`server` five' does not parse",
     ),
+    "an entry of D340 with trailing text": (
+        ("", ""),
+        ("`server` 5", "`server` 5x"),
+        "D340: the entry '`server` 5x' does not parse",
+    ),
+    "a job listed twice in D340, the wrong figure first": (
+        ("", ""),
+        (", `server` 5", ", `server` 4, `server` 5"),
+        "D340: ('server', None) is listed twice",
+    ),
+    "D340's row twice": (
+        ("", ""),
+        ("\n| D340 |", "\n| D340 | a copy |\n| D340 |"),
+        "SPEC: 2 rows of D340, not one",
+    ),
     "the sentence twice": (
         ("", ""),
         (
@@ -251,8 +322,7 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
     ),
 }
 """Each way CI's limits could drift from D340, as an edit of the workflow (first pair) and of SPEC
-(second pair), and the violation expected ('' where the job or step is found only by structure:
-the mutant must then still be noticed)."""
+(second pair), and the violation expected."""
 
 
 def _mutate(text: str, old: str, new: str) -> str:
@@ -267,10 +337,7 @@ def test_the_check_of_the_limits_notices_each_way_they_drift(name: str) -> None:
     (ci_old, ci_new), (spec_old, spec_new), expected = LIMIT_MUTANTS[name]
     ci = _mutate(CI.read_text(), ci_old, ci_new)
     spec = _mutate(SPEC.read_text(encoding="utf-8"), spec_old, spec_new)
-    found = _limit_violations(ci, spec)
-    assert found
-    if expected:
-        assert expected in found
+    assert expected in _limit_violations(ci, spec)
 
 
 SCRIPTS = {
@@ -286,11 +353,21 @@ SCRIPTS = {
 """Every script under ``.github/scripts``, by kind: ``names`` and ``count`` check that a marked
 directory's tests all passed (by name, or by count), ``mutation`` that a leg replayed its share of
 D438's table, and ``annotations`` turns failed tests into annotations after a failure (D334): it
-always exits 0 and decides no job's result, so it is the one script without a test of its logic
-here."""
+always exits 0 and decides no job's result. The directory scripts' logic is tested here, the
+mutation script's command line here and its logic with the pack's suite
+(``tests/packs/onco/test_retention_mutants.py``)."""
 DECIDING = sorted(name for name, kind in SCRIPTS.items() if kind != "annotations")
 DIRECTORY = sorted(name for name, kind in SCRIPTS.items() if kind in ("names", "count"))
-REPORT_RUN = re.compile(r"python3 \.\./\.github/scripts/(\w+\.py) reports/\S+\.xml")
+REPORT = re.compile(r"\.github/scripts/(\w+\.py)")
+
+
+def _report_command(name: str) -> str:
+    """The one command CI runs a deciding script by: on its job's report, and the mutation
+    script on its leg."""
+    command = f"python3 ../.github/scripts/{name} reports/{name.removesuffix('_report.py')}.xml"
+    if name == "mutation_report.py":
+        command += ' --shard "${AIBI_MUTANT_SHARD}"'
+    return command
 
 
 def _kind(text: str) -> str:
@@ -308,13 +385,103 @@ def _kind(text: str) -> str:
 
 
 def test_every_script_is_held_by_kind_and_run_by_ci_once() -> None:
-    """The scripts on disk are ``SCRIPTS``' keys, each of the kind its text says; CI runs every
-    deciding script exactly once, on a junit report, and no other script that way."""
+    """The scripts on disk are ``SCRIPTS``' keys, each of the kind its text says (loading a script
+    in another test, test_package's histories test among them, leaves a ``__pycache__`` beside
+    them, which git ignores)."""
     on_disk = [path.name for path in SCRIPTS_DIR.iterdir() if path.name != "__pycache__"]
     assert sorted(on_disk) == sorted(SCRIPTS)
     assert {name: _kind((SCRIPTS_DIR / name).read_text()) for name in SCRIPTS} == SCRIPTS
-    runs = Counter(REPORT_RUN.findall(CI.read_text()))
-    assert runs == Counter(DECIDING)
+
+
+def _report_violations(ci: str) -> list[str]:
+    """Every deciding script is run by exactly one step, whose ``run`` is its exact command (so its
+    exit is the step's: no ``|| true``, ``; exit 0`` or further command) and which neither skips
+    nor forgives it (no ``if``, ``continue-on-error`` or ``shell``); no other step names a
+    script but the annotation steps, which run ``annotations.py`` and nothing else."""
+    found: list[str] = []
+    runs: Counter[str] = Counter()
+    for name, job in _jobs(ci).items():
+        for step in _steps(job):
+            run = str(step.get("run", ""))
+            scripts = REPORT.findall(run)
+            if not scripts or run == ANNOTATIONS:
+                continue
+            label = f"{name}: {_label(step)}"
+            if len(scripts) != 1 or scripts[0] not in DECIDING:
+                found.append(f"{label} runs {scripts}, not one deciding script")
+                continue
+            [script] = scripts
+            runs[script] += 1
+            if run != _report_command(script):
+                found.append(f"{label} does not run {script} as its exact command")
+            for key in ("if", "continue-on-error", "shell"):
+                if key in step:
+                    found.append(f"{label} has {key!r}")
+    for script in DECIDING:
+        if runs[script] != 1:
+            found.append(f"{script} is run by {runs[script]} steps, not one")
+    return found
+
+
+def test_every_deciding_script_decides_its_job() -> None:
+    """Issue #191: a report step that ignores its script's exit kept its job green whatever the
+    script read."""
+    assert _report_violations(CI.read_text()) == []
+
+
+REPORT_MUTANTS = {
+    "its exit ignored by a further command": (
+        "_report.py reports/determinism.xml\n",
+        "_report.py reports/determinism.xml; exit 0\n",
+        "determinism: Every determinism test ran and passed does not run determinism_report.py"
+        " as its exact command",
+    ),
+    "its exit forgiven": (
+        "_report.py reports/siteclass.xml\n",
+        "_report.py reports/siteclass.xml || true\n",
+        "siteclass: Every site class test ran and passed does not run siteclass_report.py as its"
+        " exact command",
+    ),
+    "the step forgiven": (
+        "      - name: Every genomic test ran and passed\n",
+        "      - name: Every genomic test ran and passed\n        continue-on-error: true\n",
+        "genomic: Every genomic test ran and passed has 'continue-on-error'",
+    ),
+    "the step skipped": (
+        "      - name: Every domain test ran and passed\n",
+        "      - name: Every domain test ran and passed\n        if: false\n",
+        "domain: Every domain test ran and passed has 'if'",
+    ),
+    "the step run by another shell": (
+        "      - name: Every histories test ran and passed\n",
+        "      - name: Every histories test ran and passed\n        shell: bash {0}\n",
+        "histories: Every histories test ran and passed has 'shell'",
+    ),
+    "the step removed": (
+        "      - name: Every flag sweep test ran and passed\n"
+        "        run: python3 ../.github/scripts/flagsweep_report.py reports/flagsweep.xml\n",
+        "",
+        "flagsweep_report.py is run by 0 steps, not one",
+    ),
+    "the shard not passed": (
+        ' --shard "${AIBI_MUTANT_SHARD}"\n',
+        "\n",
+        "mutation: Every mutant of the shard was replayed does not run mutation_report.py as its"
+        " exact command",
+    ),
+    "the annotation script made to decide": (
+        "_report.py reports/domain.xml\n",
+        "_report.py reports/domain.xml && python3 ../.github/scripts/annotations.py\n",
+        "domain: Every domain test ran and passed runs ['domain_report.py', 'annotations.py'],"
+        " not one deciding script",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(REPORT_MUTANTS))
+def test_the_check_of_the_report_steps_notices_each_way_out(name: str) -> None:
+    old, new, expected = REPORT_MUTANTS[name]
+    assert expected in _report_violations(_mutate(CI.read_text(), old, new))
 
 
 def _load(path: Path, name: str) -> ModuleType:
@@ -633,62 +800,113 @@ def test_the_scripts_tests_notice_each_mutant(
         assert _directory_violations(copy, work, monkeypatch)
 
 
-OTHER_RUN = (
-    "uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1"
-    " --junitxml=reports/other.xml || test $? -eq 5"
-)
-"""The other tests' step's command (issue #191, item 3): any selection of its own, a ``-m``, a
-``-k``, a further ``--ignore``, changes it."""
+TEST_RUNS = {
+    "core": "uv run pytest ${{ matrix.tests }} --tb=short -o junit_family=xunit1"
+    " --junitxml=reports/core-${{ matrix.shard }}.xml",
+    "other": "uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1"
+    " --junitxml=reports/other.xml || test $? -eq 5",
+}
+"""The core and other tests' steps' commands (issue #191, item 3): any selection of its own, a
+``-m``, a ``-k``, a further ``--ignore``, changes one; the core shards' directories are
+``tests/core/test_package.py``'s to hold."""
+ENVIRONMENT_WRITES = {
+    "core": ['echo "AIBI_WORDING_BASE=${RUNNER_TEMP}/wording-base" >> "${GITHUB_ENV}"'],
+    "other": [],
+}
+"""The lines of each job that may write the environment of later steps (D399's base wording)."""
+STEP_ENV = {ANNOTATION_STEP: {"OUTCOMES"}, "The base branch's wording (D374, D399)": {"BASE_REF"}}
+"""The steps that may carry an ``env``, and its names."""
+USES = ("actions/checkout@", "astral-sh/setup-uv@")
 
 
-def _other_violations(ci: str) -> list[str]:
-    """The other tests' step runs exactly ``OTHER_RUN``, and no step of the job sets an environment
-    for a later one (``GITHUB_ENV``, ``PYTEST_ADDOPTS``) or carries ``env`` but the annotation
-    step's ``OUTCOMES``."""
-    job = _jobs(ci)["other"]
+def _selection_violations(ci: str) -> list[str]:
+    """The core and other tests' steps run exactly ``TEST_RUNS``' commands, and nothing in their
+    jobs selects tests some other way: no step writes ``GITHUB_ENV`` or ``GITHUB_PATH`` but by
+    ``ENVIRONMENT_WRITES``, none names ``PYTEST_ADDOPTS``, none carries an ``env`` but by
+    ``STEP_ENV``, none uses an action but checkout and setup-uv, and the job has no ``env``."""
     found: list[str] = []
-    runs = [step for step in _steps(job) if step.get("id") == "other"]
-    if [step.get("run") for step in runs] != [OTHER_RUN]:
-        found.append("the other tests' step does not run exactly its stated command")
-    for step in _steps(job):
-        run = str(step.get("run", ""))
-        if "GITHUB_ENV" in run or "PYTEST_ADDOPTS" in run:
-            found.append(f"{_label(step)} sets an environment for later steps")
-        env = step.get("env")
-        if env is not None and (run != ANNOTATIONS or set(env) != {"OUTCOMES"}):
-            found.append(f"{_label(step)} has an env of its own")
-    if "env" in job:
-        found.append("the job has an env")
+    for name, command in TEST_RUNS.items():
+        job = _jobs(ci)[name]
+        runs = [step.get("run") for step in _steps(job) if step.get("id") == name]
+        if runs != [command]:
+            found.append(f"{name}: the tests' step does not run exactly its stated command")
+        for step in _steps(job):
+            label = f"{name}: {_label(step)}"
+            run = str(step.get("run", ""))
+            writes = [line.strip() for line in run.splitlines() if "GITHUB_" in line]
+            if [line for line in writes if line not in ENVIRONMENT_WRITES[name]]:
+                found.append(f"{label} writes an environment for later steps")
+            if "PYTEST_ADDOPTS" in run:
+                found.append(f"{label} names PYTEST_ADDOPTS")
+            env = step.get("env")
+            if env is not None and set(env) != STEP_ENV.get(str(step.get("name")), set()):
+                found.append(f"{label} has an env of its own")
+            uses = step.get("uses")
+            if uses is not None and not str(uses).startswith(USES):
+                found.append(f"{label} uses an action that is not checkout or setup-uv")
+        if "env" in job:
+            found.append(f"{name}: the job has an env")
     return found
 
 
-def test_the_other_tests_select_nothing_of_their_own() -> None:
-    assert _other_violations(CI.read_text()) == []
+def test_the_core_and_other_tests_select_nothing_of_their_own() -> None:
+    assert _selection_violations(CI.read_text()) == []
 
 
-OTHER_MUTANTS = {
+SELECTION_MUTANTS = {
     "a marker of its own": (
         "--junitxml=reports/other.xml ||",
         '--junitxml=reports/other.xml -m "not slow" ||',
+        "other: the tests' step does not run exactly its stated command",
     ),
     "another ignored directory": (
         "--ignore=tests/core ",
         "--ignore=tests/core --ignore=tests/packs ",
+        "other: the tests' step does not run exactly its stated command",
+    ),
+    "a deselection in a core shard": (
+        "--junitxml=reports/core-${{ matrix.shard }}.xml\n",
+        "--junitxml=reports/core-${{ matrix.shard }}.xml -k 'not slow'\n",
+        "core: the tests' step does not run exactly its stated command",
     ),
     "options through the environment": (
         "      - name: Other tests\n",
         '      - name: Select\n        run: echo "PYTEST_ADDOPTS=-m nothing" >> "${GITHUB_ENV}"\n'
         "      - name: Other tests\n",
+        "other: Select names PYTEST_ADDOPTS",
+    ),
+    "the environment written by another name": (
+        "      - name: Other tests\n",
+        '      - name: Select\n        run: cat select.env >> "${GITHUB_ENV}"\n'
+        "      - name: Other tests\n",
+        "other: Select writes an environment for later steps",
+    ),
+    "a core shard's environment written": (
+        '          echo "AIBI_WORDING_BASE=${RUNNER_TEMP}/wording-base" >> "${GITHUB_ENV}"\n',
+        '          echo "AIBI_WORDING_BASE=${RUNNER_TEMP}/wording-base" >> "${GITHUB_ENV}"\n'
+        '          echo "PYTEST_ADDOPTS=--deselect x" >> "${GITHUB_ENV}"\n',
+        "core: The base branch's wording (D374, D399) writes an environment for later steps",
+    ),
+    "a command shimmed on the path": (
+        "      - name: Other tests\n",
+        '      - name: Shim\n        run: echo "${PWD}/shim" >> "${GITHUB_PATH}"\n'
+        "      - name: Other tests\n",
+        "other: Shim writes an environment for later steps",
     ),
     "options through the step's env": (
         "        id: other\n",
         "        id: other\n        env:\n          PYTEST_ADDOPTS: -m nothing\n",
+        "other: other has an env of its own",
+    ),
+    "an action that sets the environment": (
+        "      - name: Other tests\n",
+        "      - uses: example/set-env@v1\n      - name: Other tests\n",
+        "other: example/set-env@v1 uses an action that is not checkout or setup-uv",
     ),
 }
 
 
-@pytest.mark.parametrize(("old", "new"), list(OTHER_MUTANTS.values()), ids=list(OTHER_MUTANTS))
-def test_the_check_of_the_other_tests_notices_each_selection(old: str, new: str) -> None:
-    ci = CI.read_text()
-    assert ci.count(old) == 1
-    assert _other_violations(ci.replace(old, new))
+@pytest.mark.parametrize("name", list(SELECTION_MUTANTS))
+def test_the_check_of_the_selection_notices_each_way_in(name: str) -> None:
+    old, new, expected = SELECTION_MUTANTS[name]
+    assert expected in _selection_violations(_mutate(CI.read_text(), old, new))
