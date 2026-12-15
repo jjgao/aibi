@@ -5,6 +5,11 @@ a members query and two coverages over one assignment and one groups table. With
 the bound (``grouped.ROW_BUDGET``), with sizes unknown, and with main's path forced, the compiler
 emits exactly those statements; the inputs path emits them whatever the sizes (D342).
 
+D461 changed main's SQL once, on purpose: ``combine`` joins a combinator of two operands on
+``rid`` (up to ``sql.JOIN_BUDGET`` joins a compiler) where it stacked and grouped them, so the
+digests of the statements with one (``two``, ``materialised``, ``crossing``) were written again
+then; the others, which have none, did not change.
+
 The digests depend on SQLGlot's rendering, which ``pyproject.toml`` pins: a bump of SQLGlot, or a
 deliberate change to main's SQL, writes them again (this module's ``record``) in a
 change that says why. The statements hold no blob path (each is a bound parameter), so the
@@ -172,7 +177,7 @@ def digests(found: Mapping[str, list[str]]) -> dict[str, list[str]]:
 
 DIGESTS: dict[str, list[str]] = {
     "covered": ["5bdaea839af9386e", "7197843ae44d8b07"],
-    "crossing": ["860549a57b0c8be0", "9bd6e9470dcdb510", "654dc285bc27b005"],
+    "crossing": ["164fec0fe15e6c06", "e888ad742cda31a2", "02673801c4c29a50"],
     "every": ["11b72aacc638e2be", "fb91c380c9fad280"],
     "inputs": [
         "99a09f02ed9b4770",
@@ -183,19 +188,20 @@ DIGESTS: dict[str, list[str]] = {
         "bc19468bc3f9094b",
     ],
     "materialised": [
-        "f0d8a505b3e1ba48",
-        "71a7707e403ddbbf",
-        "2c2bdbe72db1616e",
-        "a1f00e772f62ba81",
-        "9daa7b4eb652cd53",
-        "88557ceb25347ab3",
+        "9571854d1bc528e5",
+        "a37cd48ebc68d6f1",
+        "4ce015b44119ed54",
+        "56234cbff24aa86c",
+        "1d1c9523c3b61e91",
+        "b0c3f939c40a082b",
     ],
     "members": ["3f01d988d5b1e4fb"],
     "membership": ["77d3526b5632b1dd"],
-    "two": ["b86e879c09618ab3", "e04c2a62db7b03cc"],
+    "two": ["bf8950f6b424c56d", "c3cb995c72caae65"],
     "value": ["a854dd700674b00e", "7450fba52412a60b"],
 }
-"""Recorded on the tree before the one-group path, with SQLGlot 30.19.0."""
+"""Recorded on the tree before the one-group path, with SQLGlot 30.19.0, but for ``two``,
+``materialised`` and ``crossing``, written again with D461's join (#199)."""
 SQLGLOT = "30.19.0"
 
 

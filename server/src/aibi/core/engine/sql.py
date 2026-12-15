@@ -12,9 +12,10 @@ its table blob (the order ``Release`` numbers rows in); ``v``, its truth value c
 ``1`` UNKNOWN, ``2`` TRUE, so that ``all`` is the least of its operands, ``any`` the greatest and
 ``not`` is ``2 - v``; ``r``, the reasons of an UNKNOWN as bits in ``Reason``'s order (0
 otherwise); and ``m0``, ``m1``, … the flags as bits, one for each flag and relationship the
-cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator stacks its operands
-and groups them by row. A lookup (an up step, or several)
-is a relation from a row to the row it reaches, or none (``NO_PARENT``). An existence question
+cohort's coverage can raise, sorted, ``MARK_BITS`` to a word. A combinator of two operands
+joins them on ``rid``, up to ``JOIN_BUDGET`` joins a compiler; any other stacks its operands and
+groups them by row (D461). A lookup (an up step, or several) is a relation from a row to the
+row it reaches, or none (``NO_PARENT``). An existence question
 counts and ORs its children's values per parent row (per row it starts from, with
 ``exclude_self``), and a coverage's listing is aggregated per parent row, so §6.5's steps are
 integer comparisons of what they aggregate.
@@ -1431,6 +1432,20 @@ def _id(name: str) -> exp.Identifier:
     return exp.Identifier(this=name, quoted=True)
 
 
+JOINED_OPERANDS = 2
+"""The most operands of an ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
+and groups (D461): two (a combinator has at least two), the shape of a question's ``where`` of
+two clauses; a combinator of three or more keeps the one aggregate."""
+
+JOIN_BUDGET = 16
+"""The most joins of a combinator's operands one compiler builds (D461; its lookups and existence
+questions join as before); a combinator of two operands built after them keeps the aggregate. Each
+hash join costs DuckDB a fixed amount of memory whatever the table's rows (more for each thread),
+so the budget bounds what the joins cost a statement over small tables; it is a constant and reads
+no size, so the statements stay a function of the document, the release and the effective *k*
+(D449)."""
+
+
 def _col(alias: str, name: str) -> exp.Column:
     return exp.Column(this=_id(name), table=_id(alias))
 
@@ -1550,6 +1565,9 @@ class _Compiler:
         """The grouped coverages, by relationship id, listed by the one-group path (``decide``)."""
         self.decided = False
         """Whether the compiler has decided (``admit``), which it does once."""
+        self.joins = 0
+        """The joins ``combine`` has built, in the order it builds combinators; at most
+        ``JOIN_BUDGET``."""
         self.split_tables: frozenset[str] = frozenset()
         """The assignment, groups and parent tables of those coverages, whose relations are
         ``NOT MATERIALIZED`` (``base_cte``)."""
@@ -3493,8 +3511,11 @@ class _Compiler:
     def combine(self, kind: Literal["all", "any"], relations: Sequence[str], table: str) -> str:
         """``all`` or ``any`` of relations over one table (§6.3): the least or greatest code; the
         reasons of the UNKNOWN operands, for an UNKNOWN; the flags of the operands that have the
-        result's value. The operands are stacked and grouped by row, so that a combinator of
-        many operands is one aggregate rather than a join of as many relations."""
+        result's value. A combinator of up to ``JOINED_OPERANDS`` (two) operands is joined on
+        ``rid`` (``joined``) while the compiler has built fewer than ``JOIN_BUDGET`` joins; any
+        other is stacked and grouped by row, so that a combinator of very many operands is one
+        aggregate rather than a join of as many relations, and a statement holds a bounded number
+        of joins (D461)."""
         if not relations:
             return self.constant(table, TRUE_CODE if kind == "all" else FALSE_CODE)
         if len(relations) == 1:
@@ -3519,8 +3540,12 @@ class _Compiler:
                 )
                 for code in (FALSE_CODE, UNKNOWN_CODE, TRUE_CODE)
             ]
-        select = _select(*columns).from_(self.stacked(relations, "x"), copy=False)
-        grouped = self.cte(select.group_by(_col("x", "rid"), copy=False))
+        if len(relations) <= JOINED_OPERANDS and self.joins < JOIN_BUDGET:
+            self.joins += 1
+            grouped = self.cte(self.joined(kind, relations))
+        else:
+            select = _select(*columns).from_(self.stacked(relations, "x"), copy=False)
+            grouped = self.cte(select.group_by(_col("x", "rid"), copy=False))
         result = _col("g", "v")
         reasons = _case([(_eq(result, _num(UNKNOWN_CODE)), _col("g", "ra"))], _num(0))
         words = [
@@ -3535,6 +3560,38 @@ class _Compiler:
         ]
         outer = _select(*self.truth_row("g", result, reasons, words))
         return self.cte(outer.from_(_table(grouped, "g"), copy=False))
+
+    def joined(self, kind: Literal["all", "any"], relations: Sequence[str]) -> exp.Select:
+        """What ``combine`` groups the stacked operands into, as a join of them on ``rid``: every
+        operand holds one row for each row of the table (``constant``, ``cell``, ``through``,
+        ``answer`` and the rest build one for each row of their source, keyed by its row number),
+        so the least or greatest code (``LEAST`` and ``GREATEST`` skip a NULL, as ``MIN`` and
+        ``MAX`` do), the OR of the reasons and, for each code, the OR of the flag words of the
+        operands that have it are the same values per row, without a hash aggregate that holds a
+        group for every row (D461)."""
+        aliases = [f"j{at}" for at in range(len(relations))]
+        picked = exp.Least if kind == "all" else exp.Greatest
+        v = picked(this=_col(aliases[0], "v"), expressions=[_col(a, "v") for a in aliases[1:]])
+        columns: list[Expression] = [
+            _as(_col(aliases[0], "rid"), "rid"),
+            _as(v, "v"),
+            _as(_bits(*(_zero(_col(a, "r")) for a in aliases)), "ra"),
+        ]
+        for at in range(self.words):
+            for code in (FALSE_CODE, UNKNOWN_CODE, TRUE_CODE):
+                parts = [
+                    _case([(_eq(_col(a, "v"), _num(code)), _zero(_col(a, f"m{at}")))], _num(0))
+                    for a in aliases
+                ]
+                columns.append(_as(_bits(*parts), f"m{at}_{code}"))
+        select = _select(*columns).from_(_table(relations[0], aliases[0]), copy=False)
+        for relation, alias in zip(relations[1:], aliases[1:], strict=True):
+            select = select.join(
+                _table(relation, alias),
+                on=_eq(_col(alias, "rid"), _col(aliases[0], "rid")),
+                copy=False,
+            )
+        return select
 
     def stacked(
         self, relations: Sequence[str], alias: str, *, tagged: bool = False
