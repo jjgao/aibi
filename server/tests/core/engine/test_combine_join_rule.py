@@ -331,7 +331,7 @@ def test_only_two_lines_touch_the_count() -> None:
     """The count is written in exactly two places, ``self.joins = 0`` in ``_Compiler.__init__``
     and ``self.joins += 1`` in ``combine``, and read only beside the second: a reset or a raise in
     a method these statements never reach (a rows variable, a membership, a record filter) cannot
-    hide, and no ``setattr`` or ``vars`` names it as a string."""
+    hide, and no ``setattr`` or ``vars(...).update`` names it, as a string or a keyword."""
     tree = ast.parse(inspect.getsource(sql))
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
 
@@ -339,7 +339,7 @@ def test_only_two_lines_touch_the_count() -> None:
         found: list[str] = []
         while node in parents:
             node = parents[node]
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 found.append(node.name)
         return ".".join(reversed(found))
 
@@ -347,19 +347,21 @@ def test_only_two_lines_touch_the_count() -> None:
     reads: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr == "joins":
-            assert isinstance(node.value, ast.Name)
-            assert node.value.id == "self"
+            assert isinstance(node.value, ast.Name), f"sql.py:{node.lineno}"
+            assert node.value.id == "self", f"sql.py:{node.lineno}"
             parent = parents[node]
             if isinstance(node.ctx, ast.Load):
                 reads.append(method(node))
             elif isinstance(parent, ast.Assign):
-                assert parent.targets == [node]
+                assert parent.targets == [node], f"sql.py:{node.lineno}"
                 writes.append((method(node), ast.unparse(parent)))
             else:
-                assert isinstance(parent, ast.AugAssign)
+                assert isinstance(parent, ast.AugAssign), f"sql.py:{node.lineno}"
                 writes.append((method(node), ast.unparse(parent)))
         if isinstance(node, ast.Constant):
-            assert node.value != "joins"
+            assert node.value != "joins", f"sql.py:{node.lineno}"
+        if isinstance(node, ast.keyword):
+            assert node.arg != "joins", f"sql.py:{node.lineno}"
     assert sorted(writes) == [
         ("_Compiler.__init__", "self.joins = 0"),
         ("_Compiler.combine", "self.joins += 1"),
