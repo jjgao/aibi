@@ -1434,15 +1434,16 @@ def _id(name: str) -> exp.Identifier:
 
 JOINED_OPERANDS = 2
 """The most operands of an ``all`` or ``any`` that ``combine`` joins on ``rid`` rather than stacks
-and groups (D461): two (a combinator has at least two), the shape of a leaf's ``where`` of two
-clauses, such as a gene and a call; a combinator of three or more keeps the one aggregate."""
+and groups (D461): two (a combinator has at least two), the shape of a question's ``where`` of
+two clauses; a combinator of three or more keeps the one aggregate."""
 
 JOIN_BUDGET = 16
-"""The most joins one compiler builds (D461); a combinator of two operands built after them keeps
-the aggregate. Each hash join costs DuckDB a fixed amount of memory whatever the table's rows (more
-for each thread), so the budget bounds what the joins cost a statement over small tables; it is a
-constant and reads no size, so the statements stay a function of the document, the release and
-the effective *k* (D449)."""
+"""The most joins of a combinator's operands one compiler builds (D461; its lookups and existence
+questions join as before); a combinator of two operands built after them keeps the aggregate. Each
+hash join costs DuckDB a fixed amount of memory whatever the table's rows (more for each thread),
+so the budget bounds what the joins cost a statement over small tables; it is a constant and reads
+no size, so the statements stay a function of the document, the release and the effective *k*
+(D449)."""
 
 
 def _col(alias: str, name: str) -> exp.Column:

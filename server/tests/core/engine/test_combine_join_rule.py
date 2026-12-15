@@ -14,9 +14,48 @@ from typing import Any
 import pytest
 from tests.core.engine.test_grouped_identity import VARIABLES, _value, release
 
-from aibi.core.engine import sql
+from aibi.core.engine import build, sql
+from aibi.core.engine.data import Release
 from aibi.core.engine.resolve import Resolution
 from aibi.core.store.tables import TableSource
+
+
+def chained() -> Release:
+    """Sites have visits and visits have readings: a question two steps down keeps its lift
+    (resolution drops it on a question one step down), so a cohort can hold one."""
+    column, table = build.column, build.table
+    descriptors = [
+        build.dataset(disclosure={"allow_row_ids": True}),
+        table("sites", ["site"]),
+        column("sites.site", "string"),
+        table("visits", ["visit"], role="event"),
+        column("visits.visit", "string"),
+        column("visits.site", "string"),
+        column("visits.s", "category"),
+        column("visits.flag", "category"),
+        build.relationship("visits", ["site"], "sites", role="place"),
+        table("readings", ["reading"], role="event"),
+        column("readings.reading", "string"),
+        column("readings.visit", "string"),
+        column("readings.r", "category"),
+        build.relationship("readings", ["visit"], "visits", role="taken"),
+    ]
+    rows: dict[str, list[dict[str, object]]] = {
+        "sites": [{"site": f"t{n}"} for n in range(3)],
+        "visits": [
+            {"visit": "v0", "site": "t0", "s": "a", "flag": "x"},
+            {"visit": "v1", "site": "t1", "s": "b", "flag": "y"},
+        ],
+        "readings": [{"reading": "r0", "visit": "v0", "r": "a"}],
+    }
+    return build.release(descriptors, rows)
+
+
+def lifted() -> dict[str, Any]:
+    """A combinator of two operands over the unit table, one of them a question with a lift, so a
+    cohort that holds it builds the combinator again for its other lift rule (``flipped``)."""
+    question = {"kind": "exists", "table": "readings", "where": [_value("readings.r", "a")]}
+    return {"any": [{**question, "lift": "strict"}, {"not": _value("sites.site", "l0")}]}
 
 
 def two(at: int) -> dict[str, Any]:
@@ -41,6 +80,16 @@ COHORTS: dict[str, list[Any]] = {
     "mixed": [three(at) for at in range(5)] + [two(at) for at in range(sql.JOIN_BUDGET)],
     "plain": [_value("sites.site", "t0")],
 }
+"""Cohorts of the statements of one part each (a document holds six cohorts at most)."""
+
+ACROSS: dict[str, list[Any]] = {
+    "edge": COHORTS["edge"],
+    "plain": COHORTS["plain"],
+    "later": [two(at) for at in range(100, 100 + sql.JOIN_BUDGET)],
+    "lifted": [lifted()] + [two(at) for at in range(200, 200 + sql.JOIN_BUDGET - 1)],
+    "pair": [two(300), two(301)],
+}
+"""Cohorts of the statements whose parts share one compiler's budget."""
 
 
 Event = tuple[int, bool]
@@ -83,19 +132,35 @@ def expected(events: list[Event]) -> list[Event]:
     return found
 
 
-@pytest.fixture(scope="module")
-def cases(
-    variables_of: Callable[..., Resolution], blobs: Callable[[Any], dict[str, Any]]
+def _resolved(
+    variables_of: Callable[..., Resolution],
+    blobs: Callable[[Any], dict[str, Any]],
+    cohorts: Mapping[str, list[Any]],
+    made: Release,
 ) -> tuple[Resolution, dict[str, TableSource]]:
     written = {
         "aibi": "1",
         "dataset": "d",
         "unit": "sites",
-        "cohorts": {name: {"all": clauses} for name, clauses in COHORTS.items()},
+        "cohorts": {name: {"all": clauses} for name, clauses in cohorts.items()},
     }
-    found = variables_of(written, release(), VARIABLES)
+    found = variables_of(written, made, VARIABLES)
     assert found.refusals == [], found.refusals
     return found, blobs(found.cohorts["plain"].release)
+
+
+@pytest.fixture(scope="module")
+def cases(
+    variables_of: Callable[..., Resolution], blobs: Callable[[Any], dict[str, Any]]
+) -> tuple[Resolution, dict[str, TableSource]]:
+    return _resolved(variables_of, blobs, COHORTS, release())
+
+
+@pytest.fixture(scope="module")
+def shared(
+    variables_of: Callable[..., Resolution], blobs: Callable[[Any], dict[str, Any]]
+) -> tuple[Resolution, dict[str, TableSource]]:
+    return _resolved(variables_of, blobs, ACROSS, chained())
 
 
 def entries(
@@ -173,3 +238,47 @@ def test_the_budgets_edge_in_the_cohort_entry(
     entries(resolution, sources, name)["cohort"]()
     [events] = spied.values()
     assert [join for width, join in events if width == 2] == joined
+
+
+def across(resolution: Resolution, sources: Mapping[str, TableSource], case: str) -> Any:
+    """Statements whose compiler spends its budget in one part and builds two-operand combinators
+    after it in another: a second cohort, a cohort's other lift rule, a predicate that is also the
+    crossing's cohort."""
+    c = resolution.cohorts
+    some, count = (resolution.variables[f"0/{index}"] for index in (1, 2))
+    if case == "crossing":
+        return sql.compile_crossing([c["edge"]], [c["later"]], sources).statements
+    if case == "lift":
+        compiled = sql.compile_cohort(c["lifted"], sources)
+        return [compiled.counts_sql, compiled.values_sql]
+    if case == "lifted predicate":
+        return sql.compile_crossing([c["plain"]], [c["lifted"]], sources).statements
+    if case == "materialised":
+        return sql.compile_materialised([c["edge"], c["later"]], [some, count], sources).statements
+    if case == "inputs":
+        return sql.compile_inputs([c["edge"], c["later"]], [some, count], sources).statements
+    assert case == "itself"
+    return sql.compile_crossing([c["pair"]], [c["pair"]], sources).statements
+
+
+@pytest.mark.parametrize(
+    "case", ["crossing", "lift", "lifted predicate", "materialised", "inputs", "itself"]
+)
+def test_the_count_runs_across_the_parts_of_a_statement(
+    shared: tuple[Resolution, dict[str, TableSource]], spied: dict[int, list[Event]], case: str
+) -> None:
+    """The budget is the compiler's, not a cohort's: a count that started again at a new cohort,
+    at a lift's other rule or at a predicate would join past the sixteenth, which ``expected``
+    refuses. A cohort that is also a predicate builds its top combinator twice, and each spends."""
+    resolution, sources = shared
+    across(resolution, sources, case)
+    [events] = spied.values()
+    assert events == expected(events)
+    joined = [at for at, (_, join) in enumerate(events) if join]
+    if case == "itself":
+        assert [width for width, _ in events].count(2) == 4
+        assert len(joined) == 4
+        return
+    assert len(joined) == sql.JOIN_BUDGET
+    later = [width for width, _ in events[joined[-1] + 1 :]]
+    assert 2 in later, "two-operand combinators are built after the budget is spent"

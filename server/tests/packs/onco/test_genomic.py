@@ -592,11 +592,11 @@ def test_issue_199s_leaf_compiles_as_it_was_measured(
     released: dict[str, Any], registry: PackRegistry, world: Any
 ) -> None:
     """Issue #199's leaf, ``EGFR: AMP HOMDEL GAIN HETLOSS``, at both units on every study that
-    answers it (``a`` and ``c`` refuse ``HOMDEL`` until a curator asserts their copy-number
-    map), compiles under D461's
-    rule (two operands, ``JOIN_BUDGET`` joins) to the very text the four-operand rule with no
-    budget gave, which is the statement D461 measured answering at the default ``query_memory``:
-    none of its combinators is wider than two and it builds fewer joins than the budget."""
+    answers it (``a`` and ``c`` refuse ``HOMDEL`` until a curator asserts their copy-number map),
+    compiles under D461's rule (two operands, ``JOIN_BUDGET`` joins) to the very text the four- and
+    sixteen-operand rules with no budget gave, the statement D461 measured answering at the default
+    ``query_memory``: none of its combinators is wider than two and it builds fewer joins than the
+    budget."""
     from aibi.core.engine import sql
 
     leaf = {"kind": "onco.genomic", "q": "EGFR: AMP HOMDEL GAIN HETLOSS"}
@@ -611,12 +611,13 @@ def test_issue_199s_leaf_compiles_as_it_was_measured(
                 continue
             cohort = found.cohorts["c"]
             shipped = sql.compile_cohort(cohort, sources)
-            with pytest.MonkeyPatch.context() as patch:
-                patch.setattr(sql, "JOINED_OPERANDS", 4)
-                patch.setattr(sql, "JOIN_BUDGET", 10**6)
-                measured = sql.compile_cohort(cohort, sources)
-            assert shipped.counts_sql == measured.counts_sql, (name, unit)
-            assert shipped.values_sql == measured.values_sql, (name, unit)
+            for width in (4, 16):  # the two first versions, both measured
+                with pytest.MonkeyPatch.context() as patch:
+                    patch.setattr(sql, "JOINED_OPERANDS", width)
+                    patch.setattr(sql, "JOIN_BUDGET", 10**6)
+                    measured = sql.compile_cohort(cohort, sources)
+                assert shipped.counts_sql == measured.counts_sql, (name, unit, width)
+                assert shipped.values_sql == measured.values_sql, (name, unit, width)
             assert "LEAST(" in shipped.counts_sql or "GREATEST(" in shipped.counts_sql
             checked.append((name, unit))
     assert checked == [("b", "samples"), ("b", "patients")], checked
