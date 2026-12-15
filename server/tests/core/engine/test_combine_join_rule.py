@@ -8,6 +8,8 @@ statement whose wider combinators come first (they spend none of the budget), an
 starts again in every compiler (two compilations give the same text and the same joins). The
 statements themselves are held to the evaluator by ``test_combine_join.py``."""
 
+import ast
+import inspect
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -125,8 +127,9 @@ def spied(monkeypatch: pytest.MonkeyPatch) -> dict[int, list[Event]]:
         return joined(self, kind, relations)
 
     def watch(self: Any, name: str, value: Any) -> None:
-        # The count is set once, to 0, when the compiler is made, and only ever grows by one:
-        # a reset anywhere, at a new cohort, predicate, variable or lift rule, fails here.
+        # The count is set once, to 0, when the compiler is made, and only ever grows by one: a
+        # reset in what these statements compile fails here; ``test_only_two_lines_touch_the_count``
+        # holds the methods they never reach.
         if name == "joins":
             if "joins" in vars(self):
                 assert value == vars(self)["joins"] + 1, "the join count is only ever raised by one"
@@ -322,3 +325,43 @@ def test_the_count_runs_across_the_parts_of_a_statement(
     assert len(joined) == sql.JOIN_BUDGET
     later = [width for width, _ in events[joined[-1] + 1 :]]
     assert 2 in later, "two-operand combinators are built after the budget is spent"
+
+
+def test_only_two_lines_touch_the_count() -> None:
+    """The count is written in exactly two places, ``self.joins = 0`` in ``_Compiler.__init__``
+    and ``self.joins += 1`` in ``combine``, and read only beside the second: a reset or a raise in
+    a method these statements never reach (a rows variable, a membership, a record filter) cannot
+    hide, and no ``setattr`` or ``vars`` names it as a string."""
+    tree = ast.parse(inspect.getsource(sql))
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+    def method(node: ast.AST) -> str:
+        found: list[str] = []
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                found.append(node.name)
+        return ".".join(reversed(found))
+
+    writes: list[tuple[str, str]] = []
+    reads: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "joins":
+            assert isinstance(node.value, ast.Name)
+            assert node.value.id == "self"
+            parent = parents[node]
+            if isinstance(node.ctx, ast.Load):
+                reads.append(method(node))
+            elif isinstance(parent, ast.Assign):
+                assert parent.targets == [node]
+                writes.append((method(node), ast.unparse(parent)))
+            else:
+                assert isinstance(parent, ast.AugAssign)
+                writes.append((method(node), ast.unparse(parent)))
+        if isinstance(node, ast.Constant):
+            assert node.value != "joins"
+    assert sorted(writes) == [
+        ("_Compiler.__init__", "self.joins = 0"),
+        ("_Compiler.combine", "self.joins += 1"),
+    ]
+    assert reads == ["_Compiler.combine"]
