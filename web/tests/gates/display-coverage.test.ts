@@ -1,6 +1,7 @@
 /**
  * The display lint's blocks against its corpora (D429; MA-3 of round 1 of #119, MA-2 of round 2):
- * every block of `scripts/lint/display.mjs` that V8's precise coverage sees is EXECUTED by the rows'
+ * every block of `scripts/lint/display.mjs` and of `scripts/lint/display-shared.mjs` (the helpers it
+ * imports and re-exports, R90f) that V8's precise coverage sees is EXECUTED by the rows'
  * corpora (and the scenarios below: the real app, the entries, the router module, the harness, the
  * seam, a stale site), or it is in `UNREACHED`, each with the reason no corpus can reach it. This gate
  * counts execution, not assertion: a block a corpus runs passes here whatever that corpus asserts (the
@@ -29,6 +30,8 @@ const UNREACHED: Readonly<Record<string, string>> = {
 };
 
 const RULE_FILE = path.join(WEB, "scripts/lint/display.mjs");
+/** The modules whose blocks are held, the rule's and the helpers it shares. */
+const HELD_FILES = [RULE_FILE, path.join(WEB, "scripts/lint/display-shared.mjs")];
 
 interface Range {
   readonly startOffset: number;
@@ -79,16 +82,17 @@ const taken = await session.post("Profiler.takePreciseCoverage");
 await session.post("Profiler.stopPreciseCoverage");
 session.disconnect();
 
-/** The blocks of the rule's module that ran no time, by their first line (trimmed). */
-function unreached(): string[] {
+/** The blocks of a held module that ran no time, by their first line (trimmed). */
+function unreachedIn(file: string): string[] {
   const scripts: readonly ScriptCoverage[] = taken.result;
-  const source = readFileSync(RULE_FILE, "utf8");
+  const source = readFileSync(file, "utf8");
   // The module as Node loads it (vitest's own transform of it, for the tests' imports, is another
   // script of the same name, whose text is not the file's): the one whose ranges end at the file's end.
-  const candidates = scripts.filter(({ url }) => url.endsWith("/scripts/lint/display.mjs"));
+  const suffix = `/scripts/lint/${path.basename(file)}`;
+  const candidates = scripts.filter(({ url }) => url.endsWith(suffix));
   const script = candidates.find(({ functions }) => functions.some(({ ranges }) => ranges.some(({ endOffset }) => endOffset === source.length)));
   if (script === undefined) {
-    throw new Error(`the rule's module was not loaded under coverage (${String(candidates.length)} scripts of its name)`);
+    throw new Error(`the rule's module ${path.basename(file)} was not loaded under coverage (${String(candidates.length)} scripts of its name)`);
   }
   const found = new Set<string>();
   for (const { ranges } of script.functions) {
@@ -101,8 +105,11 @@ function unreached(): string[] {
       }
     }
   }
-  return [...found].sort();
+  return [...found];
 }
+
+/** The blocks of the held modules that ran no time, by their first line (trimmed). */
+const unreached = (): string[] => HELD_FILES.flatMap(unreachedIn).sort();
 
 it("runs the branch no lint reaches through the module itself: each rule that reads types refuses a lint with no types", () => {
   expect(unservedRules.map(([name]) => name)).toEqual(["answers"]);
