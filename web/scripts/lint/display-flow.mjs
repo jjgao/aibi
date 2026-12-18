@@ -29,6 +29,11 @@
  *   - an `any` or an `unknown` handed to a generic whose arguments hold a slot is opaque, and refused.
  *   What is not read, a stated residual: a library signature BOUND or read through a value of its own type (`map.get.bind(map)`, `strs.pop` into a slot-typed function: S8, D06),
  *   a package's generic read through its members (D419: only its type arguments are related, pairwise), and a type that lies (`as`, an annotation that erases a type).
+ *   Also not read, the M3 residual of the third review of #216 (`display-flow-derived.ts`, 32 probes asserted accepted): a default-lib generic held through a DERIVED type (an
+ *   intersection with a brand, a class or an interface that extends it, a mapped wrapper such as `Readonly`, `Pick`, `Omit` or `Partial`) or through an OPTIONAL member of the
+ *   target is not read; the `arg` and `out` edges fire only where the type is itself a reference to a generic the default lib declares (`libraryReference`), and `holds` and
+ *   `propertySkip` leave the default lib's members out whatever holds them. The generic gate (`display-flow-generics.ts`) crosses only `G<Raw>` handed to `G<RouteObject>`, so
+ *   it is no test of the class beyond that shape. Closing it is a member-keyed walk (a default-lib member read by its instantiated type, whatever its holder), a plan of its own.
  *
  * Not here: a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is R90g's.
  *
