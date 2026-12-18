@@ -1,30 +1,33 @@
 /**
- * The derived-generics corpus of `display/raw-flow` (R90f, the third review of #216, M3): a default-lib generic that is NOT itself a `TypeReference` of the default lib, but
+ * The derived-generics corpus of `display/raw-flow` (R90f, the third and fourth reviews of #216, M3): a default-lib or package generic that is NOT itself a reference to the generic, but
  * is reached through one that is. This is a STATED RESIDUAL (D419, D429), accepted today where it should be refused, each probe asserted accepted (RESIDUAL) so that closing it
  * is a deliberate edit. The rule reads a library generic's type arguments only where the type is itself a reference to a generic the default lib declares (`libraryReference`:
  * the `arg` and `out` edges of `edges`, the generic gate of `display-flow-generics.ts`, which crosses only `G<Raw>` handed to `G<RouteObject>`), and `holds` and `propertySkip`
  * leave out every default-lib property. So a library generic held through
  *
- * - an INTERSECTION with a brand (`WeakMap<object, Rt> & { tag?: 1 }`), as the source and as the target;
+ * - an INTERSECTION with a brand (`WeakMap<object, Rt> & { tag?: 1 }`, a package's `Fetcher<Rt> & { tag?: 1 }`), as the source and as the target;
  * - a class or an interface that EXTENDS it (`class Store extends Map<string, Rt> {}`), as the source and as the target;
  * - a MAPPED wrapper (`Readonly`, `Pick`, `Omit`, `Partial`), whose type is no reference to the library's;
  * - an OPTIONAL member of the target (`{ get?(k): RouteObject | undefined }`: a union with `undefined` has no call signature, so the `out` edge falls to the property branch and the
- *   source's own member is skipped as a package declaration: the new branch is dead for a callable source),
+ *   source's own member is skipped as a package declaration: the new branch is dead for a callable source);
+ * - a PACKAGE's generic read through its members (`RefObject<Rt>` into `{ current: RouteObject }`), or held through a brand, a heritage clause or `Readonly` (the fourth review),
  *
  * is not read: the value comes out typed as the target (a `RouteObject`, a `ReactNode`) and is not walked again. Closing it is a member-keyed walk of the default lib's members (the
- * member's instantiated type read wherever it appears, whatever its holder), a plan of its own, not built here. The probes were found by the review (its families F, G, N and O),
- * deduplicated to one or a few for each family and side; each type-checks (`display-flow-iterables.test.ts`), so none is a type `any` that reads as another.
+ * member's instantiated type read wherever it appears, whatever its holder), a plan of its own, not built here.
+ * What stays open is narrower than "every derived generic": a type that is no iterable under any derivation but a `Readonly<...>` target of a default-lib generic, an iterable handed to a
+ * `Partial<...>` target, and a library member read into an app type (an iterable or an awaitable under a brand, a heritage clause or `Readonly` is read through what it yields or awaits).
+ * The probes were found by the reviews (the third's families F, G, N and O, the fourth's package side and `Map` into a `Partial`), deduplicated to one or a few for each family and side; each type-checks (`display-flow-iterables.test.ts`), so none is a type `any` that reads as another.
  *
  * The second group (`r5-reviewed`) holds the review's minors: the probes that kill the operator mutants the review found alive in the round-3 code (`display-flow-kills.ts`), and the
- * `Generator<ReactElement>` pinned into the three iterator targets, one refused with its reason.
+ * `Generator<ReactElement>` pinned into the three iterator targets, one refused with its reason, and E1 to E4, a container built with no arguments (typed `any`) refused by design.
  */
 import { ITERABLE_FILE, ITERABLE_HEADER } from "./display-flow-iterables";
 import type { Expected, Probe } from "./display-flow-types";
 
-/** The file and the declarations the two groups read: the iterable corpus's, and the `react` namespace for a package generic. */
+/** The file and the declarations the two groups read: the iterable corpus's, and the `react` namespace `R` for a package generic (both groups read the same). */
 export const DERIVED_FILE = ITERABLE_FILE;
-export const DERIVED_HEADER = ITERABLE_HEADER;
-export const REVIEWED_5_HEADER = [ITERABLE_HEADER, 'import type * as R from "react";'].join("\n");
+export const REVIEWED_5_HEADER = [ITERABLE_HEADER, 'import * as R from "react";'].join("\n");
+export const DERIVED_HEADER = REVIEWED_5_HEADER;
 
 /** A probe of the list: its id and its code. */
 type Row = readonly [id: string, code: string];
@@ -72,6 +75,7 @@ const MAPPED: readonly Row[] = [
   ["R5 F29 Omit<WeakMap<Rt>,delete> into app get", "declare const f29s: Omit<WeakMap<object, Rt>, \"delete\">;\nexport const f29: { get(k: object): RouteObject | undefined } = f29s;"],
   ["R5 G11 unknown narrowed? Omit<Map<string,Rt>, symbol iter> into app get", "declare const g11s: Omit<Map<string, Rt>, typeof Symbol.iterator>;\nexport const g11: { get(k: string): RouteObject | undefined } = g11s;"],
   ["R5 F44 WeakMap<Rt> into Partial<WeakMap<RouteObject>>", "declare const f44s: WeakMap<object, Rt>;\nexport const f44: Partial<WeakMap<object, RouteObject>> = f44s;"],
+  ["R5 F45 Map<string,Rt> into Partial<Map<string,RouteObject>>", "declare const f45s: Map<string, Rt>;\nexport const f45: Partial<Map<string, RouteObject>> = f45s;"],
   ["R5 G4 interface extends Pick<Map<RouteObject>, get|has> from Map<Rt>", "interface Lookup4 extends Pick<Map<string, RouteObject>, \"get\" | \"has\"> {}\ndeclare const g4s: Map<string, Rt>;\nexport function g4() { const l: Lookup4 = g4s; return createHashRouter([l.get(\"/\")!]); }"],
 ];
 
@@ -82,6 +86,16 @@ const OPTIONAL: readonly Row[] = [
   ["R5 O3 WeakMap<Rt> into Partial<{get}>", "declare const o3s: WeakMap<object, Rt>;\nexport const o3: Partial<{ get(k: object): RouteObject | undefined }> = o3s;"],
 ];
 
+const PACKAGE: readonly Row[] = [
+  ["R5 PK9 Fetcher<Rt> & brand into Fetcher<RouteObject>", "declare const pk9s: Fetcher<Rt> & { tag?: 1 };\nexport const pk9: Fetcher<RouteObject> = pk9s;"],
+  ["R5 PK10 RefObject<string> & brand into RefObject<ReactNode>", "declare const pk10s: R.RefObject<string> & { tag?: 1 };\nexport const pk10: R.RefObject<ReactNode> = pk10s;"],
+  ["R5 PK11 RefObject<Rt> into interface extends RefObject<RouteObject>", "interface Rf11 extends R.RefObject<RouteObject> { v?: 1 }\ndeclare const pk11s: R.RefObject<Rt>;\nexport const pk11: Rf11 = pk11s;"],
+  ["R5 PK12 Readonly<RefObject<Rt>> into RefObject<RouteObject>", "declare const pk12s: Readonly<R.RefObject<Rt>>;\nexport const pk12: R.RefObject<RouteObject> = pk12s;"],
+];
+
+const MEMBERS: readonly Row[] = [
+  ["R5 PK5 RefObject<Rt> into { current: RouteObject }", "declare const pk5s: R.RefObject<Rt>;\nexport const pk5: { current: RouteObject } = pk5s;"],
+];
 
 /** The residual's families: a probe's reason says which derivation holds the library generic, and on which side. */
 const FAMILIES: readonly (readonly [rows: readonly Row[], why: string])[] = [
@@ -90,6 +104,8 @@ const FAMILIES: readonly (readonly [rows: readonly Row[], why: string])[] = [
   [HERITAGE_SOURCE, `${NOTE}the library generic is the SOURCE, held through a class or an interface that extends it: ${SOURCE_LIBRARY}, and the heritage clause is not followed to the library's base`],
   [HERITAGE_TARGET, `${NOTE}the library generic is the TARGET, held through a class or an interface that extends it: the type is no reference to the library's generic, so its type arguments are not related to the source's`],
   [MAPPED, `${NOTE}the library generic is held through a mapped wrapper (\`Readonly\`, \`Pick\`, \`Omit\`, \`Partial\`), whose type is no reference to the library's generic: its members are skipped as the default lib's and nothing relates the arguments`],
+  [PACKAGE, `${NOTE}a package's generic (\`react\`'s, \`react-router\`'s), not the default lib's, is the source or the target, held through an intersection, a heritage clause or \`Readonly\`: the pairwise reading of its type arguments needs the type to be a reference to the generic itself, so it is not made and the value comes out typed as the target, unread`],
+  [MEMBERS, `${NOTE}a package's generic read through its members (\`{ current: RouteObject }\` is no reference to \`RefObject\`): only a package generic's type arguments are related, pairwise (D419), so an app type that holds the same member is not read against the package's type`],
   [OPTIONAL, `${NOTE}the target's member is OPTIONAL (a union with \`undefined\`: no call signature), so the \`out\` edge falls to the property branch, where the source's library member is skipped as a package declaration: the branch is dead for a callable source`],
 ];
 
@@ -101,6 +117,9 @@ export function derivedProbes(): readonly Probe[] {
 /** A probe of the review's minors: id, code, class, why, and what the report says. */
 type Reviewed = readonly [id: string, code: string, expected: Expected, why: string, says?: string];
 
+/** A container built with no arguments is typed `any` by TypeScript, and a library generic of `any` into a generic of slots is refused: it fails closed (`src/` has none). */
+const NO_ARGUMENTS = "refused though clean, a stated conservative refusal: a container built with no arguments is typed `any` and fails closed (`new Map<string, RouteObject>()` passes; `src/` has none)";
+
 const REVIEWED_5: readonly Reviewed[] = [
   [
     "R5 A5b Generator<ReactElement> into Iterator<ReactNode>",
@@ -108,6 +127,30 @@ const REVIEWED_5: readonly Reviewed[] = [
     "REFUSED",
     "refused though clean, a stated conservative refusal: a bare `Iterator<ReactNode>` has no `[Symbol.iterator]`, so the `out` edge reads the library's `next()`, and pairs every member of the source's `IteratorResult` union with every member of the target's: the source's `IteratorReturnResult<any>` meets the target's `IteratorYieldResult<ReactNode>` (it fails closed; `src/` has none)",
     "next\\(\\) gives value: any",
+  ],
+  [
+    "R5 E1 a Map built with no arguments into Map<string, RouteObject>",
+    "export const e1: Map<string, RouteObject> = new Map();",
+    "REFUSED",
+    NO_ARGUMENTS,
+  ],
+  [
+    "R5 E2 useState<Map<string, ReactNode>>(new Map())",
+    "export const e2 = R.useState<Map<string, ReactNode>>(new Map());",
+    "REFUSED",
+    NO_ARGUMENTS,
+  ],
+  [
+    "R5 E3 new Set() into Set<ReactNode>",
+    "export const e3: Set<ReactNode> = new Set();",
+    "REFUSED",
+    NO_ARGUMENTS,
+  ],
+  [
+    "R5 E4 Array(3).fill(el) into ReactNode[]",
+    "export const e4: ReactNode[] = Array(3).fill(el);",
+    "REFUSED",
+    `${NO_ARGUMENTS} (\`Array(3)\` is an \`any[]\`)`,
   ],
   [
     "R5 K03 Generator<ReactElement> into IterableIterator<ReactNode>",
