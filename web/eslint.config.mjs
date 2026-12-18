@@ -125,8 +125,9 @@
  * the inline plugin `display`). Whatever a text's source (response data, the address, an operator's
  * answer), no value whose type holds a non-literal string, number or bigint stands at a JSX position or
  * as what a component returns (`display/raw-text`, every file of the app but the door,
- * `src/api/text.tsx`; a render slot reached other than at a JSX position is R90's flow class, OPEN
- * until 2b-1L2's R90f); the elements, the
+ * `src/api/text.tsx`; a render slot reached other than at a JSX position is R90's flow class, which
+ * `display/raw-flow` reads (R90f, 2b-1L2), but for the component slots, R90g's, OPEN until 2b-1L3); the
+ * elements, the
  * attributes and the bare specifiers are allow-lists (`display/elements`, `display/specifiers`: no
  * `react/jsx-runtime`, `createElement`, `react-dom/server`; `react-dom/client` in the entries alone);
  * outside `src/api/`, no write to the DOM and no function of the DOM library but a reviewed list

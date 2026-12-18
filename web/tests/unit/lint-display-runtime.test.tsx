@@ -3,9 +3,10 @@
  * the real React and react-router, so the class is real. `tests/gates/display-lint.test.ts` reads
  * this file's cases and lints them through `eslint.config.mjs` as a file of `src/`: those between
  * `// case:` and `// end` (the own-children exemption's writes) are refused by the display lint
- * (D429, R90); those between `// open:` and `// end` (R90's flow class: a route built apart, a
- * component called as a function) are OPEN, asserted not refused, until 2b-1L2 closes the class.
- * The two hold the same text.
+ * (D429, R90); those between `// flow:` and `// end` (R90's flow class: a route built apart, a
+ * component called as a function) are refused by `display/raw-flow` (R90f, 2b-1L2, which closed the class; they
+ * were `// open:` and asserted not refused until then). The lint is the first layer and this render the
+ * proof that the class is real. The two hold the same text.
  */
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,12 +29,12 @@ export function OwnReassigned({ children }: { readonly children: string }) {
 }
 // end
 
-// open: a route's element built apart
+// flow: a route's element built apart
 const home = { index: true, element: RAW };
 export const routes: RouteObject[] = [{ children: [home] }];
 // end
 
-// open: a getter named children, in a direct call
+// flow: a getter named children, in a direct call
 export function OwnShown({ children }: { readonly children: ReactNode }) {
   return <div>{children}</div>;
 }
@@ -44,7 +45,7 @@ export const gotten = OwnShown({
 });
 // end
 
-// open: a class field named children, in a direct call
+// flow: a class field named children, in a direct call
 class Props {
   readonly children = RAW;
 }

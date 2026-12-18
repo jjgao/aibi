@@ -22,7 +22,7 @@
  *
  * **Owners are pull requests, in landing order** (`OWNERS`): a built row of an owner fails the gate
  * while any owner before it has a row not built, so 2b-1L's lint lands before M5.2 renders data,
- * and 2b-1L2's (R90's flow, R90f) after M5.4 and before M5.5; M5.2-rest's (the descriptors' members
+ * and 2b-1L2's (R90's flow, R90f) and 2b-1L3's (R90's component slots, R90g) after M5.4 and before M5.5; M5.2-rest's (the descriptors' members
  * and the paging controls, D431) after M5.5; M5.3-rest's (live counts, the parameter forms, the
  * analysis menu and the rest of the builder, D433) after M5.2-rest; M5.C's (the charts, D435) and
  * M5.4-rest's (the rest of the result screen, D435) after M5.3-rest and before M5.6. M5.3-min
@@ -47,7 +47,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "M5.5", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -990,11 +990,11 @@ export const ROWS: readonly Row[] = [
     module: "src/operator/Curation.tsx",
     test: "tests/unit/curation.test.tsx",
   },
-  // H. The lint (2b-1L, and 2b-1L2's flow): the line that holds the box's class in every module.
+  // H. The lint (2b-1L, and 2b-1L2's flow and 2b-1L3's component slots): the line that holds the box's class in every module.
   {
     id: "R90",
     basis: "spec statement",
-    must: "No value whose type holds a non-literal string, number or bigint stands at a JSX position or as what a component returns, in app code: a JSX child or attribute value (a function there by what it returns), the return of a function named as a component, what a component returns by its tag's type, whoever declares it (a `ComponentType` or `FC` tag returns a `ReactNode`, and is refused; a tag whose type React declares as an exotic component, or that has a `$$typeof` a package declares, inherited or intersected, is exempt and not read, so its render function is R90f's, OPEN); every member of `ReactNode` is walked through the type checker, so a `ReactNode`-typed value at a JSX position is refused; no JSX tag is of string type; a component's own destructured `children` passes only when never written in it, which holds as far as its callers' JSX positions are read; the elements, attributes and bare specifiers are allow-lists, so that no element is made past JSX (`react/jsx-runtime`, `createElement`) and only the layout's components open a box. A render slot reached other than at a JSX position is R90f's (OPEN until 2b-1L2, D429).",
+    must: "No value whose type holds a non-literal string, number or bigint stands at a JSX position or as what a component returns, in app code: a JSX child or attribute value (a function there by what it returns), the return of a function named as a component, what a component returns by its tag's type, whoever declares it (a `ComponentType` or `FC` tag returns a `ReactNode`, and is refused; a tag whose type React declares as an exotic component, or that has a `$$typeof` a package declares, inherited or intersected, is exempt and not read, so its render function is R90f's, closed by `display/raw-flow`, but for a component slot, R90g's, OPEN); every member of `ReactNode` is walked through the type checker, so a `ReactNode`-typed value at a JSX position is refused; no JSX tag is of string type; a component's own destructured `children` passes only when never written in it, which holds as far as its callers' JSX positions are read; the elements, attributes and bare specifiers are allow-lists, so that no element is made past JSX (`react/jsx-runtime`, `createElement`) and only the layout's components open a box. A render slot reached other than at a JSX position is R90f's (`display/raw-flow`, D429), but for a component slot (a route's `Component`, `ErrorBoundary`, `HydrateFallback` or `lazy`, a render prop, a context's value, a class given as a component), which is R90g's, OPEN until 2b-1L3.",
     screens: ["all"],
     spec: ["A6", "D419", "D426", "D428"],
     owner: "2b-1L",
@@ -1004,12 +1004,22 @@ export const ROWS: readonly Row[] = [
   {
     id: "R90f",
     basis: "spec statement",
-    must: "R90 at every render slot, by flow: no raw text reaches a render slot other than at a JSX position (a route's `element`, `errorElement` or `children`, built apart or nested; `root.render`; a component called as a function or passed as a value, by an alias, `call`, `apply` or `bind`; a setter handed to a promise; a timer's extra arguments handed to a function (refused by `display/dom` outside `SITES`; at `src/catalogue/load.ts`'s site, held by its source cell); a library's container; an iterable spread; an index signature; a tag typed as one of React's exotic components, whose render function R90 does not read: `ExoticComponent`, `NamedExoticComponent`, `ProviderExoticComponent`, `ForwardRefExoticComponent`, `Provider`, `MemoExoticComponent`, `ComponentClass`, an app type that extends or intersects one, a lazy so typed), by a source/target walk or its inversion (a slot-typed value is raw at every slot unless it is an unwritten own `children` or a library-declared slot type; refused wherever the walk cannot relate), and the library's slots written in place; its corpus generated from the checker's relation kinds, with a mutation gate, and the component types a tag may have enumerated through the checker (every type `react` exports with a call or construct signature, each placed as a tag, refused or exempt with a reason).",
+    must: "R90 at every render slot but the component slots, by flow, held at the sink by type (`display/raw-flow`): every expression of app code is read against its contextual type, and a raw text (a value whose type holds a non-literal string, number or bigint) is refused where that type is a slot (after removing `null` and `undefined`: not `any` or `unknown`, `string` and `ReactElement` assignable to it, `symbol` not), whatever the position: a function's argument, a property of an object (a route's `element`, `errorElement` or `children`, built apart or nested), `root.render`, a return, a setter's argument (a setter handed to a promise), a timer's extra arguments handed to a function (refused by `display/dom` outside `SITES`; at `src/catalogue/load.ts`'s site, held by its source cell), a library's container, an iterable spread, an index signature, a spread read element by element against the parameters, the parenthesised and the wrapped forms (`!`, `as`, `satisfies`, a comma, a conditional, `await`), the library's slots written in place, and a generic parameter that a slot constrains; a component named by value, not as a tag (called as a function, passed as a value, by an alias, `call`, `apply`, `bind`, or `Object.assign`; the `.call`, `.apply` and `.bind` of a package's function too) is refused where it has its own `children`; a tag typed as one of React's exotic components, whose render function R90 does not read, is exempt only when it is a package-declared value, a `Context` or a context's `Provider` or `Consumer`, and is otherwise read through its returns (a tag of type `string`, `any` or `unknown`, or a `memo` or a `lazy` of `any`, is refused); and the walk over app data (a slot reachable from a type by a property, an element, an index signature, a call's return or parameter, or an await) fails closed at 34 steps (a slot-typed value is raw at every slot unless it is an unwritten own `children` or a library-declared slot type; refused wherever the walk cannot relate, among them an app object whose type holds a `ReactNode` field). Its corpus is generated from the checker's relation kinds, held to the rule's report count by node kind, with a mutation gate (111 mutants: the 83 replaceable behaviours of the rule and the 28 flips of an expression row of its visit table, one test for each in six shards, an identity check before any, 100 killed by a probe named for each and 11 stated survivors, each with its reason) and the component types a tag may have enumerated through the checker (every type `react` exports with a call or construct signature, each placed as a tag, refused or exempt with a reason). Stated residuals, each a probe asserted accepted so that closing one is a deliberate edit (28): a width subtype, an iterable that is not an array (a `Map`, a `Set`, a generator into an `Iterable<ReactNode>`), a generic method's holder, a type that lies (`as`, an annotation that erases a type), `Reflect.apply` with a generic target, a compound parameter type with a slot constraint, `Object.assign(...tuple)`, `Error.message` and `URL.pathname` (read-defended), and the others the corpus names; refused by design: K11, K22, K27, K35 and the `ReactNode`-field class. The component slots are R90g's, which this rule accepts and its corpus asserts accepted by name (DEFERRED, 31 probes).",
     screens: ["all"],
     spec: ["A6", "D419", "D428", "D429"],
     owner: "2b-1L2",
     module: "scripts/lint/display-flow.mjs",
     test: "tests/unit/lint-display-flow.test.ts",
+  },
+  {
+    id: "R90g",
+    basis: "spec statement",
+    must: "R90 at the component slots, by flow: no raw text reaches a slot that a component fills, other than at a JSX position: a route's `Component`, `ErrorBoundary` and `HydrateFallback`, its `lazy` (both forms: a function that returns a module, and an object with a `Component`), a render prop (a function given as a prop whose return is a slot), a context's value, and a class given as a component. `display/raw-flow` (R90f) accepts these and its corpus asserts them accepted by name (DEFERRED, 31 probes) until this row lands; the pull request that lands it changes those assertions deliberately.",
+    screens: ["all"],
+    spec: ["A6", "D419", "D428", "D429"],
+    owner: "2b-1L3",
+    module: "scripts/lint/display-slots.mjs",
+    test: "tests/unit/lint-display-slots.test.ts",
   },
   {
     id: "R91",
@@ -1081,7 +1091,7 @@ export const EXEMPT: readonly Exemption[] = [
   {
     module: "src/operator/Shell.tsx",
     reason:
-      "D423's shell: fixed words and the lock's states (why it is locked, Cancel, forget the token), held by `tests/unit/shell.test.tsx`; it reads an unlock's `kind`, `what` and `reason` (closed words) alone. Its operator client also returns answers whose `body` and `codes` are raw, which the shell does not read: R93 refuses naming them outside `src/api/`, and R90 (at a JSX position) and R91 (a DOM write or call) refuse a raw text where it would land (D429; a render slot reached past JSX is R90f's, OPEN).",
+      "D423's shell: fixed words and the lock's states (why it is locked, Cancel, forget the token), held by `tests/unit/shell.test.tsx`; it reads an unlock's `kind`, `what` and `reason` (closed words) alone. Its operator client also returns answers whose `body` and `codes` are raw, which the shell does not read: R93 refuses naming them outside `src/api/`, and R90 (at a JSX position) and R91 (a DOM write or call) refuse a raw text where it would land (D429; a render slot reached past JSX is R90f's, closed by `display/raw-flow`, but for a component slot, R90g's, OPEN until 2b-1L3).",
   },
   {
     module: "src/operator/Confirm.tsx",

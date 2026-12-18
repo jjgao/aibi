@@ -15,7 +15,7 @@
  *   constraint: `ComponentType`, `FC` and a route's `Component` return `ReactNode`, so such a tag is
  *   refused; a tag whose type React declares as an exotic component, or that has a `$$typeof` a
  *   package declares (inherited or intersected), is exempt and NOT read, so a raw text its render
- *   function returns is OPEN, below; but a lazy one whose type keeps its `_result` is read by the
+ *   function returns is R90f's (`display/raw-flow`, `display-flow.mjs`), not read here; but a lazy one whose type keeps its `_result` is read by the
  *   component it loads). No JSX tag is of string type, `any` or `unknown`, and no child
  *   is spread. The type is walked (`rawIn`, to a depth of 16, past which it is refused) through
  *   unions, intersections, arrays and tuples, iterables (every iterator and `next` signature),
@@ -30,16 +30,19 @@
  *   can be written through an alias or by a callee), never written in the component (ESLint's scope
  *   analysis: no default, assignment, update, loop or destructuring target): it holds because every
  *   caller's JSX position is read (an attribute `children`, a JSX child), and only that far.
- *   **OPEN (D429, 2b-1L2)**: a raw text that reaches a render slot other than at a JSX position: a
- *   route's `element`, `errorElement` or `children` (built apart or nested), `root.render(x)`, a
- *   component called as a function or passed as a value (`rows.map(Row)`, an alias, `call`,
- *   `apply`, `bind`, which also reaches its own `children` past the exemption), a state setter
- *   handed to `then`, a library's container, an iterable spread, an index signature, and a tag
- *   typed as one of React's exotic components (`const Body: ExoticComponent = lazy(...)`,
- *   `NamedExoticComponent`, `ProviderExoticComponent`, `ForwardRefExoticComponent`, `Provider`,
- *   `MemoExoticComponent`, an interface that extends or intersects one, a `ComponentClass`): the
- *   rule does not read its render function. Each is a probe asserted open in
- *   `tests/gates/display-lint.ts` (`RAW_OPEN`).
+ *   **R90f's, not read here (D429; `display/raw-flow`, `display-flow.mjs`, owner 2b-1L2)**: a raw text
+ *   that reaches a render slot other than at a JSX position: a route's `element`, `errorElement` or
+ *   `children` (built apart or nested), `root.render(x)`, a component called as a function or passed
+ *   as a value (`rows.map(Row)`, an alias, `call`, `apply`, `bind`, which also reaches its own
+ *   `children` past the exemption), a state setter handed to `then`, a library's container, an
+ *   iterable spread, an index signature, and a tag typed as one of React's exotic components
+ *   (`const Body: ExoticComponent = lazy(...)`, `NamedExoticComponent`, `ProviderExoticComponent`,
+ *   `ForwardRefExoticComponent`, `Provider`, `MemoExoticComponent`, an interface that extends or
+ *   intersects one, a `ComponentClass`): this rule does not read their render function. Each was a
+ *   probe asserted open, and is now asserted refused by `raw-flow` (`tests/gates/display-lint.ts`,
+ *   `RAW_FLOW_FORMER_OPEN`). **R90g's, still OPEN (2b-1L3)**: a raw text that reaches a component
+ *   slot (a route's `Component`, `ErrorBoundary`, `HydrateFallback`, `lazy`, a render prop, a
+ *   context's value, a class given as a component), which `raw-flow` accepts.
  * - **`display/elements`**: the elements and attributes the app may write, allow-lists measured on
  *   `src/` (`ELEMENTS`, `ATTRIBUTES`, and the prefixes `aria-` and `data-`); an `<option>` in
  *   `src/layout/Option.tsx` alone (D428); no spread; `ref` in the reviewed modules alone
@@ -451,7 +454,7 @@ const rawText = {
      * member form, `props.children`, is not exempt: `props` can be written through an alias or by a
      * callee, which scope analysis does not see; the app destructures). Such a child was read where a
      * caller's JSX gave it (a JSX child, the attribute `children`); a caller other than JSX (a call, a
-     * component passed as a value) is OPEN (D429, 2b-1L2).
+     * component passed as a value) is R90f's (`display/raw-flow`, D429).
      * @param {unknown} node */
     const ownChildren = (node) => {
       const found = kindOf(node) === "Identifier" ? unwrittenParameter(node) : null;
@@ -476,8 +479,8 @@ const rawText = {
      * route's `Component` return `ReactNode`, so a tag of such a type is refused). A member with a
      * `$$typeof` a package declares (`Fragment`, `StrictMode`, `Suspense`, a context, its `Consumer`,
      * and equally every type React declares as exotic, an app type that inherits or intersects one) is
-     * exempt and NOT read: its render function is not read, so a raw text it renders is OPEN (R90f,
-     * 2b-1L2; `RAW_OPEN`), and its children are read at their own JSX positions. The exception is a
+     * exempt and NOT read: its render function is not read, so a raw text it renders is R90f's
+     * (`display/raw-flow`; `RAW_FLOW_FORMER_OPEN`), and its children are read at their own JSX positions. The exception is a
      * package's `_result` (a lazy whose type keeps it): the component it loads is read.
      * @param {ts.Type} type @returns {ts.Type[]} */
     const componentReturns = (type) =>

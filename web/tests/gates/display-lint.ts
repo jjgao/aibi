@@ -254,11 +254,12 @@ export const RAW_RESIDUALS: readonly Case[] = [
   { id: "a declaration that lies about what a component returns", code: "declare const Lies: () => ReactElement;\nexport const liesShown = <Lies />;", refused: [] },
 ];
 
-/** R90's flow class (D429), refused by `display/raw-flow` since R90f (2b-1L2): a raw text that reaches a
+/** R90's flow class (D429), CLOSED by `display/raw-flow` since R90f (2b-1L2, #216): a raw text that reaches a
  * render slot other than at a JSX position, which `raw-text` does not read. Each is a probe with no
- * assertion and no `any`; `tests/unit/lint-display-runtime.test.tsx` renders three of them raw. The name
- * is the probes' old one (OPEN until R90f). */
-export const RAW_OPEN: readonly Case[] = [
+ * assertion and no `any`, asserted refused by `raw-flow` alone; `tests/unit/lint-display-runtime.test.tsx`
+ * renders three of them raw. The name is the table's history (these probes were OPEN until R90f, the table
+ * `RAW_OPEN`), kept to say where they came from; the residuals R90f states are `RAW_RESIDUALS`, below. */
+export const RAW_FLOW_FORMER_OPEN: readonly Case[] = [
   { id: "a route's element in place", code: 'export const routeInPlace: RouteObject[] = [{ path: "/", element: raw }];', refused: ["raw-flow"] },
   { id: "a route's errorElement in place", code: 'export const routeError: RouteObject[] = [{ path: "/", errorElement: raw }];', refused: ["raw-flow"] },
   { id: "a route's element built apart", code: "const homeApart = { index: true, element: raw };\nexport const routeApart: RouteObject[] = [homeApart];", refused: ["raw-flow"] },
@@ -275,8 +276,8 @@ export const RAW_OPEN: readonly Case[] = [
   { id: "a library container (a ReadonlyMap of ReactNode)", code: 'const nodesByName: ReadonlyMap<string, ReactNode> = map;\nexport const fromMap = Given({ children: nodesByName.get("a") });', refused: ["raw-flow"] },
   { id: "an iterable spread into a route table", code: 'const routeMap = new Map([["a", { path: "/", element: raw }]]);\nexport const spreadRoutes: RouteObject[] = [...routeMap.values()];', refused: ["raw-flow"] },
   { id: "an index signature (ArrayLike of ReactNode)", code: "const indexed: ArrayLike<ReactNode> = list;\nexport const fromIndex = Given({ children: indexed[0] });", refused: ["raw-flow"] },
-  // A tag whose type React declares as an exotic component is exempt and not read (R90f, 2b-1L2): its
-  // render function is not read by R90, so a raw text it renders is OPEN.
+  // A tag whose type React declares as an exotic component is exempt and not read by R90: its render
+  // function is read by `raw-flow` (R90f, 2b-1L2), which refuses a raw text it renders.
   { id: "a lazy typed ExoticComponent, rendered", code: "const OpenBody: ExoticComponent = lazy(async () => ({ default: () => raw }));\nexport const exoticLazy = <Suspense fallback={null}><OpenBody /></Suspense>;", refused: ["raw-flow"] },
   { id: "a lazy typed NamedExoticComponent, rendered", code: "const OpenNamed: NamedExoticComponent = lazy(async () => ({ default: () => raw }));\nexport const exoticNamed = <Suspense fallback={null}><OpenNamed /></Suspense>;", refused: ["raw-flow"] },
   { id: "a ReadonlyMap of lazies typed NamedExoticComponent", code: 'const OPEN_SCREENS: ReadonlyMap<string, NamedExoticComponent> = new Map([["a", lazy(async () => ({ default: () => list.length }))]]);\nexport function OpenScreen() { const Got = OPEN_SCREENS.get("a"); return Got === undefined ? null : <Got />; }', refused: ["raw-flow"] },
@@ -581,7 +582,7 @@ export const OPEN_HEADER = [
 
 /** D428's readers OPEN until 2b-1L ("Residuals": the address past the names the router module's
  * checks see), each where its text lands at a JSX position (R90), a DOM write or call (R91) or by its
- * member (R92); past a JSX position (a route's `element`) they are R90's flow class (`RAW_OPEN`). */
+ * member (R92); past a JSX position (a route's `element`) they are R90's flow class, refused by `raw-flow` (`RAW_FLOW_FORMER_OPEN`). */
 export const OPEN_CASES: readonly Case[] = [
   { id: "router.state.matches[].params in an entry's main", code: 'export const o1 = <p>{router.state.matches.at(-1)?.params["id"]}</p>;', refused: ["raw-text"] },
   {
@@ -721,8 +722,8 @@ export function compositeCases(): Case[] {
  * `react-router` that a tag of is read by what it returns (a `ReactNode`) and so refused (MA-1 of
  * round 3). It is not the class: of the ten `react` types with a call or construct signature that
  * pass `tsc` as a tag, five (`ExoticComponent`, `NamedExoticComponent`, `ProviderExoticComponent`,
- * `ForwardRefExoticComponent`, `ComponentClass`) are read as nothing and are OPEN (`RAW_OPEN`, R90f);
- * the checker-enumerated class test of both halves is R90f's (2b-1L2). */
+ * `ForwardRefExoticComponent`, `ComponentClass`) are read as nothing by R90 and refused by `raw-flow` (`RAW_FLOW_FORMER_OPEN`, R90f);
+ * the checker-enumerated class test of both halves is R90f's (`tests/gates/display-flow-tags.test.ts`). */
 export const REFUSED_LIBRARY_COMPONENT_TYPES: readonly string[] = [
   "ComponentType",
   "ComponentType<{ readonly v?: string }>",
@@ -929,7 +930,7 @@ export function corpora(tables: {
   return [
     { name: "raw", file: CATALOGUE_PROBE, header: RAW_HEADER, cases: [...RAW_CASES, ...RAW_RESIDUALS, ...childrenWriteCases(), ...compositeCases()] },
     { name: "raw, components", file: CATALOGUE_PROBE, header: COMPONENT_HEADER, cases: componentCases() },
-    { name: "raw, open", file: CATALOGUE_PROBE, header: RAW_HEADER, cases: RAW_OPEN },
+    { name: "raw, flow (formerly open)", file: CATALOGUE_PROBE, header: RAW_HEADER, cases: RAW_FLOW_FORMER_OPEN },
     { name: "open", file: CATALOGUE_PROBE, header: OPEN_HEADER, cases: OPEN_CASES },
     {
       name: "elements",

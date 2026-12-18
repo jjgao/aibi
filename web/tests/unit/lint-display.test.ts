@@ -10,8 +10,9 @@
  * of `CALLS` and `ADDRESS`; every element and attribute; R90's walk by its constructors × the raw
  * member's place; every library component type × every place a function reaches a tag), so that a
  * table entry and a branch of the walk have their rows by construction. R90 holds at JSX positions and
- * component returns; its flow class (a render slot reached other than at a JSX position) is OPEN,
- * each probe asserted open (`RAW_OPEN`), until R90f (2b-1L2). The tables the rules read (the class of
+ * component returns; its flow class (a render slot reached other than at a JSX position) is R90f's
+ * (`display/raw-flow`, 2b-1L2), each probe once open and now asserted refused by it
+ * (`RAW_FLOW_FORMER_OPEN`); the component slots are R90g's (2b-1L3, OPEN). The tables the rules read (the class of
  * `ReactNode`, every `exports` subpath, the lists against the DOM library) are
  * `tests/gates/display-lint.test.ts`'s; `tests/gates/display-coverage.test.ts` holds that every block
  * of the rules is executed by the corpora (execution, not assertion). The lints run once, as the file
@@ -20,7 +21,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ADDRESS, ATTRIBUTES, CALLS, ELEMENTS, LITERAL_ATTRIBUTES, RULES, SITES } from "../../scripts/lint/display.mjs";
-import { ANSWERS_CASES, ANSWERS_HEADER, type Case, corpora, DOM_RESIDUALS, displayLinter, type Linted, lintCases, RAW_OPEN, RAW_RESIDUALS, wrong } from "../gates/display-lint";
+import { ANSWERS_CASES, ANSWERS_HEADER, type Case, corpora, DOM_RESIDUALS, displayLinter, type Linted, lintCases, RAW_FLOW_FORMER_OPEN, RAW_RESIDUALS, wrong } from "../gates/display-lint";
 
 const linter = displayLinter();
 
@@ -49,9 +50,9 @@ describe("the display lint (D429), through eslint.config.mjs", () => {
     expect(["raw", "raw, components", "open", "elements", "specifiers"].flatMap((name) => held(name))).toEqual([]);
     expect(held("raw", RAW_RESIDUALS)).toEqual([]);
     // The flow class, which `raw-text` does not read and `raw-flow` (R90f, 2b-1L2) refuses: each probe asserted refused by it.
-    expect(LINTED.get("raw, open")?.linted.header).toEqual([]);
-    expect(RAW_OPEN.every(({ refused }) => refused.length === 1 && refused[0] === "raw-flow")).toBe(true);
-    expect(held("raw, open")).toEqual([]);
+    expect(LINTED.get("raw, flow (formerly open)")?.linted.header).toEqual([]);
+    expect(RAW_FLOW_FORMER_OPEN.every(({ refused }) => refused.length === 1 && refused[0] === "raw-flow")).toBe(true);
+    expect(held("raw, flow (formerly open)")).toEqual([]);
   });
 
   it("R91: no write to the DOM and no function of the DOM library outside the reviewed list, in app code", () => {

@@ -21,7 +21,7 @@ import { expect, it } from "vitest";
 
 import { flowGroups, type Group, type Probe } from "./display-flow-corpora";
 import { lintFlow, type Outcome } from "./display-flow-lint";
-import { RAW_HEADER, RAW_OPEN } from "./display-lint";
+import { RAW_HEADER, RAW_FLOW_FORMER_OPEN } from "./display-lint";
 import { check } from "./program";
 
 const FILE = "src/catalogue/probe-display.tsx";
@@ -147,8 +147,8 @@ const tagProbe = (name: string, index: number): Probe => {
 
 const TAGS: Group = { name: "tags", file: FILE, header: 'import type * as R from "react";', bare: false, probes: LISTED.map(tagProbe) };
 
-/** The twelve probes D429 stated open, a tag typed as one of React's exotic components (display-lint.ts's `RAW_OPEN`). */
-const D429 = RAW_OPEN.filter(({ id }) => /ExoticComponent|Provider<string>|ComponentClass/u.test(id));
+/** The twelve probes D429 stated open, a tag typed as one of React's exotic components (display-lint.ts's `RAW_FLOW_FORMER_OPEN`). */
+const D429 = RAW_FLOW_FORMER_OPEN.filter(({ id }) => /ExoticComponent|Provider<string>|ComponentClass/u.test(id));
 const D429_GROUP: Group = { name: "d429", file: FILE, header: RAW_HEADER, bare: false, probes: D429.map(({ id, code }) => ({ id, code, expected: "REFUSED", why: "a tag typed as one of React's exotic components" })) };
 
 /** The groups of the corpora the legitimate set, `Loop` and the route's members are in. */
