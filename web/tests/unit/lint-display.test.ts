@@ -48,9 +48,9 @@ describe("the display lint (D429), through eslint.config.mjs", () => {
     // The own children's every write (MA-1), the residuals open by their probes, D428's readers at the JSX positions they reach.
     expect(["raw", "raw, components", "open", "elements", "specifiers"].flatMap((name) => held(name))).toEqual([]);
     expect(held("raw", RAW_RESIDUALS)).toEqual([]);
-    // The flow class, OPEN until R90f (2b-1L2): each probe asserted not refused.
+    // The flow class, which `raw-text` does not read and `raw-flow` (R90f, 2b-1L2) refuses: each probe asserted refused by it.
     expect(LINTED.get("raw, open")?.linted.header).toEqual([]);
-    expect(RAW_OPEN.every(({ refused }) => refused.length === 0)).toBe(true);
+    expect(RAW_OPEN.every(({ refused }) => refused.length === 1 && refused[0] === "raw-flow")).toBe(true);
     expect(held("raw, open")).toEqual([]);
   });
 
