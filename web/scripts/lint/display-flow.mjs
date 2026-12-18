@@ -17,15 +17,18 @@
  *   tag of string, any or unknown type is refused (it fails closed).
  * - **P4, the walk over app data.** `holds(T)`: a slot is reachable from `T` within `depthLimit` steps (breadth first, cached,
  *   failing closed at the bound); `flow(S, T)` then reads whether a raw text in `S` reaches a slot of `T` (property, element,
- *   index, call return, call parameter, await, and what an iterable yields). Only default-lib properties are left out of `holds`;
- *   the package skip is on the source side of an edge (`RouteObject`'s own members are never walked); a package-declared
- *   signature's return is skipped, its parameters are walked. An iterable (a `Map`, a `Set`, a generator, an `Iterable<T>`, an
- *   array's iterator) is read by what it yields (`yieldedBy`: its `[Symbol.iterator]`'s `next` results that are not `done: true`),
- *   in `holds` and between a source and a target that both have one, one step of the walk like another and failing closed like
- *   the rest (a `Map` yields `[K, V]`, a tuple of two); the default lib's own members are never stepped into, so what an iterable
- *   yields is the only way a library container is read. What is not read, a stated residual: an `Iterator<T>` that has no
- *   `[Symbol.iterator]` (nothing to yield from it but its `next`, a default-lib member) and a container read through its
- *   methods alone (`get`, `values`) with no iterator walked.
+ *   index, call return, call parameter, await, what an iterable yields, and the type arguments of a generic). The default lib's own members are never stepped into
+ *   (`holds` leaves out its properties; the package skip is on the source side of an edge: `RouteObject`'s own members are never walked), so what they hold is read
+ *   through four steps of the walk, each one step like another and failing closed like the rest:
+ *   - what an iterable yields (`yieldedBy`: the `next` results that are not `done: true` of its `[Symbol.iterator]`, and of its `[Symbol.asyncIterator]`), in `holds` and
+ *     between a source and a target that both have one (a `Map` yields `[K, V]`, a tuple of two);
+ *   - the type arguments of a default-lib generic: `holds` takes them (a `WeakMap<object, RouteObject>` holds what `RouteObject` holds), and an edge relates those of the
+ *     SAME generic pairwise (a package's generic too, where they differ; an alias such as `Fetcher<S>` into `Fetcher<T>` last);
+ *   - a default-lib generic into something that is no iterable and holds a slot (an app type with a `get`, a `then`, a `next`): the library's own member of each name the
+ *     target has (`Map<string, S>.get` returns `S | undefined`) into the target's member of that name;
+ *   - an `any` or an `unknown` handed to a generic whose arguments hold a slot is opaque, and refused.
+ *   What is not read, a stated residual: a library signature BOUND or read through a value of its own type (`map.get.bind(map)`, `strs.pop` into a slot-typed function: S8, D06),
+ *   a package's generic read through its members (D419: only its type arguments are related, pairwise), and a type that lies (`as`, an annotation that erases a type).
  *
  * Not here: a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is R90g's.
  *
@@ -92,6 +95,9 @@ const isRest = (symbol) => {
  * @typedef {object} Behaviours The table of replaceable behaviours (`FN`): each entry is one behaviour a mutant replaces.
  * @property {() => boolean} deferredHolds
  * @property {() => boolean} yieldHolds
+ * @property {() => boolean} argsHold
+ * @property {() => boolean} asyncYields
+ * @property {() => boolean} noInferRead
  * @property {() => boolean} declaredConstraint
  * @property {() => boolean} assignSpreadClosed
  * @property {() => boolean} deepOpen
@@ -143,6 +149,12 @@ export const FN = {
   deferredHolds: () => true,
   // [P4] `holds` reads what an iterable yields (a `Set<RouteObject>` holds what a `RouteObject` holds): the default lib's own members are skipped, so this is how a container is read.
   yieldHolds: () => true,
+  // [P4] A library generic's type arguments are read: `holds` takes them (a `WeakMap<object, RouteObject>` holds what `RouteObject` holds).
+  argsHold: () => true,
+  // [P4] What an iterable yields includes what an ASYNC iterable yields (`[Symbol.asyncIterator]`'s `next` results).
+  asyncYields: () => true,
+  // [P4] A `NoInfer<T>` (a substitution type over a type that is not deferred) is read as `T`.
+  noInferRead: () => true,
   // [P1] A declared parameter that names a type parameter with a slot constraint (optional, union, rest, tagged-template substitution) is read against the constraint.
   declaredConstraint: () => true,
   // [P2] `Object.assign(t, ...iterable)`: a spread that is no array or tuple is refused where the target holds a slot.
@@ -214,7 +226,7 @@ export const FN = {
   paramSkip: () => false,
   // [P2] `.call/.apply/.bind` on a receiver whose signature is skipped (none: a package receiver's parameters are read too).
   binderSkip: () => false,
-  // [P4] Which relation kinds the walk takes: awaited | element | tuple | yield | index | return | param | prop.
+  // [P4] Which relation kinds the walk takes: awaited | element | tuple | yield | arg | out | index | return | param | prop.
   stepsInto: () => true,
   // [P1] A deferred SOURCE type (type parameter, indexed access, conditional) is read through its base constraint.
   readConstraint: () => true,
@@ -356,6 +368,26 @@ const rawFlow = {
     const typeOf = (symbol) => checker.getTypeOfSymbol(symbol);
     k.args = (type) => (checker.isArrayType(type) || checker.isTupleType(type) ? checker.getTypeArguments(/** @type {ts.TypeReference} */ (type)) : undefined);
     const args = k.args;
+    /** A generic type of the DEFAULT LIB (an interface or a class instance, `WeakMap<object, T>`: a package's own members are walked, the lib's are not), as its reference (an array is one: its own target is read by `args` first); with `packages`, a package's too (the type arguments of the same generic are related pairwise). @param {ts.Type} type @param {boolean} [packages] @returns {ts.TypeReference | undefined} */
+    const libraryReference = (type, packages = false) => {
+      if (!has(type, F.Object) || (/** @type {ts.ObjectType} */ (type).objectFlags & ts.ObjectFlags.Reference) === 0) {
+        return undefined;
+      }
+      const reference = /** @type {ts.TypeReference} */ (type);
+      return declarationsOf(reference.target.symbol).length > 0 && declarationsOf(reference.target.symbol).every((declaration) => (packages ? k.lib(declaration) : program.isSourceFileDefaultLibrary(declaration.getSourceFile()))) && checker.getTypeArguments(reference).length > 0 ? reference : undefined;
+    };
+    /** The type arguments of a library generic (the `this` type left out), or of an alias (`Pick<Map<K, V>, "get">`). @param {ts.Type} type @returns {readonly ts.Type[]} */
+    const typeArguments = (type) => [...referenceArguments(libraryReference(type)), ...(type.aliasTypeArguments ?? [])];
+    /** The type arguments of a reference, the `this` type left out. @param {ts.TypeReference | undefined} reference @returns {readonly ts.Type[]} */
+    const referenceArguments = (reference) => (reference === undefined ? [] : checker.getTypeArguments(reference).slice(0, /** @type {readonly ts.TypeParameter[]} */ (reference.target.typeParameters).length));
+    /** A type's members, a `NoInfer<RouteObject>` (a substitution type over a type that is not deferred) read as the type it stands for. @param {ts.Type} type @returns {readonly ts.Type[]} */
+    const members = (type) =>
+      membersOf(type).flatMap((member) => {
+        const base = fn.noInferRead() && has(member, F.Substitution) ? /** @type {ts.SubstitutionType} */ (member).baseType : undefined;
+        return base === undefined || has(base, DEFERRED) ? [member] : members(base);
+      });
+    /** What an iterable yields, an async iterable's included. @param {ts.Type} type */
+    const yields = (type) => yieldedBy(checker, type, fn.asyncYields());
     // [P1] The ONE position helper: `place(e)` is the node that sits in the position and its parent. It climbs PARENTHESES ONLY (ParenthesizedExpression has no
     // ESTree node of its own: the TS parent of the inner node is the parenthesis). The wrappers that keep the value (`!`, `as`, `satisfies`, `<T>`, the branches
     // of `?:` `&&` `||` `??`, the right of a comma, `await`) are climbed by `valueTop` alone, which the JSX value position (R90's) reads; every other parent test reads `place`.
@@ -470,7 +502,7 @@ const rawFlow = {
         /** @type {ts.Type[]} */
         const next = [];
         for (const type of level) {
-          for (const member of k.slot(type) ? [type] : membersOf(type)) {
+          for (const member of k.slot(type) ? [type] : members(type)) {
             if (k.slot(member)) {
               found = true;
               break;
@@ -500,7 +532,10 @@ const rawFlow = {
               }
             }
             if (fn.yieldHolds()) {
-              parts.push(...(yieldedBy(checker, member) ?? []));
+              parts.push(...(yields(member) ?? []));
+            }
+            if (fn.argsHold()) {
+              parts.push(...typeArguments(member));
             }
             for (const part of parts) {
               if (part !== undefined && !seen.has(part)) {
@@ -563,11 +598,52 @@ const rawFlow = {
         return; // a slot reachable in the target, or (a reversed, parameter flow) in the source
       }
       // What an iterable yields flows into what the target's iterable yields (a `Map<string, V>` yields `[string, V]`): the one way a library container is read.
-      const targetYields = yieldedBy(checker, target);
+      const targetYields = yields(target);
       if (targetYields !== undefined) {
-        for (const from of yieldedBy(checker, source) ?? []) {
+        for (const from of yields(source) ?? []) {
           for (const to of targetYields) {
             yield ["yield", from, to, "an iterable of "];
+          }
+        }
+      }
+      // The type arguments of a library generic: those of the SAME generic pairwise (`WeakMap<object, S>` into `WeakMap<object, T>`); and, from a library generic into
+      // anything else that holds a slot and is no iterable (a type with a `get`, a `then`, a `next`: its contents may come out anywhere typed T; an iterable is read by
+      // what it yields), each argument into each part the target reads out (a property's type, a method's return).
+      const sourceReference = libraryReference(source, true);
+      const targetReference = libraryReference(target, true);
+      if (sourceReference !== undefined && targetReference !== undefined && sourceReference.target === targetReference.target) {
+        const from = referenceArguments(sourceReference);
+        const to = referenceArguments(targetReference);
+        for (let index = 0; index < Math.min(from.length, to.length); index++) {
+          if (from[index] !== to[index]) {
+            yield ["arg", /** @type {ts.Type} */ (from[index]), /** @type {ts.Type} */ (to[index]), "a type argument of "];
+          }
+        }
+      } else if (sourceReference !== undefined && libraryReference(source) !== undefined && targetYields === undefined && holds(target)) {
+        // What the library's own member gives out (its signature's return, instantiated: `Map<string, S>.get` gives `S | undefined`), into the target's member of that name.
+        for (const property of checker.getPropertiesOfType(target)) {
+          const own = checker.getPropertyOfType(source, property.name);
+          if (own === undefined) {
+            continue;
+          }
+          const from = typeOf(own);
+          const to = typeOf(property);
+          if (from.getCallSignatures().length === 0 || to.getCallSignatures().length === 0) {
+            yield ["out", from, to, `${property.name}: `];
+          }
+          for (const ownSignature of from.getCallSignatures()) {
+            for (const targetSignature of to.getCallSignatures()) {
+              yield ["out", ownSignature.getReturnType(), targetSignature.getReturnType(), `${property.name}() gives `];
+              // A callback the member is given (`forEach(callbackfn)`): what the library calls it with (its parameters, instantiated) flows into the target's callback's.
+              const count = Math.min(ownSignature.getParameters().length, targetSignature.getParameters().length);
+              for (let index = 0; index < count; index++) {
+                const ownCallback = typeOf(/** @type {ts.Symbol} */ (ownSignature.getParameters()[index]));
+                const targetCallback = typeOf(/** @type {ts.Symbol} */ (targetSignature.getParameters()[index]));
+                if (ownCallback.getCallSignatures().length > 0 && targetCallback.getCallSignatures().length > 0) {
+                  yield ["out", targetCallback, ownCallback, `${property.name}() calls back with `];
+                }
+              }
+            }
           }
         }
       }
@@ -609,7 +685,7 @@ const rawFlow = {
       if (k.slot(target)) {
         return named(source);
       }
-      if (!fn.gate(holds(target), holds(source)) && !membersOf(target).some((member) => member.getCallSignatures().length > 0)) {
+      if (!fn.gate(holds(target), holds(source)) && !members(target).some((member) => member.getCallSignatures().length > 0)) {
         return null;
       }
       const awaitedSource = awaited(source);
@@ -620,7 +696,7 @@ const rawFlow = {
           return found;
         }
       }
-      for (const original of membersOf(source)) {
+      for (const original of members(source)) {
         let from = original;
         if (fn.cannotRelate(k, original)) {
           if (holds(target)) {
@@ -634,7 +710,7 @@ const rawFlow = {
         if (!has(from, OBJ)) {
           continue;
         }
-        for (const to of membersOf(target)) {
+        for (const to of members(target)) {
           const key = `${String(idOf(original))}:${String(idOf(to))}`;
           if (seen.has(key)) {
             continue;
@@ -657,6 +733,16 @@ const rawFlow = {
                 return label + found;
               }
             }
+          }
+        }
+      }
+      // The same alias (`Fetcher<S>` into `Fetcher<T>`, a union of types that differ in their type argument alone): its arguments pairwise.
+      if (source.aliasSymbol !== undefined && source.aliasSymbol === target.aliasSymbol && fn.stepsInto(k, "arg")) {
+        const to = target.aliasTypeArguments ?? [];
+        for (const [index, from] of (source.aliasTypeArguments ?? []).entries()) {
+          const found = to[index] === undefined || to[index] === from ? null : flow(from, /** @type {ts.Type} */ (to[index]), depth + 1, seen);
+          if (found !== null) {
+            return `a type argument of ${found}`;
           }
         }
       }

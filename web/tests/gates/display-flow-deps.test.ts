@@ -112,6 +112,7 @@ describe("R90f: the public API of typescript alone", () => {
     "slot",
     "slotConstraint",
     "paramAt",
+    "referenceArguments",
     "paramDecl",
     "valueTop",
     "spread",

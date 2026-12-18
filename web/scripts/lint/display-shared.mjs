@@ -97,33 +97,38 @@ export function brandsOf(checker, type) {
 }
 
 /** The types an iterable yields (its iterator's `next` results that are not `done: true`), or
- * `undefined` if the type has no `[Symbol.iterator]`; a part that cannot be read is `any`.
- * @param {ts.TypeChecker} checker @param {ts.Type} type @returns {ts.Type[] | undefined} */
-export function yieldedBy(checker, type) {
-  const iterator = type.getProperties().find((property) => String(property.escapedName).startsWith("__@iterator@"));
-  if (iterator === undefined) {
+ * `undefined` if the type has no `[Symbol.iterator]`; a part that cannot be read is `any`. With `asynchronous`, an async iterable's
+ * (`[Symbol.asyncIterator]`, whose `next` gives a promise of the result) are read too: R90f's walk reads both, R90 only the synchronous.
+ * @param {ts.TypeChecker} checker @param {ts.Type} type @param {boolean} [asynchronous] @returns {ts.Type[] | undefined} */
+export function yieldedBy(checker, type, asynchronous = false) {
+  const prefixes = asynchronous ? ["__@iterator@", "__@asyncIterator@"] : ["__@iterator@"];
+  const iterators = type.getProperties().filter((property) => prefixes.some((prefix) => String(property.escapedName).startsWith(prefix)));
+  if (iterators.length === 0) {
     return undefined;
   }
-  const signatures = checker.getTypeOfSymbol(iterator).getCallSignatures();
-  if (signatures.length === 0) {
-    return [checker.getAnyType()];
-  }
-  return signatures.flatMap((signature) => {
-    const next = signature.getReturnType().getProperty("next");
-    const steps = next === undefined ? [] : checker.getTypeOfSymbol(next).getCallSignatures();
-    if (steps.length === 0) {
+  return iterators.flatMap((iterator) => {
+    const awaiting = String(iterator.escapedName).startsWith("__@asyncIterator@");
+    const signatures = checker.getTypeOfSymbol(iterator).getCallSignatures();
+    if (signatures.length === 0) {
       return [checker.getAnyType()];
     }
-    return steps.flatMap((step) =>
-      membersOf(step.getReturnType()).flatMap((member) => {
-        const done = member.getProperty("done");
-        const value = member.getProperty("value");
-        if (done !== undefined && checker.typeToString(checker.getTypeOfSymbol(done)) === "true") {
-          return [];
-        }
-        return [value === undefined ? checker.getAnyType() : checker.getTypeOfSymbol(value)];
-      }),
-    );
+    return signatures.flatMap((signature) => {
+      const next = signature.getReturnType().getProperty("next");
+      const steps = next === undefined ? [] : checker.getTypeOfSymbol(next).getCallSignatures();
+      if (steps.length === 0) {
+        return [checker.getAnyType()];
+      }
+      return steps.flatMap((step) =>
+        membersOf(awaiting ? /** @type {ts.Type} */ (checker.getAwaitedType(step.getReturnType())) : step.getReturnType()).flatMap((member) => {
+          const done = member.getProperty("done");
+          const value = member.getProperty("value");
+          if (done !== undefined && checker.typeToString(checker.getTypeOfSymbol(done)) === "true") {
+            return [];
+          }
+          return [value === undefined ? checker.getAnyType() : checker.getTypeOfSymbol(value)];
+        }),
+      );
+    });
   });
 }
 

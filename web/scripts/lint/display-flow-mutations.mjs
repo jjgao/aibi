@@ -3,7 +3,7 @@
  * The mutants of `display/raw-flow` (R90f): each replaces ONE entry of `FN` (`display-flow.mjs`'s table of replaceable behaviours) by a
  * one-line variant, named by the rule's `mutate` option. `tests/gates/display-flow-mutants-1.test.ts` to `-6.test.ts` run the rule with each (one test for each mutant, in six shards) and hold that
  * the corpora kill it, but for the survivors below, each with the argument that it changes nothing the rule can say (a survivor is data on the
- * corpus, a stated reason, not a proof: closing one is a deliberate edit). 85 mutants: 74 killed, 11 survive.
+ * corpus, a stated reason, not a proof: closing one is a deliberate edit). 90 mutants: 79 killed, 11 survive.
  *
  * `ROW_MUTATIONS` flips every row of `NODE_TABLE` (expression to not, not to expression): the gate runs the 28 flips of the expression rows that
  * their own probe kills (`row:<kind>`); the seven expression rows with no probe are stated with their reasons (`ROW_REASONS`), and the 133 flips of a row that
@@ -85,6 +85,8 @@ export const MUTATIONS = {
   "steps-no-element": steps("element"),
   "steps-no-tuple": steps("tuple"),
   "steps-no-yield": steps("yield"),
+  "steps-no-arg": steps("arg"),
+  "steps-no-out": steps("out"),
   "steps-no-index": steps("index"),
   "steps-no-return": steps("return"),
   "steps-no-param": steps("param"),
@@ -237,6 +239,9 @@ export const MUTATIONS = {
   "param-exempt-off": { paramExempt: () => false },
   "deferred-holds-off": { deferredHolds: () => false },
   "yield-holds-off": { yieldHolds: () => false },
+  "args-hold-off": { argsHold: () => false },
+  "async-yields-off": { asyncYields: () => false },
+  "noinfer-read-off": { noInferRead: () => false },
   "declared-constraint-off": { declaredConstraint: () => false },
   "assign-spread-open": { assignSpreadClosed: () => false },
   // KILLED (round 4, m1): a reversed parameter flow whose `from` is a slot and `to` holds one without being one (`m(x: ReactNode | { a: ReactNode })` given `m(x: { a: ReactNode })`).
