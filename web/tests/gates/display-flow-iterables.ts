@@ -19,7 +19,8 @@
  * Round 2 of #216 (M2, the minors): the reviewer's probes that killed the mutants of the yield step (a container below the top of a target, a source that holds a slot as well as
  * text, an iterator with several results or signatures, one typed `any`, a clean `IterableIterator` whose return is `any`), and the other library generics that carry a value out
  * of a member (`AsyncIterable`, `WeakMap`, `WeakRef`, `PromiseSettledResult`, `IteratorResult`, a structural `get` over a `Map`): all generic over the default lib, so the rule reads
- * the type arguments of a library generic (`display-flow-generics.ts` crosses every generic the default lib declares).
+ * the type arguments of a library generic (`display-flow-generics.ts` crosses every generic the default lib declares, in one shape only, `G<Raw>` handed to `G<RouteObject>`: a generic held
+ * through an intersection, a heritage clause, a mapped wrapper or an optional member is the M3 residual of `display-flow-derived.ts`).
  *
  * Not read, a stated residual (the generic gate and the hand probes): a library signature BOUND (`map.get.bind(map)`, S8), a value built apart and typed `unknown`.
  */

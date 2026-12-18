@@ -5,12 +5,16 @@
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
- * Measured by running each of the 118 mutants over all 4,102 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
+ * Measured by running each of the 118 mutants over all 4,142 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
  * verdict kills for each from the smallest hand-written groups.
  *
  * `SURVIVORS` are the 11 mutants no probe kills, each with its reason (a survivor is data on the corpus, a stated reason, not a proof; closing one is
  * a deliberate edit): a survivor that starts dying fails, an unlisted mutant that survives fails. (`param-exempt-from-only` is no survivor now: the
  * probe `r3-pins/pe3` kills it, round 4's m1.)
+ *
+ * The operator mutants the third review of #216 ran over the round-3 code (a first overload only, a first iterator property only, the package crossing removed, the alias guard's
+ * conjunction weakened, the `out` edge taken into iterable targets) are not these 90 behaviours: their kill probes are the corpus's (`r5-reviewed`, `display-flow-derived.ts`), held by the
+ * corpus's own verdicts, and this table is unchanged by them (118 mutants, 107 killed, 11 survivors).
  */
 
 /** The probes a mutant must differ on. */

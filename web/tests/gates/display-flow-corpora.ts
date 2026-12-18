@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,102 probes as hand-written data and generators.
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,142 probes as hand-written data and generators.
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -17,7 +17,9 @@
  * - the iterables (`display-flow-iterables.ts`, after the paren corpus, which does not re-emit them): the containers (a `Map`, a `Set`, a generator,
  *   an array iterator) crossed with the element types and the ways in (an annotation, a call argument, a spread, `Array.from`, a constructor,
  *   a helper's parameter, a return); the depth bound also crossed, in odd steps, with ten ways to enter an object that wraps a route;
- * - the generics (`display-flow-generics.ts`): every generic the default lib declares, one probe each, from a table the class test holds against the checker.
+ * - the generics (`display-flow-generics.ts`): every generic the default lib declares, one probe each, from a table the class test holds against the checker;
+ * - the derived generics (`display-flow-derived.ts`, group `r5-derived-generics`): the 32 RESIDUAL probes of M3, a default-lib generic held through an intersection, a class
+ *   or an interface that extends it, a mapped wrapper or an optional member (accepted today, should be refused), and the review's minors (group `r5-reviewed`, 8 probes).
  * A group is linted as one file (`display-flow-lint.ts`); the counts below are asserted by `tests/unit/lint-display-flow.test.ts`.
  */
 import ts from "typescript";
@@ -26,6 +28,7 @@ import { NODE_TABLE } from "../../scripts/lint/display-visit.mjs";
 import { HAND_NAMED } from "./display-flow-hand-named";
 import { HAND_REVIEWED } from "./display-flow-hand-reviewed";
 import { HEADERS } from "./display-flow-headers";
+import { DERIVED_FILE, DERIVED_HEADER, derivedProbes, REVIEWED_5_HEADER, reviewed5Probes } from "./display-flow-derived";
 import { GENERIC_FILE, GENERIC_HEADER, genericProbes } from "./display-flow-generics";
 import { ITERABLE_FILE, ITERABLE_HEADER, iterableProbes, iteratorProbes, reviewedProbes } from "./display-flow-iterables";
 import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-types";
@@ -33,7 +36,7 @@ import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-typ
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 4102, REFUSED: 3145, ACCEPTED: 804, DEFERRED: 31, RESIDUAL: 23, "REFUSED-BASE": 16, ONCE: 83 } as const;
+export const COUNTS = { total: 4142, REFUSED: 3150, ACCEPTED: 807, DEFERRED: 31, RESIDUAL: 55, "REFUSED-BASE": 16, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */
@@ -620,7 +623,9 @@ function built(): { readonly groups: readonly Group[]; readonly paren: ParenStat
     // be 4 x its REFUSED probes for no other class.
     const iterables: Group = { name: "r4-iterables", file: ITERABLE_FILE, header: ITERABLE_HEADER, bare: false, probes: [...iterableProbes(), ...iteratorProbes(), ...reviewedProbes()] };
     const generics: Group = { name: "r4-generics", file: GENERIC_FILE, header: GENERIC_HEADER, bare: false, probes: genericProbes() };
-    cache = { groups: [...first, ...paren, iterables, generics], paren: stats };
+    const derived: Group = { name: "r5-derived-generics", file: DERIVED_FILE, header: DERIVED_HEADER, bare: false, probes: derivedProbes() };
+    const reviewed: Group = { name: "r5-reviewed", file: DERIVED_FILE, header: REVIEWED_5_HEADER, bare: false, probes: reviewed5Probes() };
+    cache = { groups: [...first, ...paren, iterables, generics, derived, reviewed], paren: stats };
   }
   return cache;
 }
