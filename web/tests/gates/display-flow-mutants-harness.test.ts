@@ -1,7 +1,7 @@
 /**
  * The mutant gate's own tests (R90f): that its tables are whole, and that its harness cannot be fooled by what it runs. The shards
  * (`display-flow-mutants-1.test.ts` to `-6.test.ts`) run the mutants; this file holds what they rely on:
- * - the mutants (83 of `FN`, 28 flips of an expression row of `NODE_TABLE` that their own probe kills) are each in exactly one of the six
+ * - the mutants (85 of `FN`, 28 flips of an expression row of `NODE_TABLE` that their own probe kills) are each in exactly one of the six
  *   shards, and `KILLS` and `SURVIVORS` name each of them once, with probes that exist and are unique in the corpora;
  * - the seven expression rows with no probe are stated with their reasons, not run, and the 133 flips of a row that is no expression belong to the
  *   operator pass over the rule, which is not this gate's;
@@ -19,13 +19,13 @@ import { flowGroups, flowProbes, ROW_PROBES, ROW_REASONS, ROW_TS } from "./displ
 import { KILLS, SURVIVORS } from "./display-flow-kills";
 import { FN_MUTANTS, holds, IDENTITY, identityOf, judge, keyOf, known, lintRig, MUTANTS, mutantsOf, PLAIN, ROW_MUTANTS, rigOf, SHARDS, shardOf } from "./display-flow-mutants";
 
-it("R90f: the mutants are the 83 of FN and the 28 flips of an expression row their probe kills, each in exactly one of six shards", () => {
+it("R90f: the mutants are the 85 of FN and the 28 flips of an expression row their probe kills, each in exactly one of six shards", () => {
   expect.hasAssertions();
   expect(SHARDS).toBe(6);
-  expect(FN_MUTANTS.length).toBe(83);
+  expect(FN_MUTANTS.length).toBe(85);
   expect(Object.keys(MUTATIONS)).toEqual(FN_MUTANTS);
   expect(ROW_MUTANTS.length).toBe(28);
-  expect(MUTANTS.length).toBe(111);
+  expect(MUTANTS.length).toBe(113);
   expect(new Set(MUTANTS).size).toBe(MUTANTS.length);
   expect(MUTANTS.every(known)).toBe(true);
   expect(known(IDENTITY)).toBe(false);
@@ -41,7 +41,7 @@ it("R90f: the mutants are the 83 of FN and the 28 flips of an expression row the
   // The deal is even to within one mutant, so that no shard is the slow one by its count.
   const sizes = dealt.map((shard) => shard.length);
   expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
-  expect(sizes).toEqual([19, 19, 19, 18, 18, 18]);
+  expect(sizes).toEqual([19, 19, 19, 19, 19, 18]);
   // A survivor costs a pass over every probe (about 20 s) and a mutant that dies about a second: no shard has more than two survivors.
   const survivors = dealt.map((shard) => shard.filter((mutant) => mutant in SURVIVORS).length);
   expect(survivors).toEqual([2, 2, 2, 2, 2, 1]);
@@ -63,7 +63,7 @@ it("R90f: the flips of NODE_TABLE are the 28 of the expression rows with a probe
 
 it("R90f: KILLS and SURVIVORS name each mutant once, the 11 survivors each with a reason, and every probe KILLS names exists once in the corpora", () => {
   expect.hasAssertions();
-  expect(Object.keys(KILLS).length).toBe(100);
+  expect(Object.keys(KILLS).length).toBe(102);
   expect(Object.keys(SURVIVORS).length).toBe(11);
   expect(Object.keys(KILLS).filter((mutant) => mutant in SURVIVORS)).toEqual([]);
   expect([...Object.keys(KILLS), ...Object.keys(SURVIVORS)].sort()).toEqual([...MUTANTS].sort());

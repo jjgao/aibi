@@ -1,11 +1,11 @@
 /**
  * What kills each mutant of the flow rule, and what survives and why (R90f's mutant gate; `display-flow-mutants.ts` says what a kill is).
  *
- * `KILLS` maps each of the 100 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none DEFERRED or RESIDUAL) that must
+ * `KILLS` maps each of the 102 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none DEFERRED or RESIDUAL) that must
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
- * Measured by running each of the 111 mutants over all 3,371 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
+ * Measured by running each of the 113 mutants over all 3,945 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
  * verdict kills for each from the smallest hand-written groups.
  *
  * `SURVIVORS` are the 11 mutants no probe kills, each with its reason (a survivor is data on the corpus, a stated reason, not a proof; closing one is
@@ -32,6 +32,7 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "steps-no-awaited": { verdict: ["A-lazy-fn/Z10c route.lazy fn form built apart, element raw", "S-bind/S1 route lazy: app async arrow .bind(null)"] },
   "steps-no-element": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "A-lazy-fn/H1 a fn returning a route table, apart"] },
   "steps-no-tuple": { verdict: ["pins/TP1 tuple built apart into a tuple of slots", "r3-depth/DE apply k16"] },
+  "steps-no-yield": { verdict: ["N-lib/N1b Set<string> into Iterable<ReactNode>", "pins/IT1 iterator of a target that also holds a slot"] },
   "steps-no-index": { verdict: ["open29/O15 an index signature (ArrayLike of ReactNode)", "holes65/H57 Object.entries(...) of strings into a slot table"] },
   "steps-no-return": { verdict: ["A-lazy-fn/J3 attr fn returning object with raw", "A-lazy-fn/Z10c route.lazy fn form built apart, element raw"] },
   "steps-no-param": { verdict: ["r3-rows/ROW ArrowFunctionExpression", "r3-rows/ROW FunctionExpression"] },
@@ -89,6 +90,7 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "param-exempt-off": { verdict: ["twins/TW apply [app]", "twins/TW ok-call-el [app]"] },
   "deferred-holds-off": { verdict: ["r3-pins/k06d put's body returns any as T extends RouteObject", "r3-pins/k09 any into generic body"] },
   "declared-constraint-off": { verdict: ["r3-rows/ROW AwaitExpression", "holes65/H01 generic helper, slot behind T extends ReactNode"] },
+  "yield-holds-off": { verdict: ["N-lib/N1b Set<string> into Iterable<ReactNode>", "N-lib/N1e generator into Iterable<ReactNode>"] },
   "assign-spread-open": { verdict: ["r3-pins/u03 Object.assign target holding a slot, a spread of a Set (fails closed)", "r3-pins/u03b the same with a clean source (still refused: nothing is read)"] },
   "param-exempt-from-only": { verdict: ["r3-pins/pe3 method parameter holding a slot"] },
   "value-definition": { verdict: ["opk/O01 arrow component, own children", "opk/O02 function expression component, own children"] },

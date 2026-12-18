@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 3,371 probes as hand-written data and generators.
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 3,945 probes as hand-written data and generators.
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -11,9 +11,12 @@
  * - the JSX value positions and the ONCE corpus: one raw text under each wrapper, in a child and in an attribute, reported once;
  * - the depth bound (34 steps) crossed with ten ways to enter a type, and the route tables of the first review;
  * - one probe for each expression row of `NODE_TABLE`, and the seven rows that have a stated reason instead (`rowsTotal`);
- * - the paren corpus: every REFUSED probe re-emitted with its raw text in parentheses, doubled, non-null, and both. It re-emits 491 of
- *   the 737 REFUSED probes before it (67%): 226 have no raw token to wrap (an object built apart, an `any`, a typed structure) and 10
- *   do not parse after the rewrite; both are counted (`PAREN`), not "every".
+ * - the paren corpus: every REFUSED probe re-emitted with its raw text in parentheses, doubled, non-null, and both. It re-emits 499 of
+ *   the 772 REFUSED probes before it (65%): 253 have no raw token to wrap (an object built apart, an `any`, a typed structure) and 10
+ *   do not parse after the rewrite; both are counted (`PAREN`), not "every";
+ * - the iterables (`display-flow-iterables.ts`, after the paren corpus, which does not re-emit them): the containers (a `Map`, a `Set`, a generator,
+ *   an array iterator) crossed with the element types and the ways in (an annotation, a call argument, a spread, `Array.from`, a constructor,
+ *   a helper's parameter, a return); the depth bound also crossed, in odd steps, with ten ways to enter an object that wraps a route.
  * A group is linted as one file (`display-flow-lint.ts`); the counts below are asserted by `tests/unit/lint-display-flow.test.ts`.
  */
 import ts from "typescript";
@@ -22,16 +25,17 @@ import { NODE_TABLE } from "../../scripts/lint/display-visit.mjs";
 import { HAND_NAMED } from "./display-flow-hand-named";
 import { HAND_REVIEWED } from "./display-flow-hand-reviewed";
 import { HEADERS } from "./display-flow-headers";
+import { ITERABLE_FILE, ITERABLE_HEADER, iterableProbes, iteratorResidual } from "./display-flow-iterables";
 import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-types";
 
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 3371, REFUSED: 2741, ACCEPTED: 471, DEFERRED: 31, RESIDUAL: 28, "REFUSED-BASE": 17, ONCE: 83 } as const;
+export const COUNTS = { total: 3945, REFUSED: 3026, ACCEPTED: 766, DEFERRED: 31, RESIDUAL: 23, "REFUSED-BASE": 16, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */
-export const PAREN = { refused: 737, reemitted: 491, noToken: 226, unparsable: 10, probes: 2004 } as const;
+export const PAREN = { refused: 772, reemitted: 499, noToken: 253, unparsable: 10, probes: 2036 } as const;
 
 /** The path the `.ts` probe is linted at (a `.tsx` file reads `<T>x` as JSX). */
 const TS_FILE = "src/api/probe-display.ts";
@@ -379,6 +383,57 @@ export function entryDepthProbes(): readonly Probe[] {
   return probes;
 }
 
+/** Ten entries (as `ENTRIES`) into a sink whose parameter wraps the route in ONE property (`{ route: RouteObject }`), so that the walk starts a step
+ * later: the bound is crossed in levels of two steps, and an entry that starts one step off (a mutant of its start) differs only where the structure's own
+ * start is odd. `X` the wrapped structure, `XS` an array of one-element arrays of it. The wrapper's name `W`. */
+const WRAPPED: readonly (readonly [name: string, template: string, declarations: string, offset: number])[] = [
+  ["plain", "wr([WX]);", "declare function wr(rs: readonly { route: RouteObject }[]): void;", 1],
+  ["call", "wr.call(null, [WX]);", "declare function wr(rs: readonly { route: RouteObject }[]): void;", 1],
+  ["apply", "wr.apply(null, [[WX]]);", "declare function wr(rs: readonly { route: RouteObject }[]): void;", 2],
+  ["bind", "wr.bind(null, [WX]);", "declare function wr(rs: readonly { route: RouteObject }[]): void;", 1],
+  ["spread-lit", "wr(...[[WX]]);", "declare function wr(rs: readonly { route: RouteObject }[]): void;", 1],
+  ["spread-arr", "wr(...WXS);", "declare function wr(rs: readonly { route: RouteObject }[]): void;", 1],
+  ["assign", "Object.assign(wi, WX);", "declare const wi: { route: RouteObject };", 0],
+  ["push", "wl.push(WX);", "declare const wl: { route: RouteObject }[];", 0],
+  ["new", "new WB(WX);", "declare class WB { constructor(r: { route: RouteObject }); }", 0],
+  ["binding", "const o: { route: RouteObject } = WX; return o;", "", 0],
+];
+
+/** The depth bound over the wrapped entries (the odd starts). The leaf is read after `offset` steps of the entry (an array it hands the structure in), one
+ * for the wrapper's property, two for each level and one for the leaf's own property: refused once that is over 34, by every entry, with a count of one. */
+export function entryOddDepthProbes(): readonly Probe[] {
+  const probes: Probe[] = [];
+  for (const levels of [15, 16, 17, 18]) {
+    for (const [entry, template, declarations, offset] of WRAPPED) {
+      const k = String(levels);
+      const name = `wn${k}_${entry.replace("-", "_")}`;
+      const structure = `{ readonly route: ${nestedType(levels, "{ readonly element: ReactElement }")} }`;
+      let declaration = `${declarations.replaceAll("wr", `wr${k}_${entry.replace("-", "_")}`).replaceAll("wi", `wi${k}_${entry.replace("-", "_")}`).replaceAll("wl", `wl${k}_${entry.replace("-", "_")}`).replaceAll("WB", `WB${k}_${entry.replace("-", "_")}`)}\ndeclare const ${name}: ${structure};\n`;
+      if (template.includes("WXS")) {
+        declaration += `declare const ${name}s: readonly (readonly [${structure}])[];\n`;
+      }
+      const code = template
+        .replace("WXS", `${name}s`)
+        .replaceAll("WX", name)
+        .replaceAll("wr", `wr${k}_${entry.replace("-", "_")}`)
+        .replaceAll("wi", `wi${k}_${entry.replace("-", "_")}`)
+        .replaceAll("wl", `wl${k}_${entry.replace("-", "_")}`)
+        .replaceAll("WB", `WB${k}_${entry.replace("-", "_")}`);
+      const refused = offset + 1 + 2 * levels + 1 > 34;
+      probes.push(
+        made(
+          `DO ${entry} k${k}`,
+          `${declaration}export function do_${entry.replace("-", "_")}${k}() { ${code} }`,
+          refused ? "REFUSED" : "ACCEPTED",
+          refused ? `the leaf is read at step ${String(offset + 1 + 2 * levels + 1)} (the entry's ${String(offset)}, the wrapper's property, ${String(levels)} levels of two, the leaf's property): past the bound of 34` : "a clean structure inside the bound, the walk starting a step later than the plain entry's",
+          refused ? { count: 1, says: "too deep" } : {},
+        ),
+      );
+    }
+  }
+  return probes;
+}
+
 // ---- one probe for each expression row of NODE_TABLE
 
 /** A row's probe: the code (the body of a function, `async` for `true`, a generator for `"gen"`), and the kind of the TS node the report is at. */
@@ -553,13 +608,16 @@ function built(): { readonly groups: readonly Group[]; readonly paren: ParenStat
       generated("spreads", "spreads", spreadProbes()),
       generated("jsx-value", "spreads", jsxValueProbes()),
       ...["rv-a2", "opk", "opk-aug-ctx", "opk-aug-prov", "opk-aug-class", "r3-pins"].map((name) => fromHand(handNamed(name))),
-      generated("r3-depth", "r3-pins", entryDepthProbes()),
+      generated("r3-depth", "r3-pins", [...entryDepthProbes(), ...entryOddDepthProbes()]),
       generated("r3-once", "r3-pins", onceProbes()),
       generated("r3-rows", "r3-pins", rowProbes()),
       generated("r3-rows-ts", "r3-rows-ts", rowProbeTs(), TS_FILE),
     ];
     const { groups: paren, stats } = parenGroups(first);
-    cache = { groups: [...first, ...paren], paren: stats };
+    // The iterable corpus comes after the paren corpus, which does not re-emit it: its raw text is one leaf of a container built apart, and four rewrites of it each would
+    // be 4 x its REFUSED probes for no other class.
+    const iterables: Group = { name: "r4-iterables", file: ITERABLE_FILE, header: ITERABLE_HEADER, bare: false, probes: [...iterableProbes(), ...iteratorResidual()] };
+    cache = { groups: [...first, ...paren, iterables], paren: stats };
   }
   return cache;
 }

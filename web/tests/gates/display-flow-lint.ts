@@ -102,7 +102,8 @@ export async function lintFlow(options: FlowOptions = {}, groups: readonly Group
 const byRule = (reports: readonly Report[], rule: string): Report[] => reports.filter((report) => report.rule === rule);
 
 /** What an outcome differs in from its probe's class, or `undefined` when it holds:
- * - `REFUSED`: `raw-flow` reports (as many as the probe pins, each message matching its pattern, the first at its column);
+ * - `REFUSED`: `raw-flow` reports (as many as the probe pins, each message matching its pattern, the first at its column; a pattern without a
+ *   count: at least one report matches);
  * - `ONCE`: one report in all, by `raw-flow` and `raw-text` together;
  * - `REFUSED-BASE`: no `raw-flow` report, and R90's own rule (`raw-text`, or `elements` where the probe says) reports;
  * - the rest (`ACCEPTED`, `DEFERRED`, `RESIDUAL`): no `raw-flow` report. */
@@ -122,6 +123,10 @@ export function wrong({ group, probe, reports }: Outcome): string | undefined {
     if (flow.length !== probe.count || !flow.every(({ text }) => pattern.test(text))) {
       return fail(`raw-flow does not report ${String(probe.count)} time(s) saying ${probe.says ?? ""}`);
     }
+  }
+  if (probe.expected === "REFUSED" && probe.says !== undefined && probe.count === undefined && !flow.some(({ text }) => new RegExp(probe.says ?? "").test(text))) {
+    // A pin of the words without a count: one of the reports says it (round 1 of #216: `says` was read only beside a `count`, so these pins held nothing).
+    return fail(`no raw-flow report says ${probe.says}`);
   }
   switch (probe.expected) {
     case "REFUSED":

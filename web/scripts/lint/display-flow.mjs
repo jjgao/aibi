@@ -17,9 +17,15 @@
  *   tag of string, any or unknown type is refused (it fails closed).
  * - **P4, the walk over app data.** `holds(T)`: a slot is reachable from `T` within `depthLimit` steps (breadth first, cached,
  *   failing closed at the bound); `flow(S, T)` then reads whether a raw text in `S` reaches a slot of `T` (property, element,
- *   index, call return, call parameter, await). Only default-lib properties are left out of `holds`; the package skip is on the
- *   source side of an edge (`RouteObject`'s own members are never walked); a package-declared signature's return is skipped, its
- *   parameters are walked. Iterables are not read at all (defended at the read).
+ *   index, call return, call parameter, await, and what an iterable yields). Only default-lib properties are left out of `holds`;
+ *   the package skip is on the source side of an edge (`RouteObject`'s own members are never walked); a package-declared
+ *   signature's return is skipped, its parameters are walked. An iterable (a `Map`, a `Set`, a generator, an `Iterable<T>`, an
+ *   array's iterator) is read by what it yields (`yieldedBy`: its `[Symbol.iterator]`'s `next` results that are not `done: true`),
+ *   in `holds` and between a source and a target that both have one, one step of the walk like another and failing closed like
+ *   the rest (a `Map` yields `[K, V]`, a tuple of two); the default lib's own members are never stepped into, so what an iterable
+ *   yields is the only way a library container is read. What is not read, a stated residual: an `Iterator<T>` that has no
+ *   `[Symbol.iterator]` (nothing to yield from it but its `next`, a default-lib member) and a container read through its
+ *   methods alone (`get`, `values`) with no iterator walked.
  *
  * Not here: a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is R90g's.
  *
@@ -31,7 +37,7 @@
 import ts from "typescript";
 
 import { MUTATIONS, ROW_MUTATIONS } from "./display-flow-mutations.mjs";
-import { BRANDS, declarationsOf, fieldOf, inPackage, kindOf, membersOf, nameOf, rawIn } from "./display-shared.mjs";
+import { BRANDS, declarationsOf, fieldOf, inPackage, kindOf, membersOf, nameOf, rawIn, yieldedBy } from "./display-shared.mjs";
 import { visits } from "./display-visit.mjs";
 
 const F = ts.TypeFlags;
@@ -85,6 +91,7 @@ const isRest = (symbol) => {
 /**
  * @typedef {object} Behaviours The table of replaceable behaviours (`FN`): each entry is one behaviour a mutant replaces.
  * @property {() => boolean} deferredHolds
+ * @property {() => boolean} yieldHolds
  * @property {() => boolean} declaredConstraint
  * @property {() => boolean} assignSpreadClosed
  * @property {() => boolean} deepOpen
@@ -134,6 +141,8 @@ export function ownChildrenComponent(declaration) {
 export const FN = {
   // [P4] `holds` reads a deferred type (T extends RouteObject) through its base constraint: `any` into such a T is refused.
   deferredHolds: () => true,
+  // [P4] `holds` reads what an iterable yields (a `Set<RouteObject>` holds what a `RouteObject` holds): the default lib's own members are skipped, so this is how a container is read.
+  yieldHolds: () => true,
   // [P1] A declared parameter that names a type parameter with a slot constraint (optional, union, rest, tagged-template substitution) is read against the constraint.
   declaredConstraint: () => true,
   // [P2] `Object.assign(t, ...iterable)`: a spread that is no array or tuple is refused where the target holds a slot.
@@ -205,7 +214,7 @@ export const FN = {
   paramSkip: () => false,
   // [P2] `.call/.apply/.bind` on a receiver whose signature is skipped (none: a package receiver's parameters are read too).
   binderSkip: () => false,
-  // [P4] Which relation kinds the walk takes: awaited | element | tuple | index | return | param | prop.
+  // [P4] Which relation kinds the walk takes: awaited | element | tuple | yield | index | return | param | prop.
   stepsInto: () => true,
   // [P1] A deferred SOURCE type (type parameter, indexed access, conditional) is read through its base constraint.
   readConstraint: () => true,
@@ -490,6 +499,9 @@ const rawFlow = {
                 parts.push(typeOf(property));
               }
             }
+            if (fn.yieldHolds()) {
+              parts.push(...(yieldedBy(checker, member) ?? []));
+            }
             for (const part of parts) {
               if (part !== undefined && !seen.has(part)) {
                 seen.add(part);
@@ -512,7 +524,7 @@ const rawFlow = {
       const sourceArgs = args(source);
       const targetArgs = args(target);
       if (targetArgs !== undefined) {
-        // Array element / tuple positions by index (a non-array source through its number index; iterables are NOT read: a binding typed to hold a slot is refused where it is read into one).
+        // Array element / tuple positions by index (a non-array source through its number index).
         const from = sourceArgs ?? [idx(source, ts.IndexKind.Number)];
         const tupleSource = sourceArgs !== undefined && checker.isTupleType(source);
         if (checker.isTupleType(target)) {
@@ -549,6 +561,15 @@ const rawFlow = {
       }
       if (!fn.gate(holds(target), holds(source))) {
         return; // a slot reachable in the target, or (a reversed, parameter flow) in the source
+      }
+      // What an iterable yields flows into what the target's iterable yields (a `Map<string, V>` yields `[string, V]`): the one way a library container is read.
+      const targetYields = yieldedBy(checker, target);
+      if (targetYields !== undefined) {
+        for (const from of yieldedBy(checker, source) ?? []) {
+          for (const to of targetYields) {
+            yield ["yield", from, to, "an iterable of "];
+          }
+        }
       }
       for (const kind of [ts.IndexKind.String, ts.IndexKind.Number]) {
         const targetIndex = idx(target, kind);

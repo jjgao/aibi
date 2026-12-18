@@ -2,7 +2,7 @@
  * The display lint's blocks against its corpora (D429; MA-3 of round 1 of #119, MA-2 of round 2):
  * every block of `scripts/lint/display.mjs`, `display-shared.mjs` (the helpers it imports and
  * re-exports), `display-flow.mjs` and `display-visit.mjs` (R90f's rule and its visit table) that V8's
- * precise coverage sees is EXECUTED by the rows' corpora (R90f's 3,371 probes among them, and the
+ * precise coverage sees is EXECUTED by the rows' corpora (R90f's 3,945 probes among them, and the
  * scenarios below: the real app, the entries, the router module, the harness, the seam, a stale site,
  * the rule's mutants' alternatives, a few probes the corpora have none like), or it is in `UNREACHED`,
  * each with the reason no corpus can reach it. This gate
@@ -38,7 +38,6 @@ const UNREACHED: Readonly<Record<string, string>> = {
   "const at = /** @type {readonly ts.Node[]} */ (call.arguments ?? []).indexOf(spread); ⟶ ?? []": "As above: the spread is one of the call's arguments.",
   "const declared = resolved === undefined ? undefined : k.paramAt(resolved, at, call); ⟶ ? undefined": "The checker gives a signature for every call, `new` and tagged template the rule reads (the unknown signature where it cannot resolve one); the guard is for the API's `| undefined`.",
   "if (signature === undefined) { ⟶ {": "As above, for a spread argument's call.",
-  "if (k.slot(to)) { ⟶ {": "A union that holds a slot member is itself a slot (assignability is monotone under union), so `flow` returned at `k.slot(target)` before it reached the member.",
   "return declaration !== undefined && (ts.isParameter(declaration) || ts.isBindingElement(declaration)) && declaration.dot ⟶ || ts.isBindingElement(declaration)": "The parameter symbols of a signature are declared by `Parameter` nodes (a destructured rest, `...[a, b]: [number, string]`, is one `__0`; measured on TypeScript 5.9.3); the clause is kept for a release that lists the elements.",
   "type = checker.getBaseConstraintOfType(type) ?? type; ⟶ ?? type": "A rest parameter's type parameter extends an array type (TS2370), so it has a constraint.",
 };
@@ -77,7 +76,7 @@ for (const corpus of corpora({ elements: ELEMENTS, attributes: ATTRIBUTES, liter
   await lintCases(linter, corpus.file, corpus.header, corpus.cases);
 }
 await lintCases(linter, "src/api/probe-display.ts", ANSWERS_HEADER, ANSWERS_CASES);
-// `display/raw-flow`'s corpora (R90f: 3,371 probes, `display-flow-corpora.ts`) as the row's test lints them.
+// `display/raw-flow`'s corpora (R90f: 3,945 probes, `display-flow-corpora.ts`) as the row's test lints them.
 await lintFlow();
 // The alternatives of its table of behaviours (`FN`) and of its rows (`NODE_TABLE`'s flips), which the mutants' `mutate` option swaps in, each over
 // the groups of probes that reach it.

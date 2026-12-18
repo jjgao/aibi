@@ -7,7 +7,10 @@
  * - the table is total over `AST_NODE_TYPES` and holds nothing else;
  * - the rule uses the public API of `typescript` alone: every `ts.*` name and every member it reads exists in
  *   `typescript.d.ts`, but the names listed here with the reason they are not TypeScript's; no internal
- *   name (`isExpressionNode`, `__@iterator`) is written in the rule's modules.
+ *   name (`isExpressionNode`, `__@iterator`) is written in the rule's modules;
+ * - `k.lib` is `inPackage` (a declaration under `node_modules`), without the reference's check of
+ *   `isSourceFileDefaultLibrary`: that holds only while every TypeScript default-library file of the program is
+ *   under `node_modules` (round 1 of #216, minor).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,7 +20,7 @@ import ts from "typescript";
 
 import { FN } from "../../scripts/lint/display-flow.mjs";
 import { NODE_TABLE, TABLE_TOTAL } from "../../scripts/lint/display-visit.mjs";
-import { WEB } from "./program";
+import { check, WEB } from "./program";
 
 const MODULES = ["display-flow.mjs", "display-flow-mutations.mjs", "display-visit.mjs"].map((file) => path.join(WEB, "scripts/lint", file));
 
@@ -64,6 +67,15 @@ describe("R90f: the node table", () => {
   it("is total over AST_NODE_TYPES and holds nothing else", () => {
     expect(TABLE_TOTAL()).toEqual({ missing: [], extra: [] });
     expect(Object.keys(NODE_TABLE).length).toBe(168);
+  });
+});
+
+describe("R90f: the library's declarations", () => {
+  it("every default-library file of the program is under node_modules, so `inPackage` stands for the reference's `isSourceFileDefaultLibrary`", () => {
+    const { program } = check({ "src/probe-lib.ts": "export const x: ReadonlyMap<string, number> = new Map<string, number>();" });
+    const libs = program.getSourceFiles().filter((file) => program.isSourceFileDefaultLibrary(file));
+    expect(libs.length).toBeGreaterThan(10);
+    expect(libs.filter((file) => !/[\\/]node_modules[\\/]/u.test(file.fileName)).map((file) => file.fileName)).toEqual([]);
   });
 });
 
