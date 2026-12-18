@@ -33,7 +33,7 @@ export interface FlowRun {
 }
 
 /** The parser's options for a probe file: the project service told of the probe paths, as `displayLinter` does. */
-const PARSER = { languageOptions: { parserOptions: { projectService: { allowDefaultProject: PROBES, defaultProject: "tsconfig.app.json", maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 16 } } } };
+export const PARSER = { languageOptions: { parserOptions: { projectService: { allowDefaultProject: PROBES, defaultProject: "tsconfig.app.json", maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 16 } } } };
 
 /** What a linter of the corpora is told: `bare` switches R90's `raw-text` off too (a probe on which that rule itself overflows the stack,
  * `Loop`'s recursion, whose tag `raw-flow`'s `seen` set reads), `mutate` runs `raw-flow` as one of its mutants (the rule's `mutate` option). */
@@ -42,22 +42,40 @@ export interface FlowOptions {
   readonly mutate?: string;
 }
 
-/** A linter through `eslint.config.mjs` that runs the `display/*` rules alone: every other rule the configuration gives a probe file is
- * switched off. The corpora's verdicts are the `display/*` rules', and the type-aware rules of the rest cost about as much again on 120
- * probe files as the rule does. */
-export async function flowLinter({ bare = false, mutate }: FlowOptions = {}): Promise<Linter> {
+/** The rules a linter of the corpora switches off: every rule `eslint.config.mjs` gives a probe file but the `display/*` rules (and
+ * `display/raw-text` too for `bare`). The corpora's verdicts are the `display/*` rules', and the type-aware rules of the rest cost about
+ * as much again on 120 probe files as the rule does. */
+export async function offRules(bare: boolean): Promise<Record<string, "off">> {
   const probe = new Linter({ cwd: WEB, overrideConfig: PARSER });
   const config = (await probe.calculateConfigForFile(path.join(WEB, "src/catalogue/probe-display.tsx"))) as { readonly rules?: Readonly<Record<string, unknown>> } | undefined;
-  const rules: Record<string, unknown> = {};
+  const rules: Record<string, "off"> = {};
   for (const rule of Object.keys(config?.rules ?? {})) {
     if (!rule.startsWith("display/") || (bare && rule === "display/raw-text")) {
       rules[rule] = "off";
     }
   }
+  return rules;
+}
+
+/** A linter through `eslint.config.mjs` that runs the `display/*` rules alone. */
+export async function flowLinter({ bare = false, mutate }: FlowOptions = {}): Promise<Linter> {
+  const rules: Record<string, unknown> = await offRules(bare);
   if (mutate !== undefined) {
     rules["display/raw-flow"] = ["error", { mutate }];
   }
   return new Linter({ cwd: WEB, overrideConfig: [PARSER, { rules: rules as Record<string, "off"> }] });
+}
+
+/** A group as the one file it is linted as: its text, and the lines (from, to) of each probe. */
+export function layout(group: Group): { readonly text: string; readonly ranges: readonly (readonly [Probe, number, number])[] } {
+  const lines = group.header.split("\n");
+  const ranges: (readonly [Probe, number, number])[] = [];
+  for (const probe of group.probes) {
+    const start = lines.length + 1;
+    lines.push(...probe.code.split("\n"));
+    ranges.push([probe, start, lines.length]);
+  }
+  return { text: `${lines.join("\n")}\n`, ranges };
 }
 
 /** Lint every group: with `linter` (by default the display rules alone, or the mutant's) for the groups that read R90's rules, with a
@@ -68,14 +86,8 @@ export async function lintFlow(options: FlowOptions = {}, groups: readonly Group
   const linter = await flowLinter(options);
   const bare = groups.some((group) => group.bare) ? await flowLinter({ ...options, bare: true }) : linter;
   for (const group of groups) {
-    const lines = group.header.split("\n");
-    const ranges: (readonly [Probe, number, number])[] = [];
-    for (const probe of group.probes) {
-      const start = lines.length + 1;
-      lines.push(...probe.code.split("\n"));
-      ranges.push([probe, start, lines.length]);
-    }
-    const [result] = await (group.bare ? bare : linter).lintText(`${lines.join("\n")}\n`, { filePath: path.join(WEB, group.file) });
+    const { text, ranges } = layout(group);
+    const [result] = await (group.bare ? bare : linter).lintText(text, { filePath: path.join(WEB, group.file) });
     const messages = result?.messages ?? [];
     fatal.push(...messages.filter((message) => message.fatal === true).map((message) => `${group.name}: ${message.message}`));
     const display = messages.flatMap((message) => (message.ruleId?.startsWith("display/") === true ? [{ rule: message.ruleId.slice("display/".length), text: message.message, line: message.line, column: message.column }] : []));

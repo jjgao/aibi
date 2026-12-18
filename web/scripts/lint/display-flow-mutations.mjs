@@ -1,11 +1,13 @@
 // @ts-check
 /**
  * The mutants of `display/raw-flow` (R90f): each replaces ONE entry of `FN` (`display-flow.mjs`'s table of replaceable behaviours) by a
- * one-line variant, named by the rule's `mutate` option. `tests/gates/display-flow-mutants.test.ts` runs the rule with each and holds that
+ * one-line variant, named by the rule's `mutate` option. `tests/gates/display-flow-mutants-1.test.ts` to `-6.test.ts` run the rule with each (one test for each mutant, in six shards) and hold that
  * the corpora kill it, but for the survivors below, each with the argument that it changes nothing the rule can say (a survivor is data on the
  * corpus, a stated reason, not a proof: closing one is a deliberate edit). 83 mutants: 72 killed, 11 survive.
  *
- * `ROW_MUTATIONS` flips every row of `NODE_TABLE` (expression to not, not to expression), for the per-row test.
+ * `ROW_MUTATIONS` flips every row of `NODE_TABLE` (expression to not, not to expression): the gate runs the 28 flips of the expression rows that
+ * their own probe kills (`row:<kind>`); the seven expression rows with no probe are stated with their reasons (`ROW_REASONS`), and the 133 flips of a row that
+ * is no expression belong to an operator pass over the rule, which is not the gate's.
  */
 import ts from "typescript";
 

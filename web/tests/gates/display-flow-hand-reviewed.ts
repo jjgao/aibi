@@ -658,6 +658,13 @@ export const HAND_REVIEWED: readonly HandGroup[] = [
       ["d36 call", "export function dc36() { sink36.call(null, clean36); }", "REFUSED", "fails closed past the bound"],
       ["d36 spread", "export function ds36() { rest36(...[clean36]); }", "REFUSED", "fails closed past the bound"],
       ["d36 spread arr", "export function dt36(xs: (typeof clean36)[]) { rest36(...xs); }", "REFUSED", "fails closed past the bound"],
+      [
+        "pe3 method parameter holding a slot",
+        "type SinkM3 = { m(x: ReactNode | { a: ReactNode }): void };\ndeclare function useSinkM3(s: SinkM3): void;\nexport function pe3() { useSinkM3({ m(x: { a: ReactNode }) { void x; } }); }",
+        "REFUSED",
+        "a reversed parameter flow whose `from` is a slot and whose `to` holds one without being one (a method's parameter is bivariant, so the program type-checks): it is not exempt, which `param-exempt-from-only` (the exemption on `from` alone) would make it (round 4, m1)",
+        { count: 1, says: "^FLOW: ObjectLiteralExpression " },
+      ],
     ],
   },
 ];

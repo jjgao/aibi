@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 3,370 probes as hand-written data and generators.
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 3,371 probes as hand-written data and generators.
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -12,7 +12,7 @@
  * - the depth bound (34 steps) crossed with ten ways to enter a type, and the route tables of the first review;
  * - one probe for each expression row of `NODE_TABLE`, and the seven rows that have a stated reason instead (`rowsTotal`);
  * - the paren corpus: every REFUSED probe re-emitted with its raw text in parentheses, doubled, non-null, and both. It re-emits 491 of
- *   the 736 REFUSED probes before it (67%): 225 have no raw token to wrap (an object built apart, an `any`, a typed structure) and 10
+ *   the 737 REFUSED probes before it (67%): 226 have no raw token to wrap (an object built apart, an `any`, a typed structure) and 10
  *   do not parse after the rewrite; both are counted (`PAREN`), not "every".
  * A group is linted as one file (`display-flow-lint.ts`); the counts below are asserted by `tests/unit/lint-display-flow.test.ts`.
  */
@@ -27,11 +27,11 @@ import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-typ
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 3370, REFUSED: 2740, ACCEPTED: 471, DEFERRED: 31, RESIDUAL: 28, "REFUSED-BASE": 17, ONCE: 83 } as const;
+export const COUNTS = { total: 3371, REFUSED: 2741, ACCEPTED: 471, DEFERRED: 31, RESIDUAL: 28, "REFUSED-BASE": 17, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */
-export const PAREN = { refused: 736, reemitted: 491, noToken: 225, unparsable: 10, probes: 2004 } as const;
+export const PAREN = { refused: 737, reemitted: 491, noToken: 226, unparsable: 10, probes: 2004 } as const;
 
 /** The path the `.ts` probe is linted at (a `.tsx` file reads `<T>x` as JSX). */
 const TS_FILE = "src/api/probe-display.ts";
