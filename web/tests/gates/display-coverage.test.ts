@@ -1,7 +1,7 @@
 /**
  * The display lint's blocks against its corpora (D429; MA-3 of round 1 of #119, MA-2 of round 2):
  * every block of `scripts/lint/display.mjs`, `display-shared.mjs` (the helpers it imports and
- * re-exports), `display-flow.mjs` and `display-visit.mjs` (R90f's rule and its visit table) that V8's
+ * re-exports), `display-flow.mjs`, `display-slots.mjs` (R90g's component targets) and `display-visit.mjs` (R90f's rule and its visit table) that V8's
  * precise coverage sees is EXECUTED by the rows' corpora (R90f's 4,152 probes among them, and the
  * scenarios below: the real app, the entries, the router module, the harness, the seam, a stale site,
  * the rule's mutants' alternatives, a few probes the corpora have none like), or it is in `UNREACHED`,
@@ -43,10 +43,10 @@ const UNREACHED: Readonly<Record<string, string>> = {
 };
 
 const RULE_FILE = path.join(WEB, "scripts/lint/display.mjs");
-/** The modules whose blocks are held: the rule's, the helpers it shares, and `display/raw-flow`'s (R90f) with its visit table. Not held:
+/** The modules whose blocks are held: the rule's, the helpers it shares, and `display/raw-flow`'s (R90f) with its visit table and R90g's component targets (`display-slots.mjs`). Not held:
  * `display-flow-mutations.mjs`, a table of the mutants' replacement behaviours (its functions run only under a mutant, which
  * `display-flow-mutants-1.test.ts` to `-6.test.ts`, R90f's mutant gate, run against the corpora and hold with their own identity check). */
-const HELD_FILES = ["display.mjs", "display-shared.mjs", "display-flow.mjs", "display-visit.mjs"].map((file) => path.join(WEB, "scripts/lint", file));
+const HELD_FILES = ["display.mjs", "display-shared.mjs", "display-flow.mjs", "display-slots.mjs", "display-visit.mjs"].map((file) => path.join(WEB, "scripts/lint", file));
 
 interface Range {
   readonly startOffset: number;

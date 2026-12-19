@@ -1,5 +1,5 @@
 /**
- * What `display/raw-flow` (R90f, `scripts/lint/display-flow.mjs`) depends on, held:
+ * What `display/raw-flow` (R90f, `scripts/lint/display-flow.mjs`, with R90g's `display-slots.mjs`) depends on, held:
  *
  * - `AST_NODE_TYPES` comes from `@typescript-eslint/types`, a devDependency pinned exactly at the version
  *   `typescript-eslint` itself resolves (one copy, the one the parser builds its trees with), so that the
@@ -22,7 +22,7 @@ import { FN } from "../../scripts/lint/display-flow.mjs";
 import { NODE_TABLE, TABLE_TOTAL } from "../../scripts/lint/display-visit.mjs";
 import { check, WEB } from "./program";
 
-const MODULES = ["display-flow.mjs", "display-flow-mutations.mjs", "display-visit.mjs"].map((file) => path.join(WEB, "scripts/lint", file));
+const MODULES = ["display-flow.mjs", "display-flow-mutations.mjs", "display-slots.mjs", "display-visit.mjs"].map((file) => path.join(WEB, "scripts/lint", file));
 
 const read = (file: string): string => readFileSync(file, "utf8");
 

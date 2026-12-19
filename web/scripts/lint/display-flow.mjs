@@ -52,6 +52,7 @@ import ts from "typescript";
 
 import { MUTATIONS, ROW_MUTATIONS } from "./display-flow-mutations.mjs";
 import { BRANDS, declarationsOf, fieldOf, inPackage, kindOf, membersOf, nameOf, rawIn, yieldedBy } from "./display-shared.mjs";
+import { componentTarget } from "./display-slots.mjs";
 import { visits } from "./display-visit.mjs";
 
 const F = ts.TypeFlags;
@@ -136,6 +137,7 @@ const isRest = (symbol) => {
  * @property {(found: Found[]) => Found[]} innermost
  * @property {(k: Kit, e: ts.Node) => boolean} viaValue
  * @property {(k: Kit, tag: ts.Node) => boolean} exemptTag
+ * @property {(k: Kit, type: ts.Type) => boolean} componentTarget
  */
 
 /** `ownChildrenComponent`'s reading of a declaration: a function named as a component whose first parameter destructures `children`. @param {ts.Node | undefined} declaration */
@@ -305,6 +307,8 @@ export const FN = {
       return named?.name === "Context" && declarationsOf(named).some(inPackage);
     });
   },
+  // [P4, R90g] A component target (`display-slots.mjs`): a type with a member whose call signature returns a slot, or whose construct signature's instance has a `render` that returns one.
+  componentTarget: (k, type) => componentTarget(k, type),
 };
 
 /** The type services of a lint, or a loud failure: this rule reads types. @param {import("eslint").Rule.RuleContext} context */
