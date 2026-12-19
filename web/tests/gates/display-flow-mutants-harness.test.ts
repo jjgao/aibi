@@ -119,7 +119,7 @@ it("R90g: the component slots' mutants are each killed by a probe of the slot co
   for (const mutant of ["target-off", "target-call-only", "target-construct-only", "component-read-off", "class-read-off"]) {
     expect(slot(mutant).length, `${mutant} is killed by a probe of the slot corpus`).toBeGreaterThanOrEqual(2);
   }
-  // `target-always` reads a value at a target that is none: it is killed by the corpus's ordinary probes (a state setter handed to `then`), which no slot probe is.
+  // `target-always` reads a value at a target that is none: it is killed by the corpus's ordinary probes, which no slot probe is: since the branch adds its reading to the walk's (round 2 of PR 217's review) the walk's own edges stay, and what it changes is the stated residuals R90f's walk does not read (S2 and the derived generics, a default-lib member's holder), which a type that is no target would now be read at.
   expect(slot("target-always")).toEqual([]);
   // P2 is the existing `viaValue` seam: an own-children function at a slot, raw body or clean, is refused by it alone.
   expect(slot("value-off")).toEqual(["r90g-leaf:Component/Component fn raw own", "r90g-leaf:Component/Component fn clean own"]);

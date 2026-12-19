@@ -871,10 +871,14 @@ const rawFlow = {
         /** @type {ts.Type[]} */
         const readings = [];
         if (lazy !== undefined && fn.tagLazy()) {
-          readings.push(...tagReturns(typeOf(lazy), seen));
+          for (const returned of tagReturns(typeOf(lazy), seen)) {
+            readings.push(returned);
+          }
         }
         if (inner !== undefined && calls.length > 0 && fn.tagInner()) {
-          readings.push(...tagReturns(typeOf(inner), seen));
+          for (const returned of tagReturns(typeOf(inner), seen)) {
+            readings.push(returned);
+          }
         }
         for (const signature of calls) {
           if (!wrapped || !fn.signatureSkip(k, signature)) {

@@ -117,7 +117,7 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "noinfer-read-off": { verdict: ["r4-iterables/RV2 NI NoInfer<RouteObject> given a route that holds a text", "r4-generics/GN NoInfer"] },
   "assign-spread-open": { verdict: ["r3-pins/u03 Object.assign target holding a slot, a spread of a Set (fails closed)", "r3-pins/u03b the same with a clean source (still refused: nothing is read)"] },
   "target-off": { verdict: ["r90g-leaf:Component/Component class raw", "r90g-leaf:Component/Component fc clean"] },
-  "target-always": { verdict: ["open29/O12 a state setter handed to then", "twins/TW then [real]"] },
+  "target-always": { verdict: ["S-bind/S2 route lazy: Promise.resolve.bind", "r5-derived-generics/R5 K07 WeakMap<Rt> into optional get"] },
   "target-call-only": { verdict: ["r90g-leaf:Component/Component component-class raw", "r90g-leaf:Component/Component component-class clean"] },
   "target-construct-only": { verdict: ["r90g-leaf:render prop/render prop pkg String", "r90g-leaf:render prop/render prop fc clean"] },
   "class-read-off": { verdict: ["r90g-leaf:Component/Component class-function clean", "r90g-named/a class merged with a function, as a tag"] },
