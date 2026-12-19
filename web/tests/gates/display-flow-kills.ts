@@ -5,7 +5,7 @@
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
- * Measured by running each of the 124 mutants over all 4,891 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
+ * Measured by running each of the 124 mutants over all 4,893 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
  * verdict kills for each from the smallest hand-written groups.
  *
  * `SURVIVORS` are the 11 mutants no probe kills, each with its reason (a survivor is data on the corpus, a stated reason, not a proof; closing one is
@@ -117,7 +117,7 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "noinfer-read-off": { verdict: ["r4-iterables/RV2 NI NoInfer<RouteObject> given a route that holds a text", "r4-generics/GN NoInfer"] },
   "assign-spread-open": { verdict: ["r3-pins/u03 Object.assign target holding a slot, a spread of a Set (fails closed)", "r3-pins/u03b the same with a clean source (still refused: nothing is read)"] },
   "target-off": { verdict: ["r90g-leaf:Component/Component class raw", "r90g-leaf:Component/Component fc clean"] },
-  "target-always": { verdict: ["S-bind/S2 route lazy: Promise.resolve.bind", "r5-derived-generics/R5 K07 WeakMap<Rt> into optional get"] },
+  "target-always": { verdict: ["r90g-named/a package function that returns any, given where an element is returned", "r90g-named/a package function that returns any, assigned where an element is returned"] },
   "target-call-only": { verdict: ["r90g-leaf:Component/Component component-class raw", "r90g-leaf:Component/Component component-class clean"] },
   "target-construct-only": { verdict: ["r90g-leaf:render prop/render prop pkg String", "r90g-leaf:render prop/render prop fc clean"] },
   "class-read-off": { verdict: ["r90g-leaf:Component/Component class-function clean", "r90g-named/a class merged with a function, as a tag"] },

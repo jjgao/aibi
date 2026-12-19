@@ -119,8 +119,9 @@ it("R90g: the component slots' mutants are each killed by a probe of the slot co
   for (const mutant of ["target-off", "target-call-only", "target-construct-only", "component-read-off", "class-read-off"]) {
     expect(slot(mutant).length, `${mutant} is killed by a probe of the slot corpus`).toBeGreaterThanOrEqual(2);
   }
-  // `target-always` reads a value at a target that is none: it is killed by the corpus's ordinary probes, which no slot probe is: since the branch adds its reading to the walk's (round 2 of PR 217's review) the walk's own edges stay, and what it changes is the stated residuals R90f's walk does not read (S2 and the derived generics, a default-lib member's holder), which a type that is no target would now be read at.
-  expect(slot("target-always")).toEqual([]);
+  // `target-always` reads a value at a type that is no target: since the branch adds its reading to the walk's (round 2 of PR 217's review) the walk's own edges stay, and it is killed by the two named probes of a package function
+  // that returns `any` given where an element is returned (a package's result is the package's), which are probes of the slot corpus's named group, and by the stated residuals (S2, the derived generics), which are not held.
+  expect(slot("target-always")).toEqual(["r90g-named/a package function that returns any, given where an element is returned", "r90g-named/a package function that returns any, assigned where an element is returned"]);
   // P2 is the existing `viaValue` seam: an own-children function at a slot, raw body or clean, is refused by it alone.
   expect(slot("value-off")).toEqual(["r90g-leaf:Component/Component fn raw own", "r90g-leaf:Component/Component fn clean own"]);
   // The tags' two behaviours, killed at a slot by a clean body (a count at the tags' own probes is not all that holds them).
