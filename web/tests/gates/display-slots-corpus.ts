@@ -5,8 +5,23 @@
  * `Map.get`, a conditional, a tuple, `.map`, a default parameter, an assignment) are crossed with the slots and a payload that is a lazy.
  * One group is one probe file (`display-flow-lint.ts`).
  */
-import { BODY_KINDS, type Body, classOf, LEAF_KINDS, type LeafKind, OWN_KINDS, type Verdict } from "./display-slots-table";
+import { BODY_KINDS, type Body, classOf, LEAF_KINDS, type LeafKind, OWN_KINDS, SLOT_SAYS, type Verdict } from "./display-slots-table";
 import type { Group, Probe } from "./display-flow-types";
+import { exportGroup } from "./display-slots-exports";
+
+/** The report counts pinned at the `Component` slot, by `kind body own`: a component with its own `children` is refused by the name's own report (P2, `viaValue`) and by the walk
+ * where it is wrapped (`memo(Row)`, `lazy(Row)`), so that a rule that no longer reads P2 at a slot changes a count, and a `forwardRef` with a raw body is refused at its declaration
+ * and at the slot. Every report of these probes is the name's, or a flow report (`PINNED_SAYS`). */
+export const PINNED: Readonly<Record<string, number>> = {
+  "fn raw own": 2,
+  "fn clean own": 1,
+  "lazy raw own": 3,
+  "lazy clean own": 2,
+  "memo raw own": 3,
+  "memo clean own": 2,
+  "forward-ref raw": 2,
+};
+const PINNED_SAYS = "^(a component with its own children|FLOW: )";
 
 /** The path the slot groups are linted at. */
 export const SLOT_FILE = "src/catalogue/probe-display.tsx";
@@ -130,8 +145,126 @@ export function leafGroups(kinds: readonly LeafKind[] = LEAF_KINDS, slots: reado
     const probes: Probe[] = leafCases(kinds).map(({ kind, body, own }, n) => {
       const expected = classOf(kind, body, own);
       const id = `${slot} ${kind} ${kind === "pkg" ? (body === "raw" ? "String" : "Outlet") : body}${own ? " own" : ""}`;
-      return { id, code: codeOf(leafOf(kind, body, own, n), SLOTS[slot] as Slot, n), expected, why: reasonOf(kind, body, own, expected) };
+      const pinned = slot === "Component" ? PINNED[`${kind} ${body}${own ? " own" : ""}`] : undefined;
+      const pins = pinned === undefined ? (expected === "REFUSED" ? { says: SLOT_SAYS } : {}) : { count: pinned, says: PINNED_SAYS };
+      return { id, code: codeOf(leafOf(kind, body, own, n), SLOTS[slot] as Slot, n), expected, why: reasonOf(kind, body, own, expected), ...pins };
     });
     return { name: `r90g-leaf:${slot}`, file: SLOT_FILE, header: SLOT_HEADER, bare: false, probes };
   });
 }
+
+/** A position R90f's walk reads a value through: the declaration it needs, and the expression of the same value (`v`) it comes out as. */
+export interface Position {
+  readonly name: string;
+  readonly make: (v: string, n: number) => { readonly decl: string; readonly value: string };
+}
+
+/** The positions (the relation kinds of the walk: a property, an element, an index, a call's return and parameter, what an iterable yields): the value
+ * in place, apart, in a record, by `Object.assign`, spread, by `Map.get`, in a conditional, a tuple, `.map`, a default parameter and an assignment. */
+export const POSITIONS: readonly Position[] = [
+  { name: "in place", make: (v) => ({ decl: "", value: v }) },
+  { name: "apart", make: (v, n) => ({ decl: `const ap${String(n)} = ${v};`, value: `ap${String(n)}` }) },
+  { name: "record", make: (v, n) => ({ decl: `const rec${String(n)} = { C: ${v} };`, value: `rec${String(n)}.C` }) },
+  { name: "Object.assign", make: (v) => ({ decl: "", value: `Object.assign({}, { C: ${v} }).C` }) },
+  { name: "spread", make: (v) => ({ decl: "", value: `({ ...{ C: ${v} } }).C` }) },
+  { name: "Map.get", make: (v) => ({ decl: "", value: `new Map([["x", ${v}]]).get("x")!` }) },
+  { name: "conditional", make: (v) => ({ decl: "", value: `(cond ? ${v} : ${v})` }) },
+  { name: "tuple", make: (v) => ({ decl: "", value: `([${v}, ${v}] as const)[0]` }) },
+  { name: ".map", make: (v) => ({ decl: "", value: `[${v}].map((c) => c)[0]!` }) },
+  { name: "default parameter", make: (v) => ({ decl: "", value: `((c = ${v}) => c)()` }) },
+  { name: "assignment", make: (v, n) => ({ decl: `let as${String(n)} = ${v};`, value: `(as${String(n)} = ${v})` }) },
+];
+
+/** The positions crossed with the slots, for a payload that is a lazy with a raw or a clean body: refused where the body is raw, accepted where it is clean,
+ * whatever the position and the slot. One group for each slot. */
+export function positionGroups(slots: readonly string[] = Object.keys(SLOTS)): readonly Group[] {
+  return slots.map((slot) => {
+    const probes: Probe[] = [];
+    for (const body of ["raw", "clean"] as const) {
+      for (const position of POSITIONS) {
+        const n = probes.length;
+        const leaf = leafOf("lazy", body, false, n);
+        const placed = position.make(leaf.value, n);
+        const expected = classOf("lazy", body, false);
+        const decl = [leaf.decl, placed.decl].filter((part) => part !== "").join("\n");
+        probes.push({
+          id: `${slot} ${position.name} ${body}`,
+          code: `${decl}\nexport const s${String(n)} = ${(SLOTS[slot] as Slot)(placed.value)};`,
+          expected,
+          why: `a lazy with a ${body} body, ${position.name}, at ${slot}: ${expected} whatever the position (the walk reads the value where it is handed to the slot)`,
+          ...(expected === "REFUSED" ? { says: SLOT_SAYS } : {}),
+        });
+      }
+    }
+    return { name: `r90g-pos:${slot}`, file: SLOT_FILE, header: SLOT_HEADER, bare: false, probes };
+  });
+}
+
+// ---- the named probes: ordinary code that stays accepted, the refusals by type, the classes of the plan's review, and the one stated residual
+
+/** The declarations of the named probes. */
+export const NAMED_HEADER = [
+  'import { createContext, lazy, memo, forwardRef, Component, PureComponent, useContext, useMemo, type ComponentType, type ComponentClass, type FC, type ReactElement, type ReactNode, type ElementType, type Provider, type Consumer, type ProviderProps, type ConsumerProps } from "react";',
+  'import { createHashRouter, Outlet, useRouteError, type RouteObject } from "react-router";',
+  'import { Suspense } from "react";',
+  "declare const raw: string;",
+  "declare const cond: boolean;",
+  "function Page(): ReactElement { return <p>x</p>; }",
+  "function RawPage() { return raw; }",
+  "declare function renderProp(p: { readonly render: (n: number) => ReactNode }): void;",
+  "declare function onEach(f: (n: number) => ReactElement): void;",
+].join("\n");
+
+type Row = readonly [id: string, code: string, expected: "REFUSED" | "ACCEPTED" | "RESIDUAL", why: string, pins?: { readonly count?: number; readonly says?: string }];
+
+const NAMED: readonly Row[] = [
+  // Ordinary code the rule must keep accepting: a component read through its own clean signature, a clean lazy or memo (also nested), a module record, a HOC typed by its return.
+  ["lazy of a clean memo", "const B2 = lazy(async () => ({ default: memo(Page) }));\nexport const b2 = createHashRouter([{ path: '/', Component: B2 }]);", "ACCEPTED", "a lazy is read through its `_result`, which is a memo, through its `type`: a clean body"],
+  ["memo of a clean lazy", "const B3 = memo(lazy(async () => ({ default: Page })));\nexport const b3 = createHashRouter([{ path: '/', Component: B3 }]);", "ACCEPTED", "a memo is read through its `type`, which is a lazy, through its `_result`: a clean body"],
+  ["error boundary as a function", "function RouteError(): ReactElement { const e = useRouteError(); return <p>{e === null ? 'a' : 'b'}</p>; }\nexport const b5 = createHashRouter([{ path: '/', Component: Page, ErrorBoundary: RouteError, HydrateFallback: () => null }]);", "ACCEPTED", "an ErrorBoundary must be a function component under R90 (app class components stay impossible): its own clean signature is read"],
+  ["a Suspense shell around an Outlet", "function Shell(): ReactElement { return <Suspense fallback={null}><Outlet /></Suspense>; }\nexport const b6 = createHashRouter([{ path: '/', Component: Shell, children: [{ index: true, Component: Page }] }]);", "ACCEPTED", "an app component that renders a package's tags (their tags are read at their own positions)"],
+  ["a route module through the function form of lazy", "declare function load(): Promise<{ readonly Component: () => ReactElement; readonly ErrorBoundary: () => ReactElement }>;\nexport const b7 = createHashRouter([{ path: '/', lazy: async () => { const m = await load(); return { Component: m.Component, ErrorBoundary: m.ErrorBoundary }; } }]);", "ACCEPTED", "a module record typed by what its components return (`() => ReactElement`: not a component target)"],
+  ["a route module that exports a memo", "declare function load8(): Promise<{ readonly Component: ReturnType<typeof memo<() => ReactElement>> }>;\nexport const b8 = createHashRouter([{ path: '/', lazy: async () => ({ Component: (await load8()).Component }) }]);", "ACCEPTED", "a memo of a component that returns an element: its `type` is read"],
+  ["a context of function components", "const CF9 = createContext<(() => ReactElement) | null>(null);\nexport const b9 = <CF9 value={Page}><p>x</p></CF9>;", "ACCEPTED", "a context's value whose type returns an element: not a component target"],
+  ["a ComponentType context given a clean lazy", "const CC10 = createContext<ComponentType | null>(null);\nconst L10c = lazy(async () => ({ default: Page }));\nexport const b10 = <CC10 value={L10c}><p>x</p></CC10>;", "ACCEPTED", "a lazy of a clean component, read through its `_result`, at a component target"],
+  ["a HOC typed by the function it returns", "function withZ(C: () => ReactElement): () => ReactElement { return () => <div>{C()}</div>; }\nexport const b11 = createHashRouter([{ path: '/', Component: withZ(Page) }]);", "ACCEPTED", "a result typed `() => ReactElement` is an app signature that returns an element"],
+  ["a callback that builds routes from a promise", "declare const p4: Promise<{ readonly Page: () => ReactElement }>;\nexport const fp4 = p4.then((m): RouteObject => ({ path: '/', Component: m.Page }));", "ACCEPTED", "ordinary code, an app function given to a library"],
+  ["a node factory for useMemo", "export function F3() { const n = useMemo((): ReactElement => <p>x</p>, []); return n; }", "ACCEPTED", "ordinary code"],
+  ["array map to elements", "declare const ids: readonly string[];\nexport const fp5: readonly ReactElement[] = ids.map((i) => <p key={i}>x</p>);", "ACCEPTED", "ordinary code"],
+  ["a package function cast to a slot-returning function", "export function F6() { const f: () => ReactElement | null = Outlet as () => ReactElement | null; return f(); }", "ACCEPTED", "an element or null returned: no text"],
+  ["an app callback to a function that returns an element", "onEach((n) => <p>{n === 1 ? 'a' : 'b'}</p>);", "ACCEPTED", "ordinary code"],
+  // Ordinary classes handed to other targets: none is a component target (the definition is narrow on purpose: round 2 of the plan's review).
+  ["an Error subclass to a constructor parameter", "class E1 extends Error {}\nfunction isA(C: new (...a: never[]) => Error, x: unknown) { return x instanceof C; }\nexport const fp1 = isA(E1, null);", "ACCEPTED", "a construct signature whose instance has no render: no component target"],
+  ["a custom element defined from an app class", "class W2 extends HTMLElement {}\ncustomElements.define('w-2', W2);", "ACCEPTED", "an ordinary class handed to the DOM's CustomElementConstructor"],
+  ["an Error class in a Map of constructors", "class E8 extends Error {}\nexport const m8 = new Map<string, new () => Error>([['a', E8]]);", "ACCEPTED", "a Map of constructors, the instance has no render"],
+  ["an Error subclass with a static node handed to a constructor type that holds a slot", "class E10 extends Error { static readonly label: ReactElement = <p>x</p>; }\nfunction takes(c: { new (...a: never[]): Error; readonly label: ReactNode }) { return c; }\nexport const fp10 = takes(E10);", "ACCEPTED", "the walk reaches the construct signature (the target holds a slot), whose instance has no render: no component target"],
+  ["a Promise subclass as PromiseConstructorLike", "class Q9 extends Promise<number> {}\nexport const q9: PromiseConstructorLike = Q9;", "ACCEPTED", "a constructor of promises: no render"],
+  // Refused by type, as at a tag.
+  ["a HOC that returns an FC", "function withF(C: () => ReactElement): FC { return () => <div>{C()}</div>; }\nexport const b12 = createHashRouter([{ path: '/', Component: withF(Page) }]);", "REFUSED", "a result typed FC says only ReactNode, as an FC tag is read", { says: SLOT_SAYS }],
+  ["a memo of a lazy with a raw body", "const B4 = memo(lazy(async () => ({ default: RawPage })));\nexport const b4 = createHashRouter([{ path: '/', Component: B4 }]);", "REFUSED", "a memo read through its `type`, a lazy through its `_result`: the raw body is read (two reports: the memo's call, the slot)", { count: 2, says: "^FLOW: " }],
+  ["a real Provider at a ComponentType of its props", "const RC2 = createContext('a');\nexport const pc2: ComponentType<ProviderProps<string>> = RC2.Provider;", "REFUSED", "a Provider type is not exempt at a slot (the tags table refuses it as a tag): it returns a ReactNode", { says: SLOT_SAYS }],
+  ["a raw lazy typed Consumer through a generic identity", "function id3<T>(x: T): T { return x; }\nconst LR3 = lazy(async () => ({ default: (p: ConsumerProps<string>) => raw }));\nexport const pc3: Consumer<string> = id3(LR3);\nexport const pc3u: ComponentType<ConsumerProps<string>> = pc3;", "REFUSED", "the raw lazy is read where it is handed to the Consumer-typed target", { says: SLOT_SAYS }],
+  ["a raw lazy cast to Consumer", "const LR4 = lazy(async () => ({ default: (p: ConsumerProps<string>) => raw }));\nconst c4: Consumer<string> = LR4 as Consumer<string>;\nexport const pc4: ComponentType<ConsumerProps<string>> = c4;", "REFUSED", "as above, through an `as`", { says: SLOT_SAYS }],
+  ["a Provider typed value at an ElementType prop", "declare const PV1: Provider<string>;\nfunction Box1({ as: As }: { readonly as: ElementType }) { return <p>{As === 'p' ? 1 : 2}</p>; }\nexport const pc1 = <Box1 as={PV1} />;", "REFUSED", "a Provider at a component target: refused by its type", { says: "FLOW: " }],
+  ["a context of component type given a cast context", "const RC7 = createContext('a');\nconst CC7 = createContext<ComponentType | null>(null);\nexport const k7 = <CC7 value={RC7 as unknown as ComponentType}><p>x</p></CC7>;", "REFUSED", "an `as unknown` is opaque: refused where the walk cannot relate", { says: "a type too opaque to read" }],
+  ["a package class as the Component", "export const s16 = createHashRouter([{ path: '/', Component: PureComponent }]);", "REFUSED", "a class is read as unknown", { says: SLOT_SAYS }],
+  ["useContext of a ComponentType context at Component", "const CT23 = createContext<ComponentType | null>(null);\nexport function U23() { const C = useContext(CT23); return createHashRouter([{ path: '/', Component: C }]); }", "REFUSED", "a ComponentType is read by its type, as the tag is", { says: SLOT_SAYS }],
+  ["Number as a render prop", "renderProp({ render: Number });", "REFUSED", "a package function read by its declared return (number)", { says: SLOT_SAYS }],
+  ["a memo of a raw function as an ElementType prop", "function Box({ as: As }: { readonly as: ElementType }) { return <p>{As === 'p' ? 1 : 2}</p>; }\nexport const n2 = <Box as={memo(RawPage)} />;", "REFUSED", "ElementType is a component target: the memo is read through its `type`", { says: SLOT_SAYS }],
+  // The stated residual (D419): a value that lies about its type.
+  ["a declared constant that lies", "declare const Lie1: () => ReactElement;\nexport const l1 = createHashRouter([{ path: '/', Component: Lie1 }]);", "RESIDUAL", "a type that lies (`declare const C: () => ReactElement`, D419): its body is not known, and the type says an element is returned"],
+  ["a raw function cast to an element function", "const Lie2 = RawPage as () => ReactElement;\nexport const l2 = createHashRouter([{ path: '/', Component: Lie2 }]);", "RESIDUAL", "a type that lies (`as`, D419): the cast erases what the function returns"],
+  ["a generic render item given String", "declare function list<R extends ReactNode>(p: { readonly item: (n: number) => R }): void;\nlist({ item: String });", "RESIDUAL", "R90f's stated residual (a type parameter inside a compound parameter type), not a component target's: R is instantiated to string"],
+];
+
+/** The named probes as the group they are linted in. */
+export const namedGroup = (): Group => ({
+  name: "r90g-named",
+  file: SLOT_FILE,
+  header: NAMED_HEADER,
+  bare: false,
+  probes: NAMED.map(([id, code, expected, why, pins]) => ({ id, code, expected, why, ...pins })),
+});
+
+/** Every group of the slot corpus. */
+export const slotGroups = (): readonly Group[] => [...leafGroups(), ...positionGroups(), exportGroup(), namedGroup()];

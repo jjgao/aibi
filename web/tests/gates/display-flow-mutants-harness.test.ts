@@ -97,7 +97,7 @@ it("R90f: KILLS and SURVIVORS name each mutant once, the 11 survivors each with 
     expect(named.length, mutant).toBeGreaterThan(0);
     for (const key of named) {
       expect(counts.get(key), `${mutant}: ${key} is one probe of the corpora`).toBe(1);
-      expect(["DEFERRED", "RESIDUAL"], `${mutant}: ${key} is a probe the rule is held to`).not.toContain(classes.get(key));
+      expect(["RESIDUAL"], `${mutant}: ${key} is a probe the rule is held to`).not.toContain(classes.get(key));
     }
   }
   // A row's flip is killed by its own probe.

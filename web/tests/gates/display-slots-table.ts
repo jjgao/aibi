@@ -14,6 +14,11 @@
  *   is read as `unknown`). `Context` alone is exempt by type, as at a tag.
  */
 
+/** What a refusal at a component slot says: the walk read the value against what the target returns (`a component that returns`, or, for an app function read through its own
+ * signature, `a function that returns`), met a type it cannot read, or refused a component named with its own `children`. A refusal at the value's own declaration (a `string`
+ * returned where a `ReactNode` is wanted: `FLOW: Identifier string`) is none of these, so a probe cannot pass by a report at its declaration alone. */
+export const SLOT_SAYS = "a component that returns|a function that returns|a type too opaque to read|a component with its own children";
+
 /** The body of a leaf: it returns a raw `string`, or a `ReactElement`. */
 export type Body = "raw" | "clean";
 

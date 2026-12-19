@@ -52,7 +52,7 @@ import ts from "typescript";
 
 import { MUTATIONS, ROW_MUTATIONS } from "./display-flow-mutations.mjs";
 import { BRANDS, declarationsOf, fieldOf, inPackage, kindOf, membersOf, nameOf, rawIn, yieldedBy } from "./display-shared.mjs";
-import { componentTarget } from "./display-slots.mjs";
+import { componentTarget, targetReturns } from "./display-slots.mjs";
 import { visits } from "./display-visit.mjs";
 
 const F = ts.TypeFlags;
@@ -138,6 +138,7 @@ const isRest = (symbol) => {
  * @property {(k: Kit, e: ts.Node) => boolean} viaValue
  * @property {(k: Kit, tag: ts.Node) => boolean} exemptTag
  * @property {(k: Kit, type: ts.Type) => boolean} componentTarget
+ * @property {() => boolean} componentRead
  */
 
 /** `ownChildrenComponent`'s reading of a declaration: a function named as a component whose first parameter destructures `children`. @param {ts.Node | undefined} declaration */
@@ -309,6 +310,9 @@ export const FN = {
   },
   // [P4, R90g] A component target (`display-slots.mjs`): a type with a member whose call signature returns a slot, or whose construct signature's instance has a `render` that returns one.
   componentTarget: (k, type) => componentTarget(k, type),
+  // [P4, R90g] A component VALUE (a function, a class, a lazy, a memo, a `forwardRef`, an exotic type) related to a component target is read by `tagReturns`, the one reader
+  // of a component value's returns, against what the target returns: by type alone, as a tag is read (G-FC, G-lazy-import and the 31 probes of the component slots).
+  componentRead: () => true,
 };
 
 /** The type services of a lint, or a loud failure: this rule reads types. @param {import("eslint").Rule.RuleContext} context */
@@ -588,6 +592,20 @@ const rawFlow = {
         }
         return;
       }
+      // [R90g] A component value (not called) handed to a component target: the value is read as a tag is read (`tagReturns`: its `_result`, its `type`, its call
+      // signatures' returns, else `unknown`) against what the target returns, in place of the signatures below. An app function read through its own signature (it
+      // names no package `_result` or `type`) and a `Context` (exempt by type, as at a tag) stay with the walk below, which reads the first and exempts the second.
+      if (fn.componentRead() && fn.componentTarget(k, target)) {
+        const returned = componentReturns(source);
+        if (returned !== undefined) {
+          for (const from of returned) {
+            for (const to of targetReturns(k, target)) {
+              yield ["return", from, to, "a component that returns "];
+            }
+          }
+          return;
+        }
+      }
       for (const sourceSignature of source.getCallSignatures()) {
         for (const targetSignature of target.getCallSignatures()) {
           // The SOURCE's return of a package-declared signature is not walked (its result is the package's, D419); its parameters always are.
@@ -848,6 +866,23 @@ const rawFlow = {
         }
         return calls.length > 0 ? calls.map((signature) => signature.getReturnType()) : [checker.getUnknownType()]; // a construct-only type, any, or a type with neither: nothing read, so refused
       });
+    // [R90g] What a component VALUE of `source` returns where the walk relates it to a component target, or `undefined` where the walk below reads it: a type with no call or
+    // construct signature is no component value; a `Context` is exempt by type (as `exemptTag` exempts it at a tag); an app function (every call signature app-declared, no package
+    // `_result` or `type`) is read through its own signature. All the rest (a package's value, a lazy, a memo, a class, an exotic) is read by `tagReturns`.
+    /** @param {ts.Type} source @returns {ts.Type[] | undefined} */
+    const componentReturns = (source) => {
+      const parts = membersOf(source);
+      if (!parts.some((member) => member.getCallSignatures().length > 0 || member.getConstructSignatures().length > 0)) {
+        return undefined;
+      }
+      const context = parts.every((member) => {
+        const named = /** @type {ts.Symbol | undefined} */ (member.aliasSymbol ?? member.symbol);
+        return named?.name === "Context" && declarationsOf(named).some(inPackage);
+      });
+      const calls = source.getCallSignatures();
+      const own = calls.length > 0 && calls.every((signature) => !fn.signatureSkip(k, signature)) && pkgProp(source, "_result") === undefined && pkgProp(source, "type") === undefined;
+      return context || own ? undefined : tagReturns(source);
+    };
     // [P2] `.call/.apply/.bind`: the arguments read against the parameters of the receiver's signatures (a package receiver's too; overloads: every one).
     // `Function.prototype.call.call(f, this, ...a)` (the receiver is itself a `.call`/`.apply`; so is `.call.bind(f, this, ...a)`): `f` is the first argument and the rest is read as `f.call(this, ...a)`.
     /** @param {ts.Node} e @returns {{ kind: string, recv: ts.Node, args: readonly ts.Node[] } | null} */

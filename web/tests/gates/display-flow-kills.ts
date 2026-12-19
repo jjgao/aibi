@@ -1,7 +1,7 @@
 /**
  * What kills each mutant of the flow rule, and what survives and why (R90f's mutant gate; `display-flow-mutants.ts` says what a kill is).
  *
- * `KILLS` maps each of the 107 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none DEFERRED or RESIDUAL) that must
+ * `KILLS` maps each of the 107 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none RESIDUAL) that must
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
@@ -25,7 +25,7 @@ export interface Kill {
 
 export const KILLS: Readonly<Record<string, Kill>> = {
   "slot-nosymbol": { verdict: ["pins/SL1 {} is not a slot", "pins/SL2 Object is not a slot"] },
-  "slot-noelement": { verdict: ["ctl88:specifiers/an import named at run time (another rule's)", "C-tags/C1 lazy typed Consumer<string> tag"] },
+  "slot-noelement": { verdict: ["ctl88:specifiers/an import named at run time (another rule's)", "C-tags/C3 faked Context via Object.assign, tag"] },
   "slot-nostring": { verdict: ["r3-pins/p07 cloneElement props apart", "opk/Q01 a string into a ReactElement context"] },
   "slot-never": { verdict: ["r3-rows-ts/ROW TSTypeAssertion", "X-ctx/X1 routes through a context value attribute, built apart"] },
   "slot-always": { verdict: ["ctl88:specifiers/an import named at run time (another rule's)", "open-runtime3/RT open: a class field named children, in a direct call"] },
@@ -58,7 +58,7 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "innermost-outer": { verdict: ["controls35/K27 lazy of a named own-children component via default", "r3-pins/f17 setter functional update"] },
   "property-skip-never": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "ctl88:raw, components/a lazy component and a prop typed by what they return (an element)"] },
   "property-skip-always": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "open-runtime3/RT open: a class field named children, in a direct call"] },
-  "signature-skip-never": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "C-tags/C1 lazy typed Consumer<string> tag"] },
+  "signature-skip-never": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "open29/O19 a context typed ExoticComponent"] },
   "signature-skip-always": { verdict: ["A-lazy-fn/J3 attr fn returning object with raw", "A-lazy-fn/Z10c route.lazy fn form built apart, element raw"] },
   "jsx-skip-off": { verdict: ["J-jsx/J10 logical child", "J-jsx/J12 children as function to RP-like via children attr"] },
   "jsx-skip-all": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "A-lazy-fn/J3 attr fn returning object with raw"] },
