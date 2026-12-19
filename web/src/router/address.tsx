@@ -52,7 +52,9 @@
  * compiler types structurally, and an entry's main that renders what the router holds: no text of
  * theirs stands raw at a JSX position or at the DOM's APIs (R90, R91), and the address's members are
  * refused by type (R92); one that reaches a render slot other than at a JSX position (a route's
- * `element`, `root.render`) is R90's flow class, OPEN until 2b-1L2 (D429). The root's
+ * `element`, `root.render`) is R90's flow class, refused by `display/raw-flow` (R90f, 2b-1L2, D429), but
+ * at a component slot (R90g's) it is OPEN until 2b-1L3; the run-time walk of
+ * `tests/gates/router-surface.test.ts` stays as the second layer. The root's
  * error element (`src/catalogue/routes.tsx`) shows `Failure`'s fixed words, never an error's message.
  */
 import type { ReactElement } from "react";

@@ -15,7 +15,7 @@
  *   constraint: `ComponentType`, `FC` and a route's `Component` return `ReactNode`, so such a tag is
  *   refused; a tag whose type React declares as an exotic component, or that has a `$$typeof` a
  *   package declares (inherited or intersected), is exempt and NOT read, so a raw text its render
- *   function returns is OPEN, below; but a lazy one whose type keeps its `_result` is read by the
+ *   function returns is R90f's (`display/raw-flow`, `display-flow.mjs`), not read here; but a lazy one whose type keeps its `_result` is read by the
  *   component it loads). No JSX tag is of string type, `any` or `unknown`, and no child
  *   is spread. The type is walked (`rawIn`, to a depth of 16, past which it is refused) through
  *   unions, intersections, arrays and tuples, iterables (every iterator and `next` signature),
@@ -30,16 +30,19 @@
  *   can be written through an alias or by a callee), never written in the component (ESLint's scope
  *   analysis: no default, assignment, update, loop or destructuring target): it holds because every
  *   caller's JSX position is read (an attribute `children`, a JSX child), and only that far.
- *   **OPEN (D429, 2b-1L2)**: a raw text that reaches a render slot other than at a JSX position: a
- *   route's `element`, `errorElement` or `children` (built apart or nested), `root.render(x)`, a
- *   component called as a function or passed as a value (`rows.map(Row)`, an alias, `call`,
- *   `apply`, `bind`, which also reaches its own `children` past the exemption), a state setter
- *   handed to `then`, a library's container, an iterable spread, an index signature, and a tag
- *   typed as one of React's exotic components (`const Body: ExoticComponent = lazy(...)`,
- *   `NamedExoticComponent`, `ProviderExoticComponent`, `ForwardRefExoticComponent`, `Provider`,
- *   `MemoExoticComponent`, an interface that extends or intersects one, a `ComponentClass`): the
- *   rule does not read its render function. Each is a probe asserted open in
- *   `tests/gates/display-lint.ts` (`RAW_OPEN`).
+ *   **R90f's, not read here (D429; `display/raw-flow`, `display-flow.mjs`, owner 2b-1L2)**: a raw text
+ *   that reaches a render slot other than at a JSX position: a route's `element`, `errorElement` or
+ *   `children` (built apart or nested), `root.render(x)`, a component called as a function or passed
+ *   as a value (`rows.map(Row)`, an alias, `call`, `apply`, `bind`, which also reaches its own
+ *   `children` past the exemption), a state setter handed to `then`, a library's container, an
+ *   iterable spread, an index signature, and a tag typed as one of React's exotic components
+ *   (`const Body: ExoticComponent = lazy(...)`, `NamedExoticComponent`, `ProviderExoticComponent`,
+ *   `ForwardRefExoticComponent`, `Provider`, `MemoExoticComponent`, an interface that extends or
+ *   intersects one, a `ComponentClass`): this rule does not read their render function. Each was a
+ *   probe asserted open, and is now asserted refused by `raw-flow` (`tests/gates/display-lint.ts`,
+ *   `RAW_FLOW_FORMER_OPEN`). **R90g's, still OPEN (2b-1L3)**: a raw text that reaches a component
+ *   slot (a route's `Component`, `ErrorBoundary`, `HydrateFallback`, `lazy`, a render prop, a
+ *   context's value, a class given as a component), which `raw-flow` accepts.
  * - **`display/elements`**: the elements and attributes the app may write, allow-lists measured on
  *   `src/` (`ELEMENTS`, `ATTRIBUTES`, and the prefixes `aria-` and `data-`); an `<option>` in
  *   `src/layout/Option.tsx` alone (D428); no spread; `ref` in the reviewed modules alone
@@ -76,32 +79,30 @@ import path from "node:path";
 
 import ts from "typescript";
 
-// ---------------------------------------------------------------------------------------------
-// The tables, each reviewed with its reason.
+import {
+  BRANDS,
+  brandsOf,
+  componentNamed,
+  constraintOf,
+  DEFERRED_FLAGS,
+  declarationsOf,
+  fieldOf,
+  firstOf,
+  functionOf,
+  inPackage,
+  kindOf,
+  LITERAL_FLAGS,
+  membersOf,
+  NONE,
+  nameOf,
+  rawIn,
+  yieldedBy,
+} from "./display-shared.mjs";
 
-/** The brands a value may carry to a render position (R90): each matched by the declaration of its
- * `unique symbol`, in its file, so that a brand of the same name declared elsewhere is no brand. */
-export const BRANDS = [
-  {
-    type: "DatasetId",
-    brand: "datasetBrand",
-    file: "src/api/text.tsx",
-    reason: "A dataset's id, of the generated grammar (`idOf`, `idOfAddress`, D428): its characters are bounded, so it is shown raw by design.",
-  },
-  {
-    type: "Typed",
-    brand: "typedBrand",
-    file: "src/layout/Field.tsx",
-    reason: "What the person typed into a field (`Field`'s mint, D428): an `<input>`'s value, their own text.",
-  },
-  {
-    type: "ColumnId",
-    brand: "columnBrand",
-    file: "src/api/text.tsx",
-    reason: "A column's id, of the generated grammar (`columnOf`, `columnOfAddress`, D428, D443): its characters are bounded, so it is shown raw by design.",
-  },
-  { type: "Key", brand: "keyBrand", file: "src/layout/key.ts", reason: "An index (`keyOf`, D428): an element's `key` and an `<option>`'s value, a whole number the page made." },
-];
+export { BRANDS, brandsOf, rawIn, yieldedBy };
+
+// ---------------------------------------------------------------------------------------------
+// The tables, each reviewed with its reason (`BRANDS` is in `display-shared.mjs`).
 
 /** The intrinsic elements the app may write (`display/elements`), measured on `src/` (each is written
  * there today; a pull request that needs another adds it here, with its reason): none loads, embeds,
@@ -280,30 +281,12 @@ export const ENTRY_SPECIFIERS = { ...SPECIFIERS, "react-dom/client": { values: [
 export const ROUTER_SPECIFIERS = { react: REACT, "react-router": { values: ["useParams"], types: [] } };
 
 // ---------------------------------------------------------------------------------------------
-// Reading ESTree nodes without trusting their shape.
-
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-const isRecord = (value) => typeof value === "object" && value !== null;
-
-/** @param {unknown} node @returns {string} */
-const kindOf = (node) => String(fieldOf(node, "type"));
-
-/** @param {unknown} node @param {string} key @returns {unknown} */
-const fieldOf = (node, key) => (isRecord(node) ? node[key] : undefined);
-
-/** An empty list, for a list field a well-formed tree always has. @type {readonly never[]} */
-const NONE = Object.freeze([]);
+// Reading ESTree nodes without trusting their shape (`isRecord`, `kindOf`, `fieldOf`, `nameOf`: `display-shared.mjs`).
 
 /** An ESTree node's list field (an array in every well-formed tree). @param {unknown} node @param {string} key @returns {readonly unknown[]} */
 const listOf = (node, key) => {
   const value = fieldOf(node, key);
   return Array.isArray(value) ? value : NONE;
-};
-
-/** @param {unknown} node @returns {string | null} */
-const nameOf = (node) => {
-  const name = fieldOf(node, "name");
-  return typeof name === "string" ? name : null;
 };
 
 /** A key's name: an identifier's, or a literal's value as a string. @param {unknown} key */
@@ -343,12 +326,6 @@ function servicesOf(context, rule) {
  * @param {ts.Program} program @param {ts.SourceFile} file */
 export const isDomLibrary = (program, file) => program.isSourceFileDefaultLibrary(file) && /(^|[\\/])lib\.dom(\.[a-z]+)?\.d\.ts$/u.test(file.fileName);
 
-/** Whether a declaration is in a package (`node_modules`). @param {ts.Node} declaration */
-const inPackage = (declaration) => /[\\/]node_modules[\\/]/u.test(declaration.getSourceFile().fileName);
-
-/** A symbol's declarations (none for a symbol the checker makes up). @param {ts.Symbol | undefined} symbol @returns {readonly ts.Declaration[]} */
-const declarationsOf = (symbol) => symbol?.declarations ?? NONE;
-
 /** The key of a member or a global the DOM library declares: `Interface.member` for a member of an
  * interface, `Global.member` for one of a global's type literal (`URL.canParse`), the name for a
  * global. @param {ts.Declaration} declaration @param {string} name @returns {string} */
@@ -366,166 +343,8 @@ function domKeys(program, symbol) {
     .map((declaration) => domKey(declaration, String(symbol?.getName())));
 }
 
-/** The first result of `find` over `items` that is not `null`. @template T @param {readonly T[]} items @param {(item: T) => string | null} find @returns {string | null} */
-function firstOf(items, find) {
-  for (const item of items) {
-    const found = find(item);
-    if (found !== null) {
-      return found;
-    }
-  }
-  return null;
-}
-
-/** A union's members, or the type alone. @param {ts.Type} type @returns {readonly ts.Type[]} */
-const membersOf = (type) => (type.isUnion() ? type.types : [type]);
-
 // ---------------------------------------------------------------------------------------------
 // R90: what a type holds.
-
-/** The brands of `BRANDS` an object type carries, by the declaration of its `unique symbol`.
- * @param {ts.TypeChecker} checker @param {ts.Type} type @returns {string[]} */
-export function brandsOf(checker, type) {
-  return type.getProperties().flatMap((property) =>
-    declarationsOf(property).flatMap((declaration) => {
-      const name = /** @type {{ name?: ts.Node }} */ (declaration).name;
-      const symbol = name !== undefined && ts.isComputedPropertyName(name) ? checker.getSymbolAtLocation(name.expression) : undefined;
-      return declarationsOf(symbol).flatMap((held) => {
-        const file = held.getSourceFile().fileName.replaceAll("\\", "/");
-        return BRANDS.filter(({ brand, file: own }) => ts.isVariableDeclaration(held) && held.name.getText() === brand && file.endsWith(`/${own}`) && !inPackage(held)).map(({ type: branded }) => branded);
-      });
-    }),
-  );
-}
-
-/** The types an iterable yields (its iterator's `next` results that are not `done: true`), or
- * `undefined` if the type has no `[Symbol.iterator]`; a part that cannot be read is `any`.
- * @param {ts.TypeChecker} checker @param {ts.Type} type @returns {ts.Type[] | undefined} */
-export function yieldedBy(checker, type) {
-  const iterator = type.getProperties().find((property) => String(property.escapedName).startsWith("__@iterator@"));
-  if (iterator === undefined) {
-    return undefined;
-  }
-  const signatures = checker.getTypeOfSymbol(iterator).getCallSignatures();
-  if (signatures.length === 0) {
-    return [checker.getAnyType()];
-  }
-  return signatures.flatMap((signature) => {
-    const next = signature.getReturnType().getProperty("next");
-    const steps = next === undefined ? [] : checker.getTypeOfSymbol(next).getCallSignatures();
-    if (steps.length === 0) {
-      return [checker.getAnyType()];
-    }
-    return steps.flatMap((step) =>
-      membersOf(step.getReturnType()).flatMap((member) => {
-        const done = member.getProperty("done");
-        const value = member.getProperty("value");
-        if (done !== undefined && checker.typeToString(checker.getTypeOfSymbol(done)) === "true") {
-          return [];
-        }
-        return [value === undefined ? checker.getAnyType() : checker.getTypeOfSymbol(value)];
-      }),
-    );
-  });
-}
-
-const LITERAL_FLAGS =
-  ts.TypeFlags.StringLiteral |
-  ts.TypeFlags.NumberLiteral |
-  ts.TypeFlags.BigIntLiteral |
-  ts.TypeFlags.BooleanLiteral |
-  ts.TypeFlags.EnumLiteral |
-  ts.TypeFlags.Null |
-  ts.TypeFlags.Undefined |
-  ts.TypeFlags.Void |
-  ts.TypeFlags.Never;
-
-const DEFERRED_FLAGS = ts.TypeFlags.TypeParameter | ts.TypeFlags.IndexedAccess | ts.TypeFlags.Conditional | ts.TypeFlags.Substitution | ts.TypeFlags.Index;
-
-/** A deferred type's constraint, if it has one of its own. @param {ts.TypeChecker} checker @param {ts.Type} type @returns {ts.Type | undefined} */
-const constraintOf = (checker, type) => {
-  const constraint = checker.getBaseConstraintOfType(type);
-  return constraint === type ? undefined : constraint;
-};
-
-/** What a type holds that may not reach a render position raw (R90), in words, or `null`: a
- * non-literal `string`, `number` or `bigint` anywhere in it, `any`, `unknown`, or a type it cannot
- * read. A value of one of `brands` is allowed.
- * @param {ts.TypeChecker} checker @param {ts.Type} type @param {readonly string[]} brands
- * @param {Set<ts.Type>} [seen] @param {number} [depth] @returns {string | null} */
-export function rawIn(checker, type, brands, seen = new Set(), depth = 0) {
-  if (depth > 16) {
-    return "a type too deep to read";
-  }
-  if (seen.has(type)) {
-    return null;
-  }
-  seen.add(type);
-  const flags = type.flags;
-  const inner = (/** @type {ts.Type} */ part) => rawIn(checker, part, brands, seen, depth + 1);
-  if ((flags & ts.TypeFlags.Any) !== 0) {
-    return "any";
-  }
-  if ((flags & ts.TypeFlags.Unknown) !== 0) {
-    return "unknown";
-  }
-  if (type.isUnion()) {
-    return firstOf(type.types, inner);
-  }
-  if (type.isIntersection()) {
-    return type.types.some((member) => brandsOf(checker, member).some((brand) => brands.includes(brand))) ? null : firstOf(type.types, inner);
-  }
-  if ((flags & LITERAL_FLAGS) !== 0) {
-    return null;
-  }
-  if ((flags & ts.TypeFlags.TemplateLiteral) !== 0) {
-    const found = firstOf(/** @type {ts.TemplateLiteralType} */ (type).types, inner);
-    return found === null ? null : `a template of ${found}`;
-  }
-  if ((flags & ts.TypeFlags.StringMapping) !== 0) {
-    const found = inner(/** @type {ts.StringMappingType} */ (type).type);
-    return found === null ? null : `a mapping of ${found}`;
-  }
-  if ((flags & ts.TypeFlags.String) !== 0) {
-    return "string";
-  }
-  if ((flags & ts.TypeFlags.Number) !== 0) {
-    return "number";
-  }
-  if ((flags & ts.TypeFlags.BigInt) !== 0) {
-    return "bigint";
-  }
-  if ((flags & DEFERRED_FLAGS) !== 0) {
-    const constraint = constraintOf(checker, type);
-    return constraint === undefined ? "a type with no constraint" : inner(constraint);
-  }
-  if ((flags & ts.TypeFlags.Object) === 0) {
-    return null;
-  }
-  if (checker.isArrayType(type) || checker.isTupleType(type)) {
-    const found = firstOf(checker.getTypeArguments(/** @type {ts.TypeReference} */ (type)), inner);
-    return found === null ? null : `an array of ${found}`;
-  }
-  const awaited = checker.getAwaitedType(type);
-  const promised = awaited === undefined || awaited === type ? null : inner(awaited);
-  if (promised !== null) {
-    return `a promise of ${promised}`;
-  }
-  const yielded = firstOf(yieldedBy(checker, type) ?? [], inner);
-  if (yielded !== null) {
-    return `an iterable of ${yielded}`;
-  }
-  // A function at a JSX position may be rendered (a component prop, a render prop, a context's
-  // consumer's child): it is read by what each of its call signatures returns (a handler's `void` passes).
-  const called = firstOf(
-    type.getCallSignatures().map((signature) => signature.getReturnType()),
-    inner,
-  );
-  if (called !== null) {
-    return `a function that returns ${called}`;
-  }
-  return checker.isTypeAssignableTo(checker.getStringType(), type) || checker.isTypeAssignableTo(checker.getNumberType(), type) ? "an object type a string or a number is assignable to" : null;
-}
 
 /** The templates a literal attribute takes, a closed list (D429, D443): `href`'s `#/datasets/${DatasetId}`
  * (`Link`'s) and `#/datasets/${DatasetId}/columns/${ColumnId}` (`ColumnLink`'s), each matched text by
@@ -573,27 +392,6 @@ export function notLiteral(checker, type, template) {
 
 const RAW_TEXT =
   "No text reaches the DOM raw (D429, R90): {{what}} {{where}} ({{type}}). Show a server text through the layout (Text, Ref, Segments, Option), words as literals or an `as const` table, a number through its door; a `DatasetId`, a `ColumnId`, a `Typed` and a `Key` are the only brands allowed.";
-
-/** The ESTree kinds of a function. */
-const FUNCTIONS = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"];
-
-/** The name a function is given as a component: its own, or its variable's. @param {unknown} fn @returns {string | null} */
-function functionName(fn) {
-  const parent = fieldOf(fn, "parent");
-  return kindOf(fn) === "FunctionDeclaration" ? nameOf(fieldOf(fn, "id")) : kindOf(parent) === "VariableDeclarator" ? nameOf(fieldOf(parent, "id")) : null;
-}
-
-/** Whether a function is named as a component (React's convention: a capital letter). @param {unknown} fn */
-const componentNamed = (fn) => /^[A-Z]/u.test(String(functionName(fn)));
-
-/** The function a node stands in (its nearest). @param {unknown} node @returns {unknown} */
-function functionOf(node) {
-  let at = fieldOf(node, "parent");
-  while (isRecord(at) && !FUNCTIONS.includes(kindOf(at))) {
-    at = fieldOf(at, "parent");
-  }
-  return at;
-}
 
 /** `display/raw-text` (R90). @type {import("eslint").Rule.RuleModule} */
 const rawText = {
@@ -656,7 +454,7 @@ const rawText = {
      * member form, `props.children`, is not exempt: `props` can be written through an alias or by a
      * callee, which scope analysis does not see; the app destructures). Such a child was read where a
      * caller's JSX gave it (a JSX child, the attribute `children`); a caller other than JSX (a call, a
-     * component passed as a value) is OPEN (D429, 2b-1L2).
+     * component passed as a value) is R90f's (`display/raw-flow`, D429).
      * @param {unknown} node */
     const ownChildren = (node) => {
       const found = kindOf(node) === "Identifier" ? unwrittenParameter(node) : null;
@@ -681,8 +479,8 @@ const rawText = {
      * route's `Component` return `ReactNode`, so a tag of such a type is refused). A member with a
      * `$$typeof` a package declares (`Fragment`, `StrictMode`, `Suspense`, a context, its `Consumer`,
      * and equally every type React declares as exotic, an app type that inherits or intersects one) is
-     * exempt and NOT read: its render function is not read, so a raw text it renders is OPEN (R90f,
-     * 2b-1L2; `RAW_OPEN`), and its children are read at their own JSX positions. The exception is a
+     * exempt and NOT read: its render function is not read, so a raw text it renders is R90f's
+     * (`display/raw-flow`; `RAW_FLOW_FORMER_OPEN`), and its children are read at their own JSX positions. The exception is a
      * package's `_result` (a lazy whose type keeps it): the component it loads is read.
      * @param {ts.Type} type @returns {ts.Type[]} */
     const componentReturns = (type) =>

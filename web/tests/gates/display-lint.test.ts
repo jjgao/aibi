@@ -455,15 +455,15 @@ describe("the reviewed sites stand once, and the exemptions are where D429 says"
 
 describe("the run-time cases of #119 (tests/unit/lint-display-runtime.test.tsx renders each raw)", () => {
   const text = readFileSync(path.join(WEB, "tests/unit/lint-display-runtime.test.tsx"), "utf8");
-  const cases: Case[] = [...text.matchAll(/\/\/ (case|open): (.+)\n([\s\S]*?)\/\/ end/gu)].map(([, kind, id, code]) => ({ id: String(id), code: String(code).trim(), refused: kind === "case" ? ["raw-text"] : [] }));
+  const cases: Case[] = [...text.matchAll(/\/\/ (case|flow): (.+)\n([\s\S]*?)\/\/ end/gu)].map(([, kind, id, code]) => ({ id: String(id), code: String(code).trim(), refused: kind === "case" ? ["raw-text"] : ["raw-flow"] }));
 
-  it("reads five cases: the lint refuses the exemption's two as a file of src/, and the flow's three stay OPEN (D429, 2b-1L2)", async () => {
-    expect(cases.map(({ id, refused }) => `${refused.length > 0 ? "refused" : "open"}: ${id}`)).toEqual([
+  it("reads five cases: the lint refuses the exemption's two as a file of src/, and the flow's three are refused by raw-flow (D429, R90f; the cases were `// open:` until R90f closed the class)", async () => {
+    expect(cases.map(({ id, refused }) => `${refused.includes("raw-text") ? "refused" : "flow"}: ${id}`)).toEqual([
       "refused: own children with a default",
       "refused: own children reassigned",
-      "open: a route's element built apart",
-      "open: a getter named children, in a direct call",
-      "open: a class field named children, in a direct call",
+      "flow: a route's element built apart",
+      "flow: a getter named children, in a direct call",
+      "flow: a class field named children, in a direct call",
     ]);
     const header = 'import type { ReactNode } from "react";\nimport type { RouteObject } from "react-router";\ndeclare const RAW: string;';
     const linted = await lintCases(linter, CATALOGUE, header, cases);

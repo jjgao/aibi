@@ -125,8 +125,9 @@
  * the inline plugin `display`). Whatever a text's source (response data, the address, an operator's
  * answer), no value whose type holds a non-literal string, number or bigint stands at a JSX position or
  * as what a component returns (`display/raw-text`, every file of the app but the door,
- * `src/api/text.tsx`; a render slot reached other than at a JSX position is R90's flow class, OPEN
- * until 2b-1L2's R90f); the elements, the
+ * `src/api/text.tsx`; a render slot reached other than at a JSX position is R90's flow class, which
+ * `display/raw-flow` reads (R90f, 2b-1L2), but for the component slots, R90g's, OPEN until 2b-1L3); the
+ * elements, the
  * attributes and the bare specifiers are allow-lists (`display/elements`, `display/specifiers`: no
  * `react/jsx-runtime`, `createElement`, `react-dom/server`; `react-dom/client` in the entries alone);
  * outside `src/api/`, no write to the DOM and no function of the DOM library but a reviewed list
@@ -139,6 +140,7 @@ import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
+import { flow } from "./scripts/lint/display-flow.mjs";
 import { display, ENTRIES, ENTRY_SPECIFIERS, ROUTER_SPECIFIERS, SPECIFIERS } from "./scripts/lint/display.mjs";
 import { pageObjects } from "./scripts/page-objects.mjs";
 import { SCRIPT_EXTENSIONS, SRC_EXTENSIONS, TOOLING_PATTERNS } from "./scripts/tooling.mjs";
@@ -754,6 +756,9 @@ const globals = (...tables) => ["error", ...tables.flatMap(([names, message]) =>
 /** The inline plugin of the lint's own rules (the rule: `scripts/page-objects.mjs`). */
 const aibi = { rules: { "page-objects": pageObjects } };
 
+/** The display lint's plugin (D429): the rules of `display.mjs` and `raw-flow`, R90's flow class (`display-flow.mjs`, R90f). */
+const displayPlugin = { rules: { ...display.rules, ...flow.rules } };
+
 /** The syntax rules of a file of `src/` outside `src/api/`, given its storage rules (and whether
  * it may not import the visible form's context, every file but the layout's, and may not read the
  * address, every file but the router module).
@@ -792,7 +797,7 @@ export default defineConfig(
   {
     linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "error" },
   },
-  { plugins: { aibi, display } },
+  { plugins: { aibi, display: displayPlugin } },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {
@@ -969,6 +974,7 @@ export default defineConfig(
     ignores: [...TOOLING_PATTERNS],
     rules: {
       "display/raw-text": "error",
+      "display/raw-flow": "error",
       "display/elements": "error",
       "display/address": "error",
       "display/specifiers": ["error", { allowed: SPECIFIERS }],
@@ -987,7 +993,7 @@ export default defineConfig(
   {
     // The one door from a server text to the DOM (D428): it renders the visible form's own strings.
     files: ["src/api/text.tsx"],
-    rules: { "display/raw-text": "off" },
+    rules: { "display/raw-text": "off", "display/raw-flow": "off" },
   },
   {
     // The entries alone make a root (`react-dom/client`: a detached root reads the visible form, D428).

@@ -1,6 +1,10 @@
 /**
  * The router's surface (D428), the stopgap kept as defence in depth beside 2b-1L's rules (D429: R90
- * at JSX positions, R91, R92; R90's flow class OPEN until 2b-1L2), in two layers.
+ * at JSX positions, R91, R92; R90's flow class by R90f's `display/raw-flow`; R90g's component slots OPEN
+ * until 2b-1L3), in two layers. This file's run-time walk is the SECOND layer for a route's render slots:
+ * the first is R90f's `raw-flow` (the lint, by type), and R90g decides what of this walk it replaces; until
+ * then nothing of it is deleted or weakened (it also refuses a `loader` and a `middleware`, which are no
+ * render slots).
  *
  * **First, a walk at run time of the routes the app gives the router** (`catalogueRoutes()`, and each
  * `lazy` result, in both of `lazy`'s forms): every route's own keys must be in an ALLOW-LIST (`path`,
@@ -29,8 +33,9 @@
  * seen by it: the walk holds the first, and the rest, with the address's other readers (an element's
  * `baseURI`, the navigation entry's `name`, a `hashchange` listener's `oldURL`), was OPEN until 2b-1L
  * (D428) and is closed by D429's rules where its text lands at a JSX position, a DOM write or call or
- * an address member (`tests/gates/display-lint.ts`'s `OPEN_CASES`, a probe each), and OPEN where it
- * reaches a render slot other than at a JSX position, until 2b-1L2.
+ * an address member (`tests/gates/display-lint.ts`'s `OPEN_CASES`, a probe each), and, where it
+ * reaches a render slot other than at a JSX position, by R90f's `raw-flow` (but at a component slot, R90g's,
+ * it is OPEN until 2b-1L3).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
