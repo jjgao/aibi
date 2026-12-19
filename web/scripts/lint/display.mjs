@@ -40,9 +40,9 @@
  *   `ForwardRefExoticComponent`, `Provider`, `MemoExoticComponent`, an interface that extends or
  *   intersects one, a `ComponentClass`): this rule does not read their render function. Each was a
  *   probe asserted open, and is now asserted refused by `raw-flow` (`tests/gates/display-lint.ts`,
- *   `RAW_FLOW_FORMER_OPEN`). **R90g's, still OPEN (2b-1L3)**: a raw text that reaches a component
+ *   `RAW_FLOW_FORMER_OPEN`). **R90g's (2b-1L3)**: a raw text that reaches a component
  *   slot (a route's `Component`, `ErrorBoundary`, `HydrateFallback`, `lazy`, a render prop, a
- *   context's value, a class given as a component), which `raw-flow` accepts.
+ *   context's value, a class given as a component), which `raw-flow` refuses by type (`display-slots.mjs`) but for a type that lies.
  * - **`display/elements`**: the elements and attributes the app may write, allow-lists measured on
  *   `src/` (`ELEMENTS`, `ATTRIBUTES`, and the prefixes `aria-` and `data-`); an `<option>` in
  *   `src/layout/Option.tsx` alone (D428); no spread; `ref` in the reviewed modules alone

@@ -41,7 +41,8 @@
  *   Refused by design, though clean (it fails closed; `src/` has none): `Generator<ReactElement>` into `Iterator<ReactNode>` (A5b), and a container built with no arguments, which
  *   TypeScript types `any` (`const m: Map<string, RouteObject> = new Map()`, `new Set()`, `Array(3).fill(el)`: E1 to E4; `new Map<string, RouteObject>()` passes).
  *
- * Not here: a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is R90g's.
+ * R90g (`display-slots.mjs`): a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is a component target, a type one of whose members
+ * returns a slot; a component VALUE handed to one is read by `tagReturns` against what the target returns, by type alone (`edges`), except an app function (its own signature) and a `Context`.
  *
  * `FN` is the table of every replaceable behaviour: the rule's `mutate` option names one entry of `MUTATIONS` (or `ROW_MUTATIONS`,
  * `display-flow-mutations.mjs`), which replaces it, so that the mutant gate runs the rule with one behaviour changed. No
