@@ -3,7 +3,7 @@
  * The mutants of `display/raw-flow` (R90f): each replaces ONE entry of `FN` (`display-flow.mjs`'s table of replaceable behaviours) by a
  * one-line variant, named by the rule's `mutate` option. `tests/gates/display-flow-mutants-1.test.ts` to `-6.test.ts` run the rule with each (one test for each mutant, in six shards) and hold that
  * the corpora kill it, but for the survivors below, each with the argument that it changes nothing the rule can say (a survivor is data on the
- * corpus, a stated reason, not a proof: closing one is a deliberate edit). 90 mutants: 79 killed, 11 survive.
+ * corpus, a stated reason, not a proof: closing one is a deliberate edit). 95 mutants: 84 killed, 11 survive.
  *
  * `ROW_MUTATIONS` flips every row of `NODE_TABLE` (expression to not, not to expression): the gate runs the 28 flips of the expression rows that
  * their own probe kills (`row:<kind>`); the seven expression rows with no probe are stated with their reasons (`ROW_REASONS`), and the 133 flips of a row that
@@ -246,6 +246,21 @@ export const MUTATIONS = {
   "assign-spread-open": { assignSpreadClosed: () => false },
   // KILLED (round 4, m1): a reversed parameter flow whose `from` is a slot and `to` holds one without being one (`m(x: ReactNode | { a: ReactNode })` given `m(x: { a: ReactNode })`).
   "param-exempt-from-only": { paramExempt: (k, from) => k.slot(from) },
+  // R90g: a component value handed to a component target (`display-slots.mjs`, `edges`'s branch). The predicate off and always, each of its two clauses alone, and the
+  // `tagReturns` read at the target off (the value is then read by the signature loop, as before R90g). The own-children read (P2) is the existing `viaValue` seam (`value-off`).
+  "target-off": { componentTarget: () => false },
+  "target-always": { componentTarget: () => true },
+  "target-call-only": { componentTarget: (k, type) => membersOf(k.checker.getNonNullableType(type)).some((member) => member.getCallSignatures().some((signature) => k.slot(signature.getReturnType()))) },
+  "target-construct-only": {
+    componentTarget: (k, type) =>
+      membersOf(k.checker.getNonNullableType(type)).some((member) =>
+        member.getConstructSignatures().some((signature) => {
+          const render = k.checker.getPropertyOfType(signature.getReturnType(), "render");
+          return render !== undefined && k.checker.getTypeOfSymbol(render).getCallSignatures().some((call) => k.slot(call.getReturnType()));
+        }),
+      ),
+  },
+  "component-read-off": { componentRead: () => false },
   // The arrow that IS the definition is a use.
   "value-definition": { viaValue: (k, e) => membersOf(k.checker.getTypeAtLocation(e)).some((member) => member.getCallSignatures().some((signature) => ownChildrenComponentOf(declarationOf(signature)))) },
 };

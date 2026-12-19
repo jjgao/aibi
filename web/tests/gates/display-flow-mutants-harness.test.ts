@@ -1,7 +1,7 @@
 /**
  * The mutant gate's own tests (R90f): that its tables are whole, and that its harness cannot be fooled by what it runs. The shards
  * (`display-flow-mutants-1.test.ts` to `-6.test.ts`) run the mutants; this file holds what they rely on:
- * - the mutants (90 of `FN`, 28 flips of an expression row of `NODE_TABLE` that their own probe kills) are each in exactly one of the six
+ * - the mutants (95 of `FN`, 28 flips of an expression row of `NODE_TABLE` that their own probe kills) are each in exactly one of the six
  *   shards, and `KILLS` and `SURVIVORS` name each of them once, with probes that exist and are unique in the corpora;
  * - the seven expression rows with no probe are stated with their reasons, not run, and the 133 flips of a row that is no expression belong to the
  *   operator pass over the rule, which is not this gate's;
@@ -19,13 +19,13 @@ import { flowGroups, flowProbes, ROW_PROBES, ROW_REASONS, ROW_TS } from "./displ
 import { KILLS, SURVIVORS } from "./display-flow-kills";
 import { FN_MUTANTS, holds, IDENTITY, identityOf, judge, keyOf, known, lintRig, MUTANTS, mutantsOf, PLAIN, ROW_MUTANTS, rigOf, SHARDS, shardOf } from "./display-flow-mutants";
 
-it("R90f: the mutants are the 90 of FN and the 28 flips of an expression row their probe kills, each in exactly one of six shards", () => {
+it("R90f: the mutants are the 95 of FN and the 28 flips of an expression row their probe kills, each in exactly one of six shards", () => {
   expect.hasAssertions();
   expect(SHARDS).toBe(6);
-  expect(FN_MUTANTS.length).toBe(90);
+  expect(FN_MUTANTS.length).toBe(95);
   expect(Object.keys(MUTATIONS)).toEqual(FN_MUTANTS);
   expect(ROW_MUTANTS.length).toBe(28);
-  expect(MUTANTS.length).toBe(118);
+  expect(MUTANTS.length).toBe(123);
   expect(new Set(MUTANTS).size).toBe(MUTANTS.length);
   expect(MUTANTS.every(known)).toBe(true);
   expect(known(IDENTITY)).toBe(false);
@@ -41,7 +41,7 @@ it("R90f: the mutants are the 90 of FN and the 28 flips of an expression row the
   // The deal is even to within one mutant, so that no shard is the slow one by its count.
   const sizes = dealt.map((shard) => shard.length);
   expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
-  expect(sizes).toEqual([20, 20, 20, 20, 19, 19]);
+  expect(sizes).toEqual([21, 21, 21, 20, 20, 20]);
   // A survivor costs a pass over every probe (about 20 s) and a mutant that dies about a second: no shard has more than two survivors.
   const survivors = dealt.map((shard) => shard.filter((mutant) => mutant in SURVIVORS).length);
   expect(survivors).toEqual([2, 2, 2, 2, 2, 1]);
@@ -63,7 +63,7 @@ it("R90f: the flips of NODE_TABLE are the 28 of the expression rows with a probe
 
 it("R90f: KILLS and SURVIVORS name each mutant once, the 11 survivors each with a reason, and every probe KILLS names exists once in the corpora", () => {
   expect.hasAssertions();
-  expect(Object.keys(KILLS).length).toBe(107);
+  expect(Object.keys(KILLS).length).toBe(112);
   expect(Object.keys(SURVIVORS).length).toBe(11);
   expect(Object.keys(KILLS).filter((mutant) => mutant in SURVIVORS)).toEqual([]);
   expect([...Object.keys(KILLS), ...Object.keys(SURVIVORS)].sort()).toEqual([...MUTANTS].sort());
@@ -106,6 +106,26 @@ it("R90f: KILLS and SURVIVORS name each mutant once, the 11 survivors each with 
     const own = [...(KILLS[mutant]?.verdict ?? []), ...(KILLS[mutant]?.pin ?? [])];
     expect(own.some((key) => key.endsWith(`/ROW ${row}`)), mutant).toBe(true);
   }
+});
+
+it("R90g: the component slots' mutants are each killed by a probe of the slot corpus or by the existing probes the entry names, and P2 and the tags are killed at a slot", () => {
+  expect.hasAssertions();
+  const slot = (mutant: string): readonly string[] => [...(KILLS[mutant]?.verdict ?? []), ...(KILLS[mutant]?.pin ?? [])].filter((key) => key.startsWith("r90g-"));
+  // The five behaviours R90g adds to `FN`: the predicate off and always, each clause alone, and the `tagReturns` read at a target.
+  for (const mutant of ["target-off", "target-always", "target-call-only", "target-construct-only", "component-read-off"]) {
+    expect(FN_MUTANTS, mutant).toContain(mutant);
+    expect(mutant in KILLS, `${mutant} is killed`).toBe(true);
+  }
+  for (const mutant of ["target-off", "target-call-only", "target-construct-only", "component-read-off"]) {
+    expect(slot(mutant).length, `${mutant} is killed by a probe of the slot corpus`).toBeGreaterThanOrEqual(2);
+  }
+  // `target-always` reads a value at a target that is none: it is killed by the corpus's ordinary probes (a state setter handed to `then`), which no slot probe is.
+  expect(slot("target-always")).toEqual([]);
+  // P2 is the existing `viaValue` seam: an own-children function at a slot, raw body or clean, is refused by it alone.
+  expect(slot("value-off")).toEqual(["r90g-leaf:Component/Component fn raw own", "r90g-leaf:Component/Component fn clean own"]);
+  // The tags' two behaviours, killed at a slot by a clean body (a count at the tags' own probes is not all that holds them).
+  expect(slot("tag-lazy-off")).toEqual(["r90g-leaf:Component/Component lazy clean"]);
+  expect(slot("tag-inner-off")).toEqual(["r90g-leaf:Component/Component memo clean"]);
 });
 
 /** A rule that behaves as the plain one but where it is given a name it is to throw for: a `TypeError`, or a `ReferenceError`. */
