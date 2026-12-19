@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * R90f's row (D427, D429; owner 2b-1L2): `display/raw-flow`, the flow class of the display lint, linted THROUGH `eslint.config.mjs`
- * (the canary that the rule is wired) over the corpora of `tests/gates/display-flow-corpora.ts`: 4,842 probes (4,152 of R90f and the 690 of R90g's slot corpus, counting the paren twins of the re-classed probes), hand-written data and
+ * (the canary that the rule is wired) over the corpora of `tests/gates/display-flow-corpora.ts`: 4,851 probes (4,152 of R90f and the 690 of R90g's slot corpus, counting the paren twins of the re-classed probes), hand-written data and
  * generators (the twins of every sink, the spread forms, the depth bound crossed with ten entry paths, the paren corpus, the ONCE
  * corpus, one probe for each expression row of `NODE_TABLE`). They are linted once, when `display-flow-run.ts` loads (about 17 s: the
  * unit project's 5 s is a test's, not a collection's), and this test holds what each came to: REFUSED with the reports it pins (a

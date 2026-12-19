@@ -31,6 +31,10 @@ const UNKNOWN = "its call signature returns unknown: refused (it may return text
 const TEXT = "its call signature returns a string or a number: raw text";
 const NOTHING = "its call signature returns no text (void, a boolean, a promise or an object of no text): nothing reaches a slot";
 const RECORD = "its call signature returns an iterable of strings (HeadersInit): raw text";
+// Seven of the 39 router types (the React Server Components helpers: `BrowserCreateFromReadableStreamFunction`, `DecodeActionFunction` and five more) are listed in the
+// module's exports, but `RR.<name>` does not resolve in the program (TS2724: the program finds no such member; measured, not explained), so the
+// placed type collapses to `any`. They are placed all the same and read as `any` (refused, fail-closed): the table says so, so that a type that later resolves is a failure
+// of this table, to be read by kind.
 const COLLAPSED = "its type does not resolve in the program (any): refused, it fails closed";
 const BY_TYPE = "an exotic component or a class component of any props: read as a tag of that type is read, by what it says (ReactNode or unknown)";
 

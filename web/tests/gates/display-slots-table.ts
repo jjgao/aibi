@@ -11,7 +11,8 @@
  *   `ReactElement`) and whether the component has its own `children` (P2). A value is read as a tag is read, by type alone: its own body where
  *   the type carries it (an app function, a `lazy` through its `_result`, a `memo` through its `type`), and what its type says where it does not
  *   (`FC`, `ComponentType`, `ComponentClass`, a `forwardRef`, an exotic component, a `Provider` and a `Consumer` return a `ReactNode`; an app class
- *   is read as `unknown`). `Context` alone is exempt by type, as at a tag.
+ *   is read as `unknown`). `Context` alone is exempt by type, as at a tag: a `Provider` and a `Consumer` are NOT (they are read as the exotic components they are, refused). The plan's
+ *   section 4.2 once said they were accepted by type; its section 2 (the algorithm, which the prototype and the third review hold) decides, and this table follows it.
  */
 
 /** What a refusal at a component slot says: the walk read the value against what the target returns (`a component that returns`, or, for an app function read through its own

@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,842 probes as hand-written data and generators (R90f's 4,152, and the 690 of R90g's slot corpus, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,851 probes as hand-written data and generators (R90f's 4,152, and the 690 of R90g's slot corpus, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -40,7 +40,7 @@ import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-typ
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 4842, REFUSED: 3642, ACCEPTED: 1038, RESIDUAL: 63, "REFUSED-BASE": 16, ONCE: 83 } as const;
+export const COUNTS = { total: 4851, REFUSED: 3650, ACCEPTED: 1039, RESIDUAL: 63, "REFUSED-BASE": 16, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */
