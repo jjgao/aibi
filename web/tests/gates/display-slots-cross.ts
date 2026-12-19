@@ -44,6 +44,8 @@ export const CROSS_TARGETS: readonly CrossTarget[] = [
   { id: "a ReactNode member", type: "ComponentType & { readonly x?: ReactNode }", holder: "{ x: raw }", clean: "{ x: <p>x</p> }" },
   { id: "a component member", type: "ComponentType & { readonly x?: ComponentType }", holder: "{ x: RawFn }", clean: "{ x: CleanFn }" },
   { id: "a render function member", type: "ComponentType & { readonly x?: () => ReactNode }", holder: "{ x: () => raw }", clean: "{ x: () => <p>x</p> }" },
+  // A tag (`<X />`, `X` the merged value): R90f's reading of a tag, which `tagReturns` is, shared. No member of it is related to the object a part holds (the target is a JSX element type).
+  { id: "a tag", type: "", holder: "{ x: raw }", clean: "{ x: <p>x</p> }" },
   // A source is assignable to an index signature only if a part of it has one: the objects are records.
   { id: "an index signature", type: "ComponentType & { readonly [key: string]: ReactNode }", holder: "RawRecord", clean: "CleanRecord" },
 ];
@@ -93,13 +95,13 @@ function probeOf(target: CrossTarget, base: Value, part: Value | undefined, n: n
   const merged = part === undefined ? base.code : `Object.assign(${base.code}, ${object ?? ""})`;
   const expected = crossClass(base, part);
   // The raw holder is read only where the target has the member to relate it to: where it has none (`ComponentType` alone), the object is no part of what the target reads.
-  const unread = part?.id === "an object holding raw" && target.id === "no extra member";
+  const unread = part?.id === "an object holding raw" && (target.id === "no extra member" || target.id === "a tag");
   const verdict = unread ? crossClass(base, undefined) : expected;
   return {
     id: `${target.id} <- ${part === undefined ? base.id : `${base.id} + ${part.id}`}`,
-    code: `declare function mount${String(n)}(c: ${target.type}): void;\nmount${String(n)}(${merged});`,
+    code: target.type === "" ? `const Tag${String(n)} = ${merged};\nexport const tag${String(n)} = <Tag${String(n)} />;` : `declare function mount${String(n)}(c: ${target.type}): void;\nmount${String(n)}(${merged});`,
     expected: verdict,
-    why: `${base.id}${part === undefined ? "" : `, merged with ${part.id}`}, handed to ${target.id}: ${verdict} by the closed form (every part is read: refused if any is raw, a class or says only ReactNode)`,
+    why: `${base.id}${part === undefined ? "" : `, merged with ${part.id}`}, ${target.id === "a tag" ? "written as a tag" : `handed to ${target.id}`}: ${verdict} by the closed form (every part is read: refused if any is raw, a class or says only ReactNode)`,
   };
 }
 
