@@ -1,5 +1,5 @@
 /**
- * The tables of R90g's tests (`display/raw-flow` at the component slots, D419, D429; owner 2b-1L3): data that READS NOTHING OF THE RULE, so that
+ * The tables of R90g's tests (`display/raw-flow` at the component slots, D419, D429; owner 2b-1L3): data that reads nothing of the rule's code (but for one case, below), so that
  * the corpus's expected class and the component-target predicate are held to an oracle of their own (the lesson of PR 216's three reviews: a
  * class is closed by a rule with one principle and a class test whose oracle is independent of the rule).
  *
@@ -14,7 +14,7 @@
  *   is read as `unknown`; a type with any construct signature is a class, `Object.assign(RawClass, Page)` (the `class-function` kind) and a mixin `A & B` too: React sees the class). `Context` alone is exempt by type, as at a tag, AND ONLY
  *   WHERE ITS PROPS FIT THE SLOT: a `Context<string>` is called as its `Provider` (props `ProviderProps<string>`), and R90f's walk reads a function's parameters against the target's, where a
  *   target of `any` props (an `ElementType`, a `ComponentType<any>`) cannot be related (opaque, refused). So a `Context` is ACCEPTED at a slot typed `ComponentType<ProviderProps<string>>` and
- *   REFUSED at one of any props (the safe direction); that is a case the closed form had to grow (`classOf`'s `slot`), found by the review of PR 217 (round 1, M1). A `Provider` and a `Consumer` are NOT
+ *   REFUSED at one of any props (the safe direction); that is a case the closed form had to grow (`classOf`'s `slot`), found by the review of PR 217 (round 1, M1). THIS IS THE ONE PLACE THE TABLE ENCODES THE RULE'S BEHAVIOUR (round 2, m5): the slot-dependence of a `Context` (and of a forged one) is R90f's refusal of a parameter it cannot relate (D429), a measured fact, not an assignability one; every other class is by what the type says. A `Provider` and a `Consumer` are NOT
  *   exempt (they are read as the exotic components they are, refused). The plan's section 4.2 once said they were accepted by type; its section 2 (the algorithm, which the prototype and the third
  *   review hold) decides, and this table follows it.
  * - `invalidAt`: the placements `tsc` rejects (a `Context<string>` is no `ComponentType<{}>`, a class no function, `X | null` no `ElementType`): they are not probes of the rule, since a program
@@ -127,6 +127,8 @@ export const TARGETS: readonly Target[] = [
   { id: "ExoticComponent", type: "ExoticComponent<{}>", target: true, why: "an exotic component is called as one: it returns a ReactNode" },
   { id: "LazyExoticComponent", type: "LazyExoticComponent<ComponentType>", target: true, why: "a lazy is an exotic component" },
   { id: "render prop", type: "(n: number) => ReactNode", target: true, why: "a render prop: its return is a slot" },
+  { id: "generic render", type: "<U extends object>(x: U) => ReactNode", target: true, why: "a generic call signature is read all the same: its return is a slot" },
+  { id: "two-parameter render", type: "(a: number, b: number) => ReactNode", target: true, why: "the parameters do not decide: its return is a slot" },
   { id: "string | ReactElement thunk", type: "() => string | ReactElement", target: true, why: "a return a string and an element are both assignable to is a slot" },
   { id: "Context", type: "Context<string>", target: true, why: "a Context is callable as a Provider, which returns a ReactNode (exempt as a SOURCE by type, not as a target)" },
   { id: "route Component", type: "NonNullable<RouteObject['Component']>", target: true, why: "react-router's own member is a ComponentType" },
@@ -138,6 +140,7 @@ export const TARGETS: readonly Target[] = [
   { id: "two construct signatures", type: "{ new (a: 1): {}; new (p: {}): Component }", target: true, why: "every construct signature is read: the second one's instance renders a ReactNode" },
   { id: "mapped instance", type: "new () => Readonly<{ render(): ReactNode }>", target: true, why: "an instance whose `render` comes from a mapped type (it has no declaration of its own) is read all the same" },
   { id: "a render constructor", type: "new () => { render(): ReactNode }", target: true, why: "a construct signature whose instance has a render that returns a slot" },
+  { id: "call and construct", type: "{ (p: {}): ReactElement; new (p: {}): { render(): ReactNode } }", target: true, why: "a call signature that returns no slot, and a construct signature whose instance renders one: the construct part is read where the call part is not a slot" },
   // not a target: no call signature that returns a slot, no construct signature whose instance renders one
   { id: "() => ReactElement", type: "() => ReactElement", target: false, why: "a string is not assignable to its return: not a slot (a module record, a HOC's result)" },
   { id: "() => string", type: "() => string", target: false, why: "an element is not assignable to its return" },

@@ -1,12 +1,12 @@
 // @vitest-environment node
 /**
  * R90g's row (D419, D429; owner 2b-1L3): `display/raw-flow` at the component slots. The test holds the component-target predicate
- * (`scripts/lint/display-slots.mjs`, imported by value) to a table of types that reads nothing of the rule
+ * (`scripts/lint/display-slots.mjs`, imported by value) to a table of types that reads nothing of the rule's code
  * (`tests/gates/display-slots-table.ts`: what a component target is, and the ordinary types around it that must not be), and runs the slot corpus
  * through the linter, THROUGH `eslint.config.mjs` (`tests/gates/display-slots-corpus.ts`): the leaf kinds a component can be, each with a raw and a clean
  * body and its own `children` where it can, at eleven kinds of slot (eight, and three that take a `Context`); the positions R90f's walk reads, crossed with the slots; every type `react` and
  * `react-router` export with a call or construct signature, placed at the slot it compiles at (`display-slots-exports.ts`); and the named probes. Only a placement `tsc` accepts is a probe (every group's codes but an unused declaration are `[]`; the rejected ones are counted and asserted rejected). The expected
- * class of each is the table's closed form, which reads nothing of the rule, so a class is held by an oracle of its own and not by the rule's own code.
+ * class of each is the table's closed form, which reads nothing of the rule's code (but for a `Context`'s slot, from R90f's behaviour: D429), so a class is held by an oracle of its own and not by the rule's own code. The merged values of round 2's review (MA1) are held by `tests/gates/display-slots-cross.test.ts`.
  *
  * The 31 probes R90f accepted by name (DEFERRED) are REFUSED now, with D06; the class is deleted. The stated residuals that stay are asserted by their
  * class: S2 and the 38 of the derived generics (the default lib's members, out of scope), and the one the lie is (a type that says an element is returned).
@@ -108,7 +108,7 @@ it("R90g: a component target is a type with a call signature that returns a slot
 
   // The predicate is held to the table, and the rule's behaviour (`FN.componentTarget`) is the predicate: the one the mutant gate replaces.
   expect(FACTS.wronglyPredicated).toEqual([]);
-  expect(TARGETS.filter(({ target }) => target).length).toBe(17);
+  expect(TARGETS.filter(({ target }) => target).length).toBe(20);
   expect(TARGETS.filter(({ target }) => !target).length).toBe(19);
   expect(new Set(TARGETS.map(({ id }) => id)).size).toBe(TARGETS.length);
 
@@ -122,10 +122,10 @@ it("R90g: a component target is a type with a call signature that returns a slot
   expect(POSITIONS.length).toBe(11);
   // 44 leaf cases at 11 slots, less the 70 placements `tsc` rejects; 97 export placements, 70 of them rejected at every slot (counted here, written to no probe); the positions at the eight base slots.
   expect(FACTS.invalid).toEqual({ leaf: 70, exports: 70 });
-  expect(FACTS.shape).toEqual({ leaf: 44 * 11 - FACTS.invalid.leaf, positions: POSITIONS.length * 2 * 8, exports: 97 - FACTS.invalid.exports, named: 50 });
+  expect(FACTS.shape).toEqual({ leaf: 44 * 11 - FACTS.invalid.leaf, positions: POSITIONS.length * 2 * 8, exports: 97 - FACTS.invalid.exports, named: 74 });
   expect(SLOT_RUN.fatal).toEqual([]);
   expect(FACTS.wrong).toEqual([]);
-  expect(FACTS.classes).toEqual({ REFUSED: 486, ACCEPTED: 178, RESIDUAL: 3 });
+  expect(FACTS.classes).toEqual({ REFUSED: 510, ACCEPTED: 178, RESIDUAL: 3 });
 
   // Every type `react` and `react-router` export with a signature is in the export table, and nothing else is: a new one fails here, to be placed and given its class.
   expect(FOUND.filter((name) => name.startsWith("react.")).length).toBe(54);

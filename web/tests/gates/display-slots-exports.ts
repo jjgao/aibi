@@ -18,9 +18,10 @@ import { PROVIDER_SLOTS, SLOT_SAYS, type Verdict } from "./display-slots-table";
 /** The package a type is exported by. */
 export type Package = "react" | "react-router";
 
-/** The slots a placement can be written at, in the order they are tried: a route's `Component` (`ComponentType<{}> | null`), an `ElementType`, a `ComponentType<any>` and a
- * `ComponentType<ProviderProps<string>>`. A type that fits none of them is `invalid` (`tsc` rejects it at every one): it is no probe, and is counted. */
-export const EXPORT_SLOTS = ["Component", "element type", "any-props component", "provider-props component"] as const;
+/** The slots a placement can be written at, in the order they are tried: a route's `Component` (`ComponentType<{}> | null`), an `ElementType`, a `ComponentType<any>`, a
+ * `ComponentType<ProviderProps<string>>` and a render prop (`(p: {}) => ReactNode | Promise<ReactNode>`: a type that compiles only there, if one is, is no `invalid` one). A type that fits none of them is `invalid` (`tsc`
+ * rejects it at every one): it is no probe, and is counted. */
+export const EXPORT_SLOTS = ["Component", "element type", "any-props component", "provider-props component", "render prop"] as const;
 export type ExportSlot = (typeof EXPORT_SLOTS)[number];
 
 /** One placement of a type: its type arguments, its class (by kind, at the slot `slot`: `Component` unless `INVALID` or `SLOT_OF` say otherwise), and the kind that gives it. */
@@ -143,13 +144,14 @@ export const EXPORTS: Readonly<Record<string, readonly Placement[]>> = {
 export const EXPORT_FILE = "src/catalogue/probe-display.tsx";
 export const EXPORT_HEADER = [
   'import type * as R from "react";',
-  'import type { Component, ComponentClass, ComponentType, ProviderProps, ReactElement } from "react";',
+  'import type { Component, ComponentClass, ComponentType, ProviderProps, ReactElement, ReactNode } from "react";',
   'import type * as RR from "react-router";',
   'import type { RouteObject } from "react-router";',
   'import { createHashRouter } from "react-router";',
   "declare function Box(p: { readonly as: R.ElementType }): ReactElement | null;",
   "declare function anyProps(c: ComponentType<any>): void;",
   "declare function providerProps(c: ComponentType<ProviderProps<string>>): void;",
+  "declare function renderProp(p: { readonly render: (p: {}) => ReactNode | Promise<ReactNode> }): void;",
 ].join("\n");
 
 /** The expression that hands `v` to the slot. */
@@ -158,6 +160,7 @@ const USE: Readonly<Record<ExportSlot, (v: string) => string>> = {
   "element type": (v) => `<Box as={${v}} />`,
   "any-props component": (v) => `anyProps(${v})`,
   "provider-props component": (v) => `providerProps(${v})`,
+  "render prop": (v) => `renderProp({ render: ${v} })`,
 };
 
 /** The placements whose first valid slot is an `ElementType` (`tsc` rejects them as a route's `Component`). */

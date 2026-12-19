@@ -42,7 +42,7 @@
  *   TypeScript types `any` (`const m: Map<string, RouteObject> = new Map()`, `new Set()`, `Array(3).fill(el)`: E1 to E4; `new Map<string, RouteObject>()` passes).
  *
  * R90g (`display-slots.mjs`): a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is a component target, a type one of whose members
- * returns a slot; a component VALUE handed to one is read by `tagReturns` against what the target returns, by type alone (`edges`), except an app function (its own signature) and a `Context`.
+ * returns a slot; a component VALUE handed to one is read by `tagReturns` against what the target returns, by type alone (`edges`), IN ADDITION to every edge R90f's walk reads (a merged value is read by each of its readings: the walk's property, index, yield and library edges stay), except an app function (its own signature) and a `Context`.
  *
  * `FN` is the table of every replaceable behaviour: the rule's `mutate` option names one entry of `MUTATIONS` (or `ROW_MUTATIONS`,
  * `display-flow-mutations.mjs`), which replaces it, so that the mutant gate runs the rule with one behaviour changed. No
@@ -313,10 +313,11 @@ export const FN = {
   // [P4, R90g] A component target (`display-slots.mjs`): a type with a member whose call signature returns a slot, or whose construct signature's instance has a `render` that returns one.
   componentTarget: (k, type) => componentTarget(k, type),
   // [P4, R90g] A component VALUE (a function, a class, a lazy, a memo, a `forwardRef`, an exotic type) related to a component target is read by `tagReturns`, the one reader
-  // of a component value's returns, against what the target returns: by type alone, as a tag is read (G-FC, G-lazy-import and the 31 probes of the component slots).
+  // of a component value's returns, against what the target returns: by type alone, as a tag is read (G-FC, G-lazy-import and the 31 probes of the component slots). The reading ADDS to the walk's
+  // (the walk's own edges are all kept: a value is read by each of its readings).
   componentRead: () => true,
-  // [P3, P4, R90g] A type with ANY construct signature is a class (React constructs it and renders what its `render` returns): `tagReturns` reads it as `unknown`, even where it also has a
-  // call signature (`Object.assign(RawClass, Page)`, a mixin `A & B`: React sees the class), and an app function read through its own signature has none.
+  // [P3, P4, R90g] A type with ANY construct signature is a class (React constructs it and renders what its `render` returns): `tagReturns` reads it as `unknown` beside every other reading the type has, even where it also has a
+  // call signature or a lazy's `_result` (`Object.assign(RawClass, Page)`, a mixin `A & B`: React sees the class), and an app function read through its own signature has none.
   classRead: () => true,
 };
 
@@ -597,9 +598,10 @@ const rawFlow = {
         }
         return;
       }
-      // [R90g] A component value (not called) handed to a component target: the value is read as a tag is read (`tagReturns`: its `_result`, its `type`, its call
-      // signatures' returns, else `unknown`) against what the target returns, in place of the signatures below. An app function read through its own signature (it
-      // names no package `_result` or `type`) and a `Context` (exempt by type, as at a tag) stay with the walk below, which reads the first and exempts the second.
+      // [R90g] A component value (not called) handed to a component target is ALSO read as a tag is read (`tagReturns`: every reading it permits, its `_result`, its `type`, its app-declared call
+      // signatures' returns, `unknown` for a construct signature) against what the target returns. This ADDS to the walk below, which still reads every edge of the value (the app-declared signatures, the
+      // properties, the index signatures, what it yields, the library's reading): a merged value is read by each of its readings. A `Context` (exempt by type, as at a tag) and an app function (read
+      // through its own signature) add nothing.
       if (fn.componentRead() && fn.componentTarget(k, target)) {
         const returned = componentReturns(source);
         if (returned !== undefined) {
@@ -608,7 +610,6 @@ const rawFlow = {
               yield ["return", from, to, "a component that returns "];
             }
           }
-          return;
         }
       }
       for (const sourceSignature of source.getCallSignatures()) {
@@ -843,7 +844,8 @@ const rawFlow = {
         /** @type {unknown} */ (params[0]) === fieldOf(property, "parent")
       );
     };
-    // [P3] The reading of an exotic tag: per union member, through a constraint, a package `_result`, a package `type`, else the call signatures' returns.
+    // [P3] The reading of an exotic tag, and (R90g) of a component value: per union member, through a constraint, EVERY reading the member permits: a package `_result`, a package `type`, the call signatures' returns (all of them where it has
+    // neither, the app-declared ones beside either), and `unknown` for a construct signature.
     /** @param {ts.Type} type @param {string} name */
     const pkgProp = (type, name) => {
       const property = checker.getPropertyOfType(type, name);
@@ -863,14 +865,26 @@ const rawFlow = {
         const lazy = pkgProp(member, "_result");
         const inner = pkgProp(member, "type");
         const calls = member.getCallSignatures();
+        // Every reading the member permits, not the first that matches (React dispatches on `typeof type === 'function'`, then `prototype.isReactComponent`, not on `$$typeof`): the package's `_result`, the package's
+        // `type` (a wrapper with a call signature), the app-declared call signatures beside either (a merged value: `Object.assign(RawPage, memo(Page))`), and, for any construct signature, `unknown`.
+        const wrapped = (lazy !== undefined && fn.tagLazy()) || (inner !== undefined && calls.length > 0 && fn.tagInner());
+        /** @type {ts.Type[]} */
+        const readings = [];
         if (lazy !== undefined && fn.tagLazy()) {
-          return tagReturns(typeOf(lazy), seen);
+          readings.push(...tagReturns(typeOf(lazy), seen));
         }
         if (inner !== undefined && calls.length > 0 && fn.tagInner()) {
-          return tagReturns(typeOf(inner), seen);
+          readings.push(...tagReturns(typeOf(inner), seen));
         }
-        const construct = fn.classRead() && member.getConstructSignatures().length > 0;
-        return calls.length > 0 && !construct ? calls.map((signature) => signature.getReturnType()) : [checker.getUnknownType()]; // a class, any, or a type with neither: nothing read, so refused
+        for (const signature of calls) {
+          if (!wrapped || !fn.signatureSkip(k, signature)) {
+            readings.push(signature.getReturnType());
+          }
+        }
+        if (fn.classRead() && member.getConstructSignatures().length > 0) {
+          readings.push(checker.getUnknownType());
+        }
+        return wrapped || readings.length > 0 ? readings : [checker.getUnknownType()]; // any, or a type with no reading: nothing read, so refused (a wrapper whose inner type is seen already reads nothing more)
       });
     // [R90g] What a component VALUE of `source` returns where the walk relates it to a component target, or `undefined` where the walk below reads it: a type with no call or
     // construct signature is no component value; a `Context` is exempt by type (as `exemptTag` exempts it at a tag; the walk below still reads its parameter, which at a target of `any` props is opaque and refused); an app function (every call signature app-declared, no package

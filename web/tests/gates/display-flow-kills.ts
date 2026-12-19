@@ -5,7 +5,7 @@
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
- * Measured by running each of the 124 mutants over all 4,867 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
+ * Measured by running each of the 124 mutants over all 4,891 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
  * verdict kills for each from the smallest hand-written groups.
  *
  * `SURVIVORS` are the 11 mutants no probe kills, each with its reason (a survivor is data on the corpus, a stated reason, not a proof; closing one is

@@ -2,7 +2,7 @@
  * The display lint's blocks against its corpora (D429; MA-3 of round 1 of #119, MA-2 of round 2):
  * every block of `scripts/lint/display.mjs`, `display-shared.mjs` (the helpers it imports and
  * re-exports), `display-flow.mjs`, `display-slots.mjs` (R90g's component targets) and `display-visit.mjs` (R90f's rule and its visit table) that V8's
- * precise coverage sees is EXECUTED by the rows' corpora (R90f's and R90g's 4,867 probes among them, and the
+ * precise coverage sees is EXECUTED by the rows' corpora (R90f's and R90g's 4,891 probes among them, and the
  * scenarios below: the real app, the entries, the router module, the harness, the seam, a stale site,
  * the rule's mutants' alternatives, a few probes the corpora have none like), or it is in `UNREACHED`,
  * each with the reason no corpus can reach it. This gate
@@ -76,7 +76,7 @@ for (const corpus of corpora({ elements: ELEMENTS, attributes: ATTRIBUTES, liter
   await lintCases(linter, corpus.file, corpus.header, corpus.cases);
 }
 await lintCases(linter, "src/api/probe-display.ts", ANSWERS_HEADER, ANSWERS_CASES);
-// `display/raw-flow`'s corpora (R90f's and R90g's: 4,867 probes, `display-flow-corpora.ts`) as the row's test lints them.
+// `display/raw-flow`'s corpora (R90f's and R90g's: 4,891 probes, `display-flow-corpora.ts`) as the row's test lints them.
 await lintFlow();
 // The alternatives of its table of behaviours (`FN`) and of its rows (`NODE_TABLE`'s flips), which the mutants' `mutate` option swaps in, each over
 // the groups of probes that reach it.
