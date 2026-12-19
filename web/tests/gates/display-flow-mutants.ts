@@ -39,7 +39,7 @@ export const IDENTITY = "identity";
 /** The unmutated rule's own name in the rig. */
 export const PLAIN = "plain";
 
-/** The mutants of `FN` (95), each replacing one behaviour of the rule's table. */
+/** The mutants of `FN` (96), each replacing one behaviour of the rule's table. */
 export const FN_MUTANTS: readonly string[] = Object.keys(MUTATIONS);
 
 /** The flips of `NODE_TABLE`'s expression rows that their own probe kills: the 27 rows with a probe in a `.tsx` group and `TSTypeAssertion`, whose

@@ -13,6 +13,11 @@
  * residuals (S-bind/S2 and the r5 group: default-lib members, out of scope) and refuses ordinary classes (`customElements.define('w', W)`, an `Error`
  * subclass given to `new (...a: never[]) => Error`, a `Map` of constructors, `PromiseConstructorLike`).
  *
+ * A construct-only target whose instance holds no slot (`new () => { render(): ReactNode }` given a plain class whose `render` returns a string) is a target here, but the walk acts on it only
+ * for a source that holds a slot too (R90f's gate, `holds` of both, prunes the rest before the branch). That is no hole: every `react` and `react-router` target holds a slot
+ * (`ComponentClass.contextType` is a `Context`), so the gate passes for them; a class that extends `Component` holds one through its `prototype`; and a value of an app's own construct-only type cannot
+ * reach React without a cast (it is not assignable to `ComponentClass`, and as a tag a construct-only type is read as `unknown`). Round 1 of PR 217's review (m5).
+ *
  * The call is `display-flow.mjs`'s (`FN.componentTarget`, replaceable by the mutant gate): where the walk relates a value (a function, a class, a lazy,
  * a memo, a `forwardRef`, an exotic type) to a component target, the value is read by the rule's one reader of a component value's returns,
  * `tagReturns`, which is not copied here. This module holds the definitions the tests also read.

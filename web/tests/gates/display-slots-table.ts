@@ -11,8 +11,15 @@
  *   `ReactElement`) and whether the component has its own `children` (P2). A value is read as a tag is read, by type alone: its own body where
  *   the type carries it (an app function, a `lazy` through its `_result`, a `memo` through its `type`), and what its type says where it does not
  *   (`FC`, `ComponentType`, `ComponentClass`, a `forwardRef`, an exotic component, a `Provider` and a `Consumer` return a `ReactNode`; an app class
- *   is read as `unknown`). `Context` alone is exempt by type, as at a tag: a `Provider` and a `Consumer` are NOT (they are read as the exotic components they are, refused). The plan's
- *   section 4.2 once said they were accepted by type; its section 2 (the algorithm, which the prototype and the third review hold) decides, and this table follows it.
+ *   is read as `unknown`; a type with any construct signature is a class, `Object.assign(RawClass, Page)` (the `class-function` kind) and a mixin `A & B` too: React sees the class). `Context` alone is exempt by type, as at a tag, AND ONLY
+ *   WHERE ITS PROPS FIT THE SLOT: a `Context<string>` is called as its `Provider` (props `ProviderProps<string>`), and R90f's walk reads a function's parameters against the target's, where a
+ *   target of `any` props (an `ElementType`, a `ComponentType<any>`) cannot be related (opaque, refused). So a `Context` is ACCEPTED at a slot typed `ComponentType<ProviderProps<string>>` and
+ *   REFUSED at one of any props (the safe direction); that is a case the closed form had to grow (`classOf`'s `slot`), found by the review of PR 217 (round 1, M1). A `Provider` and a `Consumer` are NOT
+ *   exempt (they are read as the exotic components they are, refused). The plan's section 4.2 once said they were accepted by type; its section 2 (the algorithm, which the prototype and the third
+ *   review hold) decides, and this table follows it.
+ * - `invalidAt`: the placements `tsc` rejects (a `Context<string>` is no `ComponentType<{}>`, a class no function, `X | null` no `ElementType`): they are not probes of the rule, since a program
+ *   that does not compile is no input of it. They are counted (`INVALID_LEAVES`, `INVALID_EXPORTS` in the test), written to groups of their own that the rule does not lint, and the test asserts
+ *   that `tsc` rejects every one of them and accepts every placement that IS a probe (the codes but "declared and never read" are `[]` for every group of the corpus).
  */
 
 /** What a refusal at a component slot says: the walk read the value against what the target returns (`a component that returns`, or, for an app function read through its own
@@ -30,6 +37,7 @@ export type Verdict = "REFUSED" | "ACCEPTED";
 export const LEAF_KINDS = [
   "fn",
   "class",
+  "class-function",
   "pkg",
   "fc",
   "component-type",
@@ -57,10 +65,13 @@ export type LeafKind = (typeof LEAF_KINDS)[number];
 export const OWN_KINDS: readonly LeafKind[] = ["fn", "lazy", "memo", "union", "optional"];
 
 /** The kinds that have a body of their own to be raw or clean: the rest are one case (the body is the type's, not the code's). */
-export const BODY_KINDS: readonly LeafKind[] = ["fn", "class", "pkg", "fc", "component-type", "component-class", "lazy", "memo", "forward-ref", "forged", "union", "optional"];
+export const BODY_KINDS: readonly LeafKind[] = ["fn", "class", "class-function", "pkg", "fc", "component-type", "component-class", "lazy", "memo", "forward-ref", "forged", "union", "optional"];
 
-/** The closed form: the class of a leaf of `kind` with `body`, `own` children, at a component slot. */
-export function classOf(kind: LeafKind, body: Body, own: boolean): Verdict {
+/** The slots of the grid whose props are those of a provider (`ComponentType<ProviderProps<string>>`): a `Context<string>` fits them, and fits no other (the others take no props, or any). */
+export const PROVIDER_SLOTS: readonly string[] = ["provider-props component"];
+
+/** The closed form: the class of a leaf of `kind` with `body`, `own` children, at the component slot `slot`. */
+export function classOf(kind: LeafKind, body: Body, own: boolean, slot = "Component"): Verdict {
   switch (kind) {
     // The body is the code's and the type carries it (a function's return, a lazy's `_result`, a memo's `type`): refused where the body is raw, and where the
     // component names its own `children` (P2: R90's exemption holds only as far as the callers' JSX positions are read, and a value is none).
@@ -73,11 +84,12 @@ export function classOf(kind: LeafKind, body: Body, own: boolean): Verdict {
     // A package function is read by its declared return: `Outlet` returns an element or null, `String` a string.
     case "pkg":
       return body === "raw" ? "REFUSED" : "ACCEPTED";
-    // A faked `Context` (a lazy given the members of one) is a `Context` by its type: what it is made of is read where it is made.
+    // A faked `Context` (a lazy given the members of one) is a `Context` by its type: what it is made of is read where it is made. Where the slot's props do not fit a provider's, refused.
     case "forged":
-      return body === "raw" ? "REFUSED" : "ACCEPTED";
+      return body === "raw" || !PROVIDER_SLOTS.includes(slot) ? "REFUSED" : "ACCEPTED";
     // The type says only `ReactNode` (or nothing at all: a class, `any`, a type parameter that stands for a `ComponentType`): refused whatever the body.
     case "class":
+    case "class-function":
     case "fc":
     case "component-type":
     case "component-class":
@@ -90,9 +102,9 @@ export function classOf(kind: LeafKind, body: Body, own: boolean): Verdict {
     case "generic":
     case "any":
       return "REFUSED";
-    // A `Context`, by type, as at a tag.
+    // A `Context`, by type, as at a tag, where the slot's props are a provider's (above).
     case "context":
-      return "ACCEPTED";
+      return PROVIDER_SLOTS.includes(slot) ? "ACCEPTED" : "REFUSED";
   }
 }
 
@@ -123,6 +135,8 @@ export const TARGETS: readonly Target[] = [
   // (ii): a construct signature whose instance's `render` returns a slot
   { id: "ComponentClass", type: "ComponentClass", target: true, why: "an instance renders a ReactNode" },
   { id: "typeof Component", type: "typeof Component", target: true, why: "the class itself: its instance's render returns a ReactNode" },
+  { id: "two construct signatures", type: "{ new (a: 1): {}; new (p: {}): Component }", target: true, why: "every construct signature is read: the second one's instance renders a ReactNode" },
+  { id: "mapped instance", type: "new () => Readonly<{ render(): ReactNode }>", target: true, why: "an instance whose `render` comes from a mapped type (it has no declaration of its own) is read all the same" },
   { id: "a render constructor", type: "new () => { render(): ReactNode }", target: true, why: "a construct signature whose instance has a render that returns a slot" },
   // not a target: no call signature that returns a slot, no construct signature whose instance renders one
   { id: "() => ReactElement", type: "() => ReactElement", target: false, why: "a string is not assignable to its return: not a slot (a module record, a HOC's result)" },
@@ -145,3 +159,33 @@ export const TARGETS: readonly Target[] = [
   { id: "unknown", type: "unknown", target: false, why: "no signature" },
   { id: "undefined", type: "undefined", target: false, why: "nothing left after removing null and undefined" },
 ];
+
+/** The slots a `Context` can be written at without a type error: those of any props and a provider's (the route's members and a render prop take `{}`). */
+const CONTEXT_SLOTS = ["any-props component", "element type", "provider-props component"];
+
+/** Whether `tsc` rejects the leaf `kind` (with `body`) at `slot`, as measured with the app's compiler options: what a value of the kind is not assignable to. The test asserts this both ways. */
+export function invalidAt(kind: LeafKind, body: Body, slot: string): boolean {
+  const provider = slot === "provider-props component";
+  switch (kind) {
+    case "context":
+    case "forged":
+      return !CONTEXT_SLOTS.includes(slot);
+    case "provider":
+      return !CONTEXT_SLOTS.includes(slot);
+    case "consumer":
+      return !["any-props component", "element type"].includes(slot);
+    case "class":
+    case "component-class":
+      return provider || slot === "render prop";
+    case "generic":
+      return provider || slot === "render prop";
+    case "pkg":
+      return provider && body === "clean";
+    case "forward-ref":
+      return provider;
+    case "optional":
+      return provider || slot === "render prop" || slot === "any-props component" || slot === "element type";
+    default:
+      return false;
+  }
+}

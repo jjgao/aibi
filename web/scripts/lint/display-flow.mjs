@@ -140,6 +140,7 @@ const isRest = (symbol) => {
  * @property {(k: Kit, tag: ts.Node) => boolean} exemptTag
  * @property {(k: Kit, type: ts.Type) => boolean} componentTarget
  * @property {() => boolean} componentRead
+ * @property {() => boolean} classRead
  */
 
 /** `ownChildrenComponent`'s reading of a declaration: a function named as a component whose first parameter destructures `children`. @param {ts.Node | undefined} declaration */
@@ -314,6 +315,9 @@ export const FN = {
   // [P4, R90g] A component VALUE (a function, a class, a lazy, a memo, a `forwardRef`, an exotic type) related to a component target is read by `tagReturns`, the one reader
   // of a component value's returns, against what the target returns: by type alone, as a tag is read (G-FC, G-lazy-import and the 31 probes of the component slots).
   componentRead: () => true,
+  // [P3, P4, R90g] A type with ANY construct signature is a class (React constructs it and renders what its `render` returns): `tagReturns` reads it as `unknown`, even where it also has a
+  // call signature (`Object.assign(RawClass, Page)`, a mixin `A & B`: React sees the class), and an app function read through its own signature has none.
+  classRead: () => true,
 };
 
 /** The type services of a lint, or a loud failure: this rule reads types. @param {import("eslint").Rule.RuleContext} context */
@@ -865,11 +869,12 @@ const rawFlow = {
         if (inner !== undefined && calls.length > 0 && fn.tagInner()) {
           return tagReturns(typeOf(inner), seen);
         }
-        return calls.length > 0 ? calls.map((signature) => signature.getReturnType()) : [checker.getUnknownType()]; // a construct-only type, any, or a type with neither: nothing read, so refused
+        const construct = fn.classRead() && member.getConstructSignatures().length > 0;
+        return calls.length > 0 && !construct ? calls.map((signature) => signature.getReturnType()) : [checker.getUnknownType()]; // a class, any, or a type with neither: nothing read, so refused
       });
     // [R90g] What a component VALUE of `source` returns where the walk relates it to a component target, or `undefined` where the walk below reads it: a type with no call or
-    // construct signature is no component value; a `Context` is exempt by type (as `exemptTag` exempts it at a tag); an app function (every call signature app-declared, no package
-    // `_result` or `type`) is read through its own signature. All the rest (a package's value, a lazy, a memo, a class, an exotic) is read by `tagReturns`.
+    // construct signature is no component value; a `Context` is exempt by type (as `exemptTag` exempts it at a tag; the walk below still reads its parameter, which at a target of `any` props is opaque and refused); an app function (every call signature app-declared, no package
+    // `_result` or `type`, no construct signature) is read through its own signature. All the rest (a package's value, a lazy, a memo, a class, an exotic) is read by `tagReturns`.
     /** @param {ts.Type} source @returns {ts.Type[] | undefined} */
     const componentReturns = (source) => {
       const parts = membersOf(source);
@@ -881,7 +886,7 @@ const rawFlow = {
         return named?.name === "Context" && declarationsOf(named).some(inPackage);
       });
       const calls = source.getCallSignatures();
-      const own = calls.length > 0 && calls.every((signature) => !fn.signatureSkip(k, signature)) && pkgProp(source, "_result") === undefined && pkgProp(source, "type") === undefined;
+      const own = calls.length > 0 && calls.every((signature) => !fn.signatureSkip(k, signature)) && pkgProp(source, "_result") === undefined && pkgProp(source, "type") === undefined && !(fn.classRead() && source.getConstructSignatures().length > 0);
       return context || own ? undefined : tagReturns(source);
     };
     // [P2] `.call/.apply/.bind`: the arguments read against the parameters of the receiver's signatures (a package receiver's too; overloads: every one).

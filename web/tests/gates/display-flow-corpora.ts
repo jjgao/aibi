@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,851 probes as hand-written data and generators (R90f's 4,152, and the 690 of R90g's slot corpus, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,867 probes as hand-written data and generators (R90f's 4,152, and the 715 of R90g's: the 667 of its slot corpus and 48 paren twins of the re-classed probes, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -21,8 +21,10 @@
  * - the derived generics (`display-flow-derived.ts`, group `r5-derived-generics`): the 38 RESIDUAL probes of M3, a default-lib generic held through an intersection, a class
  *   or an interface that extends it, a mapped wrapper or an optional member (accepted today, should be refused), and the review's minors (group `r5-reviewed`, 12 probes).
  * - the slot corpus (`display-slots-corpus.ts`, R90g, groups `r90g-*`, after the paren corpus, which does not re-emit it): the leaf kinds a component can be (raw and clean body, own `children`) at
- *   the eight kinds of slot, the positions R90f's walk reads crossed with the slots, every type `react` and `react-router` export with a signature placed at a route's `Component`, and the named probes;
- *   the expected class of each is the closed form of `display-slots-table.ts`, which reads nothing of the rule.
+ *   eleven kinds of slot (the eight of the plan, and three that take a `Context`: an `ElementType`, a `ComponentType<any>` and a `ComponentType<ProviderProps<string>>`), the positions R90f's walk reads
+ *   crossed with the eight, every type `react` and `react-router` export with a signature, and the named probes; 667 probes. Only the placements `tsc` accepts are probes (a program that does not
+ *   compile is no input of the rule): 70 of the grid's and 70 of the exports' 97 are rejected, counted and written to no probe (`tests/unit/lint-display-slots.test.ts`). The expected class of each is
+ *   the closed form of `display-slots-table.ts`, which reads nothing of the rule.
  * A group is linted as one file (`display-flow-lint.ts`); the counts below are asserted by `tests/unit/lint-display-flow.test.ts`.
  */
 import ts from "typescript";
@@ -40,7 +42,7 @@ import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-typ
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 4851, REFUSED: 3650, ACCEPTED: 1039, RESIDUAL: 63, "REFUSED-BASE": 16, ONCE: 83 } as const;
+export const COUNTS = { total: 4867, REFUSED: 3720, ACCEPTED: 985, RESIDUAL: 63, "REFUSED-BASE": 16, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */

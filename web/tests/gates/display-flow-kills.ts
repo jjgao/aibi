@@ -1,11 +1,11 @@
 /**
  * What kills each mutant of the flow rule, and what survives and why (R90f's mutant gate; `display-flow-mutants.ts` says what a kill is).
  *
- * `KILLS` maps each of the 112 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none RESIDUAL) that must
+ * `KILLS` maps each of the 113 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none RESIDUAL) that must
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
- * Measured by running each of the 123 mutants over all 4,851 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
+ * Measured by running each of the 124 mutants over all 4,867 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
  * verdict kills for each from the smallest hand-written groups.
  *
  * `SURVIVORS` are the 11 mutants no probe kills, each with its reason (a survivor is data on the corpus, a stated reason, not a proof; closing one is
@@ -13,8 +13,8 @@
  * probe `r3-pins/pe3` kills it, round 4's m1.)
  *
  * The operator mutants the third review of #216 ran over the round-3 code (a first overload only, a first iterator property only, the package crossing removed, the alias guard's
- * conjunction weakened, the `out` edge taken into iterable targets) are not these 95 behaviours: their kill probes are the corpus's (`r5-reviewed`, `display-flow-derived.ts`), held by the
- * corpus's own verdicts, and this table is unchanged by them (123 mutants, 112 killed, 11 survivors).
+ * conjunction weakened, the `out` edge taken into iterable targets) are not these 96 behaviours: their kill probes are the corpus's (`r5-reviewed`, `display-flow-derived.ts`), held by the
+ * corpus's own verdicts, and this table is unchanged by them (124 mutants, 113 killed, 11 survivors).
  */
 
 /** The probes a mutant must differ on. */
@@ -119,7 +119,8 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "target-off": { verdict: ["r90g-leaf:Component/Component class raw", "r90g-leaf:Component/Component fc clean"] },
   "target-always": { verdict: ["open29/O12 a state setter handed to then", "twins/TW then [real]"] },
   "target-call-only": { verdict: ["r90g-leaf:Component/Component component-class raw", "r90g-leaf:Component/Component component-class clean"] },
-  "target-construct-only": { verdict: ["r90g-leaf:Component/Component forged raw", "r90g-leaf:render prop/render prop class raw"] },
+  "target-construct-only": { verdict: ["r90g-leaf:render prop/render prop pkg String", "r90g-leaf:render prop/render prop fc clean"] },
+  "class-read-off": { verdict: ["r90g-leaf:Component/Component class-function clean", "r90g-named/a class merged with a function, as a tag"] },
   "component-read-off": { verdict: ["r90g-leaf:Component/Component class raw", "r90g-leaf:Component/Component fc clean"] },
   "param-exempt-from-only": { verdict: ["r3-pins/pe3 method parameter holding a slot"] },
   "value-definition": { verdict: ["opk/O01 arrow component, own children", "opk/O02 function expression component, own children"] },
