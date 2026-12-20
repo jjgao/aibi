@@ -42,7 +42,7 @@
  *   TypeScript types `any` (`const m: Map<string, RouteObject> = new Map()`, `new Set()`, `Array(3).fill(el)`: E1 to E4; `new Map<string, RouteObject>()` passes).
  *
  * R90g (`display-slots.mjs`): a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is a component target, a type one of whose members
- * returns a slot; a component VALUE handed to one is read by `tagReturns` against what the target returns, by type alone (`edges`), IN ADDITION to every edge R90f's walk reads (a merged value is read by each of its readings: the walk's property, index, yield and library edges stay), except an app function (its own signature) and a `Context`.
+ * returns a slot; a component VALUE handed to one is read by `tagReturns` against what the target returns, by type alone (`edges`), IN ADDITION to every edge R90f's walk reads (a merged value is read by each of its readings: the walk's property, index, yield and library edges stay, and every call signature of a wrapped value but the wrapper's own is read, an app's, a package's or the lib's), except an app function (its own signature) and a `Context`.
  *
  * `FN` is the table of every replaceable behaviour: the rule's `mutate` option names one entry of `MUTATIONS` (or `ROW_MUTATIONS`,
  * `display-flow-mutations.mjs`), which replaces it, so that the mutant gate runs the rule with one behaviour changed. No
@@ -92,7 +92,7 @@ const isRest = (symbol) => {
  * @property {ts.Program} program
  * @property {string[]} brands
  * @property {(declaration: ts.Node) => boolean} lib Whether a declaration is a package's (the default lib is a package's, under `node_modules/typescript/lib`: no second test for it).
- * @property {{ element: ts.Type }} react
+ * @property {{ element: ts.Type, exotic: readonly ts.Node[], forwarded: readonly ts.Node[] }} react `ReactElement`, and the declarations of React's `ExoticComponent` (the call signature a lazy and a memo inherit) and `ForwardRefExoticComponent`, resolved once through the checker.
  * @property {(type: ts.Type) => boolean} slot
  * @property {(type: ts.Type) => readonly ts.Type[] | undefined} args The type arguments of an array or a tuple.
  * @property {(node: ts.Node) => { top: ts.Node, parent: ts.Node }} place The node that sits in the position, through parentheses only, and its parent.
@@ -366,12 +366,20 @@ const rawFlow = {
     if (element === undefined) {
       throw new Error("display/raw-flow needs @types/react (ReactElement)");
     }
+    /** @param {string} name @returns {readonly ts.Node[]} */
+    const reactDeclarations = (name) => {
+      const found = reactModule === undefined ? undefined : checker.getExportsOfModule(reactModule).find((symbol) => symbol.name === name);
+      if (found === undefined) {
+        throw new Error(`display/raw-flow needs @types/react (${name})`);
+      }
+      return declarationsOf(found);
+    };
     /** @type {WeakMap<ts.Type, boolean>} */
     const slots = new WeakMap();
     /** @type {WeakMap<ts.Type, boolean>} */
     const holdsCache = new WeakMap();
     // The kit is filled below, member by member, as the readers that need one another are defined.
-    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element) } });
+    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element), exotic: reactDeclarations("ExoticComponent"), forwarded: reactDeclarations("ForwardRefExoticComponent") } });
     k.slot = (type) => {
       let found = slots.get(type);
       if (found === undefined) {
@@ -851,6 +859,15 @@ const rawFlow = {
       const property = checker.getPropertyOfType(type, name);
       return property !== undefined && declarationsOf(property).some(inPackage) ? property : undefined;
     };
+    // The call signature a wrapper inherits: declared by React's `ExoticComponent` (a lazy's and a memo's alike), compared by its declaration node, never by a name.
+    /** @param {ts.Signature} signature */
+    const inherited = (signature) => {
+      const parent = declarationOf(signature)?.parent;
+      return parent !== undefined && k.react.exotic.includes(parent);
+    };
+    // Whether a type carries `ForwardRefExoticComponent`'s own member (`propTypes`, which `FunctionComponent` and the wrappers do not declare): a `forwardRef`'s type, by declaration.
+    /** @param {ts.Type} member */
+    const forwardRef = (member) => declarationsOf(checker.getPropertyOfType(member, "propTypes")).some((declaration) => k.react.forwarded.includes(declaration.parent));
     /** @param {ts.Type} type @param {Set<ts.Type>} [seen] @returns {ts.Type[]} */
     const tagReturns = (type, seen = new Set()) =>
       membersOf(type).flatMap((member) => {
@@ -866,7 +883,9 @@ const rawFlow = {
         const inner = pkgProp(member, "type");
         const calls = member.getCallSignatures();
         // Every reading the member permits, not the first that matches (React dispatches on `typeof type === 'function'`, then `prototype.isReactComponent`, not on `$$typeof`): the package's `_result`, the package's
-        // `type` (a wrapper with a call signature), the app-declared call signatures beside either (a merged value: `Object.assign(RawPage, memo(Page))`), and, for any construct signature, `unknown`.
+        // `type` (a wrapper with a call signature), EVERY call signature but the one the wrapper itself inherits (`ExoticComponent`'s `(props) => ReactNode`, found by its declaration: a merged value
+        // `Object.assign(encodeURIComponent, memo(Page))` is read by its text-returning function too, an app's, a package's or the default lib's), and, for any construct signature, `unknown`. A wrapper that
+        // carries a `forwardRef`'s type besides (`Lazy & ForwardRefExoticComponent`) shares that inherited signature and cannot be told from it: read as `unknown`, fail closed (a `forwardRef` is refused whatever its body).
         const wrapped = (lazy !== undefined && fn.tagLazy()) || (inner !== undefined && calls.length > 0 && fn.tagInner());
         /** @type {ts.Type[]} */
         const readings = [];
@@ -881,9 +900,12 @@ const rawFlow = {
           }
         }
         for (const signature of calls) {
-          if (!wrapped || !fn.signatureSkip(k, signature)) {
+          if (!wrapped || !inherited(signature)) {
             readings.push(signature.getReturnType());
           }
+        }
+        if (wrapped && forwardRef(member)) {
+          readings.push(checker.getUnknownType());
         }
         if (fn.classRead() && member.getConstructSignatures().length > 0) {
           readings.push(checker.getUnknownType());

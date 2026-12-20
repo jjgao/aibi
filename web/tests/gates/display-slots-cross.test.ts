@@ -1,31 +1,46 @@
 // @vitest-environment node
 /**
- * The class test of R90g's component reading (PR 217's review, round 2, MA1: a merged value read by only one of its readings; the branch's early `return` dropped the property, index, yield and library edges
- * of the walk, and `tagReturns` read the first reading a member matched). An oracle that is independent of the rule's own reasoning, in two parts:
+ * The class test of R90g's component reading (PR 217's review, rounds 2 and 3: MA1 and MA2, a merged value read by only one of its readings). An oracle that is independent of the rule's own
+ * reasoning, in three parts, over ONE run of the corpus with the component reading off and ONE with it on (the run is the test's time):
  *
- * 1. MONOTONE. The rule with the component reading off (`mutate: "component-read-off"`: R90f's walk alone) and with it on are run over the whole corpus (`flowGroups()`, the slot corpus and the cross below):
- *    no probe refused with it off is accepted with it on, and none is reported fewer times: R90g only ADDS reads. A branch that returns (dropping the walk's other edges), or a reading that replaces
- *    another, fails here whatever the probe.
- * 2. THE CROSS (`display-slots-cross.ts`). A component target whose extra member is of each kind a target can have (none, a node, a component, a render function, an index signature), and a tag, given a lazy, a memo, a
- *    `forwardRef`, a package function, an app function or a class, merged by `Object.assign` with nothing, an app function, a class, a lazy, a memo or an object holding text: the class is the closed form
- *    (refused if any part is raw, a class or says only `ReactNode`; accepted only where every part is clean), which reads nothing of the rule. Only the placements `tsc` accepts are probes.
+ * 1. MONOTONE. The rule with the component reading off (`mutate: "component-read-off"`: R90f's walk alone) and with it on are run over the whole corpus (`flowGroups()`: the slot corpus and the
+ *    paren twins too), the cross and the enumerated domain: no probe refused with it off is accepted with it on, and none is reported fewer times: R90g only ADDS reads. A branch that returns
+ *    (dropping the walk's other edges), or a reading that replaces another, fails here whatever the probe.
+ * 2. THE ENUMERATED DOMAIN (`display-slots-enum.ts`, round 3, MA2), which holds the MERGED reading. Every callable export of `react` and `react-router`, every callable global of the default lib and
+ *    the result of `.bind` of each (385 parts) is crossed with a lazy and a memo of a clean and of a raw inner type, and written as a DECLARED intersection, an interface that extends both, and
+ *    a tag: no `Object.assign`, no generic and no call, so no argument flow reads a part, and the test asserts that the refusal sits at the slot or the tag itself (every report is on the line of
+ *    the use, at the identifier handed there or at the tag). The class is a closed form derived from each part's declared return and construct signature by the checker, never by the rule.
+ * 3. THE CROSS (`display-slots-cross.ts`), written with `Object.assign`, which holds the merged reading only where no argument flow does: `Object.assign<T, U>(t: T, u: U)` makes each part's own
+ *    type a parameter type, so a part that is itself a component target (a lazy, a memo, a `forwardRef`, `String`) is refused at the argument whatever the merged value's reading (round 3 measured
+ *    188 of the head's merged refusals there). The cross holds the app functions, `Outlet`, a class, the objects held and the tag placements; the merged reading of a package's or the lib's
+ *    function is the enumerated domain's. Its class is a closed form too (refused if any part is raw, a class or says only `ReactNode`; accepted only where every part is clean).
+ *
+ * Only the placements `tsc` accepts are probes (the others are counted, asserted rejected, and linted by nothing), as in the slot corpus.
  */
 import { expect, it } from "vitest";
 
 import { flowGroups } from "./display-flow-corpora";
-import { lintFlow, wrong } from "./display-flow-lint";
+import { layout, lintFlow, wrong } from "./display-flow-lint";
 import type { Group } from "./display-flow-types";
 import { CROSS_BASES, CROSS_PARTS, CROSS_TARGETS, crossGroups } from "./display-slots-cross";
 import { diagnose } from "./display-slots-diagnose";
+import { enumGroups, OVER_REFUSED, parts, WRAPPERS } from "./display-slots-enum";
 
-/** The cross's placements, each with the codes `tsc` gives it: the probes are those with none. */
+/** The placements, each with the codes `tsc` gives it: the probes are those with none. */
+const compiling = (all: readonly Group[]): readonly Group[] => {
+  const codes = diagnose(all);
+  return all.map((group) => ({ ...group, probes: group.probes.filter(({ id }) => (codes.get(`${group.name}/${id}`) ?? [1]).length === 0) }));
+};
 const ALL = crossGroups();
-const CODES = diagnose(ALL);
-const PROBES: readonly Group[] = ALL.map((group) => ({ ...group, probes: group.probes.filter(({ id }) => (CODES.get(`${group.name}/${id}`) ?? [1]).length === 0) }));
+const PROBES = compiling(ALL);
+const DOMAIN = parts();
+const ENUM_ALL = enumGroups(DOMAIN);
+const ENUM = compiling(ENUM_ALL);
+const count = (groups: readonly Group[]): number => groups.reduce((sum, group) => sum + group.probes.length, 0);
 
-it("R90g: the component reading only adds reads to R90f's walk (no probe refused without it is accepted with it, or reported fewer times), and the cross of merged values comes to its closed form", async () => {
+it("R90g: the component reading only adds reads to R90f's walk (no probe refused without it is accepted with it, or reported fewer times), and the enumerated domain and the cross of merged values come to their closed forms", async () => {
   expect.hasAssertions();
-  const groups = [...flowGroups(), ...PROBES];
+  const groups = [...flowGroups(), ...PROBES, ...ENUM];
   const off = await lintFlow({ mutate: "component-read-off" }, groups);
   const on = await lintFlow({}, groups);
   expect(off.fatal).toEqual([]);
@@ -44,7 +59,7 @@ it("R90g: the component reading only adds reads to R90f's walk (no probe refused
   expect(cross.flatMap((outcome) => wrong(outcome) ?? [])).toEqual([]);
   // The shape: 5 targets and a tag, of 10 values merged with 10 parts, and how many of them tsc accepts (a placement it rejects is no probe: counted, written to no probe), pinned by what it said.
   expect(CROSS_TARGETS.length * CROSS_BASES.length * CROSS_PARTS.length).toBe(600);
-  expect(cross.length).toBe(PROBES.reduce((sum, group) => sum + group.probes.length, 0));
+  expect(cross.length).toBe(count(PROBES));
   const byTarget = Object.fromEntries(PROBES.map(({ name, probes }) => [name, `${String(probes.filter(({ expected }) => expected === "REFUSED").length)} refused, ${String(probes.filter(({ expected }) => expected === "ACCEPTED").length)} accepted`]));
   expect(byTarget).toEqual({
     "r90g-cross:no extra member": "76 refused, 24 accepted",
@@ -56,6 +71,32 @@ it("R90g: the component reading only adds reads to R90f's walk (no probe refused
   });
   expect({ placed: cross.length, rejected: CROSS_TARGETS.length * CROSS_BASES.length * CROSS_PARTS.length - cross.length }).toEqual({ placed: 520, rejected: 80 });
   expect([...diagnose(PROBES).values()].filter((codes) => codes.length > 0)).toEqual([]);
+  // The enumerated domain: every callable of the packages and the default lib, with a lazy and a memo of both bodies, written three ways, held to the closed form of the declared types.
+  const enumerated = on.outcomes.filter(({ group }) => group.startsWith("r90g-enum:"));
+  expect(enumerated.flatMap((outcome) => wrong(outcome) ?? [])).toEqual([]);
+  expect(enumerated.length).toBe(count(ENUM));
+  // NO ARGUMENT FLOW: every placement is a declared type and a use, so a refusal sits at the slot or the tag itself: each `raw-flow` report is on the line of the use, at the identifier handed to the slot or at the tag.
+  const lines = new Map(ENUM.flatMap((group) => layout(group).ranges.map(([probe, , end]) => [`${group.name}/${probe.id}`, end] as const)));
+  const misplaced = enumerated.flatMap(({ group, probe, reports }) =>
+    reports.filter(({ rule, line, text }) => rule === "raw-flow" && !(line === lines.get(`${group}/${probe.id}`) && /^(FLOW: Identifier |TAG: )/u.test(text))).map(({ line, text }) => `${group}/${probe.id}: ${String(line)} ${text.slice(0, 60)}`),
+  );
+  expect(misplaced).toEqual([]);
+  // The shape: the parts by where they come from and by kind (a kind is the closed form's reading of the declared type), 14 components that take `children` left to R90f's P2, and the placements tsc accepts.
+  const tally = (key: (part: (typeof DOMAIN)[number]) => string): Record<string, number> => DOMAIN.reduce<Record<string, number>>((found, part) => ({ ...found, [key(part)]: (found[key(part)] ?? 0) + 1 }), {});
+  expect(tally((part) => part.origin)).toEqual({ react: 41, "react-router": 131, lib: 70, bound: 52, type: 91 });
+  expect(tally((part) => part.kind)).toEqual({ clean: 228, text: 89, "wrapper-own": 22, class: 28, children: 14, forwarded: 4 });
+  expect({ placed: count(ENUM_ALL), compiled: count(ENUM), refused: enumerated.filter(({ probe }) => probe.expected === "REFUSED").length, accepted: enumerated.filter(({ probe }) => probe.expected === "ACCEPTED").length }).toEqual({ placed: 4452, compiled: 4390, refused: 2919, accepted: 1471 });
+  // A part of each origin and each form is accepted and refused (the domain is not vacuous), and the stated over-refusals are refused as their kind says they are not.
+  for (const origin of ["react", "react-router", "lib", "bound", "type"] as const) {
+    const ids = new Set(DOMAIN.filter((part) => part.origin === origin).map(({ id }) => id));
+    const placed = enumerated.filter(({ probe }) => ids.has(probe.id.split(" & ")[0] ?? ""));
+    expect(placed.some(({ probe }) => probe.expected === "ACCEPTED"), origin).toBe(true);
+    expect(placed.some(({ probe }) => probe.expected === "REFUSED"), origin).toBe(true);
+  }
+  for (const id of Object.keys(OVER_REFUSED)) {
+    expect(DOMAIN.find((part) => part.id === id)?.kind, id).toBe("clean");
+  }
+  expect(WRAPPERS.length).toBe(4);
   // Every target has probes of both classes (a target none of whose placements compile with a clean value would hold nothing).
   for (const group of PROBES) {
     expect(group.probes.some(({ expected }) => expected === "ACCEPTED"), group.name).toBe(true);
