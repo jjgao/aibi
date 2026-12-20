@@ -122,10 +122,10 @@ it("R90g: a component target is a type with a call signature that returns a slot
   expect(POSITIONS.length).toBe(11);
   // 44 leaf cases at 11 slots, less the 70 placements `tsc` rejects; 97 export placements, 70 of them rejected at every slot (counted here, written to no probe); the positions at the eight base slots.
   expect(FACTS.invalid).toEqual({ leaf: 70, exports: 70 });
-  expect(FACTS.shape).toEqual({ leaf: 44 * 11 - FACTS.invalid.leaf, positions: POSITIONS.length * 2 * 8, exports: 97 - FACTS.invalid.exports, named: 103 });
+  expect(FACTS.shape).toEqual({ leaf: 44 * 11 - FACTS.invalid.leaf, positions: POSITIONS.length * 2 * 8, exports: 97 - FACTS.invalid.exports, named: 104 });
   expect(SLOT_RUN.fatal).toEqual([]);
   expect(FACTS.wrong).toEqual([]);
-  expect(FACTS.classes).toEqual({ REFUSED: 537, ACCEPTED: 180, RESIDUAL: 3 });
+  expect(FACTS.classes).toEqual({ REFUSED: 538, ACCEPTED: 180, RESIDUAL: 3 });
 
   // Every type `react` and `react-router` export with a signature is in the export table, and nothing else is: a new one fails here, to be placed and given its class.
   expect(FOUND.filter((name) => name.startsWith("react.")).length).toBe(54);
