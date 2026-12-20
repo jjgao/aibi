@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,921 probes as hand-written data and generators (R90f's 4,152, and the 769 of R90g's: the 721 of its slot corpus and 48 paren twins of the re-classed probes, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,934 probes as hand-written data and generators (R90f's 4,152, and the 782 of R90g's: the 734 of its slot corpus and 48 paren twins of the re-classed probes, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -22,7 +22,7 @@
  *   or an interface that extends it, a mapped wrapper or an optional member (accepted today, should be refused), and the review's minors (group `r5-reviewed`, 12 probes).
  * - the slot corpus (`display-slots-corpus.ts`, R90g, groups `r90g-*`, after the paren corpus, which does not re-emit it): the leaf kinds a component can be (raw and clean body, own `children`) at
  *   eleven kinds of slot (the eight of the plan, and three that take a `Context`: an `ElementType`, a `ComponentType<any>` and a `ComponentType<ProviderProps<string>>`), the positions R90f's walk reads
- *   crossed with the eight, every type `react` and `react-router` export with a signature, and the named probes (104: the merged values of rounds 2 and 3 among them); 721 probes. The cross of merged values (`display-slots-cross.ts`) is the class test of `display-slots-cross.test.ts`, not a corpus. Only the placements `tsc` accepts are probes (a program that does not
+ *   crossed with the eight, every type `react` and `react-router` export with a signature, and the named probes (117: the merged values of rounds 2 and 3 among them); 734 probes. The cross of merged values (`display-slots-cross.ts`) is the class test of `display-slots-cross.test.ts`, not a corpus. Only the placements `tsc` accepts are probes (a program that does not
  *   compile is no input of the rule): 70 of the grid's and 70 of the exports' 97 are rejected, counted and written to no probe (`tests/unit/lint-display-slots.test.ts`). The expected class of each is
  *   the closed form of `display-slots-table.ts`, which reads nothing of the rule's code (but for a `Context`'s slot: D429).
  * A group is linted as one file (`display-flow-lint.ts`); the counts below are asserted by `tests/unit/lint-display-flow.test.ts`.
@@ -42,7 +42,7 @@ import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-typ
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 4921, REFUSED: 3772, ACCEPTED: 987, RESIDUAL: 63, "REFUSED-BASE": 16, ONCE: 83 } as const;
+export const COUNTS = { total: 4934, REFUSED: 3776, ACCEPTED: 988, RESIDUAL: 71, "REFUSED-BASE": 16, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */

@@ -224,7 +224,7 @@ export function positionGroups(slots: readonly string[] = BASE_SLOTS): readonly 
 
 /** The declarations of the named probes. */
 export const NAMED_HEADER = [
-  'import { createContext, lazy, memo, forwardRef, Component, PureComponent, useContext, useMemo, type ComponentType, type ComponentClass, type FC, type ReactElement, type ReactNode, type ElementType, type Provider, type Consumer, type ProviderProps, type ConsumerProps, type LazyExoticComponent, type MemoExoticComponent, type ForwardRefExoticComponent, type FunctionComponent } from "react";',
+  'import { createContext, lazy, memo, forwardRef, Component, PureComponent, useContext, useMemo, useState, type ComponentType, type ComponentClass, type FC, type ReactElement, type ReactNode, type ElementType, type Provider, type Consumer, type ProviderProps, type ConsumerProps, type LazyExoticComponent, type MemoExoticComponent, type ForwardRefExoticComponent, type FunctionComponent, type NamedExoticComponent } from "react";',
   'import { createHashRouter, generatePath, Outlet, useRouteError, type RouteObject } from "react-router";',
   'import { Suspense } from "react";',
   "declare const raw: string;",
@@ -348,6 +348,19 @@ const NAMED: readonly Row[] = [
   ["a picked lazy intersected with a clean class", "declare const XK18B: Pick<LazyExoticComponent<() => ReactElement>, '_result' | '$$typeof'> & typeof CleanClassH;\nexport const bk18b = createHashRouter([{ path: '/', Component: XK18B }]);", "REFUSED", "a class is a class whatever its body or the wrapper beside it (K18b)", { says: "a component that returns|a function that returns|a type too opaque to read" }],
   ["a class whose render has overloads, given to a target of two overloads", "class KR17 extends Component { override render(): string; override render(x: number): number; override render(x?: number): string | number { return x ?? raw; } }\ndeclare function mk17(c: new (p: {}) => { render(): ReactNode; render(x: number): number }): void;\nmk17(KR17);", "REFUSED", "every overload of the target instance's `render` is read, the last included: the first returns a `ReactNode` (K17)", { says: "a component that returns|a function that returns|a type too opaque to read" }],
   ["an app interface named ExoticComponent beside a lazy, as a tag", "interface ExoticComponent { (): string }\ndeclare const XN3: LazyExoticComponent<() => ReactElement> & ExoticComponent;\nexport const tn3 = <XN3 />;", "REFUSED", "a signature is the wrapper's own by the declaration React's `ExoticComponent` has, never by a name: an app's interface of that name returns text and is read. At a tag, where no argument flow reads the signature (at a slot R90f's walk does), the shared reader is the only one (N3)", { says: "^TAG: " }],
+  // Round 4 of PR 217's review (m3, m1): a `forwardRef`'s type beside a function is refused wherever nothing wraps, and a function widened before a merge is the stated residual.
+  ["a forwardRef's type beside a function, as a tag", "declare const XA3: ForwardRefExoticComponent<{}> & (() => ReactElement);\nexport const ta3 = <XA3 />;", "REFUSED", "a `forwardRef`'s type is refused whatever a function beside it returns: its own signature is read where nothing wraps (no `_result`, no memo `type`), never skipped as a wrapper's inherited one (KA3: the mutant that skips it everywhere accepts it)", { says: "^TAG: " }],
+  ["a forwardRef's type beside a function, at a route's Component", "declare const XA3B: ForwardRefExoticComponent<{}> & (() => ReactElement);\nexport const ba3 = createHashRouter([{ path: '/', Component: XA3B }]);", "REFUSED", "the same at a slot (KA3b)", { says: "a component that returns|a function that returns|a type too opaque to read" }],
+  ["a named exotic component beside a function, as a tag", "declare const XA3C: NamedExoticComponent<{}> & (() => ReactElement);\nexport const ta3c = <XA3C />;", "REFUSED", "`NamedExoticComponent` has the `ExoticComponent` call signature, read where nothing wraps (KA3c)", { says: "^TAG: " }],
+  ["a picked propTypes of a forwardRef's type beside a function, as a tag", "declare const XA4: Pick<ForwardRefExoticComponent<{}>, 'propTypes'> & (() => ReactElement);\nexport const ta4 = <XA4 />;", "ACCEPTED", "the part carries `propTypes` and no call signature, so nothing of it is read: a type that is not a `forwardRef`'s (it has no signature) beside a clean function. A reading that refused any `propTypes` would refuse it (KA4: stricter, harmless)"],
+  ["a lib function widened to {} then merged with a lazy", "const wu1: {} = encodeURIComponent;\nexport const wr1 = createHashRouter([{ path: '/', Component: Object.assign(wu1, LClean) }]);", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["JSON.stringify widened to object then merged with a memo", "const wu2: object = JSON.stringify;\nexport const wr2 = createHashRouter([{ path: '/', Component: Object.assign(wu2, memo(Page)) }]);", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["a lib function widened to Function then merged with a lazy", "const wu3: Function = encodeURIComponent;\nexport const wr3 = createHashRouter([{ path: '/', Component: Object.assign(wu3, LClean) }]);", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["an app's raw component widened to {} then merged with a lazy", "const wu5: {} = RawPage;\nexport const wr5 = createHashRouter([{ path: '/', Component: Object.assign(wu5, LClean) }]);", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["a lib function cast to {} then merged with a lazy", "export const wr26 = createHashRouter([{ path: '/', Component: Object.assign(encodeURIComponent as {}, LClean) }]);", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["a lib function widened by a map of {} then merged with a lazy", "const wm4 = new Map<string, {}>([['a', encodeURIComponent]]);\nexport const wr4 = createHashRouter([{ path: '/', Component: Object.assign(wm4.get('a')!, LClean) }]);", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["a raw component widened by useState<{}> then merged with a memo", "export function WC5() { const [wu] = useState<{}>(() => RawPage); return createHashRouter([{ path: '/', Component: Object.assign(wu, memo(Page)) }]); }", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
+  ["a Function widened lib function merged with a memo, as a tag", "const ww7: Function = JSON.stringify;\nconst WX7 = Object.assign(ww7, memo(Page));\nexport const wt7 = <WX7 />;", "RESIDUAL", "a function flowed into a type that does not say so (R91's twin, D429): `tsc` gives the merge exactly a lazy's type, so no reader of the type sees the function. Stated, not read; 423cca1 and `main` accept it too"],
   // Round 2 of PR 217's review (m1, m2): a default-lib constructor with both signatures is a class and is refused (stated, not exempted: fails closed), and the readings of a target that three hand-made mutants changed unseen.
   ["Boolean as a render prop", "renderProp({ render: Boolean });", "REFUSED", "`Boolean` (the default lib's `BooleanConstructor`) has a call and a construct signature: a class is read as unknown. Stated, not exempted (it fails closed): a default-lib constructor with both signatures is a class", { says: "a component that returns|a function that returns|a type too opaque to read" }],
   ["a call-and-construct target given a class with a function", "declare function mountK4(c: { (p: {}): ReactElement; new (p: {}): { render(): ReactNode } }): void;\nmountK4(Object.assign(RawClass, Page));", "REFUSED", "a target with both signatures is a component target by its construct signature too (the instance renders a slot), where the call signature's return is not one", { says: "a component that returns|a function that returns|a type too opaque to read" }],
@@ -371,5 +384,23 @@ export const namedGroup = (): Group => ({
   probes: NAMED.map(([id, code, expected, why, pins]) => ({ id, code, expected, why, ...pins })),
 });
 
+/** The named probe that augments `react` (y01, round 4's review, m2): in a file of its own, as a `declare module` is of the whole program. An app's `interface ExoticComponent<P>` merged into React's
+ * is not React's declaration: its signature, which returns text, is no wrapper's own and is read. */
+export const augmentedGroup = (): Group => ({
+  name: "r90g-named-augmented",
+  file: SLOT_FILE,
+  header: `${NAMED_HEADER}\ndeclare module 'react' { interface ExoticComponent<P> { (props: P, legacy: 1): string } }`,
+  bare: false,
+  probes: [
+    {
+      id: "a module augmentation of React's ExoticComponent beside a lazy, as a tag",
+      code: "export const ty01 = <LClean />;",
+      expected: "REFUSED",
+      why: "a declaration of `ExoticComponent` in the app's file (`declare module 'react'`) is not React's: its signature is read, so the lazy that carries it is refused (y01). Taking the signature as inherited by the symbol's declarations, whatever file, accepted it",
+      says: "^TAG: ",
+    },
+  ],
+});
+
 /** Every group of the slot corpus. */
-export const slotGroups = (): readonly Group[] => [...leafGroups(), ...positionGroups(), exportGroup(), namedGroup()];
+export const slotGroups = (): readonly Group[] => [...leafGroups(), ...positionGroups(), exportGroup(), namedGroup(), augmentedGroup()];

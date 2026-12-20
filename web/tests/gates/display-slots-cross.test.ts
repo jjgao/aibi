@@ -7,9 +7,13 @@
  *    paren twins too), the cross and the enumerated domain: no probe refused with it off is accepted with it on, and none is reported fewer times: R90g only ADDS reads. A branch that returns
  *    (dropping the walk's other edges), or a reading that replaces another, fails here whatever the probe.
  * 2. THE ENUMERATED DOMAIN (`display-slots-enum.ts`, round 3, MA2), which holds the MERGED reading. Every callable export of `react` and `react-router`, every callable global of the default lib and
- *    the result of `.bind` of each (385 parts) is crossed with a lazy and a memo of a clean and of a raw inner type, and written as a DECLARED intersection, an interface that extends both, and
+ *    the result of `.bind` of each (391 parts) is crossed with a lazy and a memo of a clean and of a raw inner type, and written as a DECLARED intersection, an interface that extends both, and
  *    a tag: no `Object.assign`, no generic and no call, so no argument flow reads a part, and the test asserts that the refusal sits at the slot or the tag itself (every report is on the line of
- *    the use, at the identifier handed there or at the tag). The class is a closed form derived from each part's declared return and construct signature by the checker, never by the rule.
+ *    the use, at the identifier handed there or at the tag). The class is a closed form derived from each part's declared return and construct signature by the checker, and not by the rule's reasoning: the closed form
+ *    shares with the rule one thing, the identity of React's `ExoticComponent` and `ForwardRefExoticComponent` declarations (a signature is a wrapper's own, a type a `forwardRef`'s, by the declaration its parent is,
+ *    in `@types/react`). Where that identity could be wrong the test holds it to something else: for a value export of a package, `wrapper-own` and `forwarded` are held to React's run time (`typeof` of the export, and
+ *    the `$$typeof` of an object: what React dispatches on, no declaration read); and six parts mix an inherited signature with one of their own, or share its name (an app's `interface ExoticComponent`), so a
+ *    closed form that took a part as wrapper-own on SOME inherited signature, or by a name, is told apart.
  * 3. THE CROSS (`display-slots-cross.ts`), written with `Object.assign`, which holds the merged reading only where no argument flow does: `Object.assign<T, U>(t: T, u: U)` makes each part's own
  *    type a parameter type, so a part that is itself a component target (a lazy, a memo, a `forwardRef`, `String`) is refused at the argument whatever the merged value's reading (round 3 measured
  *    188 of the head's merged refusals there). The cross holds the app functions, `Outlet`, a class, the objects held and the tag placements; the merged reading of a package's or the lib's
@@ -24,7 +28,7 @@ import { layout, lintFlow, wrong } from "./display-flow-lint";
 import type { Group } from "./display-flow-types";
 import { CROSS_BASES, CROSS_PARTS, CROSS_TARGETS, crossGroups } from "./display-slots-cross";
 import { diagnose } from "./display-slots-diagnose";
-import { enumGroups, OVER_REFUSED, parts, WRAPPERS } from "./display-slots-enum";
+import { disagreements, enumGroups, OVER_REFUSED, parts, WRAPPERS } from "./display-slots-enum";
 
 /** The placements, each with the codes `tsc` gives it: the probes are those with none. */
 const compiling = (all: readonly Group[]): readonly Group[] => {
@@ -75,6 +79,8 @@ it("R90g: the component reading only adds reads to R90f's walk (no probe refused
   const enumerated = on.outcomes.filter(({ group }) => group.startsWith("r90g-enum:"));
   expect(enumerated.flatMap((outcome) => wrong(outcome) ?? [])).toEqual([]);
   expect(enumerated.length).toBe(count(ENUM));
+  // The closed form's wrapper-own and forwarded for a value export agree with React's run time.
+  expect(disagreements(DOMAIN)).toEqual([]);
   // NO ARGUMENT FLOW: every placement is a declared type and a use, so a refusal sits at the slot or the tag itself: each `raw-flow` report is on the line of the use, at the identifier handed to the slot or at the tag.
   const lines = new Map(ENUM.flatMap((group) => layout(group).ranges.map(([probe, , end]) => [`${group.name}/${probe.id}`, end] as const)));
   const misplaced = enumerated.flatMap(({ group, probe, reports }) =>
@@ -83,9 +89,9 @@ it("R90g: the component reading only adds reads to R90f's walk (no probe refused
   expect(misplaced).toEqual([]);
   // The shape: the parts by where they come from and by kind (a kind is the closed form's reading of the declared type), 14 components that take `children` left to R90f's P2, and the placements tsc accepts.
   const tally = (key: (part: (typeof DOMAIN)[number]) => string): Record<string, number> => DOMAIN.reduce<Record<string, number>>((found, part) => ({ ...found, [key(part)]: (found[key(part)] ?? 0) + 1 }), {});
-  expect(tally((part) => part.origin)).toEqual({ react: 41, "react-router": 131, lib: 70, bound: 52, type: 91 });
-  expect(tally((part) => part.kind)).toEqual({ clean: 228, text: 89, "wrapper-own": 22, class: 28, children: 14, forwarded: 4 });
-  expect({ placed: count(ENUM_ALL), compiled: count(ENUM), refused: enumerated.filter(({ probe }) => probe.expected === "REFUSED").length, accepted: enumerated.filter(({ probe }) => probe.expected === "ACCEPTED").length }).toEqual({ placed: 4452, compiled: 4390, refused: 2919, accepted: 1471 });
+  expect(tally((part) => part.origin)).toEqual({ react: 41, "react-router": 131, lib: 70, bound: 52, type: 97 });
+  expect(tally((part) => part.kind)).toEqual({ clean: 229, text: 93, "wrapper-own": 22, class: 28, children: 14, forwarded: 5 });
+  expect({ placed: count(ENUM_ALL), compiled: count(ENUM), refused: enumerated.filter(({ probe }) => probe.expected === "REFUSED").length, accepted: enumerated.filter(({ probe }) => probe.expected === "ACCEPTED").length }).toEqual({ placed: 4524, compiled: 4462, refused: 2985, accepted: 1477 });
   // A part of each origin and each form is accepted and refused (the domain is not vacuous), and the stated over-refusals are refused as their kind says they are not.
   for (const origin of ["react", "react-router", "lib", "bound", "type"] as const) {
     const ids = new Set(DOMAIN.filter((part) => part.origin === origin).map(({ id }) => id));

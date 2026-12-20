@@ -10,12 +10,14 @@
  * `Object.assign`, no generic and no call is written, so no argument flow reads a part: a refusal must sit at the slot or tag itself, and the test asserts that (every `raw-flow` report
  * is on the line of the use, none on a declaration).
  *
- * THE CLOSED FORM (`classify`, derived from the declared types by the checker, never by the rule):
+ * THE CLOSED FORM (`classify`, derived from the declared types by the checker; it reads no reasoning of the rule's, and shares with it one thing: the identity of React's `ExoticComponent` and `ForwardRefExoticComponent`
+ * declarations, so a signature is a wrapper's own by the declaration its parent is. The test holds that identity to React's run time for a value export (`runtimeOf`: `typeof` of the export, and the `$$typeof` of an
+ * object), and six parts (`MIXED`) put an inherited signature beside one of their own, or share its name, so a closed form that takes a part as the wrapper's own on SOME inherited signature, or by a name, is told apart):
  * - a raw wrapper (the inner type returns a `string`) is refused whatever the part;
  * - a part with a construct signature is a class: refused (React constructs it and renders its `render`);
  * - a part whose every call signature is `ExoticComponent`'s own (`Fragment`, `Suspense`, a context, `NamedExoticComponent`) is no function: an object that shares the wrapper's own
- *   signature, which the rule skips by its declaration; it is clean, but for a `forwardRef`'s type (`ForwardRefExoticComponent`), which cannot be told from the wrapper's own
- *   signature by declaration, so the rule reads it as unknown: refused, fail closed (stated in the R90g row; the probe is `v04`);
+ *   signature, which the rule skips by its declaration; it is clean, but for a `forwardRef`'s type (a part with a call signature whose `propTypes` `ForwardRefExoticComponent` declares, whatever signature sits beside
+ *   its own), which cannot be told from the wrapper's own signature by declaration, so the rule reads it as unknown: refused, fail closed (stated in the R90g row; the probes are `v04` and KA3);
  * - any other part is read by its call signatures' declared returns: refused iff one can hold a raw text (a string, a number, a bigint, `any`, `unknown`, a type parameter with no
  *   bound, a union or an intersection with such a member, an array, a tuple or a promise of one, which is what `ReactNode` is), accepted otherwise (a `ReactElement | null`, a
  *   `void`, a `boolean`, an object).
@@ -25,6 +27,8 @@
  *
  * Only a placement `tsc` accepts is a probe (the others are counted and linted by nothing), as in the slot corpus and the cross.
  */
+import * as React from "react";
+import * as ReactRouter from "react-router";
 import ts from "typescript";
 
 import type { Group, Probe } from "./display-flow-types";
@@ -37,6 +41,7 @@ export const ENUM_HEADER = [
   'import type * as R from "react";',
   'import type * as RR from "react-router";',
   'import { createHashRouter } from "react-router";',
+  "interface ExoticComponent { (): string }", // an app's interface that shares React's name: a part (`mixed: an app's ExoticComponent`), whose signature is no wrapper's own
 ].join("\n");
 
 /** The wrappers: a lazy and a memo, of a clean and of a raw inner type. */
@@ -60,7 +65,36 @@ export interface Part {
   readonly origin: "react" | "react-router" | "lib" | "bound" | "type";
   readonly type: string;
   readonly kind: Kind;
+  /** For a value export of a package: what React sees at run time (a function, a `forwardRef`'s object, any other object or symbol), which decides `wrapper-own` and `forwarded`, and the test holds the type's closed form to it. */
+  readonly runtime?: "function" | "forwarded" | "object";
 }
+
+/** What a value export of `react` or `react-router` is at run time, the way React dispatches on it (`typeof type === 'function'`, then the `$$typeof` of an object): no declaration is read. */
+function runtimeOf(id: string): Part["runtime"] {
+  const [pkg, name] = id.split(".") as ["react" | "react-router", string];
+  const value = (pkg === "react" ? React : ReactRouter) as unknown as Readonly<Record<string, unknown>>;
+  const exported = value[name];
+  if (exported === undefined) {
+    return undefined; // declared and not exported at run time from the package's entry (`unstable_getRequest`): nothing to hold the type to
+  }
+  if (typeof exported === "function") {
+    return "function";
+  }
+  return typeof exported === "object" && exported !== null && Reflect.get(exported, "$$typeof") === Symbol.for("react.forward_ref") ? "forwarded" : "object";
+}
+
+/** The kind a value export has at run time where it is no function (a function is read by its declared signatures); `undefined` for a function. */
+const kindAtRuntime = (runtime: Part["runtime"]): Kind | undefined => (runtime === "forwarded" ? "forwarded" : runtime === "object" ? "wrapper-own" : undefined);
+
+/** The parts whose type's closed form and run time disagree: a function that a type says is a wrapper's own or a `forwardRef`'s, or an object a type says is none. */
+export const disagreements = (domain: readonly Part[]): readonly string[] =>
+  domain.flatMap((part) => {
+    if (part.runtime === undefined) {
+      return [];
+    }
+    const atRuntime = kindAtRuntime(part.runtime);
+    return atRuntime === undefined ? (part.kind === "wrapper-own" || part.kind === "forwarded" ? [`${part.id}: a function at run time, ${part.kind} by its type`] : []) : atRuntime === part.kind ? [] : [`${part.id}: ${atRuntime} at run time, ${part.kind} by its type`];
+  });
 
 /** The names a part may not be written under (the default lib's own functions of the page: they need no import, but a name that is not a value in scope has no type). */
 const typeKeys = (): readonly { readonly key: string; readonly args: string | undefined }[] =>
@@ -117,8 +151,18 @@ function candidates(): readonly Candidate[] {
     const [pkg, name] = key.split(".") as ["react" | "react-router", string];
     return { id: `${key}${args === undefined ? "" : `<${args}>`}`, origin: "type" as const, type: `${pkg === "react" ? "R" : "RR"}.${name}${args === undefined ? "" : `<${args}>`}` };
   });
-  return [...found, ...lib, ...bound, ...types];
+  return [...found, ...lib, ...bound, ...types, ...MIXED];
 }
+
+/** Parts that mix a signature a wrapper inherits (`ExoticComponent`'s) with one of their own, or share the inherited one's name: what a part of the exports never does (a value has the one or the other). */
+const MIXED: readonly Candidate[] = [
+  { id: "mixed: ExoticComponent & () => string", origin: "type", type: "R.ExoticComponent<{}> & (() => string)" },
+  { id: "mixed: ExoticComponent & () => ReactElement", origin: "type", type: "R.ExoticComponent<{}> & (() => R.ReactElement)" },
+  { id: "mixed: ExoticComponent & (p) => string", origin: "type", type: "R.ExoticComponent<{ x: 1 }> & ((p: { x: 1 }) => string)" },
+  { id: "mixed: NamedExoticComponent & () => string", origin: "type", type: "R.NamedExoticComponent<{}> & (() => string)" },
+  { id: "mixed: ForwardRefExoticComponent & () => ReactElement", origin: "type", type: "R.ForwardRefExoticComponent<{}> & (() => R.ReactElement)" },
+  { id: "mixed: an app's ExoticComponent", origin: "type", type: "ExoticComponent" },
+];
 
 /** Whether a type can hold a raw text, by what it declares: a non-literal string, number or bigint, `any`, `unknown`, a type parameter, a conditional or an indexed type with no bound that is none, an object a string is assignable to, a function, an iterable, an array, a tuple or a promise of one, or a union of one. */
 function textual(checker: ts.TypeChecker, type: ts.Type, seen: Set<ts.Type> = new Set()): boolean {
@@ -170,9 +214,11 @@ function kindOf(checker: ts.TypeChecker, type: ts.Type, exotic: readonly ts.Node
     const parent = (signature.getDeclaration() as ts.SignatureDeclaration | undefined)?.parent;
     return parent !== undefined && exotic.includes(parent);
   };
+  if (calls.length > 0 && (checker.getPropertyOfType(type, "propTypes")?.declarations ?? []).some((declaration) => forwarded.includes(declaration.parent))) {
+    return "forwarded"; // a `forwardRef`'s type, whatever signature sits beside its own
+  }
   if (calls.length > 0 && calls.every(own)) {
-    const prop = checker.getPropertyOfType(type, "propTypes");
-    return (prop?.declarations ?? []).some((declaration) => forwarded.includes(declaration.parent)) ? "forwarded" : "wrapper-own";
+    return "wrapper-own";
   }
   if (calls.some((signature) => !own(signature) && textual(checker, signature.getReturnType()))) {
     return "text";
@@ -201,7 +247,7 @@ export function parts(): readonly Part[] {
   const { checker, program } = checked;
   const reactFile = program.getSourceFiles().find((entry) => /node_modules[\\/]@types[\\/]react[\\/]index\.d\.ts$/u.test(entry.fileName));
   const reactModule = reactFile === undefined ? undefined : checker.getSymbolAtLocation(reactFile);
-  const declared = (name: string): readonly ts.Node[] => checker.getExportsOfModule(reactModule as ts.Symbol).find((symbol) => symbol.name === name)?.declarations ?? [];
+  const declared = (name: string): readonly ts.Node[] => (checker.getExportsOfModule(reactModule as ts.Symbol).find((symbol) => symbol.name === name)?.declarations ?? []).filter((declaration) => /node_modules[\\/]@types[\\/]react[\\/]/u.test(declaration.getSourceFile().fileName));
   const exotic = declared("ExoticComponent");
   const forwarded = declared("ForwardRefExoticComponent");
   const types = new Map<string, ts.Type>();
@@ -212,7 +258,11 @@ export function parts(): readonly Part[] {
     ts.forEachChild(node, visit);
   };
   visit(checked.source(file));
-  return given.map((candidate, index) => ({ ...candidate, kind: classify(checker, types.get(names[index] ?? "") as ts.Type, exotic, forwarded) }));
+  return given.map((candidate, index) => {
+    const kind = classify(checker, types.get(names[index] ?? "") as ts.Type, exotic, forwarded);
+    const runtime = candidate.origin === "react" || candidate.origin === "react-router" ? runtimeOf(candidate.id) : undefined;
+    return { ...candidate, kind, ...(runtime === undefined ? undefined : { runtime }) };
+  });
 }
 
 /** The parts the rule REFUSES at a slot (not at a tag) although the closed form calls them clean, each with its reason: it fails closed (stated, held both ways by the test, so a part that leaves the list or joins it fails). */

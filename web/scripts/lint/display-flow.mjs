@@ -46,7 +46,9 @@
  *
  * `FN` is the table of every replaceable behaviour: the rule's `mutate` option names one entry of `MUTATIONS` (or `ROW_MUTATIONS`,
  * `display-flow-mutations.mjs`), which replaces it, so that the mutant gate runs the rule with one behaviour changed. No
- * behaviour is read from anywhere else. Only the public API of `typescript` is used (`tests/gates/display-flow-deps.test.ts`
+ * behaviour is read from anywhere else, but for two predicates of R90g's reading of a wrapper that the mutant gate does not replace, `inherited` (which call signature a wrapper's own: React's `ExoticComponent`'s, by its
+ * declaration in the package) and `forwardRef` (a type carrying `ForwardRefExoticComponent`'s `propTypes`): the class test (`tests/gates/display-slots-enum.ts`, which holds them to React's run time) and the named probes
+ * hold them, and they were mutated by hand (PR 217, round 4: not in `FN`, a decision). Only the public API of `typescript` is used (`tests/gates/display-flow-deps.test.ts`
  * holds that every member exists in its declarations).
  */
 import ts from "typescript";
@@ -371,9 +373,9 @@ const rawFlow = {
       throw new Error("display/raw-flow needs @types/react (ReactElement, ExoticComponent, ForwardRefExoticComponent)");
     }
     /** @type {readonly ts.Node[]} */
-    const exoticDeclarations = declarationsOf(exotic);
+    const exoticDeclarations = declarationsOf(exotic).filter(inPackage);
     /** @type {readonly ts.Node[]} */
-    const forwardedDeclarations = declarationsOf(forwarded);
+    const forwardedDeclarations = declarationsOf(forwarded).filter(inPackage);
     /** @type {WeakMap<ts.Type, boolean>} */
     const slots = new WeakMap();
     /** @type {WeakMap<ts.Type, boolean>} */
