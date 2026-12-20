@@ -362,24 +362,20 @@ const rawFlow = {
     const fn = { ...FN, ...(option === undefined ? undefined : (MUTATIONS[option] ?? ROW_MUTATIONS[option])) };
     const reactFile = program.getSourceFiles().find((file) => /node_modules[\\/]@types[\\/]react[\\/]index\.d\.ts$/u.test(file.fileName));
     const reactModule = reactFile === undefined ? undefined : checker.getSymbolAtLocation(reactFile);
-    const element = reactModule === undefined ? undefined : checker.getExportsOfModule(reactModule).find((symbol) => symbol.name === "ReactElement");
-    if (element === undefined) {
-      throw new Error("display/raw-flow needs @types/react (ReactElement)");
+    const reactExports = reactModule === undefined ? [] : checker.getExportsOfModule(reactModule);
+    const element = reactExports.find((symbol) => symbol.name === "ReactElement");
+    const exotic = reactExports.find((symbol) => symbol.name === "ExoticComponent");
+    const forwarded = reactExports.find((symbol) => symbol.name === "ForwardRefExoticComponent");
+    // A release of @types/react without one of them fails the rule closed: a wrapper's inherited signature, and a `forwardRef`'s type, are found by these declarations alone.
+    if (element === undefined || exotic === undefined || forwarded === undefined) {
+      throw new Error("display/raw-flow needs @types/react (ReactElement, ExoticComponent, ForwardRefExoticComponent)");
     }
-    /** @param {string} name @returns {readonly ts.Node[]} */
-    const reactDeclarations = (name) => {
-      const found = reactModule === undefined ? undefined : checker.getExportsOfModule(reactModule).find((symbol) => symbol.name === name);
-      if (found === undefined) {
-        throw new Error(`display/raw-flow needs @types/react (${name})`);
-      }
-      return declarationsOf(found);
-    };
     /** @type {WeakMap<ts.Type, boolean>} */
     const slots = new WeakMap();
     /** @type {WeakMap<ts.Type, boolean>} */
     const holdsCache = new WeakMap();
     // The kit is filled below, member by member, as the readers that need one another are defined.
-    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element), exotic: reactDeclarations("ExoticComponent"), forwarded: reactDeclarations("ForwardRefExoticComponent") } });
+    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element), exotic: declarationsOf(exotic), forwarded: declarationsOf(forwarded) } });
     k.slot = (type) => {
       let found = slots.get(type);
       if (found === undefined) {
