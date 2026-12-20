@@ -370,12 +370,16 @@ const rawFlow = {
     if (element === undefined || exotic === undefined || forwarded === undefined) {
       throw new Error("display/raw-flow needs @types/react (ReactElement, ExoticComponent, ForwardRefExoticComponent)");
     }
+    /** @type {readonly ts.Node[]} */
+    const exoticDeclarations = declarationsOf(exotic);
+    /** @type {readonly ts.Node[]} */
+    const forwardedDeclarations = declarationsOf(forwarded);
     /** @type {WeakMap<ts.Type, boolean>} */
     const slots = new WeakMap();
     /** @type {WeakMap<ts.Type, boolean>} */
     const holdsCache = new WeakMap();
     // The kit is filled below, member by member, as the readers that need one another are defined.
-    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element), exotic: declarationsOf(exotic), forwarded: declarationsOf(forwarded) } });
+    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element), exotic: exoticDeclarations, forwarded: forwardedDeclarations } });
     k.slot = (type) => {
       let found = slots.get(type);
       if (found === undefined) {
