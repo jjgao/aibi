@@ -319,5 +319,6 @@ probe, never to ship.
   result shape; JSON Schema, OpenAPI, MCP tool schemas and TS types are generated from them.
 - Commit messages: `type: description` (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`).
 - Branch from `main`; open a draft PR early. Never merge a PR unless asked to.
-- A test that claims how a cost grows (a timing, a ratio, a count of work) is written from its mutants:
+- A test that claims how a cost grows (a timing, a ratio, a count of work), or that a rule holds for a class
+  of inputs, is written from its mutants or from an enumerated domain with an oracle that does not read the rule:
   `.claude/rules/tests.md`, which loads when you touch `server/tests/` or `web/tests/`.
