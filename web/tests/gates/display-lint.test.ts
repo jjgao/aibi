@@ -296,12 +296,13 @@ async function ruleIn(file: string, rule: string): Promise<readonly unknown[]> {
 describe("the configuration wires each rule where D429 says (every file of src/)", () => {
   const files = sources().filter((file) => /\.(ts|tsx)$/u.test(file));
 
-  it("raw-text, elements, address and specifiers in every file (raw-text but the door's); dom and answers outside src/api/", async () => {
+  it("raw-text, raw-flow, elements, address and specifiers in every file (raw-text and raw-flow but the door's); dom and answers outside src/api/", async () => {
     const wrongly: string[] = [];
     for (const file of files) {
       const api = file.startsWith("src/api/");
       const expected: Record<string, boolean> = {
         "display/raw-text": file !== "src/api/text.tsx",
+        "display/raw-flow": file !== "src/api/text.tsx",
         "display/elements": true,
         "display/address": true,
         "display/specifiers": true,

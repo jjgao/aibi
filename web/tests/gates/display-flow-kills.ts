@@ -1,11 +1,11 @@
 /**
  * What kills each mutant of the flow rule, and what survives and why (R90f's mutant gate; `display-flow-mutants.ts` says what a kill is).
  *
- * `KILLS` maps each of the 107 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none DEFERRED or RESIDUAL) that must
+ * `KILLS` maps each of the 113 mutants that die to the probes (by `<group>/<id>`, each unique in the corpora, none RESIDUAL) that must
  * come to another verdict with the mutant on: `verdict` (`raw-flow` reports another number of times on the probe), or `pin` (the same number, the
  * probe's own pin fails: a *message-pin* kill, kept for the six expression rows whose flip moves the report to another node and for
  * `visit-pos-off:member-property`, which moves it to another column; each probe pins the kind of the node the report is AT, or its column). Every probe named must differ, not one of them: a probe that stops killing its mutant fails here.
- * Measured by running each of the 118 mutants over all 4,152 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
+ * Measured by running each of the 124 mutants over all 4,934 probes (the reference's `mut.mjs`, with the identity check first), then choosing two
  * verdict kills for each from the smallest hand-written groups.
  *
  * `SURVIVORS` are the 11 mutants no probe kills, each with its reason (a survivor is data on the corpus, a stated reason, not a proof; closing one is
@@ -13,8 +13,8 @@
  * probe `r3-pins/pe3` kills it, round 4's m1.)
  *
  * The operator mutants the third review of #216 ran over the round-3 code (a first overload only, a first iterator property only, the package crossing removed, the alias guard's
- * conjunction weakened, the `out` edge taken into iterable targets) are not these 90 behaviours: their kill probes are the corpus's (`r5-reviewed`, `display-flow-derived.ts`), held by the
- * corpus's own verdicts, and this table is unchanged by them (118 mutants, 107 killed, 11 survivors).
+ * conjunction weakened, the `out` edge taken into iterable targets) are not these 96 behaviours: their kill probes are the corpus's (`r5-reviewed`, `display-flow-derived.ts`), held by the
+ * corpus's own verdicts, and this table is unchanged by them (124 mutants, 113 killed, 11 survivors).
  */
 
 /** The probes a mutant must differ on. */
@@ -25,7 +25,7 @@ export interface Kill {
 
 export const KILLS: Readonly<Record<string, Kill>> = {
   "slot-nosymbol": { verdict: ["pins/SL1 {} is not a slot", "pins/SL2 Object is not a slot"] },
-  "slot-noelement": { verdict: ["ctl88:specifiers/an import named at run time (another rule's)", "C-tags/C1 lazy typed Consumer<string> tag"] },
+  "slot-noelement": { verdict: ["ctl88:specifiers/an import named at run time (another rule's)", "C-tags/C3 faked Context via Object.assign, tag"] },
   "slot-nostring": { verdict: ["r3-pins/p07 cloneElement props apart", "opk/Q01 a string into a ReactElement context"] },
   "slot-never": { verdict: ["r3-rows-ts/ROW TSTypeAssertion", "X-ctx/X1 routes through a context value attribute, built apart"] },
   "slot-always": { verdict: ["ctl88:specifiers/an import named at run time (another rule's)", "open-runtime3/RT open: a class field named children, in a direct call"] },
@@ -51,14 +51,22 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "exempt-property-ok": { verdict: ["opk-aug-ctx/A01 Context merged with an app member", "X-ctx/X1 routes through a context value attribute, built apart"] },
   "exempt-no-context-type": { verdict: ["opk-aug-ctx/A01 Context merged with an app member", "opk-aug-ctx/A02 Provider of it"] },
   "exempt-by-type-name-any": { verdict: ["opk-aug-class/A04 package class merged with an app interface", "opk-aug-prov/A03 Provider declared again by the app"] },
-  "value-off": { verdict: ["open-runtime3/RT open: a class field named children, in a direct call", "open-runtime3/RT open: a getter named children, in a direct call"] },
+  "value-off": {
+    verdict: [
+      "open-runtime3/RT open: a class field named children, in a direct call",
+      "open-runtime3/RT open: a getter named children, in a direct call",
+      // P2 at a component slot (R90g): an own-children function is refused by value whatever its body, which only `viaValue` reads (a clean body is no `tagReturns` refusal).
+      "r90g-leaf:Component/Component fn raw own",
+      "r90g-leaf:Component/Component fn clean own",
+    ],
+  },
   "value-callee-ok": { verdict: ["open-runtime3/RT open: a class field named children, in a direct call", "open-runtime3/RT open: a getter named children, in a direct call"] },
   "value-no-uppercase": { verdict: ["pins/P2c lower-case own-children fn by value, not a component", "holes65/H37 lower-case function component called directly with its own children"] },
   "innermost-off": { verdict: ["X-ctx/X2 same, value in place", "open-runtime3/RT open: a route's element built apart"] },
   "innermost-outer": { verdict: ["controls35/K27 lazy of a named own-children component via default", "r3-pins/f17 setter functional update"] },
   "property-skip-never": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "ctl88:raw, components/a lazy component and a prop typed by what they return (an element)"] },
   "property-skip-always": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "open-runtime3/RT open: a class field named children, in a direct call"] },
-  "signature-skip-never": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "C-tags/C1 lazy typed Consumer<string> tag"] },
+  "signature-skip-never": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "open29/O19 a context typed ExoticComponent"] },
   "signature-skip-always": { verdict: ["A-lazy-fn/J3 attr fn returning object with raw", "A-lazy-fn/Z10c route.lazy fn form built apart, element raw"] },
   "jsx-skip-off": { verdict: ["J-jsx/J10 logical child", "J-jsx/J12 children as function to RP-like via children attr"] },
   "jsx-skip-all": { verdict: ["X-ctx/X1 routes through a context value attribute, built apart", "A-lazy-fn/J3 attr fn returning object with raw"] },
@@ -90,8 +98,15 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "rest-element-off": { verdict: ["r3-rows/ROW ArrayExpression", "twins/CD apply array of rest"] },
   "spread-positional-off": { verdict: ["twins/CD spread tuple control", "spreads/SP app mixed literal as const ok"] },
   "read-constraint-off": { verdict: ["r3-rows/ROW ThisExpression", "twins/CD deferred source"] },
-  "tag-inner-off": { verdict: ["twins/CD memo of an element component"] },
-  "tag-lazy-off": { verdict: ["exo-E15-noBase/E15 interface Loop extends LazyExoticComponent<Loop>", "ctl88:raw, components/a lazy component and a prop typed by what they return (an element)"] },
+  "tag-inner-off": { verdict: ["twins/CD memo of an element component", "r90g-leaf:Component/Component memo clean"] },
+  "tag-lazy-off": {
+    verdict: [
+      "exo-E15-noBase/E15 interface Loop extends LazyExoticComponent<Loop>",
+      "ctl88:raw, components/a lazy component and a prop typed by what they return (an element)",
+      // At a component slot (R90g, plan 4.6): `tagReturns` of a lazy with a clean body, read at the route's `Component`.
+      "r90g-leaf:Component/Component lazy clean",
+    ],
+  },
   "deep-open-off": { verdict: ["r3-pins/d35 call", "r3-pins/d35 plain"] },
   "param-exempt-off": { verdict: ["twins/TW apply [app]", "twins/TW ok-call-el [app]"] },
   "deferred-holds-off": { verdict: ["r3-pins/k06d put's body returns any as T extends RouteObject", "r3-pins/k09 any into generic body"] },
@@ -101,6 +116,12 @@ export const KILLS: Readonly<Record<string, Kill>> = {
   "async-yields-off": { verdict: ["r4-iterables/RV2 H1 AsyncIterable of a generator, for await into the router", "r4-iterables/RV2 H1d AsyncIterable<ReactNode> of text, for await into a render"] },
   "noinfer-read-off": { verdict: ["r4-iterables/RV2 NI NoInfer<RouteObject> given a route that holds a text", "r4-generics/GN NoInfer"] },
   "assign-spread-open": { verdict: ["r3-pins/u03 Object.assign target holding a slot, a spread of a Set (fails closed)", "r3-pins/u03b the same with a clean source (still refused: nothing is read)"] },
+  "target-off": { verdict: ["r90g-leaf:Component/Component class raw", "r90g-leaf:Component/Component fc clean"] },
+  "target-always": { verdict: ["r90g-named/a package function that returns any, given where an element is returned", "r90g-named/a package function that returns any, assigned where an element is returned"] },
+  "target-call-only": { verdict: ["r90g-leaf:Component/Component component-class raw", "r90g-leaf:Component/Component component-class clean"] },
+  "target-construct-only": { verdict: ["r90g-leaf:render prop/render prop pkg String", "r90g-leaf:render prop/render prop fc clean"] },
+  "class-read-off": { verdict: ["r90g-leaf:Component/Component class-function clean", "r90g-named/a class merged with a function, as a tag"] },
+  "component-read-off": { verdict: ["r90g-leaf:Component/Component class raw", "r90g-leaf:Component/Component fc clean"] },
   "param-exempt-from-only": { verdict: ["r3-pins/pe3 method parameter holding a slot"] },
   "value-definition": { verdict: ["opk/O01 arrow component, own children", "opk/O02 function expression component, own children"] },
   "row:ArrayExpression": { verdict: ["r3-rows/ROW ArrayExpression"] },

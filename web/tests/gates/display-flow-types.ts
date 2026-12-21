@@ -5,9 +5,9 @@
 import type { HEADERS } from "./display-flow-headers";
 
 /** What a probe is held to: `REFUSED` (reported by `display/raw-flow`), `ONCE` (one report in all, by `raw-flow` and `raw-text`),
- * `ACCEPTED`, `DEFERRED` (a component slot, R90g's, 2b-1L3) and `RESIDUAL` (a stated gap, D419), none of which `raw-flow` reports, and
+ * `ACCEPTED` and `RESIDUAL` (a stated gap, D419), neither of which `raw-flow` reports, and
  * `REFUSED-BASE` (reported by R90's own rules, `raw-text` or `elements`, and not by `raw-flow`). */
-export type Expected = "REFUSED" | "ONCE" | "ACCEPTED" | "DEFERRED" | "RESIDUAL" | "REFUSED-BASE";
+export type Expected = "REFUSED" | "ONCE" | "ACCEPTED" | "RESIDUAL" | "REFUSED-BASE";
 
 /** What a probe's reports are held to besides its class: how many `raw-flow` reports and a pattern for their messages, the column of
  * the first, and, for `REFUSED-BASE`, which of R90's rules reports (`raw-text` unless `elements`). */

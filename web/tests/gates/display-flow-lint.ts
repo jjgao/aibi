@@ -106,7 +106,7 @@ const byRule = (reports: readonly Report[], rule: string): Report[] => reports.f
  *   count: at least one report matches);
  * - `ONCE`: one report in all, by `raw-flow` and `raw-text` together;
  * - `REFUSED-BASE`: no `raw-flow` report, and R90's own rule (`raw-text`, or `elements` where the probe says) reports;
- * - the rest (`ACCEPTED`, `DEFERRED`, `RESIDUAL`): no `raw-flow` report. */
+ * - the rest (`ACCEPTED`, `RESIDUAL`): no `raw-flow` report. */
 export function wrong({ group, probe, reports }: Outcome): string | undefined {
   const flow = byRule(reports, "raw-flow");
   const said = `${group}/${probe.id}`;

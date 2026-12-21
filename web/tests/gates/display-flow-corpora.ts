@@ -1,5 +1,5 @@
 /**
- * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,152 probes as hand-written data and generators.
+ * The corpora of `display/raw-flow` (R90f, D419, D429; `scripts/lint/display-flow.mjs`): 4,934 probes as hand-written data and generators (R90f's 4,152, and the 782 of R90g's: the 734 of its slot corpus and 48 paren twins of the re-classed probes, `display-slots-corpus.ts`: the leaf kinds, the positions, every type `react` and `react-router` export with a signature, and the named probes).
  *
  * The hand probes are data (`display-flow-hand-named.ts`, `display-flow-hand-reviewed.ts`, their headers in `display-flow-headers.ts`):
  * the 29 and 3 that R90's flow class left open, the holes, the controls, the exotic tags, the residuals, the reviewers' files. The rest
@@ -11,8 +11,8 @@
  * - the JSX value positions and the ONCE corpus: one raw text under each wrapper, in a child and in an attribute, reported once;
  * - the depth bound (34 steps) crossed with ten ways to enter a type, and the route tables of the first review;
  * - one probe for each expression row of `NODE_TABLE`, and the seven rows that have a stated reason instead (`rowsTotal`);
- * - the paren corpus: every REFUSED probe re-emitted with its raw text in parentheses, doubled, non-null, and both. It re-emits 499 of
- *   the 772 REFUSED probes before it (65%): 253 have no raw token to wrap (an object built apart, an `any`, a typed structure) and 10
+ * - the paren corpus: every REFUSED probe re-emitted with its raw text in parentheses, doubled, non-null, and both. It re-emits 511 of
+ *   the 804 REFUSED probes before it (64%): 273 have no raw token to wrap (an object built apart, an `any`, a typed structure) and 10
  *   do not parse after the rewrite; both are counted (`PAREN`), not "every";
  * - the iterables (`display-flow-iterables.ts`, after the paren corpus, which does not re-emit them): the containers (a `Map`, a `Set`, a generator,
  *   an array iterator) crossed with the element types and the ways in (an annotation, a call argument, a spread, `Array.from`, a constructor,
@@ -20,6 +20,11 @@
  * - the generics (`display-flow-generics.ts`): every generic the default lib declares, one probe each, from a table the class test holds against the checker;
  * - the derived generics (`display-flow-derived.ts`, group `r5-derived-generics`): the 38 RESIDUAL probes of M3, a default-lib generic held through an intersection, a class
  *   or an interface that extends it, a mapped wrapper or an optional member (accepted today, should be refused), and the review's minors (group `r5-reviewed`, 12 probes).
+ * - the slot corpus (`display-slots-corpus.ts`, R90g, groups `r90g-*`, after the paren corpus, which does not re-emit it): the leaf kinds a component can be (raw and clean body, own `children`) at
+ *   eleven kinds of slot (the eight of the plan, and three that take a `Context`: an `ElementType`, a `ComponentType<any>` and a `ComponentType<ProviderProps<string>>`), the positions R90f's walk reads
+ *   crossed with the eight, every type `react` and `react-router` export with a signature, and the named probes (117: the merged values of rounds 2 and 3 among them); 734 probes. The cross of merged values (`display-slots-cross.ts`) is the class test of `display-slots-cross.test.ts`, not a corpus. Only the placements `tsc` accepts are probes (a program that does not
+ *   compile is no input of the rule): 70 of the grid's and 70 of the exports' 97 are rejected, counted and written to no probe (`tests/unit/lint-display-slots.test.ts`). The expected class of each is
+ *   the closed form of `display-slots-table.ts`, which reads nothing of the rule's code (but for a `Context`'s slot: D429).
  * A group is linted as one file (`display-flow-lint.ts`); the counts below are asserted by `tests/unit/lint-display-flow.test.ts`.
  */
 import ts from "typescript";
@@ -30,17 +35,18 @@ import { HAND_REVIEWED } from "./display-flow-hand-reviewed";
 import { HEADERS } from "./display-flow-headers";
 import { DERIVED_FILE, DERIVED_HEADER, derivedProbes, REVIEWED_5_HEADER, reviewed5Probes } from "./display-flow-derived";
 import { GENERIC_FILE, GENERIC_HEADER, genericProbes } from "./display-flow-generics";
+import { slotGroups } from "./display-slots-corpus";
 import { ITERABLE_FILE, ITERABLE_HEADER, iterableProbes, iteratorProbes, reviewedProbes } from "./display-flow-iterables";
 import type { Expected, Group, HandGroup, Pins, Probe } from "./display-flow-types";
 
 export type { Expected, Group, Pins, Probe } from "./display-flow-types";
 
 /** The corpus's size, by class (the classes overlap by reading: a probe is in one). */
-export const COUNTS = { total: 4152, REFUSED: 3154, ACCEPTED: 807, DEFERRED: 31, RESIDUAL: 61, "REFUSED-BASE": 16, ONCE: 83 } as const;
+export const COUNTS = { total: 4934, REFUSED: 3776, ACCEPTED: 988, RESIDUAL: 71, "REFUSED-BASE": 16, ONCE: 83 } as const;
 
 /** The paren corpus: the REFUSED probes before it, how many it re-emits, how many have no raw token to wrap and how many do not parse
  * once rewritten (the re-emitted ones are 4 forms each), and its probes. */
-export const PAREN = { refused: 772, reemitted: 499, noToken: 253, unparsable: 10, probes: 2036 } as const;
+export const PAREN = { refused: 804, reemitted: 511, noToken: 273, unparsable: 10, probes: 2084 } as const;
 
 /** The path the `.ts` probe is linted at (a `.tsx` file reads `<T>x` as JSX). */
 const TS_FILE = "src/api/probe-display.ts";
@@ -625,7 +631,7 @@ function built(): { readonly groups: readonly Group[]; readonly paren: ParenStat
     const generics: Group = { name: "r4-generics", file: GENERIC_FILE, header: GENERIC_HEADER, bare: false, probes: genericProbes() };
     const derived: Group = { name: "r5-derived-generics", file: DERIVED_FILE, header: DERIVED_HEADER, bare: false, probes: derivedProbes() };
     const reviewed: Group = { name: "r5-reviewed", file: DERIVED_FILE, header: REVIEWED_5_HEADER, bare: false, probes: reviewed5Probes() };
-    cache = { groups: [...first, ...paren, iterables, generics, derived, reviewed], paren: stats };
+    cache = { groups: [...first, ...paren, iterables, generics, derived, reviewed, ...slotGroups()], paren: stats };
   }
   return cache;
 }

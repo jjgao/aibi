@@ -12,7 +12,7 @@
  * table entry and a branch of the walk have their rows by construction. R90 holds at JSX positions and
  * component returns; its flow class (a render slot reached other than at a JSX position) is R90f's
  * (`display/raw-flow`, 2b-1L2), each probe once open and now asserted refused by it
- * (`RAW_FLOW_FORMER_OPEN`); the component slots are R90g's (2b-1L3, OPEN). The tables the rules read (the class of
+ * (`RAW_FLOW_FORMER_OPEN`); the component slots are R90g's (2b-1L3), refused by the same rule by type but for a type that lies. The tables the rules read (the class of
  * `ReactNode`, every `exports` subpath, the lists against the DOM library) are
  * `tests/gates/display-lint.test.ts`'s; `tests/gates/display-coverage.test.ts` holds that every block
  * of the rules is executed by the corpora (execution, not assertion). The lints run once, as the file

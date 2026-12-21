@@ -126,7 +126,7 @@
  * answer), no value whose type holds a non-literal string, number or bigint stands at a JSX position or
  * as what a component returns (`display/raw-text`, every file of the app but the door,
  * `src/api/text.tsx`; a render slot reached other than at a JSX position is R90's flow class, which
- * `display/raw-flow` reads (R90f, 2b-1L2), but for the component slots, R90g's, OPEN until 2b-1L3); the
+ * `display/raw-flow` reads (R90f, 2b-1L2), and for the component slots, R90g's, by type, but for a type that lies); the
  * elements, the
  * attributes and the bare specifiers are allow-lists (`display/elements`, `display/specifiers`: no
  * `react/jsx-runtime`, `createElement`, `react-dom/server`; `react-dom/client` in the entries alone);

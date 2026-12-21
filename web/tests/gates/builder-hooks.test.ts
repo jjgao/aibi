@@ -1,6 +1,6 @@
 /**
  * The builder's calls and state by position (D433; B4 of the plan; the proxies of R90f's flow class,
- * which `display/raw-flow` now reads, and of R90g's component slots, OPEN until 2b-1L3): allow-lists
+ * which `display/raw-flow` now reads, and of R90g's component slots, which it reads by type too): allow-lists
  * read from every module of `src/builder/` in the app's program (the checker
  * resolves `loader` by its symbol), each rule with a control that it alone refuses, asserted by the
  * exact problem it gives.

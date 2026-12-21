@@ -41,17 +41,21 @@
  *   Refused by design, though clean (it fails closed; `src/` has none): `Generator<ReactElement>` into `Iterator<ReactNode>` (A5b), and a container built with no arguments, which
  *   TypeScript types `any` (`const m: Map<string, RouteObject> = new Map()`, `new Set()`, `Array(3).fill(el)`: E1 to E4; `new Map<string, RouteObject>()` passes).
  *
- * Not here: a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is R90g's.
+ * R90g (`display-slots.mjs`): a component slot (a route's `Component`, `ErrorBoundary`, `lazy`, a render prop, a context value) is a component target, a type one of whose members
+ * returns a slot; a component VALUE handed to one is read by `tagReturns` against what the target returns, by type alone (`edges`), IN ADDITION to every edge R90f's walk reads (a merged value is read by each of its readings: the walk's property, index, yield and library edges stay, and every call signature of a wrapped value but the wrapper's own is read, an app's, a package's or the lib's), except an app function (its own signature) and a `Context`.
  *
  * `FN` is the table of every replaceable behaviour: the rule's `mutate` option names one entry of `MUTATIONS` (or `ROW_MUTATIONS`,
  * `display-flow-mutations.mjs`), which replaces it, so that the mutant gate runs the rule with one behaviour changed. No
- * behaviour is read from anywhere else. Only the public API of `typescript` is used (`tests/gates/display-flow-deps.test.ts`
+ * behaviour is read from anywhere else, but for two predicates of R90g's reading of a wrapper that the mutant gate does not replace, `inherited` (which call signature a wrapper's own: React's `ExoticComponent`'s, by its
+ * declaration in the package) and `forwardRef` (a type carrying `ForwardRefExoticComponent`'s `propTypes`): the class test (`tests/gates/display-slots-enum.ts`, which holds them to React's run time) and the named probes
+ * hold them, and they were mutated by hand (PR 217, round 4: not in `FN`, a decision). Only the public API of `typescript` is used (`tests/gates/display-flow-deps.test.ts`
  * holds that every member exists in its declarations).
  */
 import ts from "typescript";
 
 import { MUTATIONS, ROW_MUTATIONS } from "./display-flow-mutations.mjs";
 import { BRANDS, declarationsOf, fieldOf, inPackage, kindOf, membersOf, nameOf, rawIn, yieldedBy } from "./display-shared.mjs";
+import { componentTarget, targetReturns } from "./display-slots.mjs";
 import { visits } from "./display-visit.mjs";
 
 const F = ts.TypeFlags;
@@ -90,7 +94,7 @@ const isRest = (symbol) => {
  * @property {ts.Program} program
  * @property {string[]} brands
  * @property {(declaration: ts.Node) => boolean} lib Whether a declaration is a package's (the default lib is a package's, under `node_modules/typescript/lib`: no second test for it).
- * @property {{ element: ts.Type }} react
+ * @property {{ element: ts.Type, exotic: readonly ts.Node[], forwarded: readonly ts.Node[] }} react `ReactElement`, and the declarations of React's `ExoticComponent` (the call signature a lazy and a memo inherit) and `ForwardRefExoticComponent`, resolved once through the checker.
  * @property {(type: ts.Type) => boolean} slot
  * @property {(type: ts.Type) => readonly ts.Type[] | undefined} args The type arguments of an array or a tuple.
  * @property {(node: ts.Node) => { top: ts.Node, parent: ts.Node }} place The node that sits in the position, through parentheses only, and its parent.
@@ -136,6 +140,9 @@ const isRest = (symbol) => {
  * @property {(found: Found[]) => Found[]} innermost
  * @property {(k: Kit, e: ts.Node) => boolean} viaValue
  * @property {(k: Kit, tag: ts.Node) => boolean} exemptTag
+ * @property {(k: Kit, type: ts.Type) => boolean} componentTarget
+ * @property {() => boolean} componentRead
+ * @property {() => boolean} classRead
  */
 
 /** `ownChildrenComponent`'s reading of a declaration: a function named as a component whose first parameter destructures `children`. @param {ts.Node | undefined} declaration */
@@ -305,6 +312,15 @@ export const FN = {
       return named?.name === "Context" && declarationsOf(named).some(inPackage);
     });
   },
+  // [P4, R90g] A component target (`display-slots.mjs`): a type with a member whose call signature returns a slot, or whose construct signature's instance has a `render` that returns one.
+  componentTarget: (k, type) => componentTarget(k, type),
+  // [P4, R90g] A component VALUE (a function, a class, a lazy, a memo, a `forwardRef`, an exotic type) related to a component target is read by `tagReturns`, the one reader
+  // of a component value's returns, against what the target returns: by type alone, as a tag is read (G-FC, G-lazy-import and the 31 probes of the component slots). The reading ADDS to the walk's
+  // (the walk's own edges are all kept: a value is read by each of its readings).
+  componentRead: () => true,
+  // [P3, P4, R90g] A type with ANY construct signature is a class (React constructs it and renders what its `render` returns): `tagReturns` reads it as `unknown` beside every other reading the type has, even where it also has a
+  // call signature or a lazy's `_result` (`Object.assign(RawClass, Page)`, a mixin `A & B`: React sees the class), and an app function read through its own signature has none.
+  classRead: () => true,
 };
 
 /** The type services of a lint, or a loud failure: this rule reads types. @param {import("eslint").Rule.RuleContext} context */
@@ -348,16 +364,24 @@ const rawFlow = {
     const fn = { ...FN, ...(option === undefined ? undefined : (MUTATIONS[option] ?? ROW_MUTATIONS[option])) };
     const reactFile = program.getSourceFiles().find((file) => /node_modules[\\/]@types[\\/]react[\\/]index\.d\.ts$/u.test(file.fileName));
     const reactModule = reactFile === undefined ? undefined : checker.getSymbolAtLocation(reactFile);
-    const element = reactModule === undefined ? undefined : checker.getExportsOfModule(reactModule).find((symbol) => symbol.name === "ReactElement");
-    if (element === undefined) {
-      throw new Error("display/raw-flow needs @types/react (ReactElement)");
+    const reactExports = reactModule === undefined ? [] : checker.getExportsOfModule(reactModule);
+    const element = reactExports.find((symbol) => symbol.name === "ReactElement");
+    const exotic = reactExports.find((symbol) => symbol.name === "ExoticComponent");
+    const forwarded = reactExports.find((symbol) => symbol.name === "ForwardRefExoticComponent");
+    // A release of @types/react without one of them fails the rule closed: a wrapper's inherited signature, and a `forwardRef`'s type, are found by these declarations alone.
+    if (element === undefined || exotic === undefined || forwarded === undefined) {
+      throw new Error("display/raw-flow needs @types/react (ReactElement, ExoticComponent, ForwardRefExoticComponent)");
     }
+    /** @type {readonly ts.Node[]} */
+    const exoticDeclarations = declarationsOf(exotic).filter(inPackage);
+    /** @type {readonly ts.Node[]} */
+    const forwardedDeclarations = declarationsOf(forwarded).filter(inPackage);
     /** @type {WeakMap<ts.Type, boolean>} */
     const slots = new WeakMap();
     /** @type {WeakMap<ts.Type, boolean>} */
     const holdsCache = new WeakMap();
     // The kit is filled below, member by member, as the readers that need one another are defined.
-    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element) } });
+    const k = /** @type {Kit} */ ({ checker, program, brands: BRANDS.map(({ type }) => type), lib: inPackage, react: { element: checker.getDeclaredTypeOfSymbol(element), exotic: exoticDeclarations, forwarded: forwardedDeclarations } });
     k.slot = (type) => {
       let found = slots.get(type);
       if (found === undefined) {
@@ -583,6 +607,20 @@ const rawFlow = {
           }
         }
         return;
+      }
+      // [R90g] A component value (not called) handed to a component target is ALSO read as a tag is read (`tagReturns`: every reading it permits, its `_result`, its `type`, its app-declared call
+      // signatures' returns, `unknown` for a construct signature) against what the target returns. This ADDS to the walk below, which still reads every edge of the value (the app-declared signatures, the
+      // properties, the index signatures, what it yields, the library's reading): a merged value is read by each of its readings. A `Context` (exempt by type, as at a tag) and an app function (read
+      // through its own signature) add nothing.
+      if (fn.componentRead() && fn.componentTarget(k, target)) {
+        const returned = componentReturns(source);
+        if (returned !== undefined) {
+          for (const from of returned) {
+            for (const to of targetReturns(k, target)) {
+              yield ["return", from, to, "a component that returns "];
+            }
+          }
+        }
       }
       for (const sourceSignature of source.getCallSignatures()) {
         for (const targetSignature of target.getCallSignatures()) {
@@ -816,12 +854,22 @@ const rawFlow = {
         /** @type {unknown} */ (params[0]) === fieldOf(property, "parent")
       );
     };
-    // [P3] The reading of an exotic tag: per union member, through a constraint, a package `_result`, a package `type`, else the call signatures' returns.
+    // [P3] The reading of an exotic tag, and (R90g) of a component value: per union member, through a constraint, EVERY reading the member permits: a package `_result`, a package `type`, the call signatures' returns (all of them where it has
+    // neither, the app-declared ones beside either), and `unknown` for a construct signature.
     /** @param {ts.Type} type @param {string} name */
     const pkgProp = (type, name) => {
       const property = checker.getPropertyOfType(type, name);
       return property !== undefined && declarationsOf(property).some(inPackage) ? property : undefined;
     };
+    // The call signature a wrapper inherits: declared by React's `ExoticComponent` (a lazy's and a memo's alike), compared by its declaration node, never by a name.
+    /** @param {ts.Signature} signature */
+    const inherited = (signature) => {
+      const parent = declarationOf(signature)?.parent;
+      return parent !== undefined && k.react.exotic.includes(parent);
+    };
+    // Whether a type carries `ForwardRefExoticComponent`'s own member (`propTypes`, which `FunctionComponent` and the wrappers do not declare): a `forwardRef`'s type, by declaration.
+    /** @param {ts.Type} member */
+    const forwardRef = (member) => declarationsOf(checker.getPropertyOfType(member, "propTypes")).some((declaration) => k.react.forwarded.includes(declaration.parent));
     /** @param {ts.Type} type @param {Set<ts.Type>} [seen] @returns {ts.Type[]} */
     const tagReturns = (type, seen = new Set()) =>
       membersOf(type).flatMap((member) => {
@@ -836,14 +884,53 @@ const rawFlow = {
         const lazy = pkgProp(member, "_result");
         const inner = pkgProp(member, "type");
         const calls = member.getCallSignatures();
+        // Every reading the member permits, not the first that matches (React dispatches on `typeof type === 'function'`, then `prototype.isReactComponent`, not on `$$typeof`): the package's `_result`, the package's
+        // `type` (a wrapper with a call signature), EVERY call signature but the one the wrapper itself inherits (`ExoticComponent`'s `(props) => ReactNode`, found by its declaration: a merged value
+        // `Object.assign(encodeURIComponent, memo(Page))` is read by its text-returning function too, an app's, a package's or the default lib's), and, for any construct signature, `unknown`. A wrapper that
+        // carries a `forwardRef`'s type besides (`Lazy & ForwardRefExoticComponent`) shares that inherited signature and cannot be told from it: read as `unknown`, fail closed (a `forwardRef` is refused whatever its body).
+        const wrapped = (lazy !== undefined && fn.tagLazy()) || (inner !== undefined && calls.length > 0 && fn.tagInner());
+        /** @type {ts.Type[]} */
+        const readings = [];
         if (lazy !== undefined && fn.tagLazy()) {
-          return tagReturns(typeOf(lazy), seen);
+          for (const returned of tagReturns(typeOf(lazy), seen)) {
+            readings.push(returned);
+          }
         }
         if (inner !== undefined && calls.length > 0 && fn.tagInner()) {
-          return tagReturns(typeOf(inner), seen);
+          for (const returned of tagReturns(typeOf(inner), seen)) {
+            readings.push(returned);
+          }
         }
-        return calls.length > 0 ? calls.map((signature) => signature.getReturnType()) : [checker.getUnknownType()]; // a construct-only type, any, or a type with neither: nothing read, so refused
+        for (const signature of calls) {
+          if (!wrapped || !inherited(signature)) {
+            readings.push(signature.getReturnType());
+          }
+        }
+        if (wrapped && forwardRef(member)) {
+          readings.push(checker.getUnknownType());
+        }
+        if (fn.classRead() && member.getConstructSignatures().length > 0) {
+          readings.push(checker.getUnknownType());
+        }
+        return wrapped || readings.length > 0 ? readings : [checker.getUnknownType()]; // any, or a type with no reading: nothing read, so refused (a wrapper whose inner type is seen already reads nothing more)
       });
+    // [R90g] What a component VALUE of `source` returns where the walk relates it to a component target, or `undefined` where the walk below reads it: a type with no call or
+    // construct signature is no component value; a `Context` is exempt by type (as `exemptTag` exempts it at a tag; the walk below still reads its parameter, which at a target of `any` props is opaque and refused); an app function (every call signature app-declared, no package
+    // `_result` or `type`, no construct signature) is read through its own signature. All the rest (a package's value, a lazy, a memo, a class, an exotic) is read by `tagReturns`.
+    /** @param {ts.Type} source @returns {ts.Type[] | undefined} */
+    const componentReturns = (source) => {
+      const parts = membersOf(source);
+      if (!parts.some((member) => member.getCallSignatures().length > 0 || member.getConstructSignatures().length > 0)) {
+        return undefined;
+      }
+      const context = parts.every((member) => {
+        const named = /** @type {ts.Symbol | undefined} */ (member.aliasSymbol ?? member.symbol);
+        return named?.name === "Context" && declarationsOf(named).some(inPackage);
+      });
+      const calls = source.getCallSignatures();
+      const own = calls.length > 0 && calls.every((signature) => !fn.signatureSkip(k, signature)) && pkgProp(source, "_result") === undefined && pkgProp(source, "type") === undefined && !(fn.classRead() && source.getConstructSignatures().length > 0);
+      return context || own ? undefined : tagReturns(source);
+    };
     // [P2] `.call/.apply/.bind`: the arguments read against the parameters of the receiver's signatures (a package receiver's too; overloads: every one).
     // `Function.prototype.call.call(f, this, ...a)` (the receiver is itself a `.call`/`.apply`; so is `.call.bind(f, this, ...a)`): `f` is the first argument and the rest is read as `f.call(this, ...a)`.
     /** @param {ts.Node} e @returns {{ kind: string, recv: ts.Node, args: readonly ts.Node[] } | null} */
