@@ -23,3 +23,25 @@ for a clock, on a busy runner as well as an idle one, and choose the line from t
 
 Source: #121 (round 4: a 5 s bound lets a lean quadratic walk pass) and PR 210 (rounds 1 to 3, one class of
 major each round).
+
+# Tests of a rule over a class of inputs
+
+Where a rule claims to hold for a class (every shape of type a reader can meet, every signature that can sit
+beside a wrapper), a fix keyed on the shape a finding showed does not close it: the next round finds the next
+shape (PR 216: iterable containers, then other library generics, then derived types; PR 217: one reading of a
+merged value, then an early return, then a skipped signature, then the oracle sharing the rule's own predicate).
+Write the class test before the fix, and fix the class on the first finding.
+
+- Enumerate the domain from its source (the checker's exports of a package, the default lib's callables, a
+  grid of every position and every part), not from the shapes found so far, and state its size.
+- Take the expected verdict from a closed form or from running code (`typeof` at run time), never from the
+  rule's own predicate; say in the header what the oracle still shares with the rule.
+- Assert where a refusal sits (the slot or tag itself): a refusal at an argument for another reason is not
+  a kill.
+- Hold a differential: a variant that reads less must never refuse more (monotonicity against the base).
+- A placement the compiler rejects is counted `invalid`, not a probe, and every compiler code but the
+  allowed one is asserted absent.
+- A mutant gate has an identity check (the unmutated rule passes every probe), counts a crash as a harness
+  error, never a kill, and a mutant the corpus leaves alive gets its probe in the same commit.
+
+Source: PR 216 (rounds 1 to 3) and PR 217 (rounds 1 to 4, the cap round and its verification round).
