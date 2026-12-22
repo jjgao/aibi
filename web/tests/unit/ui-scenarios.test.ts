@@ -58,7 +58,7 @@ const EXCLUDED = new Set([
   "dashboard.spec.ts: pin chart, save, clear, load, and delete dashboard",
 ]);
 /** The questions that are about the whole list, so no row has to name them. */
-const WHOLE_LIST = new Set(["d2", "p"]);
+const WHOLE_LIST = new Set(["p"]);
 const DISPOSITIONS = new Set(["same", "adapted", "out", "open"]);
 const OWNER_ANSWER = /^owner: https:\/\/github\.com\/jjgao\/aibi\/(issues|pull)\/\d+#issuecomment-\d+$/;
 
@@ -87,7 +87,7 @@ function scenarios(): Scenario[] {
 }
 
 const members = (cell: string): string[] => (cell === "" ? [] : cell.split(",").map((member) => member.trim()));
-const questions = (): string[] => [...list.matchAll(/^- \*\*([a-z]\d?):\*\*/gm)].map((match) => match[1] as string);
+const questions = (): string[] => [...list.matchAll(/^- \*\*([a-z]\d*):\*\*/gm)].map((match) => match[1] as string);
 const escaped = (text: string): string => text.replace(/[.]/g, "\\.");
 
 /** Whether SPEC (or, for a row id, the display table) holds what a `settled by` member names. */
@@ -112,6 +112,8 @@ describe("the scenario list", () => {
     expect.hasAssertions();
     const found = scenarios();
     expect(found.map((scenario) => scenario.test)).toEqual(BIAI);
+    // A row outside the one table would be read by no other test here.
+    expect(list.match(/^\| S\d+ /gm)).toHaveLength(found.length);
     expect(found.map((scenario) => scenario.id)).toEqual(BIAI.map((_, index) => `S${String(index + 1).padStart(2, "0")}`));
     expect(BIAI).toHaveLength(40);
   });
@@ -137,12 +139,13 @@ describe("the scenario list", () => {
 
   it("leaves a scenario open only where nothing has decided it", () => {
     expect.hasAssertions();
-    for (const { id, test, disposition, settled, decided, question } of scenarios()) {
+    for (const { id, test, disposition, settled, decided, drops, question } of scenarios()) {
       const answered = OWNER_ANSWER.test(decided);
       expect(answered || decided === "proposed" || decided === "§15", `${id}: ${decided}`).toBe(true);
       if (disposition === "open") {
         expect([settled, decided], id).toEqual(["none", "proposed"]);
         expect(question, id).not.toBe("");
+        expect(drops, id).toBe("none");
       } else if (settled === "none") {
         expect(answered, id).toBe(true);
       }
@@ -166,9 +169,17 @@ describe("the scenario list", () => {
     }
   });
 
+  it("defines each shared loss it names, and names each it defines", () => {
+    expect.hasAssertions();
+    const defined = [...list.matchAll(/^- \*\*([A-Z]{2,}):\*\*/gm)].map((match) => match[1] as string);
+    const named = new Set(scenarios().flatMap((scenario) => scenario.drops.split(";").map((drop) => drop.trim()).filter((drop) => /^[A-Z]{2,}$/.test(drop))));
+    expect([...named].sort()).toEqual([...defined].sort());
+  });
+
   it("asks each question it lists, and lists each it asks", () => {
     expect.hasAssertions();
     const listed = questions();
+    expect(new Set(listed).size).toBe(listed.length);
     const named = new Set(scenarios().flatMap((scenario) => members(scenario.question)));
     for (const question of named) {
       expect(listed).toContain(question);

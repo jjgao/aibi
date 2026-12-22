@@ -25,8 +25,7 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 
 ## Shared losses
 
-- **AUTO:** opening a table draws a chart for every column, unasked.
-- **PLOTLY:** the charts are Plotly's.
+- **AUTO:** opening a table draws a Plotly chart for every column, unasked.
 - **CHIPS:** an "Active Filters:" row of removable chips.
 - **CLICK:** a filter is made by clicking a chart.
 - **TABS:** a dataset's tables, and its dashboard, are tabs.
@@ -40,9 +39,9 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S01 | advanced-filters.spec.ts: numeric range filter with custom min/max | adapted | §15, §6.4 | proposed | a range condition in the builder | the chart card's From/To popover; CHIPS; TOTALS; AUTO | M5.3-rest | | |
 | S02 | advanced-filters.spec.ts: NOT filter toggle on categorical filter | adapted | §15, §6.3 | proposed | negate a condition | a NOT badge toggled on a chip; CHIPS; CLICK; AUTO | M5.3-rest | | |
 | S03 | advanced-filters.spec.ts: remove individual filter via chip close button | adapted | §15 | proposed | remove a condition | the chip's close button; CHIPS; CLICK; AUTO | M5.3-min | | |
-| S04 | chart-types.spec.ts: histogram renders for numeric columns | adapted | §9.5, §8.5 | proposed | `summary.distribution`'s chart of a column | AUTO; PLOTLY | M5.C | R30 | |
-| S05 | chart-types.spec.ts: pie chart renders for categorical columns with few values | adapted | §9.5, §8.5 | proposed | the server's chart of categories | a pie; AUTO; PLOTLY | M5.C | R30 | |
-| S06 | chart-types.spec.ts: bar chart renders for categorical columns with many values | adapted | §9.5, §8.5 | proposed | the server's chart of categories | a map as an alternative to the bars; AUTO; PLOTLY | M5.C | R30 | |
+| S04 | chart-types.spec.ts: histogram renders for numeric columns | adapted | §9.5, §8.5 | proposed | `summary.distribution`'s chart of a column | AUTO | M5.C | R30 | |
+| S05 | chart-types.spec.ts: pie chart renders for categorical columns with few values | adapted | §9.5, §8.5 | proposed | the server's chart of categories | a pie; AUTO | M5.C | R30 | |
+| S06 | chart-types.spec.ts: bar chart renders for categorical columns with many values | adapted | §9.5, §8.5 | proposed | the server's chart of categories | a map as an alternative to the bars; AUTO | M5.C | R30 | |
 | S07 | chart-types.spec.ts: map chart renders for geographic state columns | out | §15 | §15 | map charts are excluded; the test also passes on bars, which S06 covers | none | | | |
 | S08 | chart-types.spec.ts: charts respond to filter interactions | adapted | §15 | proposed | live counts and a new run | CLICK; CHIPS; TOTALS; a chart redrawn in place | M5.3-rest, M5.C | R40b | |
 | S09 | count-by.spec.ts: count-by dropdown shows parent table options for child table | adapted | §7.1 | proposed | the unit is chosen in the document | a count-by menu on each chart; AUTO | M5.3-min | | |
@@ -50,10 +49,10 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S11 | count-by.spec.ts: count-by selection persists after tab switch | adapted | §7.1 | proposed | the document holds the unit | TABS; the chart button's title; AUTO | M5.3-min | | |
 | S12 | count-by.spec.ts: count-by affects filter aggregation | adapted | §7.1, §9.2 | proposed | unit and aggregate stated in the document | CLICK; CHIPS; the chart button's title; AUTO | M5.3-rest | | |
 | S13 | count-by.spec.ts: switching count-by back to rows restores row counts | adapted | §7.1, §9.2 | proposed | change the unit back, or `count: "rows"` | the chart button's title; AUTO | M5.3-rest | | |
-| S14 | cross-table.spec.ts: filtering parent table filters child table | adapted | §6.1, §7.2 | proposed | a condition on a parent table's column; the readback states the path | TABS; CLICK; CHIPS; TOTALS; a "propagated from related tables" badge | M5.3-min | | |
-| S15 | cross-table.spec.ts: filtering child table filters parent table | adapted | §6.1, §6.5, §7.2 | proposed | an existence condition over the child table | TABS; CLICK; CHIPS; TOTALS; a "propagated from related tables" badge | M5.3-rest | | |
+| S14 | cross-table.spec.ts: filtering parent table filters child table | adapted | §6.1, §7.2 | proposed | a condition on a parent table's column; the readback states the path | TABS; CLICK; CHIPS; TOTALS; a "propagated from related tables" badge; AUTO | M5.3-min | | |
+| S15 | cross-table.spec.ts: filtering child table filters parent table | adapted | §6.1, §6.5, §7.2 | proposed | an existence condition over the child table | TABS; CLICK; CHIPS; TOTALS; a "propagated from related tables" badge; AUTO | M5.3-rest | | |
 | S16 | dashboard.spec.ts: pin chart, save, clear, load, and delete dashboard | out | §15 | §15 | dashboards are excluded | none | | | |
-| S17 | data-exploration.spec.ts: view charts | adapted | §9.5, §15 | proposed | dataset and column pages, and `summary.distribution` | AUTO; PLOTLY | M5.2-min, M5.C | | |
+| S17 | data-exploration.spec.ts: view charts | adapted | §9.5, §15 | proposed | dataset and column pages, and `summary.distribution` | AUTO | M5.2-min, M5.C | | |
 | S18 | data-exploration.spec.ts: filter by clicking chart | adapted | §15, A2 | proposed | add the condition in the builder | CLICK; CHIPS; AUTO | M5.3-rest | | |
 | S19 | data-exploration.spec.ts: clear filters | adapted | §15 | proposed | remove each condition | a single "Clear All"; CLICK; CHIPS; AUTO | M5.3-min | | |
 | S20 | data-exploration.spec.ts: tab switching | adapted | §15 | proposed | every table on one dataset page; a column's page and back | TABS; the empty-dashboard message; AUTO | M5.2-min | | |
@@ -72,11 +71,11 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S33 | settings.spec.ts: percentage labels toggle persists | open | none | proposed | a proportion shows its numerator and denominator whatever a setting says (R12) | none | | | g |
 | S34 | settings.spec.ts: view preference (chart/table) toggles and persists | open | none | proposed | | none | | | g |
 | S35 | spreadsheet-import.spec.ts: sheet preview | open | none | proposed | | none | | | j |
-| S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | proposed | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5 | | j |
+| S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | proposed | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5 | | d, j |
 | S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5 | | |
 | S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5 | | |
 | S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5 | | |
-| S40 | table-management.spec.ts: delete table | adapted | D239, D245 | proposed | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5 | | d2 |
+| S40 | table-management.spec.ts: delete table | adapted | D239, D245 | proposed | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5 | | d, d2 |
 
 ## Questions for the owner
 
