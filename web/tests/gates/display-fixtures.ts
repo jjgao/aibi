@@ -1111,7 +1111,7 @@ ${BROKEN}`),
   {
     name: "s142_blank_non_code_module",
     expected: ["empty-module", "no-test"],
-    why: "X11: a row whose module is a blank file that is no code (R95's docs/ui-scenarios.md before it is written): blank is empty, and the row's test does not import it",
+    why: "X11: a row whose module is a blank file that is no code (a document named as a module, before it is written): blank is empty, and the row's test does not import it",
     sharedRun: true,
     edit: (tree) => {
       swap(tree, "src/display/rows.ts", `module: "src/dataset/Datasets.tsx"`, `module: "docs/list.md"`);

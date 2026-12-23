@@ -18,7 +18,8 @@
  * (`test`). A row is **built** when its module exists; from then on the gate requires that the
  * module has a value export statement of its own and a passed test titled `<id>: …`, a literal `it`/`test` call in `test`,
  * which imports `module`. A module named here and not yet written is the owner's plan, and the
- * owner's pull request may move it (an edit of this table, reviewed like any other).
+ * owner's pull request may move it (an edit of this table, reviewed like any other), as may an earlier one
+ * that says why in D427.
  *
  * **Owners are pull requests, in landing order** (`OWNERS`): a built row of an owner fails the gate
  * while any owner before it has a row not built, so 2b-1L's lint lands before M5.2 renders data,
@@ -1055,11 +1056,11 @@ export const ROWS: readonly Row[] = [
   {
     id: "R95",
     basis: "spec statement",
-    must: "The in-scope subset of biai's end-to-end scenarios is listed in `docs/ui-scenarios.md` and passes (§15's exit criterion for M5; the file does not exist yet, O-3).",
+    must: "(§15) The in-scope subset of biai's end-to-end scenarios is listed in `docs/ui-scenarios.md` and passes. (D427's own) No scenario is `open`, and every one is decided by §15 or by the owner's comment, none `proposed`; the module maps exactly the `same` and `adapted` ids, each to one literal call of its title with just a title and a function, whose callee is `test` or `it` as imported and never redeclared, inside nothing but plain `describe` or `test.describe` blocks, in a file that names no `skip`, `skipIf`, `runIf`, `fixme`, `fail`, `todo` or `only`. What kind of test passes is the list's question p. Not covered: a skip under a computed name, or made by an imported helper or fixture, by configuration or by project.",
     screens: ["all"],
-    spec: ["§15"],
+    spec: ["§15", "D427"],
     owner: "M5.6",
-    module: "../docs/ui-scenarios.md",
+    module: "e2e/scenarios.ts",
     test: "tests/unit/ui-scenarios.test.ts",
   },
 ];
