@@ -59,8 +59,9 @@
  *     `import.meta.glob` in `src/`.
  * (e) **No operator module in the catalogue entry (D423).** The closure of `index.html` holds no
  *     module of `OPERATOR_ONLY`: the page's operator client (`src/api/operator.ts`, whose module
- *     installs listeners and which holds the curator token), its factory (`src/api/curator.ts`)
- *     and the operator entry's modules (`src/operator/`).
+ *     installs listeners and which holds the curator token), its factory (`src/api/curator.ts`),
+ *     the operator screens' seam, its table and its link (`src/api/reads.ts`,
+ *     `src/api/generated/operator-shapes.ts`, `src/api/link.ts`; D462) and the operator entry's modules (`src/operator/`).
  *
  * (f) **Which modules ship (D427).** Every module in the closure of a document that is under
  *     `src/` outside `src/api/` (the seam, which (d) holds to `API_MODULES`) and is code is named by
@@ -436,9 +437,16 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
 ]);
 
 /** The modules the catalogue entry's graph may not hold (D423): the operator's client, whose
- * module installs listeners on the page and holds the curator token, and the operator entry's
- * own modules. */
-export const OPERATOR_ONLY: readonly string[] = ["src/api/operator.ts", "src/api/curator.ts", "src/operator"];
+ * module installs listeners on the page and holds the curator token, the operator screens' seam with
+ * its table and its link (D462), and the operator entry's own modules. */
+export const OPERATOR_ONLY: readonly string[] = [
+  "src/api/operator.ts",
+  "src/api/curator.ts",
+  "src/api/reads.ts",
+  "src/api/link.ts",
+  "src/api/generated/operator-shapes.ts",
+  "src/operator",
+];
 
 /** The file a module id loads from, relative to the project: its id up to the first `?` or `#`,
  * `null` when that is no path inside the project. */
