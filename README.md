@@ -54,6 +54,7 @@ uv run aibi import library /absolute/path/in/imports/library
 uv run aibi queue library
 uv run aibi session open library
 uv run aibi session confirm library members /fields/primary_key
+uv run aibi changes library                            # everything the draft changes
 uv run aibi session publish library
 uv run aibi status
 ```
