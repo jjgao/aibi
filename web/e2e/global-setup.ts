@@ -40,8 +40,9 @@ const FIXTURES = path.join(WEB, "..", "fixtures");
  * catalogue and dataset screens (D431), the orchard (`fixtures/orchard`) and the hostile headers
  * (`fixtures/hostile`, with a second file made here: a hostile file name, a table's label, D440),
  * and, for the result screen (D435), the hostile values (`fixtures/hostile_values`), each without
- * its README. */
-export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values"] as const;
+ * its README; for the operator screens (D462), a dataset that is given proposals and one whose only
+ * release is withdrawn. */
+export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone"] as const;
 
 /** The datasets copied from a directory of `fixtures/` of the same name. */
 const COPIED: ReadonlySet<string> = new Set(["library", "orchard", "hostile", "hostile_values"]);

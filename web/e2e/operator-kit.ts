@@ -45,6 +45,15 @@ export async function unlock(page: Page, token: string, name = "e2e operator"): 
   await page.getByRole("button", { name: "Unlock" }).click();
 }
 
+/** The shell's words of an unlocked page, and the operator screens' first read ended: every unlock mounts
+ * them, and they read the datasets once (D462), so a test that counts, holds or aborts a request
+ * of `/operator/datasets` waits for that one first. */
+export async function unlocked(page: Page): Promise<void> {
+  await expect(status(page)).toHaveText(SHELL.unlocked);
+  await expect(page.locator('section[aria-label="datasets"]')).toHaveCount(1);
+  await expect(page.locator('section[aria-label="datasets"]')).not.toContainText("Reading…");
+}
+
 export interface Shown {
   readonly kind: string;
   readonly status: string;
@@ -282,12 +291,13 @@ export function consoleOf(page: Page): string[] {
 /** Tell the watcher what the operator matrix expects: each refusal by URL and status, and a
  * `requestfailed` for each operator URL (Chromium 141 reports a share of `/operator/` answers it
  * delivered in full, 200s among them, as `net::ERR_ABORTED` to Playwright, D423; the page's
- * `fetch` resolved and read each body, which the outcome shows). */
+ * `fetch` resolved and read each body, which the outcome shows). The two requests every unlock makes,
+ * the CSRF token's and the screens' first read, are among them. */
 export function expectOperator(watcher: Watcher, origin: string, refusals: readonly (readonly [string, number])[], paths: readonly string[]): void {
   for (const [route, code] of refusals) {
     watcher.expect(`${origin}${route}`, code);
   }
-  for (const route of new Set([...paths, ...refusals.map(([found]) => found), "/operator/csrf"])) {
+  for (const route of new Set([...paths, ...refusals.map(([found]) => found), "/operator/csrf", "/operator/datasets"])) {
     watcher.expect(`${origin}${route}`, "failed");
   }
 }
