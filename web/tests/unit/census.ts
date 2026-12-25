@@ -338,6 +338,7 @@ export const EXEMPT: readonly (readonly [module: string, word: string, reason: s
   ["src/api/text.tsx", "table", "a grammar's name"],
   ["src/api/text.tsx", "column", "a grammar's name"],
   ["src/api/text.tsx", "cut", "a visible form's name"],
+  ...(["text", "number", "list", "map", "null"] as const).map((kind) => ["src/api/text.tsx", kind, "a kind of jsonOf's (R98), which no result shows"] as const),
   ["src/layout/Caveat.tsx", "caveat info", "a class name (SEVERITY_CLASS)"],
   ["src/layout/Caveat.tsx", "caveat warn", "a class name (SEVERITY_CLASS)"],
   ["src/layout/Caveat.tsx", "caveat block", "a class name (SEVERITY_CLASS)"],
