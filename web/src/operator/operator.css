@@ -1,0 +1,47 @@
+.curation {
+  border-top: 1px solid #ccc;
+  margin-top: 1.5em;
+}
+.curation .meta,
+.curation .note,
+.curation .session {
+  color: #555;
+}
+.curation .session.open,
+.curation .stale {
+  color: #8a4b00;
+}
+.curation .state,
+.curation .rest {
+  font-style: italic;
+}
+.curation .title,
+.curation .place {
+  font-weight: bold;
+}
+.curation .status {
+  font-weight: bold;
+}
+.curation .dataset,
+.curation .entry {
+  border-top: 1px solid #ddd;
+  margin: 1em 0;
+}
+.curation .release {
+  margin: 0.25em 0;
+}
+.curation .effect {
+  margin: 1em 0;
+}
+.json {
+  display: inline;
+}
+.json-list,
+.json-map {
+  border-left: 1px solid #ddd;
+  margin: 0.25em 0 0.25em 0.5em;
+  padding-left: 0.75em;
+}
+.json .key {
+  font-weight: bold;
+}

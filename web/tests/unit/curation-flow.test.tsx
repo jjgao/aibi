@@ -1,0 +1,263 @@
+/**
+ * Where the person goes in the operator screens, and what is asked on the way (D462): every place reached
+ * through the page's own client and seam, each request by its URL, in order and once; what each of a
+ * queue's two reads shows alone; and that an earlier read's answer never reaches a later place.
+ *
+ * Mutants: a queue opened without its state, or the state read twice; the latest queue for a chosen
+ * release, or another release's; a re-read that asks both; a place kept by its component when it
+ * changes (an earlier answer shown for the next); one read's failure hiding the other's answer; the queue
+ * as of a release read from the list's node; the deadline read as an answer; the shell keeping the screens
+ * mounted through a lock (a read answered just before it settles as read just after it).
+ */
+import { act } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { operator } from "../../src/api/operator";
+import { readDatasets } from "../../src/api/reads";
+import { DEADLINE_MS } from "../../src/catalogue/load";
+import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
+
+const LIST = "/operator/datasets";
+const DATASET = "/operator/datasets/d";
+const QUEUE = "/operator/datasets/d/queue";
+const AT = "/operator/datasets/d/queue?release=2";
+const BESIDE = bare("The dataset's session, read separately from this queue; it may have changed in between:");
+const SESSION = bare("opened by operator:Ada Lovelace");
+const SHOWN = bare("Its values are this release's, not an open draft's.");
+const PENDING = "Reading…";
+
+const count = (text: string, part: string): number => text.split(part).length - 1;
+
+describe("where the person goes", () => {
+  it("asks for each place's reads once, by its URL, and offers each place's ways on", async () => {
+    const page = server();
+    const shown = await opened();
+    const asked = (): string[] => page.sent.splice(0).map(({ url, method }) => `${method} ${url}`);
+    const ways = (): string[] => [...shown.container.querySelectorAll(".curation button")].map((button) => button.textContent);
+    const at = (): string => shown.container.querySelector("h2")?.textContent ?? "";
+    expect([at(), asked(), ways()]).toEqual(["Datasets", [`GET ${LIST}`], ["Open", "Read again"]]);
+    await press(shown.container, "Read again");
+    expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
+    await press(shown.container, "Open");
+    expect([at(), asked(), ways()]).toEqual(["Dataset", [`GET ${DATASET}`], ["All datasets", "Queue", "Queue as of this release", "Read again"]]);
+    await press(shown.container, "Read again");
+    expect(asked()).toEqual([`GET ${DATASET}`]);
+    await press(shown.container, "Queue");
+    expect([at(), asked().sort()]).toEqual(["Curation queue", [`GET ${DATASET}`, `GET ${QUEUE}`]]);
+    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Read again", "Read again"]);
+    expect(bare(shown.words())).not.toContain(bare("This queue is as of a release you chose."));
+    // Each of the two reads is asked again alone.
+    await press(shown.container, "Read again", 0);
+    expect(asked()).toEqual([`GET ${DATASET}`]);
+    await press(shown.container, "Read again", 1);
+    expect(asked()).toEqual([`GET ${QUEUE}`]);
+    await press(shown.container, "This dataset");
+    expect([at(), asked()]).toEqual(["Dataset", [`GET ${DATASET}`]]);
+    await press(shown.container, "Queue as of this release");
+    expect([at(), asked().sort()]).toEqual(["Curation queue", [`GET ${DATASET}`, `GET ${AT}`]]);
+    expect(bare(shown.words())).toContain(bare("This queue is as of a release you chose."));
+    await press(shown.container, "Read again", 1);
+    expect(asked()).toEqual([`GET ${AT}`]);
+    await press(shown.container, "All datasets");
+    expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
+    page.end();
+  });
+
+  it("shows each of a queue's two reads where it stands, whatever became of the other", async () => {
+    const outcomes = {
+      read: brief,
+      pending: never,
+      refused: () => reply(409, WITHDRAWN),
+      unreadable: () => reply(200, "{}"),
+      unknown: () => Promise.reject(new TypeError("Failed to fetch")),
+    } as const;
+    const WORDS = {
+      read: "",
+      pending: PENDING,
+      refused: bare("The request was refused."),
+      unreadable: bare("this page cannot read the answer"),
+      unknown: bare("Nothing is known of this read: no answer came from the server."),
+    } as const;
+    const names = Object.keys(outcomes) as (keyof typeof outcomes)[];
+    for (const state of names) {
+      for (const queue of names) {
+        const page = server();
+        page.answer = brief;
+        const shown = await opened();
+        await press(shown.container, "Open");
+        page.answer = (url) => outcomes[url === DATASET ? state : queue](url);
+        await press(shown.container, "Queue");
+        const beside = bare(shown.container.querySelector(".beside")?.textContent ?? "");
+        const whole = bare(shown.container.querySelector(".curation")?.textContent ?? "");
+        const rest = whole.replace(beside, "");
+        const at = `the state ${state}, the queue ${queue}`;
+        expect(beside.startsWith(BESIDE), at).toBe(true);
+        expect([beside.includes(SESSION), beside.includes(SHOWN), beside.includes(WORDS[state])], at).toEqual([state === "read", false, true]);
+        expect([rest.includes(SHOWN), rest.includes(SESSION), rest.includes(WORDS[queue])], at).toEqual([queue === "read", false, true]);
+        page.end();
+      }
+    }
+  });
+
+  it("an answer of an earlier place never reaches a later one, nor an earlier read a later one of the same place", async () => {
+    const page = server();
+    page.answer = brief;
+    const shown = await opened();
+    // The dataset's first read waits; the person leaves for the list, comes back, and a new read answers.
+    const waiting: ((response: Response) => void)[] = [];
+    page.answer = () => new Promise((resolve) => waiting.push(resolve));
+    await press(shown.container, "Open");
+    expect(waiting).toHaveLength(1);
+    page.answer = brief;
+    await press(shown.container, "All datasets");
+    await act(async () => {
+      waiting[0]?.(reply(200, STATE.replace("Ada Lovelace", "Late Answer")));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(shown.words()).not.toContain("Late Answer");
+    expect(shown.container.querySelector("h2")?.textContent).toBe("Datasets");
+    // The same place, opened again while its earlier read still waits.
+    page.answer = () => new Promise((resolve) => waiting.push(resolve));
+    await press(shown.container, "Open");
+    page.answer = brief;
+    await press(shown.container, "All datasets");
+    await press(shown.container, "Open");
+    expect(shown.words()).toContain("Ada Lovelace");
+    await act(async () => {
+      waiting[1]?.(reply(200, STATE.replace("Ada Lovelace", "Late Answer")));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(waiting).toHaveLength(2);
+    expect(shown.words()).toContain("Ada Lovelace");
+    expect(shown.words()).not.toContain("Late Answer");
+    page.end();
+  });
+
+  it("a lock at any point between an answer's arrival and its render leaves nothing of the answer, in the page or in its state", async () => {
+    // The client may still settle a read as read for a few microtasks after a lock, when its answer
+    // came just before: the screens are what drops it, by being unmounted. So the lock is made after
+    // each number of microtasks, from the answer's arrival to well past its settling.
+    const LATE = "Late Answer";
+    expect(DATASETS).toContain("Ada Lovelace");
+    const late = (): Response => reply(200, DATASETS.replaceAll("Ada Lovelace", LATE));
+    let settledReadAfterTheLock = 0;
+    let settledReadBefore = 0;
+    for (let turns = 0; turns <= 80; turns += 1) {
+      const page = server();
+      const waiting: ((response: Response) => void)[] = [];
+      page.answer = () => new Promise((resolve) => waiting.push(resolve));
+      const shown = await opened();
+      let locked = false;
+      // The control: the same read beside the screens' own, answered with it.
+      const beside = readDatasets().then(({ kind }) => {
+        if (kind === "ok") {
+          settledReadAfterTheLock += locked ? 1 : 0;
+          settledReadBefore += locked ? 0 : 1;
+        }
+      });
+      await settle(1);
+      expect(waiting).toHaveLength(2);
+      await act(async () => {
+        waiting.forEach((resolve) => {
+          resolve(late());
+        });
+        for (let turn = 0; turn < turns; turn += 1) {
+          await Promise.resolve();
+        }
+        operator.forget();
+        locked = true;
+      });
+      await beside;
+      await settle(1);
+      expect(shown.words(), `${String(turns)} microtasks`).toContain("The token is forgotten.");
+      expect(shown.container.querySelectorAll(".curation"), `${String(turns)} microtasks`).toHaveLength(0);
+      expect(holding(shown.container, LATE), `${String(turns)} microtasks`).toBe(0);
+      // Unlocked again, the screens ask again and show nothing until they are answered.
+      await act(async () => {
+        await operator.unlock(TOKEN, "Ada");
+      });
+      await settle(1);
+      expect(shown.words(), `${String(turns)} microtasks`).toContain(PENDING);
+      expect(holding(shown.container, LATE), `${String(turns)} microtasks`).toBe(0);
+      page.end();
+    }
+    expect(settledReadAfterTheLock, "the sweep reaches a read that settles as read after the lock").toBeGreaterThan(0);
+    expect(settledReadBefore, "the sweep reaches past the read's settling").toBeGreaterThan(0);
+  }, 60_000);
+
+  it("keeps a place's paging to its mount: a re-read starts from the first step", async () => {
+    const page = server();
+    const many = JSON.stringify({ dataset: "d", latest: 1, labels: Array.from({ length: 150 }, (_, index) => ({ label: index + 1, manifest: `sha256:${"e".repeat(64)}`, status: "withdrawn" })), session: null });
+    page.answer = (url) => (url === DATASET ? reply(200, many) : brief(url));
+    const shown = await opened();
+    await press(shown.container, "Open");
+    await press(shown.container, "Show 100 more");
+    expect(shown.container.querySelectorAll(".release")).toHaveLength(150);
+    await press(shown.container, "Read again");
+    expect(shown.container.querySelectorAll(".release")).toHaveLength(100);
+    page.end();
+  });
+
+  it("a queue whose two reads both stall says so after the deadline, a third read waits for them, and a forget frees both places", async () => {
+    const page = server();
+    page.answer = brief;
+    const shown = await opened();
+    await press(shown.container, "Open");
+    page.answer = never;
+    page.sent.splice(0);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        buttons(shown.container, "Queue")[0]?.click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(count(shown.words(), PENDING)).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(DEADLINE_MS - 1);
+      });
+      expect(count(shown.words(), PENDING)).toBe(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(count(shown.words(), "No answer came within 45 seconds. Nothing is known of this read.")).toBe(2);
+      expect(page.sent).toHaveLength(2);
+      // Both places of the tab's queue are taken: another read is not sent.
+      await act(async () => {
+        buttons(shown.container, "Read again")[1]?.click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(page.sent).toHaveLength(2);
+      expect(count(shown.words(), PENDING)).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    await press(shown.container, "Forget the token");
+    expect(shown.words()).toContain("The token is forgotten.");
+    // Unlocked again, two reads at a time are sent and answered: neither place is still taken.
+    page.answer = brief;
+    page.sent.splice(0);
+    const again = await opened();
+    await press(again.container, "Open");
+    await press(again.container, "Queue");
+    expect(page.sent.map(({ url }) => url).filter((url) => url === QUEUE)).toHaveLength(1);
+    expect(bare(again.words())).toContain(SHOWN);
+    expect(bare(again.words())).toContain(SESSION);
+    page.end();
+  });
+
+  it("a dataset with releases all withdrawn is listed and opened, and has no queue to ask for", async () => {
+    const page = server();
+    const gone = JSON.stringify({ dataset: "gone", latest: null, labels: [{ label: 1, manifest: `sha256:${"f".repeat(64)}`, status: "withdrawn" }], session: null });
+    page.answer = (url) => reply(200, url === LIST ? `{"datasets":[${gone}]}` : gone);
+    const shown = await opened();
+    expect(bare(shown.words())).toContain(bare("gone No published release. Open No open session. @1 withdrawn"));
+    await press(shown.container, "Open");
+    expect(page.sent.map(({ url }) => url)).toEqual([LIST, "/operator/datasets/gone"]);
+    expect(bare(shown.words())).toContain(bare("Without one there is no curation queue."));
+    expect(buttons(shown.container, "Queue")).toHaveLength(0);
+    expect(buttons(shown.container, "Queue as of this release")).toHaveLength(0);
+    page.end();
+  });
+});

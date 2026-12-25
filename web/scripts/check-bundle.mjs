@@ -21,7 +21,10 @@
  *   393,303 B in 12, so 446,617 and 9, and 452,299 and 12; the e2e line later stood at 476,427 B
  *   and 13 files; at M5.2-rest-c-2 (D443) the column screen's lazy chunk is a file of its own:
  *   prod 431,084 B in 9 files before and 438,177 B in 10 after, e2e 443,270 B in 14, so only the
- *   files' caps rise, to 10 and 14, and the bytes' caps, 446,617 and 476,427, hold);
+ *   files' caps rise, to 10 and 14, and the bytes' caps, 446,617 and 476,427, hold; both again at
+ *   M5.5-min (D462), whose read-only operator screens are in the operator entry's chunk: prod
+ *   437,755 B in 10 files before and 465,466 B in 12 after, e2e 442,863 B in 14 before and 470,244 B
+ *   in 14 after, so 535,286 and 14, and 540,781 and 17);
  * - the build's own HTML holds no inline script or style (the server never serves it, but a build
  *   that writes one has code the policy would refuse);
  * - the harness's marker is absent from every script of a production build (`--mode prod`) and

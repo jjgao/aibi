@@ -67,7 +67,7 @@ import * as provenance from "../../src/api/provenance";
 import { FEEDS } from "../../src/api/provenance";
 import { Linter } from "./linter";
 import { appOptions, check, type Checked, WEB } from "./program";
-import { BUDGET, entries, PINS, receivers, ROOT_MODULES, surface } from "./surface";
+import { BUDGET, entries, GENERICS, PINS, receivers, ROOT_MODULES, surface } from "./surface";
 import { takes } from "./takers";
 
 const eslint = new Linter({
@@ -132,7 +132,7 @@ function surfaceProblems(checked: Checked): { problems: string[]; members: numbe
 
 const CURATOR = "src/api/curator.ts";
 const CURATOR_TEXT = readFileSync(path.join(WEB, CURATOR), "utf8");
-const PROBE = { "src/probe-surface.ts": "export * as operator from './api/operator';\nexport * as oracle from './api/oracle';\n" };
+const PROBE = { "src/probe-surface.ts": "export * as operator from './api/operator';\nexport * as oracle from './api/oracle';\nexport * as reads from './api/reads';\n" };
 const LAST = "  readonly queueAt: (label: JsonOut) => Promise<Outcome>;\n";
 /** `curator.ts`'s import of the box, whatever it names (a mutant adds a name to it). */
 const BOX_IMPORT = /^import \{[^}]*\} from "\.\/box";$/mu;
@@ -206,8 +206,9 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     expect(members).toBe(18);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "createCurator"]);
-    expect(inputs).toBe(21);
+    // The operator screens' seam's five (D462): its four reads and the door to their closed words.
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "wordOf", "createCurator"]);
+    expect(inputs).toBe(26);
     expect(Object.keys(PINS).sort()).toEqual([
       "createCurator(#0)",
       "createCurator(#1)",
@@ -219,7 +220,33 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.subscribe(#0)",
       "operator.takeOver(#0)",
       "operator.unlock(#2)",
+      "readDataset(#0)",
+      "readQueue(#0)",
+      "readQueueAt(#0)",
+      "wordOf(#0)",
     ]);
+    expect(Object.keys(GENERICS)).toEqual(["wordOf"]);
+  });
+
+  it.each([
+    ["the pinned generic with another signature", "vocabulary: K): WordOf<K> | null {", "vocabulary: K, _node?: K): WordOf<K> | null {", "wordOf: pinned to "],
+    ["the pinned generic whose place is no function's", "export function wordOf<", "export function wordsOf<", "wordOf: a pin no input meets"],
+    ["a second generic of the seam", "/** The curation queue of a dataset's latest release. */", "export function first<T>(node: T): T {\n  return node;\n}\n\n/** The curation queue of a dataset's latest release. */", "first: a generic signature"],
+    ["a read that takes a dataset's id unchecked", "export async function readQueue(dataset: DatasetId)", "export async function readQueue(dataset: DatasetId | ServerText)", "readQueue(#0): pinned to "],
+    ["a read that gives the raw body beside its outcome", "export async function readDatasets(): Promise<ReadOutcome<ReadAnswer<\"datasets\">>> {", "export async function readDatasets(): Promise<ReadOutcome<ReadAnswer<\"datasets\">> | { readonly raw: unknown }> {", "readDatasets()<>.raw: gives unknown"],
+  ])("the operator screens' seam is a root (D462): fails for %s", (_case, from, to, place) => {
+    const seam = readFileSync(path.join(WEB, "src/api/reads.ts"), "utf8");
+    expect(seam).toContain(from);
+    const problems = surfaceProblems(check({ ...PROBE, "src/api/reads.ts": seam.replace(from, to) })).problems;
+    expect(problems.filter((problem) => problem.startsWith(place))).not.toEqual([]);
+  });
+
+  it("a map of boxes is looked at by what it holds: one of functions is refused, and a map of texts is not (D462)", () => {
+    const seam = readFileSync(path.join(WEB, "src/api/reads.ts"), "utf8");
+    const given = (held: string): string[] =>
+      surfaceProblems(check({ ...PROBE, "src/api/reads.ts": `${seam}\nimport type { BoxedMap } from "./box";\nexport declare const held: BoxedMap<${held}>;\n` })).problems;
+    expect(given("(node: unknown) => string")).toEqual(["held{}(#0): takes unknown: neither a primitive nor pinned"]);
+    expect(given("ServerText")).toEqual([]);
   });
 
   it("the roots are the client's entries: every module of src/api/ a file outside it imports is the index (api-graph.test.ts) or a root", () => {

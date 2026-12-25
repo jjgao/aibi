@@ -353,6 +353,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
       importers: new Map([
         ["src/api/client.ts", "send's reader records a 2xx answer's feeding nodes through recorder, as decode makes them (D425)"],
         ["src/api/curator.ts", "the four flows read their id through idAt, the one function that reads a box's text, by a position's name (D425)"],
+        ["src/api/reads.ts", "the operator screens' seam finds the feeding nodes of an answer (FEEDS, nodesAt) to link each boxed one to its node (D462)"],
       ]),
     },
   ],
@@ -362,8 +363,29 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
       importers: new Map([
         ["src/operator/Shell.tsx", "the token's shell unlocks, shows and forgets the page's operator client (D423)"],
         ["src/harness/Harness.tsx", "the end-to-end harness drives the page's operator client for the matrix"],
+        ["src/api/reads.ts", "the operator screens' seam calls the client's four reads and nothing else of it (D462)"],
       ]),
     },
+  ],
+  [
+    "src/api/reads.ts",
+    {
+      importers: new Map([
+        ["src/operator/Curation.tsx", "the screens' one reader: the datasets, a dataset's state, its queue and the queue as of a release (D462)"],
+        ["src/operator/Datasets.tsx", "reads a release's status through wordOf (D462)"],
+        ["src/operator/Queue.tsx", "reads a field's status through wordOf (D462)"],
+        ["src/operator/Proposals.tsx", "reads a descriptor's kind through wordOf (D462)"],
+        ["src/operator/Notes.tsx", "reads a note's kind through wordOf (D462)"],
+      ]),
+    },
+  ],
+  [
+    "src/api/link.ts",
+    { importers: new Map([["src/api/reads.ts", "links each boxed node that feeds a request id to its decoded node, and hands the client that node back (D462)"]]) },
+  ],
+  [
+    "src/api/generated/operator-shapes.ts",
+    { importers: new Map([["src/api/reads.ts", "walks an operator answer against the operator's own table, and reads its closed vocabularies (D462)"]]) },
   ],
   [
     "src/api/typed.ts",
@@ -372,6 +394,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/index.ts", "re-exports the typed functions, their outcome and the boxed types: the seam (D426)"],
         ["src/api/oracle.ts", "the harness's oracle reads three public tools through the seam (D426)"],
         ["src/api/document.ts", "the document seam sends the document it writes through validateDocument, countCohort and runAnalysis, and asks walkedAs whether an answer is one the walk returned (D432)"],
+        ["src/api/reads.ts", "the operator screens' seam walks its answers and reads its refusals by the walk's own functions (walkWith, refusalsOf; D462)"],
       ]),
     },
   ],
@@ -387,10 +410,11 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     "src/api/text.tsx",
     {
       importers: new Map([
-        ["src/api/index.ts", "re-exports the takers of a server text, each pinned by its signature (D426), showText, the one door from a server text to the DOM, and idOfAddress, the address's (D428)"],
+        ["src/api/index.ts", "re-exports the takers of a server text, each pinned by its signature (D426), showText, the one door from a server text to the DOM, idOfAddress, the address's (D428), and isWhole and jsonOf, a curation pointer's and a descriptor value's (D462)"],
         ["src/api/numbers.ts", "largestOf breaks a tie by the Reason vocabulary's order, reading a key's member through kindOf (D430)"],
         ["src/api/format.tsx", "listOf finds a facet by its key through sameText (D430)"],
         ["src/api/document.ts", "optionsOf mints each choice through choiceFor and reads a datatype through kindOf, and documentOf reads each choice through choiceText (D432)"],
+        ["src/api/reads.ts", "wordOf reads a closed word of an operator's answer through memberIn (D462)"],
       ]),
     },
   ],

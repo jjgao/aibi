@@ -1,0 +1,377 @@
+/**
+ * The operator screens as a whole (D462): the four rows `src/operator/Curation.tsx` holds, each through
+ * the page's own client and seam against a fake server. Where the person can go, and what is asked on the
+ * way, is `curation-flow.test.tsx`'s; what each screen shows of an answer is its own row's test.
+ *
+ * Mutants: an unknown read said to be empty, or an unreadable one unknown; the last answer left beside
+ * the next read; a read asked again by itself; a reason's words given to another; the token written into
+ * a prop, a ref, a state or a box; a raw body read by a screen; a screen that imports the client; the
+ * screens left mounted on a lock, for one reason of six; an answer kept in a module.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { act, useRef, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+
+import { boxText } from "../../src/api/box";
+import { operator } from "../../src/api/operator";
+import type { ReadOutcome } from "../../src/api/reads";
+import { Text } from "../../src/layout/Text";
+import { Curation, type Held, Result } from "../../src/operator/Curation";
+import { LOCKED_WORDS } from "../../src/operator/Shell";
+import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, QUEUE, reply, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { render, type Rendered } from "./render";
+
+const AGAIN = "Read again";
+
+/** The places a person can stand in, each with the presses that lead to it from the list. */
+const PLACES: Readonly<Record<string, readonly string[]>> = {
+  list: [],
+  dataset: ["Open"],
+  queue: ["Open", "Queue"],
+  "queue as of a release": ["Open", "Queue as of this release"],
+};
+
+async function goTo(page: Rendered, place: string): Promise<void> {
+  for (const words of PLACES[place] ?? []) {
+    await press(page.container, words);
+  }
+}
+
+/** Texts of the fixture's answers, one of each at least on every place once it is read. */
+const OF_THE_ANSWERS = ["Ada Lovelace", "sha256:", "agent:helper", "visits", "importer:aibi"];
+
+/** Which of them a page still holds, in its DOM or in React's state. */
+function still(page: Rendered): string[] {
+  const held = heldTexts(page.container);
+  return OF_THE_ANSWERS.filter((text) => held.some((one) => one.includes(text)));
+}
+
+describe("the operator screens", () => {
+  it("R81: a read that gave no answer to show is said for what it is, never as an empty or an earlier answer, and is not sent again by itself", async () => {
+    expect.hasAssertions();
+    type Unknown = Extract<ReadOutcome<never>, { readonly kind: "unknown" }>["reason"];
+    type Unsent = Extract<ReadOutcome<never>, { readonly kind: "unsent" }>["what"];
+    const unknown: Readonly<Record<Unknown, string>> = {
+      network: "Nothing is known of this read: no answer came from the server.",
+      aborted: "Nothing is known of this read: it was ended before its answer came.",
+      interrupted: "Nothing is known of this read: its answer was cut off.",
+      tooLarge: "The answer is larger than this page reads, and reading again will not help. Use the aibi command line, which reads it whole.",
+      notJson: "Nothing is known of this read: what came back is not JSON.",
+      notUtf8: "Nothing is known of this read: what came back is not UTF-8 text.",
+      undecodable: "Nothing is known of this read: what came back is JSON this page cannot decode.",
+      stale: "Nothing is known of this read: its answer came after the token was forgotten or locked.",
+    };
+    const reopen = "Open the dataset again and choose the release there.";
+    const unsent: Readonly<Record<Unsent, string>> = {
+      token: "Not sent: the curator token is not in its form.",
+      name: "Not sent: the operator's name is not one the server accepts.",
+      dataset: "Not sent: the dataset's id is not in its form.",
+      manifest: "Not sent: the release's manifest is not in its form.",
+      edits: "Not sent: the edits are not ones this page sends.",
+      session: "Not sent: this page holds no curation session on the dataset.",
+      node: `Not sent: the release was not taken from the dataset's own state. ${reopen}`,
+      origin: `Not sent: the release was taken from another answer than the dataset's state. ${reopen}`,
+      stale: `Not sent: the release was read before the last lock. ${reopen}`,
+      member: "Not sent: the release has no number to ask for.",
+      id: "Not sent: the release's number is not one the page can ask for.",
+    };
+    // Each outcome alone: its own words, and "Read again" but where that cannot help.
+    const cases: readonly (readonly [Held<never>, string, boolean])[] = [
+      ...Object.entries(unknown).map(([reason, words]) => [{ kind: "unknown", reason: reason as Unknown }, words, reason !== "tooLarge"] as const),
+      ...Object.entries(unsent).map(([what, words]) => [{ kind: "unsent", what: what as Unsent }, words, true] as const),
+      [{ kind: "pending" }, "Reading…", false],
+      [{ kind: "unreadable" }, "The server answered, but this page cannot read the answer, so nothing of it is shown.", true],
+      [{ kind: "failed" }, "This page failed to make the read. Nothing is known of it.", true],
+      [
+        { kind: "deadline" },
+        "No answer came within 45 seconds. Nothing is known of this read. “Read again” asks again once an earlier read ends; if no answer comes, forgetting the token and unlocking again ends the waiting reads.",
+        true,
+      ],
+      [{ kind: "locked", reason: "idle" }, "", false],
+    ];
+    for (const [held, words, again] of cases) {
+      let asked = 0;
+      const page = await render(
+        <Result
+          held={held}
+          show={() => <p>shown</p>}
+          onAgain={() => {
+            asked += 1;
+          }}
+        />,
+      );
+      expect(page.words(), JSON.stringify(held)).toBe(`${words}${again ? ` ${AGAIN}` : ""}`);
+      for (const button of page.container.querySelectorAll("button")) {
+        button.click();
+      }
+      expect(asked).toBe(again ? 1 : 0);
+      page.unmount();
+    }
+    // At every place, through the client: what comes back instead of an answer, asked once; and an
+    // answer that was there is gone while the next one is awaited, and after it fails.
+    const replies: readonly (readonly [string, () => Response | Promise<Response>, string])[] = [
+      ["a dropped connection", () => Promise.reject(new TypeError("Failed to fetch")), unknown.network],
+      ["a page of HTML", () => new Response("<html>", { status: 502, headers: { "Content-Type": "text/html" } }), unknown.notJson],
+      ["another answer's shape", () => reply(200, '{"datasets":7}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
+      ["a refusal", () => reply(409, WITHDRAWN), "The request was refused. RELEASE_WITHDRAWN at the document as a whole : Release @1 was withdrawn"],
+      ["a refusal that says when", () => reply(503, WITHDRAWN, { "Retry-After": "7" }), "The request was refused. RELEASE_WITHDRAWN at the document as a whole : Release @1 was withdrawn"],
+      ["a body of no refusal", () => reply(409, '{"refusals":[]}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
+    ];
+    for (const place of Object.keys(PLACES)) {
+      const page = server();
+      page.answer = brief;
+      const shown = await opened();
+      await goTo(shown, place);
+      const reads = buttons(shown.container, AGAIN).length;
+      // The release a person chose is the place itself, and is kept until they leave it.
+      const chosen = place === "queue as of a release" ? ["sha256:"] : [];
+      expect(reads).toBe(place.startsWith("queue") ? 2 : 1);
+      for (const [name, came, words] of replies) {
+        // The answer is there, then the same reads bring `came`: each asked once more, and no more.
+        page.answer = brief;
+        for (let index = 0; index < reads; index += 1) {
+          await press(shown.container, AGAIN, index);
+        }
+        expect(still(shown), `${place}: ${name}, before`).not.toEqual([]);
+        page.answer = came;
+        const sent = page.sent.length;
+        for (let index = 0; index < reads; index += 1) {
+          await press(shown.container, AGAIN, index);
+        }
+        await settle();
+        expect(page.sent.length - sent, `${place}: ${name}, sent`).toBe(reads);
+        expect(still(shown), `${place}: ${name}`).toEqual(chosen);
+        expect(bare(shown.container.textContent).split(bare(words)).length - 1, `${place}: ${name}`).toBe(reads);
+      }
+      page.answer = brief;
+      for (let index = 0; index < reads; index += 1) {
+        await press(shown.container, AGAIN, index);
+      }
+      page.answer = never;
+      for (const button of buttons(shown.container, AGAIN)) {
+        act(() => {
+          button.click();
+        });
+      }
+      await settle();
+      expect(still(shown), `${place}, awaited`).toEqual(chosen);
+      expect(shown.container.textContent.split("Reading…").length - 1, place).toBe(reads);
+      page.end();
+    }
+  });
+
+  it("R82: no screen's DOM or state holds the curator token, the CSRF token or a session's handle, whatever it shows", async () => {
+    expect.hasAssertions();
+    const secrets = { token: TOKEN, csrf: CSRF, handle: HANDLE };
+    const held = (container: Element): string[] => {
+      const texts = heldTexts(container);
+      return Object.entries(secrets).flatMap(([name, secret]) => (texts.some((text) => text.includes(secret)) ? [name] : []));
+    };
+    // The scan's own controls: a secret in a box, a ref, a state, a prop, the DOM; each alone is seen.
+    const box = boxText(TOKEN);
+    function InState() {
+      useState({ deep: [box] });
+      return null;
+    }
+    function InRef() {
+      useRef(`x${HANDLE}x`);
+      return null;
+    }
+    for (const [control, name] of [
+      [<InState key="s" />, "token"],
+      [<InRef key="r" />, "handle"],
+      [<Text key="t" value={box} />, "token"],
+      [<p key="p" title={CSRF} />, "csrf"],
+    ] as const) {
+      const page = await render(control);
+      expect(held(page.container)).toEqual([name]);
+      page.unmount();
+    }
+    const answers: readonly (readonly [string, (url: string) => Response | Promise<Response>])[] = [
+      ["read", brief],
+      ["pending", never],
+      ["refused", () => reply(409, WITHDRAWN)],
+      ["unreadable", () => reply(200, "{}")],
+      ["unknown", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ];
+    for (const place of Object.keys(PLACES)) {
+      for (const [name, answer] of answers) {
+        const page = server();
+        page.answer = brief;
+        const shown = await opened();
+        // The client holds a handle: it opened a session, as the screens of M5.5-act will.
+        page.answer = () => reply(200, JSON.stringify({ dataset: "d", session: 7, base: `sha256:${"b".repeat(64)}`, draft: `sha256:${"d".repeat(64)}`, handle: HANDLE }));
+        expect((await operator.open("d")).kind).toBe("answer");
+        expect(operator.holds("d")).toBe(true);
+        page.answer = brief;
+        await goTo(shown, place);
+        page.answer = answer;
+        for (const button of buttons(shown.container, AGAIN)) {
+          act(() => {
+            button.click();
+          });
+        }
+        await settle();
+        expect(held(shown.container), `${place}, ${name}`).toEqual([]);
+        act(() => {
+          operator.forget();
+        });
+        expect(held(shown.container), `${place}, ${name}, locked`).toEqual([]);
+        page.end();
+      }
+    }
+  });
+
+  it("R86: a screen is given the seam's boxed copy, never the client's own body, and nothing that writes", async () => {
+    expect.hasAssertions();
+    // The client's outcomes, each body readable once: the seam's read. A second reader throws.
+    const SENTINEL = "not-a-word-of-the-table";
+    const bodies = { "/operator/datasets": DATASETS, state: served("/operator/datasets/d"), queue: QUEUE };
+    const stateBody = await bodies.state.text();
+    vi.resetModules();
+    const { decode } = await import("../../src/api/decode");
+    let reads = 0;
+    let throws = 0;
+    let spoil = false;
+    const outcome = (body: string) => () => {
+      let taken = false;
+      return Promise.resolve({
+        kind: "answer",
+        status: 200,
+        get body() {
+          reads += 1;
+          if (taken) {
+            throws += 1;
+            throw new Error("the body is read again");
+          }
+          taken = true;
+          return decode(spoil ? body.replace("{", `{"${SENTINEL}":"${SENTINEL}",`).replace(/"status":"\w+"/gu, `"status":"${SENTINEL}"`) : body);
+        },
+      });
+    };
+    const refuse = (): never => {
+      throw new Error("a screen wrote");
+    };
+    const asked: string[] = [];
+    const reader = (name: string, body: string) => () => {
+      asked.push(name);
+      return outcome(body)();
+    };
+    const four: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE) };
+    const stub = new Proxy(four, {
+      get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
+    });
+    vi.doMock("../../src/api/operator", () => ({ operator: stub }));
+    const fresh = await import("../../src/operator/Curation");
+    vi.doUnmock("../../src/api/operator");
+    expect(fresh.Curation).not.toBe(Curation);
+    const page = await render(<fresh.Curation />);
+    await settle();
+    // Every button of every place, "Read again" at each of its places too.
+    const again = async (): Promise<void> => {
+      for (let index = 0; index < buttons(page.container, AGAIN).length; index += 1) {
+        await press(page.container, AGAIN, index);
+      }
+    };
+    await again();
+    for (const queue of ["Queue", "Queue as of this release"]) {
+      await press(page.container, "Open");
+      await again();
+      await press(page.container, queue);
+      await again();
+      await press(page.container, "This dataset");
+      await press(page.container, queue);
+      await press(page.container, "All datasets");
+    }
+    expect([...new Set(asked)].sort()).toEqual(["dataset", "datasets", "queue", "queueAt"]);
+    expect(reads).toBe(asked.length);
+    expect(throws).toBe(0);
+    // An answer that is not the document's: nothing of it reaches a screen.
+    spoil = true;
+    const spoiled = await render(<fresh.Curation />);
+    await settle();
+    expect(spoiled.words()).toContain("this page cannot read the answer");
+    expect(holding(spoiled.container, SENTINEL)).toBe(0);
+    spoiled.unmount();
+    page.unmount();
+    // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
+    const directory = path.join(import.meta.dirname, "../../src/operator");
+    const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "Confirm.tsx", "url.ts"]);
+    const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name));
+    expect(screens.sort()).toEqual(["Curation.tsx", "Datasets.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx"]);
+    for (const name of screens) {
+      const source = readFileSync(path.join(directory, name), "utf8");
+      const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");
+      expect(imported.filter((from) => from.includes("/api") && from !== "../api" && from !== "../api/reads"), name).toEqual([]);
+      expect(imported.filter((from) => from.startsWith("./Shell") || from.startsWith("./Operator") || from.startsWith("./Confirm")), name).toEqual([]);
+    }
+  });
+
+  it("R97: a lock, for any reason, from any place, with its reads shown or pending, leaves nothing of an answer on the page or in React's state", async () => {
+    expect.hasAssertions();
+    const refused = (status: number, code: string, limit: object = {}): Response => reply(status, JSON.stringify({ refusals: [{ code, path: null, message: [{ text: "No" }], alternatives: [], ...limit }] }), { "WWW-Authenticate": 'Bearer realm="aibi-operator"', "Retry-After": "60" });
+    /** Each reason a lock can have once unlocked, and what brings it. */
+    const reasons: Readonly<Record<Exclude<keyof typeof LOCKED_WORDS, "start">, (page: Server) => void>> = {
+      forgotten: () => {
+        operator.forget();
+      },
+      idle: () => {
+        const now = Date.now();
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60 * 1000);
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+        clock.mockRestore();
+      },
+      page: () => {
+        window.dispatchEvent(new PageTransitionEvent("pagehide"));
+      },
+      restored: () => {
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      },
+      token: (page) => {
+        page.answer = () => refused(401, "TOKEN_REQUIRED");
+        void operator.datasets();
+      },
+      failures: (page) => {
+        page.answer = () => refused(429, "LIMIT_EXCEEDED", { limit: { name: "token_failures", max: 5 } });
+        void operator.datasets();
+      },
+    };
+    for (const place of Object.keys(PLACES)) {
+      for (const [reason, bring] of Object.entries(reasons)) {
+        for (const pending of [false, true]) {
+          const at = `${place}, ${reason}, ${pending ? "with a read pending" : "read"}`;
+          const page = server();
+          page.answer = brief;
+          const shown = await opened();
+          await goTo(shown, place);
+          expect(still(shown), at).not.toEqual([]);
+          if (pending) {
+            // The place's first read is asked again, and its answer never comes: beside a queue, the
+            // other read's answer still stands.
+            page.answer = never;
+            const [first] = buttons(shown.container, AGAIN);
+            act(() => {
+              first?.click();
+            });
+            await settle();
+            expect(shown.words(), at).toContain("Reading…");
+          }
+          await act(async () => {
+            bring(page);
+            await Promise.resolve();
+          });
+          await settle();
+          expect(operator.view(), at).toEqual({ locked: true, reason });
+          expect(shown.words(), at).toBe(`aibi operator ${LOCKED_WORDS[reason as keyof typeof LOCKED_WORDS]} Your name Curator token Unlock The catalogue`);
+          expect(still(shown), at).toEqual([]);
+          expect(heldTexts(shown.container).length, at).toBeGreaterThan(0);
+          const sent = page.sent.length;
+          await settle();
+          expect(page.sent.length, at).toBe(sent);
+          page.end();
+        }
+      }
+    }
+  });
+});
