@@ -261,8 +261,12 @@ describe("(c) the operator's table (D462)", () => {
   });
 
   it("the public table carries no component or word of the operator's own, and is what it was without it", () => {
-    const own = Object.keys(table.OPERATOR_SHAPES).filter((name) => !Object.hasOwn(SHAPES, name));
-    expect(own).toEqual(expect.arrayContaining(["Datasets", "DatasetState", "LabelState", "OpenSession"]));
+    // The components both tables hold, by name: one of the operator's own that reached the public table
+    // would be a third here (counting only the names the public table lacks would not see it).
+    const shared = ["NotEstimableReason", "OutputJson"];
+    expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
+    const own = COMPONENTS.filter((name) => !shared.includes(name));
+    expect(own).toHaveLength(9);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));
