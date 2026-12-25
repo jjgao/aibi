@@ -53,6 +53,23 @@ test.describe("the token's shell", () => {
     watcher.clean();
   });
 
+  test("control: a first read the browser loses does not pass for an unlocked page", async ({ page, origin, watcher }) => {
+    expectOperator(watcher, origin, [], []);
+    await page.route(`${origin}/operator/datasets`, (route) => route.abort("connectionreset"));
+    await page.goto(`${origin}/curate`);
+    await unlock(page, curatorToken());
+    await expect(page.locator('section[aria-label="datasets"]')).toContainText("Nothing is known of this read: no answer came from the server.");
+    // The watcher lets an operator read be lost: `unlocked` is what says that this one was.
+    watcher.clean();
+    for (const holds of ["datasets", "no dataset"] as const) {
+      const waited = await unlocked(page, holds).then(
+        () => "passed",
+        (error: unknown) => (error instanceof Error ? error.message : "no error"),
+      );
+      expect(waited).toContain("toBeVisible");
+    }
+  });
+
   test("keeps a refused token nowhere: the 401 leaves it locked, the field emptied", async ({ page, context, origin, watcher }) => {
     const consoled = consoleOf(page);
     const recorded = record(context);
@@ -451,7 +468,7 @@ test.describe("the operator client, driven by the harness", () => {
     expectOperator(watcher, origin, [], ["/operator/datasets"]);
     await page.goto(`${origin}/curate`);
     await unlock(page, curatorToken());
-    await unlocked(page);
+    await unlocked(page, "no dataset");
     await page.route(`${origin}/operator/datasets`, async (route) => {
       try {
         process.kill(pid, "SIGKILL");

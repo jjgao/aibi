@@ -47,11 +47,14 @@ export async function unlock(page: Page, token: string, name = "e2e operator"): 
 
 /** The shell's words of an unlocked page, and the operator screens' first read ended: every unlock mounts
  * them, and they read the datasets once (D462), so a test that counts, holds or aborts a request
- * of `/operator/datasets` waits for that one first. */
-export async function unlocked(page: Page): Promise<void> {
+ * of `/operator/datasets` waits for that one first. The read must have answered, with what `holds` says
+ * the server's list holds: `expectOperator` lets the browser abandon it (a page that closes does), so a
+ * failed one would pass unseen otherwise. */
+export async function unlocked(page: Page, holds: "datasets" | "no dataset" = "datasets"): Promise<void> {
   await expect(status(page)).toHaveText(SHELL.unlocked);
   await expect(page.locator('section[aria-label="datasets"]')).toHaveCount(1);
   await expect(page.locator('section[aria-label="datasets"]')).not.toContainText("Reading…");
+  await expect(page.locator(holds === "datasets" ? 'section[aria-label="datasets"] .dataset' : 'section[aria-label="datasets"] .state:text-is("No dataset.")').first()).toBeVisible();
 }
 
 export interface Shown {
