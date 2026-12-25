@@ -278,6 +278,7 @@ describe("(c) the operator's table (D462)", () => {
   it.each([
     ["another operation at a read's path", ["paths", "/operator/datasets", "get", "operationId"], "all_datasets"],
     ["a refusal of another component", [...RESPONSES, "401", "content", "application/json", "schema"], { $ref: "#/components/schemas/Datasets" }],
+    ["a 200 with a keyword beside its $ref", [...RESPONSES, "200", "content", "application/json", "schema"], { $ref: "#/components/schemas/Datasets", maxProperties: 0 }],
     ["a 200 written in place", [...RESPONSES, "200", "content", "application/json", "schema"], { type: "object" }],
     ["no 200", [...RESPONSES], {}],
     ["a member whose schema the walk cannot check", ["components", "schemas", "LabelState", "properties", "manifest"], { type: "string", format: "digest" }],

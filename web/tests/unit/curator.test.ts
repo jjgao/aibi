@@ -752,6 +752,13 @@ describe("statuses and limits", () => {
     expect(sent.length).toBe(1);
   });
 
+  it.each([["no refusals", "{}"], ["an empty list of them", '{"refusals":[]}'], ["another JSON", "null"]])("a 401 locks whatever its JSON says: %s", async (_case, body) => {
+    const { client } = await unlocked();
+    routesTo["GET /operator/datasets"] = () => new Response(body, { status: 401, headers: { "Content-Type": "application/json" } });
+    expect(await client.datasets()).toEqual({ kind: "locked", reason: "token" });
+    expect(client.view().locked).toBe(true);
+  });
+
   it("a 401 locks: the token, the CSRF token and the handles are gone, and nothing more is sent", async () => {
     const { client } = await withSession();
     routesTo["GET /operator/datasets"] = () => json(401, refusal("TOKEN_REQUIRED"), { "WWW-Authenticate": 'Bearer realm="aibi-operator"' });

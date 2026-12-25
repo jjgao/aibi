@@ -86,7 +86,10 @@ export function nodesAt(root: JsonOut, path: string): JsonRecord[] {
         next.push(found ?? null);
       } else if (Array.isArray(found)) {
         const items: readonly JsonOut[] = found;
-        next.push(...items);
+        // One at a time: a list spread into a call's arguments overflows the stack when it is long.
+        for (const item of items) {
+          next.push(item);
+        }
       }
     }
     current = next;

@@ -1118,4 +1118,8 @@ describe("the walk reads every reference in the table it is given (D462)", () =>
     expect(walkWith({ shapes }, shape, refuses).ok).toBe(false);
     expect(walkComponent(shape, takes).ok).toBe(false);
   });
+
+  it("a walk that throws (a component that is itself, without end) reads nothing, and throws nothing", () => {
+    expect(walkWith({ shapes: { Own: OWN } }, OWN, "mine")).toEqual({ ok: false });
+  });
 });

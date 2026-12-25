@@ -316,6 +316,19 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
   });
 });
 
+describe("a list longer than a call can take as arguments (R81: an outcome, never a throw)", () => {
+  const LONG = 1_000_000;
+  it.each([
+    ["dataset_state", "labels"],
+    ["queue", "proposals"],
+  ] as const)("%s: a 200 whose %s are 1,000,000 elements is unreadable, not a rejection", async (name, member) => {
+    const loaded = await page();
+    answer = () => text(200, `{"${member}":[${"0,".repeat(LONG - 1)}0]}`);
+    const id = await idOf(loaded);
+    expect(await (name === "queue" ? loaded.reads.readQueue(id) : loaded.reads.readDataset(id))).toEqual({ kind: "unreadable" });
+  });
+});
+
 describe("the link: the queue as of a release is asked with the dataset state's own label alone (D462, D425)", () => {
   /** Every object of a boxed answer, with its path from the root (`a.b[]`). */
   function objects(value: unknown, at = ""): { readonly at: string; readonly value: object }[] {

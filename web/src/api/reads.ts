@@ -17,7 +17,9 @@
  * - `unreadable`: an answer that is neither, and nothing of it;
  * - `locked`, with why: the client is locked, or the answer locked it (nothing of it is given);
  * - `unknown`, with the client's reason: no answer that can be read came;
- * - `unsent`, with what the client refused before sending.
+ * - `unsent`, with what the client refused before sending. `readQueueAt` checks its label before it
+ *   looks at the lock, so a label read before a lock is `unsent` (`stale`) on a locked client, not
+ *   `locked`.
  *
  * **The queue as of a release** sends an id back, so it takes the boxed element of a dataset state's
  * `labels[]` and nothing else. As an answer is walked, each boxed node at a path that feeds a request
