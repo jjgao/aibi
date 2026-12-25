@@ -1107,7 +1107,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R95",
     basis: "spec statement",
-    must: "(§15) The in-scope subset of biai's end-to-end scenarios is listed in `docs/ui-scenarios.md` and passes. (D427's own) No scenario is `open`, and every one is decided by §15 or by the owner's comment, none `proposed`; the module maps exactly the `same` and `adapted` ids, each to one literal call of its title with just a title and a function, whose callee is `test` or `it` as imported and never redeclared, inside nothing but plain `describe` or `test.describe` blocks, in a file that names no `skip`, `skipIf`, `runIf`, `fixme`, `fail`, `todo` or `only`. What kind of test passes is the list's question p. Not covered: a skip under a computed name, or made by an imported helper or fixture, by configuration or by project.",
+    must: "(§15) The in-scope subset of biai's end-to-end scenarios is listed in `docs/ui-scenarios.md` and passes. (D427's own) No scenario is `open`, and every one is decided by §15 or by the owner's comment, none `proposed`; the module maps exactly the `same` and `adapted` ids, each to one literal call of its title with just a title and a function, whose callee is `test` or `it` as imported and never redeclared, inside nothing but plain `describe` or `test.describe` blocks, in a file that names no `skip`, `skipIf`, `runIf`, `fixme`, `fail`, `todo` or `only`. The test is a Playwright test of `web/e2e/` against the real server (the owner's answer p). Not covered: a skip under a computed name, or made by an imported helper or fixture, by configuration or by project.",
     screens: ["all"],
     spec: ["§15", "D427"],
     owner: "M5.6",
