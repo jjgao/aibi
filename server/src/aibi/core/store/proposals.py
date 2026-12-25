@@ -285,6 +285,11 @@ def _rejected(store: Store, dataset: str, proposal: ProposalInput, by: str) -> b
         return _like(store, db, stored, "rejected") is not None
 
 
+_PAGE = 100
+"""Open proposals read at a time, so that the queue stops reading once it is full and no reader
+holds many proposals' values at once."""
+
+
 def holding(
     store: Store,
     session: Session,
@@ -299,12 +304,25 @@ def holding(
     wanted = set(store.db.session_decisions(session.id))
     if ids is not None:
         wanted &= set(ids)
-    if not wanted:
-        return set()
+    return {proposal.id for proposal in held(store, session.dataset, draft, sorted(wanted))}
+
+
+def held(
+    store: Store, dataset: str, draft: Sequence[Descriptor], decided: Sequence[int]
+) -> Iterator[StoredProposal]:
+    """The open proposals among ``decided``, those a session's ``accept`` edits applied, that
+    ``draft`` still holds, by id. They are read a page at a time and each is replayed, so a caller
+    that lists them does it without the store's lock (D463)."""
+    if not decided:
+        return
     by_id = {descriptor.id: descriptor for descriptor in draft}
-    return {
-        p.id for p in store.db.proposals(session.dataset, ids=sorted(wanted)) if holds(by_id, p)
-    }
+    ids, after = list(decided), 0
+    while True:
+        page = store.db.proposals(dataset, ids=ids, after=after, limit=_PAGE)
+        yield from (proposal for proposal in page if holds(by_id, proposal))
+        if len(page) < _PAGE:
+            return
+        after = page[-1].id
 
 
 def reject_proposal(store: Store, dataset: str, proposal: int, by: str) -> None:
@@ -522,10 +540,6 @@ def _undeclared(descriptors: Sequence[Descriptor]) -> Iterator[QueueUndeclared]:
             )
 
 
-_PAGE = 100
-"""Open proposals the queue reads at a time, so that it stops reading once it is full."""
-
-
 def _open_proposals(store: Store, dataset: str) -> Iterator[StoredProposal]:
     after = 0
     while True:
@@ -676,6 +690,7 @@ __all__ = [
     "Shown",
     "Skipped",
     "curation_queue",
+    "held",
     "holding",
     "propose_descriptor",
     "reject_proposal",

@@ -20,7 +20,7 @@ be published in a release that every reader sees (D262, D265); a longer word tha
 such as an ordinary long column name, is kept.
 
 **Outputs** are ``Output``s (§8.1). A dataset's state shows its open session's id, base, draft
-and opener, never its handle.
+and opener, never its handle; a draft's changes (``DraftChanges``, D463) show the first three.
 """
 
 from collections.abc import Iterator
@@ -45,14 +45,23 @@ from aibi.core.schema.cohorts import (
     DataObject,
     RecordJson,
 )
-from aibi.core.schema.curation import ChangeRequest, DescriptorId, QueueNote, QueueText
+from aibi.core.schema.curation import (
+    ChangeRequest,
+    DescriptorId,
+    QueueNote,
+    QueueText,
+    QueueValue,
+    ReleaseKind,
+)
 from aibi.core.schema.descriptors import (
     By,
     CurationPointer,
     DataScalar,
     Label,
     PositiveInt,
+    Status,
     String,
+    Timestamp,
 )
 from aibi.core.schema.ids import (
     MAX_COLUMNS,
@@ -427,6 +436,109 @@ class DraftChanged(Output):
     draft: Sha256
 
 
+class DraftValue(Output):
+    """A value in a member of its own, so that a value of ``null`` is not read as none."""
+
+    value: QueueValue
+
+
+class DraftEntry(Output):
+    """A field's curation entry (§5.1); its ``inferred`` is absent where the entry has none."""
+
+    status: Status
+    by: By
+    at: Timestamp
+    evidence: QueueText | None = None
+    inferred: DraftValue | None = None
+
+
+class DraftSide(Output):
+    """What a member of a descriptor holds in the base, or in the draft: its value, which may be
+    ``null``, and its curation entry, where it is a curated field."""
+
+    value: QueueValue
+    entry: DraftEntry | None = None
+
+
+class DraftTombstone(Output):
+    """A tombstone of the member (§12.3): the importer's inference it keeps out (at ``""``, the
+    descriptor's inferences by pointer) and the descriptor's version when it was removed."""
+
+    inferred: DraftValue
+    version: PositiveInt
+
+
+class DraftChange(Output):
+    """One member of a descriptor that the draft holds otherwise than its base (D463).
+
+    ``pointer`` names a curated field (``/label``, ``/definition``, ``/fields/<name>``,
+    ``/extensions/<pack>/<name>``), another member of the descriptor (``/provenance``), a member
+    that is there and empty (``/extensions/<pack>``, ``/extensions``, ``/fields``), or, as ``""``,
+    the descriptor itself, listed where it is added or removed or its own tombstone differs; its
+    members follow, each a change of its own. The descriptor's ``version`` is not listed: it
+    follows from the rest (D243)."""
+
+    descriptor: DescriptorId
+    pointer: CurationPointer
+    kind: ReleaseKind | None = None
+    """The descriptor's in the draft, or else in the base; absent where neither has the
+    descriptor and only its tombstones differ."""
+    happened: Literal["added", "removed", "changed", "curation", "tombstone"]
+    """``changed`` where the value differs, ``curation`` where the curation entry alone does, and
+    ``tombstone`` where nothing but a tombstone does."""
+    before: DraftSide | None = None
+    """The base's; absent where the base has none, and always at ``""``."""
+    after: DraftSide | None = None
+    """The draft's; absent where the draft has none, and always at ``""``."""
+    tombstone_before: DraftTombstone | None = None
+    tombstone_after: DraftTombstone | None = None
+    too_large: Count | None = None
+    """The change's size in bytes, where it is larger than ``MAX_CHANGES_BYTES`` by itself: it is
+    sent without ``before``, ``after`` and its tombstones, and cannot be shown whole here."""
+
+
+class DraftAccepted(Output):
+    """A proposal the session accepted and the draft still holds: a publish of the draft marks it
+    ``accepted`` (D248)."""
+
+    id: PositiveInt
+    descriptor: DescriptorId
+    pointer: CurationPointer
+
+
+class DraftNext(Output):
+    """Where the next page starts: how many items the pages so far gave."""
+
+    start: PositiveInt
+
+
+class DraftChanges(Output):
+    """A page of what an open session's draft changes against its base (D463): the changes, by
+    descriptor and pointer, then the proposals accepted, by id. The last page is the one without
+    ``next``, and only it says that nothing follows."""
+
+    dataset: DatasetId
+    session: PositiveInt
+    base: Sha256
+    draft: Sha256
+    total: Count
+    """The changes of every page together, the proposals accepted not counted."""
+    changes: list[DraftChange]
+    cells: list[TableId] | None = None
+    """On the first page alone: the tables whose cells are stored otherwise than the base's, or
+    which one side lacks. It follows from the changes and says what readers may see change, as
+    ``statistics``, ``report`` and ``other`` do."""
+    statistics: list[TableId] | None = None
+    """On the first page alone: the tables whose catalogue statistics differ."""
+    report: bool
+    """Whether the import report's notes differ; a change carries its base's report."""
+    other: bool
+    """Whether anything else in the releases' manifests differs."""
+    accepted: list[DraftAccepted]
+    """This page's; the pages give them after the last change."""
+    next: DraftNext | None = None
+
+
 class SessionPublishedOut(Output):
     dataset: DatasetId
     label: PositiveInt
@@ -506,7 +618,15 @@ __all__ = [
     "DatasetState",
     "Datasets",
     "DescriptorShown",
+    "DraftAccepted",
+    "DraftChange",
     "DraftChanged",
+    "DraftChanges",
+    "DraftEntry",
+    "DraftNext",
+    "DraftSide",
+    "DraftTombstone",
+    "DraftValue",
     "Empty",
     "EraseRequest",
     "ErasedOut",

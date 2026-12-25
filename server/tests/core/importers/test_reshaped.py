@@ -23,6 +23,7 @@ from aibi.core.schema.loading import load_document
 from aibi.core.schema.pack_api import ImportResult, cell_digest
 from aibi.core.store import statistics
 from aibi.core.store.build import Layout
+from aibi.core.store.changes import draft_changes
 from aibi.core.store.edits import EditRefused
 from aibi.core.store.sessions import change, open_session, publish
 from aibi.core.store.sources import SourceValue, TextSource, TypedSource
@@ -1588,6 +1589,11 @@ def test_a_change_checks_the_coverage_again_only_when_what_it_reads_changed(
     assert entry.reshaped is not None
     assert before.reshaped is not None
     assert (entry.reshaped.checked == before.reshaped.checked) == (checked == set())
+    # The digest is in the table's entry of the manifest, which the draft's changes flag (D463).
+    listed = draft_changes(store, "d", changed)
+    assert listed.other == (checked != set())
+    assert listed.total > 0
+    assert listed.cells == ([] if entry.hash == before.hash else ["yields"])
 
 
 def test_the_digest_of_what_the_check_read_is_kept_with_the_declaration(

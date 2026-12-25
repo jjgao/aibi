@@ -177,6 +177,7 @@ forbidden_modules = [
     "aibi.core.store.cache",
     "aibi.core.store.carry",
     "aibi.core.store.cells",
+    "aibi.core.store.changes",
     "aibi.core.store.derivations",
     "aibi.core.store.derive",
     "aibi.core.store.edits",
@@ -213,6 +214,7 @@ source_modules = ["aibi.core.analyses", "aibi.core.catalog", "aibi.core.mcp"]
 forbidden_modules = [
     "aibi.core.operator",
     "aibi.core.importers",
+    "aibi.core.store.changes",
     "aibi.core.store.sessions",
     "aibi.core.store.erasure",
     "aibi.core.api",
@@ -223,6 +225,7 @@ name = "The tools' surfaces import no operator operation (SPEC §11.2, D278, D40
 type = "forbidden"
 source_modules = ["aibi.core.api.tools", "aibi.core.mcp", "aibi.core.catalog"]
 forbidden_modules = [
+    "aibi.core.store.changes",
     "aibi.core.store.erasure",
     "aibi.core.store.sessions",
     "aibi.core.operator",
