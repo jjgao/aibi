@@ -5,7 +5,7 @@ SPEC §15 makes M5's exit "the in-scope subset of biai's e2e scenarios, listed i
 at commit `0f7be63`. **Listed is not passing.** Display row R95 holds the proof at M5.6 (SPEC D427,
 Appendix C); until then a disposition is a proposal, unless its `decided by` says otherwise.
 
-No display row covers the browser's import screens yet: M5.5's plan adds one.
+Row R88 (M5.5-import, D462) covers the browser's import screens.
 
 ## How to read the table
 
@@ -57,27 +57,30 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S19 | data-exploration.spec.ts: clear filters | adapted | §15 | proposed | remove each condition | a single "Clear All"; CLICK; CHIPS; AUTO | M5.3-min | | |
 | S20 | data-exploration.spec.ts: tab switching | adapted | §15 | proposed | every table on one dataset page; a column's page and back | TABS; the empty-dashboard message; AUTO | M5.2-min | | |
 | S21 | database-connection.spec.ts: list databases and connect to ClickHouse | adapted | §11.2, §13.1, D305, R60 | proposed | the CLI imports from a configured connection; the catalogue lists the dataset; its page shows `source` | listing a server's databases; ClickHouse as a source; the card's "Connected" and "Host:" | M5.2-min, M5.2-rest | R60 | |
-| S22 | dataset-management.spec.ts: create and list dataset | adapted | §15, §12.3 | proposed | an import creates the dataset; the catalogue lists it | a create form; an empty dataset; an "Explore Data" link | M5.5 | | d |
-| S23 | dataset-management.spec.ts: upload CSV to dataset | adapted | §15, §11.2, §13.1 | proposed | upload and import on the operator screens | adding a table to an existing dataset; a delimiter choice beside the file | M5.5 | | d |
-| S24 | dataset-management.spec.ts: delete dataset | adapted | §15, §12.3, D273, R80 | proposed | withdraw every release, each confirmed (one withdrawal leaves an older release listed) | one click and a browser dialog; a redirect to the list | M5.5 | R80 | |
+| S22 | dataset-management.spec.ts: create and list dataset | adapted | §15, §12.3 | proposed | an import creates the dataset; the catalogue lists it | a create form; an empty dataset; an "Explore Data" link | M5.5-import | R88 | d |
+| S23 | dataset-management.spec.ts: upload CSV to dataset | adapted | §15, §11.2, §13.1 | proposed | upload and import on the operator screens | adding a table to an existing dataset; a delimiter choice beside the file | M5.5-import | R88 | d |
+| S24 | dataset-management.spec.ts: delete dataset | adapted | §15, §12.3, D273, R80 | proposed | withdraw every release, each confirmed (one withdrawal leaves an older release listed) | one click and a browser dialog; a redirect to the list | M5.5-act | R80 | |
 | S25 | directory-import.spec.ts: import dataset from local path | adapted | §11.2 | proposed | the CLI imports; the dataset page shows the tables (biai's test, too, imports by API) | TABS | M5.2-min | | |
 | S26 | filter-presets.spec.ts: save filter preset | open | none | proposed | a document can be shared (A2); a named preset kept by the server is undecided | none | | | g |
 | S27 | filter-presets.spec.ts: load filter preset | open | none | proposed | as S26 | none | | | g |
 | S28 | filter-presets.spec.ts: URL sharing | adapted | A2, R09 | proposed | the document in the address | CLICK; CHIPS; AUTO | M5.3-rest | R09 | |
-| S29 | navigation.spec.ts: home page shows dataset list | adapted | §15 | proposed | the catalogue; datasets are created from the operator entry (`/curate`) | a create button on the home page; the names "BIAI" and "Datasets" in the navbar | M5.2-min, M5.5 | | d |
+| S29 | navigation.spec.ts: home page shows dataset list | adapted | §15 | proposed | the catalogue; datasets are created from the operator entry (`/curate`) | a create button on the home page; the names "BIAI" and "Datasets" in the navbar | M5.2-min, M5.5-import | | d |
 | S30 | navigation.spec.ts: invalid dataset ID shows error | same | §15, §8.6 | proposed | the server's refusal on the page | the words "Error 404" or "Dataset not found" | M5.2-min | | |
 | S31 | navigation.spec.ts: invalid manage page shows not found | open | none | proposed | the operator entry reads nothing from its address (D412), which lets M5.5 give back a read-only one | none | | | i |
 | S32 | navigation.spec.ts: navigate from dataset list to explorer and back | adapted | §15 | proposed | the catalogue to the dataset; the browser's Back | an "Explore Data" link; a "Datasets" navbar link; a create button on return; TABS | M5.2-min | | |
 | S33 | settings.spec.ts: percentage labels toggle persists | open | none | proposed | a proportion shows its numerator and denominator whatever a setting says (R12) | none | | | g |
 | S34 | settings.spec.ts: view preference (chart/table) toggles and persists | open | none | proposed | | none | | | g |
 | S35 | spreadsheet-import.spec.ts: sheet preview | open | none | proposed | | none | | | j |
-| S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | proposed | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5 | | d, j |
-| S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5 | | |
-| S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5 | | |
-| S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5 | | |
-| S40 | table-management.spec.ts: delete table | adapted | D239, D245 | proposed | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5 | | d, d2 |
+| S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | proposed | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5-import | R88 | d, j |
+| S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5-act | R87 | |
+| S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5-act | R87 | |
+| S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5-act | R87 | |
+| S40 | table-management.spec.ts: delete table | adapted | D239, D245 | proposed | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5-import | R88 | d, d2 |
 
 ## Questions for the owner
+
+The owner answered these on 2026-12-25; D462 states the answers to d, d2, i and j. The rows take the answers, and this
+section goes, once the owner's comment that `decided by` has to link to exists.
 
 - **d:** amend §15 to drop the browser's import screens? SPEC has them. A database connection stays server
   configuration either way (D305), and an empty dataset has no counterpart (§12.3).
