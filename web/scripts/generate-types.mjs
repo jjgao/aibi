@@ -2,8 +2,9 @@
 /**
  * The client's types from the OpenAPI document (D416, D419): `schemas/openapi.json` is the input,
  * `src/api/generated/openapi.ts` (openapi-typescript 7.13.0) and `src/api/generated/routes.ts`
- * the output, both checked in (and, from `schemas/visible-form.json`, `src/api/visible-ranges.ts`:
- * `generate-visible.mjs`, D428). `npm run generate` writes them; `npm run generate -- --check`
+ * the output, both checked in (and the walks' two tables, `shapes.ts` and `operator-shapes.ts` beside
+ * them: `generate-shapes.mjs`, D426, D462; and, from `schemas/visible-form.json`,
+ * `src/api/visible-ranges.ts`: `generate-visible.mjs`, D428). `npm run generate` writes them; `npm run generate -- --check`
  * (CI's `web` job) fails, writing nothing, while either differs from what the document gives.
  *
  * **The transform.** The document marks what a code generator cannot say by itself:
@@ -50,7 +51,7 @@ import { fileURLToPath } from "node:url";
 import openapiTS, { astToString } from "openapi-typescript";
 import ts from "typescript";
 
-import { renderShapes, ShapeError } from "./generate-shapes.mjs";
+import { renderOperatorShapes, renderShapes, ShapeError } from "./generate-shapes.mjs";
 import { renderVisible, VisibleError } from "./generate-visible.mjs";
 
 const WEB = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -62,6 +63,7 @@ export const OUTPUTS = {
   openapi: path.join(WEB, "src", "api", "generated", "openapi.ts"),
   routes: path.join(WEB, "src", "api", "generated", "routes.ts"),
   shapes: path.join(WEB, "src", "api", "generated", "shapes.ts"),
+  operatorShapes: path.join(WEB, "src", "api", "generated", "operator-shapes.ts"),
   visible: path.join(WEB, "src", "api", "visible-ranges.ts"),
 };
 
@@ -418,19 +420,21 @@ export function ${name}(${signature.join(", ")}): Route<"${name}"> {
 }
 
 /**
- * Generate the four files from `document` (`text`: the document's own text, whose digest the
+ * Generate the five files from `document` (`text`: the document's own text, whose digest the
  * typed answers' table records; the committed document's by default) and the visible form's
  * classes (`visible`: the committed `schemas/visible-form.json`'s text by default, D428).
  * @param {JsonObject} document
  * @param {string} [text]
  * @param {string} [visible]
- * @returns {Promise<{ openapi: string, routes: string, shapes: string, visible: string }>}
+ * @returns {Promise<{ openapi: string, routes: string, shapes: string, operatorShapes: string, visible: string }>}
  */
 export async function generate(document, text = readFileSync(DOCUMENT, "utf8"), visible = readFileSync(VISIBLE, "utf8")) {
   let shapes;
+  let operatorShapes;
   let ranges;
   try {
     shapes = renderShapes(document, text);
+    operatorShapes = renderOperatorShapes(document);
   } catch (error) {
     throw error instanceof ShapeError ? new GenerationError(`the typed answers' table: ${error.message}`) : error;
   }
@@ -439,13 +443,13 @@ export async function generate(document, text = readFileSync(DOCUMENT, "utf8"), 
   } catch (error) {
     throw error instanceof VisibleError || error instanceof SyntaxError ? new GenerationError(`the visible form's classes: ${error.message}`) : error;
   }
-  return { openapi: await renderTypes(document, { ids: idPositions(committedClasses()) }), routes: renderRoutes(document), shapes, visible: ranges };
+  return { openapi: await renderTypes(document, { ids: idPositions(committedClasses()) }), routes: renderRoutes(document), shapes, operatorShapes, visible: ranges };
 }
 
 /**
  * @param {string[]} argv
  * @param {(line: string) => void} say
- * @param {{ document: string, visible?: string, outputs: { openapi: string, routes: string, shapes?: string, visible?: string } }} [files] where the
+ * @param {{ document: string, visible?: string, outputs: { openapi: string, routes: string, shapes?: string, operatorShapes?: string, visible?: string } }} [files] where the
  *   document is read and the outputs written (the committed ones but in a test; an output not
  *   given is neither checked nor written)
  * @returns {Promise<number>}
@@ -474,7 +478,7 @@ export async function main(argv, say, files = { document: DOCUMENT, visible: VIS
     throw error;
   }
   const outputs = files.outputs;
-  const stale = /** @type {const} */ (["openapi", "routes", "shapes", "visible"]).filter((key) => {
+  const stale = /** @type {const} */ (["openapi", "routes", "shapes", "operatorShapes", "visible"]).filter((key) => {
     const target = outputs[key];
     if (target === undefined) {
       return false;

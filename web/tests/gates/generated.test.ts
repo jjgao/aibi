@@ -600,6 +600,24 @@ describe("the generated files are current", () => {
     expect(again.routes).toBe(readFileSync(OUTPUTS.routes, "utf8"));
   });
 
+  it.each(["shapes", "operatorShapes"] as const)("--check fails while the %s table alone differs from the document, and names it; a run writes it (D426, D462)", async (name) => {
+    const scratch = mkdtempSync(path.join(os.tmpdir(), "aibi-generate-"));
+    try {
+      const at = path.join(scratch, path.basename(OUTPUTS[name]));
+      const files = { document: DOCUMENT, outputs: { openapi: OUTPUTS.openapi, routes: OUTPUTS.routes, [name]: at } };
+      const text = readFileSync(OUTPUTS[name], "utf8");
+      writeFileSync(at, text.replace('"withdrawn"', '"gone"').replace('"t":"str"', '"t":"any"'));
+      expect(readFileSync(at, "utf8")).not.toBe(text);
+      const said: string[] = [];
+      expect(await main(["--check"], (line) => said.push(line), files)).toBe(1);
+      expect(said).toEqual([expect.stringContaining(`${path.basename(at)} is stale`)]);
+      expect(await main([], () => undefined, files)).toBe(0);
+      expect(readFileSync(at, "utf8")).toBe(text);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   it("--check fails, writing nothing, while a file differs from the document; a run writes it", async () => {
     const scratch = mkdtempSync(path.join(os.tmpdir(), "aibi-generate-"));
     try {
