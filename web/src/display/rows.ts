@@ -925,7 +925,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over and accept goes through a confirmation step that shows its full effect inside the screen, uncut and read at the state the request names: a publish's or a discard's, every change the draft holds against its base, an earlier holder's included; a withdrawal's, every label of the manifest; an accept's, the value it writes and the one it replaces. Where that cannot be shown, the action is not offered.",
+    must: "Each withdraw, discard, publish, take-over, accept and rejection goes through a confirmation step that shows its full effect inside the screen, uncut and read at the state the request names: a publish's or a discard's, every change the draft holds against its base, an earlier holder's included; a withdrawal's, every label of the manifest and the release readers get next, or that there is none; an accept's, the value it writes and the one it replaces; a rejection's, the proposal, and that it is final. Where that cannot be shown, the action is not offered.",
     screens: ["operator"],
     spec: ["D412", "D423", "D462", "§11.2", "§14"],
     owner: "M5.5-act",
@@ -955,7 +955,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R83",
     basis: "spec statement",
-    must: "Every open proposal is shown with the word `proposed` and its proposer (`proposer`, A5's `by`), and its descriptor, pointer and evidence as data, with its value, or that it removes the field, and whether it is stale or already accepted in the open draft, until a person accepts or rejects it.",
+    must: "Every open proposal is shown with the word `proposed` and its proposer (`proposer`, A5's `by`), and its descriptor, pointer and evidence as data, with its value, or that it removes the field or the whole descriptor, and whether it is stale or already accepted in the open draft, until a person accepts or rejects it.",
     screens: ["operator"],
     spec: ["A5", "A6", "§5.1", "§12.3"],
     owner: "M5.5-min",
@@ -1025,7 +1025,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "A write whose fate is unknown, a 2xx whose body the seam cannot read and a 500 included, is reported as unknown and never as done, as failed or as not sent, and the screen says to read the dataset's state again; a publish's answer shows the proposals it skipped as data (derived from D423's outcomes and D462).",
+    must: "A write whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says to read the dataset's state again; a publish's answer shows the proposals it skipped as data (derived from D423's outcomes and D462).",
     screens: ["operator"],
     spec: ["D423", "D462", "A6"],
     owner: "M5.5-act",
@@ -1035,7 +1035,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R88",
     basis: "derived",
-    must: "Before an import or a re-import is sent, a confirmation shows the dataset, the source as the person gave it and that it publishes a release at once; its answer shows the label it published, the changes, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, and D423).",
+    must: "Before an import or a re-import is sent, a confirmation shows every member the request carries (the dataset, the source as the person gave it, the file's own name and what it names, a name, a pack) and that it publishes a release at once; a re-import's shows besides the release it replaces and its tables, and that a table the source does not give under the same name is removed with its curation, `withhold_under_k` included. Its answer shows the label it published, the changes, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
     screens: ["operator"],
     spec: ["§11.2", "§12.3", "D266", "D423", "D462"],
     owner: "M5.5-import",
