@@ -1035,7 +1035,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R88",
     basis: "derived",
-    must: "Before an import or a re-import is sent, a confirmation shows every member the request carries (the dataset, the source as the person gave it, the file's own name and what it names, a name, a pack) and that it publishes a release at once; a re-import's shows besides the release it replaces and its tables, and that a table the source does not give under the same name is removed with its curation, `withhold_under_k` included. Its answer shows the label it published, the changes, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
+    must: "Before an import or a re-import is sent, a confirmation shows every member the request carries (the dataset, the source as the person gave it, the file's own name and what it names, a name, a pack) and that it publishes a release at once; a re-import's shows besides the release it replaces and its tables, and that a table the source does not give under the same name is removed with its curation, `withhold_under_k` included, and the dataset's label where it is replaced. Its answer shows the label it published, the changes, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
     screens: ["operator"],
     spec: ["§11.2", "§12.3", "D266", "D423", "D462"],
     owner: "M5.5-import",
