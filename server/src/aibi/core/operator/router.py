@@ -6,7 +6,8 @@ records the attribution in its scope; the router's own dependency (``require_ope
 request without it, so the router fails closed wherever it is mounted.
 
 **Reads** are ``GET``: the CSRF token, the datasets, one dataset, its curation queue, one
-descriptor of a release or of the draft, and one issuance of the derivation log with its request,
+descriptor of a release or of the draft, what the open session's draft changes against its base
+(a page of it, for the draft named, D463), and one issuance of the derivation log with its request,
 the document as written and the parameters used, which ``explain`` never gives a client (D302).
 They change no release, label, session, proposal or audit entry; the store's housekeeping when a
 pin is released may still run, as for any read. A
@@ -89,6 +90,7 @@ from aibi.core.schema.operator import (
     DatasetState,
     DescriptorShown,
     DraftChanged,
+    DraftChanges,
     Empty,
     ErasedOut,
     EraseRequest,
@@ -122,6 +124,7 @@ from aibi.core.schema.output import Output, data
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, PackRegistry
 from aibi.core.schema.refusals import Limit, RefusalCode
 from aibi.core.store import sessions
+from aibi.core.store.changes import draft_changes
 from aibi.core.store.derivations import utc
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import (
@@ -145,6 +148,8 @@ ReleaseQuery = Annotated[
     str | None, Query(pattern=r"^(?:[1-9][0-9]{0,15}|draft|sha256:[0-9a-f]{64})$")
 ]
 LabelQuery = Annotated[int | None, Query(ge=1, le=MAX_SAFE_INTEGER)]
+DraftQuery = Annotated[str, Query(pattern=r"^sha256:[0-9a-f]{64}$")]
+StartQuery = Annotated[int | None, Query(ge=1, le=MAX_SAFE_INTEGER)]
 ExtensionQuery = Annotated[str, Query(min_length=1, max_length=16)]
 
 
@@ -452,6 +457,17 @@ def operator_router(services: Services) -> APIRouter:
             descriptor=found.model_dump(mode="json"),
         )
         return _json(shown)
+
+    @router.get(
+        "/datasets/{dataset}/session/changes",
+        response_model=DraftChanges,
+        operation_id="session_changes",
+    )
+    def session_changes(
+        dataset: DatasetParameter, draft: DraftQuery, start: StartQuery = None
+    ) -> Response:
+        _known(store, dataset)
+        return _json(draft_changes(store, dataset, draft, start=start))
 
     # --- Uploads and imports -------------------------------------------------------------
 

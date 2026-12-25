@@ -4292,6 +4292,111 @@
         "title": "DocumentValidation",
         "type": "object"
       },
+      "DraftAccepted": {
+        "additionalProperties": false,
+        "description": "A proposal the session accepted and the draft still holds: a publish of the draft marks it\n``accepted`` (D248).",
+        "properties": {
+          "descriptor": {
+            "maxLength": 1109,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^(?:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$",
+            "title": "Descriptor",
+            "type": "string"
+          },
+          "id": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Id",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "pointer": {
+            "maxLength": 4096,
+            "pattern": "^(?:/(?:[^~/]|~[01])*)*$",
+            "title": "Pointer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "descriptor",
+          "pointer"
+        ],
+        "title": "DraftAccepted",
+        "type": "object"
+      },
+      "DraftChange": {
+        "additionalProperties": false,
+        "description": "One member of a descriptor that the draft holds otherwise than its base (D463).\n\n``pointer`` names a curated field (``/label``, ``/definition``, ``/fields/<name>``,\n``/extensions/<pack>/<name>``), another member of the descriptor (``/provenance``), a member\nthat is there and empty (``/extensions/<pack>``, ``/extensions``, ``/fields``), or, as ``\"\"``,\nthe descriptor itself, listed where it is added or removed or its own tombstone differs; its\nmembers follow, each a change of its own. The descriptor's ``version`` is not listed: it\nfollows from the rest (D243).",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/DraftSide"
+          },
+          "before": {
+            "$ref": "#/components/schemas/DraftSide"
+          },
+          "descriptor": {
+            "maxLength": 1109,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^(?:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$",
+            "title": "Descriptor",
+            "type": "string"
+          },
+          "happened": {
+            "enum": [
+              "added",
+              "removed",
+              "changed",
+              "curation",
+              "tombstone"
+            ],
+            "title": "Happened",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "dataset",
+              "table",
+              "column",
+              "relationship",
+              "coverage",
+              "endpoint"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "pointer": {
+            "maxLength": 4096,
+            "pattern": "^(?:/(?:[^~/]|~[01])*)*$",
+            "title": "Pointer",
+            "type": "string"
+          },
+          "tombstone_after": {
+            "$ref": "#/components/schemas/DraftTombstone"
+          },
+          "tombstone_before": {
+            "$ref": "#/components/schemas/DraftTombstone"
+          },
+          "too_large": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Too Large",
+            "type": "integer",
+            "x-aibi-server-number": true
+          }
+        },
+        "required": [
+          "descriptor",
+          "pointer",
+          "happened"
+        ],
+        "title": "DraftChange",
+        "type": "object"
+      },
       "DraftChanged": {
         "additionalProperties": false,
         "properties": {
@@ -4315,6 +4420,223 @@
           "draft"
         ],
         "title": "DraftChanged",
+        "type": "object"
+      },
+      "DraftChanges": {
+        "additionalProperties": false,
+        "description": "A page of what an open session's draft changes against its base (D463): the changes, by\ndescriptor and pointer, then the proposals accepted, by id. The last page is the one without\n``next``, and only it says that nothing follows.",
+        "properties": {
+          "accepted": {
+            "items": {
+              "$ref": "#/components/schemas/DraftAccepted"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "base": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Base",
+            "type": "string"
+          },
+          "cells": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/DraftChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "dataset": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "draft": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Draft",
+            "type": "string"
+          },
+          "next": {
+            "$ref": "#/components/schemas/DraftNext"
+          },
+          "other": {
+            "title": "Other",
+            "type": "boolean"
+          },
+          "report": {
+            "title": "Report",
+            "type": "boolean"
+          },
+          "session": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Session",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "statistics": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Statistics",
+            "type": "array"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer",
+            "x-aibi-server-number": true
+          }
+        },
+        "required": [
+          "dataset",
+          "session",
+          "base",
+          "draft",
+          "total",
+          "changes",
+          "report",
+          "other",
+          "accepted"
+        ],
+        "title": "DraftChanges",
+        "type": "object"
+      },
+      "DraftEntry": {
+        "additionalProperties": false,
+        "description": "A field's curation entry (§5.1); its ``inferred`` is absent where the entry has none.",
+        "properties": {
+          "at": {
+            "pattern": "^(?:[0-9]{3}[1-9]|[0-9]{2}[1-9][0-9]|[0-9][1-9][0-9]{2}|[1-9][0-9]{3})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "pattern": "^(?:(?:operator|agent):[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]{1,200}|model:[a-z][a-z0-9_]{0,63}|importer:[A-Za-z0-9_.-]{1,200}@[A-Za-z0-9_.+-]{1,200})$",
+            "title": "By",
+            "type": "string",
+            "x-aibi-data": true
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string",
+            "x-aibi-data": true
+          },
+          "inferred": {
+            "$ref": "#/components/schemas/DraftValue"
+          },
+          "status": {
+            "enum": [
+              "asserted",
+              "proposed",
+              "imported",
+              "imported_default",
+              "undeclared"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "by",
+          "at"
+        ],
+        "title": "DraftEntry",
+        "type": "object"
+      },
+      "DraftNext": {
+        "additionalProperties": false,
+        "description": "Where the next page starts: how many items the pages so far gave.",
+        "properties": {
+          "start": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Start",
+            "type": "integer",
+            "x-aibi-server-number": true
+          }
+        },
+        "required": [
+          "start"
+        ],
+        "title": "DraftNext",
+        "type": "object"
+      },
+      "DraftSide": {
+        "additionalProperties": false,
+        "description": "What a member of a descriptor holds in the base, or in the draft: its value, which may be\n``null``, and its curation entry, where it is a curated field.",
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/DraftEntry"
+          },
+          "value": {
+            "$ref": "#/components/schemas/OutputJson",
+            "x-aibi-data": true
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "DraftSide",
+        "type": "object"
+      },
+      "DraftTombstone": {
+        "additionalProperties": false,
+        "description": "A tombstone of the member (§12.3): the importer's inference it keeps out (at ``\"\"``, the\ndescriptor's inferences by pointer) and the descriptor's version when it was removed.",
+        "properties": {
+          "inferred": {
+            "$ref": "#/components/schemas/DraftValue"
+          },
+          "version": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer",
+            "x-aibi-server-number": true
+          }
+        },
+        "required": [
+          "inferred",
+          "version"
+        ],
+        "title": "DraftTombstone",
+        "type": "object"
+      },
+      "DraftValue": {
+        "additionalProperties": false,
+        "description": "A value in a member of its own, so that a value of ``null`` is not read as none.",
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/OutputJson",
+            "x-aibi-data": true
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "DraftValue",
         "type": "object"
       },
       "Empty": {
@@ -19423,6 +19745,263 @@
           }
         ],
         "summary": "Change"
+      }
+    },
+    "/operator/datasets/{dataset}/session/changes": {
+      "get": {
+        "operationId": "session_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z](?:_?[a-z0-9])*_?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "draft",
+            "required": true,
+            "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The operator's name, percent-encoded (D262)",
+            "in": "header",
+            "name": "Aibi-Operator",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263)",
+            "in": "header",
+            "name": "Aibi-CSRF",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftChanges"
+                }
+              }
+            },
+            "description": "The answer"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The curator token's scheme",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Allow": {
+                "description": "The methods the path takes",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          }
+        },
+        "security": [
+          {
+            "curator": []
+          }
+        ],
+        "summary": "Session Changes"
       }
     },
     "/operator/datasets/{dataset}/session/discard": {

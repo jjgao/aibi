@@ -18,6 +18,7 @@ ROUTES = [
     ("GET", "/operator/datasets/{dataset}"),
     ("GET", "/operator/datasets/{dataset}/descriptors/{descriptor}"),
     ("GET", "/operator/datasets/{dataset}/queue"),
+    ("GET", "/operator/datasets/{dataset}/session/changes"),
     ("POST", "/operator/datasets/{dataset}/erase"),
     ("POST", "/operator/datasets/{dataset}/import"),
     ("POST", "/operator/datasets/{dataset}/proposals/reject"),
@@ -98,6 +99,10 @@ def _reads(curated: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
         ("/operator/datasets/d/descriptors/sites", {"release": curated["latest"]}),
         ("/operator/datasets/d/descriptors/sites", {"release": curated["draft"]}),
         ("/operator/datasets/d/descriptors/nothing", {}),
+        ("/operator/datasets/d/session/changes", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/changes", {"draft": curated["draft"], "start": "1"}),
+        ("/operator/datasets/d/session/changes", {"draft": curated["latest"]}),
+        ("/operator/datasets/e/session/changes", {"draft": curated["draft"]}),
         ("/operator/nothing", {}),
     ]
 

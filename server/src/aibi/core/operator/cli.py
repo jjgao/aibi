@@ -22,6 +22,9 @@ so the server process stays the only writer of the store.
   a dataset that is not an identifier, since a dataset goes into a URL. A usage error repeats no
   value argparse quotes (``_Parser.error``), and every message the CLI writes has token and
   handle shapes blanked.
+- **A draft's changes** (``aibi changes``, D463) come in pages, which are printed once every one is
+  read and all are of the same session, base and draft; a draft that moved in between is refused.
+  ``--json`` prints them as one object.
 - **Sessions** (D267): ``$XDG_STATE_HOME/aibi/sessions.json`` (``~/.local/state`` by default),
   mode 0600 in a 0700 directory, written atomically, keeps each (server, dataset)'s handle and the
   last draft this CLI saw (``SessionState``). A change sends that draft as ``expected``, never one
@@ -60,7 +63,13 @@ import httpx
 from pydantic import BaseModel, JsonValue
 
 from aibi.core.operator.auth import BIDI_FORMATTING, is_loopback_host, is_token, valid_name
-from aibi.core.operator.client import Answer, OperatorClient, Refused, Unreachable
+from aibi.core.operator.client import (
+    Answer,
+    OperatorClient,
+    Refused,
+    Unreachable,
+    unbounded_json,
+)
 from aibi.core.schema.curation import CurationQueue
 from aibi.core.schema.ids import is_identifier
 from aibi.core.schema.jsonio import JsonError, parse_json
@@ -68,7 +77,9 @@ from aibi.core.schema.operator import (
     Datasets,
     DatasetState,
     DescriptorShown,
+    DraftChange,
     DraftChanged,
+    DraftChanges,
     ErasedOut,
     ImportPublished,
     LoggedIssuance,
@@ -82,7 +93,7 @@ from aibi.core.schema.operator import (
     Uploaded,
     Withdrawn,
 )
-from aibi.core.schema.output import DataSegment, Segment, TextSegment
+from aibi.core.schema.output import DataSegment, Output, Segment, TextSegment
 from aibi.core.schema.refusals import Refusal, blank, holds_secret
 
 DONE, REFUSED, USAGE, UNREACHABLE, INTERRUPTED = 0, 1, 2, 3, 130
@@ -126,9 +137,9 @@ def escaped(text: str) -> str:
     return _UNSAFE.sub(escape, text)
 
 
-def json_text(value: JsonValue) -> str:
-    """``value`` as indented JSON, those characters written as JSON escapes."""
-    written = json.dumps(value, ensure_ascii=False, indent=2)
+def json_text(value: JsonValue, *, indent: int | None = 2) -> str:
+    """``value`` as JSON, indented or on one line, those characters written as JSON escapes."""
+    written = json.dumps(value, ensure_ascii=False, indent=indent)
     return _UNSAFE_IN_JSON.sub(lambda found: f"\\u{ord(found[0]):04x}", written)
 
 
@@ -272,6 +283,10 @@ def _parser() -> _Parser:
     show.add_argument("dataset")
     show.add_argument("descriptor", nargs="?", default="dataset")
     show.add_argument("--release", help="a label, draft or sha256:<hex>")
+    changes = commands.add_parser(
+        "changes", help="everything the open session's draft changes against its base"
+    )
+    changes.add_argument("dataset")
     upload = commands.add_parser("upload", help="send a file to a dataset's upload area")
     upload.add_argument("dataset")
     upload.add_argument("file", type=Path)
@@ -415,6 +430,7 @@ class _Run:
             "status": self.status,
             "queue": self.queue,
             "show": self.show,
+            "changes": self.changes,
             "upload": self.upload,
             "import": lambda: self.importing(reimport=False),
             "reimport": lambda: self.importing(reimport=True),
@@ -446,6 +462,38 @@ class _Run:
             self.args.dataset, self.args.descriptor, release=self.args.release
         )
         self.answer(found, _shown)
+
+    def changes(self) -> None:
+        """Every page of the draft's changes, printed once all of them are read and are of one
+        state: the session, the base, the draft and the total are the same on each (D463)."""
+        dataset = cast(str, self.args.dataset)
+        session = self.client.dataset(dataset).value.session
+        if session is None:
+            raise _Moved("no curation session is open on the dataset")
+        state = (session.session, session.base, session.draft)
+        pages: list[Answer[DraftChanges]] = []
+        start: int | None = None
+        given = listed = 0
+        while True:
+            answer = self.client.changes(dataset, session.draft, start=start)
+            page = answer.value
+            total = pages[0].value.total if pages else page.total
+            if (page.session, page.base, page.draft) != state or page.total != total:
+                raise _Moved("the draft moved while its changes were read; run it again")
+            pages.append(answer)
+            listed += len(page.changes)
+            given += len(page.changes) + len(page.accepted)
+            if page.next is None:
+                break
+            if page.next.start != given or page.next.start == start:
+                raise Unreachable("the server's pages do not follow one another")
+            start = given
+        if listed != total:
+            raise Unreachable("the server's pages do not hold every change")
+        if self.args.json:
+            self.say(json_text(_merged([answer.body for answer in pages])))
+        else:
+            self.say(*(line for answer in pages for line in _changes(answer.value)))
 
     # --- Uploads and imports ---
 
@@ -625,6 +673,10 @@ class _Run:
         return DONE
 
 
+class _Moved(Exception):  # noqa: N818 - what happened to the session
+    """The session is not open, or not at the state that was read: refused (exit 1)."""
+
+
 class _Conflict(Exception):  # noqa: N818 - a refusal with a hint
     def __init__(self, refused: Refused, dataset: str) -> None:
         super().__init__(str(refused))
@@ -725,6 +777,66 @@ def _queue(queue: CurationQueue) -> list[str]:
 def _shown(shown: DescriptorShown) -> list[str]:
     label = shown.label if shown.label == "draft" else f"@{shown.label}"
     return [f"{escaped(shown.dataset)} {label} ({shown.release}):", json_text(shown.descriptor)]
+
+
+def _merged(bodies: Sequence[bytes]) -> JsonValue:
+    """The pages of a draft's changes as the one object they are parts of: the first, with every
+    page's changes and accepted proposals, and no ``next``."""
+    pages = [cast(dict[str, JsonValue], unbounded_json(body)) for body in bodies]
+    whole = {name: value for name, value in pages[0].items() if name != "next"}
+    for member in ("changes", "accepted"):
+        whole[member] = [item for page in pages for item in cast(list[JsonValue], page[member])]
+    return whole
+
+
+def _changes(page: DraftChanges) -> list[str]:
+    """A page of a draft's changes; the first, which alone gives the tables, says what follows."""
+    lines: list[str] = []
+    if page.cells is not None and page.statistics is not None:
+        lines = [
+            f"Draft of {escaped(page.dataset)}, session {page.session}: {page.draft}, "
+            f"from {page.base}",
+            f"  {page.total} changes against the base",
+        ]
+        for what, tables in (("cells", page.cells), ("statistics", page.statistics)):
+            if tables:
+                lines.append(f"  {what} differ in {', '.join(map(escaped, tables))}")
+        if page.report:
+            lines.append("  the import report's notes differ")
+        if page.other:
+            lines.append("  other parts of the release's manifest differ")
+    lines += [line for change in page.changes for line in _change(page, change)]
+    lines += [
+        f"  a publish accepts proposal {item.id}: {escaped(item.descriptor)} "
+        f"{escaped(item.pointer) or _WHOLE}"
+        for item in page.accepted
+    ]
+    return lines
+
+
+_WHOLE = "(the descriptor)"
+
+
+def _change(page: DraftChanges, change: DraftChange) -> list[str]:
+    where = escaped(change.pointer) or _WHOLE
+    lines = [f"  {change.happened} {escaped(change.descriptor)} {where}"]
+    sides: tuple[tuple[str, Output | None], ...] = (
+        ("before", change.before),
+        ("after", change.after),
+        ("tombstone before", change.tombstone_before),
+        ("tombstone after", change.tombstone_after),
+    )
+    lines += [
+        f"    {name}: {json_text(side.model_dump(mode='json'), indent=None)}"
+        for name, side in sides
+        if side is not None
+    ]
+    if change.too_large is not None:
+        shown = f"aibi show {escaped(page.dataset)} {escaped(change.descriptor)} --release"
+        lines.append(
+            f"    not shown: {change.too_large} bytes; see {shown} {page.base} and {shown} draft"
+        )
+    return lines
 
 
 def _uploaded(uploaded: Uploaded) -> list[str]:
@@ -971,6 +1083,9 @@ def _main(
     except (Usage, StateError) as problem:
         err.write(f"aibi: {escaped(blank(str(problem)))}\n")
         return USAGE
+    except _Moved as moved:
+        err.write(f"refused: {moved}\n")
+        return REFUSED
     except _Conflict as conflict:
         for line in (line for refusal in conflict.refused.refusals for line in _refusal(refusal)):
             err.write(blank(line) + "\n")

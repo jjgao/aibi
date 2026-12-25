@@ -70,7 +70,10 @@ def test_secrets_are_nowhere_but_where_they_belong(
     assert run("session", "open", "d", "--show-handle") == 0
     assert run("session", "take-over", "d", "--show-handle", operator="Grace Hopper") == 0
     assert run("session", "set", "d", "visits", "/label", "--text", "V") == 0
+    assert run("changes", "d") == 0
+    assert run("--json", "changes", "d") == 0
     assert run("session", "discard", "d") == 0
+    assert run("changes", "d") == 1
     handles = [
         line.split("handle ", 1)[1].strip()
         for text in shown
