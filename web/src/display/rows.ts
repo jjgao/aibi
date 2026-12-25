@@ -1176,6 +1176,16 @@ export const HELPERS: readonly Helper[] = [
       "The operator lists' steps (D462): it renders the elements its caller makes, 20 or 100 at a time and each once, a button and fixed words; no text and no count of its own. `tests/unit/paged.test.tsx` holds it.",
   },
   {
+    module: "src/operator/Focus.tsx",
+    reason:
+      "Where the focus goes on the operator screens (D462): a heading or a list's entry around its caller's children, focused as it is mounted; a reviewed module of D429's `REF_MODULES` with no text of its own. `tests/unit/curation-focus.test.tsx` and `tests/unit/paged.test.tsx` hold it.",
+  },
+  {
+    module: "src/layout/Block.tsx",
+    reason:
+      "A text that holds line feeds, in a block of its own (D462): `Text`, `Ref` and `Segments` in a border, with no word of the page's; R83 to R85, R96 and R98 show their texts through it, and `tests/unit/operator-sweep.test.tsx` and `e2e/marks.spec.ts` hold it at every position of the operator's answers.",
+  },
+  {
     module: "src/builder/model.ts",
     reason: "The builder's form as data (D433): picks of `optionsOf`' options, typed values and the rows' keys, and the seam's `Draft` made from them. It renders nothing and holds no text; R41 and R74 hold what the form shows and sends.",
   },

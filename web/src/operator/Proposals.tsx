@@ -2,7 +2,8 @@
  * An open proposal of the curation queue (D462; D427's R83, §5.1, A5): the word `proposed` and who
  * proposed it, what it is of, what it would do, its evidence, the release it was made against and
  * whether it still stands on the latest one or is already accepted in the open draft. Every text is
- * data. `Place`, `Evidence` and `Stamp`, which the queue's other entries share, stand here too.
+ * data, and the evidence, which anyone may send, stands in a block of its own (`Passage`). `Place` and
+ * `Evidence`, which the queue's other entries share, stand here too.
  *
  * **What it would do** reads `remove` first: a removal's value is `null` in the answer, as is the value
  * of a proposal that sets a field to JSON `null`, and the two are not the same. A removal that carries
@@ -12,8 +13,8 @@ import type { ReactElement } from "react";
 
 import { isWhole, Num, type ServerText } from "../api";
 import { type ReadAnswer, wordOf } from "../api/reads";
+import { Lined, Passage } from "../layout/Block";
 import { Json } from "../layout/Json";
-import { Ref, Text } from "../layout/Text";
 
 /** A proposal, as the queue gives it. */
 export type Proposed = ReadAnswer<"queue">["proposals"][number];
@@ -51,19 +52,19 @@ export function Place({
     <p className="place">
       {kind === null ? null : word === null ? (
         <>
-          {WORDS.unknownKind} <Text value={kind} />{" "}
+          {WORDS.unknownKind} <Lined value={kind} />{" "}
         </>
       ) : (
         <>{KINDS[word]} </>
       )}
-      <Ref value={descriptor} />: {isWhole(pointer) ? whole : <Ref value={pointer} />}
+      <Lined value={descriptor} whole />: {isWhole(pointer) ? whole : <Lined value={pointer} whole />}
     </p>
   );
 }
 
 /** An entry's evidence, or that none was given. */
 export function Evidence({ value }: { readonly value: ServerText | undefined }): ReactElement {
-  return <p className="evidence">Evidence: {value === undefined ? WORDS.noEvidence : <Text value={value} />}</p>;
+  return <p className="evidence">Evidence: {value === undefined ? WORDS.noEvidence : <Passage value={value} />}</p>;
 }
 
 /** What a proposal would do to the release's descriptor. */
@@ -81,15 +82,15 @@ function Effect({ value }: { readonly value: Proposed }): ReactElement {
 /** One open proposal. */
 export function Proposal({ value }: { readonly value: Proposed }): ReactElement {
   return (
-    <div role="listitem" className="entry proposal">
+    <div className="entry proposal">
       <Place descriptor={value.descriptor} pointer={value.pointer} />
       <p>
-        <span className="status">proposed</span> by <Text value={value.proposer} /> at <Text value={value.at} /> · proposal <Num value={value.id} />
+        <span className="status">proposed</span> by <Lined value={value.proposer} /> at <Lined value={value.at} /> · proposal <Num value={value.id} />
       </p>
       <Effect value={value} />
       <Evidence value={value.evidence} />
       <p className="meta">
-        Made against the release <Ref value={value.release} />
+        Made against the release <Lined value={value.release} whole />
         {value.stale ? <span className="stale">; {WORDS.stale}</span> : null}
       </p>
       {value.accepted_in_draft ? <p className="accepted">{WORDS.accepted}</p> : null}

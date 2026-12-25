@@ -51,6 +51,9 @@
  * - **`isWhole(pointer)`** (D462): whether a pointer is the empty text, true for `""` alone: a
  *   curation pointer that names no field (the whole descriptor, or a coverage nobody declared), which
  *   shown as a text would be nothing at all. It gives a boolean.
+ * - **`holdsLineFeed(text)`** (D462): whether a text holds a line feed, the one break of a line that the
+ *   visible form keeps: the layout stands such a text in a block of its own (`src/layout/Block.tsx`). It
+ *   gives a boolean.
  * - **`jsonOf(value)`** (D462, R98): an `x-aibi-json` value as a tree of the page's own kinds, bounded:
  *   the first `JSON_NODES` values in order, `JSON_LEVELS` deep, and no text or key begun once
  *   `JSON_POINTS` code points are spent (one that begins is whole: `Text` cuts it as it cuts any, so
@@ -283,6 +286,11 @@ export function compareText(a: ServerText, b: ServerText): number {
 /** Whether a pointer is the empty text: one that names no field. */
 export function isWhole(pointer: ServerText): boolean {
   return readText(pointer) === "";
+}
+
+/** Whether a text holds a line feed, which the visible form keeps: one that takes lines of its own. */
+export function holdsLineFeed(text: ServerText): boolean {
+  return readText(text).includes("\n");
 }
 
 /** The values of one JSON value that are shown at most, its lists and maps counted (R98). */

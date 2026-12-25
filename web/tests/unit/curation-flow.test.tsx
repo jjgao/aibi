@@ -21,7 +21,7 @@ const LIST = "/operator/datasets";
 const DATASET = "/operator/datasets/d";
 const QUEUE = "/operator/datasets/d/queue";
 const AT = "/operator/datasets/d/queue?release=2";
-const BESIDE = bare("The dataset's session, read separately from this queue; it may have changed in between:");
+const BESIDE = bare("The dataset's session Read separately from this queue; it may have changed in between:");
 const SESSION = bare("opened by operator:Ada Lovelace");
 const SHOWN = bare("Its values are this release's, not an open draft's.");
 const PENDING = "Reading…";
@@ -35,28 +35,28 @@ describe("where the person goes", () => {
     const asked = (): string[] => page.sent.splice(0).map(({ url, method }) => `${method} ${url}`);
     const ways = (): string[] => [...shown.container.querySelectorAll(".curation button")].map((button) => button.textContent);
     const at = (): string => shown.container.querySelector("h2")?.textContent ?? "";
-    expect([at(), asked(), ways()]).toEqual(["Datasets", [`GET ${LIST}`], ["Open", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["Datasets", [`GET ${LIST}`], ["Open d", "Read again"]]);
     await press(shown.container, "Read again");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
-    await press(shown.container, "Open");
-    expect([at(), asked(), ways()]).toEqual(["Dataset", [`GET ${DATASET}`], ["All datasets", "Queue", "Queue as of this release", "Read again"]]);
+    await press(shown.container, "Open d");
+    expect([at(), asked(), ways()]).toEqual(["Dataset d", [`GET ${DATASET}`], ["All datasets", "Queue", "Queue as of release @2", "Read again"]]);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${DATASET}`]);
     await press(shown.container, "Queue");
-    expect([at(), asked().sort()]).toEqual(["Curation queue", [`GET ${DATASET}`, `GET ${QUEUE}`]]);
-    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Read again", "Read again"]);
+    expect([at(), asked().sort()]).toEqual(["Curation queue of d", [`GET ${DATASET}`, `GET ${QUEUE}`]]);
+    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Read the session again", "Read again"]);
     expect(bare(shown.words())).not.toContain(bare("This queue is as of a release you chose."));
     // Each of the two reads is asked again alone.
-    await press(shown.container, "Read again", 0);
+    await press(shown.container, "Read the session again");
     expect(asked()).toEqual([`GET ${DATASET}`]);
-    await press(shown.container, "Read again", 1);
+    await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${QUEUE}`]);
     await press(shown.container, "This dataset");
-    expect([at(), asked()]).toEqual(["Dataset", [`GET ${DATASET}`]]);
-    await press(shown.container, "Queue as of this release");
-    expect([at(), asked().sort()]).toEqual(["Curation queue", [`GET ${DATASET}`, `GET ${AT}`]]);
+    expect([at(), asked()]).toEqual(["Dataset d", [`GET ${DATASET}`]]);
+    await press(shown.container, "Queue as of release @2");
+    expect([at(), asked().sort()]).toEqual(["Curation queue of d, as of release @2", [`GET ${DATASET}`, `GET ${AT}`]]);
     expect(bare(shown.words())).toContain(bare("This queue is as of a release you chose."));
-    await press(shown.container, "Read again", 1);
+    await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${AT}`]);
     await press(shown.container, "All datasets");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
@@ -84,7 +84,7 @@ describe("where the person goes", () => {
         const page = server();
         page.answer = brief;
         const shown = await opened();
-        await press(shown.container, "Open");
+        await press(shown.container, "Open d");
         page.answer = (url) => outcomes[url === DATASET ? state : queue](url);
         await press(shown.container, "Queue");
         const beside = bare(shown.container.querySelector(".beside")?.textContent ?? "");
@@ -106,7 +106,7 @@ describe("where the person goes", () => {
     // The dataset's first read waits; the person leaves for the list, comes back, and a new read answers.
     const waiting: ((response: Response) => void)[] = [];
     page.answer = () => new Promise((resolve) => waiting.push(resolve));
-    await press(shown.container, "Open");
+    await press(shown.container, "Open d");
     expect(waiting).toHaveLength(1);
     page.answer = brief;
     await press(shown.container, "All datasets");
@@ -119,10 +119,10 @@ describe("where the person goes", () => {
     expect(shown.container.querySelector("h2")?.textContent).toBe("Datasets");
     // The same place, opened again while its earlier read still waits.
     page.answer = () => new Promise((resolve) => waiting.push(resolve));
-    await press(shown.container, "Open");
+    await press(shown.container, "Open d");
     page.answer = brief;
     await press(shown.container, "All datasets");
-    await press(shown.container, "Open");
+    await press(shown.container, "Open d");
     expect(shown.words()).toContain("Ada Lovelace");
     await act(async () => {
       waiting[1]?.(reply(200, STATE.replace("Ada Lovelace", "Late Answer")));
@@ -192,8 +192,8 @@ describe("where the person goes", () => {
     const many = JSON.stringify({ dataset: "d", latest: 1, labels: Array.from({ length: 150 }, (_, index) => ({ label: index + 1, manifest: `sha256:${"e".repeat(64)}`, status: "withdrawn" })), session: null });
     page.answer = (url) => (url === DATASET ? reply(200, many) : brief(url));
     const shown = await opened();
-    await press(shown.container, "Open");
-    await press(shown.container, "Show 100 more");
+    await press(shown.container, "Open d");
+    await press(shown.container, "Show 100 more releases of d");
     expect(shown.container.querySelectorAll(".release")).toHaveLength(150);
     await press(shown.container, "Read again");
     expect(shown.container.querySelectorAll(".release")).toHaveLength(100);
@@ -204,7 +204,7 @@ describe("where the person goes", () => {
     const page = server();
     page.answer = brief;
     const shown = await opened();
-    await press(shown.container, "Open");
+    await press(shown.container, "Open d");
     page.answer = never;
     page.sent.splice(0);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -225,7 +225,7 @@ describe("where the person goes", () => {
       expect(page.sent).toHaveLength(2);
       // Both places of the tab's queue are taken: another read is not sent.
       await act(async () => {
-        buttons(shown.container, "Read again")[1]?.click();
+        buttons(shown.container, "Read again")[0]?.click();
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(page.sent).toHaveLength(2);
@@ -239,7 +239,7 @@ describe("where the person goes", () => {
     page.answer = brief;
     page.sent.splice(0);
     const again = await opened();
-    await press(again.container, "Open");
+    await press(again.container, "Open d");
     await press(again.container, "Queue");
     expect(page.sent.map(({ url }) => url).filter((url) => url === QUEUE)).toHaveLength(1);
     expect(bare(again.words())).toContain(SHOWN);
@@ -252,12 +252,12 @@ describe("where the person goes", () => {
     const gone = JSON.stringify({ dataset: "gone", latest: null, labels: [{ label: 1, manifest: `sha256:${"f".repeat(64)}`, status: "withdrawn" }], session: null });
     page.answer = (url) => reply(200, url === LIST ? `{"datasets":[${gone}]}` : gone);
     const shown = await opened();
-    expect(bare(shown.words())).toContain(bare("gone No published release. Open No open session. @1 withdrawn"));
-    await press(shown.container, "Open");
+    expect(bare(shown.words())).toContain(bare("gone No published release. Open gone No open session. @1 withdrawn"));
+    await press(shown.container, "Open gone");
     expect(page.sent.map(({ url }) => url)).toEqual([LIST, "/operator/datasets/gone"]);
     expect(bare(shown.words())).toContain(bare("Without one there is no curation queue."));
     expect(buttons(shown.container, "Queue")).toHaveLength(0);
-    expect(buttons(shown.container, "Queue as of this release")).toHaveLength(0);
+    expect([...shown.container.querySelectorAll(".curation button")].map((button) => button.textContent)).toEqual(["All datasets", "Read again"]);
     page.end();
   });
 });

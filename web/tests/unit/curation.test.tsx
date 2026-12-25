@@ -19,7 +19,7 @@ import type { ReadOutcome } from "../../src/api/reads";
 import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
-import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, QUEUE, reply, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 
 const AGAIN = "Read again";
@@ -27,9 +27,9 @@ const AGAIN = "Read again";
 /** The places a person can stand in, each with the presses that lead to it from the list. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   list: [],
-  dataset: ["Open"],
-  queue: ["Open", "Queue"],
-  "queue as of a release": ["Open", "Queue as of this release"],
+  dataset: ["Open d"],
+  queue: ["Open d", "Queue"],
+  "queue as of a release": ["Open d", "Queue as of release @2"],
 };
 
 async function goTo(page: Rendered, place: string): Promise<void> {
@@ -85,7 +85,7 @@ describe("the operator screens", () => {
       [{ kind: "failed" }, "This page failed to make the read. Nothing is known of it.", true],
       [
         { kind: "deadline" },
-        "No answer came within 45 seconds. Nothing is known of this read. “Read again” asks again once an earlier read ends; if no answer comes, forgetting the token and unlocking again ends the waiting reads.",
+        "No answer came within 45 seconds. Nothing is known of this read. Reading again asks again once an earlier read ends; if no answer comes, forgetting the token and unlocking again ends the waiting reads.",
         true,
       ],
       [{ kind: "locked", reason: "idle" }, "", false],
@@ -95,6 +95,7 @@ describe("the operator screens", () => {
       const page = await render(
         <Result
           held={held}
+          words="Read again"
           show={() => <p>shown</p>}
           onAgain={() => {
             asked += 1;
@@ -123,21 +124,22 @@ describe("the operator screens", () => {
       page.answer = brief;
       const shown = await opened();
       await goTo(shown, place);
-      const reads = buttons(shown.container, AGAIN).length;
+      const again = rereads(shown.container);
+      const reads = again.length;
       // The release a person chose is the place itself, and is kept until they leave it.
       const chosen = place === "queue as of a release" ? ["sha256:"] : [];
       expect(reads).toBe(place.startsWith("queue") ? 2 : 1);
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
-        for (let index = 0; index < reads; index += 1) {
-          await press(shown.container, AGAIN, index);
+        for (const words_ of again) {
+          await press(shown.container, words_);
         }
         expect(still(shown), `${place}: ${name}, before`).not.toEqual([]);
         page.answer = came;
         const sent = page.sent.length;
-        for (let index = 0; index < reads; index += 1) {
-          await press(shown.container, AGAIN, index);
+        for (const words_ of again) {
+          await press(shown.container, words_);
         }
         await settle();
         expect(page.sent.length - sent, `${place}: ${name}, sent`).toBe(reads);
@@ -145,11 +147,11 @@ describe("the operator screens", () => {
         expect(bare(shown.container.textContent).split(bare(words)).length - 1, `${place}: ${name}`).toBe(reads);
       }
       page.answer = brief;
-      for (let index = 0; index < reads; index += 1) {
-        await press(shown.container, AGAIN, index);
+      for (const words_ of again) {
+        await press(shown.container, words_);
       }
       page.answer = never;
-      for (const button of buttons(shown.container, AGAIN)) {
+      for (const button of again.flatMap((words_) => buttons(shown.container, words_))) {
         act(() => {
           button.click();
         });
@@ -207,7 +209,7 @@ describe("the operator screens", () => {
         page.answer = brief;
         await goTo(shown, place);
         page.answer = answer;
-        for (const button of buttons(shown.container, AGAIN)) {
+        for (const button of rereads(shown.container).flatMap((words) => buttons(shown.container, words))) {
           act(() => {
             button.click();
           });
@@ -270,13 +272,13 @@ describe("the operator screens", () => {
     await settle();
     // Every button of every place, "Read again" at each of its places too.
     const again = async (): Promise<void> => {
-      for (let index = 0; index < buttons(page.container, AGAIN).length; index += 1) {
-        await press(page.container, AGAIN, index);
+      for (const words of rereads(page.container)) {
+        await press(page.container, words);
       }
     };
     await again();
-    for (const queue of ["Queue", "Queue as of this release"]) {
-      await press(page.container, "Open");
+    for (const queue of ["Queue", "Queue as of release @2"]) {
+      await press(page.container, "Open d");
       await again();
       await press(page.container, queue);
       await again();
@@ -299,7 +301,7 @@ describe("the operator screens", () => {
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "Confirm.tsx", "url.ts"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name));
-    expect(screens.sort()).toEqual(["Curation.tsx", "Datasets.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx"]);
+    expect(screens.sort()).toEqual(["Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");
@@ -350,7 +352,7 @@ describe("the operator screens", () => {
             // The place's first read is asked again, and its answer never comes: beside a queue, the
             // other read's answer still stands.
             page.answer = never;
-            const [first] = buttons(shown.container, AGAIN);
+            const [first] = buttons(shown.container, rereads(shown.container)[0] ?? "");
             act(() => {
               first?.click();
             });

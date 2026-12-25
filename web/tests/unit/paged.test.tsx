@@ -5,12 +5,12 @@
  *
  * Mutants: a step more or fewer; the list from its start again at a step (an entry rendered twice, or
  * made twice); `end` shown while entries are still hidden, or not at all; the button left at the end; a
- * count of the members in the words.
+ * count of the members in the words; the focus left on the button that is gone, given to the first entry
+ * or to each new one, or taken by a list as it is first shown.
  */
 import { act, useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { keyOf, type Key } from "../../src/layout/key";
 import { Paged } from "../../src/operator/Paged";
 import { buttons, press } from "./operator-support";
 import { render } from "./render";
@@ -21,18 +21,18 @@ describe("a list a step at a time", () => {
   it.each([20, 100] as const)("shows %i entries more at each press, then its end and no button", async (step) => {
     for (const length of [0, 1, step - 1, step, step + 1, 2 * step, 2 * step + 1, 5 * step - 1]) {
       const members = list(length);
-      const page = await render(<Paged members={members} step={step} each={(member: string, at: Key) => <p key={at}>{member}</p>} end={<h1>The end</h1>} />);
+      const page = await render(<Paged members={members} step={step} what={<>things</>} each={(member: string) => <p>{member}</p>} end={<h1>The end</h1>} />);
       for (let shown = Math.min(step, length); ; shown = Math.min(shown + step, length)) {
         const at = `${String(length)} members, ${String(shown)} shown`;
-        expect([...page.container.querySelectorAll('[role="list"] > p')].map((entry) => entry.textContent), at).toEqual(members.slice(0, shown));
+        expect([...page.container.querySelectorAll('[role="list"] > [role="listitem"] > p')].map((entry) => entry.textContent), at).toEqual(members.slice(0, shown));
         const more = shown < length;
         expect(page.container.querySelector("h1") === null, at).toBe(more);
-        expect(buttons(page.container, `Show ${String(step)} more`), at).toHaveLength(more ? 1 : 0);
-        expect(page.container.querySelector(".more")?.textContent ?? "", at).toBe(more ? `More entries follow Show ${String(step)} more` : "");
+        expect(buttons(page.container, `Show ${String(step)} more things`), at).toHaveLength(more ? 1 : 0);
+        expect(page.container.querySelector(".more")?.textContent ?? "", at).toBe(more ? `More entries follow Show ${String(step)} more things` : "");
         if (!more) {
           break;
         }
-        await press(page.container, `Show ${String(step)} more`);
+        await press(page.container, `Show ${String(step)} more things`);
       }
       page.unmount();
     }
@@ -56,9 +56,10 @@ describe("a list a step at a time", () => {
         <Paged
           members={members}
           step={20}
-          each={(member: string, at: Key) => {
+          what={<>things</>}
+          each={(member: string) => {
             made += 1;
-            return <Entry key={at} name={member} />;
+            return <Entry name={member} />;
           }}
         />
       );
@@ -66,7 +67,7 @@ describe("a list a step at a time", () => {
     const page = await render(<Around />);
     expect([renders.size, made]).toEqual([20, 20]);
     for (const shown of [40, 60, 70]) {
-      await press(page.container, "Show 20 more");
+      await press(page.container, "Show 20 more things");
       expect([renders.size, made]).toEqual([shown, shown]);
       act(() => {
         again();
@@ -77,10 +78,22 @@ describe("a list a step at a time", () => {
     page.unmount();
   });
 
-  it("keys each entry by its place", async () => {
-    const page = await render(<Paged members={list(30)} step={20} each={(member: string, at: Key) => <p key={at} title={at === keyOf(Number(member.slice(1))) ? "its place" : "another"}>{member}</p>} />);
-    await press(page.container, "Show 20 more");
-    expect(page.container.querySelectorAll('p[title="its place"]')).toHaveLength(30);
-    page.unmount();
+  it("keeps the entries it has shown, each the same node, and gives the focus to the first new one alone", async () => {
+    for (const length of [21, 40, 41, 60]) {
+      const page = await render(<Paged members={list(length)} step={20} what={<>things</>} each={(member: string) => <p>{member}</p>} />);
+      const entries = (): Element[] => [...page.container.querySelectorAll('[role="listitem"]')];
+      expect(entries().every((entry) => entry !== document.activeElement && !entry.hasAttribute("tabindex"))).toBe(true);
+      for (let before = 20; before < length; before += 20) {
+        const kept = entries();
+        const [button] = buttons(page.container, "Show 20 more things");
+        button?.focus();
+        expect(document.activeElement).toBe(button);
+        await press(page.container, "Show 20 more things");
+        expect(entries().slice(0, before)).toEqual(kept);
+        expect(entries().indexOf(document.activeElement ?? document.body), `${String(length)}, ${String(before)}`).toBe(before);
+        expect(document.activeElement?.textContent).toBe(`m${String(before)}`);
+      }
+      page.unmount();
+    }
   });
 });

@@ -163,6 +163,10 @@ export function buttons(container: Element, words: string): HTMLButtonElement[] 
   return [...container.querySelectorAll("button")].filter((button) => button.textContent === words);
 }
 
+/** The words of the buttons that ask for a place's reads again, as they stand on the page: a queue's
+ * session first, then the place's own read. */
+export const rereads = (container: Element): string[] => ["Read the session again", "Read again"].filter((words) => buttons(container, words).length > 0);
+
 /** Press the one button with these words (or the `nth` of several), and let what it asks arrive. */
 export async function press(container: Element, words: string, nth?: number): Promise<void> {
   const found = buttons(container, words);

@@ -14,9 +14,8 @@ import type { ReactElement } from "react";
 
 import { isZero, Num } from "../api";
 import { type ReadAnswer, wordOf } from "../api/reads";
+import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
-import type { Key } from "../layout/key";
-import { Ref, Text } from "../layout/Text";
 import { Note } from "./Notes";
 import { Paged } from "./Paged";
 import { Evidence, Place, Proposal } from "./Proposals";
@@ -47,6 +46,9 @@ export const WORDS = {
 export const AS_OF =
   "This queue is as of a release you chose. Its proposals are the ones open now: whether one is made against the latest published release is judged against that release, not this one, and whether one is accepted is judged against the draft open now.";
 
+/** What each section's list shows more of, in its button's words: fixed. */
+const WHAT = { fields: <>fields not confirmed</>, undeclared: <>items not declared</>, proposals: <>open proposals</>, notes: <>notes</> } as const;
+
 /** The words of an unconfirmed field's status. */
 const STATUS = { imported_default: "filled in by convention", proposed: "a proposed value the release already carries" } as const;
 
@@ -54,19 +56,19 @@ const STATUS = { imported_default: "filled in by convention", proposed: "a propo
 function Unconfirmed({ value }: { readonly value: Field }): ReactElement {
   const status = wordOf(value.status, "QueueField.status");
   return (
-    <div role="listitem" className="entry field">
+    <div className="entry field">
       <Place kind={value.kind} descriptor={value.descriptor} pointer={value.pointer} />
       <p>
         <span className="status">
           {status === null ? (
             <>
-              {WORDS.unknown} <Text value={value.status} />
+              {WORDS.unknown} <Lined value={value.status} />
             </>
           ) : (
             STATUS[status]
           )}
         </span>
-        , by <Text value={value.by} /> at <Text value={value.at} />
+        , by <Lined value={value.by} /> at <Lined value={value.at} />
       </p>
       <div className="effect">
         Value: <Json value={value.value} />
@@ -79,7 +81,7 @@ function Unconfirmed({ value }: { readonly value: Field }): ReactElement {
 /** One field nobody declared. */
 function Undeclared({ value }: { readonly value: Queued["undeclared"][number] }): ReactElement {
   return (
-    <div role="listitem" className="entry undeclared">
+    <div className="entry undeclared">
       <Place kind={value.kind} descriptor={value.descriptor} pointer={value.pointer} whole={WORDS.noCoverage} />
       <p>{WORDS.nobody}</p>
     </div>
@@ -107,10 +109,10 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
   return (
     <>
       <p className="title">
-        Dataset <Ref value={answer.dataset} />, release @<Num value={answer.label} />
+        Dataset <Lined value={answer.dataset} whole />, release @<Num value={answer.label} />
       </p>
       <p className="meta">
-        Manifest <Ref value={answer.release} />
+        Manifest <Lined value={answer.release} whole />
       </p>
       <p>{WORDS.released}</p>
       {asOf ? <p className="as-of">{AS_OF}</p> : null}
@@ -126,7 +128,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
         {answer.fields.length === 0 ? (
           <Empty sure={fields} />
         ) : (
-          <Paged members={answer.fields} step={20} each={(value, at: Key) => <Unconfirmed key={at} value={value} />} end={breaks(fields)} />
+          <Paged members={answer.fields} step={20} what={WHAT.fields} each={(value) => <Unconfirmed value={value} />} end={breaks(fields)} />
         )}
       </section>
       <section aria-label="not declared">
@@ -134,7 +136,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
         {answer.undeclared.length === 0 ? (
           <Empty sure={undeclared} />
         ) : (
-          <Paged members={answer.undeclared} step={20} each={(value, at: Key) => <Undeclared key={at} value={value} />} end={breaks(undeclared)} />
+          <Paged members={answer.undeclared} step={20} what={WHAT.undeclared} each={(value) => <Undeclared value={value} />} end={breaks(undeclared)} />
         )}
       </section>
       <section aria-label="open proposals">
@@ -143,7 +145,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
         {answer.proposals.length === 0 ? (
           <Empty sure={proposals} />
         ) : (
-          <Paged members={answer.proposals} step={20} each={(value, at: Key) => <Proposal key={at} value={value} />} end={breaks(proposals)} />
+          <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Proposal value={value} />} end={breaks(proposals)} />
         )}
       </section>
       <section aria-label="import report">
@@ -151,7 +153,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
         {answer.notes.length === 0 ? (
           <Empty sure={whole} />
         ) : (
-          <Paged members={answer.notes} step={20} each={(value, at: Key) => <Note key={at} value={value} />} end={breaks(whole)} />
+          <Paged members={answer.notes} step={20} what={WHAT.notes} each={(value) => <Note value={value} />} end={breaks(whole)} />
         )}
       </section>
     </>

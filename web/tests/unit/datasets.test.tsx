@@ -1,7 +1,7 @@
 /**
  * The datasets and their releases (D462, R96), over the states the server can send (`DatasetState`,
  * `core/schema/operator.py`), enumerated here: releases none, published, withdrawn, both; the latest
- * one or none; a session open or not. The list offers "Open" alone; a dataset's own state offers its
+ * one or none; a session open or not. The list offers "Open" and the dataset's id alone; a dataset's own state offers its
  * queue where a release is published, and its queue as of each published release.
  *
  * Mutants: a withdrawn-only dataset left out, or offered a queue; a status swapped, or an unknown one
@@ -35,7 +35,7 @@ const sessionWords = (state: State): string =>
 const releaseWords = (state: State, offers: boolean): string =>
   state.labels.length === 0
     ? "No release."
-    : state.labels.map((one) => `@${String(one.label)} ${one.status} · manifest ${one.manifest}${offers && one.status === "published" ? "Queue as of this release" : ""}`).join("");
+    : state.labels.map((one) => `@${String(one.label)} ${one.status} · manifest ${one.manifest}${offers && one.status === "published" ? `Queue as of release @${String(one.label)}` : ""}`).join("");
 
 describe("the datasets", () => {
   it("R96: every dataset is shown with its releases, the latest published one or that there is none, and its open session, as data", async () => {
@@ -53,9 +53,9 @@ describe("the datasets", () => {
     expect(entries).toHaveLength(STATES.length);
     for (const [index, state] of STATES.entries()) {
       const entry = entries[index] ?? document.body;
-      expect(said(entry)).toBe(bare(`${state.dataset} ${latestWords(state)} Open ${sessionWords(state)} ${releaseWords(state, false)}`));
-      expect([...entry.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Open"]);
-      await press(entry, "Open");
+      expect(said(entry)).toBe(bare(`${state.dataset} ${latestWords(state)} Open ${state.dataset} ${sessionWords(state)} ${releaseWords(state, false)}`));
+      expect([...entry.querySelectorAll("button")].map((button) => button.textContent)).toEqual([`Open ${state.dataset}`]);
+      await press(entry, `Open ${state.dataset}`);
     }
     expect(opened).toEqual(STATES.map(({ dataset }) => dataset));
     page.unmount();
@@ -79,7 +79,9 @@ describe("the datasets", () => {
       const action = state.latest === null ? "Without one there is no curation queue." : "Queue";
       expect(said(page.container)).toBe(bare(`${state.dataset} ${latestWords(state)} ${action} ${sessionWords(state)} ${releaseWords(state, true)}`));
       const published = boxedState.labels.filter((_, index) => state.labels[index]?.status === "published");
-      expect(buttons(page.container, "Queue as of this release")).toHaveLength(published.length);
+      state.labels.forEach(({ label, status }) => {
+        expect(buttons(page.container, `Queue as of release @${String(label)}`)).toHaveLength(status === "published" ? 1 : 0);
+      });
       for (const button of page.container.querySelectorAll("button")) {
         button.click();
       }
@@ -115,12 +117,12 @@ describe("the datasets", () => {
     const page = await render(<Dataset state={boxed("dataset_state", JSON.stringify(many))} onQueue={() => undefined} onQueueAt={() => undefined} />);
     expect(page.container.querySelectorAll(".release")).toHaveLength(100);
     expect(said(page.container)).toContain(bare("Latest published release: @150 Queue Open session 5, opened by operator:Ada Lovelace."));
-    await press(page.container, "Show 100 more");
+    await press(page.container, "Show 100 more releases of many");
     expect(page.container.querySelectorAll(".release")).toHaveLength(150);
     page.unmount();
     const listed = await render(<Datasets answer={boxed("datasets", JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => ({ ...STATES[0], dataset: `d${String(index)}` })) }))} onOpen={() => undefined} />);
     expect(listed.container.querySelectorAll(".dataset")).toHaveLength(100);
-    await press(listed.container, "Show 100 more");
+    await press(listed.container, "Show 100 more datasets");
     expect(listed.container.querySelectorAll(".dataset")).toHaveLength(101);
     listed.unmount();
   });
@@ -130,7 +132,7 @@ describe("the datasets", () => {
     expect(none.words()).toBe("No dataset.");
     none.unmount();
     const page = await render(<Datasets answer={boxed("datasets", DATASETS)} onOpen={() => undefined} />);
-    expect(said(page.container)).toContain(bare("d Latest published release: @2 Open"));
+    expect(said(page.container)).toContain(bare("d Latest published release: @2 Open d"));
     expect(said(page.container)).toContain(bare("opened by operator:Ada Lovelace"));
     page.unmount();
   });

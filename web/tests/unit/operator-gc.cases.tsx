@@ -16,7 +16,7 @@ import { BoxedMap, entriesOf, isServerNumber, ServerText } from "../../src/api/b
 import { linkedOf } from "../../src/api/link";
 import { operator } from "../../src/api/operator";
 import { readDataset, type ReleaseLabel } from "../../src/api/reads";
-import { buttons, never, opened, press, server, settle } from "./operator-support";
+import { buttons, never, opened, press, rereads, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -95,9 +95,9 @@ async function alive(references: readonly WeakRef<object>[]): Promise<number> {
 
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   list: [],
-  dataset: ["Open"],
-  queue: ["Open", "Queue"],
-  "queue as of a release": ["Open", "Queue as of this release"],
+  dataset: ["Open d"],
+  queue: ["Open d", "Queue"],
+  "queue as of a release": ["Open d", "Queue as of release @2"],
 };
 
 /** A place opened, then its lock: how many parts of the answers shown there, and at every place on the way
@@ -107,10 +107,17 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   const page = server();
   const shown = await opened();
   const references: WeakRef<object>[] = [];
+  // Each object once: the dataset's id is shown at every place, in the node the list gave.
+  const counted = new WeakSet<object>();
   const take = (keeps: (answers: readonly object[]) => void): void => {
     const answers = answersOf(shown.container);
     keeps(answers);
-    references.push(...answers.map((answer) => new WeakRef(answer)));
+    for (const answer of answers) {
+      if (!counted.has(answer)) {
+        counted.add(answer);
+        references.push(new WeakRef(answer));
+      }
+    }
   };
   const ways = PLACES[place] ?? [];
   for (const words of ways) {
@@ -121,7 +128,7 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   if (pending) {
     page.answer = never;
     act(() => {
-      buttons(shown.container, "Read again")[0]?.click();
+      buttons(shown.container, rereads(shown.container)[0] ?? "")[0]?.click();
     });
     await settle();
   }

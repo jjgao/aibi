@@ -131,6 +131,7 @@ export const ATTRIBUTES = [
   "rel",
   "role",
   "spellCheck",
+  "tabIndex",
   "title",
   "type",
   "value",
@@ -140,8 +141,9 @@ export const ATTRIBUTES = [
  * literal, but `href`'s templates (`HREF_TEMPLATE`: `Link`'s and `ColumnLink`'s targets; a bare id is no address). */
 export const LITERAL_ATTRIBUTES = ["className", "href", "role"];
 
-/** The modules that may write `ref` (D423's uncontrolled token field; the end-to-end harness's fields). */
-export const REF_MODULES = ["src/operator/Shell.tsx", "src/harness/Harness.tsx"];
+/** The modules that may write `ref` (D423's uncontrolled token field; D462's focus, whose node is focused
+ * and nothing else, never kept; the end-to-end harness's fields). */
+export const REF_MODULES = ["src/operator/Shell.tsx", "src/operator/Focus.tsx", "src/harness/Harness.tsx"];
 
 /** The end-to-end harness: in the end-to-end build alone (`plugins/gate.ts` (a) fails any other build
  * that holds a module of it), its `data-*` attributes are read by Playwright, never shown, so they
@@ -223,6 +225,12 @@ export const SITES = [
     file: "src/operator/Shell.tsx",
     code: "field.value",
     reason: "D423: the uncontrolled token field is emptied (`\"\"`) as the form is sent, so that the token stands in the DOM no longer than the call that hands it to the client (a controlled field would write it into the DOM).",
+  },
+  {
+    rule: "dom",
+    file: "src/operator/Focus.tsx",
+    code: "node?.focus",
+    reason: "D462: a press whose button goes away moves the focus to the new place's heading, or to the first new entry of a list; the call takes no argument and shows no text.",
   },
   {
     rule: "dom",

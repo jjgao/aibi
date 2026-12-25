@@ -20,6 +20,9 @@ import { render } from "./render";
 const SECTIONS = ["fields", "undeclared", "proposals", "notes"] as const;
 const LABELS = { fields: "fields not confirmed", undeclared: "not declared", proposals: "open proposals", notes: "import report" } as const;
 
+/** What each section's button shows more of. */
+const MORE = { fields: "fields not confirmed", undeclared: "items not declared", proposals: "open proposals", notes: "notes" } as const;
+
 const field = (over: Readonly<Record<string, unknown>> = {}) => ({ descriptor: "sites", kind: "table", pointer: "/definition", status: "proposed", by: "importer:x@1", at: "T0", value: "Places", ...over });
 const proposal = (over: Readonly<Record<string, unknown>> = {}) => ({ id: 1, descriptor: "sites", pointer: "/definition", value: "Places", remove: false, proposer: "agent:helper", at: "T1", release: `sha256:${"a".repeat(64)}`, stale: false, accepted_in_draft: false, ...over });
 const ONE = {
@@ -85,7 +88,7 @@ describe("the curation queue", () => {
         const words = said(page.container);
         expect([times(words, FOLLOW), times(words, BREAKS)], `${name} ${String(count)}`).toEqual(count < 45 ? [1, 0] : [0, 1]);
         if (count < 45) {
-          await press(page.container, "Show 20 more");
+          await press(page.container, `Show 20 more ${MORE[name]}`);
         }
       }
       page.unmount();

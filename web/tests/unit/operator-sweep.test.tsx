@@ -5,7 +5,9 @@
  * server can put a text at is there; the count of positions is written here.
  *
  * Mutants: a position shown raw through a title or an attribute; a kind, status or evidence shown by the
- * page's own opening of a box; a proposal's or a note's member missed by the sweep (the counts).
+ * page's own opening of a box; a proposal's or a note's member missed by the sweep (the counts); a text
+ * with a line feed shown in the page's own line at any one position, or a word of the page in its block;
+ * evidence or a message in a block only where it holds a line feed.
  */
 import { describe, expect, it } from "vitest";
 
@@ -14,9 +16,10 @@ import { Dataset, Datasets, Session } from "../../src/operator/Datasets";
 import { Queue } from "../../src/operator/Queue";
 import { HOSTILE, leafSweep, leavesOf, type Row } from "./injection";
 import { boxed, queueJson } from "./operator-support";
+import { render } from "./render";
 
 const OWN = ["P", "DIV", "H3", "SECTION", "BUTTON"];
-const CLASSES = ["latest", "status", "string", "word", "key", "number", "stale", "rest", "suppressed", "not-shown", "not-estimable"];
+const CLASSES = ["latest", "status", "string", "word", "key", "number", "stale", "rest", "block", "suppressed", "not-shown", "not-estimable"];
 const SHA = `sha256:${"a".repeat(64)}`;
 
 const STATE = { dataset: "d", latest: 2, labels: [{ label: 1, manifest: SHA, status: "withdrawn" }, { label: 2, manifest: SHA, status: "published" }], session: { session: 3, base: SHA, draft: SHA, opened_by: "operator:Ada" } };
@@ -75,4 +78,58 @@ describe("no text of an operator's answer is ever more than text", () => {
     // Every text is shown but a note's statistic reference (R84) and the pointer its reason is under.
     expect(every.filter((at) => !shown.has(at))).toEqual(["notes/0/not_estimable/#key0", "notes/0/reference"]);
   }, 60_000);
+});
+
+/** A text that spells the page's own lines, with line feeds between them. */
+const SPOOF: Row = { name: "a spoof", text: "Seen\n\naccepted in the open draft, not published\n\nproposed by operator:Ada at T9 · proposal 2\n\nremoves the whole descriptor", raw: false };
+
+/** Where each string that holds line feeds stands: `block`, alone in one; `message`, in a message's, with
+ * the message's other segments; `line`, among the page's words; and whether each is marked as data. */
+async function placesOf<T>(value: T, make: (value: T) => React.ReactElement): Promise<Map<string, string>> {
+  const places = new Map<string, string>();
+  await leafSweep(value, make, OWN, CLASSES, [SPOOF], (at, row, container) => {
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    const found = new Set<string>();
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node.nodeValue?.includes(row.text) === true) {
+        const block = node.parentElement?.closest(".block") ?? null;
+        const data = node.parentElement?.closest("bdi.data") === null ? "" : " data";
+        found.add(`${block === null ? "line" : block.textContent === row.text ? "block" : block.textContent === `Rows of ${row.text}` || block.textContent === `${row.text}visits` ? "message" : `a block with other words: ${block.textContent}`}${data}`);
+      }
+    }
+    places.set(at.join("/"), [...found].join(", "));
+    return [];
+  });
+  return places;
+}
+
+describe("a text with line feeds never stands in a line of the page's", () => {
+  it("each string of the three answers that is shown stands in a block of its own, with no word of the page in it", async () => {
+    const list = boxed("datasets", JSON.stringify({ datasets: [STATE] }));
+    const state = boxed("dataset_state", JSON.stringify(STATE));
+    const queue = boxed("queue", QUEUE);
+    const places = [
+      ...(await placesOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)),
+      ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />)),
+      ...(await placesOf(state, (value) => <Session state={value} />)),
+      ...(await placesOf(queue, (value) => <Queue answer={value} asOf />)),
+    ];
+    const shown = places.filter(([, where]) => where !== "");
+    expect(shown.length).toBe(6 + 6 + 1 + 37);
+    // A note's message is one text of the server's: its words in the message's block, unmarked, its data marked.
+    // The reason a count is not given is the document's own closed list, shown by the shared layout.
+    const others = new Map([
+      ["notes/0/message/0/text", "message"],
+      ["notes/0/message/1/data", "message data"],
+      ["notes/0/not_estimable/#val0", "line data"],
+    ]);
+    expect(shown.filter(([at, where]) => where !== (others.get(at) ?? "block data"))).toEqual([]);
+  }, 60_000);
+
+  it("evidence and a note's message stand in a block of their own whatever they hold", async () => {
+    // The answers' own texts here have no line feed; what else has none stands in the page's lines.
+    const page = await render(<Queue answer={boxed("queue", QUEUE)} asOf />);
+    expect([...page.container.querySelectorAll(".block")].map((block) => block.textContent)).toEqual(["seen", "read", "Rows of visits"]);
+    page.unmount();
+  });
 });

@@ -2,20 +2,20 @@
  * The datasets and their releases (D462; D427's R96, §11.2, §12.3): `Datasets`, every dataset with its
  * releases, the latest published one or that there is none, and its open session; `Dataset`, one
  * dataset's state, with what may be read of it; `Session`, the open session alone, which stands beside a
- * queue. Every text is data, through `Ref` and `Text`; a number is the server's.
+ * queue. Every text is data, through `Lined`; a number is the server's.
  *
  * **What is offered.** The list offers "Open" alone, for an id the page may ask for (`idOf`): a
  * release's node of the list feeds no request (D425 records no origin there), so a queue is offered from
  * a dataset's own state only. There, "Queue" reads the latest release's queue, where there is one, and
- * "Queue as of this release" hands the release's own node back, for a release whose status the page
- * reads as published; a status it does not know is shown as data, and nothing is offered.
+ * "Queue as of release @N" hands the release's own node back, for a release whose status the page
+ * reads as published; a status it does not know is shown as data, and nothing is offered. A button that
+ * stands once for each dataset or release says which one, so that no two on a screen have one name.
  */
 import type { ReactElement } from "react";
 
-import { type DatasetId, idOf, Num } from "../api";
+import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
-import type { Key } from "../layout/key";
-import { Ref, Text } from "../layout/Text";
+import { Lined } from "../layout/Block";
 import { Paged } from "./Paged";
 
 /** A dataset's state, as its own read and the list's give it. */
@@ -32,7 +32,7 @@ export const WORDS = {
   noSession: "No open session.",
   waits: "Imports into this dataset and withdrawals of its releases wait until the session ends.",
   queue: "Queue",
-  queueAt: "Queue as of this release",
+  queueAt: "Queue as of release @",
   unknown: "status not known to this page:",
 } as const;
 
@@ -57,7 +57,7 @@ export function Session({ state }: { readonly state: State }): ReactElement {
     <p className="session">{WORDS.noSession}</p>
   ) : (
     <p className="session open">
-      Open session <Num value={session.session} />, opened by <Text value={session.opened_by} />. {WORDS.waits}
+      Open session <Num value={session.session} />, opened by <Lined value={session.opened_by} />. {WORDS.waits}
     </p>
   );
 }
@@ -67,16 +67,16 @@ export function Session({ state }: { readonly state: State }): ReactElement {
 function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
   const status = wordOf(label.status, "LabelState.status");
   return (
-    <div role="listitem" className="release">
+    <div className="release">
       @<Num value={label.label} />{" "}
       {status === null ? (
         <span className="status">
-          {WORDS.unknown} <Text value={label.status} />
+          {WORDS.unknown} <Lined value={label.status} />
         </span>
       ) : (
         <span className="status">{STATUS[status]}</span>
       )}{" "}
-      · manifest <Ref value={label.manifest} />
+      · manifest <Lined value={label.manifest} whole />
       {onQueueAt !== null && status === "published" ? (
         <>
           {" "}
@@ -87,6 +87,7 @@ function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly 
             }}
           >
             {WORDS.queueAt}
+            <Num value={label.label} />
           </button>
         </>
       ) : null}
@@ -99,17 +100,26 @@ function Releases({ state, onQueueAt }: { readonly state: State; readonly onQueu
   return state.labels.length === 0 ? (
     <p className="state">{WORDS.noReleases}</p>
   ) : (
-    <Paged members={state.labels} step={100} each={(label, at: Key) => <Release key={at} label={label} onQueueAt={onQueueAt} />} />
+    <Paged
+      members={state.labels}
+      step={100}
+      what={
+        <>
+          releases of <Lined value={state.dataset} whole />
+        </>
+      }
+      each={(label) => <Release label={label} onQueueAt={onQueueAt} />}
+    />
   );
 }
 
 /** One dataset of the list. */
-function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (dataset: DatasetId) => void }): ReactElement {
+function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (dataset: DatasetId, name: ServerText) => void }): ReactElement {
   const id = idOf(state.dataset);
   return (
-    <div role="listitem" className="dataset">
+    <div className="dataset">
       <h3>
-        <Ref value={state.dataset} />
+        <Lined value={state.dataset} whole />
       </h3>
       <p>
         <Latest state={state} />{" "}
@@ -119,10 +129,10 @@ function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (da
           <button
             type="button"
             onClick={() => {
-              onOpen(id);
+              onOpen(id, state.dataset);
             }}
           >
-            {WORDS.open}
+            {WORDS.open} <Lined value={state.dataset} whole />
           </button>
         )}
       </p>
@@ -133,11 +143,11 @@ function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (da
 }
 
 /** Every dataset. */
-export function Datasets({ answer, onOpen }: { readonly answer: ReadAnswer<"datasets">; readonly onOpen: (dataset: DatasetId) => void }): ReactElement {
+export function Datasets({ answer, onOpen }: { readonly answer: ReadAnswer<"datasets">; readonly onOpen: (dataset: DatasetId, name: ServerText) => void }): ReactElement {
   return answer.datasets.length === 0 ? (
     <p className="state">{WORDS.none}</p>
   ) : (
-    <Paged members={answer.datasets} step={100} each={(state, at: Key) => <Listed key={at} state={state} onOpen={onOpen} />} />
+    <Paged members={answer.datasets} step={100} what={<>datasets</>} each={(state) => <Listed state={state} onOpen={onOpen} />} />
   );
 }
 
@@ -146,7 +156,7 @@ export function Dataset({ state, onQueue, onQueueAt }: { readonly state: State; 
   return (
     <>
       <h3>
-        <Ref value={state.dataset} />
+        <Lined value={state.dataset} whole />
       </h3>
       <p>
         <Latest state={state} />{" "}

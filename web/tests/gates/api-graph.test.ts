@@ -438,6 +438,7 @@ const EXPORTS = [
   "describeDataset",
   "entriesOf",
   "explain",
+  "holdsLineFeed",
   "idOf",
   "idOfAddress",
   "isPositive",
@@ -863,6 +864,7 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "the values seam (D434): a result's values, read only from a result the typed answers gave (a module WeakMap), its column labels the canonical document's boxes; no text is read (pinned by identity: signatureText)",
   ],
   sameText: ["(a: ServerText, b: ServerText): boolean", "the sanctioned equality: a boolean"],
+  holdsLineFeed: ["(text: ServerText): boolean", "whether a text holds a line feed, the one break of a line the visible form keeps (D462): a boolean"],
   isWhole: ["(pointer: ServerText): boolean", "whether a curation pointer is the empty text, one fixed text of the code's (D462): a boolean"],
   jsonOf: [
     "(value: BoxedJson): JsonShown | null",
