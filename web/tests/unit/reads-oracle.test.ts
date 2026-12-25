@@ -215,6 +215,11 @@ describe("the operator's table and an independent validator agree (D462)", () =>
     expect(walkComponent("DatasetState", body)).toEqual({ ok: false });
     expect(walkWith({ shapes: OPERATOR_SHAPES }, "DatasetState", body).ok).toBe(true);
     expect(walkWith({ shapes: {} }, "DatasetState", body)).toEqual({ ok: false });
+    // A name every object has by its prototype is no component of any table.
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(walkWith({ shapes: OPERATOR_SHAPES }, name, body), name).toEqual({ ok: false });
+      expect(walkComponent(name, body), name).toEqual({ ok: false });
+    }
     // A reference within the component is read in the same table.
     const { LabelState, ...without } = OPERATOR_SHAPES;
     expect(LabelState).toBeDefined();
