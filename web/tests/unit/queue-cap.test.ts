@@ -6,15 +6,18 @@
  * made of the server's own answer. The numbers are written here, not read from the client.
  *
  * Mutants: the queue's cap at 8 MiB; 9 MiB for every operation; for the queue's own read and not the
- * queue as of a release; one byte more or less; the check of `Content-Length` alone, or the count alone.
+ * queue as of a release; for every operation whose name says `queue` (the public tool's too); one byte more
+ * or less; the check of `Content-Length` alone, or the count alone.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { exchange } from "../../src/api/client";
 import type { Curator, Outcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
+import { type OperationId, type Route, route } from "../../src/api/route";
 
 const MiB = 1024 * 1024;
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
@@ -93,5 +96,29 @@ describe("the operator queue's cap, against every other read's", () => {
 
   it("a queue of two MiB more than the public cap is not one the server sends, and is refused", async () => {
     expect(await outcome("queue", (body) => padded(body, 10 * MiB))).toEqual({ kind: "unknown", reason: "tooLarge" });
+  });
+
+  it("is that operation's alone, of every one the document has, public and operator", async () => {
+    // The document's operations, by the client's own type of them: one left out does not compile.
+    const operations = Object.keys({
+      health: true, count_cohort: true, curation_queue: true, describe_column: true, describe_dataset: true, explain: true, list_analyses: true,
+      list_leaf_kinds: true, propose_descriptor: true, run_analysis: true, search_catalog: true, validate_document: true, csrf: true, datasets: true,
+      dataset_state: true, descriptor: true, erase_dataset: true, import_dataset: true, reject_all: true, reject: true, proposers: true, queue: true,
+      reimport: true, change: true, discard: true, open_session: true, publish: true, take_over: true, upload: true, withdraw: true, issuance: true, prune: true,
+    } satisfies Record<OperationId, true>) as OperationId[];
+    const document = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../../schemas/openapi.json"), "utf8")) as { paths: Record<string, Record<string, { operationId?: string }>> };
+    expect([...operations].sort()).toEqual(Object.values(document.paths).flatMap((methods) => Object.values(methods).flatMap(({ operationId }) => operationId ?? [])).sort());
+    const read = async (operation: OperationId, bytes: number): Promise<string> => {
+      vi.stubGlobal("fetch", () => Promise.resolve(said("{}", bytes)));
+      // Typed as an operation without a body: what is read of the answer is asked alone.
+      return exchange(route(operation, "GET", "/api/x") as Route<"health">).then(
+        () => "read",
+        (error: unknown) => (error instanceof Error ? error.message : "no error"),
+      );
+    };
+    for (const operation of operations) {
+      const caps = operation === "queue" ? [9 * MiB, 9 * MiB + 1] : [8 * MiB, 8 * MiB + 1];
+      expect([await read(operation, caps[0] ?? 0), await read(operation, caps[1] ?? 0)], operation).toEqual(["read", expect.stringContaining("larger than this client reads")]);
+    }
   });
 });
