@@ -66,7 +66,7 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S28 | filter-presets.spec.ts: URL sharing | adapted | A2, R09 | proposed | the document in the address | CLICK; CHIPS; AUTO | M5.3-rest | R09 | |
 | S29 | navigation.spec.ts: home page shows dataset list | adapted | §15 | proposed | the catalogue; datasets are created from the operator entry (`/curate`) | a create button on the home page; the names "BIAI" and "Datasets" in the navbar | M5.2-min, M5.5-import | | d |
 | S30 | navigation.spec.ts: invalid dataset ID shows error | same | §15, §8.6 | proposed | the server's refusal on the page | the words "Error 404" or "Dataset not found" | M5.2-min | | |
-| S31 | navigation.spec.ts: invalid manage page shows not found | open | none | proposed | the operator entry reads nothing from its address (D412), which lets M5.5 give back a read-only one | none | | | i |
+| S31 | navigation.spec.ts: invalid manage page shows not found | open | none | proposed | the operator entry reads nothing from its address (D412), and goes on so (D462) | none | | | i |
 | S32 | navigation.spec.ts: navigate from dataset list to explorer and back | adapted | §15 | proposed | the catalogue to the dataset; the browser's Back | an "Explore Data" link; a "Datasets" navbar link; a create button on return; TABS | M5.2-min | | |
 | S33 | settings.spec.ts: percentage labels toggle persists | open | none | proposed | a proportion shows its numerator and denominator whatever a setting says (R12) | none | | | g |
 | S34 | settings.spec.ts: view preference (chart/table) toggles and persists | open | none | proposed | | none | | | g |
@@ -87,6 +87,6 @@ section goes, once the owner's comment that `decided by` has to link to exists.
 - **d2:** do §15's import screens include importing a dataset again?
 - **g:** does aibi have a percentage toggle (S33), a chart or table preference that persists (S34), and named
   filter presets (S26, S27)?
-- **i:** is the unknown manage page (S31) out, or does it wait for the read-only address D412 lets M5.5 give back?
+- **i:** is the unknown manage page (S31) out, or is something shown at an address the operator entry does not read (D462)?
 - **j:** are a spreadsheet's sheets previewed, and chosen, before import (S35, S36)?
 - **p:** what does "passes" mean: a Playwright test in `web/e2e/`, or a unit-level test?

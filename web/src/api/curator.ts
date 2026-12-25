@@ -128,7 +128,7 @@ export type Unlocked =
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
  * carry a JSON value (`DescriptorJson`, which can hold a number taken back from a response) and
- * `accept` a proposal's id: `set` and `put` wait for M5.3, and an accept goes through
+ * `accept` a proposal's id: `set` and `put` wait for M5.5-act's plan (D462), and an accept goes through
  * `acceptProposal` alone, which takes the proposal's node (D425). */
 export type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | Schemas["RemoveDescriptor"];
 
