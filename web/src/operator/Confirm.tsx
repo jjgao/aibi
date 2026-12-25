@@ -1,8 +1,9 @@
 /**
  * The confirmation step of a destructive operation (D412): the action's button opens, as state
  * inside the screen (never a route or an address), its full effect in fixed words and two
- * buttons; the operation runs only on "Confirm". The screens (M5.5) use it for every withdraw,
- * discard and publish.
+ * buttons; the operation runs only on "Confirm". M5.5-act's screens use it for every withdraw,
+ * discard and publish, and add a take-over, an accept and a rejection
+ * (R80, D462).
  */
 import { useState } from "react";
 

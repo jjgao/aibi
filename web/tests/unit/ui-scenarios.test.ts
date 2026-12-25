@@ -57,8 +57,6 @@ const EXCLUDED = new Set([
   "chart-types.spec.ts: map chart renders for geographic state columns",
   "dashboard.spec.ts: pin chart, save, clear, load, and delete dashboard",
 ]);
-/** The questions that are about the whole list, so no row has to name them. */
-const WHOLE_LIST = new Set(["p"]);
 const DISPOSITIONS = new Set(["same", "adapted", "out", "open"]);
 const OWNER_ANSWER = /^owner: https:\/\/github\.com\/jjgao\/aibi\/(issues|pull)\/\d+#issuecomment-\d+$/;
 
@@ -185,7 +183,7 @@ describe("the scenario list", () => {
       expect(listed).toContain(question);
     }
     for (const question of listed) {
-      expect(named.has(question) || WHOLE_LIST.has(question), question).toBe(true);
+      expect(named.has(question), question).toBe(true);
     }
   });
 });
