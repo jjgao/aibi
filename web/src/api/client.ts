@@ -11,7 +11,10 @@
  * own: 8 MiB of the body as it arrives, a client policy and no server rule (D419; the largest
  * golden envelope is far below it, which a test holds). The reader always counts the bytes the
  * stream gives (after any content coding), and cancels the stream the moment they pass the cap;
- * a `Content-Length` above it only refuses earlier. The bytes are decoded as UTF-8 as they come
+ * a `Content-Length` above it only refuses earlier. **One operation has a cap of its own (D462):** the
+ * operator's curation queue, whose items alone the server fills to 8 MiB of their JSON, so that a
+ * full queue's body, its separators and its envelope with them, is above 8 MiB: it is read to
+ * `QUEUE_CAP_BYTES`, 1 MiB more. The bytes are decoded as UTF-8 as they come
  * (`TextDecoder`, `stream: true`, `fatal`: a malformed body is refused, not repaired).
  *
  * **The oracle.** `start` makes every body reader of this realm's `Response.prototype` and
@@ -44,10 +47,25 @@ import { datasetOf, type OperationId, type Route, urlOf } from "./route";
 /** The client's bound on a response body: 8 MiB, a client policy (no server rule is behind it). */
 export const RESPONSE_CAP_BYTES = 8 * 1024 * 1024;
 
+/**
+ * The bound on the body of the operator's curation queue (`GET /operator/datasets/{dataset}/queue`)
+ * and of nothing else (D462). The server bounds a queue's items: at most 10,000 of them
+ * (`MAX_QUEUE_ITEMS`), and at most 8 MiB of their JSON (`MAX_QUEUE_BYTES`, which counts each item's
+ * bytes and nothing between them). The body holds besides a comma between two items (at most 9,999
+ * bytes) and the envelope (the member names, a dataset's id, a manifest, two numbers): far under the
+ * 1 MiB allowed here, which `server/tests/core/store/test_queue_envelope.py` measures.
+ */
+export const QUEUE_CAP_BYTES = 9 * 1024 * 1024;
+
+/** The bound on an operation's body. */
+function capOf(operation: OperationId): number {
+  return operation === "queue" ? QUEUE_CAP_BYTES : RESPONSE_CAP_BYTES;
+}
+
 /** The words of each refusal: fixed, and never any text of the request or the answer. (Frozen, as
  * is every data object this module exports: `readonly` is not held through an alias.) */
 export const REFUSALS = Object.freeze({
-  tooLarge: "The server's answer is larger than this client reads (8 MiB).",
+  tooLarge: "The server's answer is larger than this client reads (8 MiB; 9 MiB for the operator's curation queue).",
   notJson: "The server's answer is not JSON.",
   notUtf8: "The server's answer is not UTF-8 text.",
   interrupted: "The server's answer was cut off before its end.",
@@ -263,7 +281,7 @@ async function received<O extends OperationId>(route: Route<O>, response: Respon
     await response.body?.cancel();
     throw new ClientError("notJson");
   }
-  const text = await readCapped(response);
+  const text = await readCapped(response, capOf(route.operation));
   const body = decode(text, recording(route, response.status, era));
   return { operation: route.operation, status: response.status, body, retryAfter: retryAfterOf(response.headers.get("Retry-After")) };
 }
