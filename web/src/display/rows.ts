@@ -925,7 +925,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over and accept goes through a confirmation step that shows its full effect inside the screen: a publish's, and a discard's, is every change the draft holds against its base, an earlier holder's included.",
+    must: "Each withdraw, discard, publish, take-over and accept goes through a confirmation step that shows its full effect inside the screen, uncut and read at the state the request names: a publish's or a discard's, every change the draft holds against its base, an earlier holder's included; a withdrawal's, every label of the manifest; an accept's, the value it writes and the one it replaces. Where that cannot be shown, the action is not offered.",
     screens: ["operator"],
     spec: ["D412", "D423", "D462", "§11.2", "§14"],
     owner: "M5.5-act",
@@ -935,7 +935,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R81",
     basis: "spec statement",
-    must: "A read whose fate is unknown, for any of the client's reasons, is reported as unknown, and one whose answer the seam cannot read as unreadable: neither is shown as an empty or an earlier answer, and neither is sent again by itself.",
+    must: "A read that gave no answer to show is never shown as an empty or an earlier one, and is not sent again by itself: one whose fate is unknown, for any of the client's reasons, is reported as unknown; one the seam cannot read, as unreadable; one the server refused, with its refusals as data (a dataset with no published release has no queue); one the client refused before sending, as not sent.",
     screens: ["operator"],
     spec: ["D423", "D462"],
     owner: "M5.5-min",
@@ -1015,7 +1015,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87",
     basis: "derived",
-    must: "An edit is shown as a change of the draft, with the field and the value it had, a take-over with who opened the session, and a field is confirmed only as the value the draft holds and the screen shows; nothing is shown as published until a publish answers (derived from §12.3's draft, which no reader sees unless it asks for it, and D462).",
+    must: "An edit is shown as a change of the draft, with every field it writes or removes and the value each had, a take-over with who opened the session, and a field is confirmed only by its pointer and as the value the draft holds and the screen shows, uncut; nothing is shown as published until a publish answers (derived from §12.3's draft, which no reader sees unless it asks for it, and D462's rule of every write).",
     screens: ["operator"],
     spec: ["§12.3", "D415", "D423", "D462"],
     owner: "M5.5-act",
@@ -1025,7 +1025,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "A write whose fate is unknown, a 2xx whose body the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says to read the dataset's state again; a publish's answer shows the proposals it skipped as data (derived from D423's outcomes and D462).",
+    must: "A write whose fate is unknown, a 2xx whose body the seam cannot read and a 500 included, is reported as unknown and never as done, as failed or as not sent, and the screen says to read the dataset's state again; a publish's answer shows the proposals it skipped as data (derived from D423's outcomes and D462).",
     screens: ["operator"],
     spec: ["D423", "D462", "A6"],
     owner: "M5.5-act",
