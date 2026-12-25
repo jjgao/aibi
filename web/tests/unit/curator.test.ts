@@ -713,6 +713,28 @@ describe("statuses and limits", () => {
   });
 
   it.each([
+    ["7", 7],
+    ["0", 0],
+    ["0000000012", 12],
+    ["12345678901", null],
+    ["Fri, 25 Dec 2026 00:00:00 GMT", null],
+    ["7.5", null],
+    [null, null],
+  ])("keeps a refusal's Retry-After, %j as %j, at every status and after a CSRF token fetched again (D462)", async (header, seconds) => {
+    const headers: Record<string, string> = header === null ? {} : { "Retry-After": header };
+    for (const status of [400, 404, 409, 429, 500, 503]) {
+      const { client } = await unlocked();
+      routesTo["GET /operator/datasets"] = () => json(status, refusal("SOMETHING"), headers);
+      expect(await client.datasets()).toEqual({ kind: "refused", status, codes: ["SOMETHING"], body: expect.anything() as unknown, retryAfter: seconds });
+    }
+    // The CSRF token's own refusal, met while a request is sent again, is that request's outcome, whole.
+    const { client } = await unlocked();
+    routesTo["GET /operator/datasets"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["GET /operator/csrf"] = () => json(503, refusal("SOMETHING"), headers);
+    expect(await client.datasets()).toMatchObject({ kind: "refused", status: 503, retryAfter: seconds });
+  });
+
+  it.each([
     ["token_failures", true],
     ["operator_requests", false],
     ["api_requests", false],

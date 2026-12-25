@@ -647,6 +647,9 @@ describe("the catalogue entry holds no operator module (gate (e), D423)", () => 
   it.each([
     ["the page's operator client", "src/api/operator.ts"],
     ["its factory", "src/api/curator.ts"],
+    ["the operator screens' seam (D462)", "src/api/reads.ts"],
+    ["the seam's link", "src/api/link.ts"],
+    ["the seam's table", "src/api/generated/operator-shapes.ts"],
     ["the token's shell", "src/operator/Shell.tsx"],
     ["any module under src/operator/", "src/operator/deep/x.ts"],
   ])("refuses %s in index.html's graph, imported statically or dynamically, at any depth", (_case, file) => {
@@ -687,7 +690,7 @@ describe("the catalogue entry holds no operator module (gate (e), D423)", () => 
         return [...seen].map((id) => path.relative(realpathSync(WEB), id));
       };
       const catalogue = closure("index.html");
-      expect(catalogue.filter((id) => id === "src/api/operator.ts" || id === "src/api/curator.ts" || id.startsWith("src/operator/")), mode).toEqual([]);
+      expect(catalogue.filter((id) => ["operator.ts", "curator.ts", "reads.ts", "link.ts", "generated/operator-shapes.ts"].some((name) => id === `src/api/${name}`) || id.startsWith("src/operator/")), mode).toEqual([]);
       expect(catalogue, mode).toContain("src/api/client.ts");
       expect(closure("operator.html"), mode).toEqual(expect.arrayContaining(["src/api/operator.ts", "src/api/curator.ts", "src/operator/Shell.tsx"]));
     }
