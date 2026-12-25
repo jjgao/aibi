@@ -45,11 +45,21 @@ async function build(builder: Locator, unit: string, conditions: readonly (reado
 /** The properties the app's stylesheets declare today, as the browser expands them (pinned: a rule
  * that declares another fails `seen`, and a new one is added here with its reason): boxes and
  * spacing (`border-*`, `margin-*`, `padding-*`), type (`font-*`, `color`), `white-space` (and its
- * longhands: a text from data keeps its tabs and line feeds), and the escape's isolate, left to right
- * (`unicode-bidi: isolate`, `direction: ltr`, pinned with their values). */
+ * longhands: a text from data keeps its tabs and line feeds). The rest are pinned with their values, since
+ * another could hide a text: the escape's isolate, left to right (`unicode-bidi: isolate`,
+ * `direction: ltr`); data's mark on every line, its background and its breaking anywhere, and the
+ * block of a text that holds line feeds, its own background and `display: block` (D462). */
 const ALLOWED_PREFIXES = ["border-", "margin-", "padding-", "font-"];
 const ALLOWED = ["color", "white-space", "white-space-collapse", "text-wrap-mode"];
-const PINNED: Readonly<Record<string, string>> = { "unicode-bidi": "isolate", direction: "ltr" };
+const PINNED: Readonly<Record<string, readonly string[]>> = {
+  "unicode-bidi": ["isolate"],
+  direction: ["ltr"],
+  "overflow-wrap": ["anywhere"],
+  "box-decoration-break": ["clone"],
+  "-webkit-box-decoration-break": ["clone"],
+  "background-color": ["rgb(230, 238, 251)", "rgb(246, 246, 246)"],
+  display: ["block"],
+};
 
 /** What a stylesheet or an attribute would hide or add, on the run's view as the browser lays it out:
  * its rendered text (`innerText`) against its DOM's (`textContent`), whitespace aside; every element's
@@ -83,7 +93,7 @@ async function seenProblems(shown: Locator): Promise<string[]> {
           for (const name of rule.style) {
             const value = rule.style.getPropertyValue(name).trim();
             const pinned = allowed.pinned[name];
-            const ok = pinned === undefined ? allowed.exact.includes(name) || allowed.prefixes.some((prefix) => name.startsWith(prefix)) : value === pinned;
+            const ok = pinned === undefined ? allowed.exact.includes(name) || allowed.prefixes.some((prefix) => name.startsWith(prefix)) : pinned.includes(value);
             if (!ok) {
               found.push(`${rule.selectorText} declares ${name}: ${value}`);
             }
@@ -190,13 +200,13 @@ test.describe("the result screen (D435)", () => {
     // Rules added to a stylesheet the page loaded (the CSSOM: no inline style, so the policy holds).
     await page.evaluate(() => {
       const sheet = document.styleSheets[0];
-      for (const rule of [".x { display: none; }", '.note::after { content: "x"; }', "bdi.number { unicode-bidi: bidi-override; direction: rtl; }", ".note { filter: opacity(0); }"]) {
+      for (const rule of [".x { display: none; }", '.note::after { content: "x"; }', "bdi.number { unicode-bidi: bidi-override; direction: rtl; }", ".note { filter: opacity(0); }", ".data { background-color: black; }"]) {
         sheet?.insertRule(rule, 0);
       }
     });
     const problems = await seenProblems(shown);
     expect(problems).toEqual(
-      expect.arrayContaining([".x declares display: none", '.note::after declares content: "x"', 'P::after: "x"', "bdi.number declares unicode-bidi: bidi-override", "bdi.number declares direction: rtl", ".note declares filter: opacity(0)"]),
+      expect.arrayContaining([".x declares display: none", '.note::after declares content: "x"', 'P::after: "x"', "bdi.number declares unicode-bidi: bidi-override", "bdi.number declares direction: rtl", ".note declares filter: opacity(0)", ".data declares background-color: black"]),
     );
     watcher.clean();
   });
