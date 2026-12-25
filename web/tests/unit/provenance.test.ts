@@ -896,6 +896,20 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
     expect(recorder("curation_queue", { dataset: "d", era: {} })).toBe(null);
   });
 
+  it("a page of a draft's changes is stamped at its `next` alone, whose `start` is what the position reads (D463)", () => {
+    const page = ANSWERS.find((answer) => answer.operation === "session_changes");
+    if (page === undefined) {
+      throw new Error("no page of a draft's changes");
+    }
+    const era = {};
+    const root = decode(page.body, recorder("session_changes", { dataset: "d", era }) ?? undefined);
+    const nodes = walk(root, JSON.parse(page.body) as Raw);
+    expect(nodes.length).toBeGreaterThan(10);
+    expect(nodes.filter(({ node }) => originOf(node) !== null).map(({ path: at }) => at)).toEqual(["next"]);
+    expect(idAt(pick(root, "next"), "query:start", era)).toMatchObject({ id: 1 });
+    expect(originOf(root)).toBe(null);
+  });
+
   it("nodesAt is rooted: a node of the same name deeper down is not at the path", () => {
     const value = decode('{"proposals":[{"id":1,"value":{"proposals":[{"id":2}]}}],"queue":{"proposals":[{"id":3}]}}');
     expect(nodesAt(value, "proposals[]").map((node) => originOf(node))).toEqual([null]);

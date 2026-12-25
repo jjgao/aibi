@@ -1,11 +1,11 @@
 /**
- * Which response positions feed the four request ids (D425), the recording of their nodes'
- * provenance as an answer is decoded, and `idAt`, **the one function that reads a box's text** (MA3
- * of round 3). `FEEDS` is `classes.json`'s `from` for the four positions
- * (a gate holds the two equal, and the server's core test holds `from` to the document): each
- * names the operation whose 2xx answer holds the node, the node's path from the answer's root
- * (`labels[]`: each element of the root's `labels`), and the member of the node that holds the
- * number (`read`).
+ * Which response positions feed the four request ids and the one request position, where a page of a
+ * draft's changes starts (D425, D463), the recording of their nodes' provenance as an answer is
+ * decoded, and `idAt`, **the one function that reads a box's text** (MA3 of round 3). `FEEDS` is
+ * `classes.json`'s `from` for the five positions (a gate holds the two equal, and the server's core
+ * test holds `from` to the document): each names the operation whose 2xx answer holds the node,
+ * the node's path from the answer's root (`labels[]`: each element of the root's `labels`), and
+ * the member of the node that holds the number (`read`).
  *
  * `recorder` gives `decode` the hook it calls before it freezes what it made (`client.ts`'s
  * `received`, for a 2xx answer that `send` read alone: an answer of `exchange`, which the public
@@ -21,9 +21,10 @@
  * are this module's (and, for `textOf`, `decode.ts`'s) by lint rows and the import-graph test, so
  * that no member of the operator client's closure, however added, can read a box's digits and hand
  * them out. `idAt` reads one only from a node the recorder stamped for the feed's operation and
- * path, in the caller's era, from the member the feed names: an id, never a count. `idAt` takes a
- * position's name (`FeedName`) and looks its feed up in `FEEDS`, which is frozen, so no caller names
- * the member read. `curator.ts`'s four flows are the only importers of `idAt`, and each is given a
+ * path, in the caller's era, from the member the feed names: an id, or where the next page starts,
+ * never a count of data. `idAt` takes a position's name (`FeedName`) and looks its feed up in
+ * `FEEDS`, which is frozen, so no caller names the member read. `curator.ts`'s four flows are the
+ * only importers of `idAt`, and each is given a
  * decoded node and nothing else. This module's exports are held exactly (`FEEDS`, `idAt`, `nodesAt`
  * and `recorder`, and their types), and `textOf`, `requestId` and `originOf` are each called once,
  * inside `idAt` (`request-half.test.ts` (h)): no other function of it reads a box.
@@ -41,15 +42,17 @@ export interface Feed {
   readonly read: string;
 }
 
-/** The four request ids' feeds, by position (`classes.json`'s `from`), frozen through and through:
- * `readonly` is not held through an alias (m14 of round 4), so a feed that a body could write
- * through one (`loose.read = "value"`) is a feed that cannot be written. `idAt` takes a position's
- * name, never a feed, and looks the feed up here. */
+/** The four request ids' feeds and the one position's (`query:start`, which no flow sends before
+ * M5.5-act), by position (`classes.json`'s `from`), frozen through and through: `readonly` is not
+ * held through an alias (m14 of round 4), so a feed that a body could write through one
+ * (`loose.read = "value"`) is a feed that cannot be written. `idAt` takes a position's name, never
+ * a feed, and looks the feed up here. */
 export const FEEDS = Object.freeze({
   "Accept.proposal": Object.freeze({ operation: "queue", path: "proposals[]", read: "id" }),
   "TakeOver.session": Object.freeze({ operation: "dataset_state", path: "session", read: "session" }),
   "path:proposal": Object.freeze({ operation: "queue", path: "proposals[]", read: "id" }),
   "query:release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "label" }),
+  "query:start": Object.freeze({ operation: "session_changes", path: "next", read: "start" }),
 } as const satisfies Readonly<Record<string, Feed>>);
 
 /** A position of `FEEDS`, by its name: what `idAt` is given in place of a feed. */

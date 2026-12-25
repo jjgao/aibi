@@ -535,12 +535,13 @@ const COMPILE: readonly (readonly [string, string, readonly number[]])[] = [
   ["L4: requestId from the index", `import { requestId } from "./api";\nexport const f = requestId;`, [2305, 2724]],
 ];
 
-describe("(c) the four positions are RequestId, and nothing but the grammar makes one (m6, n7)", () => {
-  it("in the generated types, the four positions alone are RequestId", () => {
+describe("(c) the five positions are RequestId, and nothing but the grammar makes one (m6, n7)", () => {
+  it("in the generated types, the four ids and the page's start (D463) alone are RequestId", () => {
     expect(requestIds(real)).toEqual([
       "change.requestBody.content.application/json.edits[].proposal",
       "queue.parameters.query.release",
       "reject.parameters.path.proposal",
+      "session_changes.parameters.query.start",
       "take_over.requestBody.content.application/json.session",
     ]);
   });

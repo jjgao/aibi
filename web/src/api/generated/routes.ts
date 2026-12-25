@@ -125,6 +125,11 @@ export function change(path: operations["change"]["parameters"]["path"]): Route<
     return route("change", "POST", `/operator/datasets/${segment(path.dataset)}/session/change`, path.dataset);
 }
 
+/** `GET /operator/datasets/{dataset}/session/changes` */
+export function session_changes(path: operations["session_changes"]["parameters"]["path"], query: NonNullable<operations["session_changes"]["parameters"]["query"]>): Route<"session_changes"> {
+    return route("session_changes", "GET", `/operator/datasets/${segment(path.dataset)}/session/changes${search([["draft", query.draft], ["start", query.start]])}`, path.dataset);
+}
+
 /** `POST /operator/datasets/{dataset}/session/discard` */
 export function discard(path: operations["discard"]["parameters"]["path"]): Route<"discard"> {
     return route("discard", "POST", `/operator/datasets/${segment(path.dataset)}/session/discard`, path.dataset);

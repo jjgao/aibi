@@ -4,9 +4,11 @@
  * that take back a number a response gave. Each is an id the server counts its own events by (a
  * label is `max(label) + 1` per dataset, a session the app database's row id, a proposal a global
  * `AUTOINCREMENT`), never a count of data, so the box guards their integrity here (a count is
- * never sent where an id goes), not disclosure (§8.4, D419).
+ * never sent where an id goes), not disclosure (§8.4, D419). A fifth position is no id: where a page
+ * of a draft's changes starts (`query:start`, D463), which the page before gave as its `next` and
+ * only that operation takes back.
  *
- * **`RequestId`** is the generated types' type at those four positions (`generate-types.mjs`
+ * **`RequestId`** is the generated types' type at those five positions (`generate-types.mjs`
  * reads them from `classes.json`'s `from`): a number branded by a symbol no other module can
  * name, so that no plain number, no box and no other value written in the ordinary way compiles
  * there, through `exchange` or `routes`; the way to make one is `requestId`, the grammar, which
