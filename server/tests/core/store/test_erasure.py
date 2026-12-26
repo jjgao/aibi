@@ -15,15 +15,19 @@ from typing import Any
 import pytest
 from pydantic import JsonValue
 
+import aibi
 from aibi.core.engine import build
+from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
-from aibi.core.store import parquet
+from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry, Proposal
+from aibi.core.store import parquet, sessions
 from aibi.core.store.build import BuildRefused, Layout
 from aibi.core.store.erasure import Erased, _Person, erase  # pyright: ignore[reportPrivateUsage]
 from aibi.core.store.manifest import hex_of
+from aibi.core.store.proposals import ProposersRun, reject_proposal, run_proposers
 from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sources import TypedSource
-from aibi.core.store.store import CHECKPOINT_RETRY, Store, StoreRefused
+from aibi.core.store.store import CHECKPOINT_RETRY, Pin, Store, StoreRefused
 
 Library = Any
 KEY = "m-17"
@@ -321,6 +325,335 @@ def test_erasure_is_refused_while_a_session_is_open_on_the_dataset(
         erase(store, "lib", "members", [KEY], "operator:ada")
     assert refused.value.refusal.code == "ERASURE_BLOCKED"
     assert store.resolve("lib", 1).status == "published"
+
+
+def _erased_while_read(store: Store, library: Library, imported: str) -> tuple[int, Pin]:
+    """A proposal that names the member, then their erasure, whose redaction a query on the
+    withdrawn release holds off: the proposal's id, and the query's pin."""
+    _propose(store, imported, "/label", f"Genre, as {KEY} said", "page 2")
+    _without_the_member(store, library)
+    query = store.pin()
+    query.manifest(imported)
+    assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+    return store.db.proposals("lib")[0].id, query
+
+
+def _genre(store: Store) -> str:
+    """The genre column's label in the latest release."""
+    latest = store.latest("lib")
+    assert latest is not None
+    return {d.id: d.label for d in store.descriptors(latest.manifest)}["books.genre"]
+
+
+def _accept(proposal: int) -> ChangeRequest:
+    return ChangeRequest.model_validate({"edits": [{"op": "accept", "proposal": proposal}]})
+
+
+RELABEL = {"op": "set", "descriptor": "books", "pointer": "/label", "value": "Books"}
+
+
+@pytest.mark.parametrize("beside", ["alone", "after a set", "with another accept"])
+def test_no_proposal_is_accepted_until_the_erasure_s_redaction_has_rewritten_it(
+    store: Store, library: Library, imported: str, beside: str
+) -> None:
+    proposal, query = _erased_while_read(store, library, imported)
+    _propose(store, imported, "/fields/ontology", None, "page 3")
+    other = store.db.proposals("lib")[1].id
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    accept: dict[str, JsonValue] = {"op": "accept", "proposal": proposal}
+    given = {
+        "alone": [accept],
+        "after a set": [RELABEL, accept],
+        "with another accept": [accept, {"op": "accept", "proposal": other}],
+    }[beside]
+    with pytest.raises(StoreRefused) as refused:
+        sessions.change(
+            store,
+            "lib",
+            opened.handle,
+            opened.draft,
+            ChangeRequest.model_validate({"edits": given}),
+            "operator:ada",
+        )
+    assert refused.value.refusal.code == "DATASET_BUSY"
+    # An edit that reads no proposal is not held up, and starts from the draft the refusal left.
+    edits = ChangeRequest.model_validate({"edits": [RELABEL]})
+    draft = sessions.change(store, "lib", opened.handle, opened.draft, edits, "operator:ada")
+    query.release()
+    draft = sessions.change(store, "lib", opened.handle, draft, _accept(proposal), "operator:ada")
+    sessions.publish(store, "lib", opened.handle, draft, "operator:ada")
+    assert _genre(store) == f"Genre, as {MARK} said"
+    assert _holds(store, KEY) == []
+
+
+def test_a_redaction_that_nothing_holds_off_runs_before_a_proposal_is_accepted(
+    store: Store, library: Library, imported: str
+) -> None:
+    """The erasure committed and its upload area could not be deleted, so it ended before its
+    redaction ran: no reader is left to wait for."""
+    _propose(store, imported, "/label", f"Genre, as {KEY} said", "page 2")
+    _without_the_member(store, library)
+    with pytest.raises(OSError, match="upload area"):
+        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    assert store.waiting_redactions("lib")
+    proposal = store.db.proposals("lib")[0].id
+    draft = sessions.change(
+        store, "lib", opened.handle, opened.draft, _accept(proposal), "operator:ada"
+    )
+    sessions.publish(store, "lib", opened.handle, draft, "operator:ada")
+    assert _genre(store) == f"Genre, as {MARK} said"
+    assert _holds(store, KEY) == []
+
+
+def test_a_redaction_that_runs_as_the_proposal_is_read_does_not_let_it_through(
+    store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The query ends just after the change has read the proposal: whether a redaction waits must
+    have been asked before."""
+    proposal, query = _erased_while_read(store, library, imported)
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    real = store.db.proposals
+
+    def read(*args: Any, **given: Any) -> Any:
+        found = real(*args, **given)
+        query.release()
+        return found
+
+    monkeypatch.setattr(store.db, "proposals", read)
+    with pytest.raises(StoreRefused) as refused:
+        sessions.change(
+            store, "lib", opened.handle, opened.draft, _accept(proposal), "operator:ada"
+        )
+    assert refused.value.refusal.code == "DATASET_BUSY"
+    query.release()
+    assert _holds(store, KEY) == []
+
+
+def test_another_dataset_s_waiting_redaction_holds_up_no_proposal(
+    store: Store, library: Library, imported: str
+) -> None:
+    _, query = _erased_while_read(store, library, imported)
+    with store.pin() as pin:
+        other = store.import_release(
+            pin, "annex", library.descriptors(), library.sources(), library.layouts
+        )
+        store.publish("annex", other.manifest.hash, "operator:ada")
+    with store.db.transaction() as db:
+        proposal = store.db.add_proposal(
+            db,
+            dataset="annex",
+            release=other.manifest.hash,
+            descriptor="books.genre",
+            pointer="/label",
+            value="Kind",
+            proposer="agent:helper",
+            evidence="page 2",
+            at=store.now(),
+        )
+    opened = sessions.open_session(store, "annex", "operator:ada")
+    sessions.change(store, "annex", opened.handle, opened.draft, _accept(proposal), "operator:ada")
+    query.release()
+
+
+def _shelved(library: Library, genre: str) -> list[Descriptor]:
+    """The library's descriptors, its dataset listing the pack ``shelf`` and its genre labelled."""
+    return [
+        build.dataset(packs=["shelf"])
+        if d.kind == "dataset"
+        else (d.model_copy(update={"label": genre}) if d.id == "books.genre" else d)
+        for d in library.descriptors()
+    ]
+
+
+def _shelf(propose: Any) -> PackRegistry:
+    manifest = PackManifest(id="shelf", version="1.0.0", results_version=1, requires_core=">=0")
+    return PackRegistry([Pack(manifest=manifest, proposer=propose)], core_version=aibi.__version__)
+
+
+def _naming_the_member(store: Store, library: Library, *, fuller: bool = False) -> int:
+    """A release that holds the member and whose genre label names them; its label. A
+    ``fuller`` one has another label, other members and other loans, so that the two share no
+    blob that a release without the member does not hold too."""
+    genre = f"Genre, as {KEY} wrote" if fuller else f"Genre, as {KEY} said"
+    sources = library.sources()
+    if fuller:
+        extra = library.members + b"m-90,Zed,2019-05-01,33,chess\n"
+        sources = library.sources(members=extra, loans=library.loans[:-1])
+    with store.pin() as pin:
+        built = store.import_release(pin, "lib", _shelved(library, genre), sources, library.layouts)
+        return store.publish("lib", built.manifest.hash, "operator:ada")
+
+
+@pytest.mark.parametrize(
+    "withdrawn",
+    ["by the erasure", "by hand", "by hand, another by it", "by hand, then another by hand"],
+)
+def test_what_a_proposer_makes_of_a_release_erased_meanwhile_is_redacted(
+    store: Store, library: Library, withdrawn: str
+) -> None:
+    """A pack's proposer reads a release whose label names the member, and while it works the
+    member is re-imported away and erased: the redaction waits until its proposal is recorded,
+    whoever withdrew the release it read."""
+    if withdrawn == "by hand, another by it":
+        _naming_the_member(store, library, fuller=True)
+    read = _naming_the_member(store, library)
+    others = withdrawn == "by hand, then another by hand"
+    erased: list[Erased] = []
+
+    def propose(release: Any) -> list[Proposal]:
+        said = release.descriptors["books.genre"].label
+        by_hand = withdrawn != "by the erasure"
+        if by_hand:
+            store.withdraw("lib", read, "operator:ada")
+        if others:
+            store.withdraw("lib", _naming_the_member(store, library, fuller=True), "operator:ada")
+        _without_the_member(store, library, _shelved(library, "Genre"))
+        redact_only = withdrawn == "by hand" or others
+        erased.append(
+            erase(store, "lib", "members", [KEY], "operator:ada", redact_only=redact_only)
+        )
+        return [Proposal("books.genre", "/definition", f"Called {said}")]
+
+    ran = run_proposers(store, "lib", _shelf(propose))
+    assert (len(ran.proposals), ran.skipped) == (1, ())
+    assert not erased[0].redacted
+    by_it = withdrawn in ("by the erasure", "by hand, another by it")
+    assert erased[0].withdrawn == ((1,) if by_it else ())
+    assert store.housekept(60)
+    assert [value for _, value, _ in _proposals(store)] == [f"Called Genre, as {MARK} said"]
+    assert store.waiting_redactions("lib") == []
+    assert _holds(store, KEY) == []
+
+
+@pytest.mark.parametrize("withdrawn", [1, 4])
+def test_the_live_releases_are_read_once_however_many_withdrawn_ones_are_asked_of(
+    store: Store, library: Library, withdrawn: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every pin's release asks whether the redaction may run, under the store's lock."""
+    query = store.pin()
+    for number in range(withdrawn):
+        with store.pin() as pin:
+            labelled = _shelved(library, f"Genre {number}")
+            built = store.import_release(pin, "lib", labelled, library.sources(), library.layouts)
+            label = store.publish("lib", built.manifest.hash, "operator:ada")
+        if number < withdrawn - 1:
+            store.withdraw("lib", label, "operator:ada")
+        else:
+            query.manifest(built.manifest.hash)
+    _without_the_member(store, library)
+    assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+    read: list[int] = []
+    real = store.referenced
+
+    def counted() -> set[str]:
+        read.append(1)
+        return real()
+
+    monkeypatch.setattr(store, "referenced", counted)
+    assert store.run_pending_redactions() == 0
+    assert len(read) == 1
+    query.release()
+    assert store.waiting_redactions("lib") == []
+
+
+def test_a_redaction_that_fails_as_the_proposers_end_does_not_fail_the_publish(
+    store: Store, library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The publish has committed: what it answers is its label and what the proposers did."""
+    _naming_the_member(store, library)
+
+    def propose(release: Any) -> list[Proposal]:
+        _without_the_member(store, library, _shelved(library, "Genre"))
+        assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+        return []
+
+    def full(*args: object) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    edits = ChangeRequest.model_validate({"edits": [RELABEL]})
+    draft = sessions.change(store, "lib", opened.handle, opened.draft, edits, "operator:ada")
+    with monkeypatch.context() as patched:
+        patched.setattr("aibi.core.store.store.redaction.redact", full)
+        published = sessions.publish(
+            store, "lib", opened.handle, draft, "operator:ada", registry=_shelf(propose)
+        )
+        assert store.housekept(60)
+    assert (published.label, published.proposers) == (2, ProposersRun((), ()))
+    assert len(store.waiting_redactions("lib")) == 1
+    with store.pin():
+        pass
+    assert store.waiting_redactions("lib") == []
+
+
+def test_the_proposers_pin_the_latest_release_before_it_can_be_withdrawn(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A withdrawal that comes as the latest release is read waits until it is pinned; it would
+    sweep the release otherwise, or let an erasure's redaction run before the proposers read."""
+    real = store.latest
+    withdrawing = threading.Thread(target=store.withdraw, args=("lib", 1, "operator:ada"))
+
+    def read(dataset: str) -> Any:
+        found = real(dataset)
+        withdrawing.start()
+        withdrawing.join(0.3)
+        return found
+
+    with monkeypatch.context() as patched:
+        patched.setattr(store, "latest", read)
+        ran = run_proposers(store, "lib", PackRegistry([], core_version=aibi.__version__))
+    withdrawing.join()
+    assert ran.proposals == ()
+    assert store.resolve("lib", 1).status == "withdrawn"
+
+
+def test_a_redaction_that_fails_waits_to_be_run_again(
+    store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mention(store, imported)
+    _without_the_member(store, library)
+
+    def full(*args: object) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("aibi.core.store.store.redaction.redact", full)
+        with pytest.raises(sqlite3.OperationalError):
+            erase(store, "lib", "members", [KEY], "operator:ada")
+    assert len(store.waiting_redactions("lib")) == 1
+    with store.pin():
+        pass
+    assert store.waiting_redactions("lib") == []
+    assert _holds(store, KEY) == []
+
+
+def test_a_redaction_is_recorded_with_the_withdrawal_it_follows(
+    store: Store, library: Library, imported: str
+) -> None:
+    """Whatever stops the erasure once its transaction has committed, the redaction is recorded."""
+    _mention(store, imported)
+    _without_the_member(store, library)
+
+    def stopped(manifest: str) -> None:
+        raise RuntimeError("stopped")
+
+    store.on_withdraw(stopped)
+    with pytest.raises(RuntimeError, match="stopped"):
+        erase(store, "lib", "members", [KEY], "operator:ada")
+    assert store.resolve("lib", 1).status == "withdrawn"
+    assert len(store.waiting_redactions("lib")) == 1
+
+
+def test_a_proposal_already_rejected_is_redacted_too(
+    store: Store, library: Library, imported: str
+) -> None:
+    _mention(store, imported)
+    reject_proposal(store, "lib", store.db.proposals("lib")[0].id, "operator:ada")
+    _without_the_member(store, library)
+    assert erase(store, "lib", "members", [KEY], "operator:ada").redacted
+    assert _holds(store, KEY) == []
 
 
 def test_a_query_on_the_new_release_does_not_hold_off_the_redaction(

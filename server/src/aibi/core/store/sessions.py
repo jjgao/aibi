@@ -20,7 +20,11 @@ only the tables whose parsing changed and refuses other source columns; the vali
 change mode over every table; and the validators of the dataset's packs (``validate_descriptors``)
 on a view labelled ``"draft"``. Refusal paths point at ``/draft/<descriptor id>/…``. A change reads
 only the proposals its ``accept`` edits name, and one the draft accepted and still holds cannot be
-accepted again. The new draft, its state in ``drafts``, the proposals it accepted and the audit
+accepted again. None is accepted while a redaction of the dataset waits (``DATASET_BUSY``): it would
+be read before the redaction rewrites it, and what an erasure removes would be in a release. One
+that nothing holds off, because it failed or the erasure ended before it, is run first. No erasure
+starts while a session is open, so none is added to those that wait between that check and the
+change's commit. The new draft, its state in ``drafts``, the proposals it accepted and the audit
 entry are then written in one transaction, and the previous draft's blobs are swept once its pin is
 released.
 
@@ -173,6 +177,14 @@ def change(
             pin.manifest(session.draft)
             before = store.descriptors(session.draft)
             named = sorted({e.proposal for e in request.edits if isinstance(e, Accept)})
+            if named and store.waiting_redactions(dataset):
+                store.run_pending_redactions()  # one that failed or never began waits for nothing
+            if named and store.waiting_redactions(dataset):
+                raise StoreRefused(
+                    RefusalCode.DATASET_BUSY,
+                    "An erasure has not cleared the dataset's proposals yet, because something "
+                    "still reads a withdrawn release: accept a proposal once that has ended",
+                )
             held = holding(store, session, before, ids=named)
             proposals = {
                 p.id: p for p in store.db.proposals(dataset, ids=named) if p.id not in held

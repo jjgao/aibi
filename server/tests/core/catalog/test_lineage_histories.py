@@ -608,7 +608,7 @@ def test_a_public_queue_call_does_not_hold_a_redaction(
     requested: list[int] = []
 
     def check() -> None:
-        held.append(store._holds(first))  # pyright: ignore[reportPrivateUsage]
+        held.append(store._holds(first, store.referenced()))  # pyright: ignore[reportPrivateUsage]
         if not requested:
             with store.db.transaction() as db:
                 requested.append(store.request_redaction(db, dataset, Terms(["a5"]), [first]))

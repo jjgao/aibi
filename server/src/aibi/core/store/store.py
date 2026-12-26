@@ -780,8 +780,8 @@ class Store:
         manifests: Iterable[str],
     ) -> int:
         """Record, in the transaction ``db``, a redaction of ``terms`` from the dataset's rows in
-        the app DB, to run once no pin holds the blobs of ``manifests`` (the releases withdrawn
-        for it); returns its id. It runs when ``run_pending_redactions`` next finds it free:
+        the app DB, to run once no pin holds the blobs of ``manifests`` (the dataset's withdrawn
+        releases); returns its id. It runs when ``run_pending_redactions`` next finds it free:
         when a pin is released, when the store opens, or when the caller runs it."""
         cursor = db.execute(
             "INSERT INTO pending_redactions (dataset, requested_at, manifests, terms)"
@@ -807,6 +807,16 @@ class Store:
             ).fetchall()
         return {int(row[0]): redaction.Terms.loads(row[1]) for row in rows}
 
+    def waiting_redactions(self, dataset: str) -> list[int]:
+        """The ids of ``pending_redactions``, without their terms. An id is never given twice.
+        Read under the lock: a redaction's transaction that is still to roll back is not one that
+        ran."""
+        with self.lock:
+            rows = self.db.connection.execute(
+                "SELECT id FROM pending_redactions WHERE dataset = ? ORDER BY id", (dataset,)
+            ).fetchall()
+        return [int(row[0]) for row in rows]
+
     def redacted(self, requests: Collection[int]) -> bool:
         """Whether the redactions ``requests`` ran, and the vacuum and the WAL checkpoint after
         them finished."""
@@ -829,8 +839,9 @@ class Store:
             pending = self.db.connection.execute(
                 "SELECT id, dataset, manifests, terms FROM pending_redactions ORDER BY id"
             ).fetchall()
+            live = self.referenced() if pending and self.pinned else set[str]()
             for identifier, dataset, manifests, terms in pending:
-                if any(self._holds(manifest) for manifest in json.loads(manifests)):
+                if any(self._holds(manifest, live) for manifest in json.loads(manifests)):
                     continue
                 with self.db.transaction() as db:
                     redaction.redact(db, dataset, redaction.Terms.loads(terms))
@@ -871,8 +882,9 @@ class Store:
         except sqlite3.OperationalError:
             return False
 
-    def _holds(self, manifest: str) -> bool:
-        """Whether a pin holds the manifest, or a blob it references that nothing live does."""
+    def _holds(self, manifest: str, live: Collection[str]) -> bool:
+        """Whether a pin holds the manifest, or a blob it references that is not among ``live``
+        (``referenced``, worked out once for all the manifests a run asks of)."""
         digest = hex_of(manifest)
         if digest in self.pinned:
             return True
@@ -880,8 +892,7 @@ class Store:
             referenced = self.manifest(manifest).blobs()
         except MissingBlobError:
             return False
-        live = self.referenced()
-        return any(blob in self.pinned for blob in referenced - live)
+        return any(blob in self.pinned and blob not in live for blob in referenced)
 
 
 def _lock(path: Path) -> int:

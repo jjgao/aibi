@@ -255,7 +255,10 @@ def _erase(
                 "terms": len(terms),
             }
             store.db.audit(db, store.now(), dataset, by, ERASE_ACTION, detail)
-            request = store.request_redaction(db, dataset, terms, holding)
+            # Whatever still reads a release withdrawn before, by hand or by another erasure, may
+            # yet write what it read of the person (a proposer's proposal, D249).
+            readable = [label.manifest for label in store.labels(dataset) if label.withdrawn]
+            request = store.request_redaction(db, dataset, terms, readable)
             if uploads is not None:
                 store.db.add_pending_upload(db, dataset)
         store.withdrawn(holding)
