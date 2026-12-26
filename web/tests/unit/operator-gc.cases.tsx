@@ -19,7 +19,9 @@ import { operator } from "../../src/api/operator";
 import { readDataset, type ReleaseLabel } from "../../src/api/reads";
 import { fates } from "../../src/api/writes";
 import { WORDS } from "../../src/operator/Fate";
-import { buttons, clearFates, fixture, never, opened, press, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
+import { WORDS as SESSION } from "../../src/operator/Session";
+import { ACTIONS } from "../../src/operator/Sure";
+import { buttons, CHANGES, clearFates, fixture, HANDLE, never, opened, press, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -110,6 +112,10 @@ function elsewhere(): void {
   other.remove();
 }
 
+const ASKED = "that is asked for";
+const TAKE = "Take over the session of the dataset d…";
+const DISCARD = "Discard the session and its draft of the dataset d…";
+
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   list: [],
   dataset: ["Open d"],
@@ -119,8 +125,24 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "what the draft changes": ["Open d", "What the draft changes"],
 };
 
+/** What the server answers each write of dataset `d`, done: a take-over's names the fixture's own session. */
+function done(url: string): Response {
+  if (url.endsWith("/take-over")) {
+    const { session } = JSON.parse(fixture("/operator/datasets/d")) as { session: { session: number; base: string; draft: string } };
+    return reply(200, JSON.stringify({ dataset: "d", session: session.session, base: session.base, draft: session.draft, handle: HANDLE }));
+  }
+  return reply(200, url.endsWith("/discard") ? '{"dataset":"d","outcome":"discarded"}' : '{"dataset":"d","proposal":1}');
+}
+
 /** A queue of 25 proposals, of which the page shows 20: the server's own first proposal, again and again. */
 function long(url: string): Response {
+  if (/\/(?:take-over|discard)$/u.test(url)) {
+    return done(url);
+  }
+  if (url.includes("/session/changes")) {
+    // The server's own page, as the last one: a discard is offered beside no other.
+    return reply(200, JSON.stringify({ ...(JSON.parse(CHANGES) as object), next: undefined }));
+  }
   if (!url.endsWith("/queue")) {
     return served(url);
   }
@@ -128,12 +150,12 @@ function long(url: string): Response {
   return reply(200, queueJson({ proposals: Array.from({ length: 25 }, (_, index) => ({ ...first, id: index + 1 })) }).replaceAll('"orchard"', '"d"'));
 }
 
-/** What a rejection is answered, by its case: every state a fate can have. */
-const REJECTIONS: Readonly<Record<string, { readonly state: string; readonly post: () => Response | Promise<Response>; readonly csrf?: () => Response }>> = {
+/** What a write is answered, by its case: every state a fate can have. */
+const REJECTIONS: Readonly<Record<string, { readonly state: string; readonly post: (url: string) => Response | Promise<Response>; readonly csrf?: () => Response }>> = {
   "being sent": { state: "out", post: never },
-  done: { state: "done", post: () => reply(200, '{"dataset":"d","proposal":1}') },
-  refused: { state: "refused", post: () => reply(409, refusal("CONFLICT")) },
-  "of one no longer open": { state: "gone", post: () => reply(404, refusal("UNKNOWN_PROPOSAL")) },
+  done: { state: "done", post: done },
+  refused: { state: "refused", post: () => reply(429, refusal("LIMIT_EXCEEDED")) },
+  "of one no longer open": { state: "gone", post: (url) => (url.endsWith("/reject") ? reply(404, refusal("UNKNOWN_PROPOSAL")) : reply(409, refusal("CONFLICT"))) },
   "not made": { state: "not-made", post: () => reply(403, refusal("CSRF_REQUIRED")), csrf: () => reply(500, "{}") },
   "of which nothing is known": { state: "unknown", post: () => reply(502, refusal("CONFLICT")) },
 };
@@ -160,7 +182,7 @@ function elementsOf(container: Element): Element[] {
 /** A place opened, then its lock: how many parts of the answers shown there, and at every place on the way
  * (a release chosen at the dataset is what the queue as of it was asked with), and how many are held
  * after it. `keep` sees the last place's answers while they are shown. */
-async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined, rejection: readonly [string, ...string[]] | null = null): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number; readonly reached: readonly string[] }> {
+async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined, rejection: readonly [state: string, to: string, ...ways: string[]] | null = null): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number; readonly reached: readonly string[] }> {
   const page = server();
   if (place === "a queue's later entries" || rejection !== null) {
     page.answer = long;
@@ -191,11 +213,11 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
       }
     }
   };
-  const ways = [...(PLACES[place] ?? []), ...(rejection?.slice(1) ?? [])];
+  const ways = [...(PLACES[place] ?? []), ...(rejection?.slice(2) ?? [])];
   const reached: string[] = [];
   const answer = REJECTIONS[rejection?.[0] ?? ""];
   if (answer !== undefined) {
-    page.answer = (url) => (url.endsWith("/reject") ? answer.post() : long(url));
+    page.answer = (url) => (url.endsWith(rejection?.[1] ?? "") ? answer.post(url) : long(url));
     // The page has the token of its unlock: this route is asked for another.
     page.csrf = answer.csrf ?? page.csrf;
   }
@@ -254,7 +276,7 @@ describe("what a lock leaves for the collector", () => {
   ] as const) {
     it(`${name}: nothing of it is held`, async () => {
       const state = name.replace("a rejection ", "").replace(", dismissed", "");
-      const { taken, left, focused, elementsLeft, reached } = await locked("queue", false, () => undefined, [state, ...ways]);
+      const { taken, left, focused, elementsLeft, reached } = await locked("queue", false, () => undefined, [state, "/reject", ...ways]);
       // The case is of the state that it names: at the queue, with the confirmation open, sent, dismissed.
       expect(reached).toEqual(["", "", "", REJECTIONS[state]?.state, ""].slice(0, 2 + ways.length));
       expect(taken).toBeGreaterThan(40);
@@ -262,6 +284,27 @@ describe("what a lock leaves for the collector", () => {
       expect(focused).toEqual(tags);
       expect(elementsLeft).toBe(0);
     });
+  }
+
+  /** What the fates say before each is sent: a discard comes after a take-over that is done. */
+  const BEFORE = { "a take-over": "", "a discard": "done" };
+  // A session's writes (D465): the confirmations hold the state's session or every change of the draft, the
+  // client the handle, the session's number and its draft, and which readings are of before a write's end.
+  for (const [write, to, ways, tags] of [
+    ["a take-over", "/take-over", [TAKE, ACTIONS.take_over.send], ["H2", "H3", "H2"]],
+    ["a discard", "/discard", [TAKE, ACTIONS.take_over.send, "Read again", SESSION.changes, DISCARD, ACTIONS.discard.send], ["H2", "H3", "H2", "H2", "H2", "H3", "H2"]],
+  ] as const) {
+    for (const state of [ASKED, ...Object.keys(REJECTIONS)]) {
+      it(`${write} ${state}: nothing of it is held`, async () => {
+        const { taken, left, focused, elementsLeft, reached } = await locked("dataset", false, () => undefined, [state, to, ...(state === ASKED ? ways.slice(0, -1) : ways)]);
+        // The case is of the state that it names: the last way sends this write.
+        expect(reached.at(-1)).toBe(state === ASKED ? BEFORE[write] : REJECTIONS[state]?.state);
+        expect(taken).toBeGreaterThan(25);
+        expect(left).toBe(0);
+        expect(focused).toEqual(state === ASKED ? tags.slice(0, -1) : tags);
+        expect(elementsLeft).toBe(0);
+      });
+    }
   }
 
   it("control: an answer kept in a module's variable is held, all of it", async () => {

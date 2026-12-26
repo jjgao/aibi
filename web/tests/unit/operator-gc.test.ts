@@ -6,7 +6,8 @@
  * Mutants: a module variable of the screens that keeps the last answer, or the last release, or the last
  * node that was focused; the shell
  * keeping its children on a lock; the store of fates keeping a live one, its readings or its ends past the
- * lock, the ends alone where the fate was dismissed before it (D464); the queue of calls keeping its settled stores, or a dropped one.
+ * lock, the ends alone where the fate was dismissed before it (D464); the client keeping a session, a
+ * node of one or its clock's marks past the lock (D465); the queue of calls keeping its settled stores, or a dropped one.
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -18,9 +19,10 @@ import { expect, it } from "vitest";
 const WEB = path.join(import.meta.dirname, "../..");
 
 const CASES = [
-  ...["list", "dataset", "queue", "queue as of a release", "a queue's later entries"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
+  ...["list", "dataset", "queue", "queue as of a release", "a queue's later entries", "what the draft changes"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
   ...["that is asked for", "being sent", "done", "refused", "of one no longer open", "not made", "of which nothing is known"].map((state) => `a rejection ${state}: nothing of it is held`),
   ...["done", "refused", "of one no longer open", "not made", "of which nothing is known"].map((state) => `a rejection ${state}, dismissed: nothing of it is held`),
+  ...["a take-over", "a discard"].flatMap((write) => ["that is asked for", "being sent", "done", "refused", "of one no longer open", "not made", "of which nothing is known"].map((state) => `${write} ${state}: nothing of it is held`)),
   "control: an answer kept in a module's variable is held, all of it",
   "control: a heading that took the focus, kept, is held, and let go is gone",
   "control: one release kept is held with its decoded node, and nothing else",
