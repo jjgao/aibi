@@ -43,7 +43,7 @@ export interface Feed {
 }
 
 /** The four request ids' feeds and the one position's (`query:start`, which no flow sends before
- * M5.5-act: it goes with the `state` of the same `next`, read as a take-over's `expected` is, since
+ * M5.5-act-b2: it goes with the `state` of the same `next`, read as a take-over's `expected` is, since
  * the server refuses either alone), by position (`classes.json`'s `from`), frozen through and through: `readonly` is not
  * held through an alias (m14 of round 4), so a feed that a body could write through one
  * (`loose.read = "value"`) is a feed that cannot be written. `idAt` takes a position's name, never

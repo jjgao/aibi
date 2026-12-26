@@ -203,7 +203,7 @@ describe("the operator screens", () => {
         const page = server();
         page.answer = brief;
         const shown = await opened();
-        // The client holds a handle: it opened a session, as the screens of M5.5-act will.
+        // The client holds a handle: it opened a session, as the screens of M5.5-act-b3 will.
         page.answer = () => reply(200, JSON.stringify({ dataset: "d", session: 7, base: `sha256:${"b".repeat(64)}`, draft: `sha256:${"d".repeat(64)}`, handle: HANDLE }));
         expect((await operator.open("d")).kind).toBe("answer");
         expect(operator.holds("d")).toBe(true);

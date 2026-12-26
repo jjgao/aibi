@@ -227,11 +227,11 @@ const WRITING = ["recordedAs", "rejectProposal", "subscribe", "view"];
 /** The client's methods that write and that no screen reaches yet, by the part that gives each one its
  * screen (D464): until then none is called from `src/` but by the harness. */
 const WAITING: Readonly<Record<string, string>> = {
-  open: "M5.5-act-b2",
   takeOver: "M5.5-act-b2",
   discard: "M5.5-act-b2",
-  acceptProposal: "M5.5-act-b2",
-  change: "M5.5-act-b3",
+  open: "M5.5-act-b3",
+  acceptProposal: "M5.5-act-b3",
+  change: "M5.5-act-b4",
   publish: "M5.5-act-c",
   withdraw: "M5.5-act-c",
 };

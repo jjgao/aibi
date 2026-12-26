@@ -66,9 +66,9 @@
  * what is known of the write itself and never of the client alone: `answered`, `refused`, `unknown`,
  * `not-made`, `unsent` (`settledWrite`). It sends a proposal's node once at most in an era (`spent`): one
  * more attempt needs a node of a later read. The other writes keep `Outcome`, and no screen reaches them
- * until the PR that shows what they do gives them this one (D464's split of M5.5-act): `open`, `takeOver`,
- * `acceptProposal`, `change` and `discard` with M5.5-act-b2 and -b3, `publish` and `withdraw` with
- * M5.5-act-c (`tests/gates/operator-seam.test.ts` holds the list).
+ * until the PR that shows what they do gives them this one (D464's split of M5.5-act): `takeOver` and
+ * `discard` with M5.5-act-b2, `open` and `acceptProposal` with -b3, `change` with -b4, `publish` and
+ * `withdraw` with M5.5-act-c (`tests/gates/operator-seam.test.ts` holds the list).
  *
  * **The operator's name** is held as it was typed too, to be shown before a write that records it
  * (`recordedAs`): a `Whole`, made by `text.tsx`'s `wholeName`, dropped at a lock with the token.
@@ -154,7 +154,7 @@ export type Unlocked =
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
  * carry a JSON value (`DescriptorJson`, which can hold a number taken back from a response) and
- * `accept` a proposal's id: `set` and `put` wait for M5.5-act's plan (D462), and an accept goes through
+ * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4's and -b5's plans (D462, D464), and an accept goes through
  * `acceptProposal` alone, which takes the proposal's node (D425). */
 export type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | Schemas["RemoveDescriptor"];
 
