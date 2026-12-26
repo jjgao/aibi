@@ -22,10 +22,11 @@
  * - `src/api/index.ts` exports exactly the reviewed list, none of them an internal, and no exported
  *   function (a namespace's included) takes a parameter that can hold a `ServerNumber` (by the
  *   checker's assignability, `takers.ts`, never a name; the type guard `isServerNumber` and
- *   `NUMBER_PINS` (D430: `Num`, `isZero`, `isPositive`, `largestOf`, `RetryAfter`) alone are pinned,
- *   each by its exact signature, each taking one number or one map, none comparing two given
- *   apart, and a generic is judged instantiated, `request-half.test.ts` (b)): nothing it exports
- *   turns a server number into a number, digits as text or a request's material.
+ *   `NUMBER_PINS` (D430: `Num`, `isZero`, `isPositive`, `largestOf`, `RetryAfter`; D465:
+ *   `ChangesHere`, `listsAll`) alone are pinned, each by its exact signature, each taking one
+ *   number, one map or one listing, none comparing two given apart, and a generic is judged
+ *   instantiated, `request-half.test.ts` (b)): nothing it exports turns a server number into a
+ *   number, digits as text or a request's material.
  * - `src/api/operator.ts` exports the reviewed list, and the operator client holds to its
  *   allow-list (`surface.ts`).
  */
@@ -51,7 +52,7 @@ const WRITES = path.join(API, "writes.ts");
 const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
-/** The four modules of a write (D464). */
+/** The modules of a write (D464, D465). */
 const WRITERS = ["Reject.tsx", "Session.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
@@ -483,6 +484,7 @@ const EXPORTS = [
   "largestOf",
   "listAnalyses",
   "listOf",
+  "listsAll",
   "memberOf",
   "operations",
   "optionsOf",
@@ -656,6 +658,10 @@ describe("src/api/index.ts", () => {
     ChangesHere: [
       "({ listing }: { readonly listing: DraftPage; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
       "how many of a draft's changes one page of the server's answer lists (D465), as an element: a count the page made of a list it shows whole, never a server number and none of what the list holds",
+    ],
+    listsAll: [
+      "(listing: DraftListing): boolean",
+      "whether a page of a draft's changes is all of them (D465): a boolean of the server's own count, which is shown, and of how many changes the page lists beside it; it takes the listing whole, never a number given apart",
     ],
     shownWhole: [
       "(whole: WholeValue): WholeShown",
@@ -945,6 +951,7 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "({ listing }: { readonly listing: DraftPage; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
     "how many of a draft's changes one page of the server's answer lists (D465), as an element (a NUMBER_PINS row too): a count, never a text of a change",
   ],
+  listsAll: ["(listing: DraftListing): boolean", "whether a page of a draft's changes is all of them (D465; a NUMBER_PINS row too): a boolean, and it reads no text of a change"],
   shownWhole: [
     "(whole: WholeValue): WholeShown",
     "what a whole value holds (D464), src/layout/'s alone by lint: the boxes the server sent, for Whole.tsx to show uncut (a NUMBER_PINS row too)",

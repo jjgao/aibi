@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { box, boxMap, boxText, type BoxedMap, entriesOf, readText, type ServerNumber } from "../../src/api/box";
 import { decode } from "../../src/api/decode";
 import { VOCABULARIES } from "../../src/api/generated/shapes";
-import { countGlyphs, GLYPHS, glyphsOf, isCountOf, isPositive, isZero, largestOf, LISTED, NOT_A_COUNT, NUMBER_TEXT, remainingOf, UNREAD } from "../../src/api/numbers";
+import { countGlyphs, GLYPHS, glyphsOf, isCountOf, isPositive, isZero, largestOf, LISTED, listsAll, NOT_A_COUNT, NUMBER_TEXT, remainingOf, UNREAD } from "../../src/api/numbers";
 import { isNumberText, NOT_NUMBERS, NUMBER_TEXTS, signOf } from "./answers";
 
 function decoded(text: string): ServerNumber {
@@ -97,6 +97,19 @@ describe("the grammar and the glyphs", () => {
     for (const [text, count] of [["-1", -1], ["0.5", 0.5], ["9007199254740992", 9007199254740992], ["1", Number.NaN], ["1", Number.POSITIVE_INFINITY]] as const) {
       expect(isCountOf(decoded(text), count), text).toBe(false);
     }
+  });
+
+  it("a page of a draft's changes lists all of them where no page follows and the server counts as many (D465)", () => {
+    type Listing = Parameters<typeof listsAll>[0];
+    const page = (changes: number, total: string, next = false): Listing => ({ changes: Array.from({ length: changes }, () => ({})), total: decoded(total), ...(next ? { next: {} } : {}) }) as unknown as Listing;
+    for (let changes = 0; changes <= 12; changes += 1) {
+      for (let total = 0; total <= 130; total += 1) {
+        expect(listsAll(page(changes, String(total))), `${String(changes)} of ${String(total)}`).toBe(changes === total);
+        expect(listsAll(page(changes, String(total), true)), `${String(changes)} of ${String(total)}, and more`).toBe(false);
+      }
+    }
+    // A total that is written as no count is none: nothing is said to be all.
+    expect(["2.0", "2e0", "-2", "0.2e1"].filter((total) => listsAll(page(2, total)))).toEqual([]);
   });
 
   it("counts the members past LISTED, and none at or below it", () => {

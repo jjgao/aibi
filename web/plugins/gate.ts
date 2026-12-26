@@ -485,9 +485,10 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     "src/api/numbers.ts",
     {
       importers: new Map([
-        ["src/api/index.ts", "re-exports the sanctioned predicates (isZero, isPositive, largestOf), each pinned by its signature, and LISTED (D430)"],
+        ["src/api/index.ts", "re-exports the sanctioned predicates (isZero, isPositive, largestOf) and listsAll (D465), each pinned by its signature, and LISTED (D430)"],
         ["src/api/format.tsx", "shows a number by its glyphs (glyphsOf) and the page's counts (countGlyphs, remainingOf), its internals alone (D430)"],
         ["src/api/document.ts", "optionsOf asks isCountOf once, of columns_total and the columns the answer lists, and gives the boolean partial (D432)"],
+        ["src/api/writes.ts", "a discard is prepared only where the listing has as many changes as the server counts (listsAll, D465)"],
       ]),
     },
   ],

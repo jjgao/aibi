@@ -212,7 +212,7 @@ test("the confirmations of a take-over and of a discard, and what became of them
   // One long text among short ones: all of them long would be more than one confirmation shows.
   const listing = parsed(hostile("session_changes", LONG.slice(0, 40))) as { readonly changes: readonly Readonly<Record<string, unknown>>[] };
   await page.route(/\/session\/changes\?draft=/u, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...listing, ...shown, dataset: "queued", state: digest, next: undefined, changes: listing.changes.map((change) => ({ ...change, happened: "changed", too_large: undefined, after: { value: LONG } })) }) }),
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...listing, ...shown, dataset: "queued", state: digest, next: undefined, total: listing.changes.length, changes: listing.changes.map((change) => ({ ...change, happened: "changed", too_large: undefined, after: { value: LONG } })) }) }),
   );
   await page.getByRole("button", { name: "Take over the session of the dataset queued…", exact: true }).click();
   await held(page, "asking", [".asking .item", ".asking .title", ".scrolls .escape", ".size"]);

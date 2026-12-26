@@ -5,22 +5,23 @@
  * the proposals accepted in it. Every text is data.
  *
  * **It is said to be a draft**, and never published: a reader reads it only by asking for it (`@draft`, §12.3).
- * **What is missing is said**: where the server has more pages, or may have, how many of the changes stand
- * here; and a change larger than the server lists by its place and its size, with where its values are to be
- * had. The page reads the first page alone, since more than one is over what one confirmation shows.
+ * **What is missing is said**: where the server has more pages, or may have, or counts another number of
+ * changes than it sent, how many of them stand here; and a change larger than the server lists by its place and
+ * its size, with where its values are to be had. The page reads the first page alone, since more than one is
+ * over what one confirmation shows.
  *
  * A listing asked for before a write to the dataset ended says so before anything it lists. The discard of the
  * session stands at the end (`Session.tsx`), where the changes have been read.
  */
 import type { ReactElement } from "react";
 
-import { ChangesHere, isWhole, Num, type ServerText } from "../api";
+import { ChangesHere, isWhole, listsAll, Num, type ServerText } from "../api";
 import { type ReadAnswer, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
 import { keyOf } from "../layout/key";
-import { Paged } from "./Paged";
 import { Behind } from "./Fate";
+import { Paged } from "./Paged";
 import { Evidence, Place } from "./Proposals";
 import { Discard } from "./Session";
 import { SAID } from "./Sure";
@@ -38,6 +39,7 @@ export const WORDS = {
   draft: "This is a draft, not a release: a reader reads it only by asking for the draft. Each change is against the release the session was opened from.",
   all: "The server lists no more changes and no more accepted proposals than these.",
   more: "The server has more pages, or may have.",
+  differs: "The server has no more pages, and yet it counts another number of changes than it sent.",
   changes: "Changes",
   flags: "What else differs from that release",
   accepted: "Proposals accepted in the draft",
@@ -156,6 +158,7 @@ function Tables({ title, tables }: { readonly title: "Tables whose cells differ:
 /** What the draft changes, and the discard of its session. */
 export function Changes({ listing }: { readonly listing: Listing }): ReactElement {
   const more = listing.next !== undefined;
+  const all = listsAll(listing);
   return (
     <>
       <p className="title">
@@ -164,12 +167,12 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
       <p className="meta">
         Draft <Lined value={listing.draft} whole />, opened from the release <Lined value={listing.base} whole />
       </p>
-      <p>{WORDS.draft}</p>
-      {more ? (
-        <>
       <Behind answer={listing} what="changes" />
+      <p>{WORDS.draft}</p>
+      {!all ? (
+        <>
           <p className="truncated">
-            {WORDS.more} This page shows <ChangesHere listing={listing} /> of <Num value={listing.total} /> changes.
+            {more ? WORDS.more : WORDS.differs} This page shows <ChangesHere listing={listing} /> of <Num value={listing.total} /> changes.
           </p>
           <Way to="list" />
         </>
@@ -181,7 +184,7 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
       <section aria-label="changes">
         <h3>{WORDS.changes}</h3>
         {listing.changes.length === 0 ? (
-          <p className="state">{more ? WORDS.noneHere : WORDS.none}</p>
+          <p className="state">{all ? WORDS.none : WORDS.noneHere}</p>
         ) : (
           <Paged members={listing.changes} step={20} what={<>changes</>} each={(value) => <Changed value={value} />} end={more ? <p className="state">{WORDS.more}</p> : null} />
         )}
@@ -196,7 +199,7 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
       <section aria-label="accepted proposals">
         <h3>{WORDS.accepted}</h3>
         {listing.accepted.length === 0 ? (
-          <p className="state">{more ? WORDS.noneHere : WORDS.none}</p>
+          <p className="state">{all ? WORDS.none : WORDS.noneHere}</p>
         ) : (
           <Paged
             members={listing.accepted}

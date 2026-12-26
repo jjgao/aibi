@@ -5,9 +5,9 @@
  * and the server's own page (`operator-answers.json`) is walked with the others by `operator-sweep.test.tsx`.
  *
  * Mutants: a side, an entry, a tombstone, a flag or an accepted proposal left out, or shown as the other
- * side's; an empty list said for a page that is not the last; a count of the page's told as the whole; a size
- * left out, or a way that has the values no more than this page; the discard left off, or offered here
- * without the hold; a draft called a release.
+ * side's; an empty list said for a page that is not the last, or that all are listed where the server counts
+ * others; a count of the page's told as the whole; a size left out, or a way that has the values no more than
+ * this page; the discard left off, or offered here without the hold; a draft called a release.
  */
 import { act } from "react";
 import { describe, expect, it } from "vitest";
@@ -104,6 +104,22 @@ describe("what the draft changes", () => {
     const first = await render(<Changes listing={await listing(page, { changes: [], total: 7, next: { state: digest("c"), start: 1 } })} />);
     expect(section(first, "changes")).toBe(bare(`${WORDS.changes} ${WORDS.noneHere}`));
     first.unmount();
+    page.end();
+  });
+
+  it("where the server counts another number of changes than it listed, no list is said to be all of it", async () => {
+    const page = server();
+    for (const [listed, total] of [[2, 3], [2, 1], [0, 1], [1, 0]] as const) {
+      const shown = await render(<Changes listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
+      const words = said(shown.container);
+      expect(words, String(total)).toContain(bare(`${WORDS.differs} This page shows ${String(listed)} of ${String(total)} changes.`));
+      expect(words, String(total)).toContain(bare("aibi changes"));
+      for (const never of [WORDS.all, WORDS.more, WORDS.none]) {
+        expect(words, `${String(total)}: ${never}`).not.toContain(bare(never));
+      }
+      expect(section(shown, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.noneHere}`));
+      shown.unmount();
+    }
     page.end();
   });
 

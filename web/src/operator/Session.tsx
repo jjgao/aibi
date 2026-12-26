@@ -17,7 +17,7 @@
  */
 import { type ReactElement, type ReactNode, useState } from "react";
 
-import type { ServerText } from "../api";
+import { listsAll, type ServerText } from "../api";
 import { type NotOffered, type Prepared, prepareDiscard, prepareTakeOver } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { useBehind, useHeld } from "./Fate";
@@ -50,7 +50,7 @@ export const NO_TAKE_OVER = {
 /** Why a discard is not offered: fixed. `more` and `not-whole` are followed by what waits until the session
  * ends and the way at the command line. */
 export const NO_DISCARD = {
-  "not-whole": "The draft's changes are more than this page shows for one confirmation, or a part of them cannot be shown whole, so it does not offer to discard them.",
+  "not-whole": "The draft's changes are more than this page shows for one confirmation, or not as many as the server counts, or a part of them cannot be shown whole, so it does not offer to discard them.",
   more: "This page has not read all of the draft's changes, so it does not offer to discard them.",
   "not-held": "This page does not hold this session, so it cannot discard it. Open the dataset, take the session over there, and read what the draft changes again.",
   spent: "A discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
@@ -144,6 +144,7 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
     </>
   );
 }
+
 /** Where the page cannot offer a discard whatever is read again: what waits for the session, and the way to end
  * it at the command line. */
 function Elsewhere(): ReactElement {
@@ -154,7 +155,6 @@ function Elsewhere(): ReactElement {
     </>
   );
 }
-
 
 /** Why a discard is not offered, and what to do. */
 function NoDiscard({ why }: { readonly why: NotOffered<"discard">["why"] }): ReactElement {
@@ -191,7 +191,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
   if (!held) {
     return <p className="state">{NO_DISCARD["not-held"]}</p>;
   }
-  const known = listing.next !== undefined ? "more" : listing.changes.some((change) => change.too_large !== undefined) ? "not-whole" : null;
+  const known = listing.next !== undefined ? "more" : !listsAll(listing) || listing.changes.some((change) => change.too_large !== undefined) ? "not-whole" : null;
   return (
     <>
       <p className="held">{WORDS.heldListing}</p>

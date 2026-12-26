@@ -141,7 +141,8 @@ function long(url: string): Response {
   }
   if (url.includes("/session/changes")) {
     // The server's own page, as the last one: a discard is offered beside no other.
-    return reply(200, JSON.stringify({ ...(JSON.parse(CHANGES) as object), next: undefined }));
+    const page = JSON.parse(CHANGES) as { readonly changes: readonly unknown[] };
+    return reply(200, JSON.stringify({ ...page, next: undefined, total: page.changes.length }));
   }
   if (!url.endsWith("/queue")) {
     return served(url);

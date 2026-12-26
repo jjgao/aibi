@@ -5,16 +5,18 @@
  *
  * - **Every leaf counts.** A listing with every member the generated table gives a `DraftChanges` is changed at
  *   one leaf at a time, and left without one optional member at a time: what the discard shows differs each
- *   time, but for the five leaves the page does not assert (the state's digest, which it sends and which names
- *   nothing a person reads, the total, and what is only there when there are more pages).
+ *   time, but for the four leaves the page does not assert (the state's digest, which it sends and which names
+ *   nothing a person reads, and what is only there when there are more pages). The total is not among what it
+ *   shows: another one than the number of changes listed, and the discard is not offered.
  * - **Nothing cut, nothing added.** Over random listings with hostile text at every string, the texts and the
  *   numbers shown are those of the JSON, each as often as it stands there.
  *
  * Mutants: a side, an entry, a tombstone or a flag left out, or shown as the other side's; a removed optional
  * member read as an empty one; a word of the page's for another; a bound over one group and not over all, one
  * too many or too few, or counted in code units; an accepted proposal not counted; a listing with more pages,
- * with a change too large to list, or without its flags, offered; a copy, a proxy, another dataset's or an
- * earlier unlock's answer taken; a session not of the state it is given with; a reason told for another.
+ * or whose total is not the number of its changes, with a change too large to list, or without its flags,
+ * offered; a copy, a proxy, another dataset's or an earlier unlock's answer taken; a session not of the state
+ * it is given with; a reason told for another.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -223,13 +225,17 @@ describe("what a discard shows", () => {
         continue; // The session this page holds: another's is `not-held` (below), and the heading names it.
       }
       const found = TABLE.find((one) => one.path === name) ?? null;
+      if (name === "total") {
+        expect(why(await discardOf(put(FULL, path, { to: 99 }) as Record<string, unknown>))).toBe("not-whole");
+        continue; // Not shown, and no discard is offered beside another.
+      }
       const old = path.reduce<unknown>((value, step) => (value as Record<string | number, unknown>)[step], FULL);
       const text = JSON.stringify(all(await groupsOf(put(FULL, path, { to: name === "state" ? digest("d") : another(found?.shape ?? null, old) }) as Record<string, unknown>)));
       if (text === before) {
         same.push(name);
       }
     }
-    expect(same.sort()).toEqual(["state", "total"]);
+    expect(same.sort()).toEqual(["state"]);
   }, 60_000);
 
   it("changes, or is not offered, without each optional member of the listing", async () => {
@@ -530,6 +536,17 @@ describe("why a discard is not offered", () => {
     expect(why(await discardOf(listingOf({ next: { state: digest("c"), start: 1 } })))).toBe("more");
     expect(why(await discardOf(listingOf({ changes: [change(), { descriptor: "t", pointer: "/x", kind: "table", happened: "changed", too_large: 7_000_000 }] })))).toBe("not-whole");
     expect(why(await discardOf(listingOf({ cells: undefined })))).toBe("not-whole");
+  });
+
+  it("not-whole where the server counts another number of changes than it listed, and has no more pages", async () => {
+    for (const listed of [0, 1, 2, 11]) {
+      const changes = Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` }));
+      for (const total of [0, 1, 2, 10, 11, 12, 110]) {
+        // The accepted proposals are no changes: they are not in the count.
+        const made = await discardOf(listingOf({ changes, total, accepted: [{ id: 7, descriptor: "t", pointer: "" }] }));
+        expect(why(made), `${String(listed)} of ${String(total)}`).toBe(listed === total ? "offered" : "not-whole");
+      }
+    }
   });
 
   it("spent, and behind", async () => {

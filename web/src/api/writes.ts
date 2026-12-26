@@ -46,6 +46,7 @@ import type { ServerNumber, ServerText } from "./box";
 import type { WriteOutcome } from "./curator";
 import type { JsonOut } from "./json";
 import { linkedOf } from "./link";
+import { listsAll } from "./numbers";
 import { operator } from "./operator";
 import { nodesAt } from "./provenance";
 import { type OpenSession, type ReadAnswer, wordOf } from "./reads";
@@ -221,7 +222,7 @@ Object.freeze(PreparedWrite);
 export type Prepared = PreparedWrite;
 
 /** Why each write is not offered: a part of it cannot be shown whole, or all of a discard
- * is more than one confirmation shows (`not-whole`); the proposal is accepted
+ * is more than one confirmation shows, or not as many changes as the server counts (`not-whole`); the proposal is accepted
  * in the open draft, where the server refuses to reject it (`accepted`); one was sent from this
  * reading already (`spent`); the page holds no operator's name to record (`locked`); what it is of is not one
  * the walk made, or a proposal not one of the queue it was given with (`node`); the answer was asked for
@@ -473,7 +474,7 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
     return notOffered("more");
   }
   const { changes, accepted } = listing;
-  if (changes.length + accepted.length > CHANGES_MAX) {
+  if (!listsAll(listing) || changes.length + accepted.length > CHANGES_MAX) {
     return notOffered("not-whole");
   }
   const groups = groupsOf([
