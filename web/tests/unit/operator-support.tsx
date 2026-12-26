@@ -104,12 +104,13 @@ export interface Request {
   readonly method: string;
 }
 
-/** The fake server: `answer` gives each operator read's reply (the fixtures' by default), the CSRF
- * route aside. A reply that never comes is rejected when its request is aborted, as a browser's is. */
+/** The fake server: `answer` gives each operator read's reply (the fixtures' by default), and `csrf` the CSRF
+ * route's (a token by default; an unlock asks it too, so a test that refuses one sets it after). A reply that never comes is rejected when its request is aborted, as a browser's is. */
 export interface Server {
   /** Every request but the CSRF route's, in order. */
   readonly sent: Request[];
   answer: (url: string) => Response | Promise<Response>;
+  csrf: () => Response | Promise<Response>;
   end(): void;
 }
 
@@ -174,6 +175,7 @@ export function server(): Server {
   const made: Server = {
     sent: [],
     answer: served,
+    csrf: () => reply(200, JSON.stringify({ csrf: CSRF })),
     end() {
       act(() => {
         operator.forget();
@@ -188,7 +190,7 @@ export function server(): Server {
   };
   vi.stubGlobal("fetch", (url: string, init?: RequestInit): Promise<Response> => {
     if (url === "/operator/csrf") {
-      return Promise.resolve(reply(200, JSON.stringify({ csrf: CSRF })));
+      return Promise.resolve(made.csrf());
     }
     made.sent.push({ url, method: init?.method ?? "GET" });
     return new Promise((resolve, reject) => {

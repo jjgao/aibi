@@ -17,6 +17,7 @@ import { BoxedMap, entriesOf, isServerNumber, ServerText } from "../../src/api/b
 import { linkedOf } from "../../src/api/link";
 import { operator } from "../../src/api/operator";
 import { readDataset, type ReleaseLabel } from "../../src/api/reads";
+import { fates } from "../../src/api/writes";
 import { WORDS } from "../../src/operator/Fate";
 import { buttons, clearFates, fixture, never, opened, press, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
 
@@ -127,14 +128,17 @@ function long(url: string): Response {
 }
 
 /** What a rejection is answered, by its case: every state a fate can have. */
-const REJECTIONS: Readonly<Record<string, (url: string) => Response | Promise<Response>>> = {
-  "being sent": never,
-  done: () => reply(200, '{"dataset":"d","proposal":1}'),
-  refused: () => reply(409, refusal("CONFLICT")),
-  "of one no longer open": () => reply(404, refusal("UNKNOWN_PROPOSAL")),
-  "not made": (url) => (url.endsWith("/csrf") ? reply(500, "{}") : reply(403, refusal("CSRF_REQUIRED"))),
-  "of which nothing is known": () => reply(502, refusal("CONFLICT")),
+const REJECTIONS: Readonly<Record<string, { readonly state: string; readonly post: () => Response | Promise<Response>; readonly csrf?: () => Response }>> = {
+  "being sent": { state: "out", post: never },
+  done: { state: "done", post: () => reply(200, '{"dataset":"d","proposal":1}') },
+  refused: { state: "refused", post: () => reply(409, refusal("CONFLICT")) },
+  "of one no longer open": { state: "gone", post: () => reply(404, refusal("UNKNOWN_PROPOSAL")) },
+  "not made": { state: "not-made", post: () => reply(403, refusal("CSRF_REQUIRED")), csrf: () => reply(500, "{}") },
+  "of which nothing is known": { state: "unknown", post: () => reply(502, refusal("CONFLICT")) },
 };
+
+/** What the live fates say: words alone, so that nothing of a fate is held by a test that asks; empty, there is none. */
+const states = (): string => fates.live().map(({ state }) => (state.kind === "refused" && state.gone ? "gone" : state.kind)).join();
 
 /** The elements of the screens, found by a walk: jsdom keeps what a selector found, by the selector. */
 function elementsOf(container: Element): Element[] {
@@ -155,7 +159,7 @@ function elementsOf(container: Element): Element[] {
 /** A place opened, then its lock: how many parts of the answers shown there, and at every place on the way
  * (a release chosen at the dataset is what the queue as of it was asked with), and how many are held
  * after it. `keep` sees the last place's answers while they are shown. */
-async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined, rejection: readonly [string, ...string[]] | null = null): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number }> {
+async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined, rejection: readonly [string, ...string[]] | null = null): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number; readonly reached: readonly string[] }> {
   const page = server();
   if (place === "a queue's later entries" || rejection !== null) {
     page.answer = long;
@@ -187,17 +191,17 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
     }
   };
   const ways = [...(PLACES[place] ?? []), ...(rejection?.slice(1) ?? [])];
+  const reached: string[] = [];
   const answer = REJECTIONS[rejection?.[0] ?? ""];
   if (answer !== undefined) {
-    let sent = false;
-    page.answer = (url) => {
-      sent ||= url.endsWith("/reject");
-      return url.endsWith("/reject") || (sent && url.endsWith("/csrf")) ? answer(url) : long(url);
-    };
+    page.answer = (url) => (url.endsWith("/reject") ? answer.post() : long(url));
+    // The page has the token of its unlock: this route is asked for another.
+    page.csrf = answer.csrf ?? page.csrf;
   }
   for (const words of ways) {
     take(() => undefined);
     await press(shown.container, words);
+    reached.push(states());
   }
   take(keep);
   if (pending) {
@@ -216,7 +220,7 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   const elementsLeft = await alive(elements);
   page.end();
   clearFates();
-  return { taken: references.length, left, focused, elements: elements.length, elementsLeft };
+  return { taken: references.length, left, focused, elements: elements.length, elementsLeft, reached };
 }
 
 describe("what a lock leaves for the collector", () => {
@@ -248,7 +252,10 @@ describe("what a lock leaves for the collector", () => {
       .map((state) => [`a rejection ${state}, dismissed`, ["Reject proposal 1…", "Reject this proposal", WORDS.dismiss], ["H2", "H2", "H3", "H2"]] as const),
   ] as const) {
     it(`${name}: nothing of it is held`, async () => {
-      const { taken, left, focused, elementsLeft } = await locked("queue", false, () => undefined, [name.replace("a rejection ", "").replace(", dismissed", ""), ...ways]);
+      const state = name.replace("a rejection ", "").replace(", dismissed", "");
+      const { taken, left, focused, elementsLeft, reached } = await locked("queue", false, () => undefined, [state, ...ways]);
+      // The case is of the state that it names: at the queue, with the confirmation open, sent, dismissed.
+      expect(reached).toEqual(["", "", "", REJECTIONS[state]?.state, ""].slice(0, 2 + ways.length));
       expect(taken).toBeGreaterThan(40);
       expect(left).toBe(0);
       expect(focused).toEqual(tags);

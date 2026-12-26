@@ -2,7 +2,7 @@
  * What became of a write, told while the page is unlocked (D464; row R89): on the whole operator entry,
  * against a fake server, since what is held is that no place, reading or answer loses one.
  *
- * Mutants: an unknown fate said to be done, refused or not made; a done one told on another answer; the words
+ * Mutants: an unknown fate said to be done, refused or not made; a done one told on another answer; one that was not made said to be done; the words
  * of a refusal cut out; `UNKNOWN_PROPOSAL` said as any refusal; a fate lost by a navigation; the notice of a
  * write that is out dismissed; the region (`role="status"`) made anew at a change; the focus left behind;
  * the queue read before a rejection's end not said to be.
@@ -48,12 +48,13 @@ const posts = (page: Server): number => page.sent.filter((request) => request.me
 describe("what became of a write", () => {
   it("R89: an unknown fate is told as unknown, never as done, refused or not made, with what to read again; the others as what they are; each until it is dismissed, wherever the person goes", async () => {
     expect.hasAssertions();
-    const cases: readonly (readonly [string, () => Response | Promise<Response>, string])[] = [
+    const cases: readonly (readonly [name: string, post: () => Response | Promise<Response>, told: string, csrf?: () => Response])[] = [
       ["done", () => reply(200, REJECTED), TOLD.done],
       ["refused", () => reply(409, refusal("CONFLICT")), TOLD.refused],
-      ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), TOLD.gone],
+      ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why."],
       ["no longer open, beside another refusal", () => reply(404, both("UNKNOWN_PROPOSAL", "CONFLICT")), TOLD.gone],
       ["no longer open, after another refusal", () => reply(404, both("CONFLICT", "UNKNOWN_PROPOSAL")), TOLD.gone],
+      ["not made: its CSRF token refused, and no other given", () => reply(403, refusal("CSRF_REQUIRED")), TOLD["not-made"], () => reply(500, "{}")],
       ["a 500 with refusals", () => reply(500, refusal("INTERNAL_ERROR")), TOLD.unknown],
       ["a 502 with refusals", () => reply(502, refusal("CONFLICT")), TOLD.unknown],
       ["a 201 with the answer", () => reply(201, REJECTED), TOLD.unknown],
@@ -62,9 +63,10 @@ describe("what became of a write", () => {
       ["a 409 of no refusals", () => reply(409, "<html>", { "Content-Type": "text/html" }), TOLD.unknown],
       ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), TOLD.unknown],
     ];
-    for (const [name, post, told] of cases) {
+    for (const [name, post, told, csrf] of cases) {
       const page = server();
       const shown = await atQueue(page, post);
+      page.csrf = csrf ?? page.csrf;
       expect(fate(shown), name).toBeNull();
       await reject(shown);
       expect(line(shown)?.textContent, name).toBe(told);

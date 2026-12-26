@@ -26,7 +26,7 @@ export const TOLD = {
   slow: "No answer has come in 45 seconds, and nothing is known of this rejection yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the rejection then, and the queue has to be read again after unlocking.",
   done: "The proposal was rejected. A queue read before this can still list it.",
   refused: "The server refused this rejection, so it was not made. To try again, read the queue again and reject the proposal from there.",
-  gone: "The server refused this rejection: the proposal is not one it holds open. It is no longer open; an earlier rejection of yours may be why.",
+  gone: "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why.",
   "not-made":
     "The rejection was not made: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the queue again and reject the proposal from there.",
   unknown: "Nothing is known of this rejection. Read the queue again; if the proposal is still listed, a late answer can still follow.",

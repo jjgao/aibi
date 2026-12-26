@@ -21,7 +21,7 @@ const NAME = "e2e rejecting operator";
 
 const DONE = "The proposal was rejected. A queue read before this can still list it.";
 const UNKNOWN = "Nothing is known of this rejection. Read the queue again; if the proposal is still listed, a late answer can still follow.";
-const GONE = "It is no longer open; an earlier rejection of yours may be why.";
+const GONE = "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why.";
 const REFUSED = "The server refused this rejection, so it was not made.";
 const OUT = "The rejection is being sent. Nothing is known of it yet.";
 const INTERRUPTED = "A rejection was being sent when this page locked. Nothing is known of it: after unlocking, read the queue again.";
