@@ -526,6 +526,8 @@ const NUMBER_SYNTAX = [
   { selector: "ImportExpression:not([source.type='Literal'])", message: IMPORT },
 ];
 
+const SEAM = "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462).";
+
 /** The internals of `src/api/`: each module's names that its owner alone imports, within
  * `src/api/` (outside it, every import is of the index, or of the modules the operator entry and
  * the harness name). */
@@ -614,6 +616,36 @@ const API_INTERNALS = [
     names: ["visibleForm", "ENGINE"],
     owners: ["src/api/text.tsx"],
     message: "visibleForm, the visible form of a raw text, is showText's alone: the one door from a server text to the DOM (D428).",
+  },
+  {
+    module: "operator",
+    names: ["operator"],
+    owners: ["src/api/reads.ts"],
+    message: "The page's operator client is reads.ts's alone in src/api/: the operator screens' seam calls its four reads, and no other module hands it on (D462).",
+  },
+  {
+    module: "generated/operator-shapes",
+    names: ["OPERATOR_SHAPES", "OPERATOR_READS", "OPERATOR_VOCABULARIES"],
+    owners: ["src/api/reads.ts"],
+    message: "The operator's table is reads.ts's alone: the catalogue's bundle carries none of it (D462).",
+  },
+  {
+    module: "typed",
+    names: ["walkWith", "refusalsOf"],
+    owners: ["src/api/reads.ts"],
+    message: "walkWith, the walk against another table, and refusalsOf are the operator screens' seam's alone: a public tool's answer is walked by typed.ts (D426, D462).",
+  },
+  {
+    module: "text",
+    names: ["memberIn"],
+    owners: ["src/api/reads.ts"],
+    message: "memberIn, the word of a closed list a text is, is kindOf's and reads.ts's wordOf's alone: a screen names a generated vocabulary, never a list of its own (D462).",
+  },
+  {
+    module: "link",
+    names: ["link", "linkedOf"],
+    owners: ["src/api/reads.ts"],
+    message: "The link from a boxed node to the decoded one is the operator screens' seam's alone, made and read (D462).",
   },
 ];
 
@@ -847,11 +879,22 @@ export default defineConfig(
     },
   },
   {
-    // The operator entry: the importer of the page's operator client (`src/api/operator.ts`, D423),
-    // which the index does not re-export (its listeners would follow it into the catalogue).
+    // The operator entry (D462): every module of it, a new one included, may import the index and the
+    // screens' seam (`src/api/reads.ts`), whose exports read alone, and never the operator's client.
     files: ["src/operator/**"],
     rules: {
       "no-restricted-syntax": ["error", ...appSyntax(STORAGE_SYNTAX), ...OPERATOR_SYNTAX],
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        { patterns: [{ regex: "(^|/)api/(?!(index|reads)(\\.ts)?$)", message: SEAM }, ...FORM_PATTERNS, ...SHOW_PATTERNS, ...routerPatterns(ROUTER_ALLOWED)] },
+      ],
+    },
+  },
+  {
+    // The shell alone imports the page's operator client (`src/api/operator.ts`, D423), to unlock and
+    // to forget; the index does not re-export it (its listeners would follow it into the catalogue).
+    files: ["src/operator/Shell.tsx"],
+    rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
         { patterns: [{ regex: "(^|/)api/(?!(index|operator)(\\.ts)?$)", message: IMPORT }, ...FORM_PATTERNS, ...SHOW_PATTERNS, ...routerPatterns(ROUTER_ALLOWED)] },
@@ -946,7 +989,8 @@ export default defineConfig(
   {
     // The provenance brand's return override (D425): a base class whose constructor returns its
     // argument, so that the subclass's private field lands on the decoded node.
-    files: ["src/api/origin.ts"],
+    // The link's (D462) is the same.
+    files: ["src/api/origin.ts", "src/api/link.ts"],
     rules: {
       "@typescript-eslint/no-extraneous-class": ["error", { allowConstructorOnly: true }],
     },

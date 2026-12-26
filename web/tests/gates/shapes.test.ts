@@ -29,7 +29,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ANNOTATIONS, builderOf, censusOf, CONSUMES, DELEGATING, FAIL_CLOSED, INTERPRETED, RESIDUAL, RESIDUALS, renderShapes, ShapeError, shapesOf, TYPED_OPERATIONS } from "../../scripts/generate-shapes.mjs";
+import { ANNOTATIONS, builderOf, censusOf, CONSUMES, DELEGATING, FAIL_CLOSED, INTERPRETED, operatorShapesOf, RESIDUAL, RESIDUALS, renderShapes, ShapeError, shapesOf, TYPED_OPERATIONS } from "../../scripts/generate-shapes.mjs";
 import { OPERATIONS, SHAPES, VALUES, VOCABULARIES } from "../../src/api/generated/shapes";
 import { WEB } from "./program";
 
@@ -304,6 +304,12 @@ describe("CONSUMES is true by construction: the keys a builder reads at a node a
     shapesOf(real(), observer);
     return visits;
   };
+  /** The operator's reads' components (D462), through the same builders. */
+  const operatorVisits = (): Visit[] => {
+    const { observer, visits } = watching();
+    operatorShapesOf(real(), observer);
+    return visits;
+  };
   const syntheticVisits = (): Visit[] => {
     const { observer, visits } = watching();
     const built = builderOf(real(), observer);
@@ -330,6 +336,7 @@ describe("CONSUMES is true by construction: the keys a builder reads at a node a
 
   it.each([
     ["every node of the real document", realVisits],
+    ["every node the operator's reads reach (D462)", operatorVisits],
     ["a synthetic node of each of the 16 builders", syntheticVisits],
   ])("at every node of %s, the builder reads exactly the declared keys the node has", (_where, visitsOf) => {
     const visits = visitsOf();

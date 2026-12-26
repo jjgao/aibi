@@ -308,9 +308,10 @@ describe("the corpus's own controls", () => {
   // index, and no other module of `src/api/`. `start` is the client's and no internal: the path
   // alone decides.
   it.each([
-    ["the app", "src/probe.ts", "./api/", [], ["client", "oracle", "operator", "typed", "curator"]],
-    ["the operator entry", "src/operator/probe.ts", "../api/", ["operator"], ["client", "oracle", "typed", "curator"]],
-    ["the harness", "src/harness/probe.ts", "../api/", ["oracle", "operator"], ["client", "typed", "curator"]],
+    ["the app", "src/probe.ts", "./api/", [], ["client", "oracle", "operator", "typed", "curator", "reads", "link"]],
+    ["the operator entry's shell", "src/operator/Shell.tsx", "../api/", ["operator"], ["client", "oracle", "typed", "curator", "reads", "link"]],
+    ["any other module of the operator entry (D462)", "src/operator/probe.ts", "../api/", ["reads"], ["client", "oracle", "typed", "curator", "operator", "link"]],
+    ["the harness", "src/harness/probe.ts", "../api/", ["oracle", "operator"], ["client", "typed", "curator", "reads", "link"]],
   ])("%s imports the index and what it names, and no other module of src/api/", async (_layer, file, prefix, named, refused) => {
     const importing = (module: string): string => `import { start } from '${prefix}${module}';\nexport const f = start;\n`;
     for (const module of ["index", ...named]) {

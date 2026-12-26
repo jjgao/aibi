@@ -70,6 +70,7 @@ import {
   UNREACHABLE,
   validateDocument,
   walkComponent,
+  walkWith,
 } from "../../src/api/typed";
 
 import { answerAt, bodies, componentOf, constraintsOf, ENVELOPES, ORCHARD, REF, SECTION_NAMES, SECTIONS, synthetic, UNMADE, variants, without } from "./typed-support";
@@ -1092,5 +1093,33 @@ describe("what the walk reads fail-closed, and the residuals it names (D426)", (
     ["a bound: more than six cohorts' positions (prefixItems' numeric consts)", (e: Record<string, unknown>) => { at(e, "cohorts", 0)["position"] = 5; }],
   ])("a residual passes, by name: %s", (_case, change) => {
     expect(walks(changed("two_tiers_under_k", change))).toBe(true);
+  });
+});
+
+describe("the walk reads every reference in the table it is given (D462)", () => {
+  const OWN: Shape = { t: "ref", n: "Own" };
+  const shapes = { Own: { t: "enum", v: ["mine"] } } as const satisfies Record<string, Shape>;
+  /** A reference at each position a shape has one, with a body it takes and one it does not. A new
+   * position of `Shape` is a row here: the public table has no reference at some of them (a map's key,
+   * a check of an `all`), so no answer of the server's shows which table they are read in. */
+  it.each<readonly [string, Shape, unknown, unknown]>([
+    ["the component itself", OWN, "mine", "other"],
+    ["a record's member", { t: "rec", p: { a: OWN }, r: ["a"] }, { a: "mine" }, { a: "other" }],
+    ["a list's items", { t: "arr", i: OWN }, ["mine"], ["other"]],
+    ["a list's prefix items", { t: "arr", i: { t: "never" }, pi: [OWN] }, ["mine"], ["other"]],
+    ["a map's values", { t: "map", v: OWN }, { a: "mine" }, { a: "other" }],
+    ["a map's values by pattern", { t: "map", v: { t: "never" }, pp: [["^a", OWN]] }, { a: "mine" }, { a: "other" }],
+    ["a map's keys", { t: "map", v: { t: "bool" }, k: OWN }, { mine: true }, { other: true }],
+    ["an arm", { t: "or", o: [{ t: "null" }, OWN] }, "mine", "other"],
+    ["the first of all", { t: "all", o: [OWN, { t: "str" }] }, "mine", "other"],
+    ["a check of all", { t: "all", o: [{ t: "str" }, OWN] }, "mine", "other"],
+  ])("%s", (_case, shape, takes, refuses) => {
+    expect(walkWith({ shapes }, shape, takes).ok).toBe(true);
+    expect(walkWith({ shapes }, shape, refuses).ok).toBe(false);
+    expect(walkComponent(shape, takes).ok).toBe(false);
+  });
+
+  it("a walk that throws (a component that is itself, without end) reads nothing, and throws nothing", () => {
+    expect(walkWith({ shapes: { Own: OWN } }, OWN, "mine")).toEqual({ ok: false });
   });
 });

@@ -58,76 +58,14 @@ import path from "node:path";
 import Ajv2020 from "@redocly/ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 
-import { ANNOTATIONS, FAIL_CLOSED, JSON_TYPES as GENERATOR_JSON_TYPES, RESIDUAL } from "../../scripts/generate-shapes.mjs";
+import { FAIL_CLOSED, JSON_TYPES as GENERATOR_JSON_TYPES } from "../../scripts/generate-shapes.mjs";
 import { decode } from "../../src/api/decode";
 import { FALLBACKS, type Shape, SHAPES, VOCABULARIES as TABLE_VOCABULARIES } from "../../src/api/generated/shapes";
 import { walkComponent } from "../../src/api/typed";
+import { DROPPED, type Json, NAMES, oracleOf } from "./oracle-support";
 import { type Body, bodies, entryShape, jsonTypeOf, JSON_TYPES, ownAlternatives, REF, SAMPLE, typesOf, variants } from "./typed-support";
 
-type Json = Record<string, unknown>;
-
 const DOCUMENT = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../../schemas/openapi.json"), "utf8")) as { components: { schemas: Json } };
-
-/** The keywords the oracle does not check: the walk's residuals and the annotations (the one list). */
-const DROPPED: ReadonlySet<string> = new Set([...RESIDUAL, ...ANNOTATIONS]);
-
-/** The keys of these are names (of a member, of a pattern, of a component), not keywords. */
-const NAMES = new Set(["properties", "patternProperties", "schemas"]);
-
-/** A schema as the oracle reads it: without what the walk does not check, and as the walk reads it. */
-function stripped(value: unknown, parentKey: string, dropped: ReadonlySet<string> = DROPPED): unknown {
-  if (Array.isArray(value)) {
-    return value.map((member) => stripped(member, "", dropped));
-  }
-  if (typeof value !== "object" || value === null) {
-    return value;
-  }
-  const schema = value as Json;
-  if (NAMES.has(parentKey)) {
-    return Object.fromEntries(Object.entries(schema).map(([name, member]) => [name, stripped(member, "", dropped)]));
-  }
-  if (typeof schema["const"] === "number") {
-    return { type: "number" };
-  }
-  const out: Json = {};
-  for (const [keyword, member] of Object.entries(schema)) {
-    if (dropped.has(keyword) || keyword === "x-aibi-json") {
-      // Only the mark of an opaque value goes: its `anyOf` stays, read as the JSON types it is held to be
-      // (the generator's census holds it, `jsonArms`), so an arm that narrowed it makes the two disagree.
-      continue;
-    }
-    if (keyword === "oneOf") {
-      out["anyOf"] = stripped(member, keyword, dropped);
-    } else if (keyword === "type") {
-      out[keyword] = member === "integer" ? "number" : Array.isArray(member) ? (member as unknown[]).map((one) => (one === "integer" ? "number" : one)) : member;
-    } else if (keyword === "enum" || keyword === "const" || keyword === "required") {
-      out[keyword] = member;
-    } else {
-      out[keyword] = stripped(member, keyword, dropped);
-    }
-  }
-  return out;
-}
-
-/** The oracle's validator of a component, over a document read as the walk reads it. */
-function oracleOf(schemas: Json): (component: string, value: unknown) => boolean {
-  const own = stripped(schemas, "schemas") as Json;
-  for (const name of FAIL_CLOSED.keys()) {
-    own[name] = { type: "string" };
-  }
-  const ajv = new Ajv2020({ strict: false, allowUnionTypes: true, validateFormats: false });
-  ajv.addSchema({ $id: "aibi", components: { schemas: own } });
-  const compiled = new Map<string, (value: unknown) => boolean>();
-  return (component, value) => {
-    let validate = compiled.get(component);
-    if (validate === undefined) {
-      const found = ajv.compile({ $ref: `aibi#/components/schemas/${component}` });
-      validate = (input: unknown) => found(input);
-      compiled.set(component, validate);
-    }
-    return validate(value);
-  };
-}
 
 /** The two judges of a body: the walk, and the oracle (a pair a test may replace by a deliberately wrong one). */
 interface Judges {

@@ -41,7 +41,7 @@ const PARSER = {
   languageOptions: {
     parserOptions: {
       projectService: {
-        allowDefaultProject: ["src/*.tsx", "src/api/probe.ts", "src/operator/probe.tsx", "src/harness/probe.tsx", "src/catalogue/probe.tsx", "scripts/probe.ts", "tests/probe.ts", "e2e/probe.ts", "shared/probe.ts"],
+        allowDefaultProject: ["src/*.tsx", "src/api/probe.ts", "src/operator/probe.tsx", "src/operator/deep/Shell.tsx", "src/layout/probe.tsx", "src/harness/probe.tsx", "src/catalogue/probe.tsx", "scripts/probe.ts", "tests/probe.ts", "e2e/probe.ts", "shared/probe.ts"],
         defaultProject: "tsconfig.app.json",
         maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 16,
       },
@@ -914,7 +914,20 @@ describe("no mutable module binding in src/operator/ (m4)", () => {
 
 describe("who imports the operator client and its internals", () => {
   it.each([
-    ["the operator entry, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/probe.tsx", false],
+    ["the operator entry's shell, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/Shell.tsx", false],
+    ["the operator entry, the page's client (D462)", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/probe.tsx", true],
+    ["the operator entry's main, the page's client (D462)", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/main.tsx", true],
+    ["a Shell.tsx deeper in the operator entry, the page's client", "import { operator } from '../../api/operator';\nexport const f = () => operator.view();\n", "src/operator/deep/Shell.tsx", true],
+    ["the operator entry, the client re-exported", "export { operator } from '../api/operator';\n", "src/operator/probe.tsx", true],
+    ["the operator entry, a type of the client's", "import type { Outcome } from '../api/operator';\nexport type O = Outcome;\n", "src/operator/probe.tsx", true],
+    ["the operator entry, the screens' seam (D462)", "import { readQueue } from '../api/reads';\nexport const f = readQueue;\n", "src/operator/probe.tsx", false],
+    ["the operator entry, the index", "import { idOf } from '../api';\nexport const f = idOf;\n", "src/operator/probe.tsx", false],
+    ["the operator entry, the seam's link", "import { linkedOf } from '../api/link';\nexport const f = linkedOf;\n", "src/operator/probe.tsx", true],
+    ["the operator entry, the seam's table", "import { OPERATOR_SHAPES } from '../api/generated/operator-shapes';\nexport const f = OPERATOR_SHAPES;\n", "src/operator/probe.tsx", true],
+    ["the catalogue, the operator screens' seam", "import { readQueue } from '../api/reads';\nexport const f = readQueue;\n", "src/catalogue/probe.tsx", true],
+    ["a layout module, the operator screens' seam", "import { readQueue } from '../api/reads';\nexport const f = readQueue;\n", "src/layout/probe.tsx", true],
+    ["a module of src/api/, the page's client", "import { operator } from './operator';\nexport const f = operator;\n", "src/api/probe.ts", true],
+    ["reads.ts, the page's client", "import { operator } from './operator';\nexport const f = operator;\n", "src/api/reads.ts", false],
     ["the harness, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/harness/probe.tsx", false],
     ["the catalogue, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/catalogue/probe.tsx", true],
     ["any other module, the page's client", "import { operator } from './api/operator';\nexport const f = () => operator.view();\n", "src/probe.tsx", true],

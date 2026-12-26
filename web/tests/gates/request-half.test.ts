@@ -588,7 +588,11 @@ describe("(c') what the brand does not stop: the lint refuses an any; ways of mi
     ],
   ])("the same class reaches a box to the operator client's primitive places, and tsc and the lint pass: %s (harmless: no body reads a box's text, (g))", async (_case, code) => {
     expect(check({ "src/operator/probe-residual.ts": code }).codes("src/operator/probe-residual.ts")).toEqual([]);
-    expect(await lintIds(code, "src/operator/probe.tsx")).toEqual([]);
+    // The shell alone imports the client (D462): in it the lint refuses nothing of the code (what it
+    // says is that the shell's own reviewed site of D429 is not in this text), and in any other
+    // module of src/operator/ it refuses the import, and that alone.
+    expect(await lintIds(code, "src/operator/Shell.tsx")).toEqual(["display/dom"]);
+    expect(await lintIds(code, "src/operator/probe.tsx")).toEqual(["@typescript-eslint/no-restricted-imports"]);
   });
 
   it("an any at a request id is refused by the lint (the brand's residual: any is assignable to it)", async () => {
@@ -689,6 +693,15 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["typed", "countCohort", "src/api/document.ts"],
     ["typed", "runAnalysis", "src/api/document.ts"],
     ["datatypes", "DATATYPES", "src/api/document.ts"],
+    ["typed", "walkWith", "src/api/reads.ts"],
+    ["typed", "refusalsOf", "src/api/reads.ts"],
+    ["text", "memberIn", "src/api/reads.ts"],
+    ["link", "link", "src/api/reads.ts"],
+    ["link", "linkedOf", "src/api/reads.ts"],
+    ["operator", "operator", "src/api/reads.ts"],
+    ["generated/operator-shapes", "OPERATOR_SHAPES", "src/api/reads.ts"],
+    ["generated/operator-shapes", "OPERATOR_READS", "src/api/reads.ts"],
+    ["generated/operator-shapes", "OPERATOR_VOCABULARIES", "src/api/reads.ts"],
   ];
 
   const importing = (module: string, name: string, spelling: string, specifier = "."): string => `import { ${name} } from '${specifier}/${module}${spelling}';\nexport const f = ${name};\n`;

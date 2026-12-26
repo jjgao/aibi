@@ -38,6 +38,10 @@
  * not have, a wrong JSON type, a key its `propertyNames` refuses) is `invalid`. The walk uses no
  * `Function` and no `eval` (the policy, D411): the table is data, read by this module's own code.
  *
+ * The walk takes its table (`Walking`, D462): every function here gives it the public one, and
+ * `reads.ts`, the operator screens' seam, its own (`walkWith`), with the one rule of what a refusal is
+ * (`refusalsOf`).
+ *
  * **What the walk does not check** (the residuals, named in the generator and in D426): `if` /
  * `then` / `else` (a `null` estimate and its `not_estimable` reason, a caveat's code and its
  * severity), `not`, `contains`, `pattern` as a validator, the bounds (lengths, counts, numbers), a
@@ -145,6 +149,17 @@ const INVALID: unique symbol = Symbol("aibi.invalid");
 
 type Walked = unknown;
 
+/** What a walk is made with (D462): the table its references are read in, and, for the operator's
+ * seam, what is told of each record it makes and the decoded object it was made from, before the
+ * record is frozen (`reads.ts` links the two at the paths that feed a request id). */
+export interface Walking {
+  readonly shapes: { readonly [component: string]: Shape };
+  readonly made?: (record: object, from: object) => void;
+}
+
+/** The public tools' walk: the public table, and nothing told. */
+const PUBLIC: Walking = Object.freeze({ shapes: SHAPES });
+
 /** A decoded object: no list, no box (the decoder makes nothing else that is an object). */
 function isPlain(value: unknown): value is { readonly [member: string]: unknown } {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !isServerNumber(value);
@@ -238,14 +253,14 @@ function walkSegment(value: unknown): Walked {
 /** A record: a decoded object with the required members, each member walked by its shape; a key
  * the record has no member for is a miss (an open record, a check alone, walks it as any JSON and
  * leaves it out of what it gives). */
-function walkRecord(shape: Extract<Shape, { readonly t: "rec" }>, value: unknown): Walked {
+function walkRecord(by: Walking, shape: Extract<Shape, { readonly t: "rec" }>, value: unknown): Walked {
   if (!isPlain(value) || !shape.r.every((member) => Object.hasOwn(value, member))) {
     return INVALID;
   }
   const out: [string, Walked][] = [];
   for (const [key, member] of Object.entries(value)) {
     const known = Object.hasOwn(shape.p, key) ? shape.p[key] : undefined;
-    const walked = known === undefined ? (shape.open === true ? walkJson(member) : INVALID) : walk(known, member);
+    const walked = known === undefined ? (shape.open === true ? walkJson(member) : INVALID) : walk(by, known, member);
     if (walked === INVALID) {
       return INVALID;
     }
@@ -253,25 +268,27 @@ function walkRecord(shape: Extract<Shape, { readonly t: "rec" }>, value: unknown
       out.push([key, walked]);
     }
   }
-  return Object.freeze(Object.fromEntries(out));
+  const record = Object.fromEntries(out);
+  by.made?.(record, value);
+  return Object.freeze(record);
 }
 
 /** A map: the required keys present (the counts by reason: a reason dropped is a miss, never a
  * smaller count), every key checked by `propertyNames`, every value by the first pattern that matches its
  * key (and every other that does), or by the map's values' shape; rebuilt with boxed keys. */
-function walkMap(shape: Extract<Shape, { readonly t: "map" }>, value: unknown): Walked {
+function walkMap(by: Walking, shape: Extract<Shape, { readonly t: "map" }>, value: unknown): Walked {
   if (!isPlain(value) || !(shape.r ?? []).every((key) => Object.hasOwn(value, key))) {
     return INVALID;
   }
   const out: (readonly [ServerText, Walked])[] = [];
   for (const [key, member] of Object.entries(value)) {
-    if (shape.k !== undefined && walk(shape.k, key) === INVALID) {
+    if (shape.k !== undefined && walk(by, shape.k, key) === INVALID) {
       return INVALID;
     }
     const matched = (shape.pp ?? []).filter(([text]) => pattern(text).test(key)).map(([, found]) => found);
     let walked: Walked = INVALID;
     for (const [index, found] of (matched.length === 0 ? [shape.v] : matched).entries()) {
-      const one = walk(found, member);
+      const one = walk(by, found, member);
       if (one === INVALID) {
         return INVALID;
       }
@@ -283,13 +300,13 @@ function walkMap(shape: Extract<Shape, { readonly t: "map" }>, value: unknown): 
 }
 
 /** A list: each item by its `prefixItems` shape, then by `items`. */
-function walkList(shape: Extract<Shape, { readonly t: "arr" }>, value: unknown): Walked {
+function walkList(by: Walking, shape: Extract<Shape, { readonly t: "arr" }>, value: unknown): Walked {
   if (!Array.isArray(value)) {
     return INVALID;
   }
   const out: Walked[] = [];
   for (const [index, item] of value.entries()) {
-    const walked = walk(shape.pi?.[index] ?? shape.i, item);
+    const walked = walk(by, shape.pi?.[index] ?? shape.i, item);
     if (walked === INVALID) {
       return INVALID;
     }
@@ -298,12 +315,12 @@ function walkList(shape: Extract<Shape, { readonly t: "arr" }>, value: unknown):
   return Object.freeze(out);
 }
 
-/** A decoded value walked by its shape: what it gives, boxed and frozen, or `INVALID`. */
-function walk(shape: Shape, value: unknown): Walked {
+/** A decoded value walked by its shape, its references read in `by`'s table: what it gives, boxed and frozen, or `INVALID`. */
+function walk(by: Walking, shape: Shape, value: unknown): Walked {
   switch (shape.t) {
     case "ref": {
-      const found = Object.hasOwn(SHAPES, shape.n) ? SHAPES[shape.n] : undefined;
-      return found === undefined ? INVALID : walk(found, value);
+      const found = Object.hasOwn(by.shapes, shape.n) ? by.shapes[shape.n] : undefined;
+      return found === undefined ? INVALID : walk(by, found, value);
     }
     case "json":
     case "any":
@@ -326,7 +343,7 @@ function walk(shape: Shape, value: unknown): Walked {
       return walkSegment(value);
     case "or":
       for (const arm of shape.o) {
-        const walked = walk(arm, value);
+        const walked = walk(by, arm, value);
         if (walked !== INVALID) {
           return walked;
         }
@@ -334,25 +351,33 @@ function walk(shape: Shape, value: unknown): Walked {
       return INVALID;
     case "all": {
       const [first, ...checks] = shape.o;
-      const walked = first === undefined ? INVALID : walk(first, value);
-      return walked === INVALID || checks.some((check) => walk(check, value) === INVALID) ? INVALID : walked;
+      const walked = first === undefined ? INVALID : walk(by, first, value);
+      return walked === INVALID || checks.some((check) => walk(by, check, value) === INVALID) ? INVALID : walked;
     }
     case "arr":
-      return walkList(shape, value);
+      return walkList(by, shape, value);
     case "rec":
-      return walkRecord(shape, value);
+      return walkRecord(by, shape, value);
     case "map":
-      return walkMap(shape, value);
+      return walkMap(by, shape, value);
   }
 }
 
-/** A decoded body walked as a component of the table (or as a shape of it, for the tests' property
+/** What a walk of a whole body gives. */
+type WalkedBody = { readonly ok: true; readonly value: unknown } | { readonly ok: false };
+
+/** A decoded body walked as a component of the public table (or as a shape of it, for the tests' property
  * test): `{ok: true, value}` or `{ok: false}` (a miss, an unknown component, a walk too deep for the
  * stack). The tests' door to the walk; the index does not export it, and the lint lets no module of
  * `src/` import it. */
-export function walkComponent(component: string | Shape, body: unknown): { readonly ok: true; readonly value: unknown } | { readonly ok: false } {
+export function walkComponent(component: string | Shape, body: unknown): WalkedBody {
+  return walkWith(PUBLIC, component, body);
+}
+
+/** The same walk against another table (D462): the operator's seam (`reads.ts`) alone. */
+export function walkWith(by: Walking, component: string | Shape, body: unknown): WalkedBody {
   try {
-    const walked = walk(typeof component === "string" ? { t: "ref", n: component } : component, body);
+    const walked = walk(by, typeof component === "string" ? { t: "ref", n: component } : component, body);
     return walked === INVALID ? { ok: false } : { ok: true, value: walked };
   } catch {
     return { ok: false };
@@ -368,6 +393,15 @@ function isAnswered<O extends TypedOperation>(_operation: O, value: unknown): va
 
 function isRefusals(value: unknown): value is Boxed<Schemas["Refusals"]> {
   return value !== INVALID;
+}
+
+/** The refusals of an answer, walked, or `null` for one that is no refusal the page reads: a status
+ * under 400, another shape, or no refusal in it (`Refusals.refusals` has `minItems: 1`, a bound the
+ * walk does not read, but one that decides an outcome's kind: a refusal with nothing in it is no
+ * `refused`). The one rule of both seams: this module's, and `reads.ts`'s (D462). */
+export function refusalsOf(status: number, body: unknown): BoxedRefusals | null {
+  const walked = status >= 400 ? walkComponent(REFUSALS, body) : null;
+  return walked?.ok === true && isRefusals(walked.value) && walked.value.refusals.length > 0 ? walked.value.refusals : null;
 }
 
 /** Every `ok` value the walk gave, with its operation (D432): `optionsOf` mints choices from a
@@ -491,13 +525,13 @@ function readDistribution(values: Boxed<Schemas["DistributionValues"]>, raw: Raw
       const rawColumn = rawColumns[at];
       const kind = member(rawColumn, "kind");
       if (kind === NUMBERS) {
-        const walked = walk({ t: "ref", n: "NumberDistribution" }, rawColumn);
+        const walked = walk(PUBLIC, { t: "ref", n: "NumberDistribution" }, rawColumn);
         if (!isComponent("NumberDistribution", walked)) {
           return UNREAD_SHAPE;
         }
         columns.push(Object.freeze({ kind: "numbers", value: walked }));
       } else if (kind === CATEGORIES) {
-        const walked = walk({ t: "ref", n: "CategoryDistribution" }, rawColumn);
+        const walked = walk(PUBLIC, { t: "ref", n: "CategoryDistribution" }, rawColumn);
         if (!isComponent("CategoryDistribution", walked)) {
           return UNREAD_SHAPE;
         }
@@ -545,7 +579,7 @@ function readValues(raw: Raw): ValuesRead {
     return UNREAD_SHAPE;
   }
   try {
-    const walked = walk({ t: "ref", n: VALUES[known] }, member(raw, "values"));
+    const walked = walk(PUBLIC, { t: "ref", n: VALUES[known] }, member(raw, "values"));
     return isValues(known, walked) ? READERS[known](walked, raw, Object.freeze(labels), known) : UNREAD_SHAPE;
   } catch {
     // Defensive, as `walkComponent` is: a walk that throws reads nothing.
@@ -612,15 +646,8 @@ async function asked<O extends TypedOperation>(operation: O, send: () => Promise
     }
     return INVALID_SHAPE;
   }
-  if (answer.status >= 400) {
-    const walked = walkComponent(REFUSALS, answer.body);
-    // `Refusals.refusals` has `minItems: 1`, a bound the walk does not read, but one that decides
-    // this outcome's kind: a refusal with nothing in it is no `refused`.
-    if (walked.ok && isRefusals(walked.value) && walked.value.refusals.length > 0) {
-      return Object.freeze({ kind: "refused", status: answer.status, refusals: walked.value.refusals, retryAfter: answer.retryAfter });
-    }
-  }
-  return INVALID_SHAPE;
+  const refusals = refusalsOf(answer.status, answer.body);
+  return refusals === null ? INVALID_SHAPE : Object.freeze({ kind: "refused", status: answer.status, refusals, retryAfter: answer.retryAfter });
 }
 
 /** `search_catalog` (D274). */

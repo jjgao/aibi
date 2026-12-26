@@ -5,7 +5,9 @@
  * fresh by `npm run generate:check`. `src/api/typed.ts` walks every answer of a public tool the web
  * calls against it, validating and boxing in one pass (every string a `ServerText`, every map a
  * `BoxedMap` with boxed keys), so that what it returns is the shape the generated types say, at
- * full depth, or the answer is `invalid`.
+ * full depth, or the answer is `invalid`. The operator's three reads have a table of their own, made
+ * by the same builders (`operatorShapesOf`, D462): `src/api/generated/operator-shapes.ts`, which
+ * `src/api/reads.ts` alone imports, so that the public table and the catalogue's bundle hold none of it.
  *
  * **What the table holds** (one node per schema the answers reach, the components by name): the
  * JSON type of every member; a record's members, the required ones and nothing else
@@ -73,6 +75,16 @@ import { createHash } from "node:crypto";
 
 /** The public tools the web calls, each with a function of `src/api/typed.ts`. */
 export const TYPED_OPERATIONS = ["search_catalog", "describe_dataset", "describe_column", "list_analyses", "validate_document", "count_cohort", "run_analysis", "explain"];
+
+/** The operator's reads the web walks (D462), each a `GET` at its operator path: their table is
+ * `src/api/generated/operator-shapes.ts`, a file of its own that `src/api/reads.ts` alone imports, so
+ * that the catalogue's bundle carries none of it.
+ * @type {ReadonlyMap<string, string>} */
+export const OPERATOR_READS = new Map([
+  ["datasets", "/operator/datasets"],
+  ["dataset_state", "/operator/datasets/{dataset}"],
+  ["queue", "/operator/datasets/{dataset}/queue"],
+]);
 
 /** The JSON types, the closed set an opaque (`x-aibi-json`) value may take: the arms beside the mark list each once. */
 export const JSON_TYPES = ["null", "boolean", "number", "string", "array", "object"];
@@ -623,6 +635,73 @@ export function builderOf(document, observer) {
   return { node, component, table, vocabularies, components };
 }
 
+/** A reference's component name, without building it. @param {string} ref */
+const nameOf = (ref) => ref.replace(/^#\/components\/schemas\//u, "");
+
+/**
+ * The component of an operation's 200 answer, built; every other answer must be `Refusals`.
+ * @param {JsonObject} item the path's item @param {"get" | "post"} method @param {string} operation @param {string} at
+ * @param {(ref: string, at: string) => string} component builds the 200's component, and names it
+ * @param {(ref: string, at: string) => string} refusals names the component of any other answer
+ * @returns {string}
+ */
+function answerOf(item, method, operation, at, component, refusals) {
+  const responses = object(object(item[method], `${at} ${method}`)["responses"], `${operation} responses`);
+  /** @type {string | undefined} */
+  let answer;
+  for (const [status, response] of Object.entries(responses)) {
+    const content = object(object(response, `${operation} ${status}`)["content"], `${operation} ${status} content`);
+    const schema = object(object(content["application/json"], `${operation} ${status} JSON`)["schema"], `${operation} ${status} schema`);
+    const ref = schema["$ref"];
+    if (typeof ref !== "string" || Object.keys(schema).length !== 1) {
+      throw new ShapeError(`${operation} ${status}: an answer is one component`);
+    }
+    if (status === "200") {
+      answer = component(ref, `${operation} ${status}`);
+    } else if (/^[45][0-9]{2}$|^default$/u.test(status)) {
+      if (refusals(ref, `${operation} ${status}`) !== REFUSALS) {
+        throw new ShapeError(`${operation} ${status}: an answer but a 200's is ${REFUSALS}`);
+      }
+    } else {
+      throw new ShapeError(`${operation} ${status}: the one answer of 2xx is 200's`);
+    }
+  }
+  if (answer === undefined) {
+    throw new ShapeError(`${operation}: no 200 answer`);
+  }
+  return answer;
+}
+
+/** A table's entries by name, in the order of their UTF-16 code units. @template T @param {ReadonlyMap<string, T>} table @returns {Record<string, T>} */
+const sorted = (table) => Object.fromEntries([...table].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
+/**
+ * The operator's table (D462): the components the operator's reads' 200 answers reach, each read's
+ * component, and the closed words of their enums and consts. Every other answer is `Refusals`, which
+ * the public table holds and `typed.ts` walks for both seams, so it is checked and not built here. A
+ * vocabulary read fail-closed (`FAIL_CLOSED`) is refused: the operator's door (`wordOf`) reads none.
+ * @param {JsonObject} document @param {Observer} [observer]
+ */
+export function operatorShapesOf(document, observer) {
+  const { component, table, vocabularies } = builderOf(document, observer);
+  const paths = object(document["paths"], "#/paths");
+  /** @type {Record<string, string>} */
+  const reads = {};
+  for (const [operation, at] of OPERATOR_READS) {
+    const item = object(paths[at], at);
+    if (object(item["get"], `${at} get`)["operationId"] !== operation) {
+      throw new ShapeError(`${at}: its GET is not the operation ${operation}`);
+    }
+    reads[operation] = answerOf(item, "get", operation, at, component, nameOf);
+  }
+  for (const name of FAIL_CLOSED.keys()) {
+    if (table.has(name)) {
+      throw new ShapeError(`${name}: a vocabulary read fail-closed, which the operator's door does not read`);
+    }
+  }
+  return { components: sorted(table), reads, vocabularies: sorted(vocabularies) };
+}
+
 /**
  * The table of a document: the components the typed operations' answers reach, each operation's
  * component, the vocabularies and the grammars.
@@ -635,29 +714,8 @@ export function shapesOf(document, observer) {
   /** @type {Record<string, string>} */
   const operations = {};
   for (const operation of TYPED_OPERATIONS) {
-    const item = object(paths[`/api/tools/${operation}`], `/api/tools/${operation}`);
-    const responses = object(object(item["post"], `/api/tools/${operation} post`)["responses"], `${operation} responses`);
-    for (const [status, response] of Object.entries(responses)) {
-      const content = object(object(response, `${operation} ${status}`)["content"], `${operation} ${status} content`);
-      const schema = object(object(content["application/json"], `${operation} ${status} JSON`)["schema"], `${operation} ${status} schema`);
-      const ref = schema["$ref"];
-      if (typeof ref !== "string" || Object.keys(schema).length !== 1) {
-        throw new ShapeError(`${operation} ${status}: an answer is one component`);
-      }
-      const name = component(ref, `${operation} ${status}`);
-      if (status === "200") {
-        operations[operation] = name;
-      } else if (/^[45][0-9]{2}$|^default$/u.test(status)) {
-        if (name !== REFUSALS) {
-          throw new ShapeError(`${operation} ${status}: an answer but a 200's is ${REFUSALS}`);
-        }
-      } else {
-        throw new ShapeError(`${operation} ${status}: the one answer of 2xx is 200's`);
-      }
-    }
-    if (operations[operation] === undefined) {
-      throw new ShapeError(`${operation}: no 200 answer`);
-    }
+    const at = `/api/tools/${operation}`;
+    operations[operation] = answerOf(object(paths[at], at), "post", operation, at, component, component);
   }
   component(`#/components/schemas/${REFUSALS}`, REFUSALS);
 
@@ -691,10 +749,10 @@ export function shapesOf(document, observer) {
   }
 
   return {
-    components: Object.fromEntries([...table].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    components: sorted(table),
     operations,
     values,
-    vocabularies: Object.fromEntries([...vocabularies].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    vocabularies: sorted(vocabularies),
     fallbacks: Object.fromEntries(FAIL_CLOSED),
     grammars,
   };
@@ -747,6 +805,19 @@ const HEADER = `/**
  */
 `;
 
+/** `frozen`, which each generated table holds (so neither file imports a value of the other). */
+const FROZEN = `/** A value frozen through and through (no table code reads is written at run time). */
+function frozen<T>(value: T): T {
+  if (typeof value === "object" && value !== null) {
+    for (const member of Object.values(value)) {
+      frozen(member);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
+`;
+
 const TYPES = `
 /** A constant of the document. */
 export type Const = string | number | boolean | null | readonly Const[] | { readonly [key: string]: Const };
@@ -769,17 +840,7 @@ export interface Grammar {
   readonly x: readonly string[];
 }
 
-/** A value frozen through and through (no table code reads is written at run time). */
-function frozen<T>(value: T): T {
-  if (typeof value === "object" && value !== null) {
-    for (const member of Object.values(value)) {
-      frozen(member);
-    }
-    Object.freeze(value);
-  }
-  return value;
-}
-`;
+${FROZEN}`;
 
 /**
  * `shapes.ts`'s text.
@@ -814,6 +875,39 @@ export function renderShapes(document, text) {
     `export const GRAMMARS: { readonly [name in ${Object.keys(grammars).map(json).join(" | ")}]: Grammar } = frozen(${json(grammars)});\n`,
   ];
   return lines.join("");
+}
+
+const OPERATOR_HEADER = `/**
+ * Generated by \`scripts/generate-types.mjs\` (\`scripts/generate-shapes.mjs\`) from \`schemas/openapi.json\`:
+ * do not edit. Run \`npm run generate\`; CI fails while this file differs from what the document gives
+ * (D426, D462). The table \`src/api/reads.ts\` walks the operator's reads against, the operator entry's
+ * alone: nothing the catalogue's bundle holds imports it.
+ */
+import type { Shape } from "./shapes";
+
+`;
+
+/**
+ * `operator-shapes.ts`'s text (D462).
+ * @param {JsonObject} document
+ */
+export function renderOperatorShapes(document) {
+  const { components, reads, vocabularies } = operatorShapesOf(document);
+  const json = (/** @type {unknown} */ value) => JSON.stringify(value);
+  const lines = (/** @type {Record<string, unknown>} */ entries) =>
+    Object.entries(entries)
+      .map(([name, value]) => `  ${json(name)}: ${json(value)},\n`)
+      .join("");
+  return [
+    OPERATOR_HEADER,
+    FROZEN,
+    `\n/** Every component a read's answer reaches, by name. */\n`,
+    `export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({\n${lines(components)}});\n`,
+    `\n/** The component of each read's 200 answer (every other is \`Refusals\`, the public table's). */\n`,
+    `export const OPERATOR_READS = frozen(${json(reads)} as const);\n`,
+    `\n/** The closed words of the reads' answers (their enums and consts), by place (a component, or its member's path). */\n`,
+    `export const OPERATOR_VOCABULARIES = frozen({\n${lines(vocabularies)}} as const);\n`,
+  ].join("");
 }
 
 /** The SHA-256 of a text, in hexadecimal. @param {string} text */

@@ -81,13 +81,19 @@ function isKind<K extends VocabularyName>(vocabulary: K, value: string | null): 
   return value === null ? !Object.hasOwn(FALLBACKS, vocabulary) : members.includes(value);
 }
 
+/** The word of a closed list that a text is, or `null`: the list's own word, never the text's.
+ * `kindOf`'s, and the operator's door to its own vocabularies' (`reads.ts`'s `wordOf`, D462). */
+export function memberIn<W extends string>(text: ServerText, words: readonly W[]): W | null {
+  const raw = readText(text);
+  return words.find((word) => word === raw) ?? null;
+}
+
 /** The member of `vocabulary` that `text` is (a fail-closed vocabulary's fallback, or `null`, for
  * any other text). */
 export function kindOf<K extends VocabularyName>(text: ServerText, vocabulary: K): Kind<K> {
-  const raw = readText(text);
   const members: readonly string[] = VOCABULARIES[vocabulary];
   const fallbacks: { readonly [name: string]: string | undefined } = FALLBACKS;
-  const found = members.find((member) => member === raw) ?? fallbacks[vocabulary] ?? null;
+  const found = memberIn(text, members) ?? fallbacks[vocabulary] ?? null;
   if (!isKind(vocabulary, found)) {
     throw new TypeError(UNREACHABLE);
   }

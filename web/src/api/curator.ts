@@ -63,7 +63,7 @@
  * never to the caller. A take-over or an accept whose outcome is unknown is never sent again.
  */
 import { isServerNumber } from "./box";
-import { type BodyArgument, CSRF_FORM, type Credentials, send, TOKEN_FORM, type Unknown } from "./client";
+import { type Answer, type BodyArgument, CSRF_FORM, type Credentials, send, TOKEN_FORM, type Unknown } from "./client";
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
@@ -107,13 +107,13 @@ export type LockReason = "start" | "forgotten" | "idle" | "token" | "failures" |
 export type Invalid = "token" | "name" | "dataset" | "manifest" | "edits" | "session" | "node" | "origin" | "stale" | "member" | "id";
 
 /** An operation's outcome. `answer`: a 2xx and its decoded body (an `open`'s without its
- * handle); `refused`: any other status, with its refusals' codes (and its body, for the screens'
- * words); `locked`: the client is locked (nothing was sent, or the answer locked it); `unknown`:
+ * handle); `refused`: any other status, with its refusals' codes, its body (for the screens'
+ * words) and its `Retry-After` in whole seconds or `null` (D462); `locked`: the client is locked (nothing was sent, or the answer locked it); `unknown`:
  * the request may have reached the server and what it did is not known; `invalid`: refused
  * before sending. */
 export type Outcome =
   | { readonly kind: "answer"; readonly status: number; readonly body: JsonOut }
-  | { readonly kind: "refused"; readonly status: number; readonly codes: readonly string[]; readonly body: JsonOut }
+  | { readonly kind: "refused"; readonly status: number; readonly codes: readonly string[]; readonly body: JsonOut; readonly retryAfter: number | null }
   | { readonly kind: "locked"; readonly reason: LockReason }
   | { readonly kind: "unknown"; readonly reason: Unknown | "stale" }
   | { readonly kind: "invalid"; readonly what: Invalid };
@@ -577,7 +577,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** What an answer decides, beside its body: a 401 locks; a 429 naming `token_failures` locks;
    * any other status is the answer's, or a refusal. */
-  function settled(status: number, body: JsonOut): Outcome {
+  function settled({ status, body, retryAfter }: Answer): Outcome {
     if (status === 401) {
       lock("token");
       return { kind: "locked", reason: "token" };
@@ -590,7 +590,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     if (status >= 200 && status <= 299) {
       return { kind: "answer", status, body };
     }
-    return { kind: "refused", status, codes, body };
+    return { kind: "refused", status, codes, body, retryAfter };
   }
 
   /** The CSRF token, fetched with `found`'s token and name, in epoch `at`: the token, or the
@@ -613,7 +613,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       // Cancelled (`unlock`'s `cancel`) after the answer came, before it was written: not kept.
       return { kind: "unknown", reason: "aborted" };
     }
-    const outcome = settled(sent.answer.status, sent.answer.body);
+    const outcome = settled(sent.answer);
     if (outcome.kind !== "answer") {
       return outcome;
     }
@@ -648,7 +648,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       const { status, body } = sent.answer;
       if (attempt > 0 || status !== 403 || !refusals(body).codes.includes("CSRF_REQUIRED")) {
-        return commit(settled(status, body));
+        return commit(settled(sent.answer));
       }
       if (checkIdle()) {
         return { kind: "locked", reason: current.reason ?? "start" };

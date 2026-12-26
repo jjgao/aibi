@@ -1,0 +1,137 @@
+/**
+ * The operator screens' seam (D462): the one module of `src/api/`, beside the index, that a module of
+ * `src/operator/` other than the shell may import (a lint row, the import-graph test). It gives the
+ * operator's reads alone: the datasets (`readDatasets`), a dataset's state (`readDataset`), its
+ * queue (`readQueue`) and the queue as of a release (`readQueueAt`), and the door to their closed
+ * words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its four reads
+ * (`tests/gates/operator-seam.test.ts` holds each).
+ *
+ * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
+ * the operator's own table (`generated/operator-shapes.ts`), and the screen is given the boxed copy.
+ * The outcome is closed (`ReadOutcome`):
+ *
+ * - `ok`: a 200 the walk reads, boxed;
+ * - `refused`: a status of 400 or more whose body is well-formed refusals, at least one, boxed, with
+ *   its `Retry-After` in whole seconds or `null` (`typed.ts`'s rule, `refusalsOf`);
+ * - `unreadable`: an answer that is neither, and nothing of it;
+ * - `locked`, with why: the client is locked, or the answer locked it (nothing of it is given);
+ * - `unknown`, with the client's reason: no answer that can be read came;
+ * - `unsent`, with what the client refused before sending. `readQueueAt` checks its label before it
+ *   looks at the lock, so a label read before a lock is `unsent` (`stale`) on a locked client, not
+ *   `locked`.
+ *
+ * **The queue as of a release** sends an id back, so it takes the boxed element of a dataset state's
+ * `labels[]` and nothing else. As an answer is walked, each boxed node at a path that feeds a request
+ * id (`provenance.ts`'s `FEEDS`) is linked to the decoded node it was made from (`link.ts`), and
+ * `readQueueAt` hands the client that node, `null` for a value that has none: the client's own check
+ * (D425: `node`, `origin`, `stale`, `member`, `id`) decides, and names the dataset by the node's
+ * origin. A dataset of the list (`readDatasets`) is no dataset's state: its labels are not linked,
+ * because D425 records no origin there, and are refused as `node`.
+ *
+ * This module imports the page's operator client, so it is the operator entry's alone, as its table is
+ * (the build's gate).
+ */
+import type { LockReason, Outcome } from "./curator";
+import type { operations } from "./generated/openapi";
+import { OPERATOR_READS, OPERATOR_SHAPES, OPERATOR_VOCABULARIES } from "./generated/operator-shapes";
+import type { JsonOut } from "./json";
+import { link, linkedOf } from "./link";
+import { operator } from "./operator";
+import { type Feed, FEEDS, nodesAt } from "./provenance";
+import type { ServerText } from "./box";
+import { type DatasetId, memberIn } from "./text";
+import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
+
+/** A read of the operator's, by its operation in the document. */
+export type ReadOperation = keyof typeof OPERATOR_READS;
+
+/** A read's 200 answer, boxed. */
+export type ReadAnswer<O extends ReadOperation> = Boxed<operations[O]["responses"][200]["content"]["application/json"]>;
+
+/** A release of a dataset, as its state lists it: what `readQueueAt` takes. */
+export type ReleaseLabel = ReadAnswer<"dataset_state">["labels"][number];
+
+/** A read's outcome. */
+export type ReadOutcome<T> =
+  | { readonly kind: "ok"; readonly value: T }
+  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null }
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "locked"; readonly reason: LockReason }
+  | { readonly kind: "unknown"; readonly reason: Extract<Outcome, { readonly kind: "unknown" }>["reason"] }
+  | { readonly kind: "unsent"; readonly what: Extract<Outcome, { readonly kind: "invalid" }>["what"] };
+
+const UNREADABLE = Object.freeze({ kind: "unreadable" } as const);
+
+/** The seam's one unchecked step (as `typed.ts`'s `isAnswered`): a body the walk read as an
+ * operation's component, as its `Boxed` type. The table and the types are one document's. */
+function isRead<O extends ReadOperation>(_operation: O, value: unknown): value is ReadAnswer<O> {
+  return typeof value === "object" && value !== null;
+}
+
+/** A 200's body, walked and boxed, each boxed node at a path the operation feeds linked to the
+ * decoded node it was made from. */
+function walked<O extends ReadOperation>(operation: O, body: JsonOut): ReadOutcome<ReadAnswer<O>> {
+  const feeds: readonly Feed[] = Object.values(FEEDS);
+  const feeding = new Map<object, JsonOut>(feeds.filter((feed) => feed.operation === operation).flatMap((feed) => nodesAt(body, feed.path).map((node) => [node, node] as const)));
+  const made = (record: object, from: object): void => {
+    const node = feeding.get(from);
+    if (node !== undefined) {
+      link(record, node);
+    }
+  };
+  const found = walkWith({ shapes: OPERATOR_SHAPES, made }, OPERATOR_READS[operation], body);
+  return found.ok && isRead(operation, found.value) ? Object.freeze({ kind: "ok", value: found.value }) : UNREADABLE;
+}
+
+/** What a screen is given of the client's outcome: nothing raw of it, whatever its kind. */
+function outcomeOf<O extends ReadOperation>(operation: O, outcome: Outcome): ReadOutcome<ReadAnswer<O>> {
+  switch (outcome.kind) {
+    case "answer":
+      return outcome.status === 200 ? walked(operation, outcome.body) : UNREADABLE;
+    case "refused": {
+      const refusals = refusalsOf(outcome.status, outcome.body);
+      return refusals === null ? UNREADABLE : Object.freeze({ kind: "refused", status: outcome.status, refusals, retryAfter: outcome.retryAfter });
+    }
+    case "locked":
+      return Object.freeze({ kind: "locked", reason: outcome.reason });
+    case "unknown":
+      return Object.freeze({ kind: "unknown", reason: outcome.reason });
+    case "invalid":
+      return Object.freeze({ kind: "unsent", what: outcome.what });
+  }
+}
+
+/** Every dataset and its releases. */
+export async function readDatasets(): Promise<ReadOutcome<ReadAnswer<"datasets">>> {
+  return outcomeOf("datasets", await operator.datasets());
+}
+
+/** A dataset's state: its releases, the latest one and the open session, if any. */
+export async function readDataset(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"dataset_state">>> {
+  return outcomeOf("dataset_state", await operator.dataset(dataset));
+}
+
+/** The curation queue of a dataset's latest release. */
+export async function readQueue(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"queue">>> {
+  return outcomeOf("queue", await operator.queue(dataset));
+}
+
+/** The curation queue as of a release: `label` is the element of a dataset state's `labels[]`
+ * (`readDataset`'s), and the dataset is the one that state was read from. */
+export async function readQueueAt(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"queue">>> {
+  return outcomeOf("queue", await operator.queueAt(linkedOf(label)));
+}
+
+/** The name of a closed vocabulary of the reads' answers, by its place in the document. */
+export type OperatorVocabulary = keyof typeof OPERATOR_VOCABULARIES;
+
+/** A word of one. */
+export type WordOf<K extends OperatorVocabulary> = (typeof OPERATOR_VOCABULARIES)[K][number];
+
+/** The word of a closed vocabulary of the operator's answers that a text is, the code's own literal,
+ * or `null` for any other text. */
+export function wordOf<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null {
+  const words: readonly WordOf<K>[] = OPERATOR_VOCABULARIES[vocabulary];
+  return memberIn(text, words);
+}

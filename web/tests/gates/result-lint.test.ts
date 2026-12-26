@@ -423,11 +423,11 @@ const CONTROLS: readonly (readonly [string, string, readonly string[]])[] = [
   ["another class passes (g)", `return <p className={rows.length > 0 ? "note" : "meta numbers"}>x</p>;`, []],
 ];
 
-/** The app's modules, the types module and every control's probe, in one program. */
+/** Every module of src/, the types module and every control's probe, in one program. */
 const probeFile = (index: number): string => `src/result/Probe${String(index)}.tsx`;
 const PROGRAM = check({
   [TYPES]: TYPES_TEXT,
-  ...Object.fromEntries([...APP, "src/api/generated/openapi.ts"].map((file) => [file, read(file)])),
+  ...Object.fromEntries(ALL_SRC.map((file) => [file, read(file)])),
   ...Object.fromEntries(CONTROLS.map(([, body], index) => [probeFile(index), probe(body)])),
 });
 

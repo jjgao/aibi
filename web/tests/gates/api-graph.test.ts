@@ -7,7 +7,9 @@
  * which also sees what no specifier names: `tests/gates/confinement.test.ts`.)
  *
  * - Outside `src/api/`, every import, re-export or dynamic import that resolves into `src/api/`
- *   resolves to `src/api/index.ts` (the harness's also to `oracle.ts`), and no file uses
+ *   resolves to `src/api/index.ts` (the harness's also to `oracle.ts` and `operator.ts`, the
+ *   operator entry's shell's to `operator.ts`, every other operator module's to `reads.ts`, D462),
+ *   and no file uses
  *   `import.meta.glob`, which resolves modules no specifier names.
  * - The box's internals are named, through any alias or namespace, where they belong alone (`box`
  *   in `src/api/box.ts` and `src/api/decode.ts`, `textOf` in `box.ts`, `provenance.ts`, where
@@ -44,8 +46,10 @@ const API = path.join(SRC, "api");
 const INDEX = path.join(API, "index.ts");
 const ORACLE = path.join(API, "oracle.ts");
 const OPERATOR = path.join(API, "operator.ts");
+const READS = path.join(API, "reads.ts");
 const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
+const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -142,46 +146,76 @@ function namers(declaration: ts.Declaration): string[] {
   return [...found].sort();
 }
 
-/** What a file outside `src/api/` may import of it: the index; for the operator entry the page's
- * operator client too (D423), and for the harness the oracle and the operator client. */
+/** What a file outside `src/api/` may import of it: the index; for the operator entry's shell the
+ * page's operator client too (D423), for every other module of it, a new one included, the screens'
+ * seam, whose exports read alone (D462), and for the harness the oracle and the operator client. */
 function allowedTargets(file: string): string[] {
   if (file.startsWith(`${HARNESS}/`)) {
     return [INDEX, ORACLE, OPERATOR];
   }
-  return file.startsWith(`${OPERATOR_ENTRY}/`) ? [INDEX, OPERATOR] : [INDEX];
+  if (file === SHELL) {
+    return [INDEX, OPERATOR];
+  }
+  return file.startsWith(`${OPERATOR_ENTRY}/`) ? [INDEX, READS] : [INDEX];
+}
+
+/** Each specifier of a file outside `src/api/` that resolves into it, and those that reach a module
+ * the file may not import. */
+function reaching(file: ts.SourceFile): { reached: number; wrong: string[] } {
+  const allowed = allowedTargets(file.fileName);
+  const targets = specifiers(file).filter((specifier) => resolved(specifier, file.fileName)?.startsWith(`${API}/`) === true);
+  return {
+    reached: targets.length,
+    wrong: targets.filter((specifier) => !allowed.includes(resolved(specifier, file.fileName) ?? "")).map((specifier) => `${path.relative(WEB, file.fileName)}: ${specifier}`),
+  };
 }
 
 describe("outside src/api/, the client is reached through its index alone", () => {
-  it("lets the harness, and no other file, reach the oracle's counter too, and the operator entry and the harness alone the operator client", () => {
+  it("lets the harness, and no other file, reach the oracle's counter too, and the operator entry's shell and the harness alone the operator client, and the operator entry's other modules the seam (D462)", () => {
     expect(allowedTargets(path.join(HARNESS, "Harness.tsx"))).toEqual([INDEX, ORACLE, OPERATOR]);
-    expect(allowedTargets(path.join(SRC, "operator", "main.tsx"))).toEqual([INDEX, OPERATOR]);
+    expect(allowedTargets(SHELL)).toEqual([INDEX, OPERATOR]);
+    for (const other of ["main.tsx", "Operator.tsx", "Queue.tsx", "shell.tsx", "deep/Shell.tsx", "Shell.ts"]) {
+      expect(allowedTargets(path.join(OPERATOR_ENTRY, other)), other).toEqual([INDEX, READS]);
+    }
     expect(allowedTargets(path.join(SRC, "operators", "x.ts"))).toEqual([INDEX]);
     expect(allowedTargets(path.join(SRC, "catalogue", "main.tsx"))).toEqual([INDEX]);
     expect(allowedTargets(path.join(SRC, "harnessed", "x.ts"))).toEqual([INDEX]);
   });
 
-  it("every specifier that resolves into src/api/ resolves to index.ts (the harness's also to oracle.ts, the operator entry's and the harness's to operator.ts)", () => {
+  it("every specifier that resolves into src/api/ resolves to index.ts (the harness's also to oracle.ts, the shell's and the harness's to operator.ts, the other operator modules' to reads.ts)", () => {
     const wrong: string[] = [];
     let reached = 0;
     for (const file of sources()) {
       if (file.fileName.startsWith(`${API}/`)) {
         continue;
       }
-      const allowed = allowedTargets(file.fileName);
       for (const specifier of specifiers(file)) {
         expect(specifier, path.relative(WEB, file.fileName)).not.toBe("<computed>");
         expect(specifier, path.relative(WEB, file.fileName)).not.toBe("<glob>");
-        const target = resolved(specifier, file.fileName);
-        if (target?.startsWith(`${API}/`) === true) {
-          reached += 1;
-          if (!allowed.includes(target)) {
-            wrong.push(`${path.relative(WEB, file.fileName)}: ${specifier}`);
-          }
-        }
       }
+      const found = reaching(file);
+      reached += found.reached;
+      wrong.push(...found.wrong);
     }
     expect(wrong).toEqual([]);
     expect(reached).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    ["the client", "import { operator } from '../api/operator';\nexport const f = operator;\n", ["../api/operator"]],
+    ["a type of the client's", "import type { Outcome } from '../api/operator';\nexport type O = Outcome;\n", ["../api/operator"]],
+    ["the client, re-exported", "export { operator } from '../api/operator';\n", ["../api/operator"]],
+    ["the client, dynamically", "export const f = async () => import('../api/operator');\n", ["../api/operator"]],
+    ["the client, by a spelling the resolver maps", "import { operator } from '../api/operator.js';\nexport const f = operator;\n", ["../api/operator.js"]],
+    ["its maker", "import { createCurator } from '../api/curator';\nexport const f = createCurator;\n", ["../api/curator"]],
+    ["the seam's link", "import { linkedOf } from '../api/link';\nexport const f = linkedOf;\n", ["../api/link"]],
+    ["the seam's table", "import { OPERATOR_SHAPES } from '../api/generated/operator-shapes';\nexport const f = OPERATOR_SHAPES;\n", ["../api/generated/operator-shapes"]],
+    ["the seam and the index (allowed)", "import { idOf } from '../api';\nimport { readQueue } from '../api/reads';\nexport const f = [idOf, readQueue];\n", []],
+  ])("a new module of src/operator/ that imports %s: refused %j", (_case, code, refused) => {
+    const checked = check({ "src/operator/Added.tsx": code });
+    const found = reaching(checked.source("src/operator/Added.tsx"));
+    expect(found.reached).toBeGreaterThan(0);
+    expect(found.wrong).toEqual(refused.map((specifier) => `src/operator/Added.tsx: ${specifier}`));
   });
 
   it("sees an import.meta.glob in any form, and a computed import (the collector's own controls)", () => {
@@ -246,7 +280,15 @@ describe("the internals are named where they belong alone", () => {
     ["typed.ts", "runAnalysis", ["src/api/document.ts", "src/api/typed.ts"]],
     ["datatypes.ts", "DATATYPES", ["src/api/datatypes.ts", "src/api/document.ts"]],
     ["datatypes.ts", "LEFT_OUT", ["src/api/datatypes.ts"]],
-    ["operator.ts", "operator", ["src/api/operator.ts", "src/harness/Harness.tsx", "src/operator/Shell.tsx"]],
+    ["operator.ts", "operator", ["src/api/operator.ts", "src/api/reads.ts", "src/harness/Harness.tsx", "src/operator/Shell.tsx"]],
+    ["typed.ts", "walkWith", ["src/api/reads.ts", "src/api/typed.ts"]],
+    ["typed.ts", "refusalsOf", ["src/api/reads.ts", "src/api/typed.ts"]],
+    ["text.tsx", "memberIn", ["src/api/reads.ts", "src/api/text.tsx"]],
+    ["link.ts", "link", ["src/api/link.ts", "src/api/reads.ts"]],
+    ["link.ts", "linkedOf", ["src/api/link.ts", "src/api/reads.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_READS", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_VOCABULARIES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
   ])("%s's %s", (file, name, expected) => {
     const allowed = ALLOWED[name] ?? [];
     expect(namers(declared(file, name)).filter((named) => !allowed.includes(named) || expected.includes(named))).toEqual(expected);
@@ -509,6 +551,11 @@ describe("src/api/index.ts", () => {
       declared("box.ts", "boxMap"),
       declared("box.ts", "readText"),
       declared("typed.ts", "walkComponent"),
+      declared("typed.ts", "walkWith"),
+      declared("typed.ts", "refusalsOf"),
+      declared("text.tsx", "memberIn"),
+      declared("link.ts", "link"),
+      declared("link.ts", "linkedOf"),
       declared("visible.ts", "visibleForm"),
       declared("visible.ts", "ENGINE"),
       declared("numbers.ts", "glyphsOf"),
@@ -712,12 +759,13 @@ describe("src/api/index.ts", () => {
     expect(found).toEqual([[2345, 6]]);
   });
 
-  it("re-exports nothing of the operator client: no specifier of index.ts resolves to operator.ts or curator.ts (D423)", () => {
+  it("re-exports nothing of the operator client: no specifier of index.ts resolves to operator.ts, curator.ts or the screens' seam (D423, D462)", () => {
     const source = program.getSourceFile(INDEX);
     expect(source).toBeDefined();
     const targets = source === undefined ? [] : specifiers(source).map((specifier) => resolved(specifier, INDEX));
     expect(targets).not.toContain(OPERATOR);
     expect(targets).not.toContain(path.join(API, "curator.ts"));
+    expect(targets).not.toContain(READS);
     expect(targets).toContain(path.join(API, "client.ts"));
   });
 
@@ -743,8 +791,9 @@ describe("src/api/index.ts", () => {
 // ---------------------------------------------------------------------------------------------
 
 /** The modules a module outside `src/api/` may import (the app's import rules: the index; the
- * operator entry's `operator.ts`; the harness's `oracle.ts` and `operator.ts`). */
-const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts"];
+ * operator entry's `operator.ts` (its shell) and `reads.ts` (its screens, D462); the harness's
+ * `oracle.ts` and `operator.ts`). */
+const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts"];
 
 /** Each value an exported module gives, by its name (a namespace's members by theirs). */
 function values(prog: ts.Program, chk: ts.TypeChecker, file: string): { name: string; type: ts.Type; symbol: ts.Symbol }[] {
