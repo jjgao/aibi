@@ -6,7 +6,7 @@
  * held to the server's own limits, read from `limits.py`.
  *
  * Mutants: a text or a key cut at 2,000 code points; a value cut at 200 values or 8 levels; each bound one
- * more or one less; keys not counted; UTF-16 units counted; a list at the 65th level taken; a value over a
+ * more or one less, or a smaller one on the tree than on the measure; keys not counted; line feeds not counted; UTF-16 units counted; a list at the 65th level taken; a value over a
  * bound shown in part; a number or a `null` counted as no value; a long value outside its box, or a box with
  * no name, no size or no stop of the tab key's; the size of another value; the runs of a text ungrouped, or
  * grouped once where two levels are needed; a `Whole` forged.
@@ -17,9 +17,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { BoxedJson } from "../../src/api";
-import { boxText } from "../../src/api/box";
+import { boxText, readText } from "../../src/api/box";
 import { decode } from "../../src/api/decode";
-import { FORGED_WHOLE, GROUP, shownWhole, sizeOf, wholeJson, wholeName, wholeText, WholeValue as Held } from "../../src/api/text";
+import { FORGED_WHOLE, GROUP, type JsonShown, shownWhole, sizeOf, WHOLE_FEEDS, wholeJson, wholeName, wholeText, WholeValue as Held } from "../../src/api/text";
 import { walkWith } from "../../src/api/typed";
 import { Json } from "../../src/layout/Json";
 import { Ref, Text } from "../../src/layout/Text";
@@ -304,6 +304,37 @@ describe("the bounds", () => {
     expect(wholeJson(box(json(bound + step)))).toBe(null);
   });
 
+  it("within them the tree holds every value, level and code point that was measured, with no rest in it", () => {
+    /** A tree's values, lists and maps among them, its levels, its code points and whether some of it is left out. */
+    const count = (shown: JsonShown | null, level = 1): { readonly values: number; readonly levels: number; readonly points: number; readonly rest: boolean } => {
+      if (shown === null) {
+        return { values: 0, levels: 0, points: 0, rest: true };
+      }
+      const texts = shown.kind === "text" ? [shown.text] : shown.kind === "map" ? shown.members.map((member) => member.key) : [];
+      const own = { values: 1, levels: level, points: texts.reduce((sum, text) => sum + Array.from(readText(text)).length, 0), rest: (shown.kind === "list" || shown.kind === "map") && shown.rest };
+      const inside = shown.kind === "list" ? shown.items : shown.kind === "map" ? shown.members.map((member) => member.value) : [];
+      return inside
+        .map((item) => count(item, level + 1))
+        .reduce((sum, one) => ({ values: sum.values + one.values, levels: Math.max(sum.levels, one.levels), points: sum.points + one.points, rest: sum.rest || one.rest }), own);
+    };
+    const cases: readonly (readonly [string, number, number, number])[] = [
+      [`[${Array.from({ length: 32_767 }, () => "0").join(",")}]`, 32_768, 2, 0],
+      [`[${Array.from({ length: 16_383 }, () => '{"":0}').join(",")},1]`, 32_768, 3, 0],
+      [nested(64, "7"), 65, 65, 0],
+      [nested(64, ""), 64, 64, 0],
+      [`${'{"a":'.repeat(64)}1${"}".repeat(64)}`, 65, 65, 64],
+      [JSON.stringify("\u{1f600}".repeat(65_536)), 1, 1, 65_536],
+      [JSON.stringify(["a".repeat(30_000), { ["k".repeat(30_000)]: "c".repeat(5_536) }]), 4, 3, 65_536],
+      [JSON.stringify(Array.from({ length: 13_107 }, () => "abcde")), 13_108, 2, 65_535],
+    ];
+    for (const [json, values, levels, points] of cases) {
+      const held = wholeJson(box(json));
+      const shown = held === null ? null : shownWhole(held);
+      expect(count(shown?.kind === "json" ? shown.tree : null), json.slice(0, 40)).toEqual({ values, levels, points, rest: false });
+      expect(held === null ? null : sizeOf(held)).toEqual({ values, points });
+    }
+  });
+
   it("a text's own bound, and a much longer text is refused", () => {
     expect(wholeText(boxText("a".repeat(65_536)))).not.toBe(null);
     expect(wholeText(boxText("a".repeat(65_537)))).toBe(null);
@@ -320,6 +351,8 @@ describe("a long one stands in a box that scrolls", () => {
     ["2,001 code points", { ["k".repeat(1000)]: "v".repeat(1001) }, true, "2", "2001"],
     ["8 levels", JSON.parse(nested(7, "0")) as unknown, false, "8", "0"],
     ["9 levels", JSON.parse(nested(8, "0")) as unknown, true, "9", "0"],
+    ["40 line feeds, of a key and of texts", { ["\n".repeat(10)]: ["\n".repeat(10), "a\nb".repeat(20)] }, false, "3", "80"],
+    ["41 line feeds", { ["\n".repeat(10)]: ["\n".repeat(10), "a\nb".repeat(21)] }, true, "4", "83"],
     ["9 levels, then a shallow one", [JSON.parse(nested(7, "0")), 1] as unknown, true, "10", "0"],
   ])("%s", async (_what, one, long, values, characters) => {
     const { container } = await render(<Whole value={made(one)} box="value" />);
@@ -333,6 +366,19 @@ describe("a long one stands in a box that scrolls", () => {
       expect(found?.querySelector(".json")).not.toBe(null);
       // Its size stands before it.
       expect(found?.previousElementSibling?.textContent).toBe(`Long: values: ${values}, characters: ${characters}. All of it is in this box, which scrolls.`);
+    }
+  });
+
+  it("a text's of more than 40 line feeds, however few its characters", async () => {
+    expect(WHOLE_FEEDS).toBe(40);
+    for (const [feeds, long] of [[40, false], [41, true], [1999, true]] as const) {
+      const held = wholeText(boxText("\n".repeat(feeds)));
+      expect(held).not.toBe(null);
+      if (held !== null) {
+        const { container } = await render(<Whole value={held} box="evidence" apart />);
+        expect(container.querySelectorAll(".scrolls")).toHaveLength(long ? 1 : 0);
+        expect(container.querySelector(".size")?.textContent ?? null).toBe(long ? `Long: characters: ${String(feeds)}. All of it is in this box, which scrolls.` : null);
+      }
     }
   });
 

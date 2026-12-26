@@ -438,10 +438,15 @@ export interface Size {
 }
 
 /** What a `Whole` holds, as the layout reads it: a text or a JSON value, and whether it is `long`: over a
- * bound at which the form beside others (R01, R98) would have cut it. */
+ * bound at which the form beside others (R01, R98) would have cut it, or of more than `WHOLE_FEEDS` line
+ * feeds. */
 export type WholeShown =
   | { readonly kind: "text"; readonly text: ServerText; readonly long: boolean }
   | { readonly kind: "json"; readonly tree: JsonShown; readonly long: boolean };
+
+/** The most line feeds a text or a value shown whole may have, its texts' and keys' together, and stand
+ * outside a box: a text of line feeds alone is as high as it has them, however few its characters are. */
+export const WHOLE_FEEDS = 40;
 
 /** The words of a refused construction of a whole value: fixed. */
 export const FORGED_WHOLE = "A whole value is made by its measure alone (D464).";
@@ -488,13 +493,15 @@ interface Measure {
   values: number;
   points: number;
   levels: number;
+  feeds: number;
 }
 
-/** Count a text's code points: whether the whole is still within its bound. */
+/** Count a text's code points and its line feeds: whether the whole is still within its bound. */
 function pointed(text: ServerText, measure: Measure): boolean {
   const raw = readText(text);
   // Two code units a code point at most: a longer text is over without counting it.
   measure.points += raw.length > 2 * WHOLE_POINTS ? raw.length : Array.from(raw).length;
+  measure.feeds += raw.split("\n").length - 1;
   return measure.points <= WHOLE_POINTS;
 }
 
@@ -519,16 +526,16 @@ function measured(value: BoxedJson, inside: number, measure: Measure): boolean {
 
 /** A JSON value to show whole, or `null` where it is over a bound. `writes.ts`'s alone. */
 export function wholeJson(value: BoxedJson): Whole | null {
-  const measure: Measure = { values: 0, points: 0, levels: 0 };
+  const measure: Measure = { values: 0, points: 0, levels: 0, feeds: 0 };
   const tree = measured(value, 0, measure) ? shownOf(value, 1, { nodes: 0, points: 0, ended: false }, ALL) : null;
-  const long = measure.values > JSON_NODES || measure.points > JSON_POINTS || measure.levels > JSON_LEVELS;
+  const long = measure.values > JSON_NODES || measure.points > JSON_POINTS || measure.levels > JSON_LEVELS || measure.feeds > WHOLE_FEEDS;
   return tree === null ? null : makeWhole({ kind: "json", tree, long }, { values: measure.values, points: measure.points });
 }
 
 /** A text to show whole, or `null` where it is over the bound. `writes.ts`'s alone. */
 export function wholeText(text: ServerText): Whole | null {
-  const measure: Measure = { values: 1, points: 0, levels: 1 };
-  return pointed(text, measure) ? makeWhole({ kind: "text", text, long: measure.points > CUT }, { values: null, points: measure.points }) : null;
+  const measure: Measure = { values: 1, points: 0, levels: 1, feeds: 0 };
+  return pointed(text, measure) ? makeWhole({ kind: "text", text, long: measure.points > CUT || measure.feeds > WHOLE_FEEDS }, { values: null, points: measure.points }) : null;
 }
 
 /** The operator's own name to show whole: the one text of a `Whole` that no answer carried.
@@ -602,8 +609,9 @@ function linesOf(runs: readonly Run[]): readonly (readonly Run[])[] {
 
 /** The exact form (D464): a text of more lines than a group has them stands in blocks of so many, each with
  * the data's own mark (`.lines`), since the time a browser takes over the lines of one block grows with
- * their square too (Chromium: 2.5 to 4.3 s for 32,700 short lines, 0.04 to 0.07 s for the same in blocks). A line feed
- * at the end of a block ends its last line and makes no other, so the lines are the text's own. */
+ * their square too (Chromium: 2.5 to 4.3 s for 32,700 short lines, 0.04 to 0.07 s for the same in blocks).
+ * A line feed at the end of a block ends its last line and makes no other, and the element around the blocks
+ * has no border (`visible.css`), so the lines are the text's own. */
 function exactly(runs: readonly Run[]): readonly ReactElement[] {
   const parts = linesOf(runs);
   return parts.length <= 1

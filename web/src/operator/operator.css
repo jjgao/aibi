@@ -46,8 +46,10 @@
   font-weight: bold;
 }
 
-/* A long value shown whole (D464, `Whole.tsx`): in a box that scrolls both ways, so that neither its
- * length nor its depth moves what follows it off the page. Each level of a value keeps a width to be read
+/* A long value shown whole (D464, `Whole.tsx`): one of more than 200 values, 8 levels, 2,000 code points or
+ * 40 line feeds stands in a box that scrolls both ways, so that what follows it is never further off than a
+ * value within those bounds puts it. The height and the scrolling go together: without the second, the value
+ * would be printed over what follows. Each level of a value keeps a width to be read
  * in, however deep it stands: the box scrolls sideways rather than break its texts a letter a line. */
 .scrolls {
   max-height: 20em;

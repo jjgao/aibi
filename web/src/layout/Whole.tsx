@@ -7,7 +7,8 @@
  *
  * It is shown in the same marks as everywhere else (`Lined`, `Passage` and `Json`'s tree: isolated, escaped, marked
  * as data, a text that holds a line feed in a block of its own; `apart`, a text always in one, as a free
- * text stands). A `long` one, which the form beside others would have cut, stands in a box that scrolls
+ * text stands). A `long` one, which the form beside others would have cut or which has more than 40 line feeds,
+ * stands in a box that scrolls
  * within itself, so that the buttons after it can be reached: its size is said before it, and the box has a
  * name and is a stop of the tab key's, so that the keyboard alone scrolls it. It is a reviewed module of
  * the lint's for that one `tabIndex` (`SCROLL_MODULE`, `scripts/lint/display.mjs`).
