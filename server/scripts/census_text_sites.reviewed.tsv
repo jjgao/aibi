@@ -164,7 +164,7 @@ core/mcp/server.py	_envelope	_refusal	message	the server's own sentence (a liter
 core/mcp/server.py	_envelope	_refusal	sorted(known)	the server's own sentence (a literal), the methods it answers and its tools' names
 core/mcp/server.py	_media	text	message	the server's own sentence (a literal), the methods it answers and its tools' names
 core/mcp/server.py	_unknown_tool	text	tool.name	the server's own sentence (a literal), the methods it answers and its tools' names
-core/operator/router.py	_Places.taken	StoreRefused	self._count	a number, or data segments
+core/operator/router.py	_no_place	StoreRefused	count	a number, or data segments
 core/operator/router.py	operator_router.source_of	refused	[data(name) for name in sorted(services.connections)]	a number, or data segments
 core/schema/checks.py	check_document	text	cohort_leaves	a number
 core/schema/checks.py	check_document	text	pack_leaves	a number

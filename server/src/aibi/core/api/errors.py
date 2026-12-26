@@ -14,9 +14,9 @@ page's paths, where it is a page (D311): at least one refusal, and all of a chan
 - ``LIMIT_EXCEEDED``: 408 naming ``upload_idle_seconds``, ``tool_body_idle_seconds`` or
   ``upload_seconds``, 413 naming ``request_bytes``, 429 naming a rate (``operator_requests``,
   ``api_requests``, ``page_requests``, ``asset_requests``, ``token_failures`` and
-  ``proposal_requests``) and 503 naming ``concurrent_imports``, ``tool_calls``,
-  ``client_tool_calls`` or ``tool_seconds`` (with ``Retry-After``), and 422 naming any other
-  limit;
+  ``proposal_requests``) and 503 naming ``concurrent_imports``, ``concurrent_previews``,
+  ``tool_calls``, ``client_tool_calls`` or ``tool_seconds`` (with ``Retry-After``), and 422 naming
+  any other limit;
 - 415 ``UNSUPPORTED_MEDIA_TYPE``; 500 ``INTERNAL_ERROR``, which says nothing more;
 - 422 every other code, a pack's included.
 
@@ -53,6 +53,7 @@ from aibi.core.schema.limits import (
     ASSET_REQUESTS,
     CLIENT_TOOL_CALLS,
     CONCURRENT_IMPORTS,
+    CONCURRENT_PREVIEWS,
     OPERATOR_REQUESTS,
     PAGE_REQUESTS,
     PROPOSAL_REQUESTS,
@@ -107,12 +108,15 @@ _LIMITS: Mapping[str, int] = {
     TOKEN_FAILURES: 429,
     PROPOSAL_REQUESTS: 429,
     CONCURRENT_IMPORTS: 503,
+    CONCURRENT_PREVIEWS: 503,
     TOOL_CALLS: 503,
     CLIENT_TOOL_CALLS: 503,
     TOOL_SECONDS: 503,
 }
 RETRY_IMPORT = 30
 """The ``Retry-After`` of an import refused while ``concurrent_imports`` run, in seconds."""
+RETRY_PREVIEW = 5
+"""The ``Retry-After`` of a preview refused while another is worked out, in seconds (D466)."""
 RETRY_AFTER = "Retry-After"
 WWW_AUTHENTICATE = "WWW-Authenticate"
 ALLOW = "Allow"
@@ -134,6 +138,12 @@ def status_of(refusal: Refusal) -> int:
     if code == R.LIMIT_EXCEEDED:
         return 422 if refusal.limit is None else _LIMITS.get(refusal.limit.name, 422)
     return _STATUS.get(code, 422)
+
+
+def _retry(refusal: Refusal) -> int:
+    """The seconds a 503 says to wait: a preview's are its own, since most take a moment."""
+    previewing = refusal.limit is not None and refusal.limit.name == CONCURRENT_PREVIEWS
+    return RETRY_PREVIEW if previewing else RETRY_IMPORT
 
 
 def refusal_statuses() -> frozenset[int]:
@@ -164,13 +174,13 @@ def refused(
     headers: Mapping[str, str] | None = None,
 ) -> Response:
     """The response that refuses a request: the first refusal's status unless ``status`` is
-    given, with ``Retry-After`` for an import refused while others run, and every token or
-    handle shape blanked (D265)."""
+    given, with ``Retry-After`` for an import or a preview refused while others run, and every token
+    or handle shape blanked (D265)."""
     listed = [blank_secrets(found) for found in refusals]
     answer = status if status is not None else status_of(listed[0])
     extra = dict(headers or {})
     if answer == 503:
-        extra.setdefault(RETRY_AFTER, str(RETRY_IMPORT))
+        extra.setdefault(RETRY_AFTER, str(_retry(listed[0])))
     checked_headers(answer, extra)
     body = Refusals(refusals=listed).model_dump_json()
     return Response(body, status_code=answer, media_type="application/json", headers=extra)
@@ -189,7 +199,7 @@ def refused_page(
     answer = status if status is not None else status_of(listed[0])
     extra = dict(headers or {})
     if answer == 503:
-        extra.setdefault(RETRY_AFTER, str(RETRY_IMPORT))
+        extra.setdefault(RETRY_AFTER, str(_retry(listed[0])))
     checked_headers(answer, extra)
     extra.update(PAGE_HEADERS)
     body = refusal_document(root, listed)

@@ -61,6 +61,7 @@ def test_each_code_has_its_status(code: str, status: int) -> None:
         ("api_requests", 429),
         ("token_failures", 429),
         ("concurrent_imports", 503),
+        ("concurrent_previews", 503),
         ("nesting_depth", 422),
         ("import_bytes", 422),
         ("reader_workers", 422),
@@ -82,6 +83,8 @@ def test_a_refusal_response_has_the_first_refusal_s_status() -> None:
     assert response.media_type == "application/json"
     busy = refused([refusal("LIMIT_EXCEEDED", "concurrent_imports")])
     assert (busy.status_code, busy.headers["retry-after"]) == (503, "30")
+    previewing = refused([refusal("LIMIT_EXCEEDED", "concurrent_previews")])
+    assert (previewing.status_code, previewing.headers["retry-after"]) == (503, "5")
 
 
 def test_a_path_parameter_is_named_not_echoed(built: Built) -> None:

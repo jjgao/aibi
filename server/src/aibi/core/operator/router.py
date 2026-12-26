@@ -34,20 +34,23 @@ one whose stored text holds a secret's shape (``stored_secrets``), is answered 4
 refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
-more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266):
-each holds a worker thread while it runs, which the reads and the other operations share. An
-import's source is an absolute path on the server, confined by a fresh ``Confinement`` of the
-upload area and the import directories (D232), an upload of the same dataset, or a named
-connection of the configuration (``INVALID_VALUE``, listing the connections, for a name it does
-not have), resolved when the import runs (``databases.resolve``, D305); its limits and its ``at``
-are the server's. An upload declares its length in one ``Content-Length``, without
-``Transfer-Encoding`` (``LENGTH_REQUIRED``, 411, otherwise), and streams its body into the
-upload area (D234), never holding it in memory; a body that sends nothing for
-``upload_idle_seconds`` is refused (``LIMIT_EXCEEDED`` naming ``upload_idle_seconds``, 408), and
-so is one that has not ended by its deadline, ``upload_idle_seconds`` and its declared length at
-``upload_min_bytes_per_second`` after it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``,
-408): either frees its place and its thread. A slow upload that keeps sending is never refused
-for its gaps alone, and a trickle cannot hold a place for longer than its deadline.
+more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
+holds a worker thread while it runs, which the reads and the other operations share. A preview of an
+accept takes the one place of its own before the store is asked anything, and gives it back when it
+is worked out, whether or not the client still waits (``LIMIT_EXCEEDED`` naming
+``concurrent_previews``, D466): one that a CLI asks for, in any dataset, keeps a browser from the
+next meanwhile. An import's source is an absolute path on the server, confined by a fresh
+``Confinement`` of the upload area and the import directories (D232), an upload of the same dataset,
+or a named connection of the configuration (``INVALID_VALUE``, listing the connections, for a name
+it does not have), resolved when the import runs (``databases.resolve``, D305); its limits and its
+``at`` are the server's. An upload declares its length in one ``Content-Length``, without
+``Transfer-Encoding`` (``LENGTH_REQUIRED``, 411, otherwise), and streams its body into the upload
+area (D234), never holding it in memory; a body that sends nothing for ``upload_idle_seconds`` is
+refused (``LIMIT_EXCEEDED`` naming ``upload_idle_seconds``, 408), and so is one that has not ended
+by its deadline, ``upload_idle_seconds`` and its declared length at ``upload_min_bytes_per_second``
+after it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``, 408): either frees its place and its
+thread. A slow upload that keeps sending is never refused for its gaps alone, and a trickle cannot
+hold a place for longer than its deadline.
 """
 
 import threading
@@ -78,7 +81,9 @@ from aibi.core.schema.curation import Accept, CurationQueue, QueueNote
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.limits import (
     CONCURRENT_IMPORTS,
+    CONCURRENT_PREVIEWS,
     MAX_BODY_BYTES,
+    MAX_CONCURRENT_PREVIEWS,
     MAX_IDENTIFIER,
     ImportLimits,
 )
@@ -375,32 +380,46 @@ def _state(store: Store, dataset: str) -> DatasetState:
 
 
 class _Places:
-    """The places of the uploads, imports, re-imports and erasures that run at once (D266)."""
+    """The places of what runs at once: the uploads, imports, re-imports and erasures (D266), or
+    the previews of an accept (D466). ``refusal`` makes the refusal of one more."""
 
-    def __init__(self, count: int) -> None:
-        self._count = count
+    def __init__(self, count: int, refusal: Callable[[], StoreRefused]) -> None:
+        self._refusal = refusal
         self._free = threading.BoundedSemaphore(count)
 
     @contextmanager
     def taken(self) -> Generator[None]:
         if not self._free.acquire(blocking=False):
-            raise StoreRefused(
-                RefusalCode.LIMIT_EXCEEDED,
-                f"{self._count} uploads, imports, re-imports or erasures are running; try again "
-                "once one ends",
-                limit=Limit(name=CONCURRENT_IMPORTS, max=self._count),
-            )
+            raise self._refusal()
         try:
             yield
         finally:
             self._free.release()
 
 
+def _no_place(count: int) -> StoreRefused:
+    return StoreRefused(
+        RefusalCode.LIMIT_EXCEEDED,
+        f"{count} uploads, imports, re-imports or erasures are running; try again once one ends",
+        limit=Limit(name=CONCURRENT_IMPORTS, max=count),
+    )
+
+
+def _previewing() -> StoreRefused:
+    return StoreRefused(
+        RefusalCode.LIMIT_EXCEEDED,
+        "Another preview of what accepting a proposal would change is being worked out, and only "
+        "one is at a time; try again in a moment",
+        limit=Limit(name=CONCURRENT_PREVIEWS, max=MAX_CONCURRENT_PREVIEWS),
+    )
+
+
 def operator_router(services: Services) -> APIRouter:
     """The router, at ``/operator``, every route behind ``require_operator``."""
     router = APIRouter(prefix=OPERATOR_PREFIX, dependencies=[Depends(require_operator)])
     store = services.store
-    places = _Places(services.concurrent_imports)
+    places = _Places(services.concurrent_imports, partial(_no_place, services.concurrent_imports))
+    previews = _Places(MAX_CONCURRENT_PREVIEWS, _previewing)
 
     async def run_known[T](dataset: str, call: Callable[[], T]) -> T:
         def known() -> T:
@@ -491,10 +510,10 @@ def operator_router(services: Services) -> APIRouter:
     def preview(
         dataset: DatasetParameter, proposal: ProposalParameter, draft: DraftQuery, by: Operator
     ) -> Response:
-        _known(store, dataset)
-        return _json(
-            accept_preview(store, dataset, draft, proposal, by, registry=services.registry)
-        )
+        with previews.taken():
+            _known(store, dataset)
+            found = accept_preview(store, dataset, draft, proposal, by, registry=services.registry)
+        return _json(found)
 
     # --- Uploads and imports -------------------------------------------------------------
 

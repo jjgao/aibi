@@ -289,6 +289,11 @@ TOKEN_FAILURES = "token_failures"
 """Operator requests a client makes with a missing or wrong curator token, per minute (D259)."""
 CONCURRENT_IMPORTS = "concurrent_imports"
 """Uploads, imports, re-imports and erasures that run at once in the server (D266)."""
+CONCURRENT_PREVIEWS = "concurrent_previews"
+"""Previews of what accepting a proposal would change that are worked out at once in the server
+(D466)."""
+MAX_CONCURRENT_PREVIEWS = 1
+"""One: a preview runs the packs' schemas, seconds of a processor, for a read that holds no slot."""
 UPLOAD_IDLE_SECONDS = "upload_idle_seconds"
 """Seconds an upload, or any request's body (a JSON body, a tool call's), may send nothing before
 it is refused, freeing its place (D266, D278)."""
@@ -470,6 +475,7 @@ __all__ = [
     "COHORTS",
     "COHORT_REFERENCES",
     "CONCURRENT_IMPORTS",
+    "CONCURRENT_PREVIEWS",
     "CONSTANT_CHARACTERS",
     "COX_PARAMETERS",
     "CURVE_STEPS",
@@ -504,6 +510,7 @@ __all__ = [
     "MAX_COHORTS",
     "MAX_COHORT_REFERENCES",
     "MAX_COLUMNS",
+    "MAX_CONCURRENT_PREVIEWS",
     "MAX_CURVE_STEPS",
     "MAX_DATASETS",
     "MAX_DEPTH",

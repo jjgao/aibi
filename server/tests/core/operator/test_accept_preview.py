@@ -5,12 +5,18 @@ the accept in ``tests/core/store/test_accept_preview.py``."""
 
 import json
 import re
+import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import anyio
+import anyio.to_thread
+import httpx
 import pytest
 from pydantic import BaseModel
+from tests.core.operator.harness import BASE_URL
 
 from aibi.core.operator import cli, router
 from aibi.core.schema.curation import ProposalInput, QueueProposal
@@ -121,6 +127,93 @@ def test_a_change_answers_the_proposals_it_accepted(server: Server, opened: dict
         assert changed.status_code == 200, changed.text
         opened["draft"] = changed.json()["draft"]
         assert changed.json() == {"dataset": "d", "draft": opened["draft"], "accepted": accepted}
+
+
+# --- One at a time --------------------------------------------------------------------------------
+
+
+@dataclass
+class Held:
+    """The first preview, kept from ending until ``release`` is set."""
+
+    entered: threading.Event
+    release: threading.Event
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[Held]:
+    found = Held(threading.Event(), threading.Event())
+    real = router.accept_preview
+
+    def waiting(*given: Any, **named: Any) -> AcceptPreview:
+        if not found.entered.is_set():
+            found.entered.set()
+            assert found.release.wait(20)
+        return real(*given, **named)
+
+    monkeypatch.setattr(router, "accept_preview", waiting)
+    yield found
+    found.release.set()
+
+
+def busy(response: Any) -> None:
+    assert response.status_code == 503, response.text
+    [found] = response.json()["refusals"]
+    assert (found["code"], found["path"]) == ("LIMIT_EXCEEDED", None)
+    assert found["limit"] == {"name": "concurrent_previews", "max": 1}
+    assert "import" not in json.dumps(found)
+    assert response.headers["retry-after"] == "5"
+
+
+def test_one_preview_is_worked_out_at_a_time_in_the_server(
+    server: Server, opened: dict[str, Any], sites: Path, held: Held
+) -> None:
+    path, params = PATH.format(opened["number"]), {"draft": opened["draft"]}
+    first: list[Any] = []
+    thread = threading.Thread(target=lambda: first.append(server.get(path, params=params)))
+    thread.start()
+    try:
+        assert held.entered.wait(20)
+        busy(server.get(path, params=params))
+        # In any dataset, and before the store is asked whether there is one.
+        busy(server.get("/operator/datasets/e/session/proposals/1", params={"draft": SHA}))
+        # Its place is not one of an import's, and it keeps nothing else waiting.
+        server.import_("other", sites)
+        assert server.get("/operator/datasets/d/queue").status_code == 200
+    finally:
+        held.release.set()
+        thread.join(20)
+    assert first[0].status_code == 200, first[0].text
+    # Given back after an answer, and after a refusal.
+    for _ in range(2):
+        assert codes(server.get(PATH.format(999), params=params)) == ["UNKNOWN_PROPOSAL"]
+    assert server.get(path, params=params).status_code == 200
+
+
+def test_a_preview_whose_client_has_gone_holds_its_place_until_it_is_worked_out(
+    server: Server, opened: dict[str, Any], held: Held
+) -> None:
+    path, params = PATH.format(opened["number"]), {"draft": opened["draft"]}
+
+    async def main() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(server.app), base_url=BASE_URL, headers=server.headers()
+        ) as client:
+
+            async def gone() -> None:
+                await client.get(path, params=params)
+
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(gone)
+                assert await anyio.to_thread.run_sync(held.entered.wait, 20)
+                tasks.cancel_scope.cancel()
+                with anyio.CancelScope(shield=True):
+                    busy(await client.get(path, params=params))
+                    held.release.set()
+            answered = await client.get(path, params=params)
+            assert answered.status_code == 200, answered.text
+
+    anyio.run(main)
 
 
 def test_an_accept_names_the_content_that_was_shown(server: Server, opened: dict[str, Any]) -> None:
