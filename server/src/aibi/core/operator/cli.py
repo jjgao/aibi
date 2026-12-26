@@ -1060,7 +1060,8 @@ def _imported(published: ImportPublished) -> list[str]:
         lines.append(f"  … and {unlisted} changes are not listed here")
     unlisted = published.notes_truncated or 0
     if notes := len(published.notes) + unlisted:
-        lines.append(f"  {notes} notes in the import report (aibi queue)")
+        listed = "" if unlisted else " (aibi queue)"
+        lines.append(f"  {notes} notes in the import report{listed}")
     if unlisted:
         lines.append(
             f"  … and {unlisted} notes are not listed here; `aibi queue {dataset} --release "
