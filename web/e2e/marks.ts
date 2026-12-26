@@ -212,7 +212,8 @@ export async function marks(within: Locator, { as = "screen", lined = true }: Lo
   }, { as, lined });
 }
 
-/** Take a rule out of the page's stylesheets, wherever it stands, by its selector: how many were taken. */
+/** Take a rule out of the page's stylesheets, wherever it stands, by its selector or, of a rule for many, one of them: how
+ * many were taken. */
 export async function without(page: Page, selector: string, forced = false): Promise<number> {
   return page.evaluate(
     ([name, inMedia]) => {
@@ -221,7 +222,7 @@ export async function without(page: Page, selector: string, forced = false): Pro
         for (const list of inMedia ? [...sheet.cssRules].filter((rule) => rule instanceof CSSMediaRule) : [sheet]) {
           for (let index = list.cssRules.length - 1; index >= 0; index -= 1) {
             const rule = list.cssRules[index];
-            if (rule instanceof CSSStyleRule && rule.selectorText === name) {
+            if (rule instanceof CSSStyleRule && rule.selectorText.split(", ").includes(name)) {
               list.deleteRule(index);
               taken += 1;
             }
