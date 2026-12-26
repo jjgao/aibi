@@ -626,6 +626,7 @@ export interface components {
             readonly content: string;
             /** Dataset */
             readonly dataset: string;
+            readonly disclosure: components["schemas"]["DisclosureChange"];
             /** Draft */
             readonly draft: string;
             /** Edits Content */
@@ -936,6 +937,16 @@ export interface components {
             readonly message: readonly (components["schemas"]["TextSegment"] | components["schemas"]["DataSegment"])[];
             readonly severity: components["schemas"]["Severity"];
         } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        /**
+         * CellCountChange
+         * @description ``min_cell_count`` as the dataset declares it on each side: ``null`` where it is off.
+         */
+        readonly CellCountChange: {
+            /** After */
+            readonly after: ServerNumber | null;
+            /** Before */
+            readonly before: ServerNumber | null;
+        };
         /**
          * ChangeNote
          * @description What a re-import changed (D239), as its notes describe it (D242).
@@ -1383,6 +1394,19 @@ export interface components {
             readonly min_cell_count: ServerNumber | null;
         };
         /**
+         * DisclosureChange
+         * @description What one set of descriptors declares of disclosure and what another does (D468), each side's
+         *     settings written out whether or not they differ. It is what the dataset declares: the
+         *     deployment's floor is not part of it, and applies besides. Releases that are published already
+         *     keep serving by what they declare.
+         */
+        readonly DisclosureChange: {
+            readonly allow_row_ids: components["schemas"]["RowIdsChange"];
+            readonly identifiers: components["schemas"]["IdentifiersChange"];
+            readonly min_cell_count: components["schemas"]["CellCountChange"];
+            readonly withheld: components["schemas"]["WithheldChange"];
+        };
+        /**
          * DisclosureOut
          * @description The effective disclosure setting: the largest of the floor and the dataset's (§8.4).
          */
@@ -1497,6 +1521,7 @@ export interface components {
             readonly changes: readonly components["schemas"]["DraftChange"][];
             /** Dataset */
             readonly dataset: string;
+            readonly disclosure?: components["schemas"]["DisclosureChange"];
             /** Draft */
             readonly draft: string;
             readonly next?: components["schemas"]["DraftNext"];
@@ -1512,6 +1537,8 @@ export interface components {
             readonly statistics?: readonly string[];
             /** Total */
             readonly total: ServerNumber;
+            /** Withdrawn */
+            readonly withdrawn: boolean;
         };
         /**
          * DraftEntry
@@ -1747,6 +1774,17 @@ export interface components {
             readonly kind: "histogram";
             readonly max?: components["schemas"]["StatValue"];
             readonly min?: components["schemas"]["StatValue"];
+        };
+        /**
+         * IdentifiersChange
+         * @description The identifier columns of one side alone, by id: those declared ``identifier``, and those of
+         *     a key, a relationship or a coverage (§5.4).
+         */
+        readonly IdentifiersChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
         };
         /**
          * IdsLeaf
@@ -2315,6 +2353,8 @@ export interface components {
             readonly proposals: readonly ServerNumber[];
             /** Proposals Truncated */
             readonly proposals_truncated?: ServerNumber;
+            /** Release */
+            readonly release: string | null;
             /** Skipped */
             readonly skipped: readonly components["schemas"]["SkippedProposal"][];
             /** Truncated */
@@ -2694,6 +2734,16 @@ export interface components {
             readonly source: components["schemas"]["Source"];
             readonly values: components["schemas"]["Values"];
         } & unknown;
+        /**
+         * RowIdsChange
+         * @description ``allow_row_ids`` as the dataset declares it on each side, its default written out.
+         */
+        readonly RowIdsChange: {
+            /** After */
+            readonly after: boolean;
+            /** Before */
+            readonly before: boolean;
+        };
         /** RunAnalysis */
         readonly RunAnalysis: {
             /**
@@ -2782,8 +2832,9 @@ export interface components {
          *     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
          *     does not say which proposals a publish accepts. Without a ``state`` a publish accepts every
          *     proposal accepted in the session that the draft still holds then, and a discard ends the
-         *     session as it is then, listed to the operator or not (D463): a browser's discard must give
-         *     it (D465), and a client that is not a browser, such as the operator CLI, may leave it out.
+         *     session as it is then, listed to the operator or not (D463): a browser's publish and its
+         *     discard must give it (D465, D468), and a client that is not a browser, such as the operator CLI,
+         *     may leave it out.
          */
         readonly SessionEnd: {
             /** Expected */
@@ -2819,13 +2870,20 @@ export interface components {
             /** Session */
             readonly session: ServerNumber;
         };
-        /** SessionPublishedOut */
+        /**
+         * SessionPublishedOut
+         * @description What a publish did, as the transaction that published it wrote it (D468).
+         */
         readonly SessionPublishedOut: {
             /** Dataset */
             readonly dataset: string;
             /** Label */
             readonly label: ServerNumber;
+            /** Manifest */
+            readonly manifest: string;
             readonly proposers?: components["schemas"]["ProposersRan"];
+            /** Session */
+            readonly session: ServerNumber;
         };
         /**
          * SetField
@@ -3418,6 +3476,16 @@ export interface components {
             readonly dataset: string;
             /** Labels */
             readonly labels: readonly ServerNumber[];
+        };
+        /**
+         * WithheldChange
+         * @description The tables that declare ``withhold_under_k`` on one side alone, by id.
+         */
+        readonly WithheldChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
         };
     };
     responses: never;

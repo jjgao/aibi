@@ -84,6 +84,7 @@ from aibi.core.schema.operator import (
     Datasets,
     DatasetState,
     DescriptorShown,
+    DisclosureChange,
     DraftChange,
     DraftChanged,
     DraftChanges,
@@ -894,6 +895,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
         lines.append("  the import report's notes differ")
     if first.other:
         lines.append("  other parts of the release's manifest differ")
+    if first.disclosure is not None:
+        lines += _disclosure(first.disclosure)
     changes = [change for page in pages for change in page.changes]
     whole = {change.descriptor: change.happened for change in changes if change.pointer == ""}
     for change in changes:
@@ -910,11 +913,50 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
             f"{escaped(change.descriptor)} {_given(change.pointer) or _WHOLE}" for change in hidden
         )
         lines.append(f"  {len(hidden)} of {len(changes)} changes are not shown: {', '.join(named)}")
-    lines.append(f"  at state {first.state}; to publish or discard the draft at this state:")
+    if first.withdrawn:
+        lines.append(
+            "  the draft is a release that was withdrawn, which is never published again: change "
+            "it or discard it"
+        )
+        actions, ends = ("discard",), "discard"
+    else:
+        actions, ends = ("publish", "discard"), "publish or discard"
+    lines.append(f"  at state {first.state}; to {ends} the draft at this state:")
     return lines + [
-        f"    aibi session {action} {dataset} --state {first.state}"
-        for action in ("publish", "discard")
+        f"    aibi session {action} {dataset} --state {first.state}" for action in actions
     ]
+
+
+def _disclosure(found: DisclosureChange) -> list[str]:
+    """What changes of disclosure (D468). A setting that stays is said to, so that none is left
+    out."""
+    k, rows = found.min_cell_count, found.allow_row_ids
+    was, now = ("none" if count is None else str(count) for count in (k.before, k.after))
+    lines = [
+        f"  min_cell_count is {now}, as before"
+        if was == now
+        else f"  min_cell_count is {was} before and {now} after",
+        f"  allow_row_ids is {json_text(rows.after)}, as before"
+        if rows.before == rows.after
+        else f"  allow_row_ids is {json_text(rows.before)} before and {json_text(rows.after)} "
+        "after",
+    ]
+    if k.before is not None and (k.after is None or k.after < k.before):
+        lines.append(
+            "  counts and values that the min_cell_count before hides are served after, but for "
+            "what the server's own floor hides"
+        )
+    for what, ids in (
+        ("withheld whole under any min_cell_count after, not before", found.withheld.on),
+        ("withheld whole under any min_cell_count before, not after", found.withheld.off),
+        ("identifiers after, not before, whose values have no distribution", found.identifiers.on),
+        ("identifiers before, not after, whose values may be served", found.identifiers.off),
+    ):
+        if ids:
+            lines.append(f"  {what}: {', '.join(map(escaped, ids))}")
+    if len(lines) > 2 or was != now or rows.before != rows.after:
+        lines.append("  releases that are published already serve what they served")
+    return lines
 
 
 _WHOLE = "(the descriptor)"
@@ -998,6 +1040,7 @@ def _preview(found: AcceptPreview) -> list[str]:
             "  what the release keeps of the check of a reshaped table's coverage may change: it "
             "may be checked again"
         )
+    lines += _disclosure(found.disclosure)
     lines += [
         f"  Proposal {number}, accepted in this session, is open again."
         for number in found.no_longer_accepted
@@ -1024,6 +1067,8 @@ def _proposers_lines(ran: ProposersRan | None) -> list[str]:
     if ran is None:
         return []
     lines: list[str] = []
+    if ran.release is not None:
+        lines.append(f"  the curation proposers read {ran.release}")
     if ran.proposals:
         lines.append("  proposals: " + ", ".join(str(number) for number in ran.proposals))
     if ran.proposals_truncated:
@@ -1143,7 +1188,10 @@ def _changed(changed: DraftChanged) -> list[str]:
 
 
 def _session_published(published: SessionPublishedOut) -> list[str]:
-    lines = [f"Published {escaped(published.dataset)} @{published.label}"]
+    lines = [
+        f"Published {escaped(published.dataset)} @{published.label} ({published.manifest}), "
+        f"session {published.session}"
+    ]
     return lines + _proposers_lines(published.proposers)
 
 

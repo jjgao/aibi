@@ -23,14 +23,24 @@ stored otherwise, those whose statistics differ, whether the import report's not
 whether anything else does. They follow from the changes and say what readers may see change; a
 difference no reader sees (a missing code no cell holds) sets one too.
 
+**Disclosure** (``disclosure_between``, D468) is told by itself, since the flags are about what is
+stored and a setting changes what is served of it: the dataset's ``min_cell_count`` and
+``allow_row_ids`` on both sides, and the tables that declare ``withhold_under_k`` and the identifier
+columns of one side alone. It is one function over two sets of descriptors, which reads each by the
+function that the catalogue or the statistics read it by. A listing gives it of the base against the
+draft, and a preview of the draft against what the accept makes of it.
+
+**A draft that is a withdrawn release** is said to be on every page (``withdrawn``), read with the
+session: a publish of it is refused.
+
 **A page** (``draft_changes``) holds items from a position on: the changes, then the proposals the
 session accepted and the draft still holds, which a publish marks accepted (D248). It has at most
 ``MAX_CHANGES_ITEMS`` items and ``MAX_CHANGES_BYTES`` of them in JSON, the first page's table ids
-counted, and one item at least; ``next`` gives where the following page starts. A change larger
-than that alone (an importer's descriptor can be: an edit's is within ``descriptor_bytes``) is
-sent without its values, with its size. The proposals are replayed only by a page that reaches
-them; one that is full at the last change gives ``next`` where the session has any decision, so
-the last page may be empty.
+and its ``disclosure`` counted, and one item at least; ``next`` gives where the following page
+starts. A change larger than that alone (an importer's descriptor can be: an edit's is within
+``descriptor_bytes``) is sent without its values, with its size. The proposals are replayed only by
+a page that reaches them; one that is full at the last change gives ``next`` where the session has
+any decision, so the last page may be empty.
 
 **The state** (``proposals.session_state``) is on every page and in ``next``: it names the session,
 its draft, the proposals decided in it that are open still and the erasures' redactions that wait,
@@ -74,18 +84,22 @@ bytes: a change that names the ``state`` given here is refused. Nothing is writt
 redaction which waits for nothing is run, as it is when any pin is released.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from json import dumps, loads
 from typing import Literal, cast
 
 from pydantic import JsonValue
 
+from aibi.core.engine.data import dataset_disclosure, withheld_tables
 from aibi.core.schema.curation import Accept
+from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
 from aibi.core.schema.limits import CHANGES_BYTES, MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
 from aibi.core.schema.operator import (
     AcceptPreview,
+    CellCountChange,
+    DisclosureChange,
     DraftAccepted,
     DraftChange,
     DraftChanges,
@@ -94,6 +108,9 @@ from aibi.core.schema.operator import (
     DraftSide,
     DraftTombstone,
     DraftValue,
+    IdentifiersChange,
+    RowIdsChange,
+    WithheldChange,
 )
 from aibi.core.schema.output import Output
 from aibi.core.schema.pack_api import PackRegistry
@@ -356,6 +373,39 @@ def _notes(store: Store, manifest: Manifest) -> list[JsonValue]:
     return [] if digest is None else [*read_report(store.blobs.read(digest))]
 
 
+# --- Disclosure -----------------------------------------------------------------------------------
+
+
+def disclosure_between(
+    before: Sequence[Descriptor], after: Sequence[Descriptor]
+) -> DisclosureChange:
+    """What ``before`` and ``after``, each a release's descriptors, declare of disclosure (D468)."""
+    was, now = dataset_disclosure(before), dataset_disclosure(after)
+    tables = _on_off(
+        withheld_tables(before, under_k=True),
+        withheld_tables(after, under_k=True),
+    )
+    columns = _on_off(_identifiers(before), _identifiers(after))
+    return DisclosureChange(
+        min_cell_count=CellCountChange(before=was.min_cell_count, after=now.min_cell_count),
+        allow_row_ids=RowIdsChange(before=was.allow_row_ids, after=now.allow_row_ids),
+        withheld=WithheldChange(on=tables[0], off=tables[1]),
+        identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
+    )
+
+
+def _identifiers(descriptors: Sequence[Descriptor]) -> set[str]:
+    return {
+        f"{table}.{column}"
+        for table, columns in statistics.identifiers(descriptors).items()
+        for column in columns
+    }
+
+
+def _on_off(before: Set[str], after: Set[str]) -> tuple[list[str], list[str]]:
+    return sorted(after - before), sorted(before - after)
+
+
 # --- A page ---------------------------------------------------------------------------------------
 
 
@@ -517,6 +567,7 @@ def draft_changes(
             now = session_state(store, session)
             base, after = pin.manifest(session.base), pin.manifest(session.draft)
             decided = store.db.session_decisions(session.id)
+            withdrawn = store.db.is_withdrawn(session.draft)
         changes = compared(_contents(store, session.base), _contents(store, session.draft))
         flags = _flags(store, base, after)
         described = (base.descriptors, base.tombstones) != (after.descriptors, after.tombstones)
@@ -524,7 +575,14 @@ def draft_changes(
             raise Unlisted
         given = start or 0
         first = start is None
-        page = _Page(_ids(flags.cells) + _ids(flags.statistics) if first else 0)
+        disclosure = None
+        fixed = 0
+        if first:
+            disclosure = disclosure_between(
+                store.descriptors(session.base), store.descriptors(session.draft)
+            )
+            fixed = _ids(flags.cells) + _ids(flags.statistics) + _bytes(disclosure)
+        page = _Page(fixed)
         listed: list[DraftChange] = []
         for change in changes[given:]:
             item, size = shown(change)
@@ -550,8 +608,10 @@ def draft_changes(
         changes=listed,
         cells=flags.cells if first else None,
         statistics=flags.statistics if first else None,
+        disclosure=disclosure,
         report=flags.report,
         other=flags.other,
+        withdrawn=withdrawn,
         accepted=accepted,
         next=DraftNext(state=now, start=given) if more else None,
     )
@@ -637,6 +697,7 @@ def accept_preview(
         statistics=list(again.statistics),
         report_may_change=again.report,
         other_may_change=again.other,
+        disclosure=disclosure_between(before, made.descriptors),
         no_longer_accepted=sorted(was - now),
         accepted_again=sorted(now - was - {proposal}),
     )
@@ -657,6 +718,7 @@ __all__ = [
     "Unlisted",
     "accept_preview",
     "compared",
+    "disclosure_between",
     "draft_changes",
     "members",
     "shown",

@@ -129,6 +129,10 @@ class ProposersRun:
     """The first ``MAX_QUEUE_ITEMS`` skipped, in the order the proposers ran."""
     truncated: int = 0
     """The skipped left out past ``MAX_QUEUE_ITEMS``."""
+    release: str | None = None
+    """The manifest of the release that the proposers read; ``None`` where no proposer ran, since no
+    release was left or no pack that the dataset lists has one. Each proposal is recorded against
+    the latest release of its own moment, which can be another (D248)."""
 
 
 def propose_descriptor(
@@ -491,7 +495,8 @@ def _run_proposers(
         else:
             left_out += 1
 
-    for proposer in registry.proposers(packs):
+    proposers = registry.proposers(packs)
+    for proposer in proposers:
         pack = proposer.pack
         view = views.labelled(pack, dataset, latest.manifest, latest.label, descriptors)
         found = _proposed(proposer, view)
@@ -517,7 +522,8 @@ def _run_proposers(
                 skip(Skipped(pack, *shown, (str(error.refusal.code),)))
             except Exception as error:  # the core's own, after the proposal was copied
                 skip(Skipped(pack, *shown, (type(error).__name__,)))
-    return ProposersRun(tuple(ids), tuple(skipped), left_out)
+    read = latest.manifest if proposers else None
+    return ProposersRun(tuple(ids), tuple(skipped), left_out, read)
 
 
 _INVALID = RefusalCode.INVALID_VALUE.value
