@@ -133,14 +133,23 @@ jobs:
         run: python3 ../.github/scripts/annotations.py
 
   other:
-    name: Other tests
+    name: Other tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     # Every test outside tests/core (the pack suites) but the site table's class test, which is
-    # siteclass's, and the onco.genomic leaf's oracle, which is genomic's (D455): the step took
-    # 19.2 minutes on CI at M4.3-1's first run, with the oracle in the genomic job (1.7 minutes),
-    # then 23 min 07 s of its 25 at 3c4ef7e and a timeout at 25 minutes at 88fd27c, and M4.4-a's
-    # table adds about 70 s: the step has 30 and the job 35 since v0.8.124 (D340).
+    # siteclass's, and the onco.genomic leaf's oracle, which is genomic's (D455), in two legs given
+    # to pytest as paths, so neither selects anything of its own; tests/core/test_package.py holds every other
+    # test module to exactly one. On main on 2026-12-26 one job took 27.7 minutes of its step's 30,
+    # about 16.5 of them tests/packs/onco/test_[a-m]*.py and about 11 the rest. The step's limit
+    # is 30 and the job's 35, as they have been since v0.8.124 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            tests: tests/packs/onco/test_[a-m]*.py
+          - shard: 2
+            tests: tests/packs/onco/test_[n-z]*.py tests/packs/test_*.py
     defaults:
       run:
         working-directory: server
@@ -160,15 +169,14 @@ jobs:
       - name: Other tests
         id: other
         timeout-minutes: 30
-        # pytest exits with 5 when it collects no tests, as before the first pack has any.
         run: >-
-          uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1
-          --junitxml=reports/other.xml || test $? -eq 5
+          uv run pytest ${{ matrix.tests }} --tb=short -o junit_family=xunit1
+          --junitxml=reports/other-${{ matrix.shard }}.xml
       - name: Failed tests as annotations
         # As the core shards' (D334).
         if: failure()
         env:
-          OUTCOMES: "Other tests=${{ steps.other.outcome }}"
+          OUTCOMES: "Other tests, shard ${{ matrix.shard }}=${{ steps.other.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   server:
@@ -206,17 +214,32 @@ jobs:
           }
 
   domain:
-    name: The domain of grouped coverage
+    name: The domain of grouped coverage (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     # The one-group path of grouped coverage held to the evaluator over a derived domain, and
-    # its cost cells against main's path (D449): about 8.5 to 10 minutes of domain and 3.5 to 4
-    # of cells (measured locally under contention), and the statements' brute force of a table
-    # withheld under k (D451): about 4.5 minutes, and the public queue's class test, its
-    # repointing brute force and the per-unit calibration over a withheld child (D453): about
-    # 13 minutes, on a runner of their own (the whole job 24 min 50 s locally, 24.3 on CI's first
-    # run); the step has 30 minutes and the job 35 (D340). The journals' sweep through the tools
+    # its cost cells against main's path (D449), the statements' brute force of a table
+    # withheld under k (D451), and the public queue's class test, its repointing brute force and
+    # the per-unit calibration over a withheld child (D453), in two legs of whole files, which
+    # tests/core/test_package.py holds to every module of tests/core/domain, each once. One job
+    # took 20 to 27.4 minutes on CI on 2026-12-26 and ran over its step's 30 once, with no test
+    # failed; its files on main took 353 and 240 s (leg 1) and 186, 176, 150 and 140 s (leg 2).
+    # Each leg's step has 30 minutes and its job 35 (D340). The journals' sweep through the tools
     # is flagsweep's, and the label histories are the `histories` job's.
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            tests: >-
+              tests/core/domain/test_grouped_domain.py
+              tests/core/domain/test_repointed_notes.py
+          - shard: 2
+            tests: >-
+              tests/core/domain/test_grouped_costs.py
+              tests/core/domain/test_unit_answers.py
+              tests/core/domain/test_withheld_notes.py
+              tests/core/domain/test_withheld_sweep.py
     defaults:
       run:
         working-directory: server
@@ -237,14 +260,14 @@ jobs:
         id: domain
         timeout-minutes: 30
         run: >-
-          uv run pytest tests/core/domain -m domain --durations=0 --tb=short
-          -o junit_family=xunit1 --junitxml=reports/domain.xml
+          uv run pytest ${{ matrix.tests }} -m domain --durations=0 --tb=short
+          -o junit_family=xunit1 --junitxml=reports/domain-${{ matrix.shard }}.xml
       - name: Every domain test ran and passed
-        run: python3 ../.github/scripts/domain_report.py reports/domain.xml
+        run: python3 ../.github/scripts/domain_report.py reports/domain-${{ matrix.shard }}.xml ${{ matrix.tests }}
       - name: Failed tests as annotations
         if: failure()
         env:
-          OUTCOMES: "Domain tests=${{ steps.domain.outcome }}"
+          OUTCOMES: "Domain tests, shard ${{ matrix.shard }}=${{ steps.domain.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   flagsweep:
