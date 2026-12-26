@@ -1444,7 +1444,10 @@ def test_an_erasure_whose_upload_deletion_fails_is_redacted_when_the_store_opens
         with pytest.raises(StoreRefused) as refused:  # the key is nowhere to recognise it by
             erase(reopened, "lib", "members", [KEY], "operator:ada")
         assert refused.value.refusal.code == "INVALID_KEY"
-        assert "which also deletes the uploads still to delete" in str(refused.value)
+        assert str(refused.value).endswith(
+            "erase with redact_only, which also deletes every upload of the dataset, later ones "
+            "included"
+        )
         deleted: list[str] = []
         again = erase(
             reopened,
@@ -1506,6 +1509,13 @@ def test_redact_only_erases_from_a_dataset_whose_every_release_is_withdrawn(
         erase(store, "lib", "members", [KEY], "operator:ada")
     assert refused.value.refusal.code == "UNKNOWN_RELEASE"
     assert str(refused.value).endswith("erase with redact_only")
+    store.db.connection.execute("INSERT INTO pending_uploads (dataset) VALUES ('lib')")
+    with pytest.raises(StoreRefused) as recorded:  # an upload area is still to delete
+        erase(store, "lib", "members", [KEY], "operator:ada")
+    assert str(recorded.value).endswith(
+        "erase with redact_only, which also deletes every upload of the dataset, later ones "
+        "included"
+    )
     deleted: list[str] = []
     erased = erase(
         store, "lib", "members", [KEY], "operator:ada", uploads=deleted.append, redact_only=True
@@ -1535,10 +1545,41 @@ def test_the_uploads_still_to_delete_are_deleted_first_and_no_redaction_runs_wit
             redact_only=True,
         )
     assert refused.value.refusal.code == "ERASURE_BLOCKED"
-    assert str(refused.value).endswith("; the uploads still to delete are deleted")
+    assert str(refused.value).endswith(
+        "; every upload of the dataset is deleted, later ones included"
+    )
     assert deleted == ["lib"]
     assert not store.db.upload_pending("lib")
     assert store.waiting_redactions("lib")
+
+
+def test_a_query_s_pin_does_not_wait_for_the_first_deletion(
+    store: Store, library: Library, imported: str
+) -> None:
+    """The deletion of the uploads an earlier erasure left holds no lock a pin takes: the hook
+    waits until another thread has pinned a release, and would wait in vain under that lock."""
+    _without_the_member(store, library)
+    erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    live = store.labels("lib")[-1].manifest
+    entered, pinned = threading.Event(), threading.Event()
+    in_time: list[bool] = []
+
+    def query() -> None:
+        assert entered.wait(60)
+        with store.pin() as pin:
+            pin.manifest(live)
+            pinned.set()
+
+    def slow(dataset: str) -> None:
+        entered.set()
+        in_time.append(pinned.wait(10))  # the limit is met only if the pin is blocked
+
+    reader = threading.Thread(target=query)
+    reader.start()
+    erased = erase(store, "lib", "members", [KEY], "operator:ada", uploads=slow, redact_only=True)
+    reader.join(60)
+    assert in_time == [True]
+    assert not erased.uploads_pending
 
 
 def test_erasure_holds_the_store_s_lock_from_its_checks_to_its_withdrawals(

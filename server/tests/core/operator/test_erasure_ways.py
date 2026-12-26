@@ -2,10 +2,11 @@
 erase again with ``--redact-only``, and that call, through the router, deletes the files and the
 record whatever the releases have become, and says what became of them.
 
-The domain is enumerated: what the dataset's releases are by then (six), whether the erasure's
-redaction still waits or has run (two), and whether the file is still held at the first call of the
-way on (two): 24 states. Which of them refuse, and how, is written here as a closed form over the
-state, not read from the erasure's code."""
+The domain is enumerated: what the dataset's releases are by then (fifteen: six, and the live
+release damaged in one of its manifest, a table and its descriptors, in one of three ways),
+whether the erasure's redaction still waits or has run (two), and whether the file is still held at
+the first call of the way on (two): 60 states. Which of them refuse, how, and which fail is written
+here as a closed form over the state, not read from the erasure's code."""
 
 import itertools
 import os
@@ -17,6 +18,7 @@ import pytest
 from tests.core.store import cover_fixtures as fx
 
 from aibi.core.engine import build
+from aibi.core.store.manifest import hex_of
 from aibi.core.store.sources import TypedSource
 
 Server = Any
@@ -49,6 +51,36 @@ def _withdrawing_all(server: Server) -> None:
     server.store.withdraw("lib", 2, fx.ADA)
 
 
+def _damaging(blob: str, how: str) -> Callable[[Server], None]:
+    """Damage one blob of the live release, and drop what the store keeps of it in memory."""
+
+    def change(server: Server) -> None:
+        store = server.store
+        live = store.latest("lib").manifest
+        found = store.manifest(live)
+        digest = {
+            "manifest": hex_of(live),
+            "table": found.tables[0].hash,
+            "descriptors": found.descriptors,
+        }[blob]
+        path = store.blobs.path(digest)
+        path.unlink()
+        if how == "corrupt":
+            path.write_bytes(b"damaged")
+        elif how == "a directory":
+            path.mkdir()
+        store._manifests.clear()  # pyright: ignore[reportPrivateUsage]
+        store._descriptors.clear()  # pyright: ignore[reportPrivateUsage]
+
+    return change
+
+
+DAMAGED = {
+    f"the live release's {blob} is {how}": _damaging(blob, how)
+    for blob in ("manifest", "table", "descriptors")
+    for how in ("corrupt", "a directory", "missing")
+}
+
 RELEASES: dict[str, Callable[[Server], None]] = {
     "live": lambda server: None,
     "all withdrawn": _withdrawing_all,
@@ -60,6 +92,7 @@ RELEASES: dict[str, Callable[[Server], None]] = {
     "the latest holds the row again": _publishing(
         fx.enrol([*ALL, "z"], [(1, "m-1"), (2, "m-17")], [*ALL, "z"])
     ),
+    **DAMAGED,
 }
 
 
@@ -102,6 +135,11 @@ def _erased_with_a_held_file(server: Server, held: set[str], waiting: bool) -> P
 
 def _way_on(server: Server, releases: str, waiting: bool, kept: Path, held: bool) -> None:
     response = server.post("/operator/datasets/lib/erase", AGAIN)
+    if releases in DAMAGED:
+        assert response.status_code == 500, response.text
+        assert [found["code"] for found in response.json()["refusals"]] == ["INTERNAL_ERROR"]
+        assert (kept.exists(), server.store.db.upload_pending("lib")) == (held, held)
+        return
     refusal = _refusal_of(releases, waiting)
     if refusal is None:
         assert response.status_code == 200, response.text
@@ -109,11 +147,27 @@ def _way_on(server: Server, releases: str, waiting: bool, kept: Path, held: bool
     else:
         [found] = response.json()["refusals"]
         said = "".join(part.get("text", part.get("data", "")) for part in found["message"])
-        words = "upload area is still to delete" if held else "uploads still to delete are deleted"
+        words = (
+            "the upload area is still to delete"
+            if held
+            else "every upload of the dataset is deleted, later ones included"
+        )
         whole = releases == "the latest names the key in a coverage table"  # ends as a sentence
-        became = f"only. The {words}." if whole else f"; the {words}"
+        became = f"only. {words[0].upper()}{words[1:]}." if whole else f"; {words}"
         assert (found["code"], said.endswith(became)) == (refusal, True), said
+        if not held:
+            _as_without_a_record(server, found["message"], refusal)
     assert (kept.exists(), server.store.db.upload_pending("lib")) == (held, held)
+
+
+def _as_without_a_record(server: Server, said: list[dict[str, str]], refusal: str) -> None:
+    """The same call again, nothing now recorded as still to delete, gives the same segments but
+    the last: what is data stays data."""
+    again = server.post("/operator/datasets/lib/erase", AGAIN)
+    [found] = again.json()["refusals"]
+    assert said[:-1] == found["message"]
+    if refusal == "INVALID_KEY":
+        assert any("data" in part for part in found["message"])
 
 
 @pytest.mark.parametrize(
@@ -172,7 +226,7 @@ def test_an_open_session_refuses_before_the_uploads_are_deleted(
     assert (kept.exists(), server.store.db.upload_pending("lib")) == (True, True)
 
 
-def test_a_release_whose_links_cannot_be_read_refuses_before_the_uploads_are_deleted(
+def test_a_release_whose_links_cannot_be_read_is_refused_after_the_uploads_are_deleted(
     server: Server, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held: set[str] = set()
@@ -185,4 +239,5 @@ def test_a_release_whose_links_cannot_be_read_refuses_before_the_uploads_are_del
     [found] = response.json()["refusals"]
     assert found["code"] == "ERASURE_BLOCKED"
     assert "link registry is incomplete" in response.text
-    assert (kept.exists(), server.store.db.upload_pending("lib")) == (True, True)
+    assert "every upload of the dataset is deleted, later ones included" in response.text
+    assert (kept.exists(), server.store.db.upload_pending("lib")) == (False, False)

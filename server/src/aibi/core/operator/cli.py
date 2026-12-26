@@ -961,7 +961,8 @@ def _erased(erased: ErasedOut) -> list[str]:
     if erased.uploads_pending:
         lines.append(
             "  the upload area is still to delete: once its files can be deleted, erase again "
-            "with --redact-only"
+            "with --redact-only, which also deletes every upload of the dataset, later ones "
+            "included"
         )
     return lines
 

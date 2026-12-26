@@ -216,7 +216,7 @@ def test_an_erasure_with_uploads_still_to_delete_says_how_to_finish(
         erased = done(run_cli("erase", "d", "sites", stdin='["s3"]'))
     assert erased.out.splitlines()[1:] == [
         "  the upload area is still to delete: once its files can be deleted, erase again "
-        "with --redact-only"
+        "with --redact-only, which also deletes every upload of the dataset, later ones included"
     ]
     again = done(run_cli("erase", "d", "sites", "--redact-only", stdin='["s3"]'))
     assert "upload area" not in again.out
