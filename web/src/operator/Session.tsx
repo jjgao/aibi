@@ -20,7 +20,7 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import type { ServerText } from "../api";
 import { type NotOffered, type Prepared, prepareDiscard, prepareTakeOver } from "../api/writes";
 import { Lined } from "../layout/Block";
-import { Behind, useBehind, useHeld } from "./Fate";
+import { useBehind, useHeld } from "./Fate";
 import { Heading, Press } from "./Focus";
 import { Sure } from "./Sure";
 import { WAITS, Way } from "./Ways";
@@ -44,7 +44,7 @@ export const NO_TAKE_OVER = {
   spent: "A take-over was sent from this reading of the dataset already. Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
   locked: "Not offered: this page is locked.",
   node: "Not offered: this session is not one of the dataset's state on this page. Read the dataset again, and take the session over from there.",
-  behind: "Not offered: a write to this dataset has been sent since this was asked for. Read the dataset again, and take the session over from there.",
+  behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended. Read the dataset again, and take the session over from there.",
 } as const satisfies Readonly<Record<NotOffered<"take_over">["why"], string>>;
 
 /** Why a discard is not offered: fixed. `more` and `not-whole` are followed by what waits until the session
@@ -56,7 +56,7 @@ export const NO_DISCARD = {
   spent: "A discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
   locked: "Not offered: this page is locked.",
   node: "Not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
-  behind: "Not offered: a write to this dataset has been sent since these changes were asked for. Read the dataset again, and what the draft changes from there.",
+  behind: "Not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
 } as const satisfies Readonly<Record<NotOffered<"discard">["why"], string>>;
 
 /** The confirmation of a prepared write, under its heading. */
@@ -119,14 +119,13 @@ function TakeOver({ state }: { readonly state: State }): ReactElement | null {
 }
 
 /** What may be done with the open session of a dataset, beside the dataset's own state: nothing beside one
- * asked for before a write ended, and nothing where no session is open. `onChanges` reads what the draft
- * changes. */
+ * asked for before a write ended, which `Session` (`Datasets.tsx`) says of it, and nothing where no session is
+ * open. `onChanges` reads what the draft changes. */
 export function SessionActs({ state, session, onChanges }: { readonly state: State; readonly session: NonNullable<State["session"]>; readonly onChanges: () => void }): ReactElement {
   const behind = useBehind(state);
   const held = useHeld(session);
   return (
     <>
-      <Behind answer={state} what="state" />
       {behind ? null : (
         <p>
           <button type="button" onClick={onChanges}>
@@ -187,7 +186,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
     );
   }
   if (behind) {
-    return <Behind answer={listing} what="changes" />;
+    return <p className="state">{NO_DISCARD.behind}</p>;
   }
   if (!held) {
     return <p className="state">{NO_DISCARD["not-held"]}</p>;

@@ -15,7 +15,10 @@
  * pages read, or of any other status is recorded nowhere): the nodes at the feeds' paths of that
  * operation, and its root, and only those, are stamped with their `Origin` (the operation, the path, the
  * dataset the request's route named, the client's era and the turn at which the request left). An answer
- * whose own `dataset` is not the one its request named is stamped nowhere (D464, D465). Recording only there keeps the cost off
+ * whose own `dataset` is not the one its request named is stamped nowhere (D464, D465). The list of every
+ * dataset feeds nothing and its route names none: each element of it is stamped with the dataset that the
+ * element itself names, so that a session shown from it is known to be behind a write as any other is (D465).
+ * Recording only there keeps the cost off
  * every other answer and off every other node (the queue's notes, a field's counts) and shrinks
  * what a mistake could stamp. `recorder` is `client.ts`'s alone (the lint's table of the
  * internals of `src/api/`).
@@ -81,9 +84,9 @@ export type TextFeedName = keyof typeof TEXT_FEEDS;
 /** A release's manifest, a draft's id or a listing's state: `sha256:` and 64 lower-case hexadecimal digits. */
 export const DIGEST_FORM = Object.freeze(/^sha256:[0-9a-f]{64}$/u);
 
-/** What `send` knows of a request beside its answer: the dataset its route named, the client's
- * era and the turn at which it left (`Origin`). */
-export type Tag = Omit<Origin, "operation" | "path">;
+/** What `send` knows of a request beside its answer: the dataset its route named, `null` where it named none,
+ * the client's era and the turn at which it left (`Origin`). */
+export type Tag = Omit<Origin, "operation" | "path" | "dataset"> & { readonly dataset: string | null };
 
 type JsonRecord = { readonly [member: string]: JsonOut };
 
@@ -120,30 +123,44 @@ export function nodesAt(root: JsonOut, path: string): JsonRecord[] {
   return current.filter(isRecord);
 }
 
-/** The paths an operation's answer is stamped at, each once: its feeds', of both tables, and its root; none
- * for an operation that feeds nothing. */
+/** The paths an operation's answer is stamped at, each once: its feeds', of both tables, and its root; of the
+ * list of datasets each element, which feeds nothing; none for any other operation that feeds nothing. */
 export function pathsOf(operation: OperationId): readonly string[] {
+  if (operation === "datasets") {
+    return ["datasets[]"];
+  }
   const feeds: readonly Feed[] = [...Object.values(FEEDS), ...Object.values(TEXT_FEEDS)];
   const paths = feeds.filter((feed) => feed.operation === operation).map((feed) => feed.path);
   return paths.length === 0 ? [] : [...new Set(["", ...paths])];
 }
 
-/** The hook that stamps an answer's nodes at the paths its operation feeds, `null` for an
- * operation that feeds nothing (no hook, no cost). An answer whose own `dataset` is not the one its
+/** The dataset a node names, `null` where it owns none. */
+function ownDataset(node: JsonOut): string | null {
+  const own = isRecord(node) && Object.hasOwn(node, "dataset") ? node["dataset"] : null;
+  return typeof own === "string" ? own : null;
+}
+
+/** The hook that stamps an answer's nodes at the paths of its operation (`pathsOf`), `null` for an
+ * operation that has none (no hook, no cost). An answer whose own `dataset` is not the one its
  * request named is not stamped at all (D464, D465): its nodes feed writes, which go to the dataset asked for
- * while the screen that confirms one shows the answer's. */
+ * while the screen that confirms one shows the answer's. Where the request named none, each node is stamped
+ * with the dataset it names itself, and one that names none is not stamped. */
 export function recorder(operation: OperationId, tag: Tag): ((root: JsonOut) => void) | null {
   const paths = pathsOf(operation);
   if (paths.length === 0) {
     return null;
   }
   return (root) => {
-    if (!isRecord(root) || !Object.hasOwn(root, "dataset") || root["dataset"] !== tag.dataset) {
+    const { dataset: asked, era, turn } = tag;
+    if (asked !== null && ownDataset(root) !== asked) {
       return;
     }
     for (const path of paths) {
       for (const node of nodesAt(root, path)) {
-        stamp(node, { operation, path, ...tag });
+        const dataset = asked ?? ownDataset(node);
+        if (dataset !== null) {
+          stamp(node, { operation, path, dataset, era, turn });
+        }
       }
     }
   };
@@ -228,8 +245,8 @@ export function digestAt(node: JsonOut, position: TextFeedName, era: object): Fe
   return typeof found === "string" && DIGEST_FORM.test(found) ? { dataset, digest: found, node: fed.node } : "member";
 }
 
-/** What a node of this era was read from: the dataset its request named and the turn at which the request
- * left; `null` for any other value (D465). */
+/** What a node of this era was read from: the dataset its request named (or, of the list of datasets, the one it
+ * names) and the turn at which the request left; `null` for any other value (D465). */
 export function askedAt(node: JsonOut, era: object): { readonly dataset: string; readonly turn: number } | null {
   const origin = originOf(node);
   return origin?.era === era ? { dataset: origin.dataset, turn: origin.turn } : null;

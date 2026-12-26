@@ -21,6 +21,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Curator, LockReason, Outcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
 import type { OpenSession, ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -361,14 +364,15 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     "dataset_state session": "origin",
     "queue proposals[]": "origin",
     "session_changes next": "origin",
-    // The answer itself, of which the screens ask what the client knows (D465).
+    // The answer itself, and each dataset of the list, of which the screens ask what the client knows (D465).
+    "datasets datasets[]": "origin",
     "dataset_state ": "origin",
     "queue ": "origin",
     "session_changes ": "origin",
   };
 
   it.each([
-    ["readDatasets", 0, 0],
+    ["readDatasets", 0, 1],
     ["readDataset", 2, 2],
     ["readQueue", 0, 3],
     ["readQueueAt", 0, 3],

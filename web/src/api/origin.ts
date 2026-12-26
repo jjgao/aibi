@@ -5,7 +5,8 @@
  * changes) is stamped with its `Origin` as it is decoded, before it is frozen, and the flows that send
  * one (`curator.ts`'s `takeOver`, `rejectProposal`, `acceptProposal`, `queueAt`, `changes`, `discard`)
  * read it back and refuse a node without one, or with another. The root of each of those answers is
- * stamped as well, so that an answer that lists nothing still says when it was asked for.
+ * stamped as well, so that an answer that lists nothing still says when it was asked for, and so is each
+ * dataset of the list of them, which feeds nothing.
  *
  * **A private-field brand, not a map.** The origin is held in an ES private field, `#origin`, that
  * a return-override class adds to the node itself (the base constructor returns its argument, so
@@ -29,7 +30,7 @@
 import type { OperationId } from "./route";
 
 /** Where a node was decoded: the operation and the path of its answer (`""`, the root), the dataset the
- * request's route named, the operator client's era (its epoch, an object a lock, a forget or an unlock
+ * request's route named (of the list of datasets, whose route names none, the one the node names), the operator client's era (its epoch, an object a lock, a forget or an unlock
  * replaces: a node of an earlier epoch, or of another client, is of another era), and the turn of the
  * client's clock at which the request left (D465: `curator.ts`'s `behind`). Recorded for 2xx answers
  * alone. */

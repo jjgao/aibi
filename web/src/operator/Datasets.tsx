@@ -18,10 +18,11 @@ import type { ReactElement } from "react";
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
+import { Behind } from "./Fate";
 import { Paged } from "./Paged";
 import { SessionActs } from "./Session";
-
 import { WAITS } from "./Ways";
+
 /** A dataset's state, as its own read and the list's give it. */
 export type State = ReadAnswer<"dataset_state">;
 
@@ -54,15 +55,21 @@ function Latest({ state }: { readonly state: State }): ReactElement {
   );
 }
 
-/** The open session and who opened it, or that there is none. */
+/** The open session and who opened it, or that there is none; and, of a state asked for before a write to its
+ * dataset ended, that it was: every place that shows a session shows it by this (D465). */
 export function Session({ state }: { readonly state: State }): ReactElement {
   const session = state.session;
-  return session === null ? (
-    <p className="session">{WORDS.noSession}</p>
-  ) : (
-    <p className="session open">
-      Open session <Num value={session.session} />, opened by <Lined value={session.opened_by} />. {WORDS.waits}
-    </p>
+  return (
+    <>
+      {session === null ? (
+        <p className="session">{WORDS.noSession}</p>
+      ) : (
+        <p className="session open">
+          Open session <Num value={session.session} />, opened by <Lined value={session.opened_by} />. {WORDS.waits}
+        </p>
+      )}
+      <Behind answer={state} what="state" />
+    </>
   );
 }
 

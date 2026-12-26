@@ -24,16 +24,16 @@
  *
  * **The queue as of a release and a draft's changes** send an id or a digest back, so each takes the boxed
  * node it is read from and nothing else: an element of a dataset state's `labels[]`, and its `session`. As an
- * answer is walked, each boxed node at a path the client stamps (`provenance.ts`'s `pathsOf`: a feed's, or
- * the root) is linked to the decoded node it was made from (`link.ts`), and
+ * answer is walked, each boxed node at a path the client stamps (`provenance.ts`'s `pathsOf`: a feed's,
+ * the root, or a dataset of the list) is linked to the decoded node it was made from (`link.ts`), and
  * the read hands the client that node, `null` for a value that has none: the client's own check
  * (D425: `node`, `origin`, `stale`, `member`, `id`) decides, and names the dataset by the node's
  * origin. A dataset of the list (`readDatasets`) is no dataset's state: its labels are not linked,
  * because D425 records no origin there, and are refused as `node`.
  *
  * The roots are linked for `writes.ts` (D464, D465): it holds that the proposal it is given to
- * reject is one of the queue it is shown with, asks of a state or a listing whether it is behind a write,
- * and sends a discard from the listing it shows.
+ * reject is one of the queue it is shown with, asks of a state (one of the list's too) or a listing whether
+ * it is behind a write, and sends a discard from the listing it shows.
  *
  * This module imports the page's operator client, so it is the operator entry's alone, as its table is
  * (the build's gate).

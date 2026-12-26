@@ -125,16 +125,15 @@ describe("what became of a write", () => {
     page.end();
   });
 
-  it("the queue read before a rejection ended says so, and one read after it does not", async () => {
+  it("the queue read before a rejection ended says so, and so does the session's state beside it, and none read after it does", async () => {
     const page = server();
     const shown = await atQueue(page, () => reply(200, REJECTED));
-    const behind = (): number => shown.container.querySelectorAll(".behind").length;
-    expect(behind()).toBe(0);
+    const behind = (): string[] => [...shown.container.querySelectorAll(".behind")].map((one) => one.textContent);
+    expect(behind()).toEqual([]);
     await reject(shown);
-    expect(behind()).toBe(1);
-    expect(shown.container.querySelector(".behind")?.textContent).toBe(BEHIND.queue);
+    expect(behind()).toEqual([BEHIND.state, BEHIND.queue]);
     await press(shown.container, AGAIN.reject);
-    expect(behind()).toBe(0);
+    expect(behind()).toEqual([]);
     page.end();
   });
 

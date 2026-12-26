@@ -23,7 +23,7 @@ import * as routes from "../../src/api/generated/routes";
 import { isRequestIdText, requestId } from "../../src/api/ids";
 import type { JsonOut } from "../../src/api/json";
 import { type Origin, originOf, stamp, UNSTAMPABLE } from "../../src/api/origin";
-import { digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS } from "../../src/api/provenance";
+import { askedAt, digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS } from "../../src/api/provenance";
 import { kindOf } from "../../src/api/text";
 import { holds } from "./holds";
 
@@ -262,8 +262,8 @@ const FEED_OF: Readonly<Record<Method, { readonly operation: string; readonly pa
 };
 
 /** Every path an operation's answer is recorded at, by the oracle: the feeds', and the answer itself (D465),
- * whose dataset and turn the screens ask of. */
-const RECORDED: Readonly<Record<string, readonly string[]>> = { dataset_state: ["", "session", "labels[]"], queue: ["", "proposals[]"] };
+ * whose dataset and turn the screens ask of; and each dataset of the list, which feeds nothing. */
+const RECORDED: Readonly<Record<string, readonly string[]>> = { datasets: ["datasets[]"], dataset_state: ["", "session", "labels[]"], queue: ["", "proposals[]"] };
 
 /** Every object a decoded value holds (records, lists and boxes, the root included), each with its
  * path (`a.b[]`) and the raw JSON at the same place (the oracle's own parse). */
@@ -967,7 +967,6 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
     expect(() => {
       hook(plain);
     }).toThrow(new TypeError(UNSTAMPABLE));
-    expect(recorder("datasets", { dataset: "d", era: {}, turn: 0 })).toBe(null);
     expect(recorder("curation_queue", { dataset: "d", era: {}, turn: 0 })).toBe(null);
   });
 
@@ -987,6 +986,25 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
     expect(pick(pick(root, "next"), "state")).toBe(pick(root, "state"));
     expect([digestAt(root, "SessionEnd.expected", era), digestAt(root, "SessionEnd.state", era)]).toMatchObject([{ dataset: "d", digest: pick(root, "draft") }, { dataset: "d", digest: pick(root, "state") }]);
     expect(pick(root, "draft")).not.toBe(pick(root, "state"));
+  });
+
+  it("each dataset of the list is stamped with its own name and nothing else of it, and one that names none is not (D465)", () => {
+    const era = {};
+    const text = '{"datasets":[{"dataset":"d","latest":1,"labels":[{"label":1}],"session":{"session":3,"dataset":"x"}},{"dataset":"e","session":null},{"session":{"session":4}},{"dataset":7},{"dataset":null}]}';
+    const root = decode(text, recorder("datasets", { dataset: null, era, turn: 5 }) ?? undefined);
+    const stamped = walk(root, JSON.parse(text) as Raw).filter(({ node }) => originOf(node) !== null);
+    expect(stamped.map(({ path: at, node }) => [at, originOf(node)])).toEqual(["d", "e"].map((dataset) => ["datasets[]", { operation: "datasets", path: "datasets[]", dataset, era, turn: 5 }]));
+    expect([0, 1, 2].map((at) => askedAt(pick(root, "datasets", at), era))).toEqual([{ dataset: "d", turn: 5 }, { dataset: "e", turn: 5 }, null]);
+    expect([askedAt(root, era), askedAt(pick(root, "datasets", 0), {})]).toEqual([null, null]);
+    // It feeds no request: neither the session's number nor its draft is given back from it.
+    expect([idAt(pick(root, "datasets", 0), "TakeOver.session", era), digestAt(pick(root, "datasets", 0), "TakeOver.expected", era), idAt(pick(root, "datasets", 0, "session"), "TakeOver.session", era)]).toEqual(["origin", "origin", "node"]);
+  });
+
+  it("an answer to a request that named a dataset is stamped nowhere where it names another, or none", () => {
+    for (const named of ['"dataset":"e",', '"dataset":null,', ""]) {
+      const root = decode(`{${named}"session":{"dataset":"d","session":3}}`, recorder("dataset_state", { dataset: "d", era: {}, turn: 0 }) ?? undefined);
+      expect([originOf(root), originOf(pick(root, "session"))], named).toEqual([null, null]);
+    }
   });
 
   it("nodesAt is rooted: a node of the same name deeper down is not at the path", () => {

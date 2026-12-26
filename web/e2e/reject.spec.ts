@@ -125,7 +125,8 @@ test("an operator rejects a proposal: all of it shown, one request, one entry in
   await page.keyboard.press("Enter");
   await expect(fate(page).getByRole("status")).toHaveText(DONE);
   await expect(fate(page).getByRole("heading")).toBeFocused();
-  await expect(page.locator(".behind")).toBeVisible();
+  // The queue, and the state of the session beside it.
+  await expect(page.locator(".behind")).toHaveCount(2);
   expect(await open(request, origin)).not.toContain(id);
   expect(rejections(servers().bundles[bundle], id)).toEqual([`operator:${NAME}`]);
   await fate(page).getByRole("button", { name: "Read the queue again" }).click();

@@ -274,15 +274,14 @@ export interface Asked {
 }
 
 /** The hook that records the provenance of an answer's nodes (D425): for a 2xx answer that
- * `send` read (`asked` given) to a route that names a dataset, `provenance.ts`'s recorder of the
- * route's operation; for anything else none, so that an answer `exchange` read, or one of any other
- * status, carries no origin. */
+ * `send` read (`asked` given), `provenance.ts`'s recorder of the route's operation and of the dataset the
+ * route names, if it names one; for anything else none, so that an answer `exchange` read, or one of any
+ * other status, carries no origin. */
 function recording(route: Route, status: number, asked: Asked | null): ((root: JsonOut) => void) | undefined {
-  const dataset = datasetOf(route);
-  if (asked === null || dataset === null || status < 200 || status > 299) {
+  if (asked === null || status < 200 || status > 299) {
     return undefined;
   }
-  return recorder(route.operation, { dataset, era: asked.era, turn: asked.turn }) ?? undefined;
+  return recorder(route.operation, { dataset: datasetOf(route), era: asked.era, turn: asked.turn }) ?? undefined;
 }
 
 /** The answer to a sent request: refused unread if it is not JSON (by its type), else read

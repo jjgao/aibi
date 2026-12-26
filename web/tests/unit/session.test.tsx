@@ -133,7 +133,6 @@ describe("a session on the page", () => {
     const shown = await acts(before);
     await act(takeOver);
     expect(names(shown.container)).toEqual([]);
-    expect(shown.container.querySelector(".behind")?.textContent).not.toBeUndefined();
     shown.unmount();
     operator.forget();
     // Larger than the page shows for one confirmation.
@@ -195,7 +194,7 @@ describe("a session on the page", () => {
       expect(await shownOf(await readListing(state))).toBe(bare(NO_DISCARD["not-held"]));
     }
     await act(takeOver);
-    expect(await shownOf(listing)).not.toContain(DISCARD);
+    expect(await shownOf(listing)).toBe(bare(NO_DISCARD.behind));
     page.end();
   });
 

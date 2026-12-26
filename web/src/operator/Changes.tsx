@@ -9,7 +9,8 @@
  * here; and a change larger than the server lists by its place and its size, with where its values are to be
  * had. The page reads the first page alone, since more than one is over what one confirmation shows.
  *
- * The discard of the session stands at the end (`Session.tsx`), where the changes have been read.
+ * A listing asked for before a write to the dataset ended says so before anything it lists. The discard of the
+ * session stands at the end (`Session.tsx`), where the changes have been read.
  */
 import type { ReactElement } from "react";
 
@@ -19,6 +20,7 @@ import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
 import { keyOf } from "../layout/key";
 import { Paged } from "./Paged";
+import { Behind } from "./Fate";
 import { Evidence, Place } from "./Proposals";
 import { Discard } from "./Session";
 import { SAID } from "./Sure";
@@ -165,6 +167,7 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
       <p>{WORDS.draft}</p>
       {more ? (
         <>
+      <Behind answer={listing} what="changes" />
           <p className="truncated">
             {WORDS.more} This page shows <ChangesHere listing={listing} /> of <Num value={listing.total} /> changes.
           </p>
