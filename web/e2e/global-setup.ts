@@ -2,14 +2,15 @@
  * Start what the matrix needs, and give back how to stop it: the real `aibi-server` (the
  * server's own virtual environment, `server/.venv`, which `uv sync` makes) serving each built
  * bundle (`dist/` and `dist-e2e/`, built before) on a free loopback port, with a temporary
- * configuration whose rates are raised so that reloads meet no limit (`token_failures` too: the
+ * configuration whose rates are raised so that reloads meet no limit (`token_failures` and `proposals` too: the
  * matrix spends it, D423); and another site's pages on another port. For the operator matrix
  * (D423): each main server holds the datasets `DATASETS` (the lending library and small CSV
  * datasets, one for each test that opens a session, since tests run in parallel; the orchard and
  * the hostile headers and a hostile file name for the catalogue and dataset screens, D431 and
  * D440), imported
  * through the operator router; a server of each bundle keeps the default `token_failures` limit
- * (`limits`), and one more end-to-end server is there to be killed (`mortal`). Each server is
+ * (`limits`), and one more end-to-end server is there to be killed (`mortal`), as is one of the
+ * production build under a write (`falls`, D464). Each server is
  * started, and stopped, by its own PID.
  *
  * **The curator token** `aibi-server new-token` makes is never printed: its hash goes into each
@@ -40,9 +41,9 @@ const FIXTURES = path.join(WEB, "..", "fixtures");
  * catalogue and dataset screens (D431), the orchard (`fixtures/orchard`) and the hostile headers
  * (`fixtures/hostile`, with a second file made here: a hostile file name, a table's label, D440),
  * and, for the result screen (D435), the hostile values (`fixtures/hostile_values`), each without
- * its README; for the operator screens (D462), a dataset that is given proposals and one whose only
- * release is withdrawn. */
-export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone"] as const;
+ * its README; for the operator screens (D462), a dataset that is given proposals one whose only
+ * release is withdrawn, and one whose proposals are rejected (D464). */
+export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects"] as const;
 
 /** The datasets copied from a directory of `fixtures/` of the same name. */
 const COPIED: ReadonlySet<string> = new Set(["library", "orchard", "hostile", "hostile_values"]);
@@ -103,7 +104,7 @@ function configuration(scratch: string, name: string, bundle: Bundle, port: numb
       `api = ${RATE}`,
       `page = ${RATE}`,
       `assets = ${RATE}`,
-      ...(rates === "raised" ? [`operator = ${RATE}`, `token_failures = ${RATE}`] : []),
+      ...(rates === "raised" ? [`operator = ${RATE}`, `token_failures = ${RATE}`, `proposals = ${RATE}`] : []),
       "[curator]",
       `token_hash = "${hash}"`,
       "[storage]",
@@ -153,11 +154,11 @@ async function ready(origin: string, child: ChildProcess, log: string): Promise<
 /** The datasets of `DATASETS`, imported into a server through the operator router with the
  * token (Node's `fetch` sends fetch metadata, so it is a browser's request: it fetches the CSRF
  * token first). */
-async function importDatasets(origin: string, imports: string, token: string): Promise<void> {
+async function importDatasets(origin: string, imports: string, token: string, datasets: readonly string[] = DATASETS): Promise<void> {
   const credentials = { Authorization: `Bearer ${token}`, "Aibi-Operator": "e2e-setup" };
   const csrf = await fetch(`${origin}/operator/csrf`, { headers: credentials });
   const { csrf: key } = (await csrf.json()) as { csrf: string };
-  for (const dataset of DATASETS) {
+  for (const dataset of datasets) {
     const source = path.join(imports, dataset);
     if (COPIED.has(dataset)) {
       cpSync(path.join(FIXTURES, dataset), source, { recursive: true, filter: (from) => !from.endsWith(".md") && path.basename(from) !== "formats" });
@@ -211,7 +212,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const secretsFile = path.join(secrets, "seen");
     writeFileSync(tokenFile, token, { mode: 0o600 });
     writeFileSync(secretsFile, "", { mode: 0o600 });
-    const start = async (name: string, bundle: Bundle, rates: Rates): Promise<{ served: { origin: string; dir: string; port: number }; pid: number }> => {
+    const start = async (name: string, bundle: Bundle, rates: Rates): Promise<{ served: { origin: string; dir: string; port: number; db: string }; pid: number }> => {
       const port = await freePort();
       if (run.closing()) {
         throw new Error("The end-to-end setup was interrupted");
@@ -224,19 +225,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       children.push(child);
       const origin = `http://127.0.0.1:${String(port)}`;
       await ready(origin, child, log);
-      return { served: { origin, dir: BUNDLES[bundle], port }, pid: child.pid ?? 0 };
+      return { served: { origin, dir: BUNDLES[bundle], port, db: path.join(scratch, name, "data", "app.db") }, pid: child.pid ?? 0 };
     };
-    const bundles = {} as Record<Bundle, { origin: string; dir: string; port: number }>;
-    const limits = {} as Record<Bundle, { origin: string; dir: string; port: number }>;
+    const bundles = {} as Record<Bundle, { origin: string; dir: string; port: number; db: string }>;
+    const limits = {} as Record<Bundle, { origin: string; dir: string; port: number; db: string }>;
     for (const bundle of ["prod", "e2e"] as const) {
       bundles[bundle] = (await start(bundle, bundle, "raised")).served;
       await importDatasets(bundles[bundle].origin, path.join(scratch, bundle, "imports"), token);
       limits[bundle] = (await start(`${bundle}-limits`, bundle, "limits")).served;
     }
     const mortal = await start("mortal", "e2e", "raised");
+    const falls = await start("falls", "prod", "raised");
+    await importDatasets(falls.served.origin, path.join(scratch, "falls", "imports"), token, ["rejects"]);
     const otherPort = await freePort();
     await new Promise<void>((resolve) => other.listen(otherPort, "127.0.0.1", () => { resolve(); }));
-    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, otherPort, tokenFile, secretsFile };
+    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls: { ...falls.served, pid: falls.pid }, otherPort, tokenFile, secretsFile };
     process.env[SERVERS_VARIABLE] = JSON.stringify(found);
   } catch (error) {
     // The error names a serve.log under the scratch directory (the log holds the token's hash,

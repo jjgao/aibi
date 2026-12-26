@@ -17,7 +17,7 @@ import { BoxedMap, entriesOf, isServerNumber, ServerText } from "../../src/api/b
 import { linkedOf } from "../../src/api/link";
 import { operator } from "../../src/api/operator";
 import { readDataset, type ReleaseLabel } from "../../src/api/reads";
-import { buttons, fixture, never, opened, press, queueJson, rereads, reply, served, server, settle } from "./operator-support";
+import { buttons, clearFates, fixture, never, opened, press, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -50,11 +50,14 @@ function parts(value: unknown, found = new Set<object>()): Set<object> {
   if (typeof node === "object" && node !== null) {
     parts(node, found);
   }
+  // A prepared write's parts are behind its getter.
+  parts(Reflect.get(value, "groups"), found);
   Object.values(value).forEach((member) => parts(member, found));
   return found;
 }
 
-/** The answers the screens of a page were given: what their `answer`, `state`, `value` and `label` props hold. */
+/** The answers the screens of a page were given: what their `answer`, `state`, `value` and
+ * `label` props hold, and a prepared write (`prepared`) and what became of one (`fate`). */
 function answersOf(container: Element): object[] {
   const key = Object.keys(container).find((name) => name.startsWith("__reactContainer$"));
   const found = new Set<object>();
@@ -68,7 +71,7 @@ function answersOf(container: Element): object[] {
     visited.add(fiber);
     const props: unknown = Reflect.get(fiber, "memoizedProps");
     if (typeof props === "object" && props !== null && typeof Reflect.get(fiber, "type") === "function") {
-      for (const name of ["answer", "state", "value", "label"]) {
+      for (const name of ["answer", "state", "value", "label", "prepared", "fate"]) {
         parts(Reflect.get(props, name), found);
       }
     }
@@ -119,14 +122,23 @@ function long(url: string): Response {
     return served(url);
   }
   const [first] = (JSON.parse(fixture("/operator/datasets/d/queue")) as { proposals: Record<string, unknown>[] }).proposals;
-  return reply(200, queueJson({ proposals: Array.from({ length: 25 }, (_, index) => ({ ...first, id: index + 1 })) }));
+  return reply(200, queueJson({ proposals: Array.from({ length: 25 }, (_, index) => ({ ...first, id: index + 1 })) }).replaceAll('"orchard"', '"d"'));
 }
+
+/** What a rejection is answered, by its case: every state a fate can have. */
+const REJECTIONS: Readonly<Record<string, (url: string) => Response | Promise<Response>>> = {
+  "being sent": never,
+  done: () => reply(200, '{"dataset":"d","proposal":1}'),
+  refused: () => reply(409, refusal("CONFLICT")),
+  "not made": (url) => (url.endsWith("/csrf") ? reply(500, "{}") : reply(403, refusal("CSRF_REQUIRED"))),
+  "of which nothing is known": () => reply(502, refusal("CONFLICT")),
+};
 
 /** The elements of the screens, found by a walk: jsdom keeps what a selector found, by the selector. */
 function elementsOf(container: Element): Element[] {
   const found: Element[] = [];
   const walk = (element: Element, inside: boolean): void => {
-    const within = inside || element.classList.contains("curation");
+    const within = inside || element.classList.contains("curation") || element.classList.contains("fate");
     if (within) {
       found.push(element);
     }
@@ -141,9 +153,9 @@ function elementsOf(container: Element): Element[] {
 /** A place opened, then its lock: how many parts of the answers shown there, and at every place on the way
  * (a release chosen at the dataset is what the queue as of it was asked with), and how many are held
  * after it. `keep` sees the last place's answers while they are shown. */
-async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number }> {
+async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined, rejection: readonly [string, ...string[]] | null = null): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number }> {
   const page = server();
-  if (place === "a queue's later entries") {
+  if (place === "a queue's later entries" || rejection !== null) {
     page.answer = long;
   }
   const shown = await opened();
@@ -172,7 +184,15 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
       }
     }
   };
-  const ways = PLACES[place] ?? [];
+  const ways = [...(PLACES[place] ?? []), ...(rejection?.slice(1) ?? [])];
+  const answer = REJECTIONS[rejection?.[0] ?? ""];
+  if (answer !== undefined) {
+    let sent = false;
+    page.answer = (url) => {
+      sent ||= url.endsWith("/reject");
+      return url.endsWith("/reject") || (sent && url.endsWith("/csrf")) ? answer(url) : long(url);
+    };
+  }
   for (const words of ways) {
     take(() => undefined);
     await press(shown.container, words);
@@ -193,6 +213,7 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   const left = await alive(references);
   const elementsLeft = await alive(elements);
   page.end();
+  clearFates();
   return { taken: references.length, left, focused, elements: elements.length, elementsLeft };
 }
 
@@ -211,6 +232,21 @@ describe("what a lock leaves for the collector", () => {
         expect(elementsLeft).toBe(0);
       });
     }
+  }
+
+  // The confirmation holds all of a proposal, made anew to be shown whole; a fate, the dataset's id and the
+  // proposal's number. What a lock leaves of either is a word (`fates.past`).
+  for (const [name, ways, tags] of [
+    ["a rejection that is asked for", ["Reject proposal 1…"], ["H2", "H2", "H3"]],
+    ...Object.keys(REJECTIONS).map((state) => [`a rejection ${state}`, ["Reject proposal 1…", "Reject this proposal"], ["H2", "H2", "H3", "H2"]] as const),
+  ] as const) {
+    it(`${name}: nothing of it is held`, async () => {
+      const { taken, left, focused, elementsLeft } = await locked("queue", false, () => undefined, [name.replace("a rejection ", ""), ...ways]);
+      expect(taken).toBeGreaterThan(40);
+      expect(left).toBe(0);
+      expect(focused).toEqual(tags);
+      expect(elementsLeft).toBe(0);
+    });
   }
 
   it("control: an answer kept in a module's variable is held, all of it", async () => {
