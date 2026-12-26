@@ -561,6 +561,7 @@ const COMPILE: readonly (readonly [string, string, readonly number[]])[] = [
 describe("(c) the five positions are RequestId, and nothing but the grammar makes one (m6, n7)", () => {
   it("in the generated types, the four ids and the page's start (D463) alone are RequestId", () => {
     expect(requestIds(real)).toEqual([
+      "accept_preview.parameters.path.proposal",
       "change.requestBody.content.application/json.edits[].proposal",
       "queue.parameters.query.release",
       "reject.parameters.path.proposal",
