@@ -674,12 +674,14 @@ def test_an_answer_larger_than_the_limit_is_refused_and_never_cut(
     size = len(desk.preview(number).model_dump_json().encode())
     monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", size)
     assert desk.preview(number).changes
-    monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", size - 1)
-    [found] = refused(lambda: desk.preview(number))
-    assert found.code == "LIMIT_EXCEEDED"
-    assert found.limit is not None
-    assert (found.limit.name, found.limit.max) == ("changes_bytes", size - 1)
-    assert "x" * 20 not in found.model_dump_json()
+    # A page of the draft's changes sends a change that is larger by itself without its values.
+    for bound in (size - 1, 100):
+        monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", bound)
+        [found] = refused(lambda: desk.preview(number))
+        assert found.code == "LIMIT_EXCEEDED"
+        assert found.limit is not None
+        assert (found.limit.name, found.limit.max) == ("changes_bytes", bound)
+        assert "x" * 20 not in found.model_dump_json()
 
 
 # --- The content an accept names ------------------------------------------------------------------
