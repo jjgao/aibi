@@ -1,8 +1,9 @@
 /**
  * After a lock nothing holds an operator's answer: the cases (D462, R97), which `operator-gc.test.ts` runs in
  * a process started with `--expose-gc` and which no other run collects (the name is no test's). A `WeakRef`
- * to every node of what each place shows, taken while it is shown; then the lock, a forced collection,
- * and every one of them is gone. It is the half no scan can see: a closure, a store, the tab's queue of
+ * to every node of what each place shows, and to every element that shows it (a kept heading would hold
+ * the dataset's id as its text), taken while it is shown; then the lock, a forced collection, and every one
+ * of them is gone. The headings and the entries that took the focus are among them, and are counted. It is the half no scan can see: a closure, a store, the tab's queue of
  * calls, the link of a release to its decoded node.
  *
  * The controls: an answer kept in a module's variable, all of which is held; and one release kept from a
@@ -16,7 +17,7 @@ import { BoxedMap, entriesOf, isServerNumber, ServerText } from "../../src/api/b
 import { linkedOf } from "../../src/api/link";
 import { operator } from "../../src/api/operator";
 import { readDataset, type ReleaseLabel } from "../../src/api/reads";
-import { buttons, never, opened, press, rereads, server, settle } from "./operator-support";
+import { buttons, fixture, never, opened, press, queueJson, rereads, reply, served, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -93,22 +94,65 @@ async function alive(references: readonly WeakRef<object>[]): Promise<number> {
   return last;
 }
 
+/** Give jsdom another element to hold: its document keeps the last pressed, the last focused and the last
+ * selected node for its selectors and its selection, and no browser's page can read them there. */
+function elsewhere(): void {
+  const other = document.body.appendChild(document.createElement("button"));
+  other.focus();
+  other.click();
+  document.querySelector("button:focus");
+  getSelection()?.removeAllRanges();
+  other.remove();
+}
+
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   list: [],
   dataset: ["Open d"],
   queue: ["Open d", "Queue"],
   "queue as of a release": ["Open d", "Queue as of release @2"],
+  "a queue's later entries": ["Open d", "Queue", "Show 20 more open proposals"],
 };
+
+/** A queue of 25 proposals, of which the page shows 20: the server's own first proposal, again and again. */
+function long(url: string): Response {
+  if (!url.endsWith("/queue")) {
+    return served(url);
+  }
+  const [first] = (JSON.parse(fixture("/operator/datasets/d/queue")) as { proposals: Record<string, unknown>[] }).proposals;
+  return reply(200, queueJson({ proposals: Array.from({ length: 25 }, (_, index) => ({ ...first, id: index + 1 })) }));
+}
+
+/** The elements of the screens, found by a walk: jsdom keeps what a selector found, by the selector. */
+function elementsOf(container: Element): Element[] {
+  const found: Element[] = [];
+  const walk = (element: Element, inside: boolean): void => {
+    const within = inside || element.classList.contains("curation");
+    if (within) {
+      found.push(element);
+    }
+    for (let child = element.firstElementChild; child !== null; child = child.nextElementSibling) {
+      walk(child, within);
+    }
+  };
+  walk(container, false);
+  return found;
+}
 
 /** A place opened, then its lock: how many parts of the answers shown there, and at every place on the way
  * (a release chosen at the dataset is what the queue as of it was asked with), and how many are held
  * after it. `keep` sees the last place's answers while they are shown. */
-async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined): Promise<{ readonly taken: number; readonly left: number }> {
+async function locked(place: string, pending: boolean, keep: (answers: readonly object[]) => void = () => undefined): Promise<{ readonly taken: number; readonly left: number; readonly focused: readonly string[]; readonly elements: number; readonly elementsLeft: number }> {
   const page = server();
+  if (place === "a queue's later entries") {
+    page.answer = long;
+  }
   const shown = await opened();
   const references: WeakRef<object>[] = [];
   // Each object once: the dataset's id is shown at every place, in the node the list gave.
   const counted = new WeakSet<object>();
+  // The page's elements, and which of them took the focus, by their tag and the way they were reached.
+  const elements: WeakRef<object>[] = [];
+  const focused: string[] = [];
   const take = (keeps: (answers: readonly object[]) => void): void => {
     const answers = answersOf(shown.container);
     keeps(answers);
@@ -116,6 +160,15 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
       if (!counted.has(answer)) {
         counted.add(answer);
         references.push(new WeakRef(answer));
+      }
+    }
+    for (const element of elementsOf(shown.container)) {
+      if (!counted.has(element)) {
+        counted.add(element);
+        elements.push(new WeakRef(element));
+        if (element === document.activeElement) {
+          focused.push(element.tagName);
+        }
       }
     }
   };
@@ -136,19 +189,26 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
     operator.forget();
   });
   await settle();
+  elsewhere();
   const left = await alive(references);
+  const elementsLeft = await alive(elements);
   page.end();
-  return { taken: references.length, left };
+  return { taken: references.length, left, focused, elements: elements.length, elementsLeft };
 }
 
 describe("what a lock leaves for the collector", () => {
   for (const place of Object.keys(PLACES)) {
     for (const pending of [false, true]) {
       it(`${place}, ${pending ? "with a read pending" : "read"}: nothing of an answer is held`, async () => {
-        const { taken, left } = await locked(place, pending);
+        const { taken, left, focused, elements, elementsLeft } = await locked(place, pending);
         // The list's one dataset: its record, its lists, its releases and their texts, their decoded nodes.
         expect(taken).toBeGreaterThanOrEqual(19);
         expect(left).toBe(0);
+        // Each place's heading took the focus as it was reached (the list's does not, as the page is unlocked),
+        // and the first of the later entries did.
+        expect(focused).toEqual((PLACES[place] ?? []).map((words) => (words.startsWith("Show ") ? "DIV" : "H2")));
+        expect(elements).toBeGreaterThan(10);
+        expect(elementsLeft).toBe(0);
       });
     }
   }
@@ -162,6 +222,26 @@ describe("what a lock leaves for the collector", () => {
     expect(taken).toBeGreaterThan(left);
     expect(kept).not.toBeNull();
     kept = null;
+  });
+
+  it("control: a heading that took the focus, kept, is held, and let go is gone", async () => {
+    const page = server();
+    const shown = await opened();
+    await press(shown.container, "Open d");
+    // In a function of its own, so that nothing here holds the node but the variable.
+    const reference = ((): WeakRef<object>[] => {
+      kept = document.activeElement;
+      return kept instanceof HTMLHeadingElement && kept.textContent === "Dataset d" ? [new WeakRef(kept)] : [];
+    })();
+    act(() => {
+      operator.forget();
+    });
+    await settle();
+    elsewhere();
+    expect(await alive(reference)).toBe(1);
+    kept = null;
+    expect(await alive(reference)).toBe(0);
+    page.end();
   });
 
   it("control: one release kept is held with its decoded node, and nothing else", async () => {

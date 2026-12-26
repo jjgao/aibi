@@ -7,7 +7,8 @@
  * Mutants: a position shown raw through a title or an attribute; a kind, status or evidence shown by the
  * page's own opening of a box; a proposal's or a note's member missed by the sweep (the counts); a text
  * with a line feed shown in the page's own line at any one position, or a word of the page in its block;
- * evidence or a message in a block only where it holds a line feed.
+ * evidence or a message in a block only where it holds a line feed; a block with no name for a screen
+ * reader; an id, a pointer or a manifest cut, or any other text of the answers' shown whole.
  */
 import { describe, expect, it } from "vitest";
 
@@ -129,7 +130,46 @@ describe("a text with line feeds never stands in a line of the page's", () => {
   it("evidence and a note's message stand in a block of their own whatever they hold", async () => {
     // The answers' own texts here have no line feed; what else has none stands in the page's lines.
     const page = await render(<Queue answer={boxed("queue", QUEUE)} asOf />);
-    expect([...page.container.querySelectorAll(".block")].map((block) => block.textContent)).toEqual(["seen", "read", "Rows of visits"]);
+    const blocks = [...page.container.querySelectorAll(".block")];
+    expect(blocks.map((block) => block.textContent)).toEqual(["seen", "read", "Rows of visits"]);
+    // A screen reader speaks no border: each is a group, named by whose words are in it.
+    expect(blocks.map((block) => `${block.getAttribute("role") ?? ""}: ${block.getAttribute("aria-label") ?? ""}`)).toEqual(["group: text from the data", "group: text from the data", "group: message with text from the data"]);
     page.unmount();
   });
+});
+
+describe("what is shown whole and what is cut", () => {
+  it("cuts every text of the three answers at 2,000 code points but ids, pointers, manifests and a message's segments", async () => {
+    const LONG: Row = { name: "2,001 characters", text: `${"L".repeat(2000)}~`, raw: false };
+    /** Each position that shows the text, and whether all of it, or its first 2,000 characters and the cut's mark. */
+    const lengthsOf = async <T,>(value: T, make: (value: T) => React.ReactElement): Promise<string[]> => {
+      const lengths: string[] = [];
+      await leafSweep(value, make, OWN, CLASSES, [LONG], (at, row, container) => {
+        const texts = [...container.querySelectorAll("bdi.data")].map(({ textContent }) => textContent).filter((text) => text.includes("LL"));
+        const words = texts.length === 0 && container.textContent.includes("LL") ? [container.textContent.includes(row.text) ? "words whole" : "words cut"] : [];
+        const found = new Set([...words, ...texts.map((text) => (text === row.text ? "whole" : text === `${row.text.slice(0, -1)}…` ? "cut" : `another length: ${String(text.length)}`))]);
+        if (found.size > 0) {
+          lengths.push(`${at.join("/")}: ${[...found].join(", ")}`);
+        }
+        return [];
+      });
+      return lengths;
+    };
+    const list = boxed("datasets", JSON.stringify({ datasets: [STATE] }));
+    const state = boxed("dataset_state", JSON.stringify(STATE));
+    const queue = boxed("queue", QUEUE);
+    const STATE_SHOWN = ["dataset: whole", "labels/0/manifest: whole", "labels/0/status: cut", "labels/1/manifest: whole", "labels/1/status: cut", "session/opened_by: cut"];
+    expect(await lengthsOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)).toEqual(STATE_SHOWN.map((at) => `datasets/0/${at}`));
+    expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />)).toEqual(STATE_SHOWN);
+    expect(await lengthsOf(state, (value) => <Session state={value} />)).toEqual(["session/opened_by: cut"]);
+    const shown = await lengthsOf(queue, (value) => <Queue answer={value} asOf />);
+    // Every position the queue shows (the same as the spoof's above), and those of them that are whole.
+    expect(shown).toHaveLength(37);
+    expect(shown.filter((one) => !one.endsWith(": cut")).sort()).toEqual(
+      [
+        ...["dataset", "release", "fields/0/descriptor", "fields/0/pointer", "undeclared/0/descriptor", "undeclared/0/pointer", "proposals/0/descriptor", "proposals/0/pointer", "proposals/0/release", "notes/0/message/1/data"].map((at) => `${at}: whole`),
+        "notes/0/message/0/text: words whole",
+      ].sort(),
+    );
+  }, 60_000);
 });

@@ -3,7 +3,8 @@
  * its own (`operator-gc.config.ts`) in a process started with `--expose-gc`, which no process can be given
  * later; this test reads its report, each case by its name.
  *
- * Mutants: a module variable of the screens that keeps the last answer, or the last release; the shell
+ * Mutants: a module variable of the screens that keeps the last answer, or the last release, or the last
+ * node that was focused; the shell
  * keeping its children on a lock; the queue of calls keeping its settled stores, or a dropped one.
  */
 import { execFile } from "node:child_process";
@@ -16,8 +17,9 @@ import { expect, it } from "vitest";
 const WEB = path.join(import.meta.dirname, "../..");
 
 const CASES = [
-  ...["list", "dataset", "queue", "queue as of a release"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
+  ...["list", "dataset", "queue", "queue as of a release", "a queue's later entries"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
   "control: an answer kept in a module's variable is held, all of it",
+  "control: a heading that took the focus, kept, is held, and let go is gone",
   "control: one release kept is held with its decoded node, and nothing else",
 ];
 

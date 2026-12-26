@@ -112,6 +112,8 @@ describe("the operator screens, told and not seen", () => {
       buttons(shown.container, words)[0]?.focus();
       await press(shown.container, words);
       expect(document.activeElement, words).toBe(heading(shown));
+      // It takes the focus when it is given it, and is no stop of the tab key's.
+      expect(document.activeElement?.getAttribute("tabindex"), words).toBe("-1");
     }
     for (const { by, reads } of Object.values(PLACES)) {
       for (const words of by) {
@@ -126,6 +128,7 @@ describe("the operator screens, told and not seen", () => {
         expect(page.sent.length - sent, words).toBe(1);
         expect(document.activeElement, words).toBe(words === SESSION ? shown.container.querySelector(".beside h3") : heading(shown));
         expect(document.activeElement?.isConnected).toBe(true);
+        expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       }
       expect(session === null).toBe(reads.length === 1);
       if (by.length > 0) {

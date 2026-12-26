@@ -92,6 +92,7 @@ describe("a list a step at a time", () => {
         expect(entries().slice(0, before)).toEqual(kept);
         expect(entries().indexOf(document.activeElement ?? document.body), `${String(length)}, ${String(before)}`).toBe(before);
         expect(document.activeElement?.textContent).toBe(`m${String(before)}`);
+        expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       }
       page.unmount();
     }

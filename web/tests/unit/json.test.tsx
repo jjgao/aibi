@@ -13,7 +13,7 @@
  * no map, or missing; an empty list shown as nothing; a list of one shown as its item; every list, or
  * every map, flattened (its container without its role or its class); a map drawn as a list; items
  * without `listitem`; a list or a map without its first words, or without its last ones inside another;
- * an end said after the rest.
+ * an end said after the rest; a key or a string without its mark, or one mark around two of them.
  */
 import { describe, expect, it } from "vitest";
 
@@ -66,12 +66,14 @@ type Event =
   | { readonly on: "open"; readonly mark: Mark }
   | { readonly on: "close"; readonly mark: Mark; readonly end: string };
 
-/** The marks of a list, a map and an item in the text the two sides are compared by. */
+/** The marks of a list, a map and an item in the text the two sides are compared by; and of a text from
+ * data (`D`), which on the page is a background and a line under it. */
 type Mark = "L" | "M" | "I";
+const data = (text: string): string => `⟦D${cut(text)}D⟧`;
 
 /** What a text shows: whole, or its first 2,000 code points and the cut's mark. */
 const cut = (text: string): string => (Array.from(text).length > 2000 ? `${Array.from(text).slice(0, 2000).join("")}…` : text);
-const quoted = (text: string): string => `"${cut(text)}"`;
+const quoted = (text: string): string => `"${data(text)}"`;
 
 const item = (...events: readonly Event[]): Event[] => [{ on: "open", mark: "I" }, ...events, { on: "close", mark: "I", end: "" }];
 
@@ -88,7 +90,7 @@ function flat(tree: Tree, level = 1): Event[] {
       ? tree.l.flatMap((one) => item(...flat(one, level + 1)))
       : [...tree.m]
           .sort(([one], [two]) => (one < two ? -1 : 1))
-          .flatMap(([key, value]) => item({ on: "element", value: false, level, text: key, words: `${cut(key)}:` }, ...flat(value, level + 1)));
+          .flatMap(([key, value]) => item({ on: "element", value: false, level, text: key, words: `${data(key)}:` }, ...flat(value, level + 1)));
   const [mark, name] = "l" in tree ? (["L", "list"] as const) : (["M", "map"] as const);
   if (members.length === 0) {
     return [element(null, `an empty ${name}`)];
@@ -134,12 +136,15 @@ function expected(tree: Tree): string {
 
 const MARKS: Readonly<Record<string, Mark>> = { "list json-list": "L", "list json-map": "M", "listitem ": "I" };
 
-/** What a tree shows, as `expected` writes it: the words of its text nodes, and a mark at each element
- * with a role. A role or a class this test does not know is written as it is. */
+/** What a tree shows, as `expected` writes it: the words of its text nodes, a mark at each element with a
+ * role, and one at each text from data. A role or a class this test does not know is written as it is. */
 function structure(node: Node): string {
   const inside = [...node.childNodes].map(structure).join("");
   if (!(node instanceof HTMLElement)) {
     return node.nodeType === Node.TEXT_NODE ? (node.textContent ?? "") : inside;
+  }
+  if (node.matches("bdi.data")) {
+    return `⟦D${inside}D⟧`;
   }
   const role = node.getAttribute("role");
   if (role === null) {
@@ -171,9 +176,9 @@ describe("a JSON value", () => {
   it("R98: is shown in its structure and types, its maps sorted by name before anything is left out, and says where its bound ends", async () => {
     expect.hasAssertions();
     // The plan's own map: four texts that the engine keeps in another order than the page shows.
-    expect(await shown(m(["NA", w("null")], ["Dead", s("x")], ["99", n("9.0")], ["9", w("true")]))).toBe(bare(`a map: ⟦M ⟦I 9: true I⟧ ⟦I 99: 9.0 I⟧ ⟦I Dead: "x" I⟧ ⟦I NA: null I⟧ M⟧ ${BY_NAME}`));
-    expect(await shown(l(l(n("1")), m(["k", l()])))).toBe(bare(`a list: ⟦L ⟦I a list: ⟦L ⟦I 1 I⟧ L⟧ end of the list I⟧ ⟦I a map: ⟦M ⟦I k: an empty list I⟧ M⟧ end of the map I⟧ L⟧ ${BY_NAME}`));
-    expect(await shown(s("null"))).toBe('"null"');
+    expect(await shown(m(["NA", w("null")], ["Dead", s("x")], ["99", n("9.0")], ["9", w("true")]))).toBe(bare(`a map: ⟦M ⟦I ⟦D9D⟧: true I⟧ ⟦I ⟦D99D⟧: 9.0 I⟧ ⟦I ⟦DDeadD⟧: "⟦DxD⟧" I⟧ ⟦I ⟦DNAD⟧: null I⟧ M⟧ ${BY_NAME}`));
+    expect(await shown(l(l(n("1")), m(["k", l()])))).toBe(bare(`a list: ⟦L ⟦I a list: ⟦L ⟦I 1 I⟧ L⟧ end of the list I⟧ ⟦I a map: ⟦M ⟦I ⟦DkD⟧: an empty list I⟧ M⟧ end of the map I⟧ L⟧ ${BY_NAME}`));
+    expect(await shown(s("null"))).toBe('"⟦DnullD⟧"');
     expect(await shown(w("null"))).toBe("null");
     // Every value of one level, and of two, over the leaves: each kind beside each other, in both orders.
     for (const one of LEAVES) {
@@ -186,7 +191,7 @@ describe("a JSON value", () => {
     }
   });
 
-  it("tells any two values apart by its words alone, however they are nested", async () => {
+  it("tells any two values without a text of their own apart by its words alone, however they are nested", async () => {
     // Every list and map of one or two members, of every list and map of one or two members, over three
     // leaves; then lists alone to a third level, where an end left out would first be missed.
     const leaves = [n("1"), w("true"), l()];
@@ -204,6 +209,38 @@ describe("a JSON value", () => {
       said.set(words, text);
     }
     expect(said.size).toBe(trees.size);
+  }, 60_000);
+
+  it("tells any two values apart by its words and its marks, whatever their texts and keys spell", async () => {
+    // Texts and keys that spell what stands around them: quotes, a colon, a word, a list's and a map's own.
+    const SPELLED = ["", "1", "true", '"', '1""2', 'x"l: "y', 'k: "x', '": "', "a list:", "an empty list", "end of the list", "k:", REST];
+    const texts = SPELLED.map(s);
+    const pool = [...texts, n("1"), w("true"), l()];
+    const maps = SPELLED.flatMap((key) => [...pool.map((one) => m([key, one])), ...SPELLED.filter((other) => other > key).flatMap((other) => [m([key, s("x")], [other, s("y")]), m([key, l()], [other, n("1")])])]);
+    const pairs: readonly (readonly [Tree, Tree])[] = [
+      [l(s("1"), s("2")), l(s('1""2'))],
+      [m(["k", s("x")], ["l", s("y")]), m(["k", s('x"l: "y')])],
+      [m(["k", s("x")]), m(['k: "x', s("")])],
+      [l(l(s("a")), s("b")), l(l(s("a"), s("b")))],
+    ];
+    const trees = new Map([...pool, ...pool.flatMap((one) => [l(one), l(l(one)), ...pool.map((two) => l(one, two))]), ...maps, ...pairs.flat()].map((tree) => [json(tree), tree]));
+    expect(trees.size).toBeGreaterThan(600);
+    const said = new Map<string, string>();
+    const told = new Map<string, string>();
+    let alike = 0;
+    for (const [text, tree] of trees) {
+      const { structure: marked, words } = await rendered(tree);
+      expect(marked, text).toBe(expected(tree));
+      expect(said.get(marked) ?? text, `${text} reads as another value does`).toBe(text);
+      said.set(marked, text);
+      alike += told.has(words) ? 1 : 0;
+      told.set(words, text);
+    }
+    expect(said.size).toBe(trees.size);
+    // The words alone do not do it: a string may spell what stands between two (the marks are needed).
+    const [[one, other]] = pairs as readonly [readonly [Tree, Tree]];
+    expect((await rendered(one)).words).toBe((await rendered(other)).words);
+    expect(alike).toBeGreaterThan(0);
   }, 60_000);
 
   it("ends at each bound alone and at two together, at the element the bound names and at no other", async () => {

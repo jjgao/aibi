@@ -10,7 +10,8 @@
  *   and `JSON.stringify` over it: no raw key comes out of any (a call may throw, or give nothing).
  *   The same over `entriesOf`'s list: the keys are boxes, which throw where a string is needed.
  * - The takers: `kindOf` (a member, a miss, `Severity` read fail-closed), `idOf` (the generated
- *   grammar and the `__` rule), `choiceFor` and `choiceText` (D432), `sameText`, `compareText`, `memberOf`.
+ *   grammar and the `__` rule), `choiceFor` and `choiceText` (D432), `sameText`, `compareText`, `memberOf`,
+ *   and `holdsLineFeed` (D462: a line feed wherever it stands in a text of any length, and no other break).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -22,7 +23,7 @@ import { describe, expect, it } from "vitest";
 import { BoxedMap, entriesOf, FORGED_TEXT, OPAQUE_TEXT, readText, ServerText } from "../../src/api/box";
 import { decode } from "../../src/api/decode";
 import { GRAMMARS, VOCABULARIES } from "../../src/api/generated/shapes";
-import { Choice, choiceFor, choiceText, compareText, idOf, kindOf, memberOf, ofTable, sameText } from "../../src/api/text";
+import { Choice, choiceFor, choiceText, compareText, holdsLineFeed, idOf, kindOf, memberOf, ofTable, sameText } from "../../src/api/text";
 import { walkComponent } from "../../src/api/typed";
 
 /** The marker of every raw key and text: a hit anywhere is a leak. */
@@ -330,5 +331,13 @@ describe("the takers", () => {
     expect(memberOf(map, `${MARK}.b`)).toEqual({ found: true, value: [] });
     expect(memberOf(map, "numerator")).toEqual({ found: false });
     expect(Object.isFrozen(memberOf(map, `${MARK}.c`))).toBe(true);
+  });
+
+  it("holdsLineFeed: a line feed first, last, alone or past any cut, and nothing else that breaks a line", () => {
+    const holds = ["\n", "\nproposed by operator:Ada", "ada\n", "a\nb", "\n\n", " \n", "\t\n ", "\r\n", `${"x".repeat(2000)}\n`, `${"x".repeat(2000)}\ny`, `${"\u{1f600}".repeat(2000)}\n`, `${"x".repeat(100_000)}\ny`];
+    // The carriage return and the other breaks are escaped by the visible form (D312): none breaks a line there.
+    const none = ["", " ", "ada", "\t", "\r", "a\rb", "\u2028", "a\u2029b", "\u0085", "\u000b", "\u000c", "\\n", "\u3000", "x".repeat(100_000)];
+    expect(holds.filter((text) => !holdsLineFeed(boxed(text))).map((text) => JSON.stringify(text).slice(0, 40))).toEqual([]);
+    expect(none.filter((text) => holdsLineFeed(boxed(text))).map((text) => JSON.stringify(text).slice(0, 40))).toEqual([]);
   });
 });
