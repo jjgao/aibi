@@ -2,8 +2,8 @@
 D340's list; every script under ``.github/scripts`` that decides a job's result is run by exactly
 one step, as its exact command, whose result decides the job; each directory script's logic, and
 the mutation script's command line, are held against synthetic reports (the mutation script's logic
-is held by ``tests/packs/onco/test_retention_mutants.py``); and the core and other tests' steps
-select nothing of their own.
+is held by ``tests/packs/onco/test_retention_mutants.py``); the core and other tests' steps
+select nothing of their own, and no job that runs pytest selects through its environment.
 
 Each holder is a function that returns what is wrong, and a table of mutants (edits a mistake would
 make to the workflow, SPEC or a script) asserts that each is noticed, with the reason expected."""
@@ -909,30 +909,37 @@ TEST_RUNS = {
 ``tests/core/test_package.py``'s to hold."""
 ENVIRONMENT_WRITES = {
     "core": ['echo "AIBI_WORDING_BASE=${RUNNER_TEMP}/wording-base" >> "${GITHUB_ENV}"'],
-    "other": [],
 }
 """The lines of each job that may write the environment of later steps (D399's base wording)."""
 STEP_ENV = {ANNOTATION_STEP: {"OUTCOMES"}, "The base branch's wording (D374, D399)": {"BASE_REF"}}
 """The steps that may carry an ``env``, and its names."""
+JOB_ENV = {"mutation": {"AIBI_MUTANT_SHARD"}}
+"""The jobs running pytest that may carry an ``env``, and its names (D438's leg)."""
 USES = ("actions/checkout@", "astral-sh/setup-uv@")
 
 
 def _selection_violations(ci: str) -> list[str]:
-    """The core and other tests' steps run exactly ``TEST_RUNS``' commands, and nothing in their
-    jobs selects tests some other way: no step writes ``GITHUB_ENV`` or ``GITHUB_PATH`` but by
-    ``ENVIRONMENT_WRITES``, none names ``PYTEST_ADDOPTS``, none carries an ``env`` but by
-    ``STEP_ENV``, none uses an action but checkout and setup-uv, and the job has no ``env``."""
+    """The core and other tests' steps run exactly ``TEST_RUNS``' commands, and in no job that runs
+    pytest is anything selected some other way: no step writes ``GITHUB_ENV`` or ``GITHUB_PATH``
+    but by ``ENVIRONMENT_WRITES``, none names ``PYTEST_ADDOPTS``, none carries an ``env`` but by
+    ``STEP_ENV``, none uses an action but checkout and setup-uv, and neither the workflow nor the
+    job has an ``env`` but by ``JOB_ENV``."""
     found: list[str] = []
+    if "env" in yaml.safe_load(ci):
+        found.append("the workflow has an env")
+    jobs = _jobs(ci)
     for name, command in TEST_RUNS.items():
-        job = _jobs(ci)[name]
-        runs = [step.get("run") for step in _steps(job) if step.get("id") == name]
+        runs = [step.get("run") for step in _steps(jobs[name]) if step.get("id") == name]
         if runs != [command]:
             found.append(f"{name}: the tests' step does not run exactly its stated command")
+    for name, job in jobs.items():
+        if not any(PYTEST.search(str(step.get("run", ""))) for step in _steps(job)):
+            continue
         for step in _steps(job):
             label = f"{name}: {_label(step)}"
             run = str(step.get("run", ""))
             writes = [line.strip() for line in run.splitlines() if "GITHUB_" in line]
-            if [line for line in writes if line not in ENVIRONMENT_WRITES[name]]:
+            if [line for line in writes if line not in ENVIRONMENT_WRITES.get(name, [])]:
                 found.append(f"{label} writes an environment for later steps")
             if "PYTEST_ADDOPTS" in run:
                 found.append(f"{label} names PYTEST_ADDOPTS")
@@ -942,7 +949,7 @@ def _selection_violations(ci: str) -> list[str]:
             uses = step.get("uses")
             if uses is not None and not str(uses).startswith(USES):
                 found.append(f"{label} uses an action that is not checkout or setup-uv")
-        if "env" in job:
+        if set(job.get("env") or {}) != JOB_ENV.get(name, set()):
             found.append(f"{name}: the job has an env")
     return found
 
@@ -1000,6 +1007,29 @@ SELECTION_MUTANTS = {
         "      - name: Other tests\n",
         "      - uses: example/set-env@v1\n      - name: Other tests\n",
         "other: example/set-env@v1 uses an action that is not checkout or setup-uv",
+    ),
+    "options through the domain step's env": (
+        "        id: domain\n",
+        "        id: domain\n        env:\n          PYTEST_ADDOPTS: -k nothing\n",
+        "domain: domain has an env of its own",
+    ),
+    "options through the environment before the domain's step": (
+        "      - name: The domain of grouped coverage (SPEC D449)\n",
+        '      - name: Select\n        run: echo "PYTEST_ADDOPTS=-k x" >> "${GITHUB_ENV}"\n'
+        "      - name: The domain of grouped coverage (SPEC D449)\n",
+        "domain: Select names PYTEST_ADDOPTS",
+    ),
+    "the environment written before the determinism tests": (
+        "      - name: Thread-count determinism tests (SPEC §9.3)\n",
+        '      - name: Select\n        run: cat select.env >> "${GITHUB_ENV}"\n'
+        "      - name: Thread-count determinism tests (SPEC §9.3)\n",
+        "determinism: Select writes an environment for later steps",
+    ),
+    "options through the mutation job's env": (
+        "      AIBI_MUTANT_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}\n",
+        "      AIBI_MUTANT_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}\n"
+        "      PYTEST_ADDOPTS: -x\n",
+        "mutation: the job has an env",
     ),
 }
 

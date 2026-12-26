@@ -128,7 +128,7 @@ def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_th
     class test, read here as files alone) and D455 (``genomic``, the pack's leaf oracle):
     ``addopts`` deselects the marker, which is registered; every module under ``tests`` but its
     conftests carries it at its top level; CI's job of that name runs them (the domain's two legs
-    their files, ``test_the_domain_s_legs_run_each_of_its_modules_once``) with ``-m <name>`` in a
+    their files, ``test_the_legs_of_a_job_run_each_of_its_modules_once``) with ``-m <name>`` in a
     step that always runs and fails the job, and a later step checks its report holds a passing case
     of every test function there and nothing else (``<name>_report.py``, so that a run selecting
     none fails); and ``Server checks`` needs it."""
@@ -366,22 +366,67 @@ def _core_units() -> list[str]:
     return [*units, TOP_LEVEL] if any(core.glob("test_*.py")) else units
 
 
+PATH = re.compile(r"(?:[A-Za-z0-9_./-]|\*(?!\*)|\[(?:[a-z]-[a-z]|[0-9]-[0-9])\])+")
+"""The grammar of a leg's path."""
+
+
+def _leg_paths(tests: str, server: Path = SERVER) -> tuple[list[tuple[str, list[str]]], list[str]]:
+    """A leg's paths, each with what it matches under ``server``, and what is wrong with them.
+
+    The job gives a leg's text to bash, unquoted, and the holders read it with pathlib, which
+    disagree: pathlib's ``**`` spans any depth and bash's (``globstar`` off) one level, and
+    ``[^a-m]`` is a negation to bash and a literal ``^`` to pathlib, so a holder could count a
+    module that the job never runs. A path is therefore held to a closed grammar that both read
+    alike, and anything else is refused before it is expanded: the characters ``A-Z a-z 0-9 _ . /
+    -``, a ``*`` that is never beside another, and a class ``[x-y]`` of one ascending range of
+    lowercase letters or of digits; and it does not begin with ``-`` (an option). A match through
+    a name that begins with a dot is dropped, since bash's ``*`` does not match one."""
+    paths: list[tuple[str, list[str]]] = []
+    found: list[str] = []
+    for path in tests.split():
+        ascending = all(low < high for low, high in re.findall(r"\[(.)-(.)\]", path))
+        if path.startswith("-") or not PATH.fullmatch(path) or not ascending:
+            found.append(f"a leg is given {path}, which bash and pathlib may not read alike")
+            continue
+        matched = [one.relative_to(server).as_posix() for one in sorted(server.glob(path))]
+        hidden = [one for one in matched if any(part[0] == "." for part in one.split("/"))]
+        paths.append((path, [one for one in matched if one not in hidden]))
+    return paths, found
+
+
+def _core_violations(ci: str) -> list[str]:
+    """What CI's ``core`` job gets wrong as a matrix of shards (the test below says what)."""
+    job = yaml.safe_load(ci)["jobs"]["core"]
+    found: list[str] = []
+    strategy = job["strategy"]
+    if set(strategy) != {"fail-fast", "matrix"} or strategy["fail-fast"] is not False:
+        found.append("the matrix is not one whose shards all run")
+    if set(strategy["matrix"]) != {"include"}:
+        found.append("the matrix has keys beyond its shards")
+    shards = strategy["matrix"]["include"]
+    if [shard.get("shard") for shard in shards] != list(range(1, len(shards) + 1)):
+        found.append("the shards are not numbered 1 to n")
+    given: list[str] = []
+    for shard in shards:
+        if set(shard) != {"shard", "tests"} or not str(shard["tests"]).split():
+            found.append(f"a shard is not a number and its tests: {sorted(shard)}")
+        paths, wrong = _leg_paths(str(shard.get("tests", "")))
+        found += wrong
+        given += [path for path, _ in paths]
+    if sorted(given) != sorted(_core_units()):
+        found.append("the shards' paths are not the core's units, each once")
+    return found
+
+
 def test_every_core_test_runs_in_exactly_one_shard() -> None:
     """CI's ``core`` job is a matrix of shards ``1`` to ``n``, none of which cancels the others,
-    each a list of paths given to pytest (no option: ``-k``, ``--ignore`` or a deselection would
-    turn D422's pin guard off, or make it ask for another shard's pins, and P8's check of a
-    session that loaded a pack needs every argument under ``tests/core``); every directory of
-    ``tests/core`` that holds tests, and its top-level modules, is in exactly one shard, so that
-    a new directory runs somewhere, and nothing else is."""
-    job = yaml.safe_load(CI.read_text())["jobs"]["core"]
-    assert set(job["strategy"]) == {"fail-fast", "matrix"}
-    assert job["strategy"]["fail-fast"] is False
-    assert set(job["strategy"]["matrix"]) == {"include"}
-    shards = job["strategy"]["matrix"]["include"]
-    assert [shard["shard"] for shard in shards] == list(range(1, len(shards) + 1))
-    assert all(set(shard) == {"shard", "tests"} and shard["tests"].split() for shard in shards)
-    given = [path for shard in shards for path in shard["tests"].split()]
-    assert sorted(given) == sorted(_core_units())
+    each a list of paths given to pytest (``_leg_paths``' grammar, so no option: ``-k``,
+    ``--ignore`` or a deselection would turn D422's pin guard off, or make it ask for another
+    shard's pins, and P8's check of a session that loaded a pack needs every argument under
+    ``tests/core``); every directory of ``tests/core`` that holds tests, and its top-level
+    modules, is in exactly one shard, so that a new directory runs somewhere, and nothing else
+    is."""
+    assert _core_violations(CI.read_text()) == []
     core = SERVER / "tests" / "core"
     assert not list(core.glob("*_test.py"))
     # A directory named test_* would be run by the top-level glob's shard and by its own unit.
@@ -395,27 +440,32 @@ LEG_RUNS = {
     " --junitxml=reports/other-${{ matrix.shard }}.xml",
 }
 """The command of the tests' step of each job in legs of files."""
-OWN_JOBS = ("tests/core", "tests/packs/onco/siteclass", "tests/packs/onco/genomic")
-"""The directories whose tests other jobs than ``other`` run."""
+OWN_JOBS = {
+    "tests/core": "core",
+    "tests/packs/onco/siteclass": "siteclass",
+    "tests/packs/onco/genomic": "genomic",
+}
+"""The directories whose tests other jobs than ``other`` run, each with its job, which is also the
+directory's marker (``core`` has none: its shards are ``_core_violations``' to hold)."""
 
 
-def _leg_modules(job: str) -> list[str]:
+def _leg_modules(job: str, server: Path = SERVER) -> list[str]:
     """What the legs of ``domain`` or ``other`` must run between them, each once: every test
     module of ``tests/core/domain``, or every test module of ``tests`` outside ``OWN_JOBS``, in
     any directory and whatever its name begins with."""
-    root = SERVER / ("tests/core/domain" if job == "domain" else "tests")
+    root = server / ("tests/core/domain" if job == "domain" else "tests")
     found = {*root.rglob("test_*.py"), *root.rglob("*_test.py")}
-    names = sorted(path.relative_to(SERVER).as_posix() for path in found)
+    names = sorted(path.relative_to(server).as_posix() for path in found)
     if job == "domain":
         return names
     return [name for name in names if not name.startswith(tuple(f"{own}/" for own in OWN_JOBS))]
 
 
-def _leg_violations(ci: str, job: str) -> list[str]:
+def _leg_violations(ci: str, job: str, server: Path = SERVER) -> list[str]:
     """What CI's ``domain`` or ``other`` job gets wrong as a matrix of legs ``1`` to ``n``, none
     of which cancels the others, each a list of paths (the shell's globs, no option) given to
-    pytest by the one command of ``LEG_RUNS``: every module of ``_leg_modules`` is in exactly one
-    leg, and nothing else is."""
+    pytest (``_leg_paths``) by the one command of ``LEG_RUNS``: every module of ``_leg_modules``
+    is in exactly one leg, and nothing else is."""
     parsed = yaml.safe_load(ci)["jobs"][job]
     strategy = parsed["strategy"]
     found: list[str] = []
@@ -428,14 +478,17 @@ def _leg_violations(ci: str, job: str) -> list[str]:
         found.append("the legs are not numbered 1 to n")
     given: list[str] = []
     for leg in legs:
-        if set(leg) != {"shard", "tests"} or not leg["tests"].split():
+        if set(leg) != {"shard", "tests"}:
             found.append(f"a leg is not a shard and its tests: {sorted(leg)}")
-        for path in str(leg.get("tests", "")).split():
-            matched = [one.relative_to(SERVER).as_posix() for one in sorted(SERVER.glob(path))]
-            if path.startswith("-") or not matched:
+        if not str(leg.get("tests", "")).split():
+            found.append("a leg has no tests")
+        paths, wrong = _leg_paths(str(leg.get("tests", "")), server)
+        found += wrong
+        for path, matched in paths:
+            if not matched:
                 found.append(f"a leg is given {path}, which is no test module")
             given += matched
-    wanted = _leg_modules(job)
+    wanted = _leg_modules(job, server)
     found += [f"{name} is in no leg" for name in wanted if name not in given]
     found += [f"{name} is in {given.count(name)} legs" for name in wanted if given.count(name) > 1]
     found += [f"a leg runs {name}" for name in sorted(set(given) - set(wanted))]
@@ -454,8 +507,8 @@ def test_the_legs_of_a_job_run_each_of_its_modules_once(job: str) -> None:
 
 
 def test_the_domain_and_other_tests_modules_are_those_the_legs_are_held_to() -> None:
-    """The holder's domain is not empty where it matters: each marked directory has a job, and the
-    packs' top-level and the pack's modules are the other tests'."""
+    """The holder's domain is not empty where it matters: the packs' top-level and the pack's
+    modules are the other tests', and no module of a directory with a job of its own is."""
     others = _leg_modules("other")
     assert "tests/packs/test_imports.py" in others
     assert "tests/packs/onco/test_study.py" in others
@@ -484,13 +537,14 @@ LEG_MUTANTS: dict[str, tuple[str, str, str, str]] = {
         "domain",
         DOMAIN_UNIT,
         DOMAIN_UNIT + "              -k unit\n",
-        "a leg is given -k, which is no test module",
+        "a leg is given -k, which bash and pathlib may not read alike",
     ),
     "a domain leg's --ignore": (
         "domain",
         DOMAIN_UNIT,
         DOMAIN_UNIT + "              --ignore=tests/core/domain/test_unit_answers.py\n",
-        "a leg is given --ignore=tests/core/domain/test_unit_answers.py, which is no test module",
+        "a leg is given --ignore=tests/core/domain/test_unit_answers.py, which bash and pathlib"
+        " may not read alike",
     ),
     "a domain step's -k": (
         "domain",
@@ -528,13 +582,14 @@ LEG_MUTANTS: dict[str, tuple[str, str, str, str]] = {
         "other",
         FIRST_LEG,
         "tests: tests/packs/onco/test_[a-m]*.py -k study\n",
-        "a leg is given -k, which is no test module",
+        "a leg is given -k, which bash and pathlib may not read alike",
     ),
     "a leg's --ignore": (
         "other",
         FIRST_LEG,
         "tests: tests/packs/onco/test_[a-m]*.py --ignore=tests/packs/onco/test_cna.py\n",
-        "a leg is given --ignore=tests/packs/onco/test_cna.py, which is no test module",
+        "a leg is given --ignore=tests/packs/onco/test_cna.py, which bash and pathlib may not"
+        " read alike",
     ),
     "a leg given a directory of another job": (
         "other",
@@ -562,6 +617,19 @@ LEG_MUTANTS: dict[str, tuple[str, str, str, str]] = {
         "          - shard: 1\n            " + SECOND_LEG,
         "the legs are not numbered 1 to n",
     ),
+    "a leg excluded": (
+        "other",
+        "      matrix:\n        include:\n          - shard: 1\n            tests: tests/packs",
+        "      matrix:\n        exclude:\n          - shard: 2\n        include:\n"
+        "          - shard: 1\n            tests: tests/packs",
+        "the matrix has keys beyond its legs",
+    ),
+    "an empty leg, which would run pytest's own testpaths": (
+        "other",
+        SECOND_LEG,
+        SECOND_LEG + '          - shard: 3\n            tests: ""\n',
+        "a leg has no tests",
+    ),
 }
 """Each way a job's legs could stop running its modules, each once, as a change of the workflow's
 text, and the violation expected."""
@@ -573,6 +641,246 @@ def test_the_check_of_the_legs_notices_each_way_they_drift(name: str) -> None:
     ci = CI.read_text()
     assert ci.count(old) == 1
     assert expected in _leg_violations(ci.replace(old, new), job)
+
+
+UNREAD = {
+    "a double star": ("**/", "test_*.py"),
+    "a double star in a name": ("", "test_**.py"),
+    "a class negated by a caret": ("", "test_[^a-m]*.py"),
+    "a class negated by a bang": ("", "test_[!a-m]*.py"),
+    "braces": ("", "test_{a,b}*.py"),
+    "a question mark": ("", "test_?*.py"),
+    "a class of more than one range": ("", "test_[a-mz]*.py"),
+    "a range that descends": ("", "test_[m-a]*.py"),
+    "a tilde": ("~/", "test_*.py"),
+    "a variable": ("$HOME/", "test_*.py"),
+    "a quote": ("", "'test_*.py'"),
+}
+"""Paths outside the grammar of a leg's, as a directory to put after the job's and a name."""
+LEG_PATHS = {
+    "core": ("tests/core/test_*.py", "tests/core/"),
+    "domain": ("tests/core/domain/test_unit_answers.py", "tests/core/domain/"),
+    "other": ("tests/packs/onco/test_[a-m]*.py", "tests/packs/onco/"),
+}
+"""A path of each job's legs, and the directory an ``UNREAD`` one is written under."""
+
+
+@pytest.mark.parametrize("job", list(LEG_PATHS))
+@pytest.mark.parametrize("name", list(UNREAD))
+def test_a_path_that_bash_and_pathlib_may_read_apart_is_refused(name: str, job: str) -> None:
+    old, directory = LEG_PATHS[job]
+    before, module = UNREAD[name]
+    path = f"{directory}{before}{module}"
+    ci = CI.read_text()
+    assert ci.count(f"{old}\n") == 1
+    changed = ci.replace(f"{old}\n", f"{path}\n")
+    violations = _core_violations(changed) if job == "core" else _leg_violations(changed, job)
+    assert f"a leg is given {path}, which bash and pathlib may not read alike" in violations
+
+
+def test_a_leg_s_path_matches_no_hidden_name(tmp_path: Path) -> None:
+    """Bash's ``*`` matches no name that begins with a dot, and pathlib's does."""
+    for name in (".hidden/test_a.py", "seen/test_b.py", "seen/.test_c.py"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).touch()
+    assert _leg_paths("*/*.py", tmp_path) == ([("*/*.py", ["seen/test_b.py"])], [])
+
+
+def _names_alone(tmp_path: Path) -> Path:
+    """A tree with an empty file for each module under ``tests``: all the legs' holder reads."""
+    for module in (SERVER / "tests").rglob("*.py"):
+        copy = tmp_path / module.relative_to(SERVER)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.touch()
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("job", "module"),
+    [
+        ("domain", "tests/core/domain/sub/test_deep.py"),
+        ("domain", "tests/core/domain/answers_test.py"),
+        ("other", "tests/packs/onco/answers_test.py"),
+        ("other", "tests/packs/onco/test_Upper.py"),
+        ("other", "tests/packs/onco/test_2.py"),
+        ("other", "tests/packs/onco/new/test_deep.py"),
+        ("other", "tests/packs/bio/test_top.py"),
+        ("other", "tests/new/test_top.py"),
+        ("other", "tests/test_top.py"),
+    ],
+)
+def test_a_new_module_that_no_leg_runs_is_found(tmp_path: Path, job: str, module: str) -> None:
+    server = _names_alone(tmp_path)
+    assert _leg_violations(CI.read_text(), job, server) == []
+    (server / module).parent.mkdir(parents=True, exist_ok=True)
+    (server / module).touch()
+    assert _leg_violations(CI.read_text(), job, server) == [f"{module} is in no leg"]
+
+
+def _own_job_violations(ci: str, own: dict[str, str]) -> list[str]:
+    """What is wrong with leaving ``own``'s directories out of the other tests: each has its job,
+    which runs on no condition and which ``Server checks`` needs, and the job's tests' step gives
+    pytest that directory with ``-m`` and the job's name (``core``: its shards' paths, all under
+    the directory)."""
+    jobs = yaml.safe_load(ci)["jobs"]
+    found: list[str] = []
+    for directory, name in own.items():
+        job = jobs.get(name)
+        if job is None:
+            found.append(f"{directory}: there is no job {name}")
+            continue
+        if "if" in job or name not in jobs["server"]["needs"]:
+            found.append(f"{directory}: the job {name} may not run, or is not needed")
+        runs = [str(step.get("run", "")) for step in job["steps"] if step.get("id") == name]
+        if name == "core":
+            legs = job["strategy"]["matrix"]["include"]
+            runs_it = [run.startswith(CORE_RUN) for run in runs] == [True] and all(
+                path.startswith(f"{directory}/") for leg in legs for path in leg["tests"].split()
+            )
+        else:
+            runs_it = [run.startswith(f"uv run pytest {directory} -m {name} ") for run in runs] == [
+                True
+            ]
+        if not runs_it:
+            found.append(f"{directory}: the job {name} does not run it")
+    return found
+
+
+def test_each_directory_the_other_tests_leave_out_is_run_by_its_job() -> None:
+    assert _own_job_violations(CI.read_text(), OWN_JOBS) == []
+
+
+@pytest.mark.parametrize(
+    ("directory", "job", "expected"),
+    [
+        ("tests/packs/new", "new", "tests/packs/new: there is no job new"),
+        ("tests/packs/new", "genomic", "tests/packs/new: the job genomic does not run it"),
+        ("tests/packs/new", "core", "tests/packs/new: the job core does not run it"),
+    ],
+)
+def test_a_directory_left_out_without_a_job_is_found(
+    directory: str, job: str, expected: str
+) -> None:
+    assert expected in _own_job_violations(CI.read_text(), {**OWN_JOBS, directory: job})
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        (
+            "uv run pytest tests/packs/onco/genomic -m genomic",
+            "uv run pytest tests/packs/onco/test_cna.py -m genomic",
+            "tests/packs/onco/genomic: the job genomic does not run it",
+        ),
+        (
+            "uv run pytest tests/packs/onco/siteclass -m siteclass",
+            "uv run pytest tests/packs/onco/siteclass -m genomic",
+            "tests/packs/onco/siteclass: the job siteclass does not run it",
+        ),
+        (
+            "siteclass, histories, genomic]",
+            "siteclass, histories]",
+            "tests/packs/onco/genomic: the job genomic may not run, or is not needed",
+        ),
+        (
+            "    name: The onco.genomic leaf's oracle\n",
+            "    name: The onco.genomic leaf's oracle\n    if: false\n",
+            "tests/packs/onco/genomic: the job genomic may not run, or is not needed",
+        ),
+    ],
+)
+def test_a_job_that_stops_running_its_directory_is_found(old: str, new: str, expected: str) -> None:
+    ci = CI.read_text()
+    assert ci.count(old) == 1
+    assert expected in _own_job_violations(ci.replace(old, new), OWN_JOBS)
+
+
+def _deselected() -> set[str]:
+    """The markers ``addopts`` deselects."""
+    options = tomllib.loads((SERVER / "pyproject.toml").read_text())["tool"]["pytest"]
+    given = options["ini_options"]["addopts"]
+    terms = given[given.index("-m") + 1].split(" and ")
+    assert all(term.startswith("not ") for term in terms)
+    return {term.removeprefix("not ") for term in terms}
+
+
+BY_HAND = {"measurement"}
+"""The deselected markers no job runs (D422: run by hand)."""
+
+
+def _marks(source: str) -> set[str]:
+    """The markers a module's source names as ``mark.<name>``, on itself or on a test."""
+    return {
+        node.attr
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Attribute) and ast.unparse(node.value).split(".")[-1] == "mark"
+    }
+
+
+def _unrun_marked(ci: str, modules: dict[str, str]) -> list[str]:
+    """The modules, each given as its path and source, with a deselected marker that no job runs
+    them under: none of the jobs' ``uv run pytest <paths> -m <marker>`` steps gives a path that
+    holds the module (``${{ matrix.tests }}`` standing for the paths of every leg)."""
+    run_under: dict[str, set[str]] = {}
+    for job in yaml.safe_load(ci)["jobs"].values():
+        for step in job["steps"]:
+            command = str(step.get("run", ""))
+            if "${{ matrix.tests }}" in command:
+                legs = job["strategy"]["matrix"]["include"]
+                command = command.replace(
+                    "${{ matrix.tests }}", " ".join(str(leg["tests"]) for leg in legs)
+                )
+            given = re.match(r"uv run pytest ([^-].*?) -m (\w+) ", command)
+            if given:
+                paths, _ = _leg_paths(given[1])
+                run_under.setdefault(given[2], set()).update(
+                    one for _, matched in paths for one in matched
+                )
+    return [
+        f"{module}: no job runs it with -m {marker}"
+        for module, source in modules.items()
+        for marker in sorted(_marks(source) & (_deselected() - BY_HAND))
+        if not any(
+            module == path or module.startswith(f"{path}/") for path in run_under.get(marker, ())
+        )
+    ]
+
+
+def _test_modules() -> dict[str, str]:
+    root = SERVER / "tests"
+    return {
+        path.relative_to(SERVER).as_posix(): path.read_text(encoding="utf-8")
+        for path in sorted({*root.rglob("test_*.py"), *root.rglob("*_test.py")})
+    }
+
+
+def test_every_module_with_a_deselected_marker_is_run_under_it() -> None:
+    """``addopts`` deselects a marked test from every run that names no ``-m``, so a module that
+    carries a job's marker outside what that job gives pytest runs nowhere."""
+    modules = _test_modules()
+    assert any("domain" in _marks(source) for source in modules.values())
+    assert _unrun_marked(CI.read_text(), modules) == []
+
+
+@pytest.mark.parametrize(
+    ("module", "source", "marker"),
+    [
+        ("tests/core/engine/test_moved.py", "pytestmark = pytest.mark.domain\n", "domain"),
+        ("tests/packs/onco/test_moved.py", "@pytest.mark.genomic\ndef test_a(): ...\n", "genomic"),
+        ("tests/core/test_moved.py", "pytestmark = [mark.million]\n", "million"),
+        (
+            "tests/packs/onco/test_moved.py",
+            "@pytest.mark.mutation\ndef test_a(): ...\n",
+            "mutation",
+        ),
+    ],
+)
+def test_a_marked_module_outside_its_job_s_paths_is_found(
+    module: str, source: str, marker: str
+) -> None:
+    assert _unrun_marked(CI.read_text(), {module: source}) == [
+        f"{module}: no job runs it with -m {marker}"
+    ]
 
 
 NEEDED = ("static", "core", "other", "domain", "flagsweep", "siteclass", "histories", "genomic")
