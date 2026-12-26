@@ -1,11 +1,13 @@
 /**
- * The read-only operator screens (D462; D427's R81, R82, R86, R97): where the person is, the one read or
+ * The operator screens (D462; D427's R81, R82, R86, R97): where the person is, the one read or
  * two of each place, and what a read's outcome shows. The shell mounts it while the operator's client is
  * unlocked and unmounts it on a lock, with everything it read.
  *
  * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone
- * and gives them boxed: this module and what it shows are handed nothing that writes and no raw part of
- * an answer. It holds no token, no handle and no session.
+ * and gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no
+ * token, no handle and no session. What a write shows, sends and comes to stands in modules of its own
+ * (`Reject.tsx`, `Sure.tsx`, `Fate.tsx`; D464); `Fates` stands above the places, so that what became of a
+ * rejection is told wherever the person has gone since.
  *
  * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its
  * queue, or its queue as of a release (the release's own node, which the seam takes and nothing else).
@@ -36,6 +38,7 @@ import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
 import { Dataset, Datasets, Session, type State } from "./Datasets";
+import { Fates } from "./Fate";
 import { Heading } from "./Focus";
 import { Queue, type Queued } from "./Queue";
 
@@ -289,6 +292,11 @@ export function Curation(): ReactElement {
   );
   return (
     <>
+      <Fates
+        onQueue={(dataset, name) => {
+          go(toQueue(dataset, name, null));
+        }}
+      />
       <p className="told" role="status">
         {TITLES[place.at]}: <Told key={keyOf(main)} store={place.main} />
         {place.at === "queue" ? (

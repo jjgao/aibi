@@ -47,9 +47,12 @@ const INDEX = path.join(API, "index.ts");
 const ORACLE = path.join(API, "oracle.ts");
 const OPERATOR = path.join(API, "operator.ts");
 const READS = path.join(API, "reads.ts");
+const WRITES = path.join(API, "writes.ts");
 const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
+/** The four modules of a write (D464). */
+const WRITERS = ["Reject.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -147,14 +150,17 @@ function namers(declaration: ts.Declaration): string[] {
 }
 
 /** What a file outside `src/api/` may import of it: the index; for the operator entry's shell the
- * page's operator client too (D423), for every other module of it, a new one included, the screens'
- * seam, whose exports read alone (D462), and for the harness the oracle and the operator client. */
+ * page's operator client too (D423), for the four modules of a write the write seam (D464), for every other
+ * module of it, a new one included, the screens' seam, whose exports read alone (D462), and for the harness the oracle and the operator client. */
 function allowedTargets(file: string): string[] {
   if (file.startsWith(`${HARNESS}/`)) {
     return [INDEX, ORACLE, OPERATOR];
   }
   if (file === SHELL) {
     return [INDEX, OPERATOR];
+  }
+  if (WRITERS.includes(file)) {
+    return [INDEX, WRITES];
   }
   return file.startsWith(`${OPERATOR_ENTRY}/`) ? [INDEX, READS] : [INDEX];
 }
@@ -174,7 +180,10 @@ describe("outside src/api/, the client is reached through its index alone", () =
   it("lets the harness, and no other file, reach the oracle's counter too, and the operator entry's shell and the harness alone the operator client, and the operator entry's other modules the seam (D462)", () => {
     expect(allowedTargets(path.join(HARNESS, "Harness.tsx"))).toEqual([INDEX, ORACLE, OPERATOR]);
     expect(allowedTargets(SHELL)).toEqual([INDEX, OPERATOR]);
-    for (const other of ["main.tsx", "Operator.tsx", "Queue.tsx", "shell.tsx", "deep/Shell.tsx", "Shell.ts"]) {
+    for (const writer of WRITERS) {
+      expect(allowedTargets(writer), writer).toEqual([INDEX, WRITES]);
+    }
+    for (const other of ["main.tsx", "Operator.tsx", "Queue.tsx", "shell.tsx", "deep/Shell.tsx", "Shell.ts", "deep/Sure.tsx", "sure.tsx", "Sure.ts"]) {
       expect(allowedTargets(path.join(OPERATOR_ENTRY, other)), other).toEqual([INDEX, READS]);
     }
     expect(allowedTargets(path.join(SRC, "operators", "x.ts"))).toEqual([INDEX]);
@@ -209,6 +218,8 @@ describe("outside src/api/, the client is reached through its index alone", () =
     ["the client, by a spelling the resolver maps", "import { operator } from '../api/operator.js';\nexport const f = operator;\n", ["../api/operator.js"]],
     ["its maker", "import { createCurator } from '../api/curator';\nexport const f = createCurator;\n", ["../api/curator"]],
     ["the seam's link", "import { linkedOf } from '../api/link';\nexport const f = linkedOf;\n", ["../api/link"]],
+    ["the write seam (D464)", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", ["../api/writes"]],
+    ["a type of the write seam's", "import type { Prepared } from '../api/writes';\nexport type P = Prepared;\n", ["../api/writes"]],
     ["the seam's table", "import { OPERATOR_SHAPES } from '../api/generated/operator-shapes';\nexport const f = OPERATOR_SHAPES;\n", ["../api/generated/operator-shapes"]],
     ["the seam and the index (allowed)", "import { idOf } from '../api';\nimport { readQueue } from '../api/reads';\nexport const f = [idOf, readQueue];\n", []],
   ])("a new module of src/operator/ that imports %s: refused %j", (_case, code, refused) => {
@@ -280,18 +291,24 @@ describe("the internals are named where they belong alone", () => {
     ["typed.ts", "runAnalysis", ["src/api/document.ts", "src/api/typed.ts"]],
     ["datatypes.ts", "DATATYPES", ["src/api/datatypes.ts", "src/api/document.ts"]],
     ["datatypes.ts", "LEFT_OUT", ["src/api/datatypes.ts"]],
-    ["operator.ts", "operator", ["src/api/operator.ts", "src/api/reads.ts", "src/harness/Harness.tsx", "src/operator/Shell.tsx"]],
-    ["typed.ts", "walkWith", ["src/api/reads.ts", "src/api/typed.ts"]],
-    ["typed.ts", "refusalsOf", ["src/api/reads.ts", "src/api/typed.ts"]],
+    ["operator.ts", "operator", ["src/api/operator.ts", "src/api/reads.ts", "src/api/writes.ts", "src/harness/Harness.tsx", "src/operator/Shell.tsx"]],
+    ["typed.ts", "walkWith", ["src/api/reads.ts", "src/api/typed.ts", "src/api/writes.ts"]],
+    ["typed.ts", "refusalsOf", ["src/api/reads.ts", "src/api/typed.ts", "src/api/writes.ts"]],
     ["text.tsx", "memberIn", ["src/api/reads.ts", "src/api/text.tsx"]],
-    ["text.tsx", "wholeJson", ["src/api/text.tsx"]],
-    ["text.tsx", "wholeText", ["src/api/text.tsx"]],
-    ["text.tsx", "wholeName", ["src/api/text.tsx"]],
+    ["text.tsx", "wholeJson", ["src/api/text.tsx", "src/api/writes.ts"]],
+    ["text.tsx", "wholeText", ["src/api/text.tsx", "src/api/writes.ts"]],
+    ["text.tsx", "wholeName", ["src/api/curator.ts", "src/api/text.tsx"]],
     ["text.tsx", "WholeValue", ["src/api/text.tsx"]],
     ["text.tsx", "sizeOf", ["src/api/format.tsx", "src/api/text.tsx"]],
     ["link.ts", "link", ["src/api/link.ts", "src/api/reads.ts"]],
-    ["link.ts", "linkedOf", ["src/api/link.ts", "src/api/reads.ts"]],
-    ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
+    ["link.ts", "linkedOf", ["src/api/link.ts", "src/api/reads.ts", "src/api/writes.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts", "src/api/writes.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_WRITES", ["src/api/generated/operator-shapes.ts", "src/api/writes.ts"]],
+    ["writes.ts", "prepareReject", ["src/api/writes.ts", "src/operator/Reject.tsx"]],
+    ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
+    ["writes.ts", "fates", ["src/api/writes.ts", "src/operator/Fate.tsx", "src/operator/LockedFate.tsx"]],
+    ["writes.ts", "SLOW_MS", ["src/api/writes.ts"]],
+    ["writes.ts", "FORGED_WRITE", ["src/api/writes.ts"]],
     ["generated/operator-shapes.ts", "OPERATOR_READS", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
     ["generated/operator-shapes.ts", "OPERATOR_VOCABULARIES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
   ])("%s's %s", (file, name, expected) => {
@@ -805,10 +822,10 @@ describe("src/api/index.ts", () => {
     if (symbol === undefined) {
       throw new Error("no operator.ts");
     }
-    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "View", "operator"]);
+    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(18);
+    expect(walked.members).toBe(19);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -821,9 +838,9 @@ describe("src/api/index.ts", () => {
 // ---------------------------------------------------------------------------------------------
 
 /** The modules a module outside `src/api/` may import (the app's import rules: the index; the
- * operator entry's `operator.ts` (its shell) and `reads.ts` (its screens, D462); the harness's
- * `oracle.ts` and `operator.ts`). */
-const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts"];
+ * operator entry's `operator.ts` (its shell), `reads.ts` (its screens, D462) and `writes.ts` (a write's
+ * four modules, D464); the harness's `oracle.ts` and `operator.ts`). */
+const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts", "src/api/writes.ts"];
 
 /** Each value an exported module gives, by its name (a namespace's members by theirs). */
 function values(prog: ts.Program, chk: ts.TypeChecker, file: string): { name: string; type: ts.Type; symbol: ts.Symbol }[] {
@@ -942,10 +959,11 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
     "\"and N more\" for D312's lists alone (D430): a count the page made of the members the server sent, every one disclosed, never of a list §8.4 governs",
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
-  ...Object.fromEntries(
-    ["acceptProposal", "change", "dataset", "datasets", "discard", "open", "publish", "queue", "queueAt", "rejectProposal", "takeOver", "withdraw"].flatMap((member) => [
+  ...Object.fromEntries<string>(
+    ["acceptProposal", "change", "dataset", "datasets", "discard", "open", "publish", "queue", "queueAt", "rejectProposal", "takeOver", "withdraw"].flatMap((member): (readonly [string, string])[] => [
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
-      [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
+      // A rejection's outcome (`WriteOutcome`, D464) gives no codes: `writes.ts` reads its refusals by the walk.
+      ...(member === "rejectProposal" ? [] : [[`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"] as const]),
     ]),
   ),
   "operator.ts:operator.unlock()<0>.codes<0>: string": "the operator side stays raw (D426): an unlock's refusal codes, read against the shell's fixed vocabulary",

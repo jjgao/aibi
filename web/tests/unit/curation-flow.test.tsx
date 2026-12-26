@@ -44,7 +44,7 @@ describe("where the person goes", () => {
     expect(asked()).toEqual([`GET ${DATASET}`]);
     await press(shown.container, "Queue");
     expect([at(), asked().sort()]).toEqual(["Curation queue of d", [`GET ${DATASET}`, `GET ${QUEUE}`]]);
-    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Read the session again", "Read again"]);
+    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Read the session again", "Reject proposal 2…", "Read again"]);
     expect(bare(shown.words())).not.toContain(bare("This queue is as of a release you chose."));
     // Each of the two reads is asked again alone.
     await press(shown.container, "Read the session again");

@@ -24,7 +24,8 @@
  * **Owners are pull requests, in landing order** (`OWNERS`): a built row of an owner fails the gate
  * while any owner before it has a row not built, so 2b-1L's lint lands before M5.2 renders data,
  * and 2b-1L2's (R90's flow, R90f) and 2b-1L3's (R90's component slots, R90g) after M5.4 and before M5.5-min; the operator's screens
- * in three (D462): M5.5-min's (read-only), M5.5-act's (curation and withdrawal) and M5.5-import's; M5.2-rest's (the descriptors' members
+ * in three (D462): M5.5-min's (read-only), M5.5-act's (curation and withdrawal, itself in parts, D464: b1's the write seam and a
+ * rejection, b2's sessions and accepts, b3's and b4's edits, c's publish and withdrawal) and M5.5-import's; M5.2-rest's (the descriptors' members
  * and the paging controls, D431) after M5.5-import; M5.3-rest's (live counts, the parameter forms, the
  * analysis menu and the rest of the builder, D433) after M5.2-rest; M5.C's (the charts, D435) and
  * M5.4-rest's (the rest of the result screen, D435) after M5.3-rest and before M5.6. M5.3-min
@@ -49,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act", "M5.5-import", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-act-b4", "M5.5-act-c", "M5.5-import", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -921,16 +922,36 @@ export const ROWS: readonly Row[] = [
     module: "src/layout/Field.tsx",
     test: "tests/unit/field.test.tsx",
   },
-  // G. The operator's screens (M5.5-min, M5.5-act and M5.5-import, D462; D423's shell and the entry's screen, which mounts these, are exempt below).
+  // G. The operator's screens (M5.5-min, M5.5-act's five parts and M5.5-import, D462, D464; D423's shell and the entry's screen, which mounts these, are exempt below).
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over, accept and rejection goes through a confirmation step that shows its full effect inside the screen, uncut and read at the state the request names: a publish's or a discard's, every change the draft holds against its base, an earlier holder's included; a withdrawal's, every label of the manifest and the release readers get next, or that there is none; an accept's, the value it writes and the one it replaces; a rejection's, the proposal, and that it is final. Where that cannot be shown, the action is not offered.",
+    must: "Each withdraw, discard, publish, take-over, accept, edit and rejection goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87c, R102).",
     screens: ["operator"],
-    spec: ["D412", "D423", "D462", "§11.2", "§14"],
-    owner: "M5.5-act",
-    module: "src/operator/Releases.tsx",
-    test: "tests/unit/releases.test.tsx",
+    spec: ["D412", "D423", "D462", "D464", "§11.2", "§14"],
+    owner: "M5.5-act-b1",
+    module: "src/operator/Sure.tsx",
+    test: "tests/unit/sure.test.tsx",
+  },
+  {
+    id: "R99",
+    basis: "spec statement",
+    must: "A rejection's confirmation shows the dataset and the release the queue is of; the proposal's number, its proposer, its time, the release it was made against and whether it is stale; its descriptor, its pointer or that it is the whole descriptor, its value or that it removes, both where it contradicts itself; its evidence, or that there is none; that it is final, and what can still propose the same; that nothing of the release or of a draft changes; and the name it is recorded as. It is not offered for a proposal the open draft holds as accepted, for one the page cannot show whole, nor again from the same reading of the queue, and the page says which.",
+    screens: ["operator"],
+    spec: ["A5", "A6", "§5.1", "§11.2", "§12.3", "D415", "D462", "D464"],
+    owner: "M5.5-act-b1",
+    module: "src/operator/Reject.tsx",
+    test: "tests/unit/reject.test.tsx",
+  },
+  {
+    id: "R101",
+    basis: "derived",
+    must: "A text or a value that a write's confirmation shows is shown whole, or not at all: every value, every key and every character of it, in the visible form (R42a's marks and R98's structure), with no part left out and nothing said to be; a long one in a box that scrolls, is reached with the keyboard, has a name, and has its size said before it (derived from §12.3 and D462's rule that a write shows its full effect).",
+    screens: ["operator"],
+    spec: ["A6", "§12.3", "D312", "D462", "D464"],
+    owner: "M5.5-act-b1",
+    module: "src/layout/Whole.tsx",
+    test: "tests/unit/whole.test.tsx",
   },
   {
     id: "R81",
@@ -1023,24 +1044,64 @@ export const ROWS: readonly Row[] = [
     test: "tests/unit/json.test.tsx",
   },
   {
-    id: "R87",
+    id: "R87a",
     basis: "derived",
-    must: "An edit is shown as a change of the draft, with every field it writes or removes and the value each had, a take-over with who opened the session, and a field is confirmed only by its pointer and as the value the draft holds and the screen shows, uncut; nothing is shown as published until a publish answers (derived from §12.3's draft, which no reader sees unless it asks for it, and D462's rule of every write).",
+    must: "An open session and its draft are shown as a draft, which no reader sees: a take-over with who opened the session, a discard with every change the draft holds against its base, an earlier holder's included, and an accept with every field it writes or removes and the value each had; nothing is shown as published until a publish answers (derived from §12.3's draft, which no reader sees unless it asks for it, and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§12.3", "D415", "D423", "D462"],
-    owner: "M5.5-act",
+    spec: ["§12.3", "D415", "D423", "D462", "D464"],
+    owner: "M5.5-act-b2",
     module: "src/operator/Session.tsx",
     test: "tests/unit/session.test.tsx",
   },
   {
+    id: "R87b",
+    basis: "derived",
+    must: "An edit of a label or a definition, a confirmation and a removal are shown as changes of the draft, with every field each writes or removes and the value each had, and a field is confirmed only by its pointer and as the value the draft holds and the screen shows, uncut (derived from §12.3's draft and D462's rule of every write).",
+    screens: ["operator"],
+    spec: ["§12.3", "D415", "D423", "D462", "D464"],
+    owner: "M5.5-act-b3",
+    module: "src/operator/Edits.tsx",
+    test: "tests/unit/edits.test.tsx",
+  },
+  {
+    id: "R87c",
+    basis: "derived",
+    must: "An edit of a table's keys or of a relationship is shown as a change of the draft, with every column and table it names, and what it had before (derived from §12.3's draft and D462's rule of every write).",
+    screens: ["operator"],
+    spec: ["§5.3", "§5.5", "§12.3", "D415", "D462", "D464"],
+    owner: "M5.5-act-b4",
+    module: "src/operator/Keys.tsx",
+    test: "tests/unit/keys.test.tsx",
+  },
+  {
+    id: "R102",
+    basis: "spec statement",
+    must: "A publish's confirmation shows every change the draft holds against its base, an earlier holder's included, and that readers get it; its answer shows the label it published and the proposals it skipped, as data. A withdrawal's shows every label of the manifest and the release readers get next, or that there is none.",
+    screens: ["operator"],
+    spec: ["§11.2", "§12.3", "A6", "D412", "D462", "D464"],
+    owner: "M5.5-act-c",
+    module: "src/operator/Releases.tsx",
+    test: "tests/unit/releases.test.tsx",
+  },
+  {
     id: "R89",
     basis: "derived",
-    must: "A write whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says to read the dataset's state again; a publish's answer shows the proposals it skipped as data (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since, until they dismiss it. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue; none is told as done but on the server's own answer; one the server refused, with its refusals as data; one that was not made or not sent, as such. A queue read before a rejection had its answer says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
-    spec: ["D423", "D462", "A6"],
-    owner: "M5.5-act",
-    module: "src/operator/Session.tsx",
-    test: "tests/unit/session.test.tsx",
+    spec: ["D423", "D462", "D464", "A6"],
+    owner: "M5.5-act-b1",
+    module: "src/operator/Fate.tsx",
+    test: "tests/unit/fate.test.tsx",
+  },
+  {
+    id: "R100",
+    basis: "derived",
+    must: "A write that was sent before a lock is told after it, through failed unlocks and a new one, by its kind and what became of it in fixed words alone, with no dataset, number or name; one that was out when the page locked, as one of which nothing is known (derived from R89, and from R97 and D423, whose lock drops what was read under a token).",
+    screens: ["operator"],
+    spec: ["D423", "D462", "D464"],
+    owner: "M5.5-act-b1",
+    module: "src/operator/LockedFate.tsx",
+    test: "tests/unit/locked-fate.test.tsx",
   },
   {
     id: "R88",
@@ -1148,16 +1209,12 @@ export const EXEMPT: readonly Exemption[] = [
   { module: "src/catalogue/Failure.tsx", reason: "The root error element: fixed words, never the error's message." },
   {
     module: "src/operator/Operator.tsx",
-    reason: "The operator entry's screen: fixed words, the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R98); held by `tests/unit/operator.test.tsx`.",
+    reason: "The operator entry's screen: fixed words, what became of the writes sent before a lock (R100), the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R101, R102); held by `tests/unit/operator.test.tsx`.",
   },
   {
     module: "src/operator/Shell.tsx",
     reason:
       "D423's shell: fixed words and the lock's states (why it is locked, Cancel, forget the token), and its caller's `children` while it is unlocked alone (R97), held by `tests/unit/shell.test.tsx`; it reads an unlock's `kind`, `what` and `reason` (closed words) alone. Its operator client also returns answers whose `body` and `codes` are raw, which the shell does not read: R93 refuses naming them outside `src/api/`, and R90 (at a JSX position) and R91 (a DOM write or call) refuse a raw text where it would land (D429; a render slot reached past JSX, a component slot included, is R90f's and R90g's, closed by `display/raw-flow`).",
-  },
-  {
-    module: "src/operator/Confirm.tsx",
-    reason: "D423's confirmation step: fixed words from its own table of effects; R80 holds its use on M5.5's screens.",
   },
 ];
 
@@ -1178,7 +1235,7 @@ export const HELPERS: readonly Helper[] = [
   {
     module: "src/operator/Focus.tsx",
     reason:
-      "Where the focus goes on the operator screens (D462): a heading or a list's entry around its caller's children, focused as it is mounted; a reviewed module of D429's `REF_MODULES` with no text of its own. `tests/unit/curation-focus.test.tsx` and `tests/unit/paged.test.tsx` hold it.",
+      "Where the focus goes on the operator screens (D462): a heading, a list's entry, a line or a button around its caller's children, focused as it is mounted, and a box that says whether it is in the page (D464); a reviewed module of D429's `REF_MODULES` with no text of its own. `tests/unit/curation-focus.test.tsx` and `tests/unit/paged.test.tsx` hold it.",
   },
   {
     module: "src/layout/Block.tsx",
@@ -1221,6 +1278,7 @@ export const RETIRED: readonly Retired[] = [
   { id: "R31", reason: "Split into a and b by D435 (M5.4-min builds a; M5.C owns b)." },
   { id: "R34", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
   { id: "R37", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
+  { id: "R87", reason: "Split into a, b and c by D464 (M5.5-act-b2 owns a, M5.5-act-b3 b, M5.5-act-b4 c)." },
 ];
 
 /** The server's alone: not display obligations, listed so that none is forgotten. */

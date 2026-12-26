@@ -1,15 +1,13 @@
 /**
- * The token's shell and the confirmation step (D412, D423), in jsdom against a fake `fetch`: the
+ * The token's shell (D412, D423), in jsdom against a fake `fetch`: the
  * token field is uncontrolled (React writes a controlled one's value into the `value` attribute,
  * where the token would stand in the DOM), emptied as soon as the form is sent; the token never
  * reaches the DOM, before or after; the shell's words are fixed; the forget action locks; every
- * link of the operator entry opens with `rel="noopener noreferrer"`; a destructive operation runs
- * only on "Confirm".
+ * link of the operator entry opens with `rel="noopener noreferrer"`.
  */
 import { act, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Destructive } from "../../src/operator/Confirm";
 import { render, type Rendered } from "./render";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
@@ -270,38 +268,6 @@ describe("the operator entry's links", () => {
     for (const link of links) {
       expect([link.getAttribute("href"), link.getAttribute("rel")]).toEqual(["/", "noopener noreferrer"]);
     }
-    rendered.unmount();
-  });
-});
-
-describe("the confirmation step", () => {
-  it.each(["withdraw", "discard", "publish"] as const)("%s runs only on Confirm, after its full effect is shown", async (action: Destructive) => {
-    const { Confirm, EFFECTS } = await import("../../src/operator/Confirm");
-    const run = vi.fn();
-    const rendered = await render(<Confirm action={action} onConfirm={run} />);
-    const button = (words: string) => [...rendered.container.querySelectorAll("button")].find((found) => found.textContent === words);
-    expect(rendered.words()).toBe(EFFECTS[action].action);
-    await act(async () => {
-      button(EFFECTS[action].action)?.click();
-      await Promise.resolve();
-    });
-    expect(rendered.words()).toBe(`${EFFECTS[action].effect} Confirm Cancel`);
-    expect(run).not.toHaveBeenCalled();
-    await act(async () => {
-      button("Cancel")?.click();
-      await Promise.resolve();
-    });
-    expect(run).not.toHaveBeenCalled();
-    expect(rendered.words()).toBe(EFFECTS[action].action);
-    await act(async () => {
-      button(EFFECTS[action].action)?.click();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      button("Confirm")?.click();
-      await Promise.resolve();
-    });
-    expect(run).toHaveBeenCalledTimes(1);
     rendered.unmount();
   });
 });

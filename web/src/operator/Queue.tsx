@@ -9,6 +9,10 @@
  * section is known to be empty only where nothing was left out or a later section holds an entry
  * (`Empty`), and the list breaks off after the last entry of the last section that holds one: that
  * is said there, once every entry before it is shown.
+ *
+ * An open proposal can be rejected from here (`Reject.tsx`, D464): this module hands it the queue and the
+ * proposal, and imports nothing that writes. `Behind` says of a queue that it was read before a rejection
+ * had its end.
  */
 import type { ReactElement } from "react";
 
@@ -16,9 +20,11 @@ import { isZero, Num } from "../api";
 import { type ReadAnswer, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
+import { Behind } from "./Fate";
 import { Note } from "./Notes";
 import { Paged } from "./Paged";
 import { Evidence, Place, Proposal } from "./Proposals";
+import { Reject } from "./Reject";
 
 /** The queue, as its read gives it. */
 export type Queued = ReadAnswer<"queue">;
@@ -88,6 +94,16 @@ function Undeclared({ value }: { readonly value: Queued["undeclared"][number] })
   );
 }
 
+/** One open proposal, and its rejection. */
+function Open({ queue, value }: { readonly queue: Queued; readonly value: Queued["proposals"][number] }): ReactElement {
+  return (
+    <>
+      <Proposal value={value} />
+      <Reject queue={queue} proposal={value} />
+    </>
+  );
+}
+
 /** Where the server's answer breaks off, after the last entry of the last section that holds one. */
 function breaks(sure: boolean): ReactElement | null {
   return sure ? null : <p className="state">{WORDS.breaksOff}</p>;
@@ -114,6 +130,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
       <p className="meta">
         Manifest <Lined value={answer.release} whole />
       </p>
+      <Behind queue={answer} />
       <p>{WORDS.released}</p>
       {asOf ? <p className="as-of">{AS_OF}</p> : null}
       {whole ? (
@@ -145,7 +162,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
         {answer.proposals.length === 0 ? (
           <Empty sure={proposals} />
         ) : (
-          <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Proposal value={value} />} end={breaks(proposals)} />
+          <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} />} end={breaks(proposals)} />
         )}
       </section>
       <section aria-label="import report">

@@ -554,7 +554,7 @@ describe("shapeOf's fix: a unique-symbol key by its declaration, a tuple with it
 
   it("the operator client's pins, regenerated, are 8b1433e's but for JsonOut, named by its file where it recurs (shown equivalent)", () => {
     const BEFORE = "ReadonlyArray<@JsonOut> | ServerNumber | false | null | string | true | { readonly [string]: @JsonOut }";
-    const changed = Object.entries(PINS).filter(([, pin]) => pin.shape.includes("@"));
+    const changed = Object.entries(PINS).filter(([at, pin]) => pin.shape.includes("@") && at.startsWith("operator."));
     expect(changed.map(([at]) => at).sort()).toEqual(["operator.acceptProposal(#0)", "operator.queueAt(#0)", "operator.rejectProposal(#0)", "operator.takeOver(#0)"]);
     for (const [, pin] of changed) {
       expect(pin.shape.replaceAll("@src/api/json.ts:JsonOut", "@JsonOut")).toBe(BEFORE);

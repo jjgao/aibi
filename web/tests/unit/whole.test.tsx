@@ -178,7 +178,8 @@ function value(next: () => number, depth: number): unknown {
 }
 
 describe("all of a value is on the page", () => {
-  it("random values, hostile texts and keys among them, read back from the DOM", async () => {
+  it("R101: random values, hostile texts and keys among them, are read back from the page whole, each long one in its box", async () => {
+    expect.hasAssertions();
     const next = random(464);
     let values = 0;
     for (let round = 0; round < 400; round += 1) {

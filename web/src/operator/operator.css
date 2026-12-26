@@ -63,3 +63,17 @@
 .scrolls .json-map {
   min-width: 12em;
 }
+
+/* The confirmation of a write, and what became of one (D464). */
+.asking,
+.fate {
+  border: 2px solid #1a56b0;
+  margin: 1em 0;
+  padding: 0 1em;
+}
+.asking .item {
+  margin: 0.5em 0;
+}
+.asking h3 {
+  margin-top: 0.75em;
+}

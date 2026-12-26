@@ -97,11 +97,11 @@ function exportsOf(checked: Checked, file: string): ts.Symbol[] {
   return checked.checker.getExportsOfModule(symbol);
 }
 
-/** The four flows, pinned whole: each one parameter, a decoded node, and `Promise<Outcome>` (the
- * surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
+/** The four flows, pinned whole: each one parameter, a decoded node, and `Promise<Outcome>`, or the
+ * `Promise<WriteOutcome>` of the one write a screen sends (D464) (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
 export const PINNED: Readonly<Record<string, string>> = {
   takeOver: "(session: JsonOut) => Promise<Outcome>",
-  rejectProposal: "(proposal: JsonOut) => Promise<Outcome>",
+  rejectProposal: "(proposal: JsonOut) => Promise<WriteOutcome>",
   acceptProposal: "(proposal: JsonOut) => Promise<Outcome>",
   queueAt: "(label: JsonOut) => Promise<Outcome>",
 };
@@ -132,7 +132,7 @@ function surfaceProblems(checked: Checked): { problems: string[]; members: numbe
 
 const CURATOR = "src/api/curator.ts";
 const CURATOR_TEXT = readFileSync(path.join(WEB, CURATOR), "utf8");
-const PROBE = { "src/probe-surface.ts": "export * as operator from './api/operator';\nexport * as oracle from './api/oracle';\nexport * as reads from './api/reads';\n" };
+const PROBE = { "src/probe-surface.ts": "export * as operator from './api/operator';\nexport * as oracle from './api/oracle';\nexport * as reads from './api/reads';\nexport * as writes from './api/writes';\n" };
 const LAST = "  readonly queueAt: (label: JsonOut) => Promise<Outcome>;\n";
 /** `curator.ts`'s import of the box, whatever it names (a mutant adds a name to it). */
 const BOX_IMPORT = /^import \{[^}]*\} from "\.\/box";$/mu;
@@ -203,15 +203,18 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(18);
+    expect(members).toBe(19);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's five (D462): its four reads and the door to their closed words.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "wordOf", "createCurator"]);
-    expect(inputs).toBe(26);
+    // The operator screens' seam's five (D462): its four reads and the door to their closed words; and the
+    // write seam's (D464): what offers, what sends, what became of it, and two constants.
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "wordOf", "prepareReject", "sendPrepared", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(32);
     expect(Object.keys(PINS).sort()).toEqual([
       "createCurator(#0)",
       "createCurator(#1)",
+      "fates.behind(#0)",
+      "fates.subscribe(#0)",
       "operator.acceptProposal(#0)",
       "operator.change(#1)",
       "operator.install(#0)",
@@ -220,9 +223,12 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.subscribe(#0)",
       "operator.takeOver(#0)",
       "operator.unlock(#2)",
+      "prepareReject(#0)",
+      "prepareReject(#1)",
       "readDataset(#0)",
       "readQueue(#0)",
       "readQueueAt(#0)",
+      "sendPrepared(#0)",
       "wordOf(#0)",
     ]);
     expect(Object.keys(GENERICS)).toEqual(["wordOf"]);
@@ -724,12 +730,22 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["typed", "runAnalysis", "src/api/document.ts"],
     ["datatypes", "DATATYPES", "src/api/document.ts"],
     ["typed", "walkWith", "src/api/reads.ts"],
+    ["typed", "walkWith", "src/api/writes.ts"],
     ["typed", "refusalsOf", "src/api/reads.ts"],
+    ["typed", "refusalsOf", "src/api/writes.ts"],
+    ["text", "wholeJson", "src/api/writes.ts"],
+    ["text", "wholeText", "src/api/writes.ts"],
+    ["text", "wholeName", "src/api/curator.ts"],
+    ["text", "sizeOf", "src/api/format.tsx"],
     ["text", "memberIn", "src/api/reads.ts"],
     ["link", "link", "src/api/reads.ts"],
     ["link", "linkedOf", "src/api/reads.ts"],
+    ["link", "linkedOf", "src/api/writes.ts"],
     ["operator", "operator", "src/api/reads.ts"],
+    ["operator", "operator", "src/api/writes.ts"],
     ["generated/operator-shapes", "OPERATOR_SHAPES", "src/api/reads.ts"],
+    ["generated/operator-shapes", "OPERATOR_SHAPES", "src/api/writes.ts"],
+    ["generated/operator-shapes", "OPERATOR_WRITES", "src/api/writes.ts"],
     ["generated/operator-shapes", "OPERATOR_READS", "src/api/reads.ts"],
     ["generated/operator-shapes", "OPERATOR_VOCABULARIES", "src/api/reads.ts"],
   ];

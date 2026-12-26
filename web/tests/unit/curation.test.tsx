@@ -262,7 +262,9 @@ describe("the operator screens", () => {
       return outcome(body)();
     };
     const four: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE) };
-    const stub = new Proxy(four, {
+    // The write seam hears of a lock (D464): neither member reads or writes.
+    const quiet: Readonly<Record<string, unknown>> = { ...four, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
     vi.doMock("../../src/api/operator", () => ({ operator: stub }));
@@ -300,14 +302,16 @@ describe("the operator screens", () => {
     page.unmount();
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
-    const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "Confirm.tsx", "url.ts"]);
-    const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name));
+    const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
+    // The four modules of a write (D464), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Fate.tsx", "LockedFate.tsx", "Reject.tsx", "Sure.tsx"]);
+    const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
     expect(screens.sort()).toEqual(["Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");
       expect(imported.filter((from) => from.includes("/api") && from !== "../api" && from !== "../api/reads"), name).toEqual([]);
-      expect(imported.filter((from) => from.startsWith("./Shell") || from.startsWith("./Operator") || from.startsWith("./Confirm")), name).toEqual([]);
+      expect(imported.filter((from) => from.startsWith("./Shell") || from.startsWith("./Operator")), name).toEqual([]);
     }
   });
 

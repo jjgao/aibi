@@ -38,7 +38,9 @@ const OUTCOMES: Readonly<Record<string, readonly [() => Response | Promise<Respo
 const READ = "read, and shown below.";
 
 const heading = (page: Rendered): Element | null => page.container.querySelector(".curation h2");
-const lines = (page: Rendered): Element[] => [...page.container.querySelectorAll('.told, [role="status"]')].filter((line) => line.closest('section[aria-label="token"]') === null);
+/** The lines that say something of the screens: the shell's and an empty region (`LockedFate.tsx`'s, which
+ * stands before its words do) aside. */
+const lines = (page: Rendered): Element[] => [...page.container.querySelectorAll('.told, [role="status"]')].filter((line) => line.closest('section[aria-label="token"]') === null && (line.classList.contains("told") || line.childNodes.length > 0));
 
 /** What the line says when each of a place's reads holds what `told` says: the place's own, the session's. */
 const line = (title: string, told: string, session?: string): string => bare(`${title}: ${told}${session === undefined ? "" : ` The dataset's session: ${session}`}`);
@@ -177,8 +179,9 @@ describe("the operator screens, told and not seen", () => {
       }
       await press(shown.container, AGAIN);
     }
-    // Forget; the datasets, their releases and more of them; a dataset's releases; a queue's four sections.
-    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 100 + 1 + 1, 3, 1 + 2 + 2 + 4, 5, 1 + 2 + 2 + 4, 5]);
+    // Forget; the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
+    // with a rejection offered at each of the twenty proposals shown (D464).
+    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 100 + 1 + 1, 3, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 4 + 20, 5]);
     await settle();
     page.end();
   }, 60_000);
