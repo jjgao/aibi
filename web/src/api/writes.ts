@@ -151,6 +151,7 @@ export type Item =
         | "table"
         | "content"
         | "edits-content"
+        | "state"
         | SideRole;
       readonly kind: "whole";
       readonly shown: Whole;
@@ -654,7 +655,7 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
         ...heldAgain.map((id) => ({ role: "held-again", kind: "number", shown: id }) as const),
       ],
     },
-    { role: "names", items: [item("content", wholeText(preview.content)), item("edits-content", wholeText(preview.edits_content))] },
+    { role: "names", items: [item("state", wholeText(preview.state)), item("content", wholeText(preview.content)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
       items: [

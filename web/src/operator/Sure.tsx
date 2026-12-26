@@ -68,6 +68,7 @@ export const LABELS = {
   latest: "The latest published release:",
   reopened: "Held by the draft now, and no longer afterwards: proposal",
   "held-again": "Not held by the draft now, and held again afterwards: proposal",
+  state: "The session's draft and the proposals accepted in it, as the request names them:",
   content: "What the proposal proposes, as the request names it:",
   "edits-content": "This accept, as the request names it:",
   report: "The import report's notes:",

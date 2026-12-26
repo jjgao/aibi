@@ -1111,6 +1111,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       const found = idAt(member(preview, "proposal") ?? null, "Accept.proposal", era);
       const content = digestAt(preview, "Accept.content", era);
       const edits = digestAt(preview, "SessionChange.edits_content", era);
+      const state = digestAt(preview, "SessionChange.state", era);
       if (typeof found === "string") {
         return { kind: "unsent", why: found };
       }
@@ -1119,6 +1120,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       if (typeof edits === "string") {
         return { kind: "unsent", why: edits };
+      }
+      if (typeof state === "string") {
+        return { kind: "unsent", why: state };
       }
       const { dataset, node } = content;
       if (spent.has(node)) {
@@ -1147,6 +1151,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       return write(route, dataset, written({ operation: "accept", dataset, node }, commit), {
         handle: hold.handle,
         expected: hold.draft,
+        state: state.digest,
         edits_content: edits.digest,
         edits: [{ op: "accept", proposal: found.id, content: content.digest }],
       });

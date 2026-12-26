@@ -1134,11 +1134,11 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
     expect(fed).toEqual(FEEDS);
   });
 
-  it("the eight digests with a feed, and the same feeds; a position without one says why, and until when", () => {
+  it("the nine digests with a feed, and the same feeds; a position without one says why, and until when", () => {
     const digests = JSON.parse(readFileSync(path.join(WEB, "src/api/digests.json"), "utf8")) as { positions: string[]; from: Record<string, unknown>; until: Record<string, string> };
     const fed = Object.fromEntries(Object.entries(digests.from).filter(([, feed]) => feed !== null));
     expect(fed).toEqual(provenance.TEXT_FEEDS);
-    expect(Object.keys(fed)).toHaveLength(8);
+    expect(Object.keys(fed)).toHaveLength(9);
     expect(Object.keys(digests.from).sort()).toEqual([...digests.positions].sort());
     expect([...Object.keys(fed), ...Object.keys(digests.until)].sort()).toEqual([...digests.positions].sort());
   });

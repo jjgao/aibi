@@ -85,6 +85,7 @@ const FULL: readonly (readonly [string, unknown])[] = [
       session: 1,
       draft: DIGEST,
       proposal: { id: 1, descriptor: "t", pointer: "/a", value: "v", remove: true, proposer: "p", at: "2026-01-01T00:00:00Z", release: DIGEST, stale: true, accepted_in_draft: false, evidence: "e" },
+      state: DIGEST,
       content: DIGEST,
       edits_content: DIGEST,
       changes: [{ descriptor: "t", pointer: "/a", kind: "table", happened: "added", after: { value: { a: [2] } } }],
@@ -189,7 +190,15 @@ for (const [index, [component, body]] of BODIES.entries()) {
 const disagreements = (shapes: Table): string[] => [...INPUTS].flatMap(([key, [component, value, valid]]) => (walks(component, value, shapes) === valid ? [] : [key]));
 /** Whether they disagree on any input made from the bodies written here (small, and holding every member). */
 const FROM_FULL = [...INPUTS].filter(([key]) => key.startsWith("full "));
-const disagree = (shapes: Table): boolean => FROM_FULL.some(([, [component, value, valid]]) => walks(component, value, shapes) !== valid);
+const BY_COMPONENT = [...new Set(FROM_FULL.map(([, [component]]) => component))].map((name) => FROM_FULL.filter(([, [component]]) => component === name));
+const disagree = (shapes: Table): boolean => {
+  const found = BY_COMPONENT.findIndex((inputs) => inputs.some(([, [component, value, valid]]) => walks(component, value, shapes) !== valid));
+  if (found >= 0) {
+    // The next table is changed near this one: its inputs come first (an order, which is no part of the verdict).
+    BY_COMPONENT.unshift(...BY_COMPONENT.splice(found, 1));
+  }
+  return found >= 0;
+};
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {

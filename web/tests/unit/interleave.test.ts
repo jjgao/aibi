@@ -32,7 +32,7 @@ const STATE = `{"dataset":"d","latest":2,"labels":[{"label":2,"manifest":"${MANI
 const QUEUE = `{"dataset":"d","release":"${MANIFEST}","label":2,"fields":[],"undeclared":[],"proposals":[{"id":4,"descriptor":"t","pointer":"/label","value":"T","remove":false,"proposer":"agent:x","at":"2026-01-01T00:00:00Z","release":"${MANIFEST}","stale":false,"accepted_in_draft":false}],"notes":[],"truncated":0}`;
 
 /** What accepting the queue's one proposal would change: nothing. */
-const PREVIEW = `{"dataset":"d","session":7,"draft":"${DRAFT}","proposal":{"id":4,"descriptor":"t","pointer":"/label","value":"T","remove":false,"proposer":"agent:x","at":"2026-01-01T00:00:00Z","release":"${MANIFEST}","stale":false,"accepted_in_draft":false},"content":"${DRAFT_2}","edits_content":"${MANIFEST}","changes":[],"rebuilds":[],"statistics":[],"report_may_change":false,"other_may_change":false,"no_longer_accepted":[],"accepted_again":[]}`;
+const PREVIEW = `{"dataset":"d","session":7,"draft":"${DRAFT}","proposal":{"id":4,"descriptor":"t","pointer":"/label","value":"T","remove":false,"proposer":"agent:x","at":"2026-01-01T00:00:00Z","release":"${MANIFEST}","stale":false,"accepted_in_draft":false},"state":"${MANIFEST}","content":"${DRAFT_2}","edits_content":"${MANIFEST}","changes":[],"rebuilds":[],"statistics":[],"report_may_change":false,"other_may_change":false,"no_longer_accepted":[],"accepted_again":[]}`;
 
 /** What the session's draft changes: nothing yet. */
 const LISTING = `{"dataset":"d","session":7,"base":"${MANIFEST}","draft":"${DRAFT}","state":"${DRAFT_2}","start":0,"total":0,"accepted_total":0,"changes":[],"accepted":[],"cells":[],"statistics":[],"report":false,"other":false}`;

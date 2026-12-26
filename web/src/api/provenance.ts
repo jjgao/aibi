@@ -72,13 +72,14 @@ export type FeedName = keyof typeof FEEDS;
 
 /** The digests' feeds, by position (`digests.json`'s `from`), frozen as `FEEDS` is: the draft a session was
  * shown at; of a listing of its changes, the draft and the state it was listed at; of what an accept would
- * change, its draft, what the proposal proposes and what names the change (D467); and the manifest of a
- * release. */
+ * change, its draft, the session's state, what the proposal proposes and what names the change (D467); and the
+ * manifest of a release. */
 export const TEXT_FEEDS = Object.freeze({
   "Accept.content": Object.freeze({ operation: "accept_preview", path: "", read: "content" }),
   "OpenRequest.release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "manifest" }),
   "SessionChange.edits_content": Object.freeze({ operation: "accept_preview", path: "", read: "edits_content" }),
   "SessionChange.expected": Object.freeze({ operation: "accept_preview", path: "", read: "draft" }),
+  "SessionChange.state": Object.freeze({ operation: "accept_preview", path: "", read: "state" }),
   "SessionEnd.expected": Object.freeze({ operation: "session_changes", path: "", read: "draft" }),
   "SessionEnd.state": Object.freeze({ operation: "session_changes", path: "", read: "state" }),
   "TakeOver.expected": Object.freeze({ operation: "dataset_state", path: "session", read: "draft" }),

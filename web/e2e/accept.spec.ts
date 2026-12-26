@@ -191,8 +191,8 @@ test("a session is opened and two proposals are accepted into it, by the keyboar
   const writes = records.filter((found) => found.method === "POST").map((found) => [found.url.slice(origin.length), JSON.parse(found.body ?? "null") as Record<string, unknown>] as const);
   expect(writes.map(([url, body]) => [url, Object.keys(body)])).toEqual([
     [OPEN, ["release"]],
-    [CHANGE, ["handle", "expected", "edits_content", "edits"]],
-    [CHANGE, ["handle", "expected", "edits_content", "edits"]],
+    [CHANGE, ["handle", "expected", "state", "edits_content", "edits"]],
+    [CHANGE, ["handle", "expected", "state", "edits_content", "edits"]],
   ]);
   expect(writes[0]?.[1]).toEqual({ release });
   expect(writes.slice(1).map(([, body]) => (body["edits"] as Record<string, unknown>[]).map((edit) => [Object.keys(edit), edit["op"], edit["proposal"]]))).toEqual([first, second].map((id) => [[["op", "proposal", "content"], "accept", id]]));

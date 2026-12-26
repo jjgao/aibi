@@ -42,6 +42,7 @@ const PREVIEW = JSON.stringify({
   dataset: "orchard",
   session: 3,
   draft: digest("b"),
+  state: digest("c"),
   proposal: (JSON.parse(QUEUE) as { proposals: unknown[] }).proposals[0],
   content: digest("d"),
   edits_content: digest("e"),

@@ -189,7 +189,7 @@ function told(model: Model, step: Step): Told {
       const lost = end === "CONFLICT" || end === "NO_SESSION";
       const ended = (end === "done" && !accepting) || ENDS[end] === "unknown" || lost;
       const hold = taking ? (end === "done" ? { ...reading.shows, handle: given } : ENDS[end] === "unknown" ? null : model.hold) : ended || model.hold === null ? null : { ...model.hold, draft: end === "done" ? digest("f") : model.hold.draft };
-      const body = accepting ? { handle: model.hold?.handle, expected: reading.shows.draft, edits_content: digest("e"), edits: [{ op: "accept", proposal: 41, content: digest("9") }] } : taking ? { session: reading.shows.session, expected: reading.shows.draft } : { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("c") };
+      const body = accepting ? { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("8"), edits_content: digest("e"), edits: [{ op: "accept", proposal: 41, content: digest("9") }] } : taking ? { session: reading.shows.session, expected: reading.shows.draft } : { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("c") };
       // A write refused for its CSRF token is sent no second time where the page has no other.
       return { model: { ...model, now, given, hold, ...(taking ? { state: spent } : accepting ? { preview: spent } : { listing: spent }) }, outcome: ENDS[end], sent: [{ to: accepting ? "change" : step.step, body }] };
     }
@@ -311,7 +311,7 @@ class Run {
       case "preview": {
         this.answer({
           queue: () => reply(200, QUEUE),
-          preview: () => reply(200, { dataset: "orchard", ...this.mine, proposal: PROPOSAL, content: digest("9"), edits_content: digest("e"), changes: [], rebuilds: [], statistics: [], report_may_change: false, other_may_change: false, no_longer_accepted: [], accepted_again: [] }),
+          preview: () => reply(200, { dataset: "orchard", ...this.mine, proposal: PROPOSAL, state: digest("8"), content: digest("9"), edits_content: digest("e"), changes: [], rebuilds: [], statistics: [], report_may_change: false, other_may_change: false, no_longer_accepted: [], accepted_again: [] }),
         });
         const queue = Run.read(await this.client.queue("orchard"));
         const outcome = await this.client.preview((queue["proposals"] as JsonOut[])[0] ?? null);
@@ -553,7 +553,7 @@ describe("while a write is out", () => {
     const { client } = run;
     const waiting: { readonly resolve: (response: Response) => void; readonly reject: (error: Error) => void }[] = [];
     let asked = 0;
-    const answer = (): Response => reply(200, { dataset: "orchard", ...MINE, proposal: PROPOSAL, content: digest("9"), edits_content: digest("e"), changes: [], rebuilds: [], statistics: [], report_may_change: false, other_may_change: false, no_longer_accepted: [], accepted_again: [] });
+    const answer = (): Response => reply(200, { dataset: "orchard", ...MINE, proposal: PROPOSAL, state: digest("8"), content: digest("9"), edits_content: digest("e"), changes: [], rebuilds: [], statistics: [], report_may_change: false, other_may_change: false, no_longer_accepted: [], accepted_again: [] });
     server = (url) => {
       if (url.includes("/session/proposals/")) {
         asked += 1;

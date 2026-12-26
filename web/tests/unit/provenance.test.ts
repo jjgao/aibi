@@ -69,7 +69,7 @@ const TOOL = fixture("POST", "/api/tools/curation_queue");
 type Raw = null | boolean | number | string | Raw[] | { [member: string]: Raw };
 
 const RAW_STATE = JSON.parse(STATE.body) as { latest: number; session: { session: number; base: string; draft: string }; labels: { label: number; manifest: string }[] };
-const RAW_PREVIEW = JSON.parse(PREVIEW.body) as { proposal: { id: number }; content: string; edits_content: string };
+const RAW_PREVIEW = JSON.parse(PREVIEW.body) as { proposal: { id: number }; state: string; content: string; edits_content: string };
 /** The state with no session open, and the release it opens one from: its latest. */
 const CLOSED = JSON.stringify({ ...(JSON.parse(STATE.body) as object), session: null });
 const LATEST = RAW_STATE.labels.find(({ label }) => label === RAW_STATE.latest)?.manifest ?? "";
@@ -322,7 +322,7 @@ function walk(value: JsonOut, raw: Raw, at = ""): { readonly path: string; reado
 
 /** The body of an accept: every guard the server takes, each from the preview, and the handle. */
 const accepting = (handle: string, draft: string, proposal: number): string =>
-  `{"handle":"${handle}","expected":"${draft}","edits_content":"${RAW_PREVIEW.edits_content}","edits":[{"op":"accept","proposal":${String(proposal)},"content":"${RAW_PREVIEW.content}"}]}`;
+  `{"handle":"${handle}","expected":"${draft}","state":"${RAW_PREVIEW.state}","edits_content":"${RAW_PREVIEW.edits_content}","edits":[{"op":"accept","proposal":${String(proposal)},"content":"${RAW_PREVIEW.content}"}]}`;
 
 /** What a flow must send for a node it takes: its method, URL and body, from the raw JSON. */
 function expected(method: Method, raw: Raw, dataset: string): { readonly method: string; readonly url: string; readonly body: (found: string | null) => boolean } {
@@ -516,10 +516,11 @@ describe("every node of every answer, at each flow: sent from its feed alone (D4
     expect(others).toEqual({ takeOver: FEEDS["TakeOver.session"], rejectProposal: FEEDS["path:proposal"], preview: FEEDS["path:proposal"], queueAt: FEEDS["query:release"], changes: TEXT_FEEDS["query:draft"], acceptProposal: TEXT_FEEDS["Accept.content"] });
     // An opening is given the state, and reads the release in it.
     expect([open.operation, TEXT_FEEDS["OpenRequest.release"]]).toEqual(["dataset_state", { operation: "dataset_state", path: "labels[]", read: "manifest" }]);
-    expect([FEEDS["Accept.proposal"], TEXT_FEEDS["SessionChange.edits_content"], TEXT_FEEDS["SessionChange.expected"]]).toEqual([
+    expect([FEEDS["Accept.proposal"], TEXT_FEEDS["SessionChange.edits_content"], TEXT_FEEDS["SessionChange.expected"], TEXT_FEEDS["SessionChange.state"]]).toEqual([
       { operation: "accept_preview", path: "proposal", read: "id" },
       { operation: "accept_preview", path: "", read: "edits_content" },
       { operation: "accept_preview", path: "", read: "draft" },
+      { operation: "accept_preview", path: "", read: "state" },
     ]);
   });
 });

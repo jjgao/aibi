@@ -80,6 +80,7 @@ export const previewOf = (over: Over = {}): Over => ({
   dataset: "orchard",
   session: SESSION.session,
   draft: SESSION.draft,
+  state: digest("c"),
   proposal: proposalOf(),
   content: digest("d"),
   edits_content: digest("e"),

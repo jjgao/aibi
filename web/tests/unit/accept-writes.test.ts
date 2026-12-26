@@ -181,7 +181,7 @@ describe("what an accept shows", () => {
       ],
       ["tables", [["effect", "<rebuilds>"], ["table", "tab:trees"], ["table", "tab:plots"], ["effect", "<no-counts>"], ["effect", "<report-may>"], ["effect", "<other-same>"]]],
       ["others", [["effect", "<others-change>"], ["reopened", { number: "7" }], ["held-again", { number: "8" }], ["held-again", { number: "9" }]]],
-      ["names", [["content", digest("d")], ["edits-content", digest("e")]]],
+      ["names", [["state", digest("c")], ["content", digest("d")], ["edits-content", digest("e")]]],
       ["consequence", [["effect", "<accepts>"], ["effect", "<readers>"], ["effect", "<asserts>"], ["effect", "<may-refuse>"], ["recorded-as", "Ada"]]],
     ]);
   });
@@ -345,7 +345,7 @@ describe("the bounds of one accept", () => {
   }, 60_000);
 
   it("code points over every group, the digests and the operator's name counted, at the bound and one over", async () => {
-    const fixed = ["orchard", SESSION.draft, "agent:helper", "2026-12-01T08:00:00Z", SESSION.base, "tab:trees", "/label", "Fruit trees", digest("d"), digest("e"), "tab:trees", "table", "/label", "Ada"];
+    const fixed = ["orchard", SESSION.draft, "agent:helper", "2026-12-01T08:00:00Z", SESSION.base, "tab:trees", "/label", "Fruit trees", digest("c"), digest("d"), digest("e"), "tab:trees", "table", "/label", "Ada"];
     const shown = fixed.reduce((sum, text) => sum + Array.from(text).length, 0);
     const half = "\u{1f333}".repeat(20_000);
     const body = (extra: number): Json => previewOf({ proposal: proposalOf({ evidence: half }), changes: [change({ before: { value: half }, after: { value: "c".repeat(POINTS_MAX - shown - 40_000 + extra) } })] });
@@ -454,7 +454,7 @@ describe("what is sent", () => {
       const shown = await readThePreview();
       const made = offered(prepareAccept(shown));
       const texts = leavesSaid(made.groups);
-      for (const text of [SESSION.base, readText(shown.content), readText(shown.edits_content)]) {
+      for (const text of [SESSION.base, readText(shown.state), readText(shown.content), readText(shown.edits_content)]) {
         expect(texts).toContain(`text ${text}`);
       }
       expect(texts).toContain("number 41");
@@ -462,7 +462,7 @@ describe("what is sent", () => {
     });
     expect(calls).toEqual([
       ["open", { release: SESSION.base }],
-      ["change", { handle: HANDLE, expected: SESSION.base, edits_content: digest("e"), edits: [{ op: "accept", proposal: 41, content: digest("d") }] }],
+      ["change", { handle: HANDLE, expected: SESSION.base, state: digest("c"), edits_content: digest("e"), edits: [{ op: "accept", proposal: 41, content: digest("d") }] }],
     ]);
     // Of two that were done the last is told.
     expect(fates.live().map(({ operation, state }) => [operation, state.kind])).toEqual([["accept", "done"]]);
