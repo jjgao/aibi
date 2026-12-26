@@ -26,6 +26,7 @@ from aibi.core.schema.descriptors import (
     DatasetDescriptor,
     Descriptor,
     DirectCoverage,
+    Disclosure,
     GroupedCoverage,
     RelationshipDescriptor,
     TableDescriptor,
@@ -352,6 +353,22 @@ def coverage_tables(descriptors: Iterable[Descriptor]) -> frozenset[str]:
     return frozenset(tables)
 
 
+def dataset_disclosure(descriptors: Iterable[Descriptor]) -> Disclosure:
+    """The disclosure settings the dataset's descriptor declares (§8.4), its defaults where it
+    declares none. The deployment's floor, which is configuration, is no part of it."""
+    for descriptor in descriptors:
+        if isinstance(descriptor, DatasetDescriptor):
+            return descriptor.fields.disclosure or Disclosure()
+    return Disclosure()
+
+
+def dataset_k(descriptors: Iterable[Descriptor]) -> int | None:
+    """The dataset's own ``min_cell_count``, ``None`` where it declares none: the one reading of
+    it for the catalogue, which takes the largest of it and the floor (``disclosure.effective_k``),
+    and for what a draft changes of disclosure (``store.changes``, D468)."""
+    return dataset_disclosure(descriptors).min_cell_count
+
+
 def withheld_tables(descriptors: Iterable[Descriptor], *, under_k: bool) -> frozenset[str]:
     """The tables withheld whole (§5.3, D451): under a disclosure setting (``under_k``: the
     effective *k*, the floor's and a draft's published setting included, is set), those that
@@ -429,6 +446,8 @@ __all__ = [
     "Units",
     "Value",
     "coverage_tables",
+    "dataset_disclosure",
+    "dataset_k",
     "items",
     "key_part",
     "missing",
