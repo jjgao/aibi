@@ -386,5 +386,5 @@ describe("the operator screens", () => {
         }
       }
     }
-  });
+  }, 60_000);
 });

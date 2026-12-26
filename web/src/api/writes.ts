@@ -263,7 +263,6 @@ function entry(items: readonly (Item | null)[]): Item | null {
 
 /** What some items take of a confirmation's bounds. */
 interface Taken {
-  entries: number;
   values: number;
   points: number;
 }
@@ -276,12 +275,9 @@ function within(items: readonly Item[], taken: Taken): boolean {
       taken.values += values ?? 0;
       taken.points += points;
     } else if (one.kind === "items") {
-      taken.entries += 1;
-      if (!within(one.shown, taken)) {
-        return false;
-      }
+      return within(one.shown, taken);
     }
-    return taken.entries <= CHANGES_MAX && taken.values <= VALUES_MAX && taken.points <= POINTS_MAX;
+    return taken.values <= VALUES_MAX && taken.points <= POINTS_MAX;
   });
 }
 
@@ -498,7 +494,7 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
     },
     { role: "consequence", items: [{ role: "effect", kind: "word", shown: "ends" }, item("recorded-as", name)] },
   ]);
-  const taken: Taken = { entries: 0, values: 0, points: 0 };
+  const taken: Taken = { values: 0, points: 0 };
   return groups?.every(({ items }) => within(items, taken)) !== true ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard" }), dataset: listing.dataset, of: listing, node });
 }
 
