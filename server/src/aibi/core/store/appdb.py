@@ -994,6 +994,16 @@ class AppDB:
             ).fetchall()
         return [int(row[0]) for row in rows]
 
+    def open_decisions(self, session: int) -> list[int]:
+        """Those of ``session_decisions`` that are open still, by id."""
+        with self.lock:
+            rows = self.connection.execute(
+                "SELECT proposal FROM session_decisions JOIN proposals ON proposals.id = proposal"
+                " WHERE session = ? AND status = 'open' ORDER BY proposal",
+                (session,),
+            ).fetchall()
+        return [int(row[0]) for row in rows]
+
     # --- Erasure (§12.2) --------------------------------------------------------------------------
 
     def add_pending_upload(self, db: sqlite3.Connection, dataset: str) -> None:

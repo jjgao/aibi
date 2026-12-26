@@ -685,8 +685,10 @@ def _queue_calls() -> dict[str, list[ast.Call]]:
 
 def test_the_public_queue_always_passes_omit_and_numbers_only_what_it_lists() -> None:
     """The store's queue is called by the public service, always with ``omit``, and by the
-    operator router (trusted, without); ``read_report`` is read by the queue and the build
-    alone; in the queue the one loop that adds notes enumerates the notes ``omit`` left."""
+    operator router (trusted, without); ``read_report`` is read by the queue, the build and the
+    comparison of a draft with its base (the operator's, which gives whether the notes differ and
+    none of them, D463) alone; in the queue the one loop that adds notes enumerates the notes
+    ``omit`` left."""
     calls = _queue_calls()
     assert set(calls) == {"catalog/service.py", "operator/router.py"}
     assert all(
@@ -697,7 +699,7 @@ def test_the_public_queue_always_passes_omit_and_numbers_only_what_it_lists() ->
     for path in sorted((SRC / "core").rglob("*.py")):
         if "read_report(" in path.read_text():
             readers.add(path.relative_to(SRC / "core").as_posix())
-    assert readers == {"store/build.py", "store/proposals.py"}
+    assert readers == {"store/build.py", "store/changes.py", "store/proposals.py"}
     queue = _function(SRC / "core/store/proposals.py", "curation_queue")
     adds = [
         node

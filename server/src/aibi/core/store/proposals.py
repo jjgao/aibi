@@ -47,6 +47,7 @@ once it is full, so that 10,000 of 64 KiB each cost no more than a full queue. T
 open session's draft are read and pinned under the store's lock.
 """
 
+import hashlib
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -285,6 +286,11 @@ def _rejected(store: Store, dataset: str, proposal: ProposalInput, by: str) -> b
         return _like(store, db, stored, "rejected") is not None
 
 
+_PAGE = 100
+"""Open proposals read at a time, so that the queue stops reading once it is full and no reader
+holds many proposals' values at once."""
+
+
 def holding(
     store: Store,
     session: Session,
@@ -299,12 +305,66 @@ def holding(
     wanted = set(store.db.session_decisions(session.id))
     if ids is not None:
         wanted &= set(ids)
-    if not wanted:
-        return set()
+    return {proposal.id for proposal in held(store, session.dataset, draft, sorted(wanted))}
+
+
+def held(
+    store: Store, dataset: str, draft: Sequence[Descriptor], decided: Sequence[int]
+) -> Iterator[StoredProposal]:
+    """The open proposals among ``decided``, those a session's ``accept`` edits applied, that
+    ``draft`` still holds, by id. They are read a page at a time and each is replayed, so a caller
+    that lists them does it without the store's lock (D463)."""
+    if not decided:
+        return
     by_id = {descriptor.id: descriptor for descriptor in draft}
-    return {
-        p.id for p in store.db.proposals(session.dataset, ids=sorted(wanted)) if holds(by_id, p)
-    }
+    ids, after = list(decided), 0
+    while True:
+        page = store.db.proposals(dataset, ids=ids, after=after, limit=_PAGE)
+        yield from (proposal for proposal in page if holds(by_id, proposal))
+        if len(page) < _PAGE:
+            return
+        after = page[-1].id
+
+
+def session_state(store: Store, session: Session) -> str:
+    """What names the changes an open session's draft makes and the proposals a publish of it now
+    would mark accepted (D463): ``sha256:`` of the canonical bytes of its id, its draft, the
+    proposals decided in it that are open still, and the dataset's redactions that wait. It names
+    nothing else a publish does (its packs' proposers run then).
+
+    The draft alone does not name what a publish accepts: edited away and back, it has the same
+    bytes while a proposal was accepted or rejected in between.
+
+    The ids of the redactions are a second defence. ``holds`` reads the proposals' values, which an
+    erasure's redaction rewrites whenever the last query that reads a withdrawn release ends, and
+    without the dataset's slot. No proposal is accepted while one waits (``sessions.change``), and
+    no erasure starts while a session is open (``erasure``, under the store's lock), so none that
+    waits is left to rewrite a proposal accepted in the session. Were either to change, the state
+    would still tell: a redaction that runs leaves ``pending_redactions`` in the transaction that
+    rewrites the proposals (``Store.run_pending_redactions``), and its id is never used again, so
+    the values are the same wherever the ids are. ``test_proposal_writers.py`` holds every
+    statement that writes a proposal to the columns read here.
+
+    Two moments of equal state therefore have the same changes, and a publish at either marks
+    the same proposals (``holding``). Read under the store's lock, as one moment."""
+    with store.lock:
+        stated: list[JsonValue] = [
+            session.id,
+            session.draft,
+            [*store.db.open_decisions(session.id)],
+            [*store.waiting_redactions(session.dataset)],
+        ]
+    return "sha256:" + hashlib.sha256(canonical(stated)).hexdigest()
+
+
+def check_state(store: Store, session: Session, state: str) -> None:
+    """Refuse (``CONFLICT``) a ``state`` that is not the session's: the reader was shown another."""
+    if state != session_state(store, session):
+        raise StoreRefused(
+            RefusalCode.CONFLICT,
+            "The session is not at the state shown: its draft or the proposals accepted in it "
+            "may have changed since; list the draft's changes again",
+        )
 
 
 def reject_proposal(store: Store, dataset: str, proposal: int, by: str) -> None:
@@ -522,10 +582,6 @@ def _undeclared(descriptors: Sequence[Descriptor]) -> Iterator[QueueUndeclared]:
             )
 
 
-_PAGE = 100
-"""Open proposals the queue reads at a time, so that it stops reading once it is full."""
-
-
 def _open_proposals(store: Store, dataset: str) -> Iterator[StoredProposal]:
     after = 0
     while True:
@@ -675,10 +731,13 @@ __all__ = [
     "ProposersRun",
     "Shown",
     "Skipped",
+    "check_state",
     "curation_queue",
+    "held",
     "holding",
     "propose_descriptor",
     "reject_proposal",
     "reject_proposals",
     "run_proposers",
+    "session_state",
 ]

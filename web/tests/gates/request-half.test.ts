@@ -25,7 +25,7 @@
  *     instantiation's parameters can hold a `ServerNumber` (`takers.ts`). Control: a generic whose
  *     parameters reach a `ServerNumber` at one operation alone fails at that one, instantiated
  *     (uninstantiated, the check fails closed on its conditional type).
- * (c) **The four positions** (m6, n7): in the generated types they are `RequestId` and no other
+ * (c) **The five positions** (m6, n7, D463): in the generated types they are `RequestId` and no other
  *     position is; a plain number, a box and a `RequestId`-shaped literal at each, through
  *     `routes` and a *declared* `exchange` of the probe's own over `RequestBody<O>` (the index
  *     exports no real one, D426), do not compile; the index exports no `RequestId` and nothing that
@@ -44,7 +44,7 @@
  *     functions that send a document) are `document.ts`'s alone, and the index re-exports none.
  * (e) **The launder corpus** (L1-L4, n01-n04, n34 of the plan's reviews): each route is a compile
  *     error or a lint error.
- * (f) **`FEEDS` is `classes.json`'s `from`** (m16): the same four, the same feeds.
+ * (f) **`FEEDS` is `classes.json`'s `from`** (m16): the same five, the same feeds.
  * (g) **One function reads a box's text** (MA3 of round 3): the real `curator.ts` imports none of
  *     `textOf`, `requestId` and `originOf` and calls `idAt` four times; each of the review's X1-X3
  *     (and an alias, a maker, an origin reader) added to it passes the type checker and is a lint
@@ -517,14 +517,16 @@ type S = components["schemas"];
 declare const queue: S["CurationQueue"];
 `;
 
-/** The launder routes and the plain numbers at the four positions: each a compile error. */
+/** The launder routes and the plain numbers at the five positions: each a compile error. */
 const COMPILE: readonly (readonly [string, string, readonly number[]])[] = [
   ["n34: a plain number at path:proposal", `export const f = () => routes.reject({ dataset: "d", proposal: 1 });`, [2322]],
   ["n34: a plain number at query:release", `export const f = () => routes.queue({ dataset: "d" }, { release: 1 });`, [2322]],
   ["n34: a plain number at TakeOver.session", `export const f = () => exchange(routes.take_over({ dataset: "d" }), { session: 1, expected: "x" });`, [2322]],
   ["n34: a plain number at Accept.proposal", `export const f = () => exchange(routes.change({ dataset: "d" }), { handle: "h", expected: "e", edits: [{ op: "accept", proposal: 1 }] });`, [2322]],
+  ["n34: a plain number at query:start", `export const f = () => routes.session_changes({ dataset: "d" }, { draft: "d", state: "s", start: 1 });`, [2322]],
   ["a box at path:proposal", `export const f = () => routes.reject({ dataset: "d", proposal: n });`, [2322]],
   ["a box at query:release (L2: a count through a request)", `export const f = () => routes.queue({ dataset: "d" }, { release: queue.truncated });`, [2322]],
+  ["a box at query:start", `export const f = () => routes.session_changes({ dataset: "d" }, { draft: "d", state: "s", start: n });`, [2322]],
   ["a box at TakeOver.session", `export const f = () => exchange(routes.take_over({ dataset: "d" }), { session: n, expected: "x" });`, [2322]],
   ["a proposal's box at Accept.proposal", `export const f = (p: S["QueueProposal"]) => exchange(routes.change({ dataset: "d" }), { handle: "h", expected: "e", edits: [{ op: "accept", proposal: p.id }] });`, [2322]],
   ["a literal shaped like the brand", `export const f = () => routes.reject({ dataset: "d", proposal: Object.freeze({ valueOf: () => 1 }) });`, [2322]],
@@ -535,12 +537,13 @@ const COMPILE: readonly (readonly [string, string, readonly number[]])[] = [
   ["L4: requestId from the index", `import { requestId } from "./api";\nexport const f = requestId;`, [2305, 2724]],
 ];
 
-describe("(c) the four positions are RequestId, and nothing but the grammar makes one (m6, n7)", () => {
-  it("in the generated types, the four positions alone are RequestId", () => {
+describe("(c) the five positions are RequestId, and nothing but the grammar makes one (m6, n7)", () => {
+  it("in the generated types, the four ids and the page's start (D463) alone are RequestId", () => {
     expect(requestIds(real)).toEqual([
       "change.requestBody.content.application/json.edits[].proposal",
       "queue.parameters.query.release",
       "reject.parameters.path.proposal",
+      "session_changes.parameters.query.start",
       "take_over.requestBody.content.application/json.session",
     ]);
   });
@@ -1050,7 +1053,7 @@ describe("(e) the launder routes into the four flows are compile or lint errors"
 describe("(f) FEEDS is classes.json's from (m16)", () => {
   const classes = JSON.parse(readFileSync(path.join(WEB, "src/api/classes.json"), "utf8")) as { adapter_fed: { from: Record<string, unknown> } };
 
-  it("the four positions with a feed, and the same feeds", () => {
+  it("the five positions with a feed, and the same feeds", () => {
     const fed = Object.fromEntries(Object.entries(classes.adapter_fed.from).filter(([, feed]) => feed !== null));
     expect(fed).toEqual(FEEDS);
   });

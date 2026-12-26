@@ -616,3 +616,92 @@ def test_the_check_of_the_needed_jobs_notices_each_way_they_weaken(old: str, new
     ci = CI.read_text()
     assert ci.count(old) == 1
     assert _needed_job_violations(ci.replace(old, new))
+
+
+def test_every_module_of_the_application_but_those_that_mount_the_router_is_kept_from_changes() -> (
+    None
+):
+    """D463: the operator router alone serves what a draft changes. A module added to
+    ``aibi.core.api`` joins the contract that says so."""
+    contracts = tomllib.loads((SERVER / "pyproject.toml").read_text())["tool"]["importlinter"]
+    [found] = [
+        contract
+        for contract in contracts["contracts"]
+        if contract["forbidden_modules"] == ["aibi.core.store.changes"]
+    ]
+    api = {f"aibi.core.api.{path.stem}" for path in (SERVER / "src/aibi/core/api").glob("*.py")}
+    mounting = {f"aibi.core.api.{name}" for name in ("__init__", "app", "openapi", "serve")}
+    named = {name for name in found["source_modules"] if name.startswith("aibi.core.api.")}
+    assert mounting <= api
+    assert named == api - mounting
+
+
+def _imports(module: str, source: str, *, package: bool = False) -> set[str]:
+    """Every module and name that a module's source imports, a relative one resolved, and every
+    text in it that has the form of a module's name (what ``import_module`` is given)."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level:
+                parts = module.split(".")
+                kept = parts[: len(parts) - node.level + package]
+                base = ".".join([*kept, *([node.module] if node.module else [])])
+            found |= {base, *(f"{base}.{alias.name}" for alias in node.names)}
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and re.fullmatch(r"\w+(\.\w+)+", node.value)
+        ):
+            found.add(node.value)
+    return found
+
+
+CHANGES = "aibi.core.store.changes"
+
+
+def _importers_of_changes(root: Path) -> set[str]:
+    found: set[str] = set()
+    for path in sorted(root.rglob("*.py")):
+        package = path.name == "__init__.py"
+        module = ".".join(path.relative_to(root.parent).with_suffix("").parts)
+        name = module.removesuffix(".__init__")
+        if any(
+            given == CHANGES or given.startswith(f"{CHANGES}.")
+            for given in _imports(name, path.read_text(encoding="utf-8"), package=package)
+        ):
+            found.add(name)
+    return found
+
+
+def test_the_operator_router_alone_imports_what_a_draft_changes() -> None:
+    """D463, for every module there is: a contract names the modules it keeps out, so a package or
+    a module that is added is kept out by none until somebody names it."""
+    assert _importers_of_changes(SERVER / "src/aibi") == {"aibi.core.operator.router"}
+
+
+@pytest.mark.parametrize("path", ["api/extra/__init__.py", "assistant.py", "store/more.py"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "from aibi.core.store.changes import draft_changes",
+        "from aibi.core.store import blobs, changes as other",
+        "def f():\n    import aibi.core.store.changes",
+        "from importlib import import_module\nimport_module('aibi.core.store.changes')",
+        "RELATIVE",
+    ],
+)
+def test_an_importer_of_what_a_draft_changes_is_found_wherever_it_is(
+    tmp_path: Path, path: str, line: str
+) -> None:
+    module = tmp_path / "aibi/core" / path
+    module.parent.mkdir(parents=True)
+    relative = {
+        "api/extra/__init__.py": "from ...store.changes import x",
+        "assistant.py": "from .store import changes",
+        "store/more.py": "from . import changes",
+    }[path]
+    module.write_text(relative if line == "RELATIVE" else line)
+    assert len(_importers_of_changes(tmp_path / "aibi")) == 1

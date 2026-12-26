@@ -628,10 +628,13 @@ READERS = {
     ("kept_statistics", "catalog/service.py"): {"describe_column"},
     ("decode", "catalog/index.py"): {"kept_statistics"},
     ("decode", "store/build.py"): {"change_release"},
+    ("decode", "store/changes.py"): {"_statistics"},
 }
 """Each call of ``kept_statistics`` or ``statistics.decode`` in the core, by file, and the
 functions it is made in: the choke points where the disclosure pass (``disclosed_tables``,
-``disclosed_of``) or D450's totals read the blob, and the build, which carries it."""
+``disclosed_of``) or D450's totals read the blob, the build, which carries it, and the comparison of
+a draft with its base, which gives the operator the ids of the tables that differ and no statistic
+(D463; no tool's surface may import it, an import-linter contract)."""
 
 
 def _calls(tree: ast.AST) -> Iterator[tuple[str, str]]:
@@ -671,7 +674,8 @@ def _calls(tree: ast.AST) -> Iterator[tuple[str, str]]:
 
 def test_the_statistics_are_read_only_at_the_choke_points() -> None:
     """No module of the core reads the statistics blob but where the disclosure pass or the
-    build does, so that no surface serves a table's statistics around ``disclosed_of``."""
+    build does, or the comparison of a draft with its base, so that no surface serves a table's
+    statistics around ``disclosed_of``."""
     found: dict[tuple[str, str], set[str]] = {}
     for path in sorted((SRC / "core").rglob("*.py")):
         relative = path.relative_to(SRC / "core").as_posix()

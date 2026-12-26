@@ -12,6 +12,7 @@ import sys
 import textwrap
 import threading
 import time
+import unicodedata
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -117,7 +118,7 @@ def test_a_second_round_trip_with_uploads_proposals_and_a_take_over(
     )
     assert run("reject-all", "d").code == 2
     queued = done(run("queue", "d")).out
-    assert "proposal 1: counts /definition by importer:surveys@1.0.0 (accepted in the draft)" in (
+    assert "proposal 1 (accepted in the draft): counts /definition by importer:surveys@1.0.0" in (
         queued
     )
     assert "proposal 2" not in queued
@@ -517,17 +518,35 @@ def test_text_from_data_is_printed_escaped(server: Server, sites: Path, run_cli:
         *(0x00, 0x1F, 0x7F, 0x80, 0x85, 0x9F, 0x061C, 0x200E, 0x200F, 0x2028, 0x2029),
         *range(0x202A, 0x202F),
         *range(0x2066, 0x206A),
+        *(0x09, 0x0A, 0x0D, 0xAD, 0x0600, 0x200B, 0x2060, 0xFEFF, 0xE0001, 0xE0041),
     ],
     ids=hex,
 )
-def test_every_control_separator_and_bidi_character_is_escaped(point: int) -> None:
+def test_every_control_separator_and_format_character_is_escaped(point: int) -> None:
     written = "a" + chr(point) + "b"
-    assert (
-        cli.escaped(written)
-        == "a" + (f"\\x{point:02x}" if point < 0x100 else f"\\u{point:04x}") + "b"
-    )
+    form = "\\x{:02x}" if point < 0x100 else "\\u{:04x}" if point < 0x10000 else "\\U{:08x}"
+    assert cli.escaped(written) == "a" + form.format(point) + "b"
     assert chr(point) not in cli.json_text(written)
     assert parse_json(cli.json_text(written)) == written
+
+
+def test_the_cli_escapes_the_code_points_the_page_and_the_web_do_and_a_line_s_own() -> None:
+    """Every code point: those of the checked-in visible form (D312, D428), and the tab and the
+    line feed, which it keeps and one line does not."""
+    file = Path(__file__).parents[4] / "schemas" / "visible-form.json"
+    form = json.loads(file.read_text(encoding="utf-8"))
+    if form["unidata_version"] != unicodedata.unidata_version:
+        pytest.skip("the file is of another Unicode version than this interpreter's")
+    ranges = form["unsafe"]
+    unsafe = {point for first, last in ranges for point in range(first, last + 1)}
+    for point in range(0x110000):
+        character = chr(point)
+        one_line = cli.escaped(character)
+        assert (one_line != character) == (point in unsafe or point in (0x09, 0x0A)), hex(point)
+    whole = "".join(chr(point) for point in range(0x110000) if not 0xD800 <= point < 0xE000)
+    written = cli.json_text(whole)
+    assert json.loads(written) == whole
+    assert unsafe.isdisjoint(map(ord, written))
 
 
 class _NoRequest(httpx.BaseTransport):

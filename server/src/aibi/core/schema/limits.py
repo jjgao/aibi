@@ -264,6 +264,12 @@ MAX_QUEUE_ITEMS = 10_000
 MAX_QUEUE_BYTES = 8 * 2**20
 """Bytes of a curation queue's items in JSON: four descriptors of ``descriptor_bytes``, or about a
 hundred proposals of ``MAX_PROPOSAL_BYTES`` with their evidence (D250)."""
+MAX_CHANGES_ITEMS = 5_000
+"""Items of one page of a draft's changes: changes, then accepted proposals (D463)."""
+MAX_CHANGES_BYTES = 6 * 2**20
+"""Bytes of one page of a draft's changes in JSON, its table ids included, less than the 8 MiB the
+web client reads; a page holds one item at least, and a change larger than this alone is sent
+without its values, with its size (D463)."""
 
 REQUEST_BYTES = "request_bytes"
 """Bytes of one request body over HTTP; an upload's are bounded by ``import_bytes`` instead
@@ -485,6 +491,8 @@ __all__ = [
     "LOG_BYTES",
     "MAX_AGENT_PROPOSALS",
     "MAX_BODY_BYTES",
+    "MAX_CHANGES_BYTES",
+    "MAX_CHANGES_ITEMS",
     "MAX_CHANGE_EDITS",
     "MAX_CLAUSES",
     "MAX_CLAUSE_DEPTH",

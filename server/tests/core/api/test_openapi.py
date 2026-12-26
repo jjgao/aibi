@@ -588,7 +588,7 @@ def test_operator_headers_and_the_bearer_scheme(document: dict[str, Any]) -> Non
 
 def test_operation_ids_are_the_routes_own(document: dict[str, Any]) -> None:
     identifiers = [operation["operationId"] for _, _, operation in operations(document)]
-    assert len(identifiers) == len(set(identifiers)) == 32
+    assert len(identifiers) == len(set(identifiers)) == 33
     assert all(re.fullmatch(r"[a-z](?:[a-z0-9_]*[a-z0-9])?", found) for found in identifiers)
     by_body = {body.operation: body for body in OPERATOR_BODIES}
     for method, path, operation in operations(document):
@@ -791,7 +791,7 @@ def test_aibi_csrf_is_declared_where_the_server_requires_it(
                 admitted = codes(sent(client, method, filled, upload, {**base, "Aibi-CSRF": csrf}))
                 assert not {"CSRF_REQUIRED", "ORIGIN_NOT_ALLOWED"} & set(admitted), (method, path)
             checked += 1
-        assert checked == 32
+        assert checked == 33
 
 
 # --- The headers a response carries: one table, read by the server and by the document ----------
@@ -1695,9 +1695,9 @@ def test_each_request_id_is_fed_by_a_response_id_of_an_operator_read(
     assert list(fed["from"]) == fed["positions"]
     feeds = {position: feed for position, feed in fed["from"].items() if feed is not None}
     operator = request_numbers(document, "/operator/")
-    assert len(operator) == 7
+    assert len(operator) == 8
     assert set(feeds) == (operator & set(fed["positions"])) - {"WithdrawRequest.release"}
-    assert len(feeds) == 4
+    assert len(feeds) == 5
     nulls = [position for position, feed in fed["from"].items() if feed is None]
     assert list(fed["until"]) == nulls
     assert fed["until"]["WithdrawRequest.release"].startswith("never: the client sends")
@@ -1726,9 +1726,9 @@ def test_each_request_id_is_fed_by_a_response_id_of_an_operator_read(
 
 
 def test_every_request_number_is_classified(document: dict[str, Any]) -> None:
-    """The 30 positions a request takes a number at are the classes' union, each in one class."""
+    """The 31 positions a request takes a number at are the classes' union, each in one class."""
     sets = [set(given["positions"]) for given in classes().values()]
-    assert sum(len(found) for found in sets) == len(set().union(*sets)) == 30
+    assert sum(len(found) for found in sets) == len(set().union(*sets)) == 31
     assert request_numbers(document) == set().union(*sets)
 
 

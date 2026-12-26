@@ -1,6 +1,7 @@
 """The web client's operator answers (D425): ``web/tests/fixtures/operator-answers.json`` holds
 the server's own answers, as the text it wrote, for the reads the browser's four flows take an id
-back from (a dataset's state, its queue, its queue as of a release) and their look-alikes (the
+back from (a dataset's state, its queue, its queue as of a release), the page of a draft's changes
+whose ``next`` M5.5-act takes back (D463), and their look-alikes (the
 datasets list, the public ``curation_queue`` tool, a refusal): the web package's tests decode each
 one and hold that every node of every answer is sent back only from its feed (``classes.json``'s
 ``from``). The state is made here, on a server whose clock ticks from a fixed start, so that the
@@ -10,13 +11,15 @@ is written again, so that the client's tests see it in the same change (from ``s
 
 The state: a dataset ``d`` of sites and visits with two releases, label 1 withdrawn and label 2
 published; three proposals, the first rejected, the third accepted in the open session's draft;
-the session open, its draft changed (so that its ``base`` and ``draft`` differ)."""
+the session open, its draft changed (so that its ``base`` and ``draft`` differ), whose changes are
+read one item a page, so that the page has a ``next``."""
 
 import json
 import os
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from tests.core.operator.harness import BASE_URL
 
@@ -24,6 +27,7 @@ from aibi.core.api.app import create_app
 from aibi.core.api.protection import Policy
 from aibi.core.api.serve import tools_of
 from aibi.core.schema.curation import ProposalInput
+from aibi.core.store import changes
 from aibi.core.store.proposals import propose_descriptor
 
 Server = Any
@@ -51,6 +55,7 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
         {"handle": opened["handle"], "expected": state["session"]["draft"], "edits": [accept]},
     )
     assert accepted.status_code == 200, accepted.text
+    draft = accepted.json()["draft"]
     reads = [
         ("dataset_state", "GET", "/operator/datasets/d", None),
         ("queue", "GET", "/operator/datasets/d/queue", None),
@@ -58,6 +63,7 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
         ("datasets", "GET", "/operator/datasets", None),
         ("queue", "GET", "/operator/datasets/d/queue?release=1", None),
         ("curation_queue", "POST", "/api/tools/curation_queue", {"dataset": "d"}),
+        ("session_changes", "GET", f"/operator/datasets/d/session/changes?draft={draft}", None),
     ]
     # The public tools are served beside the operator router on a server with tool calls: the
     # same store, an application with them.
@@ -88,7 +94,10 @@ def _render(answers: list[dict[str, Any]]) -> str:
     return json.dumps({"answers": answers}, indent=2, ensure_ascii=False) + "\n"
 
 
-def test_the_web_client_s_operator_answers_are_the_server_s(server: Server, sites: Path) -> None:
+def test_the_web_client_s_operator_answers_are_the_server_s(
+    server: Server, sites: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 1)
     rendered = _render(_answers(server, sites))
     if os.environ.get("AIBI_WRITE_WEB_FIXTURES") == "1":
         TARGET.write_text(rendered, encoding="utf-8")
@@ -108,6 +117,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
         ("datasets", 200),
         ("queue", 409),
         ("curation_queue", 200),
+        ("session_changes", 200),
     ]
     state = json.loads(answers[0]["body"])
     assert state["session"]["base"] != state["session"]["draft"]
@@ -119,3 +129,10 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
     assert any(found.get("session") is not None for found in listed["datasets"])
     tool = json.loads(answers[5]["body"])
     assert len(tool["queue"]["proposals"]) >= 1
+    page = json.loads(answers[6]["body"])
+    assert (page["session"], page["draft"]) == (
+        state["session"]["session"],
+        state["session"]["draft"],
+    )
+    assert page["next"] == {"state": page["state"], "start": 1}
+    assert page["total"] > len(page["changes"]) == 1

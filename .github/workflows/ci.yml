@@ -52,19 +52,18 @@ jobs:
 
   core:
     name: Core tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    # tests/core in three shards of whole directories, given to pytest as paths (never --ignore,
+    # tests/core in four shards of whole directories, given to pytest as paths (never --ignore,
     # -k or a deselection: those turn D422's pin guard off, or make it ask for pins another shard
     # runs), so that each shard's session still fails when it loads a pack (P8) or a pin it
     # collected did not run (D422); tests/core/determinism, tests/core/domain and
     # tests/core/flagsweep run in jobs of their own, and tests/core/test_package.py checks that
-    # every other directory runs in exactly one shard. The whole suite took 47.3 minutes in one serial run on four
-    # processors (issue #135's survey): 15.8, 15.5 and 15.8 of it in these shards, about a
-    # third of CI's 39 to 52 minutes for the whole (13 to 17.5). D449 runs the engine's
-    # differential tests by both paths and moves operator to shard 2: summed locally under
-    # contention, the shards took about 20, 20 and 26 minutes, so CI's minutes on the pull
-    # request decide whether another directory moves. The step's limit is 30 and the job's 40,
-    # and the step's own limit leaves the annotations' step time to run when it is reached
-    # (D340).
+    # every other directory runs in exactly one shard. Each took on CI, over the runs of
+    # 2026-12-26: engine 18 to 20.6 minutes, analyses 7.4 to 13.7, catalog 7 to 9.5, importers
+    # 6.9 to 8.6, api 3.4 to 4.8, store 2.6 to 4.6, schema 2 to 3, and the rest about 2. With
+    # three shards engine, api and store ran together, 24 to 30.5 minutes, and ran over the
+    # step's 30 twice that day (D340), so engine has a shard of its own and catalog joins api and
+    # store. The step's limit is 30 and the job's 40, and the step's own limit leaves the
+    # annotations' step time to run when it is reached (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -75,10 +74,11 @@ jobs:
             tests: tests/core/analyses tests/core/schema tests/core/measurement
           - shard: 2
             tests: >-
-              tests/core/importers tests/core/catalog tests/core/mcp tests/core/operator
-              tests/core/test_*.py
+              tests/core/importers tests/core/mcp tests/core/operator tests/core/test_*.py
           - shard: 3
-            tests: tests/core/engine tests/core/api tests/core/store
+            tests: tests/core/engine
+          - shard: 4
+            tests: tests/core/catalog tests/core/api tests/core/store
     defaults:
       run:
         working-directory: server

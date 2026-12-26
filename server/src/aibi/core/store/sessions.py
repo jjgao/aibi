@@ -10,7 +10,11 @@ not the current one (wrong, or replaced by a takeover), or a hash other than the
 one, invalidating the old; given the session and the draft the operator was shown, it is a
 ``CONFLICT`` unless the open session is that one and its draft that draft, compared while the
 session's slot is held, so that no change, discard or new session in between is taken over unseen
-(D415).
+(D415). A publish and a discard may also carry the **state** the draft's changes were listed at
+(``proposals.session_state``, D463), compared in the same slot, after the handle and the draft, and
+by a publish again in the transaction that marks the proposals: the draft's hash does not say which
+proposals a publish accepts. Without a state a publish accepts every proposal accepted in the
+session that the draft still holds then.
 
 A **change** applies its edits (``edits``, D245), sets versions against the session's base (D243),
 and checks the result in this order, the first stage that fails refusing it with all its refusals
@@ -57,7 +61,7 @@ from aibi.core.schema.release import check_release
 from aibi.core.store.appdb import Session
 from aibi.core.store.build import BuildRefused
 from aibi.core.store.edits import EditRefused, apply
-from aibi.core.store.proposals import ProposersRun, holding, run_proposers
+from aibi.core.store.proposals import ProposersRun, check_state, holding, run_proposers
 from aibi.core.store.store import Store, StoreRefused
 from aibi.core.store.writes import (
     attributed,
@@ -116,7 +120,11 @@ def _open(store: Store, dataset: str) -> Session:
     return session
 
 
-def _checked(store: Store, dataset: str, handle: str, expected: str) -> Session:
+def _checked(
+    store: Store, dataset: str, handle: str, expected: str, state: str | None = None
+) -> Session:
+    """The open session, if ``handle`` is its handle, ``expected`` its draft and ``state``, where
+    one is given, its state (``session_state``), in this order; the caller holds the slot."""
     session = _open(store, dataset)
     if not hmac.compare_digest(_hash(handle), session.handle_hash):
         raise StoreRefused(
@@ -129,6 +137,8 @@ def _checked(store: Store, dataset: str, handle: str, expected: str) -> Session:
             RefusalCode.CONFLICT,
             "The draft is not at the state expected: another change came first",
         )
+    if state is not None:
+        check_state(store, session, state)
     return session
 
 
@@ -269,15 +279,19 @@ def publish(
     expected: str,
     by: str,
     *,
+    state: str | None = None,
     registry: PackRegistry | None = None,
 ) -> SessionPublished:
     """Publish the draft as the dataset's next label, and end the session; raises
-    ``StoreRefused`` or ``EditRefused``. The curation proposers of the dataset's packs then run on
-    it, given a registry, and what they did is returned with the label (D249)."""
+    ``StoreRefused`` or ``EditRefused``. Given ``state``, the one the draft's changes were listed
+    at, it marks accepted exactly the proposals listed; without it, those accepted in the session
+    that the draft still holds, listed to anybody or not (D463). The curation proposers of the
+    dataset's packs then run on it, given a registry, and what they did is returned with the
+    label (D249)."""
     operator(by)
     operation = Operation()
     with store.exclusive(dataset, "session"):
-        session = _checked(store, dataset, handle, expected)
+        session = _checked(store, dataset, handle, expected, state)
         latest = store.latest(dataset)
         if latest is None or latest.manifest != session.base:
             raise StoreRefused(
@@ -295,6 +309,10 @@ def publish(
             accepted = holding(store, session, descriptors)
         at = store.now()
         with store.db.transaction() as db:
+            if state is not None:
+                # What ``holding`` read may have moved since the first comparison: a rejection and
+                # an erasure's redaction take no slot. From here on the store's lock keeps it.
+                check_state(store, session, state)
             detail: dict[str, JsonValue] = {"base": session.base, "draft": session.draft}
             label = store.commit_label(
                 db, dataset, session.draft, by, "publish", detail, session.id
@@ -307,11 +325,14 @@ def publish(
     return SessionPublished(label, proposers)
 
 
-def discard(store: Store, dataset: str, handle: str, expected: str, by: str) -> None:
-    """End the session without a release; the proposals its draft accepted stay open."""
+def discard(
+    store: Store, dataset: str, handle: str, expected: str, by: str, *, state: str | None = None
+) -> None:
+    """End the session without a release; the proposals its draft accepted stay open. Given
+    ``state``, what is discarded is what was listed at it (D463)."""
     operator(by)
     with store.exclusive(dataset, "session"):
-        session = _checked(store, dataset, handle, expected)
+        session = _checked(store, dataset, handle, expected, state)
         at = store.now()
         with store.db.transaction() as db:
             store.db.end_session(db, session.id, "discarded", at)

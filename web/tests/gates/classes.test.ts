@@ -123,7 +123,7 @@ describe("the classes of the request's numbers", () => {
     const union = new Set(Object.values(classes).flatMap((given) => given.positions));
     const found = requestNumbers(document);
     expect([...found].sort()).toEqual([...union].sort());
-    expect(found.size).toBe(30);
+    expect(found.size).toBe(31);
   });
 
   it("the port finds a position the classes would miss", () => {

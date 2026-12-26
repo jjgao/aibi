@@ -27,7 +27,8 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
   derivation log (`derivations.py`, read by `Store.explain`) and the result cache (`cache.py`,
   `Store.results`), the coverage and scope links erasure follows (`links.py`), and the carry of
   curation at a re-import (`carry.py`), whose narrowing fields (`NARROWING_FIELDS`: a table's
-  `withhold_under_k: true`) a re-import never clears (D451).
+  `withhold_under_k: true`) a re-import never clears (D451), and what a draft changes against its
+  base (`changes.py`, D463: every difference is listed or flagged, or the request fails).
 - `core/importers/`: confinement, archives and the upload area, CSV/TSV, workbooks, Parquet and
   database snapshots (read in a worker process that can be killed), `import_dataset` and
   `reimport_dataset`, `checks.py`, which takes a pack importer's result apart before any validator,

@@ -4,7 +4,9 @@
 the operator's name in ``Aibi-Operator``, over an ``httpx.Client`` its caller configures (the CLI's
 takes no proxy from the environment, follows no redirect and verifies TLS). Dataset and
 descriptor ids are percent-encoded into paths; handles and erasure keys travel in bodies only.
-Every answer is read with the bounded JSON parser and the output models: a refusal is raised as
+Every answer is read with the bounded JSON parser and the output models, but a page of a draft's
+changes, which holds whole values of many descriptors: the server bounds it in bytes (D463), and it
+can hold more JSON values, nested deeper, than the parser allows a document. A refusal is raised as
 ``Refused``, with the status and every refusal, and anything that is not the router's answer, a
 server that cannot be reached, or an answer that cannot be read (any ``httpx.HTTPError``, a body
 that fails to decode included), as ``Unreachable``. Requests ask for no content coding
@@ -12,8 +14,9 @@ that fails to decode included), as ``Unreachable``. Requests ask for no content 
 without a read timeout, since an import can take minutes (D225).
 """
 
+import json
 import urllib.parse
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +31,8 @@ from aibi.core.schema.operator import (
     DatasetState,
     DescriptorShown,
     DraftChanged,
+    DraftChanges,
+    DraftNext,
     ErasedOut,
     ImportPublished,
     LoggedIssuance,
@@ -72,6 +77,16 @@ class Answer[M: BaseModel]:
     body: bytes
 
 
+def unbounded_json(source: bytes) -> JsonValue:
+    """A JSON text without the document parser's bounds on values and nesting; ``JsonError`` for
+    what is not JSON."""
+    try:
+        parsed: JsonValue = json.loads(source)
+    except (ValueError, RecursionError):
+        raise JsonError("INVALID_JSON", None, "Not valid JSON") from None
+    return parsed
+
+
 def _segment(value: str) -> str:
     return urllib.parse.quote(value, safe="")
 
@@ -87,13 +102,18 @@ class OperatorClient:
             "Accept-Encoding": "identity",
         }
 
-    def _read[M: BaseModel](self, response: httpx.Response, model: type[M]) -> Answer[M]:
+    def _read[M: BaseModel](
+        self,
+        response: httpx.Response,
+        model: type[M],
+        parse: Callable[[bytes], JsonValue] = parse_json,
+    ) -> Answer[M]:
         """The server's answer as ``model``, or its refusals: read at the ``CLI_CLIENT``
         boundary, where the configured server's segments are server text again (D268, D399)."""
         if 300 <= response.status_code < 400:
             raise Unreachable("the server answered with a redirect, which is not followed")
         try:
-            value = parse_json(response.content)
+            value = parse(response.content)
         except JsonError:
             raise Unreachable(f"the server answered {response.status_code} without JSON") from None
         if response.status_code >= 400:
@@ -177,6 +197,20 @@ class OperatorClient:
         params = None if release is None else {"release": release}
         path = self._dataset(dataset, "descriptors", _segment(descriptor))
         return self._get(path, DescriptorShown, params)
+
+    def changes(
+        self, dataset: str, draft: str, *, after: DraftNext | None = None
+    ) -> Answer[DraftChanges]:
+        """A page of what the open session's draft changes against its base (D463): the first, or
+        the one ``after``, which the page before gave as its ``next``."""
+        params = {"draft": draft}
+        if after is not None:
+            params |= {"state": after.state, "start": str(after.start)}
+        path = self._dataset(dataset, "session", "changes")
+        response = self._send(
+            "GET", path, params=params, headers=self._headers, timeout=READ_TIMEOUT
+        )
+        return self._read(response, DraftChanges, unbounded_json)
 
     # --- Uploads and imports ---
 
@@ -276,13 +310,30 @@ class OperatorClient:
         body: dict[str, JsonValue] = {"handle": handle, "expected": expected, "edits": list(edits)}
         return self._post(self._dataset(dataset, "session", "change"), body, DraftChanged)
 
-    def publish(self, dataset: str, handle: str, expected: str) -> Answer[SessionPublishedOut]:
-        body: dict[str, JsonValue] = {"handle": handle, "expected": expected}
+    @staticmethod
+    def _ending(handle: str, expected: str, state: str | None) -> dict[str, JsonValue]:
+        given: dict[str, JsonValue] = {"handle": handle, "expected": expected}
+        return given if state is None else {**given, "state": state}
+
+    def publish(
+        self, dataset: str, handle: str, expected: str, *, state: str | None = None
+    ) -> Answer[SessionPublishedOut]:
+        body = self._ending(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "publish"), body, SessionPublishedOut)
 
-    def discard(self, dataset: str, handle: str, expected: str) -> Answer[SessionEnded]:
-        body: dict[str, JsonValue] = {"handle": handle, "expected": expected}
+    def discard(
+        self, dataset: str, handle: str, expected: str, *, state: str | None = None
+    ) -> Answer[SessionEnded]:
+        body = self._ending(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "discard"), body, SessionEnded)
 
 
-__all__ = ["CHANGE_TIMEOUT", "READ_TIMEOUT", "Answer", "OperatorClient", "Refused", "Unreachable"]
+__all__ = [
+    "CHANGE_TIMEOUT",
+    "READ_TIMEOUT",
+    "Answer",
+    "OperatorClient",
+    "Refused",
+    "Unreachable",
+    "unbounded_json",
+]
