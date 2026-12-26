@@ -330,9 +330,10 @@ export const CSRF_FORM = Object.freeze(/^[A-Za-z0-9_-]{43}$/u);
 /** Why the outcome of a request that may have reached the server is unknown (D423): its `fetch`
  * failed (`network`: no answer came, which says nothing of whether the server acted), the client
  * aborted it (`aborted`: a lock or a forget), or its answer could not be read (`interrupted`,
- * `tooLarge`, `notJson`, `notUtf8`, `undecodable`). The operator's client never sends such a
+ * `tooLarge`, `notJson`, `notUtf8`, `undecodable`; `failed` for any other error, which is a fault of
+ * this page's own). The operator's client never sends such a
  * request again by itself; the person reads the state afresh. */
-export type Unknown = "network" | "aborted" | "interrupted" | "tooLarge" | "notJson" | "notUtf8" | "undecodable";
+export type Unknown = "network" | "aborted" | "interrupted" | "tooLarge" | "notJson" | "notUtf8" | "undecodable" | "failed";
 
 /** The refusals of the client's own that come from reading an answer: an unknown outcome each. */
 const UNREAD: ReadonlyMap<Refusal, Unknown> = new Map([
@@ -353,12 +354,13 @@ export function noAnswer(error: unknown): boolean {
   return !(error instanceof DecodeError);
 }
 
-/** What `send` gives: the answer, or why the outcome is unknown, with the status of an answer that
- * came and could not be read (`null` where none came, or the client aborted it): a 401 locks whatever
- * its body is (D423). */
+/** What `send` gives: the answer; that the server refused the token (`unauthorized`: a 401, known by its
+ * status alone, its body given up unread, so that one that is no JSON or never ends says it as well,
+ * D423); or why the outcome is unknown. */
 export type Sent<O extends OperationId = OperationId> =
   | { readonly kind: "answer"; readonly answer: Answer<O> }
-  | { readonly kind: "unknown"; readonly reason: Unknown; readonly status: number | null };
+  | { readonly kind: "unauthorized" }
+  | { readonly kind: "unknown"; readonly reason: Unknown };
 
 /** Whether a route's URL is a path under this origin's `/operator/` that no URL parser can move
  * (D423, defence in depth: `routes.ts` makes only such URLs): a single-slash absolute path of
@@ -406,16 +408,19 @@ export async function send<O extends OperationId>(
   try {
     response = await fetch(url, init);
   } catch {
-    return { kind: "unknown", reason: signal.aborted ? "aborted" : "network", status: null };
+    return { kind: "unknown", reason: signal.aborted ? "aborted" : "network" };
+  }
+  if (response.status === 401) {
+    void dropped(response.body);
+    return { kind: "unauthorized" };
   }
   try {
     return { kind: "answer", answer: await received(route, response, era) };
   } catch (error) {
     if (signal.aborted) {
-      return { kind: "unknown", reason: "aborted", status: null };
+      return { kind: "unknown", reason: "aborted" };
     }
-    // Any other error is one of reading too (the engine's own, say): an answer not read to its end.
     const unread = error instanceof ClientError ? UNREAD.get(error.refusal) : undefined;
-    return { kind: "unknown", reason: error instanceof DecodeError ? "undecodable" : (unread ?? "interrupted"), status: response.status };
+    return { kind: "unknown", reason: error instanceof DecodeError ? "undecodable" : (unread ?? "failed") };
   }
 }

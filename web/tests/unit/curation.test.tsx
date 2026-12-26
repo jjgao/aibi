@@ -60,6 +60,7 @@ describe("the operator screens", () => {
       notJson: "Nothing is known of this read: what came back is not JSON.",
       notUtf8: "Nothing is known of this read: what came back is not UTF-8 text.",
       undecodable: "Nothing is known of this read: what came back is JSON this page cannot decode.",
+      failed: "Nothing is known of this read: this page failed at reading what came back.",
       stale: "Nothing is known of this read: its answer came after the token was forgotten or locked.",
     };
     const reopen = "Open the dataset again and choose the release there.";

@@ -233,7 +233,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
   type Reason = Extract<Outcome, { readonly kind: "unknown" }>["reason"];
   type What = Extract<Outcome, { readonly kind: "invalid" }>["what"];
   const LOCKS: Readonly<Record<LockReason, true>> = { start: true, forgotten: true, idle: true, token: true, failures: true, page: true, restored: true };
-  const REASONS: Readonly<Record<Reason, true>> = { network: true, aborted: true, interrupted: true, tooLarge: true, notJson: true, notUtf8: true, undecodable: true, stale: true };
+  const REASONS: Readonly<Record<Reason, true>> = { network: true, aborted: true, interrupted: true, tooLarge: true, notJson: true, notUtf8: true, undecodable: true, failed: true, stale: true };
   const WHATS: Readonly<Record<What, true>> = { token: true, name: true, dataset: true, manifest: true, edits: true, session: true, node: true, origin: true, stale: true, member: true, id: true };
   /** How each kind of the client's outcomes but an answer and a refusal comes to a screen. */
   const KINDS: Readonly<Record<Exclude<Outcome["kind"], "answer" | "refused">, readonly (readonly [Outcome, ReadOutcome<never>])[]>> = {
