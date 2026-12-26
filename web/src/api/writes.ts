@@ -299,10 +299,10 @@ function tell(): void {
 /** The states of which nothing is known: every fate in one is kept until a person dismisses it. */
 const UNKNOWN: readonly string[] = ["unknown", "interrupted"];
 
-/** The fates that stay, in the order their writes were sent: each that is out or of which nothing is known,
- * and the latest of the others. */
+/** The fates that stay once a write has ended or the page has locked, so that none is out, in the order their
+ * writes were sent: each of which nothing is known, and the latest of the others. */
 function kept<One>(all: readonly One[], stateOf: (one: One) => string): readonly One[] {
-  const others = all.filter((one) => stateOf(one) !== "out" && !UNKNOWN.includes(stateOf(one)));
+  const others = all.filter((one) => !UNKNOWN.includes(stateOf(one)));
   return Object.freeze(all.filter((one) => !others.includes(one) || one === others.at(-1)));
 }
 

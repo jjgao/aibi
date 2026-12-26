@@ -559,7 +559,8 @@ describe("the fates", () => {
   it("a queue is behind while a write to its dataset is out, and from its end on; one read after it is not, nor another dataset's", async () => {
     await unlock();
     const before = await read();
-    expect(fates.behind(before)).toBe(false);
+    const elsewhere = elsewhereOf(before, "meadow");
+    expect([fates.behind(before), fates.behind(elsewhere)]).toEqual([false, false]);
     let release: (response: Response) => void = () => undefined;
     post = () => new Promise((resolve) => (release = resolve));
     const running = sendPrepared(ready(before));
@@ -572,7 +573,6 @@ describe("the fates", () => {
     fates.dismiss(fates.live()[0]?.id ?? 0);
     expect(fates.behind(before)).toBe(true);
     expect(fates.behind(await read())).toBe(false);
-    const elsewhere = elsewhereOf(before, "meadow");
     expect(fates.behind(elsewhere)).toBe(false);
   });
 

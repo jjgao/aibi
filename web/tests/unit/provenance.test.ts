@@ -864,6 +864,10 @@ describe("the grammar of a request id (m11)", () => {
     const node = pick(body(await client.queue("d")), "proposals", 0);
     const before = sent.length;
     const outcome = await client.rejectProposal(node);
+    if (url !== null) {
+      // A node is sent once, whatever became of it: the client's own rule, under the write seam's (D464).
+      expect(await client.rejectProposal(node)).toEqual({ kind: "unsent", why: "spent" });
+    }
     if (url === null) {
       expect(outcome).toEqual({ kind: "unsent", why: "id" });
       expect(sent.length).toBe(before);
