@@ -108,13 +108,18 @@ function pathsOf(operation: OperationId): string[] {
 }
 
 /** The hook that stamps an answer's nodes at the paths its operation feeds, `null` for an
- * operation that feeds nothing (no hook, no cost). */
+ * operation that feeds nothing (no hook, no cost). A queue whose own `dataset` is not the one its
+ * request named is not stamped at all (D464): its proposals feed writes, which go to the dataset asked for
+ * while the screen that confirms one shows the queue's. */
 export function recorder(operation: OperationId, tag: Tag): ((root: JsonOut) => void) | null {
   const paths = pathsOf(operation);
   if (paths.length === 0) {
     return null;
   }
   return (root) => {
+    if (operation === "queue" && (!isRecord(root) || !Object.hasOwn(root, "dataset") || root["dataset"] !== tag.dataset)) {
+      return;
+    }
     for (const path of paths) {
       for (const node of nodesAt(root, path)) {
         stamp(node, { operation, path, dataset: tag.dataset, era: tag.era });

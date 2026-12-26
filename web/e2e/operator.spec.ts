@@ -264,7 +264,7 @@ test.describe("the operator client, driven by the harness", () => {
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    expect(await run(page, "reject", { dataset: "proposals", descriptor: "items" })).toMatchObject({ kind: "answer", status: "200" });
+    expect(await run(page, "reject", { dataset: "proposals", descriptor: "items" })).toMatchObject({ kind: "answered", status: "200" });
     expect(await run(page, "open")).toMatchObject({ kind: "answer", holds: "yes" });
     expect(await run(page, "accept")).toMatchObject({ kind: "answer", status: "200", holds: "yes" });
     expect(await run(page, "queue_at", { manifest: label.manifest })).toMatchObject({ kind: "answer", status: "200" });

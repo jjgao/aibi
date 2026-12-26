@@ -1389,7 +1389,7 @@ describe("an open answer's members are an allow-list, and no handle is nested in
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "discard", "forget", "holds", "install", "open", "publish", "queue", "queueAt", "rejectProposal", "subscribe", "takeOver", "unlock", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "discard", "forget", "holds", "install", "open", "publish", "queue", "queueAt", "recordedAs", "rejectProposal", "subscribe", "takeOver", "unlock", "view", "withdraw"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();

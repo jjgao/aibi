@@ -3,13 +3,13 @@
  * listeners installed on the page as this module loads (the idle lock's input events,
  * `visibilitychange`, `pagehide` and `pageshow`). Those listeners are why this module is no part
  * of `index.ts`: re-exported there, it would be in the catalogue entry's bundle, its listeners and
- * all. The operator entry's shell (`src/operator/Shell.tsx`), the screens' seam (`reads.ts`, D462) and
+ * all. The operator entry's shell (`src/operator/Shell.tsx`), the screens' seams (`reads.ts`, D462; `writes.ts`, D464) and
  * the end-to-end harness import it by its own path, and nothing else may (the lint, the import-graph
  * test and the build's gate, which also refuses it in the catalogue entry's graph).
  */
 import { createCurator } from "./curator";
 
-export type { Edit, LockReason, Outcome, Unlocked, View } from "./curator";
+export type { Edit, LockReason, Outcome, Unlocked, View, WriteOutcome } from "./curator";
 export { IDLE_LIMIT_MS, NAME_LIMIT } from "./curator";
 
 /** The page's operator client. */
