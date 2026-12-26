@@ -1776,6 +1776,10 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
     assert list(fed["from"]) == fed["positions"]
     feeds = {position: feed for position, feed in fed["from"].items() if feed is not None}
     assert set(feeds) == {
+        "Accept.content",
+        "OpenRequest.release",
+        "SessionChange.edits_content",
+        "SessionChange.expected",
         "SessionEnd.expected",
         "SessionEnd.state",
         "TakeOver.expected",
@@ -1794,7 +1798,10 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
         schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
         node = _resolved(document, schema)
         for step in filter(None, feed["path"].split(".")):
-            node = _resolved(document, node["properties"][step])
+            node = _resolved(document, node["properties"][step.removesuffix("[]")])
+            if step.endswith("[]"):
+                assert node["type"] == "array", position
+                node = _resolved(document, node["items"])
         assert node["type"] == "object", position
         read = _resolved(document, node["properties"][feed["read"]])
         assert read["type"] == "string", position

@@ -2,10 +2,10 @@
  * The operator screens' seam (D462): the one module of `src/api/`, beside the index, that a module of
  * `src/operator/` other than the shell may import (a lint row, the import-graph test). It gives the
  * operator's reads alone: the datasets (`readDatasets`), a dataset's state (`readDataset`), its
- * queue (`readQueue`), the queue as of a release (`readQueueAt`) and what its open session's draft changes
- * (`readChanges`, D465), and the door to their closed
- * words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its five reads
+ * queue (`readQueue`), the queue as of a release (`readQueueAt`), what its open session's draft changes
+ * (`readChanges`, D465) and what accepting a proposal into it would change (`readPreview`, D467), and the door
+ * to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its six reads
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -18,12 +18,15 @@
  * - `unreadable`: an answer that is neither, and nothing of it;
  * - `locked`, with why: the client is locked, or the answer locked it (nothing of it is given);
  * - `unknown`, with the client's reason: no answer that can be read came;
- * - `unsent`, with what the client refused before sending. `readQueueAt` and `readChanges` check their node
+ * - `unsent`, with what the client refused before sending. The last three check their node
  *   before they look at the lock, so one read before a lock is `unsent` (`stale`) on a locked client, not
  *   `locked`.
  *
- * **The queue as of a release and a draft's changes** send an id or a digest back, so each takes the boxed
- * node it is read from and nothing else: an element of a dataset state's `labels[]`, and its `session`. As an
+ * **The queue as of a release, a draft's changes and a preview of an accept** send an id or a digest back, so
+ * each takes the boxed node it is read from and nothing else: an element of a dataset state's `labels[]`, its
+ * `session`, and an element of a queue's `proposals[]`. The draft a preview is asked at is the client's own, of
+ * the session this page holds: without one nothing is asked (`session`), nor while another preview is out
+ * (`busy`). As an
  * answer is walked, each boxed node at a path the client stamps (`provenance.ts`'s `pathsOf`: a feed's,
  * the root, or a dataset of the list) is linked to the decoded node it was made from (`link.ts`), and
  * the read hands the client that node, `null` for a value that has none: the client's own check
@@ -32,8 +35,8 @@
  * because D425 records no origin there, and are refused as `node`.
  *
  * The roots are linked for `writes.ts` (D464, D465): it holds that the proposal it is given to
- * reject is one of the queue it is shown with, asks of a state (one of the list's too) or a listing whether
- * it is behind a write, and sends a discard from the listing it shows.
+ * reject is one of the queue it is shown with, asks of a state (one of the list's too), a listing or a preview
+ * whether it is behind a write, and sends a discard or an accept from the one it shows.
  *
  * This module imports the page's operator client, so it is the operator entry's alone, as its table is
  * (the build's gate).
@@ -60,6 +63,9 @@ export type ReleaseLabel = ReadAnswer<"dataset_state">["labels"][number];
 
 /** The open session of a dataset, as its state gives it: what `readChanges` takes. */
 export type OpenSession = NonNullable<ReadAnswer<"dataset_state">["session"]>;
+
+/** An open proposal of a queue: what `readPreview` takes. */
+export type OpenProposal = ReadAnswer<"queue">["proposals"][number];
 
 /** A read's outcome. */
 export type ReadOutcome<T> =
@@ -135,6 +141,12 @@ export async function readQueueAt(label: ReleaseLabel): Promise<ReadOutcome<Read
  * (`readDataset`'s). The first page, which is all of it where the answer has no `next`. */
 export async function readChanges(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>> {
   return outcomeOf("session_changes", await operator.changes(linkedOf(session)));
+}
+
+/** What accepting a proposal into the session this page holds would change of its draft (D466): `proposal` is an
+ * element of a queue's `proposals[]` (`readQueue`'s). */
+export async function readPreview(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>> {
+  return outcomeOf("accept_preview", await operator.preview(linkedOf(proposal)));
 }
 
 /** The name of a closed vocabulary of the reads' answers, by its place in the document. */

@@ -15,12 +15,32 @@
     "query:state"
   ],
   "from": {
-    "Accept.content": null,
-    "OpenRequest.release": null,
+    "Accept.content": {
+      "operation": "accept_preview",
+      "path": "",
+      "read": "content"
+    },
+    "OpenRequest.release": {
+      "operation": "dataset_state",
+      "path": "labels[]",
+      "read": "manifest"
+    },
     "ReimportRequest.expected": null,
-    "SessionChange.edits_content": null,
-    "SessionChange.expected": null,
-    "SessionChange.state": null,
+    "SessionChange.edits_content": {
+      "operation": "accept_preview",
+      "path": "",
+      "read": "edits_content"
+    },
+    "SessionChange.expected": {
+      "operation": "accept_preview",
+      "path": "",
+      "read": "draft"
+    },
+    "SessionChange.state": {
+      "operation": "accept_preview",
+      "path": "",
+      "read": "state"
+    },
     "SessionEnd.expected": {
       "operation": "session_changes",
       "path": "",
@@ -45,12 +65,7 @@
     "query:state": null
   },
   "until": {
-    "Accept.content": "a screen accepts a proposal (M5.5): the content that the preview shown gave (D466)",
-    "OpenRequest.release": "a screen opens a session (M5.5): the manifest of the release shown as the latest (D466)",
     "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
-    "SessionChange.edits_content": "a screen changes a draft (M5.5): what named the edits that its preview worked out (D466)",
-    "SessionChange.expected": "a screen changes a draft (M5.5): the held session's draft",
-    "SessionChange.state": "a screen changes a draft (M5.5): the state that the preview shown was worked out at (D466)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }

@@ -1,7 +1,8 @@
 """The web client's operator answers (D425): ``web/tests/fixtures/operator-answers.json`` holds
 the server's own answers, as the text it wrote, for the reads the browser's four flows take an id
 back from (a dataset's state, its queue, its queue as of a release), the page of a draft's changes
-whose ``next`` M5.5-act takes back (D463), and their look-alikes (the
+whose ``next`` M5.5-act takes back (D463), what accepting the second proposal would change of that
+draft (D466), which an accept is sent from, and their look-alikes (the
 datasets list, the public ``curation_queue`` tool, a refusal): the web package's tests decode each
 one and hold that every node of every answer is sent back only from its feed (``classes.json``'s
 ``from``). The state is made here, on a server whose clock ticks from a fixed start, so that the
@@ -64,6 +65,12 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
         ("queue", "GET", "/operator/datasets/d/queue?release=1", None),
         ("curation_queue", "POST", "/api/tools/curation_queue", {"dataset": "d"}),
         ("session_changes", "GET", f"/operator/datasets/d/session/changes?draft={draft}", None),
+        (
+            "accept_preview",
+            "GET",
+            f"/operator/datasets/d/session/proposals/{ids[1]}?draft={draft}",
+            None,
+        ),
     ]
     # The public tools are served beside the operator router on a server with tool calls: the
     # same store, an application with them.
@@ -118,6 +125,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
         ("queue", 409),
         ("curation_queue", 200),
         ("session_changes", 200),
+        ("accept_preview", 200),
     ]
     state = json.loads(answers[0]["body"])
     assert state["session"]["base"] != state["session"]["draft"]
@@ -136,3 +144,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
     )
     assert page["next"] == {"state": page["state"], "start": 1}
     assert page["total"] > len(page["changes"]) == 1
+    shown = json.loads(answers[7]["body"])
+    assert (shown["session"], shown["draft"]) == (page["session"], page["draft"])
+    assert shown["changes"]
+    assert shown["no_longer_accepted"], "the third proposal, accepted for the same field"

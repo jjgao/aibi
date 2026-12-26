@@ -20,11 +20,13 @@ function frozen<T>(value: T): T {
 
 /** Every component an answer of a read or a write reaches, by name. */
 export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
+  "AcceptPreview": {"t":"rec","p":{"accepted_again":{"t":"arr","i":{"t":"num"}},"changes":{"t":"arr","i":{"t":"ref","n":"DraftChange"}},"content":{"t":"str"},"dataset":{"t":"str"},"draft":{"t":"str"},"edits_content":{"t":"str"},"no_longer_accepted":{"t":"arr","i":{"t":"num"}},"other_may_change":{"t":"bool"},"proposal":{"t":"ref","n":"QueueProposal"},"rebuilds":{"t":"arr","i":{"t":"str"}},"report_may_change":{"t":"bool"},"session":{"t":"num"},"state":{"t":"str"},"statistics":{"t":"arr","i":{"t":"str"}}},"r":["dataset","session","draft","state","proposal","content","edits_content","changes","rebuilds","statistics","report_may_change","other_may_change","no_longer_accepted","accepted_again"]},
   "CurationQueue": {"t":"rec","p":{"dataset":{"t":"str"},"fields":{"t":"arr","i":{"t":"ref","n":"QueueField"}},"label":{"t":"num"},"notes":{"t":"arr","i":{"t":"ref","n":"QueueNote"}},"proposals":{"t":"arr","i":{"t":"ref","n":"QueueProposal"}},"release":{"t":"str"},"truncated":{"t":"num"},"undeclared":{"t":"arr","i":{"t":"ref","n":"QueueUndeclared"}}},"r":["dataset","release","label","fields","undeclared","proposals","notes","truncated"]},
   "DatasetState": {"t":"rec","p":{"dataset":{"t":"str"},"labels":{"t":"arr","i":{"t":"ref","n":"LabelState"}},"latest":{"t":"or","o":[{"t":"num"},{"t":"null"}]},"session":{"t":"or","o":[{"t":"ref","n":"OpenSession"},{"t":"null"}]}},"r":["dataset","latest","labels","session"]},
   "Datasets": {"t":"rec","p":{"datasets":{"t":"arr","i":{"t":"ref","n":"DatasetState"}}},"r":["datasets"]},
   "DraftAccepted": {"t":"rec","p":{"descriptor":{"t":"str"},"id":{"t":"num"},"pointer":{"t":"str"}},"r":["id","descriptor","pointer"]},
   "DraftChange": {"t":"rec","p":{"after":{"t":"ref","n":"DraftSide"},"before":{"t":"ref","n":"DraftSide"},"descriptor":{"t":"str"},"happened":{"t":"enum","v":["added","removed","changed","curation","tombstone"]},"kind":{"t":"enum","v":["dataset","table","column","relationship","coverage","endpoint"]},"pointer":{"t":"str"},"tombstone_after":{"t":"ref","n":"DraftTombstone"},"tombstone_before":{"t":"ref","n":"DraftTombstone"},"too_large":{"t":"num"}},"r":["descriptor","pointer","happened"]},
+  "DraftChanged": {"t":"rec","p":{"accepted":{"t":"arr","i":{"t":"num"}},"dataset":{"t":"str"},"draft":{"t":"str"},"edits_content":{"t":"str"}},"r":["dataset","draft","accepted","edits_content"]},
   "DraftChanges": {"t":"rec","p":{"accepted":{"t":"arr","i":{"t":"ref","n":"DraftAccepted"}},"base":{"t":"str"},"cells":{"t":"arr","i":{"t":"str"}},"changes":{"t":"arr","i":{"t":"ref","n":"DraftChange"}},"dataset":{"t":"str"},"draft":{"t":"str"},"next":{"t":"ref","n":"DraftNext"},"other":{"t":"bool"},"report":{"t":"bool"},"session":{"t":"num"},"state":{"t":"str"},"statistics":{"t":"arr","i":{"t":"str"}},"total":{"t":"num"}},"r":["dataset","session","base","draft","state","total","changes","report","other","accepted"]},
   "DraftEntry": {"t":"rec","p":{"at":{"t":"str"},"by":{"t":"str"},"evidence":{"t":"str"},"inferred":{"t":"ref","n":"DraftValue"},"status":{"t":"enum","v":["asserted","proposed","imported","imported_default","undeclared"]}},"r":["status","by","at"]},
   "DraftNext": {"t":"rec","p":{"start":{"t":"num"},"state":{"t":"str"}},"r":["state","start"]},
@@ -44,10 +46,10 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
 });
 
 /** The component of each read's 200 answer (every other is `Refusals`, the public table's). */
-export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges"} as const);
+export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges","accept_preview":"AcceptPreview"} as const);
 
 /** The one answer of each write that says it was done: its status, and its body's component. */
-export const OPERATOR_WRITES = frozen({"discard":{"status":200,"component":"SessionEnded"},"reject":{"status":200,"component":"Rejected"}} as const);
+export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"reject":{"status":200,"component":"Rejected"}} as const);
 
 /** The closed words of the answers (their enums and consts), by place (a component, or its member's path). */
 export const OPERATOR_VOCABULARIES = frozen({

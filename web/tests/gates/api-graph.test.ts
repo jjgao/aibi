@@ -52,8 +52,8 @@ const WRITES = path.join(API, "writes.ts");
 const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
-/** The modules of a write (D464, D465). */
-const WRITERS = ["Reject.tsx", "Session.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
+/** The modules of a write (D464, D465, D467). */
+const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -311,6 +311,8 @@ describe("the internals are named where they belong alone", () => {
     ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts", "src/api/verdict.ts"]],
     ["generated/operator-shapes.ts", "OPERATOR_WRITES", ["src/api/generated/operator-shapes.ts", "src/api/verdict.ts"]],
     ["writes.ts", "prepareReject", ["src/api/writes.ts", "src/operator/Reject.tsx"]],
+    ["writes.ts", "prepareOpen", ["src/api/writes.ts", "src/operator/Open.tsx"]],
+    ["writes.ts", "prepareAccept", ["src/api/writes.ts", "src/operator/Accept.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
@@ -844,7 +846,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(21);
+    expect(walked.members).toBe(22);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -858,7 +860,7 @@ describe("src/api/index.ts", () => {
 
 /** The modules a module outside `src/api/` may import (the app's import rules: the index; the
  * operator entry's `operator.ts` (its shell), `reads.ts` (its screens, D462) and `writes.ts` (a write's
- * five modules, D464, D465); the harness's `oracle.ts` and `operator.ts`). */
+ * seven modules, D464, D465, D467); the harness's `oracle.ts` and `operator.ts`). */
 const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts", "src/api/writes.ts"];
 
 /** Each value an exported module gives, by its name (a namespace's members by theirs). */
@@ -985,8 +987,8 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
   ...Object.fromEntries<string>(
-    ["acceptProposal", "change", "changes", "dataset", "datasets", "open", "publish", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
-      // The three writes a screen sends give no body and no code (`WriteOutcome`, D464, D465): their refusals are boxed.
+    ["change", "changes", "dataset", "datasets", "preview", "publish", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+      // The five writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467): their refusals are boxed.
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
     ]),

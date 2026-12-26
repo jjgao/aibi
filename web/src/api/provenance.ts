@@ -33,7 +33,8 @@
  * `FEEDS`, which is frozen, so no caller names the member read. `digestAt` does the same for `TEXT_FEEDS`.
  * `curator.ts`'s flows are the only importers of either, and each is given a
  * decoded node and nothing else. `sameId` compares two boxes' ids and gives a boolean
- * (`curator.ts`'s and `verdict.ts`'s, D464, D465); `askedAt` gives what a node's request was of and when it
+ * (`curator.ts`'s and `verdict.ts`'s, D464, D465); `latestOf` gives a state's node of its latest release, and
+ * no text of it (`curator.ts`'s and `writes.ts`'s, D467); `askedAt` gives what a node's request was of and when it
  * left, for `curator.ts`'s `behind`. This module's exports are held exactly
  * (`request-half.test.ts` (h)); `textOf` and `requestId` are each called once, inside `idIn`,
  * which `idAt` and `sameId` alone call, and `originOf` once, inside `fedBy` and once inside `askedAt`: no
@@ -59,7 +60,7 @@ export interface Feed {
  * (`loose.read = "value"`) is a feed that cannot be written. `idAt` takes a position's name, never
  * a feed, and looks the feed up here. */
 export const FEEDS = Object.freeze({
-  "Accept.proposal": Object.freeze({ operation: "queue", path: "proposals[]", read: "id" }),
+  "Accept.proposal": Object.freeze({ operation: "accept_preview", path: "proposal", read: "id" }),
   "TakeOver.session": Object.freeze({ operation: "dataset_state", path: "session", read: "session" }),
   "path:proposal": Object.freeze({ operation: "queue", path: "proposals[]", read: "id" }),
   "query:release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "label" }),
@@ -70,8 +71,14 @@ export const FEEDS = Object.freeze({
 export type FeedName = keyof typeof FEEDS;
 
 /** The digests' feeds, by position (`digests.json`'s `from`), frozen as `FEEDS` is: the draft a session was
- * shown at, and, of a listing of its changes, the draft and the state it was listed at. */
+ * shown at; of a listing of its changes, the draft and the state it was listed at; of what an accept would
+ * change, its draft, what the proposal proposes and what names the change (D467); and the manifest of a
+ * release. */
 export const TEXT_FEEDS = Object.freeze({
+  "Accept.content": Object.freeze({ operation: "accept_preview", path: "", read: "content" }),
+  "OpenRequest.release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "manifest" }),
+  "SessionChange.edits_content": Object.freeze({ operation: "accept_preview", path: "", read: "edits_content" }),
+  "SessionChange.expected": Object.freeze({ operation: "accept_preview", path: "", read: "draft" }),
   "SessionEnd.expected": Object.freeze({ operation: "session_changes", path: "", read: "draft" }),
   "SessionEnd.state": Object.freeze({ operation: "session_changes", path: "", read: "state" }),
   "TakeOver.expected": Object.freeze({ operation: "dataset_state", path: "session", read: "draft" }),
@@ -243,6 +250,13 @@ export function digestAt(node: JsonOut, position: TextFeedName, era: object): Fe
   }
   const { dataset, found } = fed;
   return typeof found === "string" && DIGEST_FORM.test(found) ? { dataset, digest: found, node: fed.node } : "member";
+}
+
+/** The node of a dataset's latest published release in its state, `null` where it has none or the state does not
+ * list it (D467): the element of its `labels` whose number is the state's `latest`. */
+export function latestOf(state: JsonOut): JsonOut {
+  const latest = isRecord(state) && Object.hasOwn(state, "latest") ? (state["latest"] ?? null) : null;
+  return nodesAt(state, "labels[]").find((label) => sameId(label["label"] ?? null, latest) && label["status"] === "published") ?? null;
 }
 
 /** What a node of this era was read from: the dataset its request named (or, of the list of datasets, the one it

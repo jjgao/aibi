@@ -100,7 +100,7 @@ function exportsOf(checked: Checked, file: string): ts.Symbol[] {
 }
 
 /** The flows that send a node back, pinned whole: each one parameter, a decoded node, and `Promise<Outcome>`, or the
- * `Promise<WriteOutcome>` of a write a screen sends (D464, D465), and the two questions asked of a node, each a boolean (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
+ * `Promise<WriteOutcome>` of a write a screen sends (D464, D465, D467), and the two questions asked of a node, each a boolean (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
 export const PINNED: Readonly<Record<string, string>> = {
   takeOver: "(session: JsonOut) => Promise<WriteOutcome>",
   discard: "(listing: JsonOut) => Promise<WriteOutcome>",
@@ -108,7 +108,9 @@ export const PINNED: Readonly<Record<string, string>> = {
   held: "(node: JsonOut) => boolean",
   behind: "(node: JsonOut) => boolean",
   rejectProposal: "(proposal: JsonOut) => Promise<WriteOutcome>",
-  acceptProposal: "(proposal: JsonOut) => Promise<Outcome>",
+  open: "(state: JsonOut) => Promise<WriteOutcome>",
+  preview: "(proposal: JsonOut) => Promise<Outcome>",
+  acceptProposal: "(preview: JsonOut) => Promise<WriteOutcome>",
   queueAt: "(label: JsonOut) => Promise<Outcome>",
 };
 
@@ -209,13 +211,13 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(21);
+    expect(members).toBe(22);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's six (D462, D465): its five reads and the door to their closed words; and the
-    // write seam's (D464, D465): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "wordOf", "prepareReject", "prepareTakeOver", "prepareDiscard", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(38);
+    // The operator screens' seam's seven (D462, D465, D467): its six reads and the door to their closed words; and the
+    // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "prepareAccept", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(42);
     expect(Object.keys(PINS).sort()).toEqual([
       "createCurator(#0)",
       "createCurator(#1)",
@@ -229,17 +231,22 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.discard(#0)",
       "operator.held(#0)",
       "operator.install(#0)",
+      "operator.open(#0)",
+      "operator.preview(#0)",
       "operator.queueAt(#0)",
       "operator.rejectProposal(#0)",
       "operator.subscribe(#0)",
       "operator.takeOver(#0)",
       "operator.unlock(#2)",
+      "prepareAccept(#0)",
       "prepareDiscard(#0)",
+      "prepareOpen(#0)",
       "prepareReject(#0)",
       "prepareReject(#1)",
       "prepareTakeOver(#0)",
       "readChanges(#0)",
       "readDataset(#0)",
+      "readPreview(#0)",
       "readQueue(#0)",
       "readQueueAt(#0)",
       "sendPrepared(#0)",
@@ -279,7 +286,9 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   });
 
   it.each([
-    ["an extra handle parameter on acceptProposal", "  readonly acceptProposal: (proposal: JsonOut) => Promise<Outcome>;", "  readonly acceptProposal: (proposal: JsonOut, handle?: string) => Promise<Outcome>;"],
+    ["an extra handle parameter on acceptProposal", "  readonly acceptProposal: (preview: JsonOut) => Promise<WriteOutcome>;", "  readonly acceptProposal: (preview: JsonOut, handle?: string) => Promise<WriteOutcome>;"],
+    ["an extra release parameter on open", "  readonly open: (state: JsonOut) => Promise<WriteOutcome>;", "  readonly open: (state: JsonOut, release?: string) => Promise<WriteOutcome>;"],
+    ["an extra draft parameter on preview", "  readonly preview: (proposal: JsonOut) => Promise<Outcome>;", "  readonly preview: (proposal: JsonOut, draft?: string) => Promise<Outcome>;"],
     ["an extra dataset parameter on takeOver", "  readonly takeOver: (session: JsonOut) => Promise<WriteOutcome>;", "  readonly takeOver: (session: JsonOut, dataset?: string) => Promise<WriteOutcome>;"],
     ["an extra digest parameter on discard", "  readonly discard: (listing: JsonOut) => Promise<WriteOutcome>;", "  readonly discard: (listing: JsonOut, draft?: string) => Promise<WriteOutcome>;"],
     ["queueAt returning the answer type of exchange", "  readonly queueAt: (label: JsonOut) => Promise<Outcome>;", "  readonly queueAt: (label: JsonOut) => Promise<Outcome | string>;"],
@@ -925,7 +934,7 @@ describe("(g) one function reads a box's text, and no member of the operator cli
     expect(await lintIds(CURATOR_TEXT, CURATOR)).toEqual([]);
   });
 
-  it("curator.ts names no reader of a box's text, no maker of a request id and no reader of an origin; idAt is its four flows' call", () => {
+  it("curator.ts names no reader of a box's text, no maker of a request id and no reader of an origin; idAt is its five flows' call", () => {
     const source = ts.createSourceFile(CURATOR, CURATOR_TEXT, ts.ScriptTarget.ES2023, true);
     const names: string[] = [];
     const visit = (node: ts.Node): void => {
@@ -938,7 +947,7 @@ describe("(g) one function reads a box's text, and no member of the operator cli
     for (const name of ["textOf", "requestId", "originOf", "isRequestIdText", "stamp"]) {
       expect(names.filter((one) => one === name), name).toEqual([]);
     }
-    expect(names.filter((one) => one === "idAt").length).toBe(5);
+    expect(names.filter((one) => one === "idAt").length).toBe(6);
   });
 
   it.each(READERS)("%s: the members pass tsc, and the lint refuses the import (not the member count)", async (_case, text) => {
@@ -1047,7 +1056,7 @@ function held(text: string): { exports: string[]; imports: string[]; uses: Recor
 }
 
 const HELD = {
-  exports: ["DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "askedAt", "digestAt", "idAt", "nodesAt", "pathsOf", "recorder", "sameId"],
+  exports: ["DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "askedAt", "digestAt", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId"],
   imports: ["./box:ServerNumber", "./box:isServerNumber", "./box:textOf", "./ids:RequestId", "./ids:requestId", "./json:JsonOut", "./origin:Origin", "./origin:originOf", "./origin:stamp", "./route:OperationId"],
   uses: { textOf: ["<call in idIn>"], requestId: ["<call in idIn>"], originOf: ["<call in fedBy>", "<call in askedAt>"], idIn: ["<call in sameId>", "<call in sameId>", "<call in idAt>"] },
 };
@@ -1057,8 +1066,8 @@ describe("(h) provenance.ts is held exactly: its exports, its imports and its on
     expect(held(PROVENANCE_TEXT)).toEqual(HELD);
   });
 
-  it("its run-time exports are the two tables of feeds, the digests' form and seven functions, and no others", () => {
-    expect(Object.keys(provenance).sort()).toEqual(["DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "askedAt", "digestAt", "idAt", "nodesAt", "pathsOf", "recorder", "sameId"]);
+  it("its run-time exports are the two tables of feeds, the digests' form and eight functions, and no others", () => {
+    expect(Object.keys(provenance).sort()).toEqual(["DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "askedAt", "digestAt", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId"]);
   });
 
   it("sameId compares two boxes' ids and gives a boolean, true for the same request id alone", () => {
@@ -1125,11 +1134,11 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
     expect(fed).toEqual(FEEDS);
   });
 
-  it("the four digests with a feed, and the same feeds; a position without one says why, and until when", () => {
+  it("the eight digests with a feed, and the same feeds; a position without one says why, and until when", () => {
     const digests = JSON.parse(readFileSync(path.join(WEB, "src/api/digests.json"), "utf8")) as { positions: string[]; from: Record<string, unknown>; until: Record<string, string> };
     const fed = Object.fromEntries(Object.entries(digests.from).filter(([, feed]) => feed !== null));
     expect(fed).toEqual(provenance.TEXT_FEEDS);
-    expect(Object.keys(fed)).toHaveLength(4);
+    expect(Object.keys(fed)).toHaveLength(8);
     expect(Object.keys(digests.from).sort()).toEqual([...digests.positions].sort());
     expect([...Object.keys(fed), ...Object.keys(digests.until)].sort()).toEqual([...digests.positions].sort());
   });

@@ -1,19 +1,21 @@
 /**
- * What the tests of a session's writes share (D465): the JSON of a dataset's state, of its open session and of
- * a listing of what its draft changes, as the server writes them (synthetic, of a dataset `orchard`), a fake
+ * What the tests of a session's writes share (D465, D467): the JSON of a dataset's state, of its open session, of
+ * a listing of what its draft changes, of its queue and of what an accept would change, as the server writes them (synthetic, of a dataset `orchard`), a fake
  * server's answers by route, and the page's own client brought to hold a session through the write seam alone.
  */
 import { act } from "react";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
-import { type ReadAnswer, readChanges, readDataset } from "../../src/api/reads";
+import { type ReadAnswer, readChanges, readDataset, readPreview, readQueue } from "../../src/api/reads";
 import { type DatasetId, idOf } from "../../src/api/text";
 import { type Prepared, prepareTakeOver, sendPrepared } from "../../src/api/writes";
 import { HANDLE, reply, type Server, TOKEN } from "./operator-support";
 
 export type State = ReadAnswer<"dataset_state">;
 export type Listing = ReadAnswer<"session_changes">;
+export type Queue = ReadAnswer<"queue">;
+export type Preview = ReadAnswer<"accept_preview">;
 type Over = Readonly<Record<string, unknown>>;
 
 export const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
@@ -55,6 +57,46 @@ export const listingOf = (over: Over = {}): Over => ({
   ...over,
 });
 
+/** An open proposal, as the queue lists it. */
+export const proposalOf = (over: Over = {}): Over => ({
+  id: 41,
+  descriptor: "tab:trees",
+  pointer: "/label",
+  value: "Fruit trees",
+  remove: false,
+  proposer: "agent:helper",
+  at: "2026-12-01T08:00:00Z",
+  release: SESSION.base,
+  stale: false,
+  accepted_in_draft: false,
+  evidence: "The source says so.",
+  ...over,
+});
+
+export const queueOf = (...proposals: readonly Over[]): Over => ({ dataset: "orchard", release: SESSION.base, label: 2, fields: [], undeclared: [], proposals: proposals.length === 0 ? [proposalOf()] : proposals, notes: [], truncated: 0 });
+
+/** What accepting a proposal would change. */
+export const previewOf = (over: Over = {}): Over => ({
+  dataset: "orchard",
+  session: SESSION.session,
+  draft: SESSION.draft,
+  proposal: proposalOf(),
+  content: digest("d"),
+  edits_content: digest("e"),
+  changes: [change()],
+  rebuilds: [],
+  statistics: [],
+  report_may_change: false,
+  other_may_change: false,
+  no_longer_accepted: [],
+  accepted_again: [],
+  ...over,
+});
+
+/** What the server answers an accept, and an opening, handle and all. */
+export const acceptedJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", draft: digest("f"), accepted: [41], edits_content: digest("e"), ...over });
+export const newJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", session: 4, base: SESSION.base, draft: SESSION.base, handle: HANDLE, ...over });
+
 /** What the server answers a take-over, handle and all. */
 export const openedJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", session: SESSION.session, base: SESSION.base, draft: SESSION.draft, handle: HANDLE, ...over });
 export const ENDED = '{"dataset":"orchard","outcome":"discarded"}';
@@ -67,6 +109,10 @@ export interface Answers {
   listing: () => Given;
   takeOver: () => Given;
   discard: () => Given;
+  open: () => Given;
+  queue: () => Given;
+  preview: () => Given;
+  change: () => Given;
 }
 
 /** Give a fake server these answers. */
@@ -76,6 +122,10 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     listing: () => reply(200, JSON.stringify(listingOf())),
     takeOver: () => reply(200, openedJson()),
     discard: () => reply(200, ENDED),
+    open: () => reply(200, newJson()),
+    queue: () => reply(200, JSON.stringify(queueOf())),
+    preview: () => reply(200, JSON.stringify(previewOf())),
+    change: () => reply(200, acceptedJson()),
     ...over,
   };
   page.answer = (url) => {
@@ -94,6 +144,18 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     }
     if (at === "/operator/datasets/orchard/session/discard") {
       return made.discard();
+    }
+    if (at === "/operator/datasets/orchard/session/open") {
+      return made.open();
+    }
+    if (at === "/operator/datasets/orchard/session/change") {
+      return made.change();
+    }
+    if (/^\/operator\/datasets\/orchard\/queue(\?release=2)?$/u.test(at)) {
+      return made.queue();
+    }
+    if (/^\/operator\/datasets\/orchard\/session\/proposals\/[0-9]+\?draft=/u.test(at)) {
+      return made.preview();
     }
     throw new Error(`no answer for ${at}`);
   };
@@ -127,6 +189,25 @@ export async function readListing(state: State): Promise<Listing> {
   const outcome = state.session === null ? null : await readChanges(state.session);
   if (outcome?.kind !== "ok") {
     throw new Error(`no listing: ${outcome?.kind ?? "no session"}`);
+  }
+  return outcome.value;
+}
+
+/** The queue of the latest release. */
+export async function readTheQueue(): Promise<Queue> {
+  const outcome = await readQueue(orchard());
+  if (outcome.kind !== "ok") {
+    throw new Error(`no queue: ${outcome.kind}`);
+  }
+  return outcome.value;
+}
+
+/** What accepting a queue's first proposal would change, in the session the page holds. */
+export async function readThePreview(queue?: Queue): Promise<Preview> {
+  const [proposal] = (queue ?? (await readTheQueue())).proposals;
+  const outcome = proposal === undefined ? null : await readPreview(proposal);
+  if (outcome?.kind !== "ok") {
+    throw new Error(`no preview: ${JSON.stringify(outcome)}`);
   }
   return outcome.value;
 }
