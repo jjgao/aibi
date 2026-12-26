@@ -64,7 +64,7 @@ function cases(): Case[] {
     found.push(json(operation, own, { own: operation }));
     for (const key of Object.keys(own)) {
       const value = own[key];
-      const others = typeof value === "number" ? [value + 1, String(value), null] : [key === "handle" ? "ses_short" : key === "base" || key === "draft" ? digest("9") : `${String(value)}x`, 1, null];
+      const others = typeof value === "number" ? [value + 1, String(value), null] : [...(key === "handle" ? ["ses_short", `x${HANDLE_2}`] : []), key === "base" || key === "draft" ? digest("9") : `${String(value)}x`, 1, null];
       others.forEach((other, index) => found.push(json(`${operation}, another ${key} ${String(index)}`, { ...own, [key]: other })));
       found.push(json(`${operation} without ${key}`, Object.fromEntries(Object.entries(own).filter(([name]) => name !== key))));
     }
@@ -131,8 +131,8 @@ describe("what an answer says of a write, and what is held after it", () => {
 
   it("the cases are the operations' answers, each with every member wrong in turn, and refusals", () => {
     expect(new Set(CASES.map(({ name }) => name)).size).toBe(CASES.length);
-    // Nine members, each with three other values and without it; then the lists above.
-    expect(CASES.length).toBe(9 * 4 + 4 * 3 + 9 + 2 + 4);
+    // Nine members, each with three other values (the handle with two more) and without it; then the lists above.
+    expect(CASES.length).toBe(9 * 4 + 2 + 4 * 3 + 9 + 2 + 4);
   });
 
   it.each(OPERATIONS)("%s: every status with every body", async (operation) => {

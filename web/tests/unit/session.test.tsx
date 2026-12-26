@@ -209,7 +209,7 @@ describe("a session on the page", () => {
       await open(shown.container, DISCARD);
       await press(shown.container, ACTIONS.discard.send);
       // Whatever it was refused for, both were read before it ended.
-      expect(names(shown.container), code).toEqual([]);
+      expect([names(shown.container), names(beside.container)], code).toEqual([[], []]);
       const now = await readState();
       const after = await acts(now);
       expect([names(after.container).includes(TAKE), said(after.container).includes(bare(WORDS.held))], code).toEqual([!kept, kept]);

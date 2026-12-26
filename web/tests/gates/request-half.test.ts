@@ -51,10 +51,10 @@
  *     error by its import; a dynamic import in `src/api/` is a lint error; `idAt` takes a position's
  *     name, so a member that hands it a feed of its own (round 4's Y1) does not compile.
  * (h) **`provenance.ts` is held exactly** (m14 of round 4): its exports are `FEEDS`, `idAt`,
- *     `nodesAt`, `recorder` and `sameId` (and their types), its imports are the ones listed, `textOf` and
- *     `requestId` are each called once, inside `idIn`, which `idAt` and `sameId` (which gives a boolean,
- *     D464) alone call, and `originOf` once, inside `idAt` (a wrapper exported beside it, round 4's P1,
- *     fails). (d) names every spelling a module is imported by (`./box`, `./box.ts`,
+ *     `TEXT_FEEDS`, `DIGEST_FORM`, `digestAt`, `askedAt`, `nodesAt`, `pathsOf`, `recorder` and `sameId`
+ *     (and their types), its imports are the ones listed, `textOf` and `requestId` are each called once, inside
+ *     `idIn`, which `idAt` and `sameId` (which gives a boolean, D464) alone call, and `originOf` once inside
+ *     `fedBy` and once inside `askedAt` (a wrapper beside them, round 4's P1, fails). (d) names every spelling a module is imported by (`./box`, `./box.ts`,
  *     `./box.js`: m15) and holds `textOf`'s owners (`decode.ts`, `provenance.ts`, `numbers.ts`) over
  *     every file of `src/api/`, `.tsx` included (m17; D430).
  */

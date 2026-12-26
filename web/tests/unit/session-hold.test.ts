@@ -73,7 +73,7 @@ const isHeld = (model: Model, reading: Reading): boolean =>
   reading.era === model.era && reading.shows !== null && model.hold !== null && reading.shows.session === model.hold.session && reading.shows.draft === model.hold.draft;
 
 /** How a write can end: the server's answer, and what the page is told. */
-const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET_BUSY: "refused", "not-made": "not-made", unknown: "unknown" } as const;
+const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET_BUSY: "refused", "not-made": "not-made", unknown: "unknown", unanswered: "unknown" } as const;
 type End = keyof typeof ENDS;
 
 type Step =
@@ -144,7 +144,7 @@ function told(model: Model, step: Step): Told {
       const spent = { ...reading, sent: true };
       const given = model.given + (taking && end === "done" ? 1 : 0);
       const lost = end === "CONFLICT" || end === "NO_SESSION";
-      const hold = taking ? (end === "done" ? { ...reading.shows, handle: given } : end === "unknown" ? null : model.hold) : end === "done" || end === "unknown" || lost ? null : model.hold;
+      const hold = taking ? (end === "done" ? { ...reading.shows, handle: given } : ENDS[end] === "unknown" ? null : model.hold) : end === "done" || ENDS[end] === "unknown" || lost ? null : model.hold;
       const body = taking ? { session: reading.shows.session, expected: reading.shows.draft } : { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("c") };
       // A write refused for its CSRF token is sent no second time where the page has no other.
       return { model: { ...model, now, given, hold, ...(taking ? { state: spent } : { listing: spent }) }, outcome: ENDS[end], sent: [{ to: step.step, body }] };
@@ -255,7 +255,7 @@ class Run {
         const { end } = step;
         const done = (): Response =>
           step.step === "discard" ? reply(200, { dataset: "orchard", outcome: "discarded" }) : reply(200, { dataset: "orchard", ...this.shown, base: BASE, handle: handleOf((this.given += 1)) });
-        const given = (): Response => (end === "done" ? done() : end === "unknown" ? reply(503, {}) : end === "not-made" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
+        const given = (): Response | Promise<Response> => (end === "done" ? done() : end === "unanswered" ? Promise.reject(new TypeError("lost")) : end === "unknown" ? reply(503, {}) : end === "not-made" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
         this.answer({ "take-over": given, discard: given, ...(end === "not-made" ? { csrf: () => reply(500, {}) } : {}) });
         const found = await (step.step === "discard" ? this.client.discard(this.listing) : this.client.takeOver(this.state));
         return found.kind === "unsent" ? `unsent ${found.why}` : found.kind;
@@ -405,6 +405,50 @@ describe("while a write is out", () => {
     await run.unlock();
     server = (url) => (url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : reply(200, stateBody(MINE)));
     expect(client.held(await read("orchard"))).toBe(false);
+  });
+
+  it("the end of a write to one dataset leaves another's readings as they are, those asked for before it too", async () => {
+    const client = createCurator();
+    server = (url) => {
+      const dataset = url.includes("/meadow") ? "meadow" : "orchard";
+      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/take-over") ? reply(200, { dataset, ...MINE, base: BASE, handle: handleOf(1) }) : reply(200, { ...(stateBody(MINE) as object), dataset });
+    };
+    await client.unlock(TOKEN, "Ada");
+    const read = async (dataset: string): Promise<JsonOut> => ((await client.dataset(dataset)) as { body: Record<string, JsonOut> }).body["session"] ?? null;
+    const [mine, other] = [await read("orchard"), await read("meadow")];
+    expect(await client.takeOver(mine)).toEqual({ kind: "done" });
+    expect([mine, other].map((node) => [client.held(node), client.behind(node)])).toEqual([[true, true], [false, false]]);
+    // Nor is it held for having the same number and the same draft.
+    expect(await client.takeOver(other)).toEqual({ kind: "done" });
+    expect([mine, other].map((node) => [client.held(node), client.behind(node)])).toEqual([[true, true], [true, true]]);
+  });
+
+  it("a take-over lost only after a lock drops nothing of the session taken over since", async () => {
+    const client = createCurator();
+    let lose: (error: Error) => void = () => undefined;
+    let first = true;
+    // It does not listen to the page's abort.
+    server = (url) => {
+      if (url.endsWith("/take-over") && first) {
+        first = false;
+        return new Promise<Response>((_resolve, reject) => {
+          lose = reject;
+        });
+      }
+      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/take-over") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(2) }) : reply(200, stateBody(MINE));
+    };
+    const read = async (): Promise<JsonOut> => ((await client.dataset("orchard")) as { body: Record<string, JsonOut> }).body["session"] ?? null;
+    await client.unlock(TOKEN, "Ada");
+    const out = client.takeOver(await read());
+    await vi.waitFor(() => {
+      expect(first).toBe(false);
+    });
+    client.forget();
+    await client.unlock(TOKEN, "Ada");
+    expect(await client.takeOver(await read())).toEqual({ kind: "done" });
+    lose(new TypeError("lost"));
+    expect(await out).toEqual({ kind: "unknown" });
+    expect(client.held(await read())).toBe(true);
   });
 
   it("a session given by an open is held as one taken over is", async () => {

@@ -494,10 +494,12 @@ describe("the handle rules", () => {
   });
 
   it("an answer to open or change without a handle or a draft in form is an unknown outcome, and nothing is held", async () => {
-    routesTo["POST /operator/datasets/d/session/open"] = () => json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: "ses_short" });
     const { client } = await unlocked();
-    expect(await client.open("d")).toEqual({ kind: "unknown", reason: "undecodable" });
-    expect(await holds(client, "d")).toBe(false);
+    for (const wrong of [{ handle: "ses_short" }, { draft: "sha256:b" }, { draft: `${DRAFT}0` }, { draft: null }, { session: "7" }, { session: 0 }, { session: 7.5 }]) {
+      routesTo["POST /operator/datasets/d/session/open"] = () => json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: HANDLE, ...wrong });
+      expect(await client.open("d"), JSON.stringify(Object.keys(wrong))).toEqual({ kind: "unknown", reason: "undecodable" });
+      expect(await holds(client, "d")).toBe(false);
+    }
     const other = await withSession();
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: 5 });
     expect(await other.client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "undecodable" });
