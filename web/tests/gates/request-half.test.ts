@@ -44,7 +44,7 @@
  *     functions that send a document) are `document.ts`'s alone, and the index re-exports none.
  * (e) **The launder corpus** (L1-L4, n01-n04, n34 of the plan's reviews): each route is a compile
  *     error or a lint error.
- * (f) **`FEEDS` is `classes.json`'s `from`** (m16): the same four, the same feeds.
+ * (f) **`FEEDS` is `classes.json`'s `from`** (m16): the same five, the same feeds.
  * (g) **One function reads a box's text** (MA3 of round 3): the real `curator.ts` imports none of
  *     `textOf`, `requestId` and `originOf` and calls `idAt` four times; each of the review's X1-X3
  *     (and an alias, a maker, an origin reader) added to it passes the type checker and is a lint

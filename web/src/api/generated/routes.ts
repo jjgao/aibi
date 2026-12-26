@@ -127,7 +127,7 @@ export function change(path: operations["change"]["parameters"]["path"]): Route<
 
 /** `GET /operator/datasets/{dataset}/session/changes` */
 export function session_changes(path: operations["session_changes"]["parameters"]["path"], query: NonNullable<operations["session_changes"]["parameters"]["query"]>): Route<"session_changes"> {
-    return route("session_changes", "GET", `/operator/datasets/${segment(path.dataset)}/session/changes${search([["draft", query.draft], ["start", query.start]])}`, path.dataset);
+    return route("session_changes", "GET", `/operator/datasets/${segment(path.dataset)}/session/changes${search([["draft", query.draft], ["state", query.state], ["start", query.start]])}`, path.dataset);
 }
 
 /** `POST /operator/datasets/{dataset}/session/discard` */

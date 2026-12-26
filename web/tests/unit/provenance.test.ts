@@ -907,6 +907,9 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes.filter(({ node }) => originOf(node) !== null).map(({ path: at }) => at)).toEqual(["next"]);
     expect(idAt(pick(root, "next"), "query:start", era)).toMatchObject({ id: 1 });
+    // What is sent with it is the same node's, and is the page's own state.
+    expect(pick(pick(root, "next"), "state")).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    expect(pick(pick(root, "next"), "state")).toBe(pick(root, "state"));
     expect(originOf(root)).toBe(null);
   });
 

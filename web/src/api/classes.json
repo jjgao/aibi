@@ -1,6 +1,6 @@
 {
   "adapter_fed": {
-    "why": "A number a response gave, which the person's next request takes back: an offset (a page's next_offset, columns_next), a proposal's id, a release's label, the open session's id (a take-over's), where a page of a draft's changes starts (the page before's next).",
+    "why": "A number a response gave, which the person's next request takes back: an offset (a page's next_offset, columns_next), a proposal's id, a release's label, the open session's id (a take-over's), where a page of a draft's changes starts (the page before's next, whose state goes with it).",
     "positions": [
       "Accept.proposal",
       "DescribeColumn.release",

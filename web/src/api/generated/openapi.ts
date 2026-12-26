@@ -1441,6 +1441,8 @@ export interface components {
             readonly report: boolean;
             /** Session */
             readonly session: ServerNumber;
+            /** State */
+            readonly state: string;
             /** Statistics */
             readonly statistics?: readonly string[];
             /** Total */
@@ -1466,11 +1468,14 @@ export interface components {
         };
         /**
          * DraftNext
-         * @description Where the next page starts: how many items the pages so far gave.
+         * @description What the request for the next page names, together: the state of this one, and how many
+         *     items the pages so far gave.
          */
         readonly DraftNext: {
             /** Start */
             readonly start: ServerNumber;
+            /** State */
+            readonly state: string;
         };
         /**
          * DraftSide
@@ -2653,13 +2658,17 @@ export interface components {
         };
         /**
          * SessionEnd
-         * @description A publish or a discard, with the session's handle and the draft it expects.
+         * @description A publish or a discard, with the session's handle and the draft it expects, and the
+         *     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
+         *     does not say which proposals a publish accepts (D463).
          */
         readonly SessionEnd: {
             /** Expected */
             readonly expected: string;
             /** Handle */
             readonly handle: string;
+            /** State */
+            readonly state?: string;
         };
         /** SessionEnded */
         readonly SessionEnded: {
@@ -7368,6 +7377,7 @@ export interface operations {
         readonly parameters: {
             readonly query: {
                 readonly draft: string;
+                readonly state?: string;
                 readonly start?: RequestId;
             };
             readonly header: {
