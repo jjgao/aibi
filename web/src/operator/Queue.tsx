@@ -12,7 +12,7 @@
  *
  * An open proposal can be rejected from here (`Reject.tsx`, D464): this module hands it the queue and the
  * proposal, and imports nothing that writes. `Behind` says of a queue that it was read before a rejection
- * had its end.
+ * ended.
  */
 import type { ReactElement } from "react";
 

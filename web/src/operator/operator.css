@@ -70,6 +70,7 @@
   border: 2px solid #1a56b0;
   margin: 1em 0;
   padding: 0 1em;
+  min-width: 0;
 }
 .asking .item {
   margin: 0.5em 0;

@@ -17,6 +17,7 @@ import { BoxedMap, entriesOf, isServerNumber, ServerText } from "../../src/api/b
 import { linkedOf } from "../../src/api/link";
 import { operator } from "../../src/api/operator";
 import { readDataset, type ReleaseLabel } from "../../src/api/reads";
+import { WORDS } from "../../src/operator/Fate";
 import { buttons, clearFates, fixture, never, opened, press, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
@@ -130,6 +131,7 @@ const REJECTIONS: Readonly<Record<string, (url: string) => Response | Promise<Re
   "being sent": never,
   done: () => reply(200, '{"dataset":"d","proposal":1}'),
   refused: () => reply(409, refusal("CONFLICT")),
+  "of one no longer open": () => reply(404, refusal("UNKNOWN_PROPOSAL")),
   "not made": (url) => (url.endsWith("/csrf") ? reply(500, "{}") : reply(403, refusal("CSRF_REQUIRED"))),
   "of which nothing is known": () => reply(502, refusal("CONFLICT")),
 };
@@ -235,13 +237,18 @@ describe("what a lock leaves for the collector", () => {
   }
 
   // The confirmation holds all of a proposal, made anew to be shown whole; a fate, the dataset's id and the
-  // proposal's number. What a lock leaves of either is a word (`fates.past`).
+  // proposal's number. What a lock leaves of either is a word (`fates.past`), and of one that was dismissed
+  // before it, whose end the queue on the page is still measured by, nothing. A queue with no fate at all is
+  // among the places above. What is out cannot be dismissed.
   for (const [name, ways, tags] of [
     ["a rejection that is asked for", ["Reject proposal 1…"], ["H2", "H2", "H3"]],
     ...Object.keys(REJECTIONS).map((state) => [`a rejection ${state}`, ["Reject proposal 1…", "Reject this proposal"], ["H2", "H2", "H3", "H2"]] as const),
+    ...Object.keys(REJECTIONS)
+      .filter((state) => state !== "being sent")
+      .map((state) => [`a rejection ${state}, dismissed`, ["Reject proposal 1…", "Reject this proposal", WORDS.dismiss], ["H2", "H2", "H3", "H2"]] as const),
   ] as const) {
     it(`${name}: nothing of it is held`, async () => {
-      const { taken, left, focused, elementsLeft } = await locked("queue", false, () => undefined, [name.replace("a rejection ", ""), ...ways]);
+      const { taken, left, focused, elementsLeft } = await locked("queue", false, () => undefined, [name.replace("a rejection ", "").replace(", dismissed", ""), ...ways]);
       expect(taken).toBeGreaterThan(40);
       expect(left).toBe(0);
       expect(focused).toEqual(tags);

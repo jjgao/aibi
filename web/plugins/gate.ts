@@ -277,7 +277,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/decode.ts", "decode boxes each number of a body from its source text: it alone makes a box"],
         ["src/api/index.ts", "re-exports isServerNumber, the brand check, which gives nothing of a number"],
         ["src/api/curator.ts", "the operator's client reads answers and asks isServerNumber whether a value is a box, which gives nothing of a number"],
-        ["src/api/provenance.ts", "the recorder asks isServerNumber whether a node is a box, and idAt, the one function that reads a box's text (textOf), reads a request id's (D425)"],
+        ["src/api/provenance.ts", "the recorder asks isServerNumber whether a node is a box, and idAt, the one function that reads a box's text (textOf), reads a request id's (D425); sameId compares two boxes' and gives a boolean (D464)"],
         ["src/api/typed.ts", "the walk of an answer boxes each string (boxText) and each map of data keys (boxMap), and asks isServerNumber whether a value is a number's box (D426)"],
         ["src/api/text.tsx", "the takers of a server text read it (readText) and a map's entries (entriesOf), giving a member, an id, a choice, a boolean or an order (D426)"],
         ["src/api/numbers.ts", "the numbers' module reads a box's text (textOf) for the page alone: its glyphs, for format.tsx, and the sanctioned predicates, a boolean or a key (D430)"],
@@ -337,7 +337,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
   ],
   [
     "src/api/ids.ts",
-    { importers: new Map([["src/api/provenance.ts", "idAt makes a request id through requestId, the grammar, its one maker (D425)"]]) },
+    { importers: new Map([["src/api/provenance.ts", "idAt makes a request id through requestId, the grammar, its one maker (D425), and sameId compares two through it (D464)"]]) },
   ],
   [
     "src/api/origin.ts",
@@ -354,7 +354,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/client.ts", "send's reader records a 2xx answer's feeding nodes through recorder, as decode makes them (D425)"],
         ["src/api/curator.ts", "the four flows read their id through idAt, the one function that reads a box's text, by a position's name (D425)"],
         ["src/api/reads.ts", "the operator screens' seam finds the feeding nodes of an answer (FEEDS, nodesAt) to link each boxed one to its node (D462)"],
-        ["src/api/writes.ts", "the write seam finds the proposals of a queue (nodesAt), to take only one of the queue it is given (D464)"],
+        ["src/api/writes.ts", "the write seam finds the proposals of a queue (nodesAt), to take only one of the queue it is given, and asks sameId whether an answer names the proposal it sent (D464)"],
       ]),
     },
   ],

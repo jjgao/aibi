@@ -7,12 +7,12 @@
  *
  * **What is said** is what is known of the write, never of the page: a rejection of which nothing is known
  * is never said to be made, refused or not sent (R89). A refusal's own words are shown as every refusal's.
- * A fate's heading takes the focus as the write goes out, and its one line (`role="status"`, the same node
- * throughout) says each change after it.
+ * A fate is a group named by its heading, which is its legend. The heading takes the focus as the write
+ * goes out, and its one line (`role="status"`, the same node throughout) says each change after it.
  */
 import { type ReactElement, useState, useSyncExternalStore } from "react";
 
-import { type DatasetId, idOf, kindOf, Num, type ServerText } from "../api";
+import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type Fate, type FateState, fates } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
@@ -39,7 +39,7 @@ export const WORDS = {
   again: "Read the queue again",
   dismiss: "Dismiss this notice",
   dismissed: "The notice was dismissed.",
-  behind: "This queue was read before the last rejection sent from this page had its answer: it can list a proposal that is no longer open.",
+  behind: "This queue was read before the last rejection sent from this page ended: it can list a proposal that is no longer open.",
 } as const;
 
 /** What is said of a fate. */
@@ -47,10 +47,7 @@ function toldOf(state: FateState): (typeof TOLD)[keyof typeof TOLD] {
   if (state.kind === "out") {
     return state.slow ? TOLD.slow : TOLD.out;
   }
-  if (state.kind === "refused" && state.refusals.some((refusal) => kindOf(refusal.code, "RefusalCode") === "UNKNOWN_PROPOSAL")) {
-    return TOLD.gone;
-  }
-  return TOLD[state.kind];
+  return state.kind === "refused" && state.gone ? TOLD.gone : TOLD[state.kind];
 }
 
 /** One write, and what became of it. */
@@ -66,10 +63,12 @@ function Told({
   const { state, dataset } = fate;
   const id = idOf(dataset);
   return (
-    <div className="fate" role="group" aria-label="a rejection sent from this page">
-      <Heading level={2} taken>
-        {WORDS.title} <Num value={fate.proposal} /> {WORDS.of} <Lined value={dataset} whole />
-      </Heading>
+    <fieldset className="fate">
+      <legend>
+        <Heading level={2} taken>
+          {WORDS.title} <Num value={fate.proposal} /> {WORDS.of} <Lined value={dataset} whole />
+        </Heading>
+      </legend>
       <p role="status">{toldOf(state)}</p>
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
       {state.kind === "out" ? null : (
@@ -91,7 +90,7 @@ function Told({
           </button>
         </p>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -118,7 +117,7 @@ export function Fates({ onQueue }: { readonly onQueue: (dataset: DatasetId, name
   );
 }
 
-/** Says of a queue that it was read before a write to its dataset had its end; nothing where it was not. */
+/** Says of a queue that it was read before a write to its dataset ended; nothing where it was not. */
 export function Behind({ queue }: { readonly queue: Queued }): ReactElement | null {
   const behind = useSyncExternalStore(fates.subscribe, () => fates.behind(queue));
   return behind ? <p className="behind">{WORDS.behind}</p> : null;

@@ -49,7 +49,8 @@
  * `decode.ts`'s and `provenance.ts`'s, so that one function, `idAt`, reads a box's text for a
  * request, and `numbers.ts`'s, which reads it for the page alone, D430 (its glyphs, `glyphsOf`,
  * `format.tsx`'s alone, and the sanctioned predicates; both modules held to the number rules above);
- * `requestId`, `originOf` and `stamp` `provenance.ts`'s, `idAt` `curator.ts`'s, `recorder`, `urlOf`
+ * `requestId`, `originOf` and `stamp` `provenance.ts`'s, `idAt` `curator.ts`'s, `sameId` (whether two boxes hold one id: a boolean, D464)
+ * `writes.ts`'s, `recorder`, `urlOf`
  * and `datasetOf` `client.ts`'s; and the document seam's, D432: `choiceFor`, `choiceText`,
  * `ofTable`, `walkedAs`, the datatypes and the three functions that send a document
  * `document.ts`'s). The
@@ -549,7 +550,7 @@ const API_INTERNALS = [
     names: ["textOf"],
     owners: ["src/api/decode.ts", "src/api/provenance.ts", "src/api/numbers.ts"],
     message:
-      "textOf, the reading of a box's text, is decode.ts's, provenance.ts's idAt's and numbers.ts's alone (its glyphs for format.tsx and its predicates, D430): no member of the operator client reads a box's digits (D425).",
+      "textOf, the reading of a box's text, is decode.ts's, provenance.ts's (idAt, and sameId's comparison) and numbers.ts's alone (its glyphs for format.tsx and its predicates, D430): no member of the operator client reads a box's digits (D425).",
   },
   {
     module: "numbers",
@@ -563,11 +564,12 @@ const API_INTERNALS = [
     owners: ["src/api/document.ts"],
     message: "isCountOf, whether a server number is a count the page made, is document.ts's alone: optionsOf asks it once and gives a boolean (D432).",
   },
-  { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's idAt's alone (D425)." },
+  { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's alone, for idAt and sameId (D425, D464)." },
   { module: "origin", names: ["stamp"], owners: ["src/api/provenance.ts"], message: "stamp is provenance.ts's alone: a node is stamped as it is decoded (D425)." },
   { module: "origin", names: ["originOf"], owners: ["src/api/provenance.ts"], message: "originOf is provenance.ts's idAt's alone: a node's provenance is read where its id is (D425)." },
   { module: "provenance", names: ["recorder"], owners: ["src/api/client.ts"], message: "recorder is client.ts's alone: send records a 2xx answer's feeding nodes (D425)." },
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's four flows' alone (D425)." },
+  { module: "provenance", names: ["sameId"], owners: ["src/api/writes.ts"], message: "sameId, which compares a write's answer with what was sent and gives a boolean, is writes.ts's alone (D464)." },
   { module: "route", names: ["urlOf", "datasetOf"], owners: ["src/api/client.ts"], message: "a route's URL and dataset are client.ts's alone: no component reads a URL (D425)." },
   { module: "decode", names: ["decode", "revive"], owners: ["src/api/client.ts"], message: "decode is client.ts's alone (D419)." },
   { module: "client", names: ["send"], owners: ["src/api/curator.ts"], message: "send, which sets the operator's credentials, is curator.ts's alone (D423)." },

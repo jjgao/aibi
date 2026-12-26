@@ -2,7 +2,7 @@
  * The write seam (D464): what a write's answer is made of, what a rejection shows and when it is not
  * offered, that a write is sent once and one at a time, and that no fate is lost or says what is not known.
  *
- * - **Outcomes.** Every status 200 to 599 a `Response` can have, by six kinds of body, against a table of
+ * - **Outcomes.** Every status 200 to 599 a `Response` can have, by eight kinds of body, against a table of
  *   this file (`oracle`) that reads nothing of `writes.ts` or `curator.ts`.
  * - **Orders.** Every order of the steps a person, the server and a lock can take, six long, against a small
  *   model of this file: with a server whose request ends at a lock and one that answers late all the same.
@@ -11,7 +11,8 @@
  * Mutants: a status of a 5xx read as refused; a 201 or a body of another dataset read as done; a refusal the
  * walk does not read read as refused; a lock that drops a fate or keeps a box; a late answer that turns an
  * interrupted write done; `busy` freed at a lock; a second sending of a node; a dismissal of what is out; an
- * item left out; a part over the bound shown cut; a proposal of another queue taken.
+ * item left out; an answer of another proposal's number, or of none, read as done; an ending of which nothing
+ * is known, or a refusal, that leaves no queue behind; a part over the bound shown cut; a proposal of another queue taken.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +21,7 @@ import { operator } from "../../src/api/operator";
 import { type ReadAnswer, readDataset, readQueue, readQueueAt } from "../../src/api/reads";
 import { idOf, shownWhole, WholeValue } from "../../src/api/text";
 import { FORGED_WRITE, fates, type Group, type Item, type Prepared, prepareReject, type Sending, sendPrepared, SLOW_MS } from "../../src/api/writes";
-import { CSRF, proposal, queueJson, refusal, REJECTED, reply, STATE, TOKEN } from "./operator-support";
+import { CSRF, proposal, queueJson, refusal, REJECTED, rejected, reply, STATE, TOKEN } from "./operator-support";
 
 type Queue = ReadAnswer<"queue">;
 
@@ -38,7 +39,7 @@ interface Call {
 
 let calls: Call[] = [];
 let queue = "";
-let post: (call: Call) => Response | Promise<Response> = () => reply(200, REJECTED);
+let post: (call: Call) => Response | Promise<Response> = (call) => rejected(call.url);
 let csrf: () => Response | Promise<Response> = () => reply(200, JSON.stringify({ csrf: CSRF }));
 let datasets: () => Response = () => reply(200, '{"datasets":[]}');
 /** Whether a request ends when it is aborted, as a browser's does. */
@@ -49,7 +50,7 @@ const posts = (): Call[] => calls.filter((call) => call.method === "POST");
 beforeEach(() => {
   calls = [];
   queue = queueJson({ proposals: [proposal(), proposal({ id: 42, pointer: "/definition" })] });
-  post = () => reply(200, REJECTED);
+  post = (call) => rejected(call.url);
   csrf = () => reply(200, JSON.stringify({ csrf: CSRF }));
   datasets = () => reply(200, '{"datasets":[]}');
   aborts = true;
@@ -171,6 +172,16 @@ describe("what a rejection shows", () => {
     expect(Reflect.ownKeys(made)).toEqual([]);
   });
 
+  it("the name it says is recorded is the one that is sent, code point by code point: the spaces around it, and a letter with its mark apart", async () => {
+    const name = "  Zoe\u0308 Example \u00a0";
+    expect(name.trim().normalize("NFC")).toBe("Zo\u00eb Example");
+    expect((await operator.unlock(TOKEN, name)).kind).toBe("unlocked");
+    const made = ready(await read());
+    expect(made.groups.flatMap((group) => group.items).filter((item) => item.role === "recorded-as").map(shown)).toEqual([name]);
+    await sendPrepared(made);
+    expect(posts().map((call) => decodeURIComponent(call.headers["aibi-operator"] ?? ""))).toEqual([name]);
+  });
+
   it.each([
     ["a field set to null", { value: null }, [["descriptor", "tab:trees"], ["pointer", "/label"], ["value", 'json {"kind":"null"}']]],
     ["a removal of a field", { value: null, remove: true }, [["descriptor", "tab:trees"], ["pointer", "/label"], ["removes", "<removes-field>"]]],
@@ -283,6 +294,8 @@ describe("a rejection that is not offered", () => {
 const BODIES = {
   own: REJECTED,
   "another dataset's": '{"dataset":"meadow","proposal":41}',
+  "another proposal's": '{"dataset":"orchard","proposal":42}',
+  "no number": '{"dataset":"orchard"}',
   "a refusal": refusal("CONFLICT"),
   "refusals with none in them": '{"refusals":[]}',
   "not JSON": "<html>",
@@ -301,7 +314,7 @@ function oracle(status: number, body: keyof typeof BODIES): string {
 }
 
 describe("what an answer makes of a write", () => {
-  it("every status 200 to 599, by six kinds of body", async () => {
+  it("every status 200 to 599, by eight kinds of body", async () => {
     const wrong: string[] = [];
     let seen = 0;
     const counts: Record<string, number> = {};
@@ -331,18 +344,21 @@ describe("what an answer makes of a write", () => {
       }
     }
     expect(wrong).toEqual([]);
-    expect(seen).toBe(397 * 6 + 3);
-    expect(counts).toEqual({ done: 1, "not-made": 6, refused: 99, unknown: 397 * 6 + 3 - 106 });
+    expect(seen).toBe(397 * 8 + 3);
+    expect(counts).toEqual({ done: 1, "not-made": 8, refused: 99, unknown: 397 * 8 + 3 - 108 });
   }, 120_000);
 
   it.each([
     ["a member too many", '{"dataset":"orchard","proposal":41,"more":1}'],
     ["a member too few", '{"proposal":41}'],
     ["a number that is a text", '{"dataset":"orchard","proposal":"41"}'],
+    ["a number that is no request id", '{"dataset":"orchard","proposal":41.0}'],
+    ["a number so written that it is 41", '{"dataset":"orchard","proposal":4.1e1}'],
+    ["a number that starts with the one sent", '{"dataset":"orchard","proposal":410}'],
     ["a list", "[]"],
     ["null", "null"],
     ["cut off", '{"dataset":"orch'],
-  ])("a 200 the walk does not read is unknown, never done: %s", async (_what, body) => {
+  ])("a 200 the walk does not read, or that names another write, is unknown, never done: %s", async (_what, body) => {
     post = () => reply(200, body);
     await unlock();
     await sendPrepared(ready(await read()));
@@ -369,6 +385,27 @@ describe("what an answer makes of a write", () => {
     post = () => reply(429, refusal("LIMIT_EXCEEDED", { limit: { name: "token_failures", max: 5 } }));
     await sendPrepared(ready(await read()));
     expect([operator.view().reason, states(), pasts()]).toEqual(["failures", [], ["not-made"]]);
+  });
+
+  it("refused since the server holds no such proposal open is gone, whatever stands beside that; then a word of its own", async () => {
+    const gone = JSON.parse(refusal("UNKNOWN_PROPOSAL")) as { refusals: unknown[] };
+    const other = JSON.parse(refusal("CONFLICT")) as { refusals: unknown[] };
+    const cases: readonly (readonly [readonly unknown[], boolean, string])[] = [
+      [gone.refusals, true, "gone"],
+      [[...gone.refusals, ...other.refusals], true, "gone"],
+      [[...other.refusals, ...gone.refusals], true, "gone"],
+      [other.refusals, false, "refused"],
+    ];
+    for (const [refusals, says, word] of cases) {
+      await unlock();
+      post = () => reply(404, JSON.stringify({ refusals }));
+      await sendPrepared(ready(await read()));
+      const [found] = fates.live();
+      expect(found?.state.kind === "refused" && found.state.gone).toBe(says);
+      operator.forget();
+      expect(pasts()).toEqual([word]);
+      empty();
+    }
   });
 
   describe("a CSRF token the server refuses", () => {
@@ -461,7 +498,7 @@ describe("sending", () => {
     expect([states(), posts().length]).toEqual([["out"], 1]);
     release(reply(200, REJECTED));
     await running;
-    post = () => reply(200, REJECTED);
+    post = (call) => rejected(call.url);
     expect(await sendPrepared(other)).toEqual({ kind: "sent" });
     // Of the fates that are known, the latest alone stays.
     expect(fates.live().map((fate) => [textOf(fate.proposal), fate.state.kind])).toEqual([["42", "done"]]);
@@ -574,6 +611,21 @@ describe("the fates", () => {
     expect(fates.behind(before)).toBe(true);
     expect(fates.behind(await read())).toBe(false);
     expect(fates.behind(elsewhere)).toBe(false);
+  });
+
+  it.each([
+    ["unknown", (): Response => reply(500, "{}")],
+    ["refused", (): Response => reply(409, refusal("CONFLICT"))],
+    ["done", (): Response => reply(200, REJECTED)],
+  ])("a queue read before one that ended %s is behind, during and after it, and one read after its end is not", async (want, answers) => {
+    await unlock();
+    const [before, unsent] = [await read(), await read()];
+    expect([fates.behind(before), fates.behind(unsent)]).toEqual([false, false]);
+    post = answers;
+    await sendPrepared(ready(before));
+    expect([states(), fates.behind(before), fates.behind(unsent)]).toEqual([[want], true, true]);
+    fates.dismiss(fates.live()[0]?.id ?? 0);
+    expect([fates.behind(before), fates.behind(await read())]).toEqual([true, false]);
   });
 
   it("a write that was not made leaves no queue behind", async () => {

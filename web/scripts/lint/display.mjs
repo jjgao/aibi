@@ -108,7 +108,7 @@ export { BRANDS, brandsOf, rawIn, yieldedBy };
  * there today; a pull request that needs another adds it here, with its reason): none loads, embeds,
  * navigates or runs (`script`, `iframe`, `object`, `embed`, `img`, `link`, `meta`, `base`, `style`,
  * `title`), each a channel or a sink of its own (D411, D423). */
-export const ELEMENTS = ["a", "bdi", "button", "div", "form", "h1", "h2", "h3", "input", "label", "main", "option", "output", "p", "section", "select", "span"];
+export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span"];
 
 /** The one module that writes an `<option>` (D428: a screen's own `<option>` would flatten a `<Text>`
  * and lose the escape's mark). */

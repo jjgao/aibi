@@ -85,6 +85,15 @@ export const proposal = (over: Readonly<Record<string, unknown>> = {}): Record<s
 /** The server's answer to a rejection of that proposal. */
 export const REJECTED = '{"dataset":"orchard","proposal":41}';
 
+/** What the server answers a rejection, by the URL it was asked at: the dataset and the proposal that it names. */
+export function rejected(url: string): Response {
+  const [, dataset, id] = /^\/operator\/datasets\/([^/]+)\/proposals\/([0-9]+)\/reject$/u.exec(url) ?? [];
+  if (dataset === undefined || id === undefined) {
+    throw new Error(`no rejection: ${url}`);
+  }
+  return reply(200, `{"dataset":${JSON.stringify(dataset)},"proposal":${id}}`);
+}
+
 /** A refusal's body, of one code. */
 export const refusal = (code: string, extra: Readonly<Record<string, unknown>> = {}): string => JSON.stringify({ refusals: [{ code, path: null, message: [{ text: "The server's words." }], alternatives: [], ...extra }] });
 

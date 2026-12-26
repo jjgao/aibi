@@ -31,6 +31,9 @@ async function atQueue(page: Server, post: () => Response | Promise<Response>): 
   return shown;
 }
 
+/** An answer of two refusals. */
+const both = (...codes: readonly string[]): string => JSON.stringify({ refusals: codes.flatMap((code) => (JSON.parse(refusal(code)) as { refusals: unknown[] }).refusals) });
+
 /** Reject the `nth` proposal of the queue on the page: its button, then the confirmation's. */
 async function reject(shown: Rendered, nth = 0): Promise<void> {
   const asks = [...shown.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith("Reject proposal"));
@@ -49,10 +52,13 @@ describe("what became of a write", () => {
       ["done", () => reply(200, REJECTED), TOLD.done],
       ["refused", () => reply(409, refusal("CONFLICT")), TOLD.refused],
       ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), TOLD.gone],
+      ["no longer open, beside another refusal", () => reply(404, both("UNKNOWN_PROPOSAL", "CONFLICT")), TOLD.gone],
+      ["no longer open, after another refusal", () => reply(404, both("CONFLICT", "UNKNOWN_PROPOSAL")), TOLD.gone],
       ["a 500 with refusals", () => reply(500, refusal("INTERNAL_ERROR")), TOLD.unknown],
       ["a 502 with refusals", () => reply(502, refusal("CONFLICT")), TOLD.unknown],
       ["a 201 with the answer", () => reply(201, REJECTED), TOLD.unknown],
       ["another dataset's", () => reply(200, '{"dataset":"meadow","proposal":41}'), TOLD.unknown],
+      ["another proposal's", () => reply(200, '{"dataset":"orchard","proposal":42}'), TOLD.unknown],
       ["a 409 of no refusals", () => reply(409, "<html>", { "Content-Type": "text/html" }), TOLD.unknown],
       ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), TOLD.unknown],
     ];
@@ -63,6 +69,10 @@ describe("what became of a write", () => {
       await reject(shown);
       expect(line(shown)?.textContent, name).toBe(told);
       expect(bare(fate(shown)?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${WORDS.title} 41 ${WORDS.of} orchard`));
+      // A group named by its heading, which is its legend, and nothing else names it.
+      const group = fate(shown);
+      expect([group?.tagName, group?.firstElementChild?.tagName, group?.hasAttribute("aria-label"), group?.querySelectorAll("legend").length], name).toEqual(["FIELDSET", "LEGEND", false, 1]);
+      expect(group?.querySelector("legend")?.textContent, name).toBe(group?.querySelector("h2")?.textContent);
       // The other states' words stand nowhere.
       for (const other of Object.values(TOLD)) {
         expect(said(shown.container).includes(bare(other)), `${name}: ${other}`).toBe(other === told);
@@ -111,7 +121,7 @@ describe("what became of a write", () => {
     page.end();
   });
 
-  it("the queue read before a rejection had its end says so, and one read after it does not", async () => {
+  it("the queue read before a rejection ended says so, and one read after it does not", async () => {
     const page = server();
     const shown = await atQueue(page, () => reply(200, REJECTED));
     const behind = (): number => shown.container.querySelectorAll(".behind").length;

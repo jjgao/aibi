@@ -20,8 +20,10 @@
  *
  * **What became of it** (`FateState`):
  * - `out`: sent, no answer yet; `slow` once 45 seconds have passed;
- * - `done`: the write's own status with a body the walk reads, of the dataset shown (`OPERATOR_WRITES`);
- * - `refused`: a 4xx with refusals the walk reads: the server's own no;
+ * - `done`: the write's own status (`OPERATOR_WRITES`) with a body the walk reads, each of whose members that
+ *   names the write (a rejection's `dataset` and `proposal`) is what was shown and sent;
+ * - `refused`: a 4xx with refusals the walk reads: the server's own no; `gone` where one says that it holds
+ *   no such proposal open;
  * - `not-made`: refused before anything ran, for its CSRF token (its own 401 and too many refused tokens
  *   lock the page, and are told after the lock);
  * - `unknown`: anything else. It may have been made: nothing says it was not.
@@ -30,7 +32,7 @@
  * loses one. While the page is unlocked a fate holds the dataset's id and the proposal's number as the
  * server gave them (`fates.live`); at a lock both go (R97), with every other box, and what stays is the
  * operation's word and its state (`fates.past`), which outlives failed unlocks. A person dismisses a fate,
- * never one that is `out`; the store keeps every one whose write is not known, and of the others the
+ * never one that is `out`; the store keeps every one of which nothing is known, and of the others the
  * latest. All of it ends with the document. Dismissing one changes no rule of sending.
  */
 import type { ServerNumber, ServerText } from "./box";
@@ -40,9 +42,9 @@ import { OPERATOR_SHAPES, OPERATOR_WRITES } from "./generated/operator-shapes";
 import type { JsonOut } from "./json";
 import { linkedOf } from "./link";
 import { operator } from "./operator";
-import { nodesAt } from "./provenance";
+import { nodesAt, sameId } from "./provenance";
 import type { ReadAnswer } from "./reads";
-import { isWhole, sameText, type Whole, wholeJson, wholeText } from "./text";
+import { isWhole, kindOf, sameText, type Whole, wholeJson, wholeText } from "./text";
 import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
 
 /** A write a screen can send, by its operation in the document. */
@@ -126,6 +128,16 @@ class PreparedWrite {
   /** Which write it is: what `Sure` is sent. */
   get operation(): WriteOperation {
     return this.#request.operation;
+  }
+
+  /** The dataset and the proposal it is of, for the confirmation's heading: the request's own, whatever is on
+   * the page beside it. */
+  get dataset(): ServerText {
+    return this.#request.queue.dataset;
+  }
+
+  get proposal(): ServerNumber {
+    return this.#request.proposal.id;
   }
 
   /** All of what must be shown. */
@@ -242,7 +254,7 @@ export const SLOW_MS = 45_000;
 export type FateState =
   | { readonly kind: "out"; readonly slow: boolean }
   | { readonly kind: "done" }
-  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null }
+  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null; readonly gone: boolean }
   | { readonly kind: "not-made" }
   | { readonly kind: "unknown" };
 
@@ -256,11 +268,12 @@ export interface Fate {
 }
 
 /** A write sent before a lock: its operation and its state in one word, and nothing the server gave.
- * `interrupted`: it was out at the lock, and nothing is known of it; `unsent`: the lock came first. */
+ * `gone`: refused, since the server held no such proposal open; `interrupted`: it was out at the lock, and
+ * nothing is known of it; `unsent`: the lock came first. */
 export interface PastFate {
   readonly id: number;
   readonly operation: WriteOperation;
-  readonly state: "done" | "refused" | "not-made" | "unknown" | "interrupted" | "unsent";
+  readonly state: "done" | "refused" | "gone" | "not-made" | "unknown" | "interrupted" | "unsent";
 }
 
 /** What became of the writes, as the screens read it. `behind`: whether a queue was read before the end of
@@ -307,19 +320,26 @@ function kept<One>(all: readonly One[], stateOf: (one: One) => string): readonly
 }
 
 /** A fate's word once the page is locked. */
-function pastOf(kind: FateState["kind"]): PastFate["state"] {
-  return kind === "out" ? "interrupted" : kind;
+function pastOf(state: FateState): PastFate["state"] {
+  if (state.kind === "out") {
+    return "interrupted";
+  }
+  return state.kind === "refused" && state.gone ? "gone" : state.kind;
 }
 
-/** What is left of the fates at a lock. */
+/** What is left at a lock: of the fates a word and a state, and of every box this module held, nothing,
+ * whether or not a fate still stands (a person can dismiss one whose end is kept). */
 function atLock(): void {
-  if (!operator.view().locked || live.length === 0) {
+  if (!operator.view().locked) {
     return;
   }
-  past = kept([...past, ...live.map(({ id, operation, state }) => Object.freeze({ id, operation, state: pastOf(state.kind) }))], (one) => one.state);
-  live = NONE;
   first = new WeakMap();
   ends = NONE;
+  if (live.length === 0) {
+    return;
+  }
+  past = kept([...past, ...live.map(({ id, operation, state }) => Object.freeze({ id, operation, state: pastOf(state) }))], (one) => one.state);
+  live = NONE;
   tell();
 }
 
@@ -358,7 +378,7 @@ function end(fate: Fate, next: FateState | null): void {
     }
   } else {
     // Locked while it was out. An answer that came in time says more than the lock did.
-    past = Object.freeze(past.map((one) => (one.id === id && next?.kind !== "unknown" ? Object.freeze({ ...one, state: next === null ? "unsent" : pastOf(next.kind) }) : one)));
+    past = Object.freeze(past.map((one) => (one.id === id && next?.kind !== "unknown" ? Object.freeze({ ...one, state: next === null ? "unsent" : pastOf(next) }) : one)));
     past = kept(past, (one) => one.state);
   }
   tell();
@@ -407,14 +427,15 @@ function isRejected(value: unknown): value is Rejected {
   return typeof value === "object" && value !== null;
 }
 
-/** Whether an answer says the write was done: its own status, a body the walk reads, of the dataset shown. */
-function says({ operation, queue }: Writing, status: number, body: JsonOut): boolean {
+/** Whether an answer says that this write was done: its own status, and a body the walk reads whose every
+ * member that names a write names this one, as it was shown and sent. */
+function says({ operation, queue, proposal }: Writing, status: number, body: JsonOut): boolean {
   const own = OPERATOR_WRITES[operation];
   if (status !== own.status) {
     return false;
   }
   const found = walkWith({ shapes: OPERATOR_SHAPES }, own.component, body);
-  return found.ok && isRejected(found.value) && sameText(found.value.dataset, queue.dataset);
+  return found.ok && isRejected(found.value) && sameText(found.value.dataset, queue.dataset) && sameId(found.value.proposal, proposal.id);
 }
 
 /** What the client's outcome makes of a write's fate; `null`, nothing was sent. */
@@ -424,7 +445,11 @@ function fateOf(request: Writing, outcome: WriteOutcome): FateState | null {
       return says(request, outcome.status, outcome.body) ? { kind: "done" } : { kind: "unknown" };
     case "refused": {
       const refusals = refusalsOf(outcome.status, outcome.body);
-      return refusals === null ? { kind: "unknown" } : { kind: "refused", status: outcome.status, refusals, retryAfter: outcome.retryAfter };
+      if (refusals === null) {
+        return { kind: "unknown" };
+      }
+      const gone = refusals.some((refusal) => kindOf(refusal.code, "RefusalCode") === "UNKNOWN_PROPOSAL");
+      return { kind: "refused", status: outcome.status, refusals, retryAfter: outcome.retryAfter, gone };
     }
     case "unknown":
       return { kind: "unknown" };

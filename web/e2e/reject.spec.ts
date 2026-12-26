@@ -73,9 +73,9 @@ async function atQueue(page: Page, origin: string): Promise<Locator> {
 }
 
 const ask = (page: Page, id: number): Locator => page.getByRole("button", { name: `Reject proposal ${String(id)}…`, exact: true });
-const confirmation = (page: Page): Locator => page.getByRole("group", { name: "confirm the rejection" });
+const confirmation = (page: Page): Locator => page.getByRole("group", { name: /^Reject proposal \d+ of the dataset .*\?$/u });
 const send = (page: Page): Locator => page.getByRole("button", { name: "Reject this proposal", exact: true });
-const fate = (page: Page): Locator => page.getByRole("group", { name: "a rejection sent from this page" });
+const fate = (page: Page): Locator => page.getByRole("group", { name: /^Rejection of proposal \d+ of the dataset / });
 
 /** Every operator route these tests reach, a rejection of each id among them. */
 function routes(ids: readonly number[]): string[] {

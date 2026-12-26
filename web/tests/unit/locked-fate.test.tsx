@@ -48,6 +48,7 @@ describe("what became of a write before a lock", () => {
       ["unknown", () => reply(500, "{}"), SAYS.unknown],
       ["done", () => reply(200, done), SAYS.done],
       ["refused", () => reply(409, refusal("CONFLICT")), SAYS.refused],
+      ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), SAYS.gone],
     ];
     for (const [name, post, told] of cases) {
       const page = server();

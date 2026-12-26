@@ -5,7 +5,9 @@
  *
  * Mutants: an item or a group left out, or shown after the button; the button given again while the write is
  * out; `onClose` told that a cancelled write was sent, or called for one that was not; a write put in the
- * place of another that keeps its state; a reason not said; the button's focus lost after one.
+ * place of another that keeps its state; a reason not said, or left from the press before; the button's focus
+ * lost after one; a part with no name, or another's; a box that names another item than it holds; the evidence
+ * in its line.
  */
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -122,6 +124,51 @@ describe("the confirmation of a write", () => {
       shown.unmount();
     }
     expect(made).toBeGreaterThan(300);
+  });
+
+  it("each part is named by its title, each box by what it holds, and the evidence alone stands apart from its line", async () => {
+    const page = server();
+    const texts = { value: "a value", evidence: "a reason", pointer: "/label" };
+    page.answer = () => reply(200, queueJson({ proposals: [proposal(texts), proposal({ id: 42, value: "v".repeat(2001), evidence: "e".repeat(2001), pointer: `/${"p".repeat(2001)}` })] }));
+    const queue = await queueOf();
+    const short = await render(<Sure prepared={ready(queue)} onClose={vi.fn()} />);
+    const sections = [...short.container.querySelectorAll("section")];
+    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual(ready(queue).groups.map((group) => TITLES[group.role]));
+    expect(sections.map((section) => section.getAttribute("aria-label"))).toEqual(sections.map((section) => section.querySelector(".title")?.textContent));
+    expect([...short.container.querySelectorAll(".block")].map((block) => block.textContent)).toEqual([texts.evidence]);
+    const long = await render(<Sure prepared={ready(queue, 1)} onClose={vi.fn()} />);
+    const boxes = [...long.container.querySelectorAll(".scrolls")];
+    expect(boxes.map((box) => [box.getAttribute("aria-label"), box.textContent.replaceAll('"', "").slice(0, 2)])).toEqual([
+      ["the whole text, in a box that scrolls", "/p"],
+      ["the whole value, in a box that scrolls", "vv"],
+      ["the whole evidence, in a box that scrolls", "ee"],
+    ]);
+    for (const one of [short, long]) {
+      one.unmount();
+    }
+    page.end();
+  });
+
+  it("a reason stands until the next press, and not while that one is out", async () => {
+    const page = server();
+    page.answer = () => reply(200, queueJson({ proposals: [proposal(), proposal({ id: 42 })] }));
+    const queue = await queueOf();
+    const releases: ((response: Response) => void)[] = [];
+    page.answer = () => new Promise((resolve) => releases.push(resolve));
+    const first = await render(<Sure prepared={ready(queue, 0)} onClose={vi.fn()} />);
+    const second = await render(<Sure prepared={ready(queue, 1)} onClose={vi.fn()} />);
+    await press(first.container, SEND);
+    await press(second.container, SEND);
+    expect(second.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.busy);
+    releases[0]?.(reply(200, REJECTED));
+    await settle();
+    await press(second.container, SEND);
+    expect([releases.length, second.container.querySelectorAll('[role="alert"]').length]).toEqual([2, 0]);
+    expect(said(second.container)).toContain(bare(ACTIONS.reject.out));
+    for (const one of [first, second]) {
+      one.unmount();
+    }
+    page.end();
   });
 
   it("Cancel sends nothing and says so to its caller", async () => {

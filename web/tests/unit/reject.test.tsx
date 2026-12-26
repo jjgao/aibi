@@ -3,11 +3,13 @@
  * where the focus goes, and why it is not offered where it is not.
  *
  * Mutants: a button on a proposal the draft holds; no reason, or another's; the confirmation of another
- * proposal; the focus left behind as it opens, or not given back at Cancel; a part of the proposal that the
+ * proposal, or under a heading made from the page beside it; a group its heading does not name; the focus left behind as it opens, or not given back at Cancel; a part of the proposal that the
  * confirmation does not show; the button gone after an answer; a word of the effect left out.
  */
+import { act } from "react";
 import { describe, expect, it } from "vitest";
 
+import { boxText } from "../../src/api/box";
 import { NOT_OFFERED, Reject, WORDS } from "../../src/operator/Reject";
 import { ACTIONS, SAID } from "../../src/operator/Sure";
 import { bare, buttons, press, proposal, queueJson, queueOf, REJECTED, reply, said, server } from "./operator-support";
@@ -85,6 +87,31 @@ describe("the rejection of a proposal", () => {
     for (const one of [plain, strange, removes, accepted, cut, locked, copied]) {
       one.unmount();
     }
+  });
+
+  it("its heading, which names it, is made from what was prepared, whatever queue and proposal are put beside it", async () => {
+    const page = server();
+    page.answer = () => reply(200, queueJson({ proposals: [proposal(), proposal({ id: 42 })] }));
+    const queue = await queueOf();
+    const [first, second] = queue.proposals;
+    if (first === undefined || second === undefined) {
+      throw new Error("no proposals");
+    }
+    const shown = await render(<Reject queue={queue} proposal={first} />);
+    await open(shown.container);
+    const group = shown.container.querySelector(".asking");
+    const heading = bare("Reject proposal 41 of the dataset orchard?");
+    expect([group?.tagName, group?.firstElementChild?.tagName, group?.hasAttribute("aria-label")]).toEqual(["FIELDSET", "LEGEND", false]);
+    expect(bare(group?.querySelector("legend h3")?.textContent ?? "")).toBe(heading);
+    await act(async () => {
+      shown.root.render(<Reject queue={{ ...queue, dataset: boxText("meadow") }} proposal={second} />);
+      await Promise.resolve();
+    });
+    expect(bare(shown.container.querySelector(".asking legend h3")?.textContent ?? "")).toBe(heading);
+    expect(said(shown.container)).toContain(bare("Proposal: 41"));
+    expect(said(shown.container)).not.toContain("meadow");
+    shown.unmount();
+    page.end();
   });
 
   it("opens with the focus on its heading, gives it back to the button at Cancel, and once sent is a button again that says why it does nothing", async () => {

@@ -5,7 +5,8 @@
  * the proposal it stands beside. Where the rejection cannot be offered the page says why: a proposal
  * accepted in the open draft at once, in the button's place, any other when the button is pressed.
  *
- * The focus goes to the confirmation's heading as it opens and back to the button at Cancel. Once the
+ * The confirmation is a group named by its heading, which is its legend and is made, as all under it is, from
+ * what was prepared. The focus goes to that heading as it opens and back to the button at Cancel. Once the
  * rejection is sent the focus is where its fate is told (`Fate.tsx`), and this takes nothing back.
  */
 import { type ReactElement, useState } from "react";
@@ -39,10 +40,12 @@ export function Reject({ queue, proposal }: { readonly queue: Queued; readonly p
   }
   if (asked !== null && "groups" in asked) {
     return (
-      <div className="asking" role="group" aria-label="confirm the rejection">
-        <Heading level={3} taken>
-          {WORDS.action} <Num value={proposal.id} /> {WORDS.of} <Lined value={queue.dataset} whole />?
-        </Heading>
+      <fieldset className="asking">
+        <legend>
+          <Heading level={3} taken>
+            {WORDS.action} <Num value={asked.proposal} /> {WORDS.of} <Lined value={asked.dataset} whole />?
+          </Heading>
+        </legend>
         <Sure
           prepared={asked}
           onClose={(sent) => {
@@ -50,7 +53,7 @@ export function Reject({ queue, proposal }: { readonly queue: Queued; readonly p
             setCancelled(!sent);
           }}
         />
-      </div>
+      </fieldset>
     );
   }
   return (
