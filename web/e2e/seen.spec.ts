@@ -64,3 +64,50 @@ for (const read of ["datasets", "dataset_state", "queue"] as const) {
     watcher.clean();
   });
 }
+
+/** Rules that hide what a rejection would do, or what became of it. */
+const HIDING_WRITES: Readonly<Record<"asking" | "fate", readonly string[]>> = {
+  asking: [
+    ".asking .item { display: none; }",
+    ".asking .title { font-size: 1px; }",
+    ".asking h3 { color: white; }",
+    ".size { display: none; }",
+    ".scrolls { display: none; }",
+    ".scrolls { overflow: hidden; }",
+    ".scrolls { max-height: 1em; }",
+    ".scrolls .escape { color: #e6eefb; }",
+  ],
+  fate: [".fate { display: none; }", ".fate p { margin-top: -2em; }", ".fate h2 { color: white; }", ".behind { font-size: 1px; }"],
+};
+
+test("the confirmation of a rejection, and what became of it, show every word their DOM holds (D464)", async ({ page, origin, watcher }) => {
+  const reject = `${PATHS.queue.replace(/queue$/u, "proposals")}/1/reject`;
+  expectOperator(watcher, origin, [[reject, 409]], [...Object.values(PATHS), reject]);
+  const made = hostile("queue", LONG);
+  // Of the dataset it was asked of, or nothing of it is sent back; every other text is hostile.
+  const body = JSON.stringify({ ...(JSON.parse(made.body) as Readonly<Record<string, unknown>>), dataset: "queued", release: `[0] ${LONG}` });
+  await injected(page, origin, "queue", { ...made, body });
+  await page.route(`${origin}${reject}`, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ refusals: [{ code: "CONFLICT", path: null, message: [{ text: "Not this one: " }, { data: LONG }], alternatives: [] }] }) }));
+  const screen = page.locator("main");
+  const held = async (which: keyof typeof HIDING_WRITES, parts: readonly string[]): Promise<void> => {
+    for (const part of parts) {
+      expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
+    }
+    expect(await seenProblems(screen)).toEqual([]);
+    const missed: string[] = [];
+    for (const rule of HIDING_WRITES[which]) {
+      const added = await ruled(page, [rule]);
+      if ((await seenProblems(screen)).length === 0) {
+        missed.push(rule);
+      }
+      await added.removed();
+    }
+    expect(missed).toEqual([]);
+  };
+  await page.getByRole("button", { name: "Reject proposal 1…", exact: true }).click();
+  await held("asking", [".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await page.getByRole("button", { name: "Reject this proposal", exact: true }).click();
+  await expect(page.locator(".fate").getByRole("button")).toHaveCount(2);
+  await held("fate", [".fate .data", ".behind"]);
+  watcher.clean();
+});

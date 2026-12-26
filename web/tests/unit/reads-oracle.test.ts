@@ -26,7 +26,8 @@ const DOCUMENT = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../.
 const ANSWERS = (JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/operator-answers.json"), "utf8")) as { answers: { operation: string; status: number; body: string }[] }).answers;
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
-/** Bodies that hold what the server's three do not: every optional member, and the other arm of each `or`. */
+/** Bodies that hold what the server's three do not: every optional member, the other arm of each `or`, and
+ * what a write a screen sends answers (D464). */
 const FULL: readonly (readonly [string, unknown])[] = [
   ["Datasets", { datasets: [{ dataset: "d", latest: null, labels: [], session: null }] }],
   ["DatasetState", { dataset: "d", latest: null, labels: [{ label: 1, manifest: DIGEST, status: "withdrawn" }], session: null }],
@@ -47,6 +48,7 @@ const FULL: readonly (readonly [string, unknown])[] = [
       truncated: 0,
     },
   ],
+  ["Rejected", { dataset: "d", proposal: 1 }],
 ];
 
 const BODIES: readonly (readonly [component: string, body: unknown])[] = [
@@ -141,7 +143,7 @@ const disagree = (shapes: Table): boolean => FROM_FULL.some(([, [component, valu
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(8);
+    expect(BODIES).toHaveLength(9);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

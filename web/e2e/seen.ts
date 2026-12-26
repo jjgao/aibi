@@ -12,8 +12,10 @@ import type { Locator } from "@playwright/test";
  * its tabs, spaces and line feeds, and wraps); the escape's isolate, left to right (`unicode-bidi: isolate`,
  * `direction: ltr`); data's mark on every line, its background and its breaking anywhere, and the
  * block of a text that holds line feeds, its own background and `display: block` (D462); and the operator's
- * JSON value, `display: inline`. */
-const ALLOWED_PREFIXES = ["border-", "margin-", "padding-", "font-"];
+ * JSON value, `display: inline`. The box of a long whole value scrolls, in both directions and with no text of
+ * it clipped away (`auto`, never `hidden`), is no higher than 20em, and is outlined while it has the keyboard's
+ * focus (D464); `reject.spec.ts` holds that its end can be brought into sight. */
+const ALLOWED_PREFIXES = ["border-", "margin-", "padding-", "font-", "outline-"];
 const ALLOWED = ["color"];
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   "white-space-collapse": ["preserve"],
@@ -25,6 +27,10 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   "-webkit-box-decoration-break": ["clone"],
   "background-color": ["rgb(230, 238, 251)", "rgb(246, 246, 246)"],
   display: ["block", "inline"],
+  "overflow-x": ["auto"],
+  "overflow-y": ["auto"],
+  "max-height": ["20em"],
+  "min-width": ["12em"],
 };
 
 /** The computed values of what the visible form and a block make, by class, each exact: those that could
