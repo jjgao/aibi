@@ -337,7 +337,7 @@ def session_state(store: Store, session: Session) -> str:
 
     The ids of the redactions are a second defence. ``holds`` reads the proposals' values, which an
     erasure's redaction rewrites whenever the last query that reads a withdrawn release ends, and
-    without the dataset's slot. No proposal is accepted while one waits (``sessions.change``), and
+    without the dataset's slot. No proposal is accepted while one waits (``sessions.cleared``), and
     no erasure starts while a session is open (``erasure``, under the store's lock), so none that
     waits is left to rewrite a proposal accepted in the session. Were either to change, the state
     would still tell: a redaction that runs leaves ``pending_redactions`` in the transaction that

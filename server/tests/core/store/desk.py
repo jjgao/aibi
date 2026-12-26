@@ -18,7 +18,7 @@ from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.operator import AcceptPreview, DraftChanges, DraftNext
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
-from aibi.core.store import sessions
+from aibi.core.store import sessions, statistics
 from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.proposals import propose_descriptor
 from aibi.core.store.sessions import Opened
@@ -163,6 +163,43 @@ def items(page: DraftChanges | AcceptPreview) -> list[Json]:
 
 def held(store: Store, release: str) -> oracle.Stored:
     return oracle.stored(store.descriptors(release), store.tombstones(release))
+
+
+@dataclass(frozen=True)
+class Moved:
+    """What of two releases' manifests differs, but the descriptors and the tombstones, told by
+    reading them here and not by what the server compares them with."""
+
+    cells: set[str]
+    """The tables whose cells are not what they were."""
+    statistics: set[str]
+    report: bool
+    other: bool
+
+
+def moved(store: Store, before: str, after: str) -> Moved:
+    def read(digest: str | None) -> Any:
+        return {} if digest is None else json.loads(store.blobs.read(digest))
+
+    one, two = (store.manifest(release).model_dump(mode="json") for release in (before, after))
+    for given in (one, two):
+        del given["descriptors"], given["tombstones"]
+        given["hashes"] = {table["id"]: table.pop("hash") for table in given["tables"]}
+        given["report"] = read(given["report"]).get("notes", [])
+        blob = given.pop("statistics")
+        given["counted"] = {} if blob is None else statistics.decode(store.blobs.read(blob))
+    assert one["hashes"].keys() == two["hashes"].keys()
+    left, right = ({**given["counted"]} for given in (one, two))
+    return Moved(
+        {table for table, digest in one["hashes"].items() if digest != two["hashes"][table]},
+        {table for table in left.keys() | right.keys() if left.get(table) != right.get(table)},
+        one["report"] != two["report"],
+        any(
+            one[name] != two[name]
+            for name in one.keys() | two.keys()
+            if name not in ("hashes", "counted", "report")
+        ),
+    )
 
 
 PEOPLE = ("m-90", "m-91", "m-92")

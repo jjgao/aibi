@@ -6,7 +6,7 @@ the accept in ``tests/core/store/test_accept_preview.py``."""
 import json
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,9 +17,12 @@ import httpx
 import pytest
 from pydantic import BaseModel
 from tests.core.operator.harness import BASE_URL
+from tests.core.store.desk import REGISTRY as SHELVES
+from tests.core.store.desk import set_
 
 from aibi.core.operator import cli, router
-from aibi.core.schema.curation import ProposalInput, QueueProposal
+from aibi.core.operator.client import OperatorClient
+from aibi.core.schema.curation import ChangeRequest, ProposalInput, QueueProposal
 from aibi.core.schema.operator import (
     AcceptPreview,
     DraftChange,
@@ -29,10 +32,12 @@ from aibi.core.schema.operator import (
     DraftValue,
 )
 from aibi.core.store import changes
+from aibi.core.store.edits import edits_content
 from aibi.core.store.proposals import propose_descriptor
 
 Server = Any
 Cli = Any
+MakeServer = Callable[..., Any]
 PATH = "/operator/datasets/d/session/proposals/{}"
 SHA = "sha256:" + "0" * 64
 OTHER = "sha256:" + "1" * 64
@@ -126,7 +131,34 @@ def test_a_change_answers_the_proposals_it_accepted(server: Server, opened: dict
         changed = server.change("d", opened, *edits)
         assert changed.status_code == 200, changed.text
         opened["draft"] = changed.json()["draft"]
-        assert changed.json() == {"dataset": "d", "draft": opened["draft"], "accepted": accepted}
+        content = edits_content(ChangeRequest.model_validate({"edits": edits}).edits)
+        assert changed.json() == {
+            "dataset": "d",
+            "draft": opened["draft"],
+            "accepted": accepted,
+            "edits_content": content,
+        }
+
+
+def test_a_change_names_the_edits_that_were_shown(server: Server, opened: dict[str, Any]) -> None:
+    path = PATH.format(opened["number"])
+    shown = server.get(path, params={"draft": opened["draft"]}).json()
+    accept = {"op": "accept", "proposal": opened["number"], "content": shown["content"]}
+    body = {"handle": opened["handle"], "expected": opened["draft"], "edits": [accept]}
+    change = "/operator/datasets/d/session/change"
+    named = shown["edits_content"]
+    # Compared before the slot is taken, or any draft is read.
+    with server.store.exclusive("d", "session"):
+        for given, others in ((OTHER, {}), (named, {"edits": [accept, accept]})):
+            wrong = server.post(change, {**body, "edits_content": given, **others})
+            assert wrong.status_code == 422, wrong.text
+            [found] = wrong.json()["refusals"]
+            assert (found["code"], found["path"]) == ("INVALID_VALUE", "/edits_content")
+        assert codes(server.post(change, {**body, "edits_content": named})) == ["DATASET_BUSY"]
+    assert server.get("/operator/datasets/d").json()["session"]["draft"] == opened["draft"]
+    changed = server.post(change, {**body, "edits_content": named})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["edits_content"] == named
 
 
 # --- One at a time --------------------------------------------------------------------------------
@@ -216,6 +248,24 @@ def test_a_preview_whose_client_has_gone_holds_its_place_until_it_is_worked_out(
     anyio.run(main)
 
 
+def test_the_server_s_packs_are_asked(make_server: MakeServer) -> None:
+    """A pack's member, which a preview that was not given the packs would refuse."""
+    server = make_server(registry=SHELVES)
+    source = server.imports / "sites.csv"
+    source.write_bytes(b"site_id,name\ns1,North\n")
+    server.import_("d", source)
+    server.curate("d", set_("dataset", "/fields/packs", ["shelf"]))
+    proposal = ProposalInput.model_validate(
+        {"descriptor": "sites", "pointer": "/extensions/shelf/note", "value": 1}
+    )
+    number = propose_descriptor(server.store, "d", proposal, "agent:helper", registry=SHELVES)
+    opened = server.open("d")
+    response = server.get(PATH.format(number), params={"draft": opened["draft"]})
+    assert response.status_code == 200, response.text
+    [change] = [c for c in response.json()["changes"] if c["pointer"] == "/extensions/shelf/note"]
+    assert change["after"]["value"] == 1
+
+
 def test_an_accept_names_the_content_that_was_shown(server: Server, opened: dict[str, Any]) -> None:
     path = PATH.format(opened["number"])
     content = server.get(path, params={"draft": opened["draft"]}).json()["content"]
@@ -257,9 +307,12 @@ def test_the_cli_prints_the_preview_of_the_draft_open_now(
         f"{opened['draft']}"
     )
     assert "  1 changes of the draft" in lines
-    assert lines[-1] == f"    aibi session accept d {number} --expected {opened['draft']}"
     answer = run_cli("--json", "session", "preview", "d", number)
     sent = server.get(PATH.format(number), params={"draft": opened["draft"]}).json()
+    assert lines[-1] == (
+        f"    aibi session accept d {number} --expected {opened['draft']} "
+        f"--content {sent['content']}"
+    )
     told = json.loads(answer.out)
     for found in (sent, told):  # each at its own time
         assert re.fullmatch(r"2.*Z", found["changes"][0]["after"]["entry"].pop("at"))
@@ -282,6 +335,48 @@ def test_the_line_the_cli_ends_with_accepts_what_was_shown_and_nothing_else(
     assert ran.err.startswith("refused: UNKNOWN_PROPOSAL")
 
 
+def test_the_line_of_one_session_does_not_accept_a_rewritten_proposal_in_the_next(
+    server: Server, sites: Path, run_cli: Cli
+) -> None:
+    """Their drafts have the same bytes, so that ``--expected`` does not tell them apart."""
+    server.import_("d", sites)
+    number = propose(server, "sites", value="As s1 said")
+    assert run_cli("session", "open", "d").code == 0
+    said = run_cli("session", "preview", "d", str(number)).out.splitlines()[-1].split()
+    draft = said[said.index("--expected") + 1]
+    assert run_cli("session", "discard", "d").code == 0
+    with server.store.db.transaction() as db:  # as an erasure rewrites one that names the person
+        db.execute("UPDATE proposals SET value = ? WHERE id = ?", ('"As ▮ said"', number))
+    assert run_cli("session", "open", "d").code == 0
+    assert server.get("/operator/datasets/d").json()["session"]["draft"] == draft
+    ran = run_cli(*said[1:])
+    assert ran.code == 1
+    assert "CONFLICT at /edits/0/content" in ran.err
+    assert "hint" not in ran.err  # it says that the session was changed, which it was not
+    assert server.get("/operator/datasets/d").json()["session"]["draft"] == draft
+    said = run_cli("session", "preview", "d", str(number)).out.splitlines()[-1].split()
+    assert run_cli(*said[1:]).code == 0
+
+
+@pytest.mark.parametrize("numbers", [("1", "2"), ("1", "1")])
+def test_the_cli_takes_a_content_for_one_proposal_and_sends_nothing_otherwise(
+    server: Server,
+    opened: dict[str, Any],
+    run_cli: Cli,
+    monkeypatch: pytest.MonkeyPatch,
+    numbers: tuple[str, ...],
+) -> None:
+    propose(server, "visits", value="Visits")
+    given = ("--handle", "-", "--expected", opened["draft"], "--content", SHA)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        OperatorClient, "_send", lambda self, *given, **named: sent.append(given[1])
+    )
+    ran = run_cli("session", "accept", "d", *numbers, *given, stdin=opened["handle"] + "\n")
+    assert (ran.code, ran.out, sent) == (2, "", [])
+    assert "--content" in ran.err
+
+
 def test_the_cli_says_where_the_draft_holds_it_already(
     server: Server, sites: Path, run_cli: Cli
 ) -> None:
@@ -302,14 +397,22 @@ def test_without_a_session_the_cli_says_so(server: Server, sites: Path, run_cli:
     assert ran.err == "refused: no curation session is open on the dataset\n"
 
 
-def test_an_answer_that_is_too_large_is_refused_in_words_that_no_command_shows_it(
+def test_an_answer_that_is_too_large_is_refused_in_words_that_say_where_it_is_listed(
     server: Server, opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", 10)
-    ran = run_cli("session", "preview", "d", str(opened["number"]))
+    value = "x" * 3000
+    number = str(propose(server, "sites", value=value))
+    # A change fits a page by itself; the answer has the value twice, and is over.
+    monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", 5000)
+    ran = run_cli("session", "preview", "d", number)
     assert (ran.code, ran.out) == (1, "")
     assert "LIMIT_EXCEEDED" in ran.err
-    assert "no route and no command shows it whole" in ran.err
+    assert "is never given in part; once accepted, `aibi changes` lists it in pages" in ran.err
+    accept = {"op": "accept", "proposal": int(number)}
+    assert server.change("d", opened, accept).status_code == 200
+    listed = run_cli("changes", "d")
+    assert listed.code == 0, listed.err
+    assert value in listed.out
 
 
 @pytest.mark.parametrize("member", ["session", "draft", "proposal"])
@@ -397,6 +500,11 @@ A_PREVIEW = AcceptPreview(
     changes=[A_CHANGE],
     rebuilds=["sites"],
     statistics=["visits"],
+    edits_content=SHA,
+    report_may_change=False,
+    other_may_change=False,
+    no_longer_accepted=[],
+    accepted_again=[],
 )
 OTHERWISE: dict[str, list[Any]] = {
     "dataset": ["e"],
@@ -422,6 +530,11 @@ OTHERWISE: dict[str, list[Any]] = {
     ],
     "rebuilds": [[], ["books"], ["books", "sites"]],
     "statistics": [[], ["books"], ["books", "visits"]],
+    "edits_content": [OTHER],
+    "report_may_change": [True],
+    "other_may_change": [True],
+    "no_longer_accepted": [[2], [2, 3]],
+    "accepted_again": [[2], [2, 3]],
     "proposal.id": [2],
     "proposal.descriptor": ["books"],
     "proposal.pointer": ["", "/definition"],
@@ -449,6 +562,7 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
     # One accepted in the draft has no preview: the member is always false.
     assert {*OTHERWISE, "proposal.accepted_in_draft"} == set(members(AcceptPreview))
     written = cli._preview(A_PREVIEW)  # pyright: ignore[reportPrivateUsage]
+    texts = [written]
     for name, values in OTHERWISE.items():
         for other in values:
             if name.startswith("proposal."):
@@ -457,4 +571,6 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
             else:
                 found = A_PREVIEW.model_copy(update={name: other})
             text = cli._preview(found)  # pyright: ignore[reportPrivateUsage]
-            assert text != written, (name, other)
+            # Unlike the first and unlike every other: no two answers are printed alike.
+            assert text not in texts, (name, other)
+            texts.append(text)

@@ -192,6 +192,12 @@ class Remade:
     statistics: tuple[str, ...]
     """Of the others, those whose statistics are counted again: which columns are identifiers,
     whose values no statistic shows, may have changed, or a range or the values listed (D270)."""
+    report: bool
+    """Whether a note of the import report on a declared assumption is written, dropped or counted
+    again (``_Builder._followed``, D450): where none is, the report is the base's."""
+    other: bool
+    """Whether the coverage of a reshaped table may be checked again, whose digest its entry in the
+    manifest keeps (``Declared.checked``, D401): only then may anything else of the manifest."""
 
 
 def remade(base: Manifest, before: Sequence[Descriptor], after: Sequence[Descriptor]) -> Remade:
@@ -209,7 +215,31 @@ def remade(base: Manifest, before: Sequence[Descriptor], after: Sequence[Descrip
             old.column_fields(table), was.get(table, ()), entry.hash
         ) != statistics.inputs(new.column_fields(table), now.get(table, ()), entry.hash):
             counted.append(table)
-    return Remade(tuple(rebuilds), tuple(counted))
+    assuming = {
+        table
+        for index in (old, new)
+        for table in index.columns
+        if any(fields.assumed is not None for fields in index.column_fields(table).values())
+    }
+    whole = base.statistics is None or base.report is None  # its totals, or its notes, are not kept
+    return Remade(
+        tuple(rebuilds),
+        tuple(counted),
+        report=bool(assuming if whole else assuming & {*rebuilds}),
+        other=_checked_again(base, after, rebuilds),
+    )
+
+
+def _checked_again(base: Manifest, after: Sequence[Descriptor], rebuilds: Sequence[str]) -> bool:
+    """Whether what the gate read to check a reshaped table's coverage may not be what it read when
+    the check last passed. A table that is built again may have other cells, so its hash is taken
+    to be another."""
+    hashes = {entry.id: "" if entry.id in rebuilds else entry.hash for entry in base.tables}
+    return any(
+        entry.reshaped.checked != gate.declaration_inputs(entry.id, entry.reshaped, after, hashes)
+        for entry in base.tables
+        if entry.reshaped is not None
+    )
 
 
 def same_tables(base: Manifest, before: Sequence[Descriptor], after: Sequence[Descriptor]) -> None:
@@ -284,7 +314,9 @@ def change_release(
                 same = entry.id not in again.statistics
                 builder.carried[entry.id] = (same, carried[entry.id])
     kept = base.tombstones if keep_tombstones and tombstones is None else tombstones
-    return builder.finish(base.dataset, base.sources, kept, base.report, result, follow=True)
+    return builder.finish(
+        base.dataset, base.sources, kept, base.report, result, follow=again.report
+    )
 
 
 _OWNED = "is the importer's: changing it is a re-import (D401)"
@@ -763,9 +795,10 @@ class _Builder:
         *,
         follow: bool = False,
     ) -> Built:
-        """The release's manifest and its blobs. ``follow`` says ``report`` is the base's, whose
-        ``assumed`` notes are made to follow the descriptors (``_followed``): a draft change
-        reuses the base's report in every other note."""
+        """The release's manifest and its blobs. ``follow`` says that ``report`` is the base's and
+        that its ``assumed`` notes may no longer be the descriptors' (``Remade.report``): they are
+        made to follow them (``_followed``). A draft change reuses the base's report in every other
+        note, and whole where none of those can move."""
         described = self.blobs.put(descriptors_bytes(self.index.descriptors), self.holder)
         entries: list[TableEntry] = [
             TableEntry.model_validate({**entry.model_dump(), "reshaped": self.declared[entry.id]})

@@ -93,6 +93,15 @@ def test_secrets_are_nowhere_but_where_they_belong(
     malformed = server.change("d", {**opened, "handle": opened["handle"] + "x"})
     accept = {"op": "accept", "proposal": 2, "content": "sha256:" + "0" * 64}
     rewritten = server.change("d", opened, accept)
+    others = server.post(
+        "/operator/datasets/d/session/change",
+        {
+            "handle": opened["handle"],
+            "expected": opened["draft"],
+            "edits": [accept],
+            "edits_content": "sha256:" + "0" * 64,
+        },
+    )
     path = "/operator/datasets/d/session/proposals/{}?draft=" + opened["draft"]
     unknown = server.get(path.format(999))
     refused_open = server.post(
@@ -102,7 +111,7 @@ def test_secrets_are_nowhere_but_where_they_belong(
         "/operator/datasets", headers={"Authorization": f"Bearer {new_token()}"}
     )
     erased = server.post("/operator/datasets/d/erase", {"table": "sites", "key": [KEY]})
-    for response in (stale, malformed, wrong, erased, rewritten, unknown, refused_open):
+    for response in (stale, malformed, wrong, erased, rewritten, others, unknown, refused_open):
         assert response.status_code >= 400
         refusals.append(response.text)
 

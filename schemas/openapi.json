@@ -33,6 +33,16 @@
         "additionalProperties": false,
         "description": "What accepting one open proposal into an open session's draft would change (D466), worked out\nby what a change itself runs, and not written.\n\nA change is refused here for what refuses it before its tables are built. The build, the\nvalidation gate over the data and the packs' validators are not run: a change shown here may\nstill be refused by them.",
         "properties": {
+          "accepted_again": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+              "x-aibi-server-number": true
+            },
+            "title": "Accepted Again",
+            "type": "array"
+          },
           "changes": {
             "items": {
               "$ref": "#/components/schemas/DraftChange"
@@ -59,6 +69,25 @@
             "title": "Draft",
             "type": "string"
           },
+          "edits_content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Edits Content",
+            "type": "string"
+          },
+          "no_longer_accepted": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+              "x-aibi-server-number": true
+            },
+            "title": "No Longer Accepted",
+            "type": "array"
+          },
+          "other_may_change": {
+            "title": "Other May Change",
+            "type": "boolean"
+          },
           "proposal": {
             "$ref": "#/components/schemas/QueueProposal"
           },
@@ -73,6 +102,10 @@
             },
             "title": "Rebuilds",
             "type": "array"
+          },
+          "report_may_change": {
+            "title": "Report May Change",
+            "type": "boolean"
           },
           "session": {
             "maximum": 9007199254740991,
@@ -100,9 +133,14 @@
           "draft",
           "proposal",
           "content",
+          "edits_content",
           "changes",
           "rebuilds",
-          "statistics"
+          "statistics",
+          "report_may_change",
+          "other_may_change",
+          "no_longer_accepted",
+          "accepted_again"
         ],
         "title": "AcceptPreview",
         "type": "object"
@@ -4506,12 +4544,18 @@
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Draft",
             "type": "string"
+          },
+          "edits_content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Edits Content",
+            "type": "string"
           }
         },
         "required": [
           "dataset",
           "draft",
-          "accepted"
+          "accepted",
+          "edits_content"
         ],
         "title": "DraftChanged",
         "type": "object"
@@ -11173,7 +11217,7 @@
       },
       "SessionChange": {
         "additionalProperties": false,
-        "description": "A change to the draft (D245), with the session's handle and the draft it expects.",
+        "description": "A change to the draft (D245), with the session's handle and the draft it expects, and what\nnames the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``\nhave it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).",
         "properties": {
           "edits": {
             "items": {
@@ -11202,6 +11246,11 @@
             "minItems": 1,
             "title": "Edits",
             "type": "array"
+          },
+          "edits_content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Edits Content",
+            "type": "string"
           },
           "expected": {
             "pattern": "^sha256:[0-9a-f]{64}$",

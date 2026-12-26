@@ -104,8 +104,25 @@ def content_of(proposal: StoredProposal) -> str:
     return _sha256(b"{" + written + b"}")
 
 
+def edits_content(edits: Sequence[Edit]) -> str:
+    """What names the edits of a change (D466): ``sha256:`` of the RFC 8785 bytes of the list of
+    them, each without the members that are left at their defaults. ``edits`` are a request's, or
+    an accept, so they are not nested deeper than a request is read."""
+    written: JsonValue = [edit.model_dump(mode="json", exclude_defaults=True) for edit in edits]
+    return _sha256(canonical(written))
+
+
 def _sha256(written: bytes) -> str:
     return "sha256:" + hashlib.sha256(written).hexdigest()
+
+
+def unknown_proposal(where: Where, number: int) -> EditRefused:
+    """The refusal of an accept of a proposal that is not open, or that the draft holds accepted."""
+    return _refused(
+        RefusalCode.UNKNOWN_PROPOSAL,
+        where,
+        f"No open proposal of the dataset has the id {number}, or the draft accepted it",
+    )
 
 
 def _tokens(written: str) -> list[str]:
@@ -407,11 +424,7 @@ class _Draft:
     ) -> None:
         at = (*where, "proposal")
         if proposal is None:
-            raise _refused(
-                RefusalCode.UNKNOWN_PROPOSAL,
-                at,
-                f"No open proposal of the dataset has the id {number}, or the draft accepted it",
-            )
+            raise unknown_proposal(at, number)
         if content is not None and content != content_of(proposal):
             raise _refused(
                 RefusalCode.CONFLICT,
@@ -637,7 +650,9 @@ __all__ = [
     "apply",
     "content_of",
     "curated_pointers",
+    "edits_content",
     "holds",
     "propose",
     "remove_field",
+    "unknown_proposal",
 ]

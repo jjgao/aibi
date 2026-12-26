@@ -51,16 +51,25 @@ the build refuses before it reads a source. So it refuses what a change does by 
 and the draft it compares is the one the change would build. The changes are ``compared``'s, of the
 draft against that, all of them or none: an answer over ``MAX_CHANGES_BYTES`` is refused
 (``LIMIT_EXCEEDED``), since a part of it would show an accept as doing less than it does. The tables
-it would make again are ``build.remade``'s, which the build itself goes by. The build, the
-validation gate and the packs' validators take the slot, and minutes on a large table: they are not
-run, and an accept may still be refused by them. The checks that are run include the packs' schemas,
-about 11 s for an extension object at the largest step budget; no slot is held meanwhile.
+it would make again are ``build.remade``'s, which the build itself goes by, and so is whether the
+import report, or anything else that the flags are about, may change. The session's other proposals
+that the draft would stop holding, or hold again, are ``proposals.held``'s of the draft and of the
+result. So the preview has a member for each of ``DraftChanges`` that an accept can move, which the
+tests hold to the members of the model.
 
-The session's row, both releases, which are pinned, whether a redaction of the dataset waits and the
-proposal are read under the store's lock, in that order; no erasure starts while a session is open,
-so the proposal read is not one that an erasure is still to rewrite. The proposal shown and the one
-applied are one content (``edits.content_of``), which the accept can name. Nothing is written, but
-that a redaction which waits for nothing is run, as it is when any pin is released.
+The build, the validation gate and the packs' validators take the slot, and minutes on a large
+table: they are not run, and an accept may still be refused by them. The checks that are run include
+the packs' schemas, about 11 s for an extension object at the largest step budget; no slot is held
+meanwhile, and the router works out one preview at a time.
+
+The session's row and its decisions, both releases, which are pinned, whether a redaction of the
+dataset waits and the proposal are read under the store's lock; no erasure starts while a session is
+open, so the proposal read is not one that an erasure is still to rewrite. One that is not there
+then is refused, though it be made meanwhile. The proposal shown and the one applied are one content
+(``edits.content_of``), which the accept can name, as it can the edit itself
+(``edits.edits_content``). The other proposals are read as open, twice and after the lock: one that
+somebody rejects meanwhile may be missing from a list, or be in one it should not be in. Nothing is
+written, but that a redaction which waits for nothing is run, as it is when any pin is released.
 """
 
 from collections.abc import Iterable, Mapping
@@ -96,7 +105,7 @@ from aibi.core.store.build import (
     remade,
     same_tables,
 )
-from aibi.core.store.edits import EditRefused, content_of
+from aibi.core.store.edits import EditRefused, content_of, edits_content, unknown_proposal
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.proposals import check_state, held, queued, session_state
 from aibi.core.store.store import Store, StoreRefused
@@ -549,6 +558,8 @@ def draft_changes(
 # --- What an accept would change ------------------------------------------------------------------
 
 
+_AT = ("edits", 0, "proposal")
+"""Where the one edit names the proposal."""
 _EDIT = "/edits/0"
 
 
@@ -575,8 +586,9 @@ def accept_preview(
     """What a change of the open session's draft, which must be ``draft``, by the one edit that
     accepts ``proposal``, would change, asked for by the operator ``by``. Raises
     ``StoreRefused`` or ``EditRefused``: no session is open (``NO_SESSION``), it is at another draft
-    (``CONFLICT``), a redaction of the dataset waits (``DATASET_BUSY``), then whatever refuses that
-    change before it reads a source, and last an answer that is too large (``LIMIT_EXCEEDED``)."""
+    (``CONFLICT``), a redaction of the dataset waits (``DATASET_BUSY``), the dataset has no such
+    proposal (``UNKNOWN_PROPOSAL``), then whatever refuses that change before it reads a source, and
+    last an answer that is too large (``LIMIT_EXCEEDED``)."""
     sessions.operator(by)
     with store.pin() as pin:
         with store.lock:
@@ -585,9 +597,11 @@ def accept_preview(
             pin.manifest(session.base)
             latest = store.latest(dataset)
             sessions.cleared(store, dataset)
+            decided = store.db.session_decisions(session.id)
             stored = next(iter(store.db.proposals(dataset, ids=[proposal])), None)
-        content = None if stored is None else content_of(stored)
-        edit = Accept(op="accept", proposal=proposal, content=content)
+        if stored is None:
+            raise EditRefused([_asked(found) for found in unknown_proposal(_AT, proposal).refusals])
+        edit = Accept(op="accept", proposal=proposal, content=content_of(stored))
         before = store.descriptors(session.draft)
         try:
             made = sessions.applied(store, session, [edit], by, store.now(), registry)
@@ -598,26 +612,33 @@ def accept_preview(
                 raise EditRefused(refusals) from None
         except EditRefused as error:
             raise EditRefused([_asked(refusal) for refusal in error.refusals]) from None
-        assert stored is not None
-        assert content is not None
         after = _stored(descriptors_bytes(made.descriptors), made.tombstones)
         changes = compared(_contents(store, session.draft), after)
         again = remade(manifest, before, made.descriptors)
+        was, now = (
+            {found.id for found in held(store, dataset, descriptors, decided)}
+            for descriptors in (before, made.descriptors)
+        )
     answer = AcceptPreview(
         dataset=dataset,
         session=session.id,
         draft=session.draft,
         proposal=queued(stored, None if latest is None else latest.manifest, accepted=False),
-        content=content,
+        content=content_of(stored),
+        edits_content=edits_content([edit]),
         changes=[_whole(change) for change in changes],
         rebuilds=list(again.rebuilds),
         statistics=list(again.statistics),
+        report_may_change=again.report,
+        other_may_change=again.other,
+        no_longer_accepted=sorted(was - now),
+        accepted_again=sorted(now - was - {proposal}),
     )
     if _bytes(answer) > MAX_CHANGES_BYTES:
         raise StoreRefused(
             RefusalCode.LIMIT_EXCEEDED,
             f"What accepting the proposal changes has more than {MAX_CHANGES_BYTES} bytes in JSON, "
-            "and is never given in part: no route and no command shows it whole",
+            "and is never given in part; once accepted, `aibi changes` lists it in pages",
             limit=Limit(name=CHANGES_BYTES, max=MAX_CHANGES_BYTES),
         )
     return answer

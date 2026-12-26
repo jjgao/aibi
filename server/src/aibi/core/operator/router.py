@@ -20,18 +20,19 @@ place too many, is answered as on any dataset.
 curation proposers, rejecting a proposal or every open proposal of one proposer or kind of proposer
 (D277), pruning the derivation log's ``count_cohort`` issuances (D300), and opening, changing,
 publishing, discarding and taking over a session (accepting a proposal is an ``accept`` edit, D248;
-one may name the content that was shown, and an opening the release, each compared by the store,
-D466). A take-over carries ``{session, expected}``, the session and the draft the operator was
-shown, which the store compares under the session's slot (D415): a browser's must (request
-protection's record says whether a browser sent it, ``classify``), and a client that is not a
-browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the ``state`` its
-changes were listed at, which a CLI's may leave out (D465). Each is one synchronous request whose
-service call runs in a worker thread, which a dropped connection does not cancel. A body is a JSON
-object (``{}`` when empty), received within the deadlines of an upload (below, its length at most
-``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so that
-parsing a large body never holds up the event loop, and never by the framework; a body refused, or
-one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with its
-refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
+one may name the content that was shown, and an opening the release, each compared by the store, and
+a change the edits that were shown, compared here before the slot is taken, D466). A take-over
+carries ``{session, expected}``, the session and the draft the operator was shown, which the store
+compares under the session's slot (D415): a browser's must (request protection's record says whether
+a browser sent it, ``classify``), and a client that is not a browser, such as the CLI, may send
+``{}``. A browser's discard must likewise carry the ``state`` its changes were listed at, which a
+CLI's may leave out (D465). Each is one synchronous request whose service call runs in a worker
+thread, which a dropped connection does not cancel. A body is a JSON object (``{}`` when empty),
+received within the deadlines of an upload (below, its length at most ``max_body_bytes`` when it
+declares none) and read by ``load_request`` in a worker thread, so that parsing a large body never
+holds up the event loop, and never by the framework; a body refused, or one whose stored text holds
+a secret's shape (``stored_secrets``), is answered 422 with its refusals. The service functions
+raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
@@ -128,12 +129,13 @@ from aibi.core.schema.operator import (
     WithdrawRequest,
     stored_secrets,
 )
-from aibi.core.schema.output import Output, data
+from aibi.core.schema.output import Output, data, text
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, PackRegistry
-from aibi.core.schema.refusals import Limit, RefusalCode
+from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
 from aibi.core.store import sessions
 from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.derivations import utc
+from aibi.core.store.edits import EditRefused, edits_content
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import (
     ProposersRun,
@@ -797,6 +799,24 @@ def operator_router(services: Services) -> APIRouter:
         opened = await run_known(dataset, opening)
         return _json(_opened(dataset, opened))
 
+    def changing(dataset: str, request: SessionChange, by: str) -> DraftChanged:
+        content = edits_content(request.edits)
+        if request.edits_content is not None and request.edits_content != content:
+            raise EditRefused(
+                [
+                    Refusal(
+                        code=RefusalCode.INVALID_VALUE,
+                        path="/edits_content",
+                        message=[text("The edits are not those that were shown")],
+                    )
+                ]
+            )
+        given = (store, dataset, request.handle, request.expected, request, by)
+        draft = sessions.change(*given, registry=services.registry)
+        # A change is made whole or not at all (D245), so every accept of its edits was.
+        accepted = sorted(edit.proposal for edit in request.edits if isinstance(edit, Accept))
+        return DraftChanged(dataset=dataset, draft=draft, accepted=accepted, edits_content=content)
+
     @router.post(
         "/datasets/{dataset}/session/change",
         response_model=DraftChanged,
@@ -807,20 +827,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, CHANGE_BODY)
         if isinstance(body, Response):
             return body
-        changing = partial(
-            sessions.change,
-            store,
-            dataset,
-            body.handle,
-            body.expected,
-            body,
-            by,
-            registry=services.registry,
-        )
-        draft = await run_known(dataset, changing)
-        # A change is made whole or not at all (D245), so every accept of its edits was.
-        accepted = sorted(edit.proposal for edit in body.edits if isinstance(edit, Accept))
-        return _json(DraftChanged(dataset=dataset, draft=draft, accepted=accepted))
+        return _json(await run_known(dataset, partial(changing, dataset, body, by)))
 
     @router.post(
         "/datasets/{dataset}/session/publish",

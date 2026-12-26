@@ -616,6 +616,8 @@ export interface components {
          *     still be refused by them.
          */
         readonly AcceptPreview: {
+            /** Accepted Again */
+            readonly accepted_again: readonly ServerNumber[];
             /** Changes */
             readonly changes: readonly components["schemas"]["DraftChange"][];
             /** Content */
@@ -624,9 +626,17 @@ export interface components {
             readonly dataset: string;
             /** Draft */
             readonly draft: string;
+            /** Edits Content */
+            readonly edits_content: string;
+            /** No Longer Accepted */
+            readonly no_longer_accepted: readonly ServerNumber[];
+            /** Other May Change */
+            readonly other_may_change: boolean;
             readonly proposal: components["schemas"]["QueueProposal"];
             /** Rebuilds */
             readonly rebuilds: readonly string[];
+            /** Report May Change */
+            readonly report_may_change: boolean;
             /** Session */
             readonly session: ServerNumber;
             /** Statistics */
@@ -1463,6 +1473,8 @@ export interface components {
             readonly dataset: string;
             /** Draft */
             readonly draft: string;
+            /** Edits Content */
+            readonly edits_content: string;
         };
         /**
          * DraftChanges
@@ -2704,11 +2716,15 @@ export interface components {
         };
         /**
          * SessionChange
-         * @description A change to the draft (D245), with the session's handle and the draft it expects.
+         * @description A change to the draft (D245), with the session's handle and the draft it expects, and what
+         *     names the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``
+         *     have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).
          */
         readonly SessionChange: {
             /** Edits */
             readonly edits: readonly (components["schemas"]["SetField"] | components["schemas"]["RemoveField"] | components["schemas"]["Confirm"] | components["schemas"]["PutDescriptor"] | components["schemas"]["RemoveDescriptor"] | components["schemas"]["Accept"])[];
+            /** Edits Content */
+            readonly edits_content?: string;
             /** Expected */
             readonly expected: string;
             /** Handle */

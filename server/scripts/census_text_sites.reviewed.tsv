@@ -204,7 +204,7 @@ core/store/build.py	importers_own	refuse	field	a field name of a literal tuple o
 core/store/build.py	same_tables	refusal	()	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/build.py	same_tables	refusal	message	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/build.py	same_tables	refusal	table	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
-core/store/edits.py	_Draft.accept	_refused	number	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
+core/store/edits.py	unknown_proposal	_refused	number	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/edits.py	_Draft.put	_refused	why	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/edits.py	_Draft.put	text	kind	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/edits.py	_curated	text	form	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text

@@ -3,24 +3,27 @@ accept then does.
 
 **The domain** (``PROPOSED``): a field set where the draft has no entry, over one with an inference,
 over one without, over a tombstone, and to the value it has; a removal with and without an
-inference; a whole descriptor that is new, equal, that drops fields, and that was removed; a whole
-removal; an extension member set and removed. Each is proposed on the release a session is open on
-and on an earlier one (stale), and each on five drafts (``STARTS``): the release's, one edited
-beside it, one that holds by hand what it proposes, one whose descriptor is removed, and one made by
-an accept of another proposal.
+inference; an extension member set and removed; each of a table and of a derived column. A whole
+descriptor that is new, equal, that drops fields, and that was removed; a whole removal. Each is
+proposed on the release a session is open on and on an earlier one (stale), and each on eight drafts
+(``STARTS``): the release's, one edited beside it, one that holds by hand what it proposes, one
+whose descriptor is removed, and four made by accepts of other proposals. ``ENDS`` writes down how
+every one of them ends, so that a pair that is refused is not taken for one that was held.
 
 **The verdict** is ``changes_oracle.agree``, which rebuilds the draft the accept made from the draft
 before it and the preview's own JSON, on canonical bytes; it reads neither the preview nor what the
 preview calls. The store's clock is stopped meanwhile, so that the one member that may differ, the
 time of an entry, may not. Where the accept is refused, the preview is, with the same refusals, but
-for their paths, which ``as_asked`` states by itself.
+for their paths, which ``as_asked`` states by itself. ``LISTED``
+holds each member of the listing (``DraftChanges``) to the members of the preview that tell it, and
+fails for one that is in neither.
 
 ``REMADE`` holds the tables a preview names to what the build then does to each: cells and
 statistics, for every field that either is computed from, set and removed."""
 
+import hashlib
 import json
 import threading
-from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -39,6 +42,7 @@ from tests.core.store.desk import (
     desks,
     held,
     items,
+    moved,
     peopled,
     remove,
     reopened,
@@ -51,21 +55,23 @@ import aibi
 from aibi.core.catalog.service import Catalog, ToolRefused
 from aibi.core.schema.catalog import DescribeColumn
 from aibi.core.schema.curation import ChangeRequest
-from aibi.core.schema.operator import AcceptPreview
+from aibi.core.schema.operator import AcceptPreview, DraftChanges
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
 from aibi.core.schema.refusals import Refusal
 from aibi.core.store import build as builds
-from aibi.core.store import changes, sessions, statistics
+from aibi.core.store import changes, sessions
 from aibi.core.store.changes import accept_preview
-from aibi.core.store.edits import EditRefused, content_of
+from aibi.core.store.edits import EditRefused, content_of, edits_content
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import curation_queue, reject_proposal
-from aibi.core.store.store import Store, StoreRefused
+from aibi.core.store.store import StoreRefused
 
 Library = Any
 NOW = "2026-06-01T00:00:00Z"
+Compared = AcceptPreview | list[Refusal]
 GRAIN = "/fields/grain"
 NOTE = "/extensions/shelf/note"
+RANGE = "/fields/range"
 
 
 @pytest.fixture
@@ -113,36 +119,94 @@ def whole(descriptor: str, **given: Any) -> Proposed:
     return proposed
 
 
+LATE = "loans.overdue"
+"""A derived column, the one field's descriptor here that a session can remove."""
 PACKED = set_("dataset", "/fields/packs", ["shelf"])
+
+
+def of_a_field(identifier: str, bare: str) -> dict[str, tuple[Sequence[Json], Proposed]]:
+    """The proposals of a field: of ``identifier``, whose definition was imported, and of ``bare``,
+    which has no ``grain`` or, where it is a derived column, no ``range``."""
+    defined = field(identifier, "/definition", "Proposed")
+    unset, value = (RANGE, {"min": 0, "max": 9}) if "." in bare else (GRAIN, "One book")
+    given = {"min": 3, "max": 9} if "." in bare else "A"
+    note = set_(identifier, NOTE, 1)
+    return {
+        "set, no entry": ((), field(bare, unset, value)),
+        "set, over an inference": ((), defined),
+        "set, over an entry alone": ((set_(bare, unset, given),), field(bare, unset, value)),
+        "set, over a tombstone": ((remove(identifier, "/definition"),), defined),
+        "set, equal": ((), field(identifier, "/definition", "As imported")),
+        "removed, with an inference": ((), gone(identifier, "/definition")),
+        "removed, without": ((set_(bare, unset, given),), gone(bare, unset)),
+        "extension member": ((PACKED,), field(identifier, NOTE, {"n": [1, None]})),
+        "extension member, removed": ((PACKED, note), gone(identifier, NOTE)),
+    }
+
+
 PROPOSED: dict[str, tuple[Sequence[Json], Proposed]] = {
-    "set, no entry": ((), field("books", GRAIN, "One book")),
-    "set, over an inference": ((), field("members", "/definition", "Proposed")),
-    "set, over an entry alone": ((set_("books", GRAIN, "A"),), field("books", GRAIN, "One book")),
-    "set, over a tombstone": (
-        (remove("members", "/definition"),),
-        field("members", "/definition", "Proposed"),
-    ),
-    "set, equal": ((), field("members", "/definition", "As imported")),
-    "removed, with an inference": ((), gone("members", "/definition")),
-    "removed, without": ((set_("books", GRAIN, "A"),), gone("books", GRAIN)),
+    **of_a_field("members", "books"),
+    **{f"{name}, of {LATE}": case for name, case in of_a_field(LATE, LATE).items()},
     "whole, new": (
         (),
         lambda desk: {"descriptor": COVERAGE["id"], "pointer": "", "value": COVERAGE},
     ),
-    "whole, equal": ((), whole("loans.overdue")),
+    "whole, equal": ((), whole(LATE)),
     "whole, fields dropped": (
-        (set_("loans.overdue", "/fields/range", {"min": 0, "max": 99}),),
-        whole("loans.overdue", definition=None, fields=OVERDUE["fields"], label="Late"),
+        (set_(LATE, "/fields/range", {"min": 0, "max": 99}),),
+        whole(LATE, definition=None, fields=OVERDUE["fields"], label="Late"),
     ),
     "whole, removed before": (
-        (remove("loans.overdue", "/definition"), remove("loans.overdue")),
-        lambda desk: {"descriptor": OVERDUE["id"], "pointer": "", "value": OVERDUE},
+        (remove(LATE, "/definition"), remove(LATE)),
+        lambda desk: {"descriptor": LATE, "pointer": "", "value": OVERDUE},
     ),
-    "whole removal": ((remove("loans.overdue", "/definition"),), gone("loans.overdue")),
-    "extension member": ((PACKED,), field("members", NOTE, {"n": [1, None]})),
-    "extension member, removed": ((PACKED, set_("members", NOTE, 1)), gone("members", NOTE)),
+    "whole removal": ((remove(LATE, "/definition"),), gone(LATE)),
 }
-STARTS = ("the release's", "edited beside", "held by hand", "descriptor removed", "accepted before")
+STARTS = (
+    "the release's",
+    "edited beside",
+    "held by hand",
+    "descriptor removed",
+    "accepted beside",
+    "another accepted there",
+    "the whole accepted",
+    "accepted, then edited away",
+)
+OPEN = "shown, 1 open again"
+SOURCES = "not taken: COLUMNS_CHANGED"
+"""The source's descriptors are not removed in a session (D245)."""
+
+
+def ends(by_hand: str, removed: str, beside: str = "shown", whole: str = OPEN) -> tuple[str, ...]:
+    """How the accept of one proposal ends on each of ``STARTS``: shown, and which other proposals
+    it opens or accepts again; the code that the preview and the accept both refuse it with; or the
+    code that the store refuses the start itself with."""
+    return ("shown", "shown", by_hand, removed, beside, OPEN, whole, "shown, 1 accepted again")
+
+
+ENDS: dict[str, tuple[str, ...]] = {
+    "whole, new": ends("no change", "not taken: UNKNOWN_DESCRIPTOR"),
+    "whole, equal": ("no change", *ends("no change", "shown", OPEN)[1:]),
+    "whole, fields dropped": ends("no change", "shown", OPEN),
+    "whole, removed before": ends("no change", "not taken: UNKNOWN_DESCRIPTOR"),
+    "whole removal": ends("UNKNOWN_DESCRIPTOR", "UNKNOWN_DESCRIPTOR", OPEN),
+}
+for proposal_ in of_a_field(LATE, LATE):
+    held_ = "INVALID_VALUE" if "removed" in proposal_ else "shown"
+    # The whole descriptor accepted holds the definition it has.
+    after_ = "shown" if proposal_ == "set, equal" else OPEN
+    ENDS[proposal_] = ends(held_, SOURCES, whole=after_)
+    ENDS[f"{proposal_}, of {LATE}"] = ends(held_, "UNKNOWN_DESCRIPTOR", whole=after_)
+
+
+def test_how_many_accepts_are_shown_refused_or_not_reached() -> None:
+    """The numbers D466 gives, each made twice: on the latest release and on an earlier one."""
+    assert ENDS.keys() == PROPOSED.keys()
+    found = [end for name in ENDS for end in ENDS[name]]
+    assert (len(ENDS), len(STARTS), len(found)) == (23, 8, 184)
+    shown = sum(end.startswith(("shown", "no change")) for end in found)
+    not_taken = sum(end.startswith("not taken") for end in found)
+    assert (shown, not_taken, len(found) - shown - not_taken) == (156, 11, 17)
 
 
 def by_hand(proposed: Json) -> Json:
@@ -155,26 +219,56 @@ def by_hand(proposed: Json) -> Json:
     return {"op": "put", "descriptor": proposed["value"]}
 
 
-def started(desk: Desk, start: str, proposed: Json) -> bool:
-    """The draft edited before the accept; not where the store takes no such edit."""
-    descriptor = proposed["descriptor"]
+def started(desk: Desk, start: str, proposed: Json) -> str | None:
+    """The draft edited before the accept; where the store does not take the edit, its refusal's
+    code."""
+    descriptor, pointer = proposed["descriptor"], proposed.get("pointer", "")
     present = {found.id for found in desk.store.descriptors(desk.draft)}
-    if start == "the release's":
-        return True
-    if start == "held by hand":
-        desk.change(by_hand(proposed))
-        return True
-    if start == "descriptor removed":
-        if descriptor not in present or "." not in descriptor:
-            return False
-        desk.change(remove(descriptor))
-        return True
     beside = descriptor if descriptor in present else "loans"
-    if start == "edited beside":
-        desk.change(set_(beside, "/label", "Edited"), set_("books.title", "/label", "Title"))
+    body = desk.body(descriptor) if descriptor in present else proposed.get("value")
+    if start == "the release's":
+        return None
+    if start == "held by hand":
+        edits = [by_hand(proposed)]
+    elif start == "descriptor removed":
+        edits = [remove(descriptor)]
+    elif start == "edited beside":
+        edits = [set_(beside, "/label", "Edited"), set_("books.title", "/label", "Title")]
     else:
-        desk.change(accept(desk.propose(beside, "/label", value="Accepted")))
-    return True
+        if start == "accepted beside":
+            made = desk.propose(beside, "/label", value="Accepted")
+        elif start == "another accepted there" and pointer:
+            another = {"min": 1, "max": 9} if pointer == RANGE else "Another"
+            made = desk.propose(descriptor, pointer, value=another)
+        elif start == "accepted, then edited away":
+            made = desk.propose(**proposed, evidence="Made before")
+        else:
+            assert isinstance(body, dict)
+            made = desk.propose(descriptor, "", value={**body, "label": "Another"})
+        edits = [accept(made)]
+    try:
+        desk.change(*edits)
+        if start == "accepted, then edited away":
+            away = {"op": "put", "descriptor": body}
+            if pointer:
+                value = {"min": 2, "max": 9} if pointer == RANGE else "Away"
+                away = set_(descriptor, pointer, value)
+            elif not proposed.get("remove"):
+                away = set_(descriptor, "/label", "Away")
+            desk.change(away)
+    except EditRefused as error:
+        return str(error.refusals[0].code)
+    return None
+
+
+def told(preview: AcceptPreview) -> str:
+    """What a preview is, in the words of ``ENDS``."""
+    words = ["shown" if preview.changes else "no change"]
+    if preview.no_longer_accepted:
+        words.append(f"{len(preview.no_longer_accepted)} open again")
+    if preview.accepted_again:
+        words.append(f"{len(preview.accepted_again)} accepted again")
+    return ", ".join(words)
 
 
 def as_asked(refusal: Refusal) -> tuple[Any, ...]:
@@ -211,30 +305,45 @@ def alike(desk: Desk, proposal: int) -> list[Refusal]:
     return shown
 
 
-def moved(store: Store, before: str, after: str) -> tuple[set[str], set[str]]:
-    """The tables whose cells, and those whose statistics, are not what they were."""
-    one, two = (
-        {entry.id: entry.hash for entry in store.manifest(release).tables}
-        for release in (before, after)
-    )
-    counted: list[dict[str, bytes]] = []
-    for release in (before, after):
-        blob = store.manifest(release).statistics
-        assert blob is not None
-        found = statistics.decode(store.blobs.read(blob))
-        counted.append({t: json.dumps(s, sort_keys=True).encode() for t, s in found.items()})
-    assert one.keys() == two.keys() == counted[0].keys() == counted[1].keys()
-    return (
-        {table for table in one if one[table] != two[table]},
-        {table for table in one if counted[0][table] != counted[1][table]},
-    )
+def open_again(desk: Desk) -> set[int]:
+    """The proposals that a publish of the draft would mark accepted, as D463 lists them."""
+    return {found.id for page in desk.pages() for found in page.accepted}
 
 
-def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> AcceptPreview | None:
-    """The preview, held to the accept that is then made of the same draft; none where both are
-    refused alike."""
+FOLLOWS = "it follows from the others"
+LISTED: dict[str, str | None] = {
+    "dataset": "dataset",
+    "session": "session",
+    "base": FOLLOWS,  # the session's, which no change moves
+    "draft": "draft",
+    "state": FOLLOWS,  # it names the draft and the proposals decided
+    "total": FOLLOWS,
+    "changes": "changes",
+    "cells": "rebuilds",
+    "statistics": "statistics",
+    "report": "report_may_change",
+    "other": "other_may_change",
+    "accepted": "no_longer_accepted accepted_again",
+    "next": FOLLOWS,
+}
+"""Each member of D463's listing of a draft's changes, and those of a preview that say what an
+accept does to it. A member that the listing gains is here only once the preview deals with it."""
+
+
+def test_every_member_of_the_listing_of_a_draft_s_changes_has_its_own_in_a_preview() -> None:
+    assert LISTED.keys() == DraftChanges.model_fields.keys()
+    told = {name for given in LISTED.values() if given != FOLLOWS for name in str(given).split()}
+    # The rest of a preview is about the proposal and what an accept can name.
+    named_ = {"proposal", "content", "edits_content"}
+    assert told | named_ == AcceptPreview.model_fields.keys()
+
+
+def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> Compared:
+    """The preview, held to the accept that is then made of the same draft, for every member of
+    ``LISTED``; the refusals where both are refused alike."""
     store = desk.store
-    before, was = desk.draft, held(store, desk.draft)
+    before, was, first = desk.draft, held(store, desk.draft), desk.page()
+    accepted = open_again(desk)
     listed = next(p for p in curation_queue(store, "lib").proposals if p.id == proposal)
     with monkeypatch.context() as patch, store.pin() as pin:
         patch.setattr(store, "now", lambda: NOW)
@@ -242,20 +351,39 @@ def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> Acce
         try:
             preview = desk.preview(proposal)
         except EditRefused:
-            alike(desk, proposal)
-            return None
+            return alike(desk, proposal)
         desk.change({**accept(proposal), "content": preview.content})
         oracle.agree(was, held(store, desk.draft), items(preview))
-        cells, counted = moved(store, before, desk.draft)
+        found = moved(store, before, desk.draft)
+    now = open_again(desk)
     assert (preview.dataset, preview.session, preview.draft) == (
         "lib",
         desk.opened.session,
         before,
     )
     assert preview.proposal == listed
-    assert cells <= set(preview.rebuilds)
-    assert counted <= {*preview.rebuilds, *preview.statistics}
+    assert found.cells <= set(preview.rebuilds)
+    assert found.statistics <= {*preview.rebuilds, *preview.statistics}
     assert not {*preview.rebuilds} & {*preview.statistics}
+    # Never silent where one moves; that one is named and stays is counted by the tests of it.
+    assert found.report <= preview.report_may_change
+    assert found.other <= preview.other_may_change
+    assert preview.no_longer_accepted == sorted(accepted - now)
+    assert preview.accepted_again == sorted(now - accepted - {proposal})
+    assert proposal in now
+    # The answer names the edit that the change then ran.
+    ran = ChangeRequest.model_validate(
+        {"edits": [{**accept(proposal), "content": preview.content}]}
+    )
+    assert preview.edits_content == edits_content(ran.edits)
+    if first.draft == first.base:
+        after = desk.page()
+        assert after.cells == sorted(found.cells)
+        assert after.statistics == sorted(found.statistics)
+        assert (after.report, after.other) == (found.report, found.other)
+        # The operator's own listing of the draft against its release says the same.
+        assert items(after) == items(preview)
+        assert after.base == first.base
     return preview
 
 
@@ -265,8 +393,8 @@ def test_a_preview_is_what_the_accept_then_changes(
     opens: Opens, monkeypatch: pytest.MonkeyPatch, name: str, stale: bool
 ) -> None:
     edits, proposing = PROPOSED[name]
-    met: Counter[str] = Counter()
     desk = opens(*edits)
+    found_: list[str] = []
     for start in STARTS:
         proposed = proposing(desk)
         number = desk.propose(**proposed)
@@ -274,22 +402,33 @@ def test_a_preview_is_what_the_accept_then_changes(
             desk.change(set_("books.genre", "/label", f"Genre {start}"))
             desk.publish()
             desk = reopened(desk)
-        base = desk.opened.base
-        if started(desk, start, proposed):
-            preview = compared(desk, number, monkeypatch)
-            # 2 where the accept was made, 1 where both were refused.
-            met[start] = 1 if preview is None else 2
-            if preview is not None:
-                assert preview.proposal.stale == stale
-                if start == "the release's":
-                    # The operator's own listing of the draft against its release says the same.
-                    assert items(desk.page()) == items(preview)
-                    assert desk.page().base == base
+        not_taken = started(desk, start, proposed)
+        if not_taken is None:
+            found = compared(desk, number, monkeypatch)
+            if isinstance(found, AcceptPreview):
+                assert found.proposal.stale == stale
+                found_.append(told(found))
+            else:
+                found_.append(str(found[0].code))
+        else:
+            found_.append(f"not taken: {not_taken}")
         desk.discard()
         reject_proposal(desk.store, "lib", number, ADA)
         desk = reopened(desk)
-    assert met["the release's"] == met["edited beside"] == met["accepted before"] == 2, met
-    assert met["held by hand"], met
+    assert dict(zip(STARTS, found_, strict=True)) == dict(zip(STARTS, ENDS[name], strict=True))
+
+
+def test_a_descriptor_put_back_goes_on_from_the_version_it_was_removed_at(opens: Opens) -> None:
+    """D243, whose tombstone's version the listing shows and whose own it does not."""
+    desk = opens(set_(LATE, "/label", "Renamed"))
+    desk.change(remove(LATE))
+    desk.publish()
+    desk = reopened(desk)
+    [tombstone] = [found for found in desk.store.tombstones(desk.draft) if found.pointer == ""]
+    assert tombstone.version == 2
+    desk.change(accept(desk.propose(LATE, "", value=OVERDUE)))
+    [found] = [d for d in desk.store.descriptors(desk.draft) if d.id == LATE]
+    assert found.version == 3
 
 
 def test_accepting_what_the_draft_holds_changes_nothing_of_it(opens: Opens) -> None:
@@ -298,6 +437,7 @@ def test_accepting_what_the_draft_holds_changes_nothing_of_it(opens: Opens) -> N
     number = desk.propose(**proposed)
     preview = desk.preview(number)
     assert (preview.changes, preview.rebuilds, preview.statistics) == ([], [], [])
+    assert (preview.report_may_change, preview.other_may_change) == (False, False)
     before = desk.draft
     assert desk.change(accept(number)) == before
     # Decided nonetheless: it is not accepted twice.
@@ -325,6 +465,8 @@ BOOKS_SOURCE: Json = {"kind": "file", "name": "books", "original_name": "books.t
 DELIMITED: Json = {"format": "delimited", "delimiter": ","}
 Remade = tuple[Sequence[Json], Proposed, list[str], list[str]]
 """Edits published before, the proposal, and the tables it names: built, and counted again."""
+ASSUMED = "/fields/assumed"
+ASSUMING = set_("books.genre", ASSUMED, {"tokens": ["cs"], "value": "other"})
 REMADE: dict[str, Remade] = {
     "datatype": ((), field("members.joined", "/fields/datatype", "string"), ["members"], []),
     "missing_codes set": (
@@ -366,15 +508,45 @@ REMADE: dict[str, Remade] = {
     "units removed": ((), gone("loans.days", "/fields/units"), ["loans"], []),
     "assumed set": (
         (),
-        field("books.genre", "/fields/assumed", {"tokens": ["cs"], "value": "other"}),
+        field("books.genre", ASSUMED, ASSUMING["value"]),
         ["books"],
         [],
     ),
     "assumed removed": (
-        (set_("books.genre", "/fields/assumed", {"tokens": ["cs"], "value": "other"}),),
-        gone("books.genre", "/fields/assumed"),
+        (ASSUMING,),
+        gone("books.genre", ASSUMED),
         ["books"],
         [],
+    ),
+    "assumed changed": (
+        (ASSUMING,),
+        field("books.genre", ASSUMED, {"tokens": ["zz"], "value": "other"}),
+        ["books"],
+        [],
+    ),
+    "assumed changed, none of it in a cell": (
+        (ASSUMING,),
+        field("books.genre", ASSUMED, {"tokens": ["cs", "zz"], "value": "other"}),
+        ["books"],
+        [],
+    ),
+    "missing_codes beside an assumption": (
+        (ASSUMING,),
+        field("books.title", "/fields/missing_codes", {"zz": "UNKNOWN"}),
+        ["books"],
+        [],
+    ),
+    "missing_codes beside no assumption in its table": (
+        (ASSUMING,),
+        field("members.name", "/fields/missing_codes", {"zz": "UNKNOWN"}),
+        ["members"],
+        [],
+    ),
+    "identifier beside an assumption": (
+        (ASSUMING,),
+        field("books.title", "/fields/identifier", True),
+        [],
+        ["books"],
     ),
     "a parse setting": (
         (),
@@ -456,8 +628,21 @@ REMADE: dict[str, Remade] = {
     ),
     "a definition": ((), field("books", "/definition", "Volumes"), [], []),
 }
-CELLS_STAY = {"a parse setting", "units removed"}
+CELLS_STAY = {
+    "a parse setting",
+    "units removed",
+    "assumed changed, none of it in a cell",
+}
 """What is built again to the same cells: that is known only once it is built."""
+REPORTS = {
+    "assumed set": True,
+    "assumed removed": True,
+    "assumed changed": True,
+    "assumed changed, none of it in a cell": False,
+    "missing_codes beside an assumption": False,
+}
+"""The cases whose preview says that the import report may change, and whether it then does: a count
+made again may be what it was, which is known only once it is made."""
 
 
 def test_the_tables_domain_has_every_field_a_table_is_built_or_counted_from() -> None:
@@ -478,13 +663,17 @@ def test_the_tables_a_preview_names_are_those_whose_cells_and_statistics_may_mov
     with desk.store.pin() as pin:
         pin.manifest(before)
         preview = compared(desk, number, monkeypatch)
-        assert preview is not None
-        cells, counted = moved(desk.store, before, desk.draft)
+        assert isinstance(preview, AcceptPreview)
+        found = moved(desk.store, before, desk.draft)
     assert (preview.rebuilds, preview.statistics) == (rebuilds, recounted)
+    assert preview.report_may_change == (name in REPORTS)
+    assert found.report == REPORTS.get(name, False)
+    # No table of the library was reshaped: tests/core/importers/test_reshaped.py has one.
+    assert (preview.other_may_change, found.other) == (False, False)
     # Each case moves what it is named for, or says that it does not.
-    assert cells == (set() if name in CELLS_STAY else set(rebuilds))
+    assert found.cells == (set() if name in CELLS_STAY else set(rebuilds))
     if recounted:
-        assert counted == set(recounted)
+        assert found.statistics == set(recounted)
 
 
 # --- What is refused ------------------------------------------------------------------------------
@@ -607,6 +796,32 @@ def test_what_a_change_refuses_before_its_build_the_preview_refuses_alike(
     [found, *_] = alike(desk, number)
     assert found.code == code
     assert found.path == path
+
+
+def test_a_proposal_made_after_the_first_read_is_refused_as_one_that_is_not_there(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = opens()
+    first = desk.propose("members")
+    real, made = desk.store.db.proposals, []
+
+    def later(*given: Any, **named_: Any) -> Any:
+        found = real(*given, **named_)
+        if not made:
+            made.append(0)
+            made.append(desk.propose("books"))
+        return found
+
+    monkeypatch.setattr(desk.store.db, "proposals", later)
+    [found] = refused(lambda: desk.preview(first + 1))
+    monkeypatch.undo()
+    assert made == [0, first + 1]
+    assert (found.code, found.path) == ("UNKNOWN_PROPOSAL", None)
+    # In the words of the edit.
+    desk.change(accept(first + 1))
+    [again] = refused(lambda: desk.change(accept(first + 1)))
+    assert found.message == again.message
+    assert again.path == "/edits/0/proposal"
 
 
 def nested(depth: int) -> Any:
@@ -761,7 +976,98 @@ def test_an_answer_larger_than_the_limit_is_refused_and_never_cut(
         assert "x" * 20 not in found.model_dump_json()
 
 
+def test_the_limit_is_of_the_whole_answer_and_not_of_the_changes_alone(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A proposal that changes nothing is shown with all it proposes."""
+    desk = opens(set_("members", "/definition", "x" * 5000))
+    number = desk.propose("members", "", value=desk.body("members"))
+    shown = desk.preview(number)
+    assert shown.changes == []
+    size = len(shown.model_dump_json().encode())
+    assert size > 5000
+    monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", size - 1)
+    [found] = refused(lambda: desk.preview(number))
+    assert found.code == "LIMIT_EXCEEDED"
+
+
+# --- The other proposals of the session -----------------------------------------------------------
+
+
+def test_the_other_proposals_that_an_accept_opens_or_accepts_again_are_named(opens: Opens) -> None:
+    desk = opens()
+    given: tuple[Json, ...] = (
+        {"value": "A"},
+        {"value": "B"},
+        {"value": "A", "evidence": "Another reason"},
+    )
+    first, second, third = (desk.propose("members", **proposed) for proposed in given)
+    beside = desk.propose("books")
+    desk.change(accept(first), accept(beside))
+
+    def lists(number: int) -> tuple[list[int], list[int]]:
+        found = desk.preview(number)
+        return found.no_longer_accepted, found.accepted_again
+
+    assert lists(second) == ([first], [])
+    assert lists(third) == ([], [])
+    desk.change(accept(second))
+    assert open_again(desk) == {second, beside}
+    assert lists(third) == ([second], [first])
+    # The one that is accepted is not its own effect, though it was accepted before.
+    assert lists(first) == ([second], [])
+    desk.change(accept(third))
+    assert open_again(desk) == {first, beside, third}
+
+
 # --- The content an accept names ------------------------------------------------------------------
+
+
+def digest(written: str) -> str:
+    return "sha256:" + hashlib.sha256(written.encode()).hexdigest()
+
+
+def test_a_content_is_the_digest_of_bytes_that_anybody_can_write(opens: Opens) -> None:
+    """RFC 8785: no space, ``1.0`` as ``1``, text as it is and names by their UTF-16 code units."""
+    desk = opens(PACKED)
+    value = {"z": [None, True], "\ufb00": 1.0, "\U0001f600": "caf\xe9", "a": '"'}
+    shown = desk.preview(desk.propose("members", NOTE, value=value))
+    assert shown.content == digest(
+        '{"descriptor":"members","pointer":"/extensions/shelf/note","remove":false,'
+        '"value":{"a":"\\"","z":[null,true],"\U0001f600":"caf\xe9","\ufb00":1}}'
+    )
+    number = shown.proposal.id
+    assert shown.edits_content == digest(
+        f'[{{"content":"{shown.content}","op":"accept","proposal":{number}}}]'
+    )
+    removal = desk.preview(desk.propose("members", remove=True))
+    assert removal.content == digest(
+        '{"descriptor":"members","pointer":"/definition","remove":true,"value":null}'
+    )
+
+
+def test_what_names_a_change_s_edits_is_the_digest_of_them_without_their_defaults() -> None:
+    given = {
+        "edits": [
+            {"value": None, "op": "set", "descriptor": "members", "pointer": "/x", "evidence": "e"},
+            {"op": "set", "descriptor": "b", "pointer": "/x", "value": 1.0, "evidence": None},
+            {"op": "confirm", "descriptor": "b", "pointers": None},
+            {"op": "put", "descriptor": {"id": "\xe9", "definition": None, "fields": {}}},
+            {"op": "accept", "proposal": 3, "content": None},
+            {"op": "remove_descriptor", "descriptor": "b"},
+        ]
+    }
+    edits = ChangeRequest.model_validate(given).edits
+    whole_ = (
+        '{"descriptor":"members","evidence":"e","op":"set","pointer":"/x","value":null}',
+        '{"descriptor":"b","op":"set","pointer":"/x","value":1}',
+        '{"descriptor":"b","op":"confirm"}',
+        '{"descriptor":{"definition":null,"fields":{},"id":"\xe9"},"op":"put"}',
+        '{"op":"accept","proposal":3}',
+        '{"descriptor":"b","op":"remove_descriptor"}',
+    )
+    assert edits_content(edits) == digest(f"[{','.join(whole_)}]")
+    assert edits_content(edits[::-1]) == digest(f"[{','.join(whole_[::-1])}]")
 
 
 def named(desk: Desk, number: int, content: str) -> list[Refusal]:

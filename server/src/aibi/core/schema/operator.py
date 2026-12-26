@@ -234,12 +234,15 @@ class OpenRequest(_Request):
 
 
 class SessionChange(ChangeRequest):
-    """A change to the draft (D245), with the session's handle and the draft it expects."""
+    """A change to the draft (D245), with the session's handle and the draft it expects, and what
+    names the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``
+    have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466)."""
 
     model_config = _HIDDEN
 
     handle: Handle = Field(repr=False)
     expected: Sha256
+    edits_content: Sha256 | None = None
 
 
 class SessionEnd(_Request):
@@ -452,6 +455,9 @@ class DraftChanged(Output):
     accepted: list[PositiveInt]
     """The proposals this change accepted, by id, so that the answer names the write it is of; empty
     where it accepted none (D466)."""
+    edits_content: Sha256
+    """What names the edits the server made: ``sha256:`` of the RFC 8785 bytes of their list, each
+    without the members that are left at their defaults (D466)."""
 
 
 class DraftValue(Output):
@@ -582,6 +588,9 @@ class AcceptPreview(Output):
     ``pointer``, ``value`` (``null`` for a removal) and ``remove``. An ``accept`` edit that gives it
     is refused once the proposal proposes something else. Its evidence and its proposer are not
     named, since an accept writes neither."""
+    edits_content: Sha256
+    """What names the change that was worked out, the one edit that accepts the proposal and gives
+    ``content``: ``DraftChanged.edits_content`` of that change is the same."""
     changes: list[DraftChange]
     """Every change of the draft, as ``DraftChanges`` lists them, ``before`` being the draft's and
     ``after`` what the accept writes; none is ``too_large``. In an entry the accept would write,
@@ -593,6 +602,20 @@ class AcceptPreview(Output):
     statistics: list[TableId]
     """The other tables whose statistics are counted again: these, and which columns show their
     values in them, may change, and no cell does."""
+    report_may_change: bool
+    """Whether the import report may change, as ``DraftChanges.report`` then says: the accept writes
+    its note on a column's declared assumption, drops it or counts its cells again. The count may be
+    what it was."""
+    other_may_change: bool
+    """Whether anything else in the release's manifest may change, as ``DraftChanges.other`` then
+    says: the accept may check the coverage of a table that an importer reshaped again, and a digest
+    of what that check read is kept there (D401)."""
+    no_longer_accepted: list[PositiveInt]
+    """The proposals accepted in this session, by id, that the draft holds and would hold no longer:
+    they would be open again, and a publish would not mark them accepted (D248)."""
+    accepted_again: list[PositiveInt]
+    """The other proposals accepted in this session, by id, that the draft was edited away from and
+    would hold again: a publish would mark them accepted too."""
 
 
 class SessionPublishedOut(Output):
