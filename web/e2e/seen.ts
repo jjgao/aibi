@@ -3,39 +3,48 @@
  * word, shrinks it, moves it away or adds one. `result.spec.ts` holds it for the result screen and
  * `seen.spec.ts` for the operator's, in both builds, with the same check and controls that fail it.
  */
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
-/** The sides of a box, for the longhands of a border, a margin or a padding. */
+type Declared = Readonly<Record<string, string>>;
+
 const SIDES = ["top", "right", "bottom", "left"] as const;
-const sided = (before: string, after: string, values: readonly string[]): Readonly<Record<string, readonly string[]>> => Object.fromEntries(SIDES.map((side) => [`${before}-${side}${after}`, values]));
+
+/** A border on all four sides, as the browser expands it: no image. */
+const bordered = (width: string, style: string, color: string): Declared => ({
+  ...Object.fromEntries(SIDES.flatMap((side) => [[`border-${side}-width`, width], [`border-${side}-style`, style], [`border-${side}-color`, color]])),
+  "border-image-source": "none",
+  "border-image-slice": "100%",
+  "border-image-width": "1",
+  "border-image-outset": "0",
+  "border-image-repeat": "stretch",
+});
+
+/** A margin or a padding: above and below, then at the sides. */
+const spaced = (what: "margin" | "padding", ends: string, sides: string): Declared => ({ [`${what}-top`]: ends, [`${what}-right`]: sides, [`${what}-bottom`]: ends, [`${what}-left`]: sides });
 
 /**
- * What the app's stylesheets may declare on any selector, each longhand with its exact values, as the browser
+ * What a selector that is not one of `SCOPED`'s may declare, each longhand with its exact values, as the browser
  * writes them: only what can neither cover, clip, move out of sight nor hide a text, whatever it is on (the most
- * each can do is said beside it). Everything else is allowed on the selectors that have it, with the values that
- * they have (`SCOPED`). No property is allowed by a prefix or by its name alone: a border or an outline of
- * 40em covers a page, a filled `border-image` the text of its own box, and an outline takes no room, so that a
- * text under it is still laid out where it was (round 1 of act-b1's code).
+ * each can do is said beside it). No property is allowed by a prefix or by its name alone: a border or an
+ * outline of 40em covers a page, a filled `border-image` the text of its own box, and an outline takes no room,
+ * so that a text under it is still laid out where it was (round 1 of act-b1's code).
  */
 const ANYWHERE: Readonly<Record<string, readonly string[]>> = {
-  // A line of at most 2 pixels: over the edge of the line above or below, on an element within a line.
-  ...sided("border", "-width", ["1px", "2px"]),
-  ...sided("border", "-style", ["solid"]),
-  ...sided("border", "-color", ["currentcolor", "rgb(118, 118, 118)", "rgb(204, 204, 204)", "rgb(221, 221, 221)", "rgb(26, 86, 176)"]),
-  // What the shorthand `border` sets: no image.
-  "border-image-source": ["none"],
-  "border-image-slice": ["100%"],
-  "border-image-width": ["1"],
-  "border-image-outset": ["0"],
-  "border-image-repeat": ["stretch"],
+  // A line of 1 pixel: over the edge of the line above, on an element within a line.
+  "border-top-width": ["1px"],
+  "border-top-style": ["solid"],
+  "border-top-color": ["rgb(204, 204, 204)", "rgb(221, 221, 221)"],
+  "border-left-width": ["1px"],
+  "border-left-style": ["solid"],
+  "border-left-color": ["rgb(118, 118, 118)"],
   // Room, never less than none: a text 2em further on.
-  ...sided("margin", "", ["0px", "0.25em", "0.5em", "0.75em", "1em", "1.5em", "2em"]),
-  // Room at the sides. Above and below, on an element within a line, a padding would lay its background over
-  // the lines beside it: `SCOPED`.
-  "padding-top": ["0px"],
-  "padding-bottom": ["0px"],
-  "padding-left": ["0px", "0.15em", "0.5em", "0.75em", "1em"],
-  "padding-right": ["0px", "0.15em", "0.5em", "1em"],
+  "margin-top": ["0.25em", "0.5em", "0.75em", "1em", "1.5em", "2em"],
+  "margin-bottom": ["0.25em", "0.5em", "1em"],
+  "margin-left": ["0px", "0.5em"],
+  "margin-right": ["0px"],
+  // Room at the side. Above or below, on an element within a line, a padding would lay its background over the
+  // lines beside it.
+  "padding-left": ["0.75em"],
   // Dark, on each background there is: a contrast of 5.8 at the least.
   color: ["rgb(85, 85, 85)", "rgb(138, 75, 0)", "rgb(89, 89, 89)"],
   // How the letters look (the build writes `bold` as its number).
@@ -44,50 +53,69 @@ const ANYWHERE: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** The mark of a text from data: its tabs, spaces and line feeds kept, wrapped anywhere, on a background and
- * under a line that every line of it has. */
-const MARK: Readonly<Record<string, string>> = {
+ * over a line that every line of it has. */
+const MARK: Declared = {
   "white-space-collapse": "preserve",
   "text-wrap-mode": "wrap",
   "overflow-wrap": "anywhere",
   "background-color": "rgb(230, 238, 251)",
   "box-decoration-break": "clone",
   "-webkit-box-decoration-break": "clone",
+  "border-bottom-width": "1px",
+  "border-bottom-style": "solid",
+  "border-bottom-color": "rgb(118, 118, 118)",
 };
 
-/** What a selector alone may declare besides, each with its exact value; a rule of many selectors is held for
- * each of them. A rule that declares anything else fails `seen`, and a new one is added here with its reason. */
-const SCOPED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+/** The visible form's and a block's (`visible.css`, on every page). */
+const LAYOUT: Readonly<Record<string, Declared>> = {
   ".data": MARK,
-  // So many lines of a long text, in a block, with the mark on each (D464).
-  ".lines": { display: "block" },
+  // So many lines of a long text, in a block, with the mark on each, which the element around them leaves to
+  // them (D464).
+  ".lines": { display: "block", "text-align": "left" },
   ".lines > span": MARK,
-  ".token": { "border-bottom-style": "dashed" },
+  ".data:has(> .lines)": Object.fromEntries(SIDES.map((side) => [`border-${side}-style`, "none"])),
+  ".token": { "border-bottom-width": "1px", "border-bottom-style": "dashed", "border-bottom-color": "currentcolor" },
   // The escape's isolate, left to right, a little smaller, in its own dotted box.
   ".escape": {
     "unicode-bidi": "isolate",
     direction: "ltr",
     "font-size": "0.85em",
-    ...Object.fromEntries(SIDES.map((side) => [`border-${side}-style`, "dotted"])),
+    ...bordered("1px", "dotted", "currentcolor"),
     ...Object.fromEntries(["top-left", "top-right", "bottom-right", "bottom-left"].map((corner) => [`border-${corner}-radius`, "3px"])),
+    ...spaced("padding", "0px", "0.15em"),
   },
-  // The block of a text that holds line feeds (D462), and the operator's JSON value.
-  ".block": { display: "block", "background-color": "rgb(246, 246, 246)", "overflow-wrap": "anywhere", "padding-top": "0.25em", "padding-bottom": "0.25em" },
+  // The block of a text that holds line feeds (D462).
+  ".block": { display: "block", "background-color": "rgb(246, 246, 246)", "overflow-wrap": "anywhere", ...bordered("1px", "solid", "rgb(118, 118, 118)"), ...spaced("margin", "0.25em", "0px"), ...spaced("padding", "0.25em", "0.5em") },
+};
+
+/** The operator's screens' (`operator.css`). */
+const OPERATOR: Readonly<Record<string, Declared>> = {
   ".json": { display: "inline" },
   // The box of a long whole value (D464): it scrolls in both directions with no text of it clipped away (`auto`,
-  // never `hidden`), and is outlined while it has the keyboard's focus. `reject.spec.ts` holds that its end can
-  // be brought into sight.
-  ".scrolls": { "max-height": "20em", "overflow-x": "auto", "overflow-y": "auto", "padding-top": "0.5em", "padding-bottom": "0.5em" },
+  // never `hidden`), and is outlined while it has the keyboard's focus. Its height is safe beside its scrolling
+  // alone: without that the value is printed over what follows it (round 2 of act-b1's code). `reject.spec.ts`
+  // holds that its end can be brought into sight.
+  ".scrolls": { "max-height": "20em", "overflow-x": "auto", "overflow-y": "auto", ...bordered("1px", "solid", "rgb(118, 118, 118)"), ...spaced("padding", "0.5em", "0.5em") },
   ".scrolls:focus-visible": { "outline-color": "rgb(26, 86, 176)", "outline-style": "solid", "outline-width": "3px", "outline-offset": "1px" },
   ".scrolls .json-list": { "min-width": "12em" },
   ".scrolls .json-map": { "min-width": "12em" },
   // A fieldset is as wide as its longest word unless it is told that it need not be.
-  ".asking": { "min-width": "0px" },
-  ".fate": { "min-width": "0px" },
+  ".asking": { "min-width": "0px", ...bordered("2px", "solid", "rgb(26, 86, 176)"), ...spaced("margin", "1em", "0px"), ...spaced("padding", "0px", "1em") },
+  ".fate": { "min-width": "0px", ...bordered("2px", "solid", "rgb(26, 86, 176)"), ...spaced("margin", "1em", "0px"), ...spaced("padding", "0px", "1em") },
 };
 
-/** The one rule of the sheets that is no style rule: a border where the reader's own colours take data's
- * background away. Any other (a font, a layer, another medium, a rule within a style rule) fails `seen`. */
+/** The selectors held both ways, by the entry whose stylesheets the page has loaded: each declares all of these,
+ * with these values, and nothing else, in whatever rules it stands. A declaration taken away fails `seen` as one
+ * added does: some are safe beside each other alone. */
+const SCOPED = { catalogue: LAYOUT, operator: { ...LAYOUT, ...OPERATOR } } as const;
+
+export type Entry = keyof typeof SCOPED;
+
+/** The one rule of the sheets that is no style rule: a border on all four sides where the reader's own colours
+ * take data's background away; its own selectors and declarations, all of them and nothing else. Any other (a
+ * font, a layer, another medium, a rule within a style rule) fails `seen`. */
 const MEDIUM = "(forced-colors: active)";
+const FORCED: Readonly<Record<string, Declared>> = { ".data": bordered("1px", "solid", "currentcolor"), ".lines > span": bordered("1px", "solid", "currentcolor") };
 
 /** The computed values of what the visible form and a block make, by class, each exact: those that could
  * hide a text or shrink it, or lay it over the page's words. A size and a margin are in the element's own
@@ -102,7 +130,10 @@ interface Form {
   readonly under: string;
 }
 const FORMS: Readonly<Record<string, Form>> = {
-  ".data:not(.token)": { display: "inline", size: 1, color: "inherited", margin: 0, under: "solid" },
+  ".data:not(.token, :has(> .lines))": { display: "inline", size: 1, color: "inherited", margin: 0, under: "solid" },
+  ".data:has(> .lines)": { display: "inline", size: 1, color: "inherited", margin: 0, under: "none" },
+  ".lines": { display: "block", size: 1, color: "inherited", margin: 0, under: "none" },
+  ".lines > span": { display: "inline", size: 1, color: "inherited", margin: 0, under: "solid" },
   ".token": { display: "inline", size: 1, color: "inherited", margin: 0, under: "dashed" },
   ".cut": { display: "inline", size: 1, color: "rgb(89, 89, 89)", margin: 0, under: "none" },
   ".escape": { display: "inline", size: 0.85, color: "inherited", margin: 0, under: "dotted" },
@@ -112,12 +143,15 @@ const FORMS: Readonly<Record<string, Form>> = {
 /** What a stylesheet or an attribute would hide or add, on a view as the browser lays it out:
  * its rendered text (`innerText`) against its DOM's (`textContent`), whitespace aside; every element's
  * `::before` and `::after` content; every text's size and contrast against what is behind it, and every
- * margin, which is never negative; the exact values of the visible form's own elements (`FORMS`): `laid`; and
- * every rule of the stylesheets the page has loaded, each of whose declarations is one the app makes today, by
- * its selector and value (`ANYWHERE`, `SCOPED`), whether or not this document has an element of the rule's
- * class, with no other kind of rule and no `style` attribute: `declared`. An element the view does not have is
+ * margin, which is never negative; the exact values of the visible form's own elements (`FORMS`); that a
+ * box that scrolls does, and that no text stands above or below a block that holds it, unless that one or one
+ * within it clips it (a box's height with no scrolling prints its value over what follows): `laid`; and every
+ * rule of the stylesheets the page has loaded, each of whose declarations is one the app makes today, by its
+ * selector and value (`ANYWHERE`, `SCOPED`, `FORCED`), whether or not this document has an element of the
+ * rule's class, every one of `SCOPED` and `FORCED` there, no other kind of rule and no `style` attribute:
+ * `declared`. An element the view does not have is
  * held by the rules alone. */
-export async function seenLayers(shown: Locator): Promise<{ readonly laid: readonly string[]; readonly declared: readonly string[] }> {
+export async function seenLayers(shown: Locator, entry: Entry): Promise<{ readonly laid: readonly string[]; readonly declared: readonly string[] }> {
   return shown.evaluate(
     (root, allowed) => {
       const found: string[] = [];
@@ -166,6 +200,35 @@ export async function seenLayers(shown: Locator): Promise<{ readonly laid: reado
           found.push(`${called(element)}: a margin of ${style.margin}`);
         }
       }
+      for (const box of root.querySelectorAll(".scrolls")) {
+        const { overflowX, overflowY } = getComputedStyle(box);
+        if (overflowX !== "auto" || overflowY !== "auto") {
+          found.push(`${called(box)} does not scroll: ${overflowX} ${overflowY}`);
+        }
+      }
+      const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node = texts.nextNode(); node !== null; node = texts.nextNode()) {
+        if (strip(node.nodeValue ?? "") === "") {
+          continue;
+        }
+        range.selectNodeContents(node);
+        let { top, bottom } = range.getBoundingClientRect();
+        for (let at = node.parentElement; at !== null && root.contains(at) && top < bottom; at = at.parentElement) {
+          const style = getComputedStyle(at);
+          if (style.display === "inline") {
+            continue;
+          }
+          const block = at.getBoundingClientRect();
+          if (style.overflowY !== "visible") {
+            top = Math.max(top, block.top);
+            bottom = Math.min(bottom, block.bottom);
+          } else if (top < block.top - allowed.slack || bottom > block.bottom + allowed.slack) {
+            found.push(`${called(at)}: a text stands outside it`);
+            break;
+          }
+        }
+      }
       for (const [selector, form] of Object.entries(allowed.forms)) {
         for (const element of root.querySelectorAll(selector)) {
           const style = getComputedStyle(element);
@@ -186,7 +249,9 @@ export async function seenLayers(shown: Locator): Promise<{ readonly laid: reado
       }
       const declared: string[] = [];
       const own = <Value,>(table: Readonly<Record<string, Value>>, name: string): Value | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
+      const kept = { scoped: new Set<string>(), forced: new Set<string>() };
       const read = (rules: CSSRuleList, inside: boolean): void => {
+        const which = inside ? "forced" : "scoped";
         for (const rule of rules) {
           if (rule instanceof CSSMediaRule && !inside && rule.conditionText === allowed.medium) {
             read(rule.cssRules, true);
@@ -198,18 +263,32 @@ export async function seenLayers(shown: Locator): Promise<{ readonly laid: reado
           if (!(rule instanceof CSSStyleRule)) {
             continue;
           }
-          const selectors = rule.selectorText.split(",").map((selector) => selector.trim());
+          const selectors = rule.selectorText.split(/,\s*(?![^(]*\))/u);
           for (const name of rule.style) {
             const value = rule.style.getPropertyValue(name).trim();
-            const anywhere = own(allowed.anywhere, name)?.includes(value) === true;
-            if (rule.style.getPropertyPriority(name) !== "" || !(anywhere || selectors.every((selector) => own(own(allowed.scoped, selector) ?? {}, name) === value))) {
+            const may = (selector: string): boolean => {
+              const own_ = own(allowed[which], selector);
+              return own_ === undefined ? !inside && own(allowed.anywhere, name)?.includes(value) === true : own(own_, name) === value;
+            };
+            if (rule.style.getPropertyPriority(name) !== "" || !selectors.every(may)) {
               declared.push(`${rule.selectorText} declares ${name}: ${value}`);
+            } else {
+              selectors.forEach((selector) => kept[which].add(`${selector} ${name}`));
             }
           }
         }
       };
       for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
         read(sheet.cssRules, false);
+      }
+      for (const which of ["scoped", "forced"] as const) {
+        for (const [selector, all] of Object.entries(allowed[which])) {
+          for (const name of Object.keys(all)) {
+            if (!kept[which].has(`${selector} ${name}`)) {
+              declared.push(`${which}: ${selector} does not declare ${name}`);
+            }
+          }
+        }
       }
       for (const element of [root, ...root.querySelectorAll("[style]")]) {
         if (element.hasAttribute("style")) {
@@ -218,12 +297,58 @@ export async function seenLayers(shown: Locator): Promise<{ readonly laid: reado
       }
       return { laid: [...new Set(found)], declared: [...new Set(declared)] };
     },
-    { anywhere: ANYWHERE, scoped: SCOPED, medium: MEDIUM, forms: FORMS },
+    { anywhere: ANYWHERE, scoped: SCOPED[entry], forced: FORCED, medium: MEDIUM, forms: FORMS, slack: 4 },
   );
 }
 
 /** Both of them: what `seen` finds wrong. */
-export async function seenProblems(shown: Locator): Promise<string[]> {
-  const { laid, declared } = await seenLayers(shown);
+export async function seenProblems(shown: Locator, entry: Entry): Promise<string[]> {
+  const { laid, declared } = await seenLayers(shown, entry);
   return [...laid, ...declared];
+}
+
+/** Take a longhand out of every rule for a selector, within the forced colours' rule or outside it, and give what
+ * puts it back. */
+export async function taken(page: Page, which: "scoped" | "forced", selector: string, name: string): Promise<{ readonly rules: number; readonly back: () => Promise<void> }> {
+  const held = await page.evaluateHandle(
+    ([where, of, longhand, medium]) =>
+      [...document.styleSheets]
+        .flatMap((sheet) => [...sheet.cssRules])
+        .flatMap((rule) => (where === "scoped" ? [rule] : rule instanceof CSSMediaRule && rule.conditionText === medium ? [...rule.cssRules] : []))
+        .flatMap((rule) => {
+          if (!(rule instanceof CSSStyleRule) || !rule.selectorText.split(/,\s*(?![^(]*\))/u).includes(of) || rule.style.getPropertyValue(longhand) === "") {
+            return [];
+          }
+          const { style } = rule;
+          const before = style.cssText;
+          style.removeProperty(longhand);
+          return [{ style, before }];
+        }),
+    [which, selector, name, MEDIUM] as const,
+  );
+  return {
+    rules: await held.evaluate((all) => all.length),
+    back: () =>
+      held.evaluate((all) => {
+        all.forEach(({ style, before }) => {
+          style.cssText = before;
+        });
+      }),
+  };
+}
+
+/** Every declaration held both ways, taken out alone: how many, and those that nothing said was gone. */
+export async function takenAway(page: Page, shown: Locator, entry: Entry): Promise<{ readonly tried: number; readonly missed: readonly string[] }> {
+  const all = ([["scoped", SCOPED[entry]], ["forced", FORCED]] as const).flatMap(([which, table]) => Object.entries(table).flatMap(([selector, own]) => Object.keys(own).map((name) => [which, selector, name] as const)));
+  const missed: string[] = [];
+  for (const [which, selector, name] of all) {
+    const { rules, back } = await taken(page, which, selector, name);
+    const { declared } = await seenLayers(shown, entry);
+    await back();
+    const gone = `${which}: ${selector} does not declare ${name}`;
+    if (rules === 0 || !declared.includes(gone)) {
+      missed.push(gone);
+    }
+  }
+  return { tried: all.length, missed };
 }

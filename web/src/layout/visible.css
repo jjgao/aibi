@@ -34,9 +34,15 @@
 }
 
 /* So many lines of a text that a write's confirmation shows (`text.tsx`'s exact form, D464): a block, with
- * the data's mark on each line within it, which the mark of the text around it does not reach. */
+ * the data's mark on each line within it, which the mark of the text around it does not reach. That one has
+ * no border, which on all four sides (forced colours) would stand in an empty line above the blocks and one
+ * below. A right-to-left text's lines stand at the left, where one block of them does. */
 .lines {
   display: block;
+  text-align: left;
+}
+.data:has(> .lines) {
+  border-style: none;
 }
 
 .token {

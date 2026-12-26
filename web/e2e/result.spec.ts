@@ -12,7 +12,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { choose } from "./options";
-import { seenProblems } from "./seen";
+import { seenProblems, takenAway } from "./seen";
 
 /** A dataset's builder. */
 async function open(page: Page, origin: string, dataset: string): Promise<Locator> {
@@ -45,7 +45,7 @@ async function build(builder: Locator, unit: string, conditions: readonly (reado
 
 /** The run's view shows what its DOM holds (`seenProblems`). */
 async function seen(shown: Locator): Promise<void> {
-  expect(await seenProblems(shown)).toEqual([]);
+  expect(await seenProblems(shown, "catalogue")).toEqual([]);
 }
 
 /** Validates and runs the form's document; the run's view. */
@@ -134,6 +134,10 @@ test.describe("the result screen (D435)", () => {
     await build(builder, "trees", [["trees.variety", "plum"]], false, ["trees.height_m"]);
     const shown = await run(builder);
     await seen(shown);
+    // Each declaration that is held both ways, taken out alone.
+    const { tried, missed } = await takenAway(page, shown, "catalogue");
+    expect([missed, tried > 60]).toEqual([[], true]);
+    await seen(shown);
     // Rules added to a stylesheet the page loaded (the CSSOM: no inline style, so the policy holds).
     await page.evaluate(() => {
       const sheet = document.styleSheets[0];
@@ -141,7 +145,7 @@ test.describe("the result screen (D435)", () => {
         sheet?.insertRule(rule, 0);
       }
     });
-    const problems = await seenProblems(shown);
+    const problems = await seenProblems(shown, "catalogue");
     expect(problems).toEqual(
       expect.arrayContaining([".x declares display: none", '.note::after declares content: "x"', 'P::after: "x"', "bdi.number declares unicode-bidi: bidi-override", "bdi.number declares direction: rtl", ".note declares filter: opacity(0)", ".data declares background-color: black"]),
     );
