@@ -1833,6 +1833,11 @@ def _boom(dataset: str) -> None:
     raise OSError("upload area busy")
 
 
+def _fault(dataset: str) -> None:
+    CALLS.append(dataset)
+    raise RuntimeError("the hook is broken")
+
+
 def _fails(key: Sequence[SourceValue] = ("m-17",), held: list[Any] | None = None) -> Step:
     """An erasure that commits and whose upload deletion fails."""
 
@@ -1841,8 +1846,7 @@ def _fails(key: Sequence[SourceValue] = ("m-17",), held: list[Any] | None = None
             pin = store.pin()
             pin.manifest(store.labels("lib")[0].manifest)
             held.append(pin)
-        with contextlib.suppress(OSError):
-            erase(store, "lib", "members", list(key), ADA, uploads=_boom)
+        assert erase(store, "lib", "members", list(key), ADA, uploads=_boom).uploads_pending
 
     return step
 
@@ -1899,7 +1903,7 @@ FIN: list[tuple[str, list[Step], dict[str, Any], str, int, dict[str, Any], dict[
         "FIN-5",
         [R1, enrol(["m-1"], [(1, "m-1")], ["m-1"]), _fails(), LATER],
         {"redact_only": True, "uploads": _boom},
-        "raised OSError",
+        "ERASURE_BLOCKED E [3] [(1, (2,))]",
         1,
         {"upload_pending": True, "pending": 0},
         {"upload_pending": True, "pending": 0},
@@ -1934,11 +1938,7 @@ def test_a_committed_erasure_is_finished_before_the_refusal(
         CALLS.clear()
         was = state(store)
         assert {k: was[k] for k in before} == before
-        try:
-            got = attempt(store, "members", ["m-17"], **given)
-        except OSError:
-            got = "raised OSError"
-        assert got == expected
+        assert attempt(store, "members", ["m-17"], **given) == expected
         assert len(CALLS) == calls
         now = state(store)
         assert {k: now[k] for k in after} == after
@@ -1988,11 +1988,42 @@ def test_a_waiting_redaction_alone_is_finished_before_the_refusal(tmp_path: Path
         assert (now["labels"], now["audit"]) == (was["labels"], was["audit"])
 
 
-def test_a_hook_that_raises_on_the_finishing_path_leaves_the_redaction_to_the_next_call(
+def test_an_upload_area_busy_on_the_finishing_path_gives_the_refusal_and_redacts(
     tmp_path: Path,
 ) -> None:
-    """FIN-5w: the hook runs first, as in ``_again``; when it raises, the redaction still waits
-    and the upload area is still to delete, so the next call recognises the key, finishes and
+    """The hook runs first and fails with an ``OSError``: the refusal is given as it would be, the
+    waiting redaction runs, and the upload area stays recorded."""
+    held: list[Any] = []
+    waiting: list[int] = []
+    with fx.opened(tmp_path / "data") as store:
+        fx.run(
+            store,
+            [
+                R1,
+                enrol(["m-1"], [(1, "m-1")], ["m-1"]),
+                _fails(held=held),
+                LATER,
+                _unpin_quietly(held),
+            ],
+        )
+
+        def busy(dataset: str) -> None:
+            waiting.append(state(store)["pending"])
+            _boom(dataset)
+
+        assert (
+            attempt(store, "members", ["m-17"], uploads=busy) == "ERASURE_BLOCKED E [3] [(1, (2,))]"
+        )
+        assert waiting == [1]
+        assert (state(store)["pending"], state(store)["upload_pending"]) == (0, True)
+
+
+def test_a_hook_s_fault_on_the_finishing_path_leaves_the_redaction_to_the_next_call(
+    tmp_path: Path,
+) -> None:
+    """FIN-5w: the hook runs first, as in ``_again``; when it raises other than an ``OSError``, it
+    propagates, the redaction still waits and the upload area is still to delete, so the next call
+    recognises the key, finishes and
     refuses; then the key is unknown, and ``redact_only`` completes once the hit is cleared."""
     held: list[Any] = []
     with fx.opened(tmp_path / "data") as store:
@@ -2009,8 +2040,8 @@ def test_a_hook_that_raises_on_the_finishing_path_leaves_the_redaction_to_the_ne
         assert (state(store)["pending"], state(store)["upload_pending"]) == (1, True)
         for _ in range(2):
             CALLS.clear()
-            with pytest.raises(OSError, match="busy"):
-                erase(store, "lib", "members", ["m-17"], ADA, uploads=_boom)
+            with pytest.raises(RuntimeError, match="broken"):
+                erase(store, "lib", "members", ["m-17"], ADA, uploads=_fault)
             assert len(CALLS) == 1
             assert (state(store)["pending"], state(store)["upload_pending"]) == (1, True)
         CALLS.clear()

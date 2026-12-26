@@ -76,8 +76,12 @@ cover hit; a release that holds the person's rows is withdrawn as for any erasur
 
 What the transaction records is done whatever fails after it: the redaction runs when a pin is
 released or the store opens, and erasing again with the same key while it still waits finishes
-steps 4 and 5. Once it has run, the key is nowhere to recognise it by, so an upload area left to
-delete is deleted by erasing with ``redact_only``; until then ``Erased.uploads_pending`` says so.
+steps 4 and 5. An ``OSError`` of ``uploads`` (a file that cannot be deleted) does not fail the
+erasure: its type alone is logged, the upload area stays recorded as still to delete, the
+redaction runs as it would, and the answer says so (``Erased.uploads_pending``), in step 1's
+finishing steps too. Once the redaction has run, the key is nowhere to recognise the erasure by,
+so the upload area is then deleted by erasing with ``redact_only``. Any other exception of
+``uploads`` is a fault, and propagates before step 5.
 
 The audit trail records the erasure without the key, which would otherwise need erasing too:
 its entry holds the table, the labels withdrawn, the mode and the number of terms, and
@@ -105,6 +109,7 @@ queries are unaffected and no answer is wrong.
 """
 
 import itertools
+import logging
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -122,6 +127,8 @@ from aibi.core.store.links import Cover, Link, Scope
 from aibi.core.store.redaction import ERASE_ACTION, Naming, Terms, normal
 from aibi.core.store.sources import SourceValue, canonical_string
 from aibi.core.store.store import Store, StoreRefused
+
+_log = logging.getLogger(__name__)
 
 Key = tuple[KeyPart, ...]
 Canonical = tuple[str, ...]
@@ -499,9 +506,21 @@ def _redact_only(store: Store, dataset: str, person: "_Person") -> Terms:
 
 
 def _delete_uploads(store: Store, dataset: str, uploads: Callable[[str], None] | None) -> None:
-    if uploads is not None:
+    """Ask ``uploads`` to delete the dataset's files. An ``OSError`` leaves them recorded as still
+    to delete, and only its type is logged: its message may name a path or a value."""
+    if uploads is None:
+        return
+    try:
         uploads(dataset)
-        store.db.uploads_deleted(dataset)
+    except OSError as error:
+        _log.warning(
+            "deleting a dataset's uploads failed, so they are still to delete: %s",
+            type(error).__name__,
+        )
+        with store.db.transaction() as db:  # an earlier call may have cleared the record
+            store.db.add_pending_upload(db, dataset)
+        return
+    store.db.uploads_deleted(dataset)
 
 
 def _links(releases: Mapping[str, Release]) -> tuple[Link, ...]:

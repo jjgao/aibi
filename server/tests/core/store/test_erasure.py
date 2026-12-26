@@ -389,12 +389,12 @@ def test_no_proposal_is_accepted_until_the_erasure_s_redaction_has_rewritten_it(
 def test_a_redaction_that_nothing_holds_off_runs_before_a_proposal_is_accepted(
     store: Store, library: Library, imported: str
 ) -> None:
-    """The erasure committed and its upload area could not be deleted, so it ended before its
-    redaction ran: no reader is left to wait for."""
+    """The erasure committed and its upload hook faulted, so it ended before its redaction ran:
+    no reader is left to wait for."""
     _propose(store, imported, "/label", f"Genre, as {KEY} said", "page 2")
     _without_the_member(store, library)
-    with pytest.raises(OSError, match="upload area"):
-        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    with pytest.raises(RuntimeError, match="broken"):
+        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_faulting)
     opened = sessions.open_session(store, "lib", "operator:ada")
     assert store.waiting_redactions("lib")
     proposal = store.db.proposals("lib")[0].id
@@ -1321,18 +1321,33 @@ def _failing(dataset: str) -> None:
     raise OSError("the upload area is unavailable")
 
 
+def _faulting(dataset: str) -> None:
+    """A hook's fault, which propagates: the call ends after its transaction and before its
+    redaction runs, as a process that stops there does."""
+    raise RuntimeError("the hook is broken")
+
+
+def _reader(store: Store) -> Pin:
+    """A reader of release 1, which holds a redaction off."""
+    pin = store.pin()
+    pin.manifest(store.labels("lib")[0].manifest)
+    return pin
+
+
 def test_an_erasure_whose_upload_deletion_fails_is_finished_by_erasing_again(
     store: Store, library: Library, imported: str
 ) -> None:
     _note(store, {"loans": [2, 3], "member": KEY})
     _without_the_member(store, library)
-    with pytest.raises(OSError, match="upload area"):
-        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
-    assert store.resolve("lib", 1).status == "withdrawn"  # and its blobs are swept
+    query = _reader(store)
+    first = erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    assert first == Erased((1,), 3, False, True)
+    assert store.resolve("lib", 1).status == "withdrawn"
     deleted: list[str] = []
     again = erase(store, "lib", "members", [KEY], "operator:ada", uploads=deleted.append)
-    assert again == Erased((), 3, True, False)
+    assert again == Erased((), 3, False, False)
     assert deleted == ["lib"]
+    query.release()
     assert _details(store, "note") == [{"loans": [MARK, MARK], "member": MARK}]
     assert _details(store, "erase") == [
         {"mode": "withdraw", "table": "members", "terms": 3, "withdrawn": [1]}
@@ -1347,14 +1362,15 @@ def test_an_upload_area_left_to_delete_is_no_retry_of_another_key_and_is_reporte
     store: Store, library: Library, imported: str
 ) -> None:
     _without_the_member(store, library)
-    with pytest.raises(OSError, match="upload area"):
-        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    query = _reader(store)
+    assert erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing).uploads_pending
     for table, key in [("members", "m-99"), ("books", "nope")]:
         with pytest.raises(StoreRefused) as refused:
             erase(store, "lib", table, [key], "operator:ada")
         assert refused.value.refusal.code == "INVALID_KEY"
     again = erase(store, "lib", "members", [KEY], "operator:ada")  # without uploads
-    assert (again.redacted, again.uploads_pending) == (True, True)
+    assert (again.redacted, again.uploads_pending) == (False, True)
+    query.release()
     assert _holds(store, KEY) == []
 
 
@@ -1362,8 +1378,7 @@ def test_a_later_erasure_reports_an_upload_area_still_to_delete(
     store: Store, library: Library, imported: str
 ) -> None:
     _without_the_member(store, library)
-    with pytest.raises(OSError, match="upload area"):
-        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    assert erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing).uploads_pending
     members = b"\n".join(line for line in library.members.split(b"\n") if b"m-3," not in line)
     with store.pin() as pin:
         built = store.import_release(
@@ -1393,8 +1408,8 @@ def test_an_erasure_whose_upload_deletion_fails_is_redacted_when_the_store_opens
         store.publish("lib", built.manifest.hash, "operator:ada")
     _note(store, {"loans": [2, 3], "member": KEY})
     _without_the_member(store, library)
-    with pytest.raises(OSError, match="upload area"):
-        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    with pytest.raises(RuntimeError, match="broken"):
+        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_faulting)
     store.close()  # the process ends before it redacts
     reopened = Store(root)
     try:
@@ -1418,6 +1433,41 @@ def test_an_erasure_whose_upload_deletion_fails_is_redacted_when_the_store_opens
         assert deleted == ["lib"]
     finally:
         reopened.close()
+
+
+def test_an_upload_area_that_cannot_be_deleted_is_answered_and_the_redaction_runs(
+    store: Store, library: Library, imported: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The error's message may name a path or the person: only its type is logged."""
+    _note(store, {"member": KEY})
+    _without_the_member(store, library)
+
+    def held(dataset: str) -> None:
+        raise OSError(f"cannot delete /data/uploads/{dataset}/{KEY}.csv")
+
+    erased = erase(store, "lib", "members", [KEY], "operator:ada", uploads=held)
+    assert erased == Erased((1,), 3, True, True)
+    assert _holds(store, KEY) == []
+    [record] = [r for r in caplog.records if r.name == "aibi.core.store.erasure"]
+    assert record.getMessage().endswith("still to delete: OSError")
+    assert (record.exc_info, record.stack_info) == (None, None)
+    assert KEY not in caplog.text
+    assert "/data" not in caplog.text
+
+
+def test_a_failure_after_an_earlier_call_deleted_the_uploads_is_still_reported(
+    store: Store, library: Library, imported: str
+) -> None:
+    """The first call cleared the record, and the redaction waits: a file uploaded since that
+    cannot be deleted is recorded again, and reported."""
+    _without_the_member(store, library)
+    query = _reader(store)
+    deleted: list[str] = []
+    erase(store, "lib", "members", [KEY], "operator:ada", uploads=deleted.append)
+    again = erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+    assert again == Erased((), 3, False, True)
+    assert store.db.upload_pending("lib")
+    query.release()
 
 
 def test_erasure_holds_the_store_s_lock_from_its_checks_to_its_withdrawals(

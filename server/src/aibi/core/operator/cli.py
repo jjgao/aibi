@@ -959,7 +959,10 @@ def _erased(erased: ErasedOut) -> list[str]:
         f"redacted {when}"
     ]
     if erased.uploads_pending:
-        lines.append("  the upload area is still to delete: erase again")
+        lines.append(
+            "  the upload area is still to delete: once its files can be deleted, erase again "
+            "with --redact-only"
+        )
     return lines
 
 

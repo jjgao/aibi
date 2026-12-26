@@ -4,6 +4,7 @@ result or its refusals, and bodies read by the core's loader."""
 
 import asyncio
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -383,6 +384,35 @@ def test_an_erasure_follows_a_re_import_without_the_person(server: Server, sites
         "SELECT detail FROM audit WHERE action = 'erase'"
     ).fetchone()[0]
     assert "s3" not in detail
+
+
+def test_an_erasure_that_cannot_delete_an_upload_answers_and_redact_only_finishes(
+    server: Server, sites: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = server.services.uploads.put("d", [b"k\n1\n"], "csv", limit=100)
+    server.import_("d", sites)
+    (sites / "sites.csv").write_bytes(b"site_id,name\ns1,North\ns2,South\n")
+    (sites / "visits.csv").write_bytes(b"visit_id,site_id,count\nv1,s1,3\nv2,s2,5\nv3,s1,1\n")
+    server.post("/operator/datasets/d/reimport", {"source": {"path": str(sites)}})
+    body = {"table": "sites", "key": ["s3"]}
+    unlink = os.unlink
+
+    def held(path: Any, **given: Any) -> None:
+        if Path(path).name == kept.name:
+            raise PermissionError("the file is held")
+        unlink(path, **given)
+
+    with monkeypatch.context() as patched:
+        patched.setattr("os.unlink", held)
+        erased = server.post("/operator/datasets/d/erase", body)
+    assert erased.status_code == 200, erased.text
+    assert (erased.json()["redacted"], erased.json()["uploads_pending"]) == (True, True)
+    assert kept.exists()
+    again = server.post("/operator/datasets/d/erase", {**body, "redact_only": True})
+    assert again.status_code == 200, again.text
+    assert again.json()["uploads_pending"] is False
+    assert not kept.exists()
+    assert not server.store.db.upload_pending("d")
 
 
 def test_an_erasure_key_is_bounded(server: Server, sites: Path) -> None:
