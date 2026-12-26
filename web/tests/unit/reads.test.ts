@@ -355,7 +355,9 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
     const operation = CALLS[name]?.operation ?? "queue";
     // What is linked at all is what feeds: the client would refuse the others by itself, a link of theirs or none.
-    const linked = objects(root).filter(({ value }) => loaded.link.linkedOf(value) !== null);
+    const linked = objects(root).filter(({ value }) => loaded.link.linkedOf(value) !== null && value !== root);
+    // A queue's root beside: the write seam asks it for its own proposals (D464), and it feeds no id.
+    expect(loaded.link.linkedOf(root) !== null).toBe(operation === "queue");
     expect(linked.map(({ at }) => `${operation} ${at}`).filter((at) => FEEDING[at] === undefined)).toEqual([]);
     expect(linked).toHaveLength(ok_ + origin);
     const counts = { ok: 0, origin: 0, node: 0 };

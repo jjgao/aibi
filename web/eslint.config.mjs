@@ -526,7 +526,18 @@ const NUMBER_SYNTAX = [
   { selector: "ImportExpression:not([source.type='Literal'])", message: IMPORT },
 ];
 
-const SEAM = "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462).";
+const SEAM =
+  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the four modules' that offer, confirm and tell a write (D464).";
+
+/** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
+ * offers a write, one confirms and sends it, two tell what became of it.
+ * @type {readonly { readonly file: string, readonly names: string[] }[]} */
+const WRITERS = [
+  { file: "src/operator/Reject.tsx", names: ["prepareReject", "NotOffered", "Prepared"] },
+  { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
+  { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState"] },
+  { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate"] },
+];
 
 /** The internals of `src/api/`: each module's names that its owner alone imports, within
  * `src/api/` (outside it, every import is of the index, or of the modules the operator entry and
@@ -644,20 +655,32 @@ const API_INTERNALS = [
   {
     module: "operator",
     names: ["operator"],
-    owners: ["src/api/reads.ts"],
-    message: "The page's operator client is reads.ts's alone in src/api/: the operator screens' seam calls its four reads, and no other module hands it on (D462).",
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "The page's operator client is reads.ts's and writes.ts's alone in src/api/: the operator screens' seams call its reads and the writes a screen confirms, and no other module hands it on (D462, D464).",
   },
   {
     module: "generated/operator-shapes",
-    names: ["OPERATOR_SHAPES", "OPERATOR_READS", "OPERATOR_VOCABULARIES"],
+    names: ["OPERATOR_SHAPES"],
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "The operator's table is reads.ts's and writes.ts's alone: the catalogue's bundle carries none of it (D462, D464).",
+  },
+  {
+    module: "generated/operator-shapes",
+    names: ["OPERATOR_READS", "OPERATOR_VOCABULARIES"],
     owners: ["src/api/reads.ts"],
-    message: "The operator's table is reads.ts's alone: the catalogue's bundle carries none of it (D462).",
+    message: "The operator's reads and their words are reads.ts's alone: the catalogue's bundle carries none of them (D462).",
+  },
+  {
+    module: "generated/operator-shapes",
+    names: ["OPERATOR_WRITES"],
+    owners: ["src/api/writes.ts"],
+    message: "What says that a write was done is writes.ts's alone to read (D464).",
   },
   {
     module: "typed",
     names: ["walkWith", "refusalsOf"],
-    owners: ["src/api/reads.ts"],
-    message: "walkWith, the walk against another table, and refusalsOf are the operator screens' seam's alone: a public tool's answer is walked by typed.ts (D426, D462).",
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "walkWith, the walk against another table, and refusalsOf are the operator screens' seams' alone: a public tool's answer is walked by typed.ts (D426, D462, D464).",
   },
   {
     module: "text",
@@ -667,9 +690,15 @@ const API_INTERNALS = [
   },
   {
     module: "link",
-    names: ["link", "linkedOf"],
+    names: ["link"],
     owners: ["src/api/reads.ts"],
-    message: "The link from a boxed node to the decoded one is the operator screens' seam's alone, made and read (D462).",
+    message: "The link from a boxed node to the decoded one is made by reads.ts alone, as it walks an answer (D462).",
+  },
+  {
+    module: "link",
+    names: ["linkedOf"],
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "The link from a boxed node to the decoded one is the operator screens' seams' alone to read (D462, D464).",
   },
 ];
 
@@ -914,6 +943,25 @@ export default defineConfig(
       ],
     },
   },
+  ...WRITERS.map(({ file, names }) => /** @satisfies {import("eslint").Linter.Config} */ (/** @type {const} */ ({
+    // The four modules of a write (D464): the index and the write seam, by the names of the module's own
+    // part alone, so that the one module that sends is the one that shows all it sends.
+    files: [file],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { regex: "(^|/)api/(?!(index|writes)(\\.ts)?$)", message: SEAM },
+            { regex: "(^|/)api/writes(\\.ts)?$", allowImportNames: names, message: `${file} imports of src/api/writes.ts its own names alone: ${names.join(", ")} (D464).` },
+            ...FORM_PATTERNS,
+            ...SHOW_PATTERNS,
+            ...routerPatterns(ROUTER_ALLOWED),
+          ],
+        },
+      ],
+    },
+  }))),
   {
     // The shell alone imports the page's operator client (`src/api/operator.ts`, D423), to unlock and
     // to forget; the index does not re-export it (its listeners would follow it into the catalogue).

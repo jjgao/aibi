@@ -9,12 +9,14 @@ import path from "node:path";
 import { act } from "react";
 import { vi } from "vitest";
 
-import { BoxedMap, entriesOf, isServerNumber, readText, ServerText, textOf } from "../../src/api/box";
+import { BoxedMap, boxText, entriesOf, isServerNumber, readText, ServerText, textOf } from "../../src/api/box";
 import { decode } from "../../src/api/decode";
 import { OPERATOR_READS, OPERATOR_SHAPES } from "../../src/api/generated/operator-shapes";
 import { operator } from "../../src/api/operator";
-import type { ReadAnswer, ReadOperation } from "../../src/api/reads";
+import { type ReadAnswer, type ReadOperation, readQueue } from "../../src/api/reads";
+import { idOf } from "../../src/api/text";
 import { walkWith } from "../../src/api/typed";
+import { fates, type Prepared, prepareReject } from "../../src/api/writes";
 import { Operator } from "../../src/operator/Operator";
 import { render, type Rendered } from "./render";
 
@@ -61,6 +63,31 @@ export function queueJson(parts: { readonly [K in "fields" | "undeclared" | "pro
   return JSON.stringify({ dataset: "orchard", release: `sha256:${"a".repeat(64)}`, label: 7, fields: [], undeclared: [], proposals: [], notes: [], truncated: 0, ...parts });
 }
 
+/** An answer of the fixture's dataset `d`, as if of another. */
+export const renamed = (json: string, name: string): string => json.replaceAll('"d"', JSON.stringify(name));
+
+/** A proposal of the test's, as the server writes one (D464). */
+export const proposal = (over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> => ({
+  id: 41,
+  descriptor: "tab:trees",
+  pointer: "/label",
+  value: "The trees",
+  remove: false,
+  evidence: "The source names it so.",
+  proposer: "assistant:proposer",
+  at: "2026-12-01T10:00:00Z",
+  release: `sha256:${"b".repeat(64)}`,
+  stale: false,
+  accepted_in_draft: false,
+  ...over,
+});
+
+/** The server's answer to a rejection of that proposal. */
+export const REJECTED = '{"dataset":"orchard","proposal":41}';
+
+/** A refusal's body, of one code. */
+export const refusal = (code: string, extra: Readonly<Record<string, unknown>> = {}): string => JSON.stringify({ refusals: [{ code, path: null, message: [{ text: "The server's words." }], alternatives: [], ...extra }] });
+
 export const reply = (status: number, body: string, headers: Readonly<Record<string, string>> = {}): Response => new Response(body, { status, headers: { "Content-Type": "application/json", ...headers } });
 
 export interface Request {
@@ -98,7 +125,43 @@ export const never = (): Promise<Response> => new Promise<Response>(() => undefi
 /** The entries `opened` rendered, which `end` unmounts. */
 const pages: Rendered[] = [];
 
+/** What the write seam still tells of an earlier test, dismissed. */
+export function clearFates(): void {
+  act(() => {
+    for (const { id } of [...fates.live(), ...fates.past()]) {
+      fates.dismiss(id);
+    }
+  });
+}
+
+/** The page's client unlocked with no screen of it, and the queue of `orchard` as the seam reads it: the
+ * fake server must give one. */
+export async function queueOf(): Promise<ReadAnswer<"queue">> {
+  if (operator.view().locked) {
+    await act(async () => {
+      await operator.unlock(TOKEN, "Ada");
+    });
+  }
+  const dataset = idOf(boxText("orchard"));
+  const outcome = dataset === null ? null : await readQueue(dataset);
+  if (outcome?.kind !== "ok") {
+    throw new Error("no queue");
+  }
+  return outcome.value;
+}
+
+/** The rejection of a queue's `nth` proposal, prepared. */
+export function ready(queue: ReadAnswer<"queue">, nth = 0): Prepared {
+  const found = queue.proposals[nth];
+  const made = found === undefined ? null : prepareReject(queue, found);
+  if (made === null || "kind" in made) {
+    throw new Error(`not offered: ${made?.why ?? "no proposal"}`);
+  }
+  return made;
+}
+
 export function server(): Server {
+  clearFates();
   const made: Server = {
     sent: [],
     answer: served,
@@ -109,6 +172,7 @@ export function server(): Server {
       pages.splice(0).forEach((page) => {
         page.unmount();
       });
+      clearFates();
       vi.unstubAllGlobals();
       document.body.replaceChildren();
     },

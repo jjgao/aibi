@@ -11,8 +11,8 @@
  * `Proxy`, `structuredClone`, a JSON round trip and a composed object carry none; a module `WeakMap`
  * is forgeable through a patched prototype (D425). A node is linked before it is frozen, and once.
  *
- * `link` and `linkedOf` are `reads.ts`'s alone (the lint's table of the internals of `src/api/`, the
- * import-graph test).
+ * `link` is `reads.ts`'s alone, and `linkedOf` its and `writes.ts`'s (D464: a write sends back the node the
+ * queue's walk linked), by the lint's table of the internals of `src/api/` and the import-graph test.
  */
 import type { JsonOut } from "./json";
 
@@ -62,7 +62,7 @@ export function link(target: object, from: JsonOut): void {
 }
 
 /** The decoded node a boxed node was made from, `null` for anything not linked (a copy of a boxed
- * node included). `reads.ts`'s alone. */
+ * node included). `reads.ts`'s and `writes.ts`'s alone. */
 export function linkedOf(value: unknown): JsonOut {
   return typeof value === "object" && value !== null ? read(value) : null;
 }
