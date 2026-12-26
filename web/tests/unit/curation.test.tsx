@@ -23,6 +23,10 @@ import { holds } from "./holds";
 import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 
+// R97 goes through every place of the screens, each with its reads shown and pending: 2.4 s alone. A display
+// row's test takes no options of its own (D427); the unit project's default stays 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 const AGAIN = "Read again";
 
 /** The places a person can stand in, each with the presses that lead to it from the list. */
@@ -386,5 +390,5 @@ describe("the operator screens", () => {
         }
       }
     }
-  }, 60_000);
+  });
 });
