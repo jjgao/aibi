@@ -12,7 +12,8 @@
  * walk does not read read as refused; a lock that drops a fate or keeps a box; a late answer that turns an
  * interrupted write done; `busy` freed at a lock; a second sending of a node; a dismissal of what is out; an
  * item left out; an answer of another proposal's number, or of none, read as done; an ending of which nothing
- * is known, or a refusal, that leaves no queue behind; a part over the bound shown cut; a proposal of another queue taken.
+ * is known, or a refusal, that leaves no queue behind; a write to one dataset that leaves another's queue
+ * behind while it is out; a client that throws told as not made; a part over the bound shown cut; a proposal of another queue taken.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -524,6 +525,32 @@ describe("sending", () => {
     expect([operator.view().reason, posts(), states(), pasts()]).toEqual(["idle", [], [], ["unsent"]]);
   });
 
+  it("a client whose method throws leaves nothing known of the write: it may have gone out", async () => {
+    vi.resetModules();
+    const real = await import("../../src/api/operator");
+    vi.doMock("../../src/api/operator", () => ({ ...real, operator: { ...real.operator, rejectProposal: () => Promise.reject(new Error("a mistake of the client's")) } }));
+    try {
+      const reads = await import("../../src/api/reads");
+      const seam = await import("../../src/api/writes");
+      expect((await real.operator.unlock(TOKEN, NAME)).kind).toBe("unlocked");
+      const answer = D === null ? null : await reads.readQueue(D);
+      const [first] = answer?.kind === "ok" ? answer.value.proposals : [];
+      if (answer?.kind !== "ok" || first === undefined) {
+        throw new Error("no queue");
+      }
+      const made = seam.prepareReject(answer.value, first);
+      if ("kind" in made) {
+        throw new Error(made.why);
+      }
+      expect(await seam.sendPrepared(made)).toEqual({ kind: "sent" });
+      expect(seam.fates.live().map((fate) => fate.state.kind)).toEqual(["unknown"]);
+      real.operator.forget();
+    } finally {
+      vi.doUnmock("../../src/api/operator");
+      vi.resetModules();
+    }
+  });
+
   it("no forged Prepared is sent: a copy, a proxy, a literal, a construction", async () => {
     await unlock();
     const made = ready(await read());
@@ -601,7 +628,7 @@ describe("the fates", () => {
     let release: (response: Response) => void = () => undefined;
     post = () => new Promise((resolve) => (release = resolve));
     const running = sendPrepared(ready(before));
-    expect(fates.behind(before)).toBe(true);
+    expect([fates.behind(before), fates.behind(elsewhere)]).toEqual([true, false]);
     const during = await read();
     expect(fates.behind(during)).toBe(true);
     release(reply(200, REJECTED));

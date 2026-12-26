@@ -28,12 +28,26 @@ async function sent(page: Server, post: () => Response | Promise<Response>): Pro
           ? reply(200, queueJson({ proposals: [proposal({ id: 86420 })] }).replace('"orchard"', '"orchard_of_locks"'))
           : reply(200, renamed(STATE, "orchard_of_locks"));
   const shown = await opened();
+  await rejects(shown);
+  return shown;
+}
+
+/** From the list of datasets, the queue's first proposal rejected. */
+async function rejects(shown: Rendered): Promise<void> {
   await press(shown.container, "Open orchard_of_locks");
   await press(shown.container, "Queue");
   const ask = [...shown.container.querySelectorAll("button")].find((button) => button.textContent.startsWith("Reject proposal"));
   await press(shown.container, ask?.textContent ?? "no button");
   await press(shown.container, ACTIONS.reject.send);
-  return shown;
+}
+
+/** Lock the page. */
+async function lock(): Promise<void> {
+  await act(async () => {
+    operator.forget();
+    await Promise.resolve();
+  });
+  await settle();
 }
 
 const region = (shown: Rendered): Element | null => [...shown.container.querySelectorAll('[role="status"]')].find((found) => found.closest("section") === null && !found.classList.contains("told")) ?? null;
@@ -48,7 +62,7 @@ describe("what became of a write before a lock", () => {
       ["unknown", () => reply(500, "{}"), SAYS.unknown],
       ["done", () => reply(200, done), SAYS.done],
       ["refused", () => reply(409, refusal("CONFLICT")), SAYS.refused],
-      ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), SAYS.gone],
+      ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), "The server refused a rejection sent before this page locked: the proposal was no longer open. An earlier rejection of yours may be why."],
     ];
     for (const [name, post, told] of cases) {
       const page = server();
@@ -80,6 +94,32 @@ describe("what became of a write before a lock", () => {
       expect(document.activeElement?.textContent, name).toBe(WORDS.dismissed);
       page.end();
     }
+  });
+
+  it("two of one state are two notices, each dismissed alone; and the line that one was goes once another is told", async () => {
+    const page = server();
+    const shown = await sent(page, () => reply(500, "{}"));
+    const again = async (): Promise<void> => {
+      await act(async () => {
+        await operator.unlock(TOKEN, "Ada");
+      });
+      await settle();
+      await rejects(shown);
+      await lock();
+    };
+    await lock();
+    await again();
+    expect(words(shown)).toEqual([SAYS.unknown, SAYS.unknown]);
+    const [, second] = region(shown)?.querySelectorAll(".fate") ?? [];
+    await press(shown.container, WORDS.dismiss, 0);
+    expect([...(region(shown)?.querySelectorAll(".fate") ?? [])]).toEqual([second]);
+    expect(region(shown)?.querySelector(".fate") === second).toBe(true);
+    const dismissed = (): number => [...shown.container.querySelectorAll("p")].filter((one) => one.textContent === WORDS.dismissed).length;
+    expect([dismissed(), document.activeElement?.textContent]).toEqual([1, WORDS.dismissed]);
+    await again();
+    expect(words(shown)).toEqual([SAYS.unknown, SAYS.unknown]);
+    expect([dismissed(), document.activeElement?.textContent === WORDS.dismissed]).toEqual([0, false]);
+    page.end();
   });
 
   it("a write whose own answer locks the page was not made, and one the idle limit stopped was not sent", async () => {

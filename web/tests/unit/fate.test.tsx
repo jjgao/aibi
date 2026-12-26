@@ -134,6 +134,24 @@ describe("what became of a write", () => {
     page.end();
   });
 
+  it("the line that a notice was dismissed goes, and takes no focus, once another write goes out", async () => {
+    const page = server();
+    const shown = await atQueue(page, () => reply(200, REJECTED));
+    await reject(shown, 0);
+    await press(shown.container, WORDS.dismiss);
+    const dismissed = (): number => [...shown.container.querySelectorAll("p")].filter((one) => one.textContent === WORDS.dismissed).length;
+    expect([dismissed(), document.activeElement?.textContent]).toEqual([1, WORDS.dismissed]);
+    let release: (response: Response) => void = () => undefined;
+    const before = page.answer;
+    page.answer = (url) => (url.endsWith("/reject") ? new Promise((resolve) => (release = resolve)) : before(url));
+    await reject(shown, 1);
+    expect([dismissed(), document.activeElement === fate(shown)?.querySelector("h2")]).toEqual([0, true]);
+    release(reply(500, "{}"));
+    await settle();
+    expect([dismissed(), document.activeElement === fate(shown)?.querySelector("h2")]).toEqual([0, true]);
+    page.end();
+  });
+
   it("each write of which nothing is known has a notice of its own", async () => {
     const page = server();
     const shown = await atQueue(page, () => reply(500, "{}"));

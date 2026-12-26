@@ -295,7 +295,7 @@ let ids = 0;
 /** The write that is out: its fate's id, until its own end. */
 let out: number | null = null;
 
-/** The turns of the store: one more at each start and end of a write. A queue's is the one it was first
+/** The turns of the store: one more at each end of a write. A queue's is the one it was first
  * shown at, and an end's the one it came at, by dataset; none is kept past a lock. */
 let turn = 0;
 let first = new WeakMap<object, number>();
@@ -348,7 +348,6 @@ operator.subscribe(atLock);
 /** A write goes out: its fate. */
 function begin({ operation, queue, proposal }: Writing): Fate {
   ids += 1;
-  turn += 1;
   const fate: Fate = Object.freeze({ id: ids, operation, dataset: queue.dataset, proposal: proposal.id, state: Object.freeze({ kind: "out", slow: false }) });
   out = fate.id;
   live = Object.freeze([...live, fate]);

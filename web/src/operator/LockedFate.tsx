@@ -17,7 +17,7 @@ export const TOLD = {
     unknown: "Nothing is known of a rejection sent before this page locked: after unlocking, read the queue again.",
     done: "A rejection sent before this page locked was made.",
     refused: "The server refused a rejection sent before this page locked, so it was not made.",
-    gone: "The server refused a rejection sent before this page locked: the proposal was not one it held open. An earlier rejection of yours may be why.",
+    gone: "The server refused a rejection sent before this page locked: the proposal was no longer open. An earlier rejection of yours may be why.",
     "not-made": "A rejection was not made: the server refused this page's request before it did anything.",
     unsent: "A rejection was not sent: this page locked first.",
   },
