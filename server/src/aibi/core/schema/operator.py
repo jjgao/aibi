@@ -733,8 +733,9 @@ class SessionPublishedOut(Output):
     manifest: Sha256
     """The release published: the draft's manifest."""
     proposers: ProposersRan | None = None
-    """What the curation proposers did afterwards; absent where the server has no packs, or where
-    their run was refused, which the release's publish is not."""
+    """What the curation proposers did afterwards; absent where that is not known, since their run
+    was refused, which the release's publish was not (and in an application without a pack
+    registry, which ``aibi-server`` always has)."""
 
 
 class SessionEnded(Output):

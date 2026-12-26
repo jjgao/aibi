@@ -297,6 +297,23 @@ def test_the_cli_says_what_was_published_and_what_the_proposers_read(
     ]
 
 
+def test_the_cli_says_that_what_the_proposers_did_is_not_known(
+    make_server: MakeServer, make_cli: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = surveyed(make_server)
+    run = make_cli(server, tmp_path / "state")
+    assert run("session", "open", "d").code == 0
+    assert run("session", "set", "d", "sites", "/label", "--text", "S").code == 0
+    monkeypatch.setattr(sessions, "run_proposers", raising(REFUSALS[0]))
+    ran = run("session", "publish", "d")
+    assert ran.code == 0, ran.err
+    session, label, manifest = published(server)
+    assert ran.out.splitlines() == [
+        f"Published d @{label} ({manifest}), session {session}",
+        "  what the curation proposers did is not known: `aibi queue` lists the proposals",
+    ]
+
+
 # --- After the commit -----------------------------------------------------------------------------
 
 

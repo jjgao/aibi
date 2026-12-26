@@ -1192,6 +1192,10 @@ def _session_published(published: SessionPublishedOut) -> list[str]:
         f"Published {escaped(published.dataset)} @{published.label} ({published.manifest}), "
         f"session {published.session}"
     ]
+    if published.proposers is None:
+        lines.append(
+            "  what the curation proposers did is not known: `aibi queue` lists the proposals"
+        )
     return lines + _proposers_lines(published.proposers)
 
 
