@@ -109,11 +109,9 @@ def _way_on(server: Server, releases: str, waiting: bool, kept: Path, held: bool
     else:
         [found] = response.json()["refusals"]
         said = "".join(part.get("text", part.get("data", "")) for part in found["message"])
-        became = (
-            "; the upload area is still to delete"
-            if held
-            else "; the uploads still to delete are deleted"
-        )
+        words = "upload area is still to delete" if held else "uploads still to delete are deleted"
+        whole = releases == "the latest names the key in a coverage table"  # ends as a sentence
+        became = f"only. The {words}." if whole else f"; the {words}"
         assert (found["code"], said.endswith(became)) == (refusal, True), said
     assert (kept.exists(), server.store.db.upload_pending("lib")) == (held, held)
 

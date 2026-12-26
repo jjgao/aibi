@@ -127,7 +127,7 @@ from dataclasses import dataclass, field
 from pydantic import JsonValue
 
 from aibi.core.engine.data import PRESENT, Cell, KeyPart, Release, key_part
-from aibi.core.schema.output import Message, Segment, data, text
+from aibi.core.schema.output import Message, Segment, data, plain_text, text
 from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import links as declared
 from aibi.core.store.blobs import MissingBlobError
@@ -313,11 +313,19 @@ def _saying_what_became_of_uploads(store: Store, dataset: str) -> Generator[list
     except StoreRefused as refused:
         if not deleted_first:
             raise
-        became = (
-            "; the upload area is still to delete"
-            if store.db.upload_pending(dataset)
-            else "; the uploads still to delete are deleted"
-        )
+        ends = plain_text(refused.refusal.message).endswith(".")
+        if store.db.upload_pending(dataset):
+            became = (
+                " The upload area is still to delete."
+                if ends
+                else "; the upload area is still to delete"
+            )
+        else:
+            became = (
+                " The uploads still to delete are deleted."
+                if ends
+                else "; the uploads still to delete are deleted"
+            )
         code = RefusalCode(refused.refusal.code)  # the store's refusals have the core's codes
         said = (*refused.refusal.message, became)
         raise StoreRefused(code, *said, limit=refused.refusal.limit) from None
