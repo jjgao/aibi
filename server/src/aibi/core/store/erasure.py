@@ -69,7 +69,8 @@ A person whom only releases withdrawn already held (withdrawn at once, before th
 stop them being read) is in no release ``erase`` can read. With ``redact_only`` the operator
 says so, and is trusted: the key, typed by the latest published release that has the table (or,
 if none has it, as given), is then the only term, and steps 3 to 5 run with no release to
-withdraw. It is refused unless the dataset has a withdrawn release, and only then does a refused
+withdraw, also when every release of the dataset is withdrawn. It is refused unless the dataset
+has a withdrawn release, and only then does a refused
 key suggest it; like any other, it is refused while a live release's coverage or scope table
 names the key. It withdraws nothing for a key no live release holds by rows, and never on a
 cover hit; a release that holds the person's rows is withdrawn as for any erasure.
@@ -82,6 +83,13 @@ redaction runs as it would, and the answer says so (``Erased.uploads_pending``),
 finishing steps too. Once the redaction has run, the key is nowhere to recognise the erasure by,
 so the upload area is then deleted by erasing with ``redact_only``. Any other exception of
 ``uploads`` is a fault, and propagates before step 5.
+
+That way does not depend on the key, the releases or their coverage: with ``redact_only``, an
+upload area recorded as still to delete is deleted as soon as no curation session is open, under
+the store's lock, since an erasure committed earlier asked for it; a refusal that follows ends by
+saying whether the uploads are deleted or still to delete. No redaction runs there. Only an open
+session and a release that cannot be read refuse before it. Without ``redact_only`` a refused key
+deletes nothing.
 
 The audit trail records the erasure without the key, which would otherwise need erasing too:
 its entry holds the table, the labels withdrawn, the mode and the number of terms, and
@@ -112,7 +120,8 @@ import itertools
 import logging
 import math
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from pydantic import JsonValue
@@ -170,7 +179,10 @@ def erase(
     release holds is redacted from the app DB alone, rather than refused, if the dataset has a
     withdrawn release. Raises ``StoreRefused``. It first waits for the store's housekeeping
     thread (``Store.housekept``), so that the pins tool calls released before it began count as
-    released, as their releases would otherwise count them (D300)."""
+    released, as their releases would otherwise count them (D300).
+
+    ``uploads`` is asked for the dataset's own upload area alone: a dataset imported by path from
+    elsewhere, another dataset's uploads included, keeps its source file."""
     store.housekept()
     with store.exclusive(dataset, "erase"):
         return _erase(store, dataset, table, key, by, uploads=uploads, redact_only=redact_only)
@@ -192,16 +204,30 @@ def _erase(
     registry = store.db.cover_registry(dataset)
     person = _person(store, dataset, table, live, key, registry)
     _scan_ahead(store, dataset, person, redact_only)
-    with store.lock:
+    with _saying_what_became_of_uploads(store, dataset) as deleted_first, store.lock:
         if any(session.open for session in store.db.sessions(dataset)):
             raise StoreRefused(
                 RefusalCode.ERASURE_BLOCKED,
                 "A curation session is open on the dataset: its draft may hold the row; end it "
                 "first",
             )
+        unfinished = store.db.upload_pending(dataset)
+        if redact_only and unfinished and uploads is not None:
+            # An erasure committed earlier asked for this, so it waits on nothing decided below.
+            _delete_uploads(store, dataset, uploads)
+            deleted_first.append(True)
+            uploads = None  # once a call: what it left stays recorded
         latest = store.latest(dataset)
-        if latest is None:
-            raise StoreRefused(RefusalCode.UNKNOWN_RELEASE, "The dataset has no release")
+        withdrawn_before = any(label.withdrawn for label in store.labels(dataset))
+        trusted = redact_only and withdrawn_before
+        if latest is None and not trusted:
+            raise StoreRefused(
+                RefusalCode.UNKNOWN_RELEASE,
+                "The dataset has no release: if a release withdrawn earlier held the row, erase "
+                "with redact_only"
+                if withdrawn_before
+                else "The dataset has no release",
+            )
         manifests = _published(store, dataset)
         recorded = store.db.cover_registry(dataset)
         if manifests != [*person.releases] or recorded != registry:
@@ -215,11 +241,9 @@ def _erase(
         # Only rows withdraw a release: ``holding`` is the releases the person's rows are in, and
         # the key is valid when there is one (D223); a coverage or scope table refuses (D408).
         holding = [manifest for manifest in manifests if person.holds(manifest)]
-        withdrawn_before = any(label.withdrawn for label in store.labels(dataset))
-        trusted = redact_only and withdrawn_before
         waiting = {} if holding else _waiting(store, dataset, person)
         scan = bool(holding) or trusted or bool(waiting)
-        if person.holds(latest.manifest):
+        if latest is not None and person.holds(latest.manifest):
             hits = person.cover_hits(latest.manifest) if scan else ()
             raise StoreRefused(
                 RefusalCode.ERASURE_BLOCKED,
@@ -234,7 +258,7 @@ def _erase(
         if scan:
             blocking = [m for m in manifests if m not in holding and person.cover_hits(m)]
             if blocking:
-                if waiting or store.db.upload_pending(dataset):
+                if waiting or unfinished:
                     # An erasure of the dataset committed and has steps 4 and 5 still to finish:
                     # they run first, in ``_again``'s order, and nothing new is done (D408).
                     _delete_uploads(store, dataset, uploads)
@@ -277,6 +301,26 @@ def _erase(
         store.redacted([request]),
         store.db.upload_pending(dataset),
     )
+
+
+@contextmanager
+def _saying_what_became_of_uploads(store: Store, dataset: str) -> Generator[list[bool]]:
+    """Once the block has marked that it deleted the dataset's uploads before deciding anything
+    (the list is not empty), a refusal raised in it ends with what became of them."""
+    deleted_first: list[bool] = []
+    try:
+        yield deleted_first
+    except StoreRefused as refused:
+        if not deleted_first:
+            raise
+        became = (
+            "; the upload area is still to delete"
+            if store.db.upload_pending(dataset)
+            else "; the uploads still to delete are deleted"
+        )
+        code = RefusalCode(refused.refusal.code)  # the store's refusals have the core's codes
+        said = (*refused.refusal.message, became)
+        raise StoreRefused(code, *said, limit=refused.refusal.limit) from None
 
 
 def _published(store: Store, dataset: str) -> list[str]:
@@ -984,7 +1028,7 @@ class _Person:
             "redact_only"
         )
         if store.db.upload_pending(dataset):
-            more += " and uploads, to delete the upload area still to delete"
+            more += ", which also deletes the uploads still to delete"
         return (*reason, text(more))
 
 

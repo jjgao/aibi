@@ -61,7 +61,7 @@ from aibi.core.api.protection import Policy
 from aibi.core.api.rates import Buckets, Rate, client_key
 from aibi.core.catalog.service import Catalog
 from aibi.core.engine.worker import Workers
-from aibi.core.importers.uploads import TEMPORARY, LeftoversError, UploadArea
+from aibi.core.importers.uploads import TEMPORARY, UPLOADS, LeftoversError, UploadArea
 from aibi.core.mcp.calls import Calls
 from aibi.core.operator.auth import hash_token, new_token, token_digest
 from aibi.core.operator.router import Services
@@ -190,8 +190,8 @@ def run(
     """Serve until stopped, with the packs of ``registry`` (``packs.registry_of``; none if
     ``None``); 1 if another process has the store open, or its app DB has pages of another size
     than the derivation log's accounting charges (``PageSizeError``, D300), whose message is
-    written to standard error, or an unfinished upload cannot be deleted (``LeftoversError``,
-    D234). The web bundle is loaded first, before the store is opened
+    written to standard error, or the upload area cannot be used
+    (``LeftoversError``, D234). The web bundle is loaded first, before the store is opened
     (``bundle_of``; ``BundleError`` for one refused)."""
     err = sys.stderr if stderr is None else stderr
     installed = PackRegistry((), core_version=aibi.__version__) if registry is None else registry
@@ -214,8 +214,9 @@ def run(
                 services = services_of(config, store, installed)
             except LeftoversError as error:
                 err.write(
-                    f"aibi-server: what an unfinished upload left in the data directory's "
-                    f"{TEMPORARY} cannot be deleted ({error}); delete it, then start again\n"
+                    f"aibi-server: the data directory's {UPLOADS} or {TEMPORARY} cannot be used, "
+                    f"or what an unfinished upload left there cannot be deleted ({error}); put it "
+                    "right, then start again\n"
                 )
                 return 1
             app = create_app(

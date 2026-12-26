@@ -35,16 +35,23 @@ import root."""
 
 
 class LeftoversError(OSError):
-    """What is in the temporary directory cannot be deleted. Its message is the failure's type
-    alone, never a path (D234)."""
+    """The upload area cannot be used: one of its two directories cannot be made or written, or
+    what is in the temporary one cannot be deleted. Its message is the failure's type alone, never
+    a path (D234)."""
 
 
 class UploadArea:
     def __init__(self, data_root: Path) -> None:
         self._root = data_root / UPLOADS
-        self._root.mkdir(parents=True, exist_ok=True)
         self._temporary = data_root / TEMPORARY
-        self._temporary.mkdir(exist_ok=True)
+        try:
+            self._root.mkdir(parents=True, exist_ok=True)
+            self._temporary.mkdir(exist_ok=True)
+            for directory in (self._root, self._temporary):
+                if not os.access(directory, os.R_OK | os.W_OK | os.X_OK):
+                    raise PermissionError
+        except OSError as error:
+            raise LeftoversError(type(error).__name__) from None
         _empty(self._temporary)
 
     @property
@@ -101,21 +108,28 @@ class UploadArea:
         it can, then raises the first ``OSError`` met, so that the erasure never takes a file that
         is left for one deleted. What is not there is no failure; a directory of the dataset's
         that is a symlink is not followed, and raises."""
-        errors: list[BaseException] = []
-
-        def failed(function: object, path: object, error: BaseException) -> None:
-            if not isinstance(error, FileNotFoundError):
-                errors.append(error)
-
-        shutil.rmtree(self._dataset(dataset), onexc=failed)
+        errors = _delete_tree(self._dataset(dataset))
         if errors:
             raise errors[0]
+
+
+def _delete_tree(directory: Path | str) -> list[BaseException]:
+    """Delete the directory and all in it that can go, a symlink never followed, and give the
+    failures, what is not there being none."""
+    errors: list[BaseException] = []
+
+    def failed(function: object, path: object, error: BaseException) -> None:
+        if not isinstance(error, FileNotFoundError):
+            errors.append(error)
+
+    shutil.rmtree(directory, onexc=failed)
+    return errors
 
 
 def _empty(directory: Path) -> None:
     """Delete everything in the directory, a symlink unlinked and never followed; raises
     ``LeftoversError`` once all that can go is gone, or if the directory is itself a symlink."""
-    errors: list[OSError] = []
+    errors: list[BaseException] = []
     try:
         if directory.is_symlink():
             raise OSError("a symlink is not followed")
@@ -124,7 +138,7 @@ def _empty(directory: Path) -> None:
         for entry in entries:
             try:
                 if entry.is_dir(follow_symlinks=False):
-                    shutil.rmtree(entry.path)
+                    errors.extend(_delete_tree(entry.path))
                 else:
                     os.unlink(entry.path)
             except FileNotFoundError:

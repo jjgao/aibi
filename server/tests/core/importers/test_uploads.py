@@ -1,6 +1,7 @@
 """The upload area (SPEC §12.2, §14, D234): paths of hashes and identifiers only, written whole,
 and deleted by an erasure."""
 
+import contextlib
 import hashlib
 import io
 import logging
@@ -20,7 +21,7 @@ from aibi.core.api.config import BASE, ServerConfig
 from aibi.core.api.serve import run
 from aibi.core.importers.confine import Confinement
 from aibi.core.importers.errors import ImportRefused
-from aibi.core.importers.uploads import TEMPORARY, LeftoversError, UploadArea
+from aibi.core.importers.uploads import TEMPORARY, UPLOADS, LeftoversError, UploadArea
 from aibi.core.operator.auth import hash_token, new_token
 from aibi.core.store.erasure import erase
 from aibi.core.store.store import Store
@@ -211,6 +212,96 @@ def test_the_server_does_not_start_over_a_leftover_it_cannot_delete(
     for shown in (err.getvalue(), caplog.text):
         assert str(tmp_path) not in shown
         assert "m-17" not in shown
+
+
+def _run_config(tmp_path: Path) -> ServerConfig:
+    written = {
+        "curator": {"token_hash": hash_token(new_token())},
+        "storage": {"data": "data", "imports": []},
+    }
+    return ServerConfig.model_validate(written, context={BASE: tmp_path})
+
+
+@pytest.mark.parametrize("name", [UPLOADS, TEMPORARY])
+@pytest.mark.parametrize("wrong", ["a file", "a dangling symlink", "not writable"])
+def test_the_server_does_not_start_over_an_upload_area_it_cannot_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, wrong: str
+) -> None:
+    config = _run_config(tmp_path)
+    broken = tmp_path / "data" / name
+    broken.parent.mkdir()
+    if wrong == "a file":
+        broken.write_bytes(b"in the way")
+    elif wrong == "a dangling symlink":
+        broken.symlink_to(tmp_path / "absent")
+    else:
+        access = os.access
+        monkeypatch.setattr(
+            "os.access",
+            lambda path, mode: Path(path) != broken and access(path, mode),
+        )
+    monkeypatch.setattr("uvicorn.Server.run", lambda self: pytest.fail("the server started"))
+    err = io.StringIO()
+    assert run(config, stderr=err) == 1
+    assert "cannot be used" in err.getvalue()
+    assert str(tmp_path) not in err.getvalue()
+
+
+def test_the_temporary_directory_is_left_alone_while_another_server_has_the_store(
+    tmp_path: Path,
+) -> None:
+    """The store's lock is taken before anything is emptied."""
+    config = _run_config(tmp_path)
+    with contextlib.closing(Store(config.storage.data)):
+        UploadArea(config.storage.data)
+        writing = config.storage.data / TEMPORARY / "being-written"
+        writing.write_bytes(b"half")
+        err = io.StringIO()
+        assert run(config, stderr=err) == 1
+        assert "another server" in err.getvalue()
+        assert writing.read_bytes() == b"half"
+
+
+def test_a_held_file_in_a_directory_keeps_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    below = tmp_path / TEMPORARY / "directory"
+    below.mkdir(parents=True)
+    for name in "abcdef":
+        (below / name).write_bytes(b"left")
+    with os.scandir(below) as entries:
+        held = next(iter(entries)).name  # the first one tried
+    with monkeypatch.context() as patched:
+        _hold(patched, held)
+        with pytest.raises(LeftoversError):
+            UploadArea(tmp_path)
+    assert [path.name for path in below.iterdir()] == [held]
+
+
+@pytest.mark.parametrize("name", [f"{TEMPORARY}/directory", f"{UPLOADS}/lib"])
+def test_a_file_gone_meanwhile_is_no_failure_and_keeps_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    area = UploadArea(tmp_path)
+    directory = tmp_path / name
+    directory.mkdir()
+    for file in "abcdef":
+        (directory / file).write_bytes(b"left")
+    with os.scandir(directory) as entries:
+        first = next(iter(entries)).name
+    unlink = os.unlink
+
+    def gone(path: Any, **given: Any) -> None:
+        unlink(path, **given)
+        if Path(path).name == first:
+            raise FileNotFoundError("deleted by something else")
+
+    monkeypatch.setattr("os.unlink", gone)
+    if name.startswith(TEMPORARY):
+        area = UploadArea(tmp_path)
+    else:
+        area.delete_dataset("lib")
+    assert not directory.exists()
 
 
 def test_a_dataset_directory_that_is_a_symlink_is_not_followed(tmp_path: Path) -> None:

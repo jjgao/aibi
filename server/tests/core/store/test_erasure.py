@@ -1337,6 +1337,32 @@ def _reader(store: Store) -> Pin:
 def test_an_erasure_whose_upload_deletion_fails_is_finished_by_erasing_again(
     store: Store, library: Library, imported: str
 ) -> None:
+    """The hook faults twice, so the redaction still waits each time, with no reader: the call
+    after runs the hook and then the redaction."""
+    _note(store, {"loans": [2, 3], "member": KEY})
+    _without_the_member(store, library)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="broken"):
+            erase(store, "lib", "members", [KEY], "operator:ada", uploads=_faulting)
+        assert store.waiting_redactions("lib")
+    assert store.resolve("lib", 1).status == "withdrawn"  # and its blobs are swept
+    deleted: list[str] = []
+    again = erase(store, "lib", "members", [KEY], "operator:ada", uploads=deleted.append)
+    assert again == Erased((), 3, True, False)
+    assert deleted == ["lib"]
+    assert _details(store, "note") == [{"loans": [MARK, MARK], "member": MARK}]
+    assert _details(store, "erase") == [
+        {"mode": "withdraw", "table": "members", "terms": 3, "withdrawn": [1]}
+    ]
+    assert _holds(store, KEY) == []
+    with pytest.raises(StoreRefused) as refused:  # nothing is left to do
+        erase(store, "lib", "members", [KEY], "operator:ada", uploads=deleted.append)
+    assert refused.value.refusal.code == "INVALID_KEY"
+
+
+def test_an_upload_failure_is_answered_while_a_reader_holds_and_finished_by_erasing_again(
+    store: Store, library: Library, imported: str
+) -> None:
     _note(store, {"loans": [2, 3], "member": KEY})
     _without_the_member(store, library)
     query = _reader(store)
@@ -1418,7 +1444,7 @@ def test_an_erasure_whose_upload_deletion_fails_is_redacted_when_the_store_opens
         with pytest.raises(StoreRefused) as refused:  # the key is nowhere to recognise it by
             erase(reopened, "lib", "members", [KEY], "operator:ada")
         assert refused.value.refusal.code == "INVALID_KEY"
-        assert "upload area" in str(refused.value)
+        assert "which also deletes the uploads still to delete" in str(refused.value)
         deleted: list[str] = []
         again = erase(
             reopened,
@@ -1468,6 +1494,25 @@ def test_a_failure_after_an_earlier_call_deleted_the_uploads_is_still_reported(
     assert again == Erased((), 3, False, True)
     assert store.db.upload_pending("lib")
     query.release()
+
+
+def test_redact_only_erases_from_a_dataset_whose_every_release_is_withdrawn(
+    store: Store, library: Library, imported: str
+) -> None:
+    """The sole release holds the person and was withdrawn at once, to stop it being read."""
+    _note(store, {"member": KEY})
+    store.withdraw("lib", 1, "operator:ada")
+    with pytest.raises(StoreRefused) as refused:
+        erase(store, "lib", "members", [KEY], "operator:ada")
+    assert refused.value.refusal.code == "UNKNOWN_RELEASE"
+    assert str(refused.value).endswith("erase with redact_only")
+    deleted: list[str] = []
+    erased = erase(
+        store, "lib", "members", [KEY], "operator:ada", uploads=deleted.append, redact_only=True
+    )
+    assert erased == Erased((), 1, True, False)
+    assert deleted == ["lib"]
+    assert _details(store, "note") == [{"member": MARK}]
 
 
 def test_erasure_holds_the_store_s_lock_from_its_checks_to_its_withdrawals(
