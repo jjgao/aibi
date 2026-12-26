@@ -58,8 +58,8 @@ function parts(value: unknown, found = new Set<object>()): Set<object> {
   return found;
 }
 
-/** The answers the screens of a page were given: what their `answer`, `state`, `value` and
- * `label` props hold, and a prepared write (`prepared`) and what became of one (`fate`). */
+/** The answers the screens of a page were given: what their `answer`, `state`, `listing`, `session`,
+ * `value` and `label` props hold, and a prepared write (`prepared`) and what became of one (`fate`). */
 function answersOf(container: Element): object[] {
   const key = Object.keys(container).find((name) => name.startsWith("__reactContainer$"));
   const found = new Set<object>();
@@ -73,7 +73,7 @@ function answersOf(container: Element): object[] {
     visited.add(fiber);
     const props: unknown = Reflect.get(fiber, "memoizedProps");
     if (typeof props === "object" && props !== null && typeof Reflect.get(fiber, "type") === "function") {
-      for (const name of ["answer", "state", "value", "label", "prepared", "fate"]) {
+      for (const name of ["answer", "state", "listing", "session", "value", "label", "prepared", "fate"]) {
         parts(Reflect.get(props, name), found);
       }
     }
@@ -116,6 +116,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   queue: ["Open d", "Queue"],
   "queue as of a release": ["Open d", "Queue as of release @2"],
   "a queue's later entries": ["Open d", "Queue", "Show 20 more open proposals"],
+  "what the draft changes": ["Open d", "What the draft changes"],
 };
 
 /** A queue of 25 proposals, of which the page shows 20: the server's own first proposal, again and again. */

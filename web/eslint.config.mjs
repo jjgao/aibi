@@ -49,8 +49,9 @@
  * `decode.ts`'s and `provenance.ts`'s, so that one function, `idAt`, reads a box's text for a
  * request, and `numbers.ts`'s, which reads it for the page alone, D430 (its glyphs, `glyphsOf`,
  * `format.tsx`'s alone, and the sanctioned predicates; both modules held to the number rules above);
- * `requestId`, `originOf` and `stamp` `provenance.ts`'s, `idAt` `curator.ts`'s, `sameId` (whether two boxes hold one id: a boolean, D464)
- * `writes.ts`'s, `recorder`, `urlOf`
+ * `requestId`, `originOf` and `stamp` `provenance.ts`'s, `idAt`, `digestAt` and `askedAt` `curator.ts`'s,
+ * `sameId` (whether two boxes hold one id: a boolean, D464) `curator.ts`'s and `verdict.ts`'s, what an answer
+ * says of a write `verdict.ts`'s to judge and `curator.ts`'s to ask (D465), `recorder`, `urlOf`
  * and `datasetOf` `client.ts`'s; and the document seam's, D432: `choiceFor`, `choiceText`,
  * `ofTable`, `walkedAs`, the datatypes and the three functions that send a document
  * `document.ts`'s). The
@@ -528,13 +529,14 @@ const NUMBER_SYNTAX = [
 ];
 
 const SEAM =
-  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the four modules' that offer, confirm and tell a write (D464).";
+  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the five modules' that offer, confirm and tell a write (D464, D465).";
 
 /** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
- * offers a write, one confirms and sends it, two tell what became of it.
+ * offers a rejection, one a take-over and a discard, one confirms and sends, two tell what became of it.
  * @type {readonly { readonly file: string, readonly names: string[] }[]} */
 const WRITERS = [
   { file: "src/operator/Reject.tsx", names: ["prepareReject", "NotOffered", "Prepared"] },
+  { file: "src/operator/Session.tsx", names: ["prepareDiscard", "prepareTakeOver", "NotOffered", "Prepared"] },
   { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
   { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState"] },
   { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate"] },
@@ -566,10 +568,17 @@ const API_INTERNALS = [
   },
   { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's alone, for idAt and sameId (D425, D464)." },
   { module: "origin", names: ["stamp"], owners: ["src/api/provenance.ts"], message: "stamp is provenance.ts's alone: a node is stamped as it is decoded (D425)." },
-  { module: "origin", names: ["originOf"], owners: ["src/api/provenance.ts"], message: "originOf is provenance.ts's idAt's alone: a node's provenance is read where its id is (D425)." },
+  { module: "origin", names: ["originOf"], owners: ["src/api/provenance.ts"], message: "originOf is provenance.ts's alone, for idAt, digestAt and askedAt: a node's provenance is read where what it feeds is (D425, D465)." },
   { module: "provenance", names: ["recorder"], owners: ["src/api/client.ts"], message: "recorder is client.ts's alone: send records a 2xx answer's feeding nodes (D425)." },
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's four flows' alone (D425)." },
-  { module: "provenance", names: ["sameId"], owners: ["src/api/writes.ts"], message: "sameId, which compares a write's answer with what was sent and gives a boolean, is writes.ts's alone (D464)." },
+  { module: "provenance", names: ["digestAt", "askedAt"], owners: ["src/api/curator.ts"], message: "digestAt, a request's digest from a node of an answer, and askedAt, the dataset and the turn a node was asked for in, are curator.ts's alone (D425, D465)." },
+  {
+    module: "provenance",
+    names: ["sameId"],
+    owners: ["src/api/curator.ts", "src/api/verdict.ts"],
+    message: "sameId, which compares two server numbers and gives a boolean, is curator.ts's (the session it holds) and verdict.ts's (a write's answer with what was sent) alone (D464, D465).",
+  },
+  { module: "verdict", names: ["verdictOf", "holdOf"], owners: ["src/api/curator.ts"], message: "What an answer says of a write, and what is kept of a session it gives, is curator.ts's alone to ask, in the step that makes, keeps or drops its hold (D465)." },
   { module: "route", names: ["urlOf", "datasetOf"], owners: ["src/api/client.ts"], message: "a route's URL and dataset are client.ts's alone: no component reads a URL (D425)." },
   { module: "decode", names: ["decode", "revive"], owners: ["src/api/client.ts"], message: "decode is client.ts's alone (D419)." },
   { module: "client", names: ["send"], owners: ["src/api/curator.ts"], message: "send, which sets the operator's credentials, is curator.ts's alone (D423)." },
@@ -645,8 +654,8 @@ const API_INTERNALS = [
   {
     module: "text",
     names: ["sizeOf"],
-    owners: ["src/api/format.tsx"],
-    message: "sizeOf is format.tsx's alone: the one module that shows a number (D430, D464).",
+    owners: ["src/api/format.tsx", "src/api/writes.ts"],
+    message: "sizeOf is format.tsx's, the one module that shows a number, and writes.ts's, which bounds what one confirmation holds, alone (D430, D464, D465).",
   },
   {
     module: "visible",
@@ -663,8 +672,8 @@ const API_INTERNALS = [
   {
     module: "generated/operator-shapes",
     names: ["OPERATOR_SHAPES"],
-    owners: ["src/api/reads.ts", "src/api/writes.ts"],
-    message: "The operator's table is reads.ts's and writes.ts's alone: the catalogue's bundle carries none of it (D462, D464).",
+    owners: ["src/api/reads.ts", "src/api/verdict.ts"],
+    message: "The operator's table is reads.ts's and verdict.ts's alone: the catalogue's bundle carries none of it (D462, D464, D465).",
   },
   {
     module: "generated/operator-shapes",
@@ -675,14 +684,14 @@ const API_INTERNALS = [
   {
     module: "generated/operator-shapes",
     names: ["OPERATOR_WRITES"],
-    owners: ["src/api/writes.ts"],
-    message: "What says that a write was done is writes.ts's alone to read (D464).",
+    owners: ["src/api/verdict.ts"],
+    message: "What says that a write was done is verdict.ts's alone to read (D464, D465).",
   },
   {
     module: "typed",
     names: ["walkWith", "refusalsOf"],
-    owners: ["src/api/reads.ts", "src/api/writes.ts"],
-    message: "walkWith, the walk against another table, and refusalsOf are the operator screens' seams' alone: a public tool's answer is walked by typed.ts (D426, D462, D464).",
+    owners: ["src/api/reads.ts", "src/api/verdict.ts"],
+    message: "walkWith, the walk against another table, and refusalsOf are the operator's reads' and verdict.ts's alone: a public tool's answer is walked by typed.ts (D426, D462, D464, D465).",
   },
   {
     module: "text",
@@ -946,7 +955,7 @@ export default defineConfig(
     },
   },
   ...WRITERS.map(({ file, names }) => /** @satisfies {import("eslint").Linter.Config} */ (/** @type {const} */ ({
-    // The four modules of a write (D464): the index and the write seam, by the names of the module's own
+    // The five modules of a write (D464, D465): the index and the write seam, by the names of the module's own
     // part alone, so that the one module that sends is the one that shows all it sends.
     files: [file],
     rules: {

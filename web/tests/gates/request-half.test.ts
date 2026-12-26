@@ -99,10 +99,14 @@ function exportsOf(checked: Checked, file: string): ts.Symbol[] {
   return checked.checker.getExportsOfModule(symbol);
 }
 
-/** The four flows, pinned whole: each one parameter, a decoded node, and `Promise<Outcome>`, or the
- * `Promise<WriteOutcome>` of the one write a screen sends (D464) (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
+/** The flows that send a node back, pinned whole: each one parameter, a decoded node, and `Promise<Outcome>`, or the
+ * `Promise<WriteOutcome>` of a write a screen sends (D464, D465), and the two questions asked of a node, each a boolean (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
 export const PINNED: Readonly<Record<string, string>> = {
-  takeOver: "(session: JsonOut) => Promise<Outcome>",
+  takeOver: "(session: JsonOut) => Promise<WriteOutcome>",
+  discard: "(listing: JsonOut) => Promise<WriteOutcome>",
+  changes: "(session: JsonOut) => Promise<Outcome>",
+  held: "(node: JsonOut) => boolean",
+  behind: "(node: JsonOut) => boolean",
   rejectProposal: "(proposal: JsonOut) => Promise<WriteOutcome>",
   acceptProposal: "(proposal: JsonOut) => Promise<Outcome>",
   queueAt: "(label: JsonOut) => Promise<Outcome>",
@@ -205,28 +209,36 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(19);
+    expect(members).toBe(21);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's five (D462): its four reads and the door to their closed words; and the
-    // write seam's (D464): what offers, what sends, what became of it, and two constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "wordOf", "prepareReject", "sendPrepared", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(32);
+    // The operator screens' seam's six (D462, D465): its five reads and the door to their closed words; and the
+    // write seam's (D464, D465): what offers each write, what sends one, what became of it, and the constants.
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "wordOf", "prepareReject", "prepareTakeOver", "prepareDiscard", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(38);
     expect(Object.keys(PINS).sort()).toEqual([
       "createCurator(#0)",
       "createCurator(#1)",
       "fates.behind(#0)",
+      "fates.held(#0)",
       "fates.subscribe(#0)",
       "operator.acceptProposal(#0)",
+      "operator.behind(#0)",
       "operator.change(#1)",
+      "operator.changes(#0)",
+      "operator.discard(#0)",
+      "operator.held(#0)",
       "operator.install(#0)",
       "operator.queueAt(#0)",
       "operator.rejectProposal(#0)",
       "operator.subscribe(#0)",
       "operator.takeOver(#0)",
       "operator.unlock(#2)",
+      "prepareDiscard(#0)",
       "prepareReject(#0)",
       "prepareReject(#1)",
+      "prepareTakeOver(#0)",
+      "readChanges(#0)",
       "readDataset(#0)",
       "readQueue(#0)",
       "readQueueAt(#0)",
@@ -268,7 +280,8 @@ describe("(a) the operator client's surface: an allow-list over every place it i
 
   it.each([
     ["an extra handle parameter on acceptProposal", "  readonly acceptProposal: (proposal: JsonOut) => Promise<Outcome>;", "  readonly acceptProposal: (proposal: JsonOut, handle?: string) => Promise<Outcome>;"],
-    ["an extra dataset parameter on takeOver", "  readonly takeOver: (session: JsonOut) => Promise<Outcome>;", "  readonly takeOver: (session: JsonOut, dataset?: string) => Promise<Outcome>;"],
+    ["an extra dataset parameter on takeOver", "  readonly takeOver: (session: JsonOut) => Promise<WriteOutcome>;", "  readonly takeOver: (session: JsonOut, dataset?: string) => Promise<WriteOutcome>;"],
+    ["an extra digest parameter on discard", "  readonly discard: (listing: JsonOut) => Promise<WriteOutcome>;", "  readonly discard: (listing: JsonOut, draft?: string) => Promise<WriteOutcome>;"],
     ["queueAt returning the answer type of exchange", "  readonly queueAt: (label: JsonOut) => Promise<Outcome>;", "  readonly queueAt: (label: JsonOut) => Promise<Outcome | string>;"],
     ["a pinned type that changes its shape (Targets gains a member)", "  readonly document: Listens;\n", "  readonly document: Listens;\n  readonly held?: unknown;\n"],
     ["a pin's place taking another type (unlock's cancel an object)", "  readonly unlock: (token: string, name: string, cancel?: AbortSignal) => Promise<Unlocked>;", "  readonly unlock: (token: string, name: string, cancel?: AbortSignal | { readonly held: unknown }) => Promise<Unlocked>;"],
@@ -583,7 +596,7 @@ describe("(c') what the brand does not stop: the lint refuses an any; ways of mi
   // are examples of the class (TypeScript's unsound variance and overload implementations), not a
   // closed list, and no lint rule is added for them. What holds is structural: a `RequestId` so
   // minted reaches only `routes`, whose route no module outside `src/api/` can send (the index
-  // exports no `exchange`, D426; it carried no credentials, the server answering 401): the operator client has no place that takes one, its four flows taking nodes and building
+  // exports no `exchange`, D426; it carried no credentials, the server answering 401): the operator client has no place that takes one, its flows taking nodes and building
   // the URL and the body inside `src/api/`. The same variance does reach a *box* to a primitive place
   // of the operator client (the last example below: round 3's V2, which showed the earlier wording,
   // "never the operator client", false for boxes), and that is harmless for one reason, held
@@ -618,11 +631,11 @@ describe("(c') what the brand does not stop: the lint refuses an any; ways of mi
   it.each([
     [
       "method-parameter bivariance reaches a box to a primitive place of the operator client",
-      "import { operator } from '../api/operator';\nimport type { ServerNumber } from '../api';\ndeclare const b: ServerNumber;\nconst loose: { read(label: string | ServerNumber): boolean } = { read: operator.holds };\nexport const f = (): boolean => loose.read(b);\n",
+      "import { operator } from '../api/operator';\nimport type { ServerNumber } from '../api';\ndeclare const b: ServerNumber;\nconst loose: { read(dataset: string | ServerNumber): Promise<unknown> } = { read: operator.dataset };\nexport const f = (): Promise<unknown> => loose.read(b);\n",
     ],
     [
       "array covariance reaches a box to a primitive place of the operator client",
-      "import { operator } from '../api/operator';\nimport type { ServerNumber } from '../api';\ndeclare const b: ServerNumber;\nconst labels: string[] = [];\nconst loose: (string | ServerNumber)[] = labels;\nloose.push(b);\nexport const f = (): boolean => operator.holds(labels[0] ?? '');\n",
+      "import { operator } from '../api/operator';\nimport type { ServerNumber } from '../api';\ndeclare const b: ServerNumber;\nconst labels: string[] = [];\nconst loose: (string | ServerNumber)[] = labels;\nloose.push(b);\nexport const f = (): Promise<unknown> => operator.dataset(labels[0] ?? '');\n",
     ],
   ])("the same class reaches a box to the operator client's primitive places, and tsc and the lint pass: %s (harmless: no body reads a box's text, (g))", async (_case, code) => {
     expect(check({ "src/operator/probe-residual.ts": code }).codes("src/operator/probe-residual.ts")).toEqual([]);
@@ -659,8 +672,12 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["decode.ts, idAt", "import { idAt } from './provenance';\nexport const f = idAt;\n", "src/api/decode.ts", true],
     ["operator.ts, idAt", "import { idAt } from './provenance';\nexport const f = idAt;\n", "src/api/operator.ts", true],
     ["writes.ts, idAt", "import { idAt } from './provenance';\nexport const f = idAt;\n", "src/api/writes.ts", true],
-    ["writes.ts, sameId", "import { sameId } from './provenance';\nexport const f = sameId;\n", "src/api/writes.ts", false],
-    ["curator.ts, sameId", "import { sameId } from './provenance';\nexport const f = sameId;\n", "src/api/curator.ts", true],
+    ["verdict.ts, sameId", "import { sameId } from './provenance';\nexport const f = sameId;\n", "src/api/verdict.ts", false],
+    ["curator.ts, sameId", "import { sameId } from './provenance';\nexport const f = sameId;\n", "src/api/curator.ts", false],
+    ["writes.ts, sameId", "import { sameId } from './provenance';\nexport const f = sameId;\n", "src/api/writes.ts", true],
+    ["writes.ts, digestAt", "import { digestAt } from './provenance';\nexport const f = digestAt;\n", "src/api/writes.ts", true],
+    ["verdict.ts, idAt (it compares, and gives no id)", "import { idAt } from './provenance';\nexport const f = idAt;\n", "src/api/verdict.ts", true],
+    ["writes.ts, verdictOf (what an answer says is judged in the step that keeps or drops the hold)", "import { verdictOf } from './verdict';\nexport const f = verdictOf;\n", "src/api/writes.ts", true],
     ["a module of src/api/, sameId", "import { sameId } from './provenance';\nexport const f = sameId;\n", "src/api/probe.ts", true],
     ["a module of src/api/, idAt", "import { idAt } from './provenance';\nexport const f = idAt;\n", "src/api/probe.ts", true],
     ["curator.ts, requestId (MA3: the grammar's one maker is idAt's)", "import { requestId } from './ids';\nexport const f = requestId;\n", "src/api/curator.ts", true],
@@ -713,7 +730,12 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["origin", "originOf", "src/api/provenance.ts"],
     ["provenance", "recorder", "src/api/client.ts"],
     ["provenance", "idAt", "src/api/curator.ts"],
-    ["provenance", "sameId", "src/api/writes.ts"],
+    ["provenance", "digestAt", "src/api/curator.ts"],
+    ["provenance", "askedAt", "src/api/curator.ts"],
+    ["provenance", "sameId", "src/api/curator.ts"],
+    ["provenance", "sameId", "src/api/verdict.ts"],
+    ["verdict", "verdictOf", "src/api/curator.ts"],
+    ["verdict", "holdOf", "src/api/curator.ts"],
     ["route", "urlOf", "src/api/client.ts"],
     ["route", "datasetOf", "src/api/client.ts"],
     ["decode", "decode", "src/api/client.ts"],
@@ -737,13 +759,14 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["typed", "runAnalysis", "src/api/document.ts"],
     ["datatypes", "DATATYPES", "src/api/document.ts"],
     ["typed", "walkWith", "src/api/reads.ts"],
-    ["typed", "walkWith", "src/api/writes.ts"],
+    ["typed", "walkWith", "src/api/verdict.ts"],
     ["typed", "refusalsOf", "src/api/reads.ts"],
-    ["typed", "refusalsOf", "src/api/writes.ts"],
+    ["typed", "refusalsOf", "src/api/verdict.ts"],
     ["text", "wholeJson", "src/api/writes.ts"],
     ["text", "wholeText", "src/api/writes.ts"],
     ["text", "wholeName", "src/api/curator.ts"],
     ["text", "sizeOf", "src/api/format.tsx"],
+    ["text", "sizeOf", "src/api/writes.ts"],
     ["text", "memberIn", "src/api/reads.ts"],
     ["link", "link", "src/api/reads.ts"],
     ["link", "linkedOf", "src/api/reads.ts"],
@@ -751,8 +774,8 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["operator", "operator", "src/api/reads.ts"],
     ["operator", "operator", "src/api/writes.ts"],
     ["generated/operator-shapes", "OPERATOR_SHAPES", "src/api/reads.ts"],
-    ["generated/operator-shapes", "OPERATOR_SHAPES", "src/api/writes.ts"],
-    ["generated/operator-shapes", "OPERATOR_WRITES", "src/api/writes.ts"],
+    ["generated/operator-shapes", "OPERATOR_SHAPES", "src/api/verdict.ts"],
+    ["generated/operator-shapes", "OPERATOR_WRITES", "src/api/verdict.ts"],
     ["generated/operator-shapes", "OPERATOR_READS", "src/api/reads.ts"],
     ["generated/operator-shapes", "OPERATOR_VOCABULARIES", "src/api/reads.ts"],
   ];
@@ -923,6 +946,9 @@ describe("(g) one function reads a box's text, and no member of the operator cli
     expect(found).toContain("@typescript-eslint/no-restricted-imports");
   });
 
+  /** `curator.ts`'s import of `provenance.ts`, whatever it names (a mutant adds the feeds to it). */
+  const PROVENANCE_IMPORT = /^import \{[^}]*\} from "\.\/provenance";$/mu;
+
   /** A member that hands `idAt` a feed of its own (round 4's Y1: a spread of a `FEEDS` row with another
    * member to read returned a proposal's `value` as an id); `idAt` takes a position's name. */
   const hands = (feed: string): string =>
@@ -930,7 +956,7 @@ describe("(g) one function reads a box's text, and no member of the operator cli
       'import { isServerNumber, type ServerNumber } from "./box";',
       "readonly firstValue: (dataset: string) => Promise<string>;",
       `    async firstValue(dataset) {\n      const outcome = await read(() => routes.queue({ dataset }, {}));\n      const list = outcome.kind === "answer" ? member(outcome.body, "proposals") : undefined;\n      const found = idAt(isList(list) ? (list[0] ?? null) : null, ${feed}, era);\n      return typeof found === "string" ? "" : String(found.id);\n    },`,
-    ).replace('import { idAt } from "./provenance";', 'import { FEEDS, idAt } from "./provenance";');
+    ).replace(PROVENANCE_IMPORT, (found) => found.replace("import { ", "import { FEEDS, "));
 
   it.each([
     ["Y1 a spread of a feed with another member to read", '{ ...FEEDS["path:proposal"], read: "value" }'],
@@ -1020,9 +1046,9 @@ function held(text: string): { exports: string[]; imports: string[]; uses: Recor
 }
 
 const HELD = {
-  exports: ["FEEDS", "Fed", "Feed", "FeedName", "Refusal", "Tag", "idAt", "nodesAt", "recorder", "sameId"],
-  imports: ["./box:ServerNumber", "./box:isServerNumber", "./box:textOf", "./ids:RequestId", "./ids:requestId", "./json:JsonOut", "./origin:originOf", "./origin:stamp", "./route:OperationId"],
-  uses: { textOf: ["<call in idIn>"], requestId: ["<call in idIn>"], originOf: ["<call in idAt>"], idIn: ["<call in sameId>", "<call in sameId>", "<call in idAt>"] },
+  exports: ["DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "askedAt", "digestAt", "idAt", "nodesAt", "pathsOf", "recorder", "sameId"],
+  imports: ["./box:ServerNumber", "./box:isServerNumber", "./box:textOf", "./ids:RequestId", "./ids:requestId", "./json:JsonOut", "./origin:Origin", "./origin:originOf", "./origin:stamp", "./route:OperationId"],
+  uses: { textOf: ["<call in idIn>"], requestId: ["<call in idIn>"], originOf: ["<call in fedBy>", "<call in askedAt>"], idIn: ["<call in sameId>", "<call in sameId>", "<call in idAt>"] },
 };
 
 describe("(h) provenance.ts is held exactly: its exports, its imports and its one call of each reader of a box (m14 of round 4)", () => {
@@ -1030,8 +1056,8 @@ describe("(h) provenance.ts is held exactly: its exports, its imports and its on
     expect(held(PROVENANCE_TEXT)).toEqual(HELD);
   });
 
-  it("its run-time exports are FEEDS, idAt, nodesAt, recorder and sameId, and no others", () => {
-    expect(Object.keys(provenance).sort()).toEqual(["FEEDS", "idAt", "nodesAt", "recorder", "sameId"]);
+  it("its run-time exports are the two tables of feeds, the digests' form and seven functions, and no others", () => {
+    expect(Object.keys(provenance).sort()).toEqual(["DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "askedAt", "digestAt", "idAt", "nodesAt", "pathsOf", "recorder", "sameId"]);
   });
 
   it("sameId compares two boxes' ids and gives a boolean, true for the same request id alone", () => {
@@ -1058,7 +1084,7 @@ describe("(h) provenance.ts is held exactly: its exports, its imports and its on
     ["P1d textOf re-exported from the box", `${PROVENANCE_TEXT}\nexport { textOf as digits } from "./box";\n`, "digits"],
     ["P1e requestId exported as a constant", `${PROVENANCE_TEXT}\nexport const make = requestId;\n`, "make"],
     ["P1f originOf exported through a wrapper", `${PROVENANCE_TEXT}\nexport const wherefrom = (node: JsonOut) => originOf(node);\n`, "wherefrom"],
-    ["P1g a second call of textOf in idAt", PROVENANCE_TEXT.replace("const id = idIn(found);", "const id = idIn(found);\n  void textOf(found);"), "textOf"],
+    ["P1g a second call of textOf in idAt", PROVENANCE_TEXT.replace("const id = idIn(fed.found);", "const id = idIn(fed.found);\n  void textOf(fed.found);"), "textOf"],
     ["P1i an id given by a wrapper", PROVENANCE_TEXT.replace("export type Refusal =", "function anId(number: ServerNumber): RequestId | null {\n  return idIn(number);\n}\n\nexport type Refusal ="), "idIn"],
     ["P1j sameId reading the text itself", PROVENANCE_TEXT.replace("idIn(b) === id", "textOf(b) === id"), "textOf"],
     ["P1h a namespace import of the box", PROVENANCE_TEXT.replace(BOX_IMPORT_LINE, `${BOX_IMPORT_LINE}\nimport * as everything from "./box";\nexport const all = everything;`), "all"],
@@ -1090,11 +1116,20 @@ describe("(e) the launder routes into the four flows are compile or lint errors"
 
 // ---------------------------------------------------------------------------------------------
 
-describe("(f) FEEDS is classes.json's from (m16)", () => {
+describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's (D465)", () => {
   const classes = JSON.parse(readFileSync(path.join(WEB, "src/api/classes.json"), "utf8")) as { adapter_fed: { from: Record<string, unknown> } };
 
   it("the five positions with a feed, and the same feeds", () => {
     const fed = Object.fromEntries(Object.entries(classes.adapter_fed.from).filter(([, feed]) => feed !== null));
     expect(fed).toEqual(FEEDS);
+  });
+
+  it("the four digests with a feed, and the same feeds; a position without one says why, and until when", () => {
+    const digests = JSON.parse(readFileSync(path.join(WEB, "src/api/digests.json"), "utf8")) as { positions: string[]; from: Record<string, unknown>; until: Record<string, string> };
+    const fed = Object.fromEntries(Object.entries(digests.from).filter(([, feed]) => feed !== null));
+    expect(fed).toEqual(provenance.TEXT_FEEDS);
+    expect(Object.keys(fed)).toHaveLength(4);
+    expect(Object.keys(digests.from).sort()).toEqual([...digests.positions].sort());
+    expect([...Object.keys(fed), ...Object.keys(digests.until)].sort()).toEqual([...digests.positions].sort());
   });
 });

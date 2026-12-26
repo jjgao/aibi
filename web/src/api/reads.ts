@@ -2,9 +2,10 @@
  * The operator screens' seam (D462): the one module of `src/api/`, beside the index, that a module of
  * `src/operator/` other than the shell may import (a lint row, the import-graph test). It gives the
  * operator's reads alone: the datasets (`readDatasets`), a dataset's state (`readDataset`), its
- * queue (`readQueue`) and the queue as of a release (`readQueueAt`), and the door to their closed
+ * queue (`readQueue`), the queue as of a release (`readQueueAt`) and what its open session's draft changes
+ * (`readChanges`, D465), and the door to their closed
  * words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its four reads
+ * a raw body or a refusal's raw code: it names the client only to call one of its five reads
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -17,20 +18,22 @@
  * - `unreadable`: an answer that is neither, and nothing of it;
  * - `locked`, with why: the client is locked, or the answer locked it (nothing of it is given);
  * - `unknown`, with the client's reason: no answer that can be read came;
- * - `unsent`, with what the client refused before sending. `readQueueAt` checks its label before it
- *   looks at the lock, so a label read before a lock is `unsent` (`stale`) on a locked client, not
+ * - `unsent`, with what the client refused before sending. `readQueueAt` and `readChanges` check their node
+ *   before they look at the lock, so one read before a lock is `unsent` (`stale`) on a locked client, not
  *   `locked`.
  *
- * **The queue as of a release** sends an id back, so it takes the boxed element of a dataset state's
- * `labels[]` and nothing else. As an answer is walked, each boxed node at a path that feeds a request
- * id (`provenance.ts`'s `FEEDS`) is linked to the decoded node it was made from (`link.ts`), and
- * `readQueueAt` hands the client that node, `null` for a value that has none: the client's own check
+ * **The queue as of a release and a draft's changes** send an id or a digest back, so each takes the boxed
+ * node it is read from and nothing else: an element of a dataset state's `labels[]`, and its `session`. As an
+ * answer is walked, each boxed node at a path the client stamps (`provenance.ts`'s `pathsOf`: a feed's, or
+ * the root) is linked to the decoded node it was made from (`link.ts`), and
+ * the read hands the client that node, `null` for a value that has none: the client's own check
  * (D425: `node`, `origin`, `stale`, `member`, `id`) decides, and names the dataset by the node's
  * origin. A dataset of the list (`readDatasets`) is no dataset's state: its labels are not linked,
  * because D425 records no origin there, and are refused as `node`.
  *
- * A queue's own node is linked too, for `writes.ts` alone (D464): it holds that the proposal it is given to
- * reject is one of the queue it is shown with.
+ * The roots are linked for `writes.ts` (D464, D465): it holds that the proposal it is given to
+ * reject is one of the queue it is shown with, asks of a state or a listing whether it is behind a write,
+ * and sends a discard from the listing it shows.
  *
  * This module imports the page's operator client, so it is the operator entry's alone, as its table is
  * (the build's gate).
@@ -41,7 +44,7 @@ import { OPERATOR_READS, OPERATOR_SHAPES, OPERATOR_VOCABULARIES } from "./genera
 import type { JsonOut } from "./json";
 import { link, linkedOf } from "./link";
 import { operator } from "./operator";
-import { type Feed, FEEDS, nodesAt } from "./provenance";
+import { nodesAt, pathsOf } from "./provenance";
 import type { ServerText } from "./box";
 import { type DatasetId, memberIn } from "./text";
 import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
@@ -54,6 +57,9 @@ export type ReadAnswer<O extends ReadOperation> = Boxed<operations[O]["responses
 
 /** A release of a dataset, as its state lists it: what `readQueueAt` takes. */
 export type ReleaseLabel = ReadAnswer<"dataset_state">["labels"][number];
+
+/** The open session of a dataset, as its state gives it: what `readChanges` takes. */
+export type OpenSession = NonNullable<ReadAnswer<"dataset_state">["session"]>;
 
 /** A read's outcome. */
 export type ReadOutcome<T> =
@@ -72,15 +78,10 @@ function isRead<O extends ReadOperation>(_operation: O, value: unknown): value i
   return typeof value === "object" && value !== null;
 }
 
-/** A 200's body, walked and boxed, each boxed node at a path the operation feeds linked to the
+/** A 200's body, walked and boxed, each boxed node at a path the client stamps linked to the
  * decoded node it was made from. */
 function walked<O extends ReadOperation>(operation: O, body: JsonOut): ReadOutcome<ReadAnswer<O>> {
-  const feeds: readonly Feed[] = Object.values(FEEDS);
-  const feeding = new Map<object, JsonOut>(feeds.filter((feed) => feed.operation === operation).flatMap((feed) => nodesAt(body, feed.path).map((node) => [node, node] as const)));
-  if (operation === "queue" && typeof body === "object" && body !== null) {
-    // The queue itself, which names the dataset and the release a write to one of its proposals shows (D464).
-    feeding.set(body, body);
-  }
+  const feeding = new Map<object, JsonOut>(pathsOf(operation).flatMap((path) => nodesAt(body, path).map((node) => [node, node] as const)));
   const made = (record: object, from: object): void => {
     const node = feeding.get(from);
     if (node !== undefined) {
@@ -128,6 +129,12 @@ export async function readQueue(dataset: DatasetId): Promise<ReadOutcome<ReadAns
  * (`readDataset`'s), and the dataset is the one that state was read from. */
 export async function readQueueAt(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"queue">>> {
   return outcomeOf("queue", await operator.queueAt(linkedOf(label)));
+}
+
+/** What a dataset's open session changes, by its draft (D463): `session` is a dataset state's own
+ * (`readDataset`'s). The first page, which is all of it where the answer has no `next`. */
+export async function readChanges(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>> {
+  return outcomeOf("session_changes", await operator.changes(linkedOf(session)));
 }
 
 /** The name of a closed vocabulary of the reads' answers, by its place in the document. */

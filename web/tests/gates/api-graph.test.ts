@@ -52,7 +52,7 @@ const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
 /** The four modules of a write (D464). */
-const WRITERS = ["Reject.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
+const WRITERS = ["Reject.tsx", "Session.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -150,7 +150,7 @@ function namers(declaration: ts.Declaration): string[] {
 }
 
 /** What a file outside `src/api/` may import of it: the index; for the operator entry's shell the
- * page's operator client too (D423), for the four modules of a write the write seam (D464), for every other
+ * page's operator client too (D423), for the five modules of a write the write seam (D464, D465), for every other
  * module of it, a new one included, the screens' seam, whose exports read alone (D462), and for the harness the oracle and the operator client. */
 function allowedTargets(file: string): string[] {
   if (file.startsWith(`${HARNESS}/`)) {
@@ -268,7 +268,11 @@ describe("the internals are named where they belong alone", () => {
     ["origin.ts", "originOf", ["src/api/origin.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "recorder", ["src/api/client.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "idAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
-    ["provenance.ts", "sameId", ["src/api/provenance.ts", "src/api/writes.ts"]],
+    ["provenance.ts", "sameId", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/verdict.ts"]],
+    ["provenance.ts", "digestAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "askedAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["verdict.ts", "verdictOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
+    ["verdict.ts", "holdOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
     ["route.ts", "urlOf", ["src/api/client.ts", "src/api/route.ts"]],
     ["route.ts", "datasetOf", ["src/api/client.ts", "src/api/route.ts"]],
     ["decode.ts", "decode", ["src/api/client.ts", "src/api/decode.ts"]],
@@ -293,19 +297,21 @@ describe("the internals are named where they belong alone", () => {
     ["datatypes.ts", "DATATYPES", ["src/api/datatypes.ts", "src/api/document.ts"]],
     ["datatypes.ts", "LEFT_OUT", ["src/api/datatypes.ts"]],
     ["operator.ts", "operator", ["src/api/operator.ts", "src/api/reads.ts", "src/api/writes.ts", "src/harness/Harness.tsx", "src/operator/Shell.tsx"]],
-    ["typed.ts", "walkWith", ["src/api/reads.ts", "src/api/typed.ts", "src/api/writes.ts"]],
-    ["typed.ts", "refusalsOf", ["src/api/reads.ts", "src/api/typed.ts", "src/api/writes.ts"]],
+    ["typed.ts", "walkWith", ["src/api/reads.ts", "src/api/typed.ts", "src/api/verdict.ts"]],
+    ["typed.ts", "refusalsOf", ["src/api/reads.ts", "src/api/typed.ts", "src/api/verdict.ts"]],
     ["text.tsx", "memberIn", ["src/api/reads.ts", "src/api/text.tsx"]],
     ["text.tsx", "wholeJson", ["src/api/text.tsx", "src/api/writes.ts"]],
     ["text.tsx", "wholeText", ["src/api/text.tsx", "src/api/writes.ts"]],
     ["text.tsx", "wholeName", ["src/api/curator.ts", "src/api/text.tsx"]],
     ["text.tsx", "WholeValue", ["src/api/text.tsx"]],
-    ["text.tsx", "sizeOf", ["src/api/format.tsx", "src/api/text.tsx"]],
+    ["text.tsx", "sizeOf", ["src/api/format.tsx", "src/api/text.tsx", "src/api/writes.ts"]],
     ["link.ts", "link", ["src/api/link.ts", "src/api/reads.ts"]],
     ["link.ts", "linkedOf", ["src/api/link.ts", "src/api/reads.ts", "src/api/writes.ts"]],
-    ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts", "src/api/writes.ts"]],
-    ["generated/operator-shapes.ts", "OPERATOR_WRITES", ["src/api/generated/operator-shapes.ts", "src/api/writes.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts", "src/api/verdict.ts"]],
+    ["generated/operator-shapes.ts", "OPERATOR_WRITES", ["src/api/generated/operator-shapes.ts", "src/api/verdict.ts"]],
     ["writes.ts", "prepareReject", ["src/api/writes.ts", "src/operator/Reject.tsx"]],
+    ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
+    ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
     ["writes.ts", "fates", ["src/api/writes.ts", "src/operator/Fate.tsx", "src/operator/LockedFate.tsx"]],
     ["writes.ts", "SLOW_MS", ["src/api/writes.ts"]],
@@ -410,6 +416,7 @@ const EXPORTS = [
   "BoxedMap",
   "BoxedRefusals",
   "BoxedSegment",
+  "ChangesHere",
   "Choice",
   "ClientError",
   "CohortDraft",
@@ -646,6 +653,10 @@ describe("src/api/index.ts", () => {
       "({ whole }: { readonly whole: WholeValue; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
       "a whole value's size (D464), as an element: a count the page made of the values and the characters it shows beside it, every one of them, never a server number",
     ],
+    ChangesHere: [
+      "({ listing }: { readonly listing: DraftPage; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
+      "how many of a draft's changes one page of the server's answer lists (D465), as an element: a count the page made of a list it shows whole, never a server number and none of what the list holds",
+    ],
     shownWhole: [
       "(whole: WholeValue): WholeShown",
       "what a whole value holds (D464), src/layout/'s alone by lint: a box the server sent, or a JSON value's tree as jsonOf gives it, with no rest; it reads no number of the value",
@@ -827,7 +838,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(19);
+    expect(walked.members).toBe(21);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -841,7 +852,7 @@ describe("src/api/index.ts", () => {
 
 /** The modules a module outside `src/api/` may import (the app's import rules: the index; the
  * operator entry's `operator.ts` (its shell), `reads.ts` (its screens, D462) and `writes.ts` (a write's
- * four modules, D464); the harness's `oracle.ts` and `operator.ts`). */
+ * five modules, D464, D465); the harness's `oracle.ts` and `operator.ts`). */
 const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts", "src/api/writes.ts"];
 
 /** Each value an exported module gives, by its name (a namespace's members by theirs). */
@@ -930,6 +941,10 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "({ whole }: { readonly whole: WholeValue; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
     "a whole value's size (D464), as an element (a NUMBER_PINS row too): how many values and characters stand in the box after it, never a text of it",
   ],
+  ChangesHere: [
+    "({ listing }: { readonly listing: DraftPage; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
+    "how many of a draft's changes one page of the server's answer lists (D465), as an element (a NUMBER_PINS row too): a count, never a text of a change",
+  ],
   shownWhole: [
     "(whole: WholeValue): WholeShown",
     "what a whole value holds (D464), src/layout/'s alone by lint: the boxes the server sent, for Whole.tsx to show uncut (a NUMBER_PINS row too)",
@@ -957,15 +972,16 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
     "shows a server number by its exact source text (D430): its props hold the box, never its digits, which a module-private context hands to the digits as they render; a detached root's textContent reads them by deliberate code (D419's boundary; react-dom/client entry-only, D429)",
   "index.ts:RetryAfter(): ReactElement (an unlisted library type)": "a refusal's Retry-After in whole seconds (D430): a count the client parsed from a header, shown, never a server number",
   "index.ts:WholeSize(): ReactElement (an unlisted library type)": "a whole value's size (D464): a count the page made of what it shows beside it, never a server number or a text",
+  "index.ts:ChangesHere(): ReactElement (an unlisted library type)": "how many changes one page of a draft's lists (D465): a count the page made of a list it shows whole, never a server number or a text",
   "index.ts:listOf().more: ReactElement (an unlisted library type)":
     "\"and N more\" for D312's lists alone (D430): a count the page made of the members the server sent, every one disclosed, never of a list §8.4 governs",
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
   ...Object.fromEntries<string>(
-    ["acceptProposal", "change", "dataset", "datasets", "discard", "open", "publish", "queue", "queueAt", "rejectProposal", "takeOver", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+    ["acceptProposal", "change", "changes", "dataset", "datasets", "open", "publish", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+      // The three writes a screen sends give no body and no code (`WriteOutcome`, D464, D465): their refusals are boxed.
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
-      // A rejection's outcome (`WriteOutcome`, D464) gives no codes: `writes.ts` reads its refusals by the walk.
-      ...(member === "rejectProposal" ? [] : [[`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"] as const]),
+      [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
     ]),
   ),
   "operator.ts:operator.unlock()<0>.codes<0>: string": "the operator side stays raw (D426): an unlock's refusal codes, read against the shell's fixed vocabulary",

@@ -60,7 +60,7 @@ describe("no text of an operator's answer is ever more than text", () => {
 
   it("a dataset's state, and its session beside a queue", async () => {
     const state = boxed("dataset_state", JSON.stringify(STATE));
-    for (const make of [(value: typeof state) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />, (value: typeof state) => <Session state={value} />]) {
+    for (const make of [(value: typeof state) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />, (value: typeof state) => <Session state={value} />]) {
       const swept = await leafSweep(state, make, OWN, CLASSES, HOSTILE);
       expect(swept.problems).toEqual([]);
       expect(swept.leaves).toBe(8);
@@ -111,7 +111,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
     const queue = boxed("queue", QUEUE);
     const places = [
       ...(await placesOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)),
-      ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />)),
+      ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />)),
       ...(await placesOf(state, (value) => <Session state={value} />)),
       ...(await placesOf(queue, (value) => <Queue answer={value} asOf />)),
     ];
@@ -160,7 +160,7 @@ describe("what is shown whole and what is cut", () => {
     const queue = boxed("queue", QUEUE);
     const STATE_SHOWN = ["dataset: whole", "labels/0/manifest: whole", "labels/0/status: cut", "labels/1/manifest: whole", "labels/1/status: cut", "session/opened_by: cut"];
     expect(await lengthsOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)).toEqual(STATE_SHOWN.map((at) => `datasets/0/${at}`));
-    expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />)).toEqual(STATE_SHOWN);
+    expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />)).toEqual(STATE_SHOWN);
     expect(await lengthsOf(state, (value) => <Session state={value} />)).toEqual(["session/opened_by: cut"]);
     const shown = await lengthsOf(queue, (value) => <Queue answer={value} asOf />);
     // Every position the queue shows (the same as the spoof's above), and those of them that are whole.

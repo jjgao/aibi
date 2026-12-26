@@ -1,8 +1,9 @@
 /**
- * The request half by provenance (D425): the four flows of the operator's client that send an id
- * back (`takeOver`, `rejectProposal`, `acceptProposal`, `queueAt`), against the server's own answers
+ * The request half by provenance (D425, D465): the flows of the operator's client that send an id or a
+ * digest back (`takeOver`, `rejectProposal`, `acceptProposal`, `queueAt`, `changes`; `discard`, which asks for
+ * more, is `session-hold.test.ts`'s), against the server's own answers
  * (`tests/fixtures/operator-answers.json`, which a core test holds to the server). Whole domains:
- * every node of every answer, read every way the client reads one, at each of the four flows, is
+ * every node of every answer, read every way the client reads one, at each of the flows, is
  * either sent from exactly its feed or refused, sending nothing, with the reason the oracle (the
  * test's own walk of the raw JSON) gives; every copy of a node is refused as no node; every spelling
  * of an id the grammar does not take is refused, through the decoder and on the grammar alone.
@@ -22,7 +23,9 @@ import * as routes from "../../src/api/generated/routes";
 import { isRequestIdText, requestId } from "../../src/api/ids";
 import type { JsonOut } from "../../src/api/json";
 import { type Origin, originOf, stamp, UNSTAMPABLE } from "../../src/api/origin";
-import { FEEDS, idAt, nodesAt, type Refusal, recorder } from "../../src/api/provenance";
+import { digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS } from "../../src/api/provenance";
+import { kindOf } from "../../src/api/text";
+import { holds } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -59,6 +62,7 @@ const QUEUE = fixture("GET", "/operator/datasets/d/queue");
 const QUEUE_2 = fixture("GET", "/operator/datasets/d/queue?release=2");
 const WITHDRAWN = fixture("GET", "/operator/datasets/d/queue?release=1");
 const DATASETS = fixture("GET", "/operator/datasets");
+const CHANGES = fixture("GET", `/operator/datasets/d/session/changes?draft=${(JSON.parse(STATE.body) as { session: { draft: string } }).session.draft}`);
 const TOOL = fixture("POST", "/api/tools/curation_queue");
 
 type Raw = null | boolean | number | string | Raw[] | { [member: string]: Raw };
@@ -94,8 +98,11 @@ function refusal(code: string): unknown {
   return { refusals: [{ code, path: null, message: [{ text: "words" }], alternatives: [] }] };
 }
 
-/** The default server: the fixtures at their paths (any dataset's state and queue are `d`'s), and
- * an answer of each write the four flows make. */
+/** An answer of `d`'s, saying that it is another dataset's. */
+const named = (answer: string, dataset: string): string => answer.replace('"dataset":"d"', `"dataset":"${dataset}"`);
+
+/** The default server: the fixtures at their paths (any other dataset's state and queue are `d`'s, under its
+ * own name), and an answer of each write the flows make. */
 function server(request: Sent): Reply {
   const key = `${request.method} ${request.url}`;
   const found = overrides[key];
@@ -111,12 +118,16 @@ function server(request: Sent): Reply {
     }
   }
   let match = /^GET \/operator\/datasets\/([a-z]+)$/u.exec(key);
-  if (match !== null) {
-    return text(200, STATE.body);
+  if (match?.[1] !== undefined) {
+    return text(200, named(STATE.body, match[1]));
   }
   match = /^GET \/operator\/datasets\/([a-z]+)\/queue(?:\?release=[0-9]+)?$/u.exec(key);
-  if (match !== null) {
-    return text(200, QUEUE.body);
+  if (match?.[1] !== undefined) {
+    return text(200, named(QUEUE.body, match[1]));
+  }
+  match = /^GET \/operator\/datasets\/([a-z]+)\/session\/changes\?draft=sha256%3A[0-9a-f]{64}$/u.exec(key);
+  if (match?.[1] !== undefined) {
+    return text(200, named(CHANGES.body, match[1]));
   }
   match = /^POST \/operator\/datasets\/([a-z]+)\/session\/take-over$/u.exec(key);
   if (match?.[1] !== undefined) {
@@ -203,11 +214,15 @@ function pick(value: JsonOut, ...keys: (string | number)[]): JsonOut {
 
 const INVALID = (what: string): Outcome => ({ kind: "invalid", what }) as Outcome;
 
-type Method = "takeOver" | "rejectProposal" | "acceptProposal" | "queueAt";
+type Method = "takeOver" | "rejectProposal" | "acceptProposal" | "queueAt" | "changes";
 
-/** An outcome as `method` gives it: a rejection's says what is known of the write (`WriteOutcome`, D464). */
+/** The flows of the writes a screen sends, among them. */
+const SCREENED: readonly Method[] = ["takeOver", "rejectProposal"];
+
+/** An outcome as `method` gives it: a write's that a screen sends says what is known
+ * of it (`WriteOutcome`, D464, D465). */
 function given(method: Method, outcome: Outcome): Outcome | WriteOutcome {
-  if (method !== "rejectProposal") {
+  if (!SCREENED.includes(method)) {
     return outcome;
   }
   switch (outcome.kind) {
@@ -218,27 +233,37 @@ function given(method: Method, outcome: Outcome): Outcome | WriteOutcome {
     case "unknown":
       return { kind: "unknown" };
     case "answer":
-      return { kind: "answered", status: outcome.status, body: outcome.body };
+      return { kind: "done" };
     case "refused":
-      return { kind: "refused", status: outcome.status, body: outcome.body, retryAfter: outcome.retryAfter };
+      throw new Error("a refusal is compared by its code");
   }
 }
 
-/** Whether the server's answer is the outcome: a 2xx. */
-const answered = (outcome: Outcome | WriteOutcome): boolean => outcome.kind === "answer" || outcome.kind === "answered";
-const METHODS: readonly Method[] = ["takeOver", "rejectProposal", "acceptProposal", "queueAt"];
+/** The codes of an outcome's refusals: an `Outcome`'s, or a `WriteOutcome`'s, whose texts are boxed. */
+function codesOf(outcome: Outcome | WriteOutcome): readonly (string | null)[] {
+  if (outcome.kind !== "refused") {
+    return [];
+  }
+  return "codes" in outcome ? outcome.codes : outcome.refusals.map((refusal) => kindOf(refusal.code, "RefusalCode"));
+}
 
-/** Each flow's feed, as the plan names it (`classes.json`'s `from`, which a gate holds equal to
- * `FEEDS`): the oracle the grid compares with. */
+/** Whether the server's answer is the outcome: a 2xx, a write's saying that it was done. */
+const answered = (outcome: Outcome | WriteOutcome): boolean => outcome.kind === "answer" || outcome.kind === "done";
+const METHODS: readonly Method[] = ["takeOver", "rejectProposal", "acceptProposal", "queueAt", "changes"];
+
+/** Each flow's feed, as the plan names it (`classes.json`'s and `digests.json`'s `from`, which gates hold
+ * equal to `FEEDS` and `TEXT_FEEDS`): the oracle the grid compares with. */
 const FEED_OF: Readonly<Record<Method, { readonly operation: string; readonly path: string; readonly read: string }>> = {
   takeOver: { operation: "dataset_state", path: "session", read: "session" },
   rejectProposal: { operation: "queue", path: "proposals[]", read: "id" },
   acceptProposal: { operation: "queue", path: "proposals[]", read: "id" },
   queueAt: { operation: "dataset_state", path: "labels[]", read: "label" },
+  changes: { operation: "dataset_state", path: "session", read: "draft" },
 };
 
-/** Every path a flow's feed records for an operation, by the oracle. */
-const RECORDED: Readonly<Record<string, readonly string[]>> = { dataset_state: ["session", "labels[]"], queue: ["proposals[]"] };
+/** Every path an operation's answer is recorded at, by the oracle: the feeds', and the answer itself (D465),
+ * whose dataset and turn the screens ask of. */
+const RECORDED: Readonly<Record<string, readonly string[]>> = { dataset_state: ["", "session", "labels[]"], queue: ["", "proposals[]"] };
 
 /** Every object a decoded value holds (records, lists and boxes, the root included), each with its
  * path (`a.b[]`) and the raw JSON at the same place (the oracle's own parse). */
@@ -291,6 +316,8 @@ function expected(method: Method, raw: Raw, dataset: string): { readonly method:
       };
     case "queueAt":
       return { method: "GET", url: `/operator/datasets/${dataset}/queue?release=${scalar("label")}`, body: (found) => found === null };
+    case "changes":
+      return { method: "GET", url: `/operator/datasets/${dataset}/session/changes?draft=${encodeURIComponent(scalar("draft"))}`, body: (found) => found === null };
   }
 }
 
@@ -311,7 +338,7 @@ interface Reading {
 }
 
 const READINGS: readonly Reading[] = [
-  { name: "the dataset state, by dataset()", accepts: 3, raw: STATE.body, operation: "dataset_state", bySend: true, status: 200, read: async (client) => body(await client.dataset("d")) },
+  { name: "the dataset state, by dataset()", accepts: 4, raw: STATE.body, operation: "dataset_state", bySend: true, status: 200, read: async (client) => body(await client.dataset("d")) },
   { name: "the queue, by queue()", accepts: 4, raw: QUEUE.body, operation: "queue", bySend: true, status: 200, read: async (client) => body(await client.queue("d")) },
   {
     name: "the queue as of label 2, by queueAt()", accepts: 4,
@@ -431,7 +458,7 @@ describe("every node of every answer, at each flow: sent from its feed alone (D4
   });
 
   it("the grid's oracle names the feeds FEEDS records, and the flows' feeds are FEEDS' (the oracle is no copy of a mutant)", () => {
-    expect(FEED_OF).toEqual({ takeOver: FEEDS["TakeOver.session"], rejectProposal: FEEDS["path:proposal"], acceptProposal: FEEDS["Accept.proposal"], queueAt: FEEDS["query:release"] });
+    expect(FEED_OF).toEqual({ takeOver: FEEDS["TakeOver.session"], rejectProposal: FEEDS["path:proposal"], acceptProposal: FEEDS["Accept.proposal"], queueAt: FEEDS["query:release"], changes: TEXT_FEEDS["query:draft"] });
   });
 });
 
@@ -439,7 +466,7 @@ describe("every node of every answer, at each flow: sent from its feed alone (D4
 // The sanctioned flows, exactly.
 
 describe("the four flows send what the plan says, and nothing of the caller's", () => {
-  it("takeOver sends the session's id and its draft (not its base), stores the handle, and gives the answer without it (m12, MB1)", async () => {
+  it("takeOver sends the session's id and its draft (not its base), stores the handle, and says that it was done and nothing of the answer (m12, MB1, D465)", async () => {
     const { client } = await unlocked();
     expect(RAW_STATE.session.base).not.toBe(RAW_STATE.session.draft);
     const state = body(await client.dataset("d"));
@@ -449,10 +476,8 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
       ["POST", "/operator/datasets/d/session/take-over", `{"session":${String(RAW_STATE.session.session)},"expected":"${SESSION_DRAFT}"}`],
     ]);
     expect(sent.at(-1)?.headers).toMatchObject({ authorization: `Bearer ${TOKEN}`, "aibi-operator": NAME, "aibi-csrf": CSRF, "content-type": "application/json" });
-    expect(outcome.kind).toBe("answer");
-    expect(Object.keys(body(outcome) as object)).toEqual(["dataset", "session", "base", "draft"]);
-    expect(JSON.stringify(Object.entries(body(outcome) as object).filter(([key]) => key !== "session"))).not.toContain("ses_");
-    expect(client.holds("d")).toBe(true);
+    expect(outcome).toStrictEqual({ kind: "done" });
+    expect(await holds(client, "d")).toBe(true);
     // The handle and the draft are the take-over's: a change sends them.
     expect((await client.change("d", [{ op: "confirm", descriptor: "t" }])).kind).toBe("answer");
     expect(sent.at(-1)?.body).toBe(`{"handle":"${HANDLE}","expected":"${SESSION_DRAFT}","edits":[{"op":"confirm","descriptor":"t"}]}`);
@@ -461,18 +486,26 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
   it("takeOver's dataset is the route's the node was read from, never the answer's member or an argument (m2)", async () => {
     const { client } = await unlocked();
     const state = body(await client.dataset("e"));
-    expect(pick(state, "dataset")).toBe("d");
-    await client.takeOver(pick(state, "session"));
+    expect(await client.takeOver(pick(state, "session"))).toEqual({ kind: "done" });
     expect(sent.at(-1)?.url).toBe("/operator/datasets/e/session/take-over");
-    expect([client.holds("e"), client.holds("d")]).toEqual([true, false]);
-    // A queue that says it is another dataset's feeds no write (D464): nothing of it is sent back.
+    expect([await holds(client, "e"), await holds(client, "d")]).toEqual([true, false]);
+    // An answer that says it is another dataset's feeds nothing (D464, D465): nothing of it is sent back.
+    overrides["GET /operator/datasets/e"] = () => text(200, STATE.body);
+    const wrong = body(await client.dataset("e"));
+    expect(pick(wrong, "dataset")).toBe("d");
+    const asked = sent.length;
+    expect(await client.takeOver(pick(wrong, "session"))).toEqual({ kind: "unsent", why: "node" });
+    expect(await client.changes(pick(wrong, "session"))).toEqual(INVALID("node"));
+    expect(await client.queueAt(pick(wrong, "labels", 1))).toEqual(INVALID("node"));
+    expect(sent.length).toBe(asked);
+    overrides = { "GET /operator/datasets/e/queue": () => text(200, QUEUE.body) };
     const other = body(await client.queue("e"));
     expect(pick(other, "dataset")).toBe("d");
     const before = sent.length;
     expect(await client.rejectProposal(pick(other, "proposals", 0))).toEqual({ kind: "unsent", why: "node" });
     expect(await client.acceptProposal(pick(other, "proposals", 0))).toEqual(INVALID("node"));
     expect(sent.length).toBe(before);
-    overrides["GET /operator/datasets/e/queue"] = () => text(200, QUEUE.body.replace('"dataset":"d"', '"dataset":"e"'));
+    overrides = {};
     const queue = body(await client.queue("e"));
     await client.rejectProposal(pick(queue, "proposals", 0));
     expect(sent.at(-1)?.url).toBe(`/operator/datasets/e/proposals/${String(RAW_QUEUE.proposals[0]?.id)}/reject`);
@@ -486,9 +519,9 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
     const { client } = await unlocked();
     overrides["POST /operator/datasets/d/session/take-over"] = () => json(409, refusal("CONFLICT"));
     const outcome = await client.takeOver(pick(body(await client.dataset("d")), "session"));
-    expect(outcome).toMatchObject({ kind: "refused", status: 409, codes: ["CONFLICT"] });
+    expect([outcome.kind, codesOf(outcome)]).toEqual(["refused", ["CONFLICT"]]);
     expect(sent.filter((one) => one.url.endsWith("/take-over")).length).toBe(1);
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it.each([
@@ -498,8 +531,8 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
   ])("a take-over's 200 with %s is an unknown outcome, and nothing is held", async (_case, answer) => {
     const { client } = await unlocked();
     overrides["POST /operator/datasets/d/session/take-over"] = () => json(200, answer);
-    expect(await client.takeOver(pick(body(await client.dataset("d")), "session"))).toEqual({ kind: "unknown", reason: "undecodable" });
-    expect(client.holds("d")).toBe(false);
+    expect(await client.takeOver(pick(body(await client.dataset("d")), "session"))).toEqual({ kind: "unknown" });
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it("acceptProposal sends the closure's handle and expected, and its next expected is the answer's draft (MB1)", async () => {
@@ -527,22 +560,21 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
   it("acceptProposal binds the closure's session to the node's dataset: a session held on another dataset is no session (m3)", async () => {
     const { client } = await unlocked();
     expect((await client.open("x")).kind).toBe("answer");
-    expect([client.holds("x"), client.holds("d")]).toEqual([true, false]);
+    expect([await holds(client, "x"), await holds(client, "d")]).toEqual([true, false]);
     const queue = body(await client.queue("d"));
     const before = sent.length;
     expect(await client.acceptProposal(pick(queue, "proposals", 0))).toEqual(INVALID("session"));
     expect(sent.length).toBe(before);
     expect(sent.filter((one) => one.url.includes("/session/change")).length).toBe(0);
-    expect([client.holds("x"), client.holds("d")]).toEqual([true, false]);
+    expect([await holds(client, "x"), await holds(client, "d")]).toEqual([true, false]);
   });
 
   it("a take-over while another dataset's session is held keeps that session, and holds its own (m3)", async () => {
     const { client } = await unlocked();
     await client.open("x");
     const state = body(await client.dataset("d"));
-    expect((await client.takeOver(pick(state, "session"))).kind).toBe("answer");
-    expect([client.holds("x"), client.holds("d")]).toEqual([true, true]);
-    overrides["GET /operator/datasets/x/queue"] = () => text(200, QUEUE.body.replace('"dataset":"d"', '"dataset":"x"'));
+    expect((await client.takeOver(pick(state, "session"))).kind).toBe("done");
+    expect([await holds(client, "x"), await holds(client, "d")]).toEqual([true, true]);
     const queue = body(await client.queue("x"));
     expect((await client.acceptProposal(pick(queue, "proposals", 0))).kind).toBe("answer");
     expect(sent.at(-1)?.url).toBe("/operator/datasets/x/session/change");
@@ -553,7 +585,7 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
     await client.open("d");
     overrides["POST /operator/datasets/d/session/change"] = () => json(409, refusal(code));
     expect(await client.acceptProposal(pick(body(await client.queue("d")), "proposals", 0))).toMatchObject({ kind: "refused", codes: [code] });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it("a proposal from queueAt's answer is accepted and rejected like one from queue's (n6)", async () => {
@@ -562,7 +594,7 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
     const at = body(await client.queueAt(pick(body(await client.dataset("d")), "labels", 1)));
     expect(sent.at(-1)?.url).toBe("/operator/datasets/d/queue?release=2");
     expect((await client.acceptProposal(pick(at, "proposals", 0))).kind).toBe("answer");
-    expect((await client.rejectProposal(pick(at, "proposals", 1))).kind).toBe("answered");
+    expect((await client.rejectProposal(pick(at, "proposals", 1))).kind).toBe("done");
     expect(sent.at(-1)?.url).toBe(`/operator/datasets/d/proposals/${String(RAW_QUEUE.proposals[1]?.id)}/reject`);
   });
 
@@ -583,6 +615,7 @@ describe("a copy of a node is no node: refused as such, sending nothing (m8, n6)
   async function own(client: Curator, method: Method): Promise<JsonOut> {
     switch (method) {
       case "takeOver":
+      case "changes":
         return pick(body(await client.dataset("d")), "session");
       case "queueAt":
         return pick(body(await client.dataset("d")), "labels", 1);
@@ -653,12 +686,15 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     return { client, node };
   }
 
-  const ID = { id: box("3"), session: box("2"), label: box("2"), draft: SESSION_DRAFT };
+  const ID = { id: box("3"), session: box("2"), label: box("2"), base: RAW_STATE.session.base, draft: SESSION_DRAFT };
 
   it.each([
     ["takeOver", "a node of the same operation at another path that holds its member (op-only)", { path: "labels[]" }, "origin"],
     ["takeOver", "a node of another operation at the same path (path-only)", { operation: "datasets" }, "origin"],
     ["takeOver", "another operation, the same path", { operation: "queue", path: "session" }, "origin"],
+    ["takeOver", "the state itself, which holds the session", { path: "" }, "origin"],
+    ["changes", "a listing of the draft's changes, whose draft it is too", { operation: "session_changes", path: "" }, "origin"],
+    ["changes", "another era", { era: {} }, "stale"],
     ["queueAt", "a nested look-alike, the path as a suffix", { path: "datasets[].labels[]" }, "origin"],
     ["rejectProposal", "the public tool's operation", { operation: "curation_queue", path: "proposals[]" }, "origin"],
     ["rejectProposal", "a nested look-alike of proposals[]", { path: "queue.proposals[]" }, "origin"],
@@ -688,6 +724,9 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     ["takeOver", "no draft", { session: box("2") }, "member"],
     ["takeOver", "a draft not in its form", { session: box("2"), draft: "sha256:x" }, "member"],
     ["takeOver", "a base and no draft (expected is never the base)", { session: box("2"), base: SESSION_DRAFT }, "member"],
+    ["changes", "no draft", { session: box("2") }, "member"],
+    ["changes", "a draft not in its form", { session: box("2"), draft: SESSION_DRAFT.slice(0, -1) }, "member"],
+    ["changes", "a draft that is a number's box", { session: box("2"), draft: box("2") }, "member"],
     ["rejectProposal", "an id that is a string", { id: "3" }, "member"],
     ["rejectProposal", "the id under another member", { proposal: box("3") }, "member"],
     ["rejectProposal", "a null id", { id: null }, "member"],
@@ -714,6 +753,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
   it.each([
     ["takeOver", "session", { draft: SESSION_DRAFT }, box("2")],
     ["takeOver", "draft", { session: box("2") }, SESSION_DRAFT],
+    ["changes", "draft", { session: box("2") }, SESSION_DRAFT],
     ["rejectProposal", "id", { kind: "x" }, box("3")],
     ["acceptProposal", "id", { kind: "x" }, box("3")],
     ["queueAt", "label", { kind: "x" }, box("2")],
@@ -727,7 +767,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
   });
 
   /** The distinct steps of every feed's path, each as `[path, step name, each?]`. */
-  const STEPS = [...new Set(Object.values(FEEDS).map((feed) => feed.path))].flatMap((feedPath) =>
+  const STEPS = [...new Set([...Object.values(FEEDS), ...Object.values(TEXT_FEEDS)].map((feed) => feed.path))].filter((feedPath) => feedPath !== "").flatMap((feedPath) =>
     feedPath.split(".").map((step) => [feedPath, step.replace(/\[\]$/u, ""), step.endsWith("[]")] as const),
   );
 
@@ -770,7 +810,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     const queue = body(await client.queue("d"));
     await between(client);
     await client.open("d");
-    const nodes: Record<Method, JsonOut> = { takeOver: pick(state, "session"), queueAt: pick(state, "labels", 1), rejectProposal: pick(queue, "proposals", 0), acceptProposal: pick(queue, "proposals", 0) };
+    const nodes: Record<Method, JsonOut> = { takeOver: pick(state, "session"), changes: pick(state, "session"), queueAt: pick(state, "labels", 1), rejectProposal: pick(queue, "proposals", 0), acceptProposal: pick(queue, "proposals", 0) };
     for (const method of METHODS) {
       const before = sent.length;
       expect(await client[method](nodes[method])).toEqual(given(method, INVALID("stale")));
@@ -783,9 +823,9 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     const two = await unlocked();
     const node = pick(body(await one.client.dataset("d")), "session");
     const before = sent.length;
-    expect(await two.client.takeOver(node)).toEqual(INVALID("stale"));
+    expect(await two.client.takeOver(node)).toEqual(given("takeOver", INVALID("stale")));
     expect(sent.length).toBe(before);
-    expect((await one.client.takeOver(node)).kind).toBe("answer");
+    expect((await one.client.takeOver(node)).kind).toBe("done");
   });
 });
 
@@ -880,11 +920,11 @@ describe("the grammar of a request id (m11)", () => {
 // ---------------------------------------------------------------------------------------------
 // Where the brand is, and the stamp's own rules.
 
-describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
-  it("the dataset state's root, lists and boxes carry none; its session and labels do", async () => {
+describe("the brand is on the feeds' nodes alone and on the answer itself (n6: placement, D465)", () => {
+  it("the dataset state's lists and boxes carry none; the state, its session and its labels do", async () => {
     const { client } = await unlocked();
     const state = body(await client.dataset("d"));
-    expect(originOf(state)).toBe(null);
+    expect(originOf(state)).toMatchObject({ operation: "dataset_state", path: "", dataset: "d" });
     expect(originOf(pick(state, "labels"))).toBe(null);
     expect(originOf(pick(state, "latest"))).toBe(null);
     expect(originOf(pick(state, "session", "session"))).toBe(null);
@@ -892,7 +932,7 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
     expect(session === null ? null : { operation: session.operation, path: session.path, dataset: session.dataset, frozen: Object.isFrozen(session) }).toEqual({ operation: "dataset_state", path: "session", dataset: "d", frozen: true });
     expect(originOf(pick(state, "labels", 0))?.path).toBe("labels[]");
     const queue = body(await client.queue("d"));
-    expect(originOf(queue)).toBe(null);
+    expect(originOf(queue)?.path).toBe("");
     for (const name of ["fields", "undeclared", "notes"]) {
       for (const node of nodesAt(queue, `${name}[]`)) {
         expect(originOf(node)).toBe(null);
@@ -904,19 +944,19 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
   it("stamp refuses a frozen node and a node stamped already, in fixed words (n3)", () => {
     const era = {};
     expect(() => {
-      stamp(Object.freeze({}), { operation: "queue", path: "proposals[]", dataset: "d", era });
+      stamp(Object.freeze({}), { operation: "queue", path: "proposals[]", dataset: "d", era, turn: 3 });
     }).toThrow(new TypeError(UNSTAMPABLE));
     const node = {};
-    stamp(node, { operation: "queue", path: "proposals[]", dataset: "d", era });
+    stamp(node, { operation: "queue", path: "proposals[]", dataset: "d", era, turn: 3 });
     expect(() => {
-      stamp(node, { operation: "queue", path: "proposals[]", dataset: "d", era });
+      stamp(node, { operation: "queue", path: "proposals[]", dataset: "d", era, turn: 3 });
     }).toThrow(new TypeError(UNSTAMPABLE));
     expect(Reflect.ownKeys(node)).toEqual([]);
-    expect(originOf(node)).toEqual({ operation: "queue", path: "proposals[]", dataset: "d", era });
+    expect(originOf(node)).toEqual({ operation: "queue", path: "proposals[]", dataset: "d", era, turn: 3 });
   });
 
   it("decode stamps before it freezes, and a stamp after it would throw (the order is an invariant, n3)", () => {
-    const hook = recorder("dataset_state", { dataset: "d", era: {} });
+    const hook = recorder("dataset_state", { dataset: "d", era: {}, turn: 0 });
     if (hook === null) {
       throw new Error("no hook");
     }
@@ -927,25 +967,26 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
     expect(() => {
       hook(plain);
     }).toThrow(new TypeError(UNSTAMPABLE));
-    expect(recorder("datasets", { dataset: "d", era: {} })).toBe(null);
-    expect(recorder("curation_queue", { dataset: "d", era: {} })).toBe(null);
+    expect(recorder("datasets", { dataset: "d", era: {}, turn: 0 })).toBe(null);
+    expect(recorder("curation_queue", { dataset: "d", era: {}, turn: 0 })).toBe(null);
   });
 
-  it("a page of a draft's changes is stamped at its `next` alone, whose `start` is what the position reads (D463)", () => {
+  it("a page of a draft's changes is stamped at itself and its `next`, whose `start` is what the position reads (D463, D465)", () => {
     const page = ANSWERS.find((answer) => answer.operation === "session_changes");
     if (page === undefined) {
       throw new Error("no page of a draft's changes");
     }
     const era = {};
-    const root = decode(page.body, recorder("session_changes", { dataset: "d", era }) ?? undefined);
+    const root = decode(page.body, recorder("session_changes", { dataset: "d", era, turn: 3 }) ?? undefined);
     const nodes = walk(root, JSON.parse(page.body) as Raw);
     expect(nodes.length).toBeGreaterThan(10);
-    expect(nodes.filter(({ node }) => originOf(node) !== null).map(({ path: at }) => at)).toEqual(["next"]);
+    expect(nodes.filter(({ node }) => originOf(node) !== null).map(({ path: at }) => at)).toEqual(["", "next"]);
     expect(idAt(pick(root, "next"), "query:start", era)).toMatchObject({ id: 1 });
     // What is sent with it is the same node's, and is the page's own state.
     expect(pick(pick(root, "next"), "state")).toMatch(/^sha256:[0-9a-f]{64}$/u);
     expect(pick(pick(root, "next"), "state")).toBe(pick(root, "state"));
-    expect(originOf(root)).toBe(null);
+    expect([digestAt(root, "SessionEnd.expected", era), digestAt(root, "SessionEnd.state", era)]).toMatchObject([{ dataset: "d", digest: pick(root, "draft") }, { dataset: "d", digest: pick(root, "state") }]);
+    expect(pick(root, "draft")).not.toBe(pick(root, "state"));
   });
 
   it("nodesAt is rooted: a node of the same name deeper down is not at the path", () => {
@@ -965,7 +1006,8 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
 async function flow(client: Curator, method: Method): Promise<Outcome | WriteOutcome> {
   switch (method) {
     case "takeOver":
-      return client.takeOver(pick(body(await client.dataset("d")), "session"));
+    case "changes":
+      return client[method](pick(body(await client.dataset("d")), "session"));
     case "queueAt":
       return client.queueAt(pick(body(await client.dataset("d")), "labels", 1));
     default:
@@ -978,6 +1020,7 @@ const KEY: Readonly<Record<Method, string>> = {
   rejectProposal: `POST /operator/datasets/d/proposals/${String(RAW_QUEUE.proposals[0]?.id)}/reject`,
   acceptProposal: "POST /operator/datasets/d/session/change",
   queueAt: "GET /operator/datasets/d/queue?release=2",
+  changes: `GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(SESSION_DRAFT)}`,
 };
 
 describe("the four flows go through the operator client's send (MB1)", () => {
@@ -1009,18 +1052,20 @@ describe("the four flows go through the operator client's send (MB1)", () => {
       return asked > 5 ? json(418, refusal("NOT_FOUND")) : json(403, refusal("CSRF_REQUIRED"));
     };
     const again = sent.length;
-    expect(await flow(client, method)).toMatchObject({ kind: "refused", status: 403, body: { refusals: [{ code: "CSRF_REQUIRED" }] } });
+    const refused = await flow(client, method);
+    expect([refused.kind, codesOf(refused)]).toEqual(["refused", ["CSRF_REQUIRED"]]);
     expect(sent.slice(again).filter((one) => `${one.method} ${one.url}` === KEY[method]).length).toBe(2);
   });
 
   it.each(METHODS)("%s: a fetch that fails is an unknown outcome, sent once and never again", async (method) => {
     const { client } = await unlocked();
     await client.open("d");
-    const held = client.holds("d");
+    const held = await holds(client, "d");
     overrides[KEY[method]] = () => Promise.reject(new TypeError("Failed to fetch"));
     expect(await flow(client, method)).toEqual(given(method, { kind: "unknown", reason: "network" }));
     expect(sent.filter((one) => `${one.method} ${one.url}` === KEY[method]).length).toBe(1);
-    expect(client.holds("d")).toBe(held);
+    // A take-over of which nothing is known may have given the session to another handle (D465).
+    expect(await holds(client, "d")).toBe(method === "takeOver" ? false : held);
   });
 
   it.each(METHODS)("%s: a 401 locks, and the client holds nothing", async (method) => {
@@ -1028,7 +1073,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     await client.open("d");
     overrides[KEY[method]] = () => json(401, refusal("TOKEN_REQUIRED"));
     expect(await flow(client, method)).toEqual(given(method, { kind: "locked", reason: "token" }));
-    expect([client.view().locked, client.holds("d")]).toEqual([true, false]);
+    expect([client.view().locked, await holds(client, "d")]).toEqual([true, false]);
   });
 
   it.each(METHODS)("%s: the idle limit past before it, with no timer run, locks: nothing is sent (n6)", async (method) => {
@@ -1036,6 +1081,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     await client.open("d");
     const nodes: Record<Method, JsonOut> = {
       takeOver: pick(body(await client.dataset("d")), "session"),
+      changes: pick(body(await client.dataset("d")), "session"),
       queueAt: pick(body(await client.dataset("d")), "labels", 1),
       rejectProposal: pick(body(await client.queue("d")), "proposals", 0),
       acceptProposal: pick(body(await client.queue("d")), "proposals", 0),
@@ -1044,7 +1090,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     const before = sent.length;
     expect(await client[method](nodes[method])).toEqual(given(method, { kind: "locked", reason: "idle" }));
     expect(sent.length).toBe(before);
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it.each(["takeOver", "acceptProposal"] as const)("%s: a late answer, after a forget, from a server that ignores the abort, is unknown and holds nothing (n6)", async (method) => {
@@ -1067,13 +1113,13 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     release(answer);
     const outcome = await running;
     expect(outcome.kind).toBe("unknown");
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     await client.unlock(TOKEN, NAME);
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     expect(JSON.stringify(outcome)).not.toContain("ses_");
   });
 
-  it("no outcome, view or error of the four holds a handle (the take-over's answer included)", async () => {
+  it("no outcome, view or error of the flows holds a handle (the take-over's answer included)", async () => {
     const { client } = await unlocked();
     await client.open("d");
     const outcomes: unknown[] = [];
@@ -1091,7 +1137,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
 describe("idAt, the one function that reads a box's text, refuses everything but a stamped node at its feed in its era (MA3 of round 3)", () => {
   const ERA = Object.freeze({});
   const FEED = "path:proposal";
-  const origin = (over: Partial<Origin> = {}): Origin => ({ operation: "queue", path: "proposals[]", dataset: "d", era: ERA, ...over });
+  const origin = (over: Partial<Origin> = {}): Origin => ({ operation: "queue", path: "proposals[]", dataset: "d", era: ERA, turn: 0, ...over });
   /** A node as a decoded answer gives it: frozen. */
   type Rec = { readonly [member: string]: JsonOut };
   const seal = (node: object): Rec => {

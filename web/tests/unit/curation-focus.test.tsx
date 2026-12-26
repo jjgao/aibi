@@ -26,6 +26,7 @@ const PLACES = {
   dataset: { by: ["Open d"], heading: "Dataset d", title: "Dataset", reads: [AGAIN] },
   queue: { by: ["Open d", "Queue"], heading: "Curation queue of d", title: "Curation queue", reads: [SESSION, AGAIN] },
   "queue as of a release": { by: ["Open d", "Queue as of release @2"], heading: "Curation queue of d, as of release @2", title: "Curation queue", reads: [SESSION, AGAIN] },
+  "what the draft changes": { by: ["Open d", "What the draft changes"], heading: "What the draft changes in session 2 of d", title: "What the draft changes", reads: [AGAIN] },
 } as const;
 
 const OUTCOMES: Readonly<Record<string, readonly [() => Response | Promise<Response>, string]>> = {
@@ -141,8 +142,10 @@ describe("the operator screens, told and not seen", () => {
   });
 
   it("no two buttons of a screen have one name, whatever stands on it", async () => {
+    const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
+    const session = { session: 3, base: digest("a"), draft: digest("b"), opened_by: "operator:Ada Lovelace" };
     const labels = Array.from({ length: 130 }, (_, index) => ({ label: index + 1, manifest: `sha256:${"e".repeat(64)}`, status: "published" }));
-    const state = (dataset: string) => ({ dataset, latest: 130, labels, session: null });
+    const state = (dataset: string) => ({ dataset, latest: 130, labels, session: dataset === "d" ? session : null });
     const many = Array.from({ length: 21 }, () => ({}));
     const queue = queueJson({
       fields: many.map(() => ({ descriptor: "t", kind: "table", pointer: "/x", status: "proposed", by: "b", at: "a", value: 1 })),
@@ -150,8 +153,9 @@ describe("the operator screens, told and not seen", () => {
       proposals: many.map((_, index) => ({ id: index + 1, descriptor: "t", pointer: "/x", value: 1, remove: false, proposer: "b", at: "a", release: "r", stale: false, accepted_in_draft: false })),
       notes: many.map(() => ({ kind: "gap", message: [{ text: "Rows" }] })),
     });
+    const changes = JSON.stringify({ dataset: "d", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 21, changes: many.map(() => ({ descriptor: "t", pointer: "/x", kind: "table", happened: "added", after: { value: 1 } })), cells: [], statistics: [], report: false, other: false, accepted: many.map((_, index) => ({ id: index + 1, descriptor: "t", pointer: "/x" })) });
     const page = server();
-    page.answer = (url) => reply(200, url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`)) }) : JSON.stringify(state("d")));
+    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`)) }) : JSON.stringify(state("d")));
     const shown = await opened();
     const counted: number[] = [];
     for (const { by } of Object.values(PLACES)) {
@@ -180,8 +184,9 @@ describe("the operator screens, told and not seen", () => {
       await press(shown.container, AGAIN);
     }
     // Forget; the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
-    // with a rejection offered at each of the twenty proposals shown (D464).
-    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 100 + 1 + 1, 3, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 4 + 20, 5]);
+    // with a rejection offered at each of the twenty proposals shown (D464); what the draft changes and its
+    // accepted proposals, each longer than a step, and what a dataset's session is offered (D465).
+    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 1, 4]);
     await settle();
     page.end();
   }, 60_000);

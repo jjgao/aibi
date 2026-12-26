@@ -277,6 +277,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/decode.ts", "decode boxes each number of a body from its source text: it alone makes a box"],
         ["src/api/index.ts", "re-exports isServerNumber, the brand check, which gives nothing of a number"],
         ["src/api/curator.ts", "the operator's client reads answers and asks isServerNumber whether a value is a box, which gives nothing of a number"],
+        ["src/api/verdict.ts", "asks isServerNumber whether a write's answer is an object or a box, which gives nothing of a number (D465)"],
         ["src/api/provenance.ts", "the recorder asks isServerNumber whether a node is a box, and idAt, the one function that reads a box's text (textOf), reads a request id's (D425); sameId compares two boxes' and gives a boolean (D464)"],
         ["src/api/typed.ts", "the walk of an answer boxes each string (boxText) and each map of data keys (boxMap), and asks isServerNumber whether a value is a number's box (D426)"],
         ["src/api/text.tsx", "the takers of a server text read it (readText) and a map's entries (entriesOf), giving a member, an id, a choice, a boolean or an order (D426)"],
@@ -343,7 +344,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     "src/api/origin.ts",
     {
       importers: new Map([
-        ["src/api/provenance.ts", "the recorder stamps the feeding nodes of an answer as it is decoded, and idAt reads a node's origin back, refusing a node without one or with another (D425)"],
+        ["src/api/provenance.ts", "the recorder stamps the feeding nodes of an answer as it is decoded, and idAt, digestAt and askedAt read a node's origin back, refusing a node without one or with another (D425, D465)"],
       ]),
     },
   ],
@@ -352,9 +353,18 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     {
       importers: new Map([
         ["src/api/client.ts", "send's reader records a 2xx answer's feeding nodes through recorder, as decode makes them (D425)"],
-        ["src/api/curator.ts", "the four flows read their id through idAt, the one function that reads a box's text, by a position's name (D425)"],
-        ["src/api/reads.ts", "the operator screens' seam finds the feeding nodes of an answer (FEEDS, nodesAt) to link each boxed one to its node (D462)"],
-        ["src/api/writes.ts", "the write seam finds the proposals of a queue (nodesAt), to take only one of the queue it is given, and asks sameId whether an answer names the proposal it sent (D464)"],
+        ["src/api/curator.ts", "the flows read an id through idAt and a digest through digestAt, by a position's name, ask askedAt which dataset and turn a node was asked for in, and sameId whether a node is of the session held (D425, D465)"],
+        ["src/api/reads.ts", "the operator screens' seam finds the feeding nodes of an answer (pathsOf, nodesAt) to link each boxed one to its node (D462)"],
+        ["src/api/verdict.ts", "asks sameId whether a write's answer names what was sent (D464, D465)"],
+        ["src/api/writes.ts", "the write seam finds the proposals of a queue and the session of a dataset's state (nodesAt), to take only one of the answer it is given (D464, D465)"],
+      ]),
+    },
+  ],
+  [
+    "src/api/verdict.ts",
+    {
+      importers: new Map([
+        ["src/api/curator.ts", "asks what an answer says of a write, and what it keeps of a session it is given, in the step of its epoch check (D465)"],
       ]),
     },
   ],
@@ -364,8 +374,8 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
       importers: new Map([
         ["src/operator/Shell.tsx", "the token's shell unlocks, shows and forgets the page's operator client (D423)"],
         ["src/harness/Harness.tsx", "the end-to-end harness drives the page's operator client for the matrix"],
-        ["src/api/reads.ts", "the operator screens' seam calls the client's four reads and nothing else of it (D462)"],
-        ["src/api/writes.ts", "the write seam calls rejectProposal, asks recordedAs, and hears of a lock (view, subscribe; D464)"],
+        ["src/api/reads.ts", "the operator screens' seam calls the client's five reads and nothing else of it (D462, D465)"],
+        ["src/api/writes.ts", "the write seam calls rejectProposal, takeOver and discard, asks recordedAs, held and behind, and hears of a lock (view, subscribe; D464, D465)"],
       ]),
     },
   ],
@@ -373,11 +383,13 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     "src/api/reads.ts",
     {
       importers: new Map([
-        ["src/operator/Curation.tsx", "the screens' one reader: the datasets, a dataset's state, its queue and the queue as of a release (D462)"],
+        ["src/operator/Curation.tsx", "the screens' one reader: the datasets, a dataset's state, its queue, the queue as of a release and what a session's draft changes (D462, D465)"],
         ["src/operator/Datasets.tsx", "reads a release's status through wordOf (D462)"],
         ["src/operator/Queue.tsx", "reads a field's status through wordOf (D462)"],
         ["src/operator/Proposals.tsx", "reads a descriptor's kind through wordOf (D462)"],
         ["src/operator/Notes.tsx", "reads a note's kind through wordOf (D462)"],
+        ["src/operator/Changes.tsx", "reads what happened to a member of a draft through wordOf (D465)"],
+        ["src/api/writes.ts", "reads what happened to a member of a draft through wordOf (D465)"],
       ]),
     },
   ],
@@ -386,6 +398,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     {
       importers: new Map([
         ["src/operator/Reject.tsx", "prepares the rejection of a proposal of the queue on the page (prepareReject alone, D464)"],
+        ["src/operator/Session.tsx", "prepares the take-over of a session of the state on the page and its discard from the listing on the page (prepareTakeOver, prepareDiscard; D465)"],
         ["src/operator/Sure.tsx", "sends a prepared write once all of it is shown and confirmed (sendPrepared alone, D464)"],
         ["src/operator/Fate.tsx", "tells what became of the writes sent since the unlock (fates alone, D464)"],
         ["src/operator/LockedFate.tsx", "tells what became of the writes sent before a lock (fates alone, D464)"],
@@ -397,7 +410,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     {
       importers: new Map([
         ["src/api/reads.ts", "links each boxed node that feeds a request id to its decoded node, and hands the client that node back (D462)"],
-        ["src/api/writes.ts", "reads the decoded node of a queue and of the proposal a rejection is sent for (D464)"],
+        ["src/api/writes.ts", "reads the decoded node of an answer and of the proposal or the session a write is sent for (D464, D465)"],
       ]),
     },
   ],
@@ -406,7 +419,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     {
       importers: new Map([
         ["src/api/reads.ts", "walks an operator answer against the operator's own table, and reads its closed vocabularies (D462)"],
-        ["src/api/writes.ts", "walks a write's answer against the same table, and reads which status says that it was done (D464)"],
+        ["src/api/verdict.ts", "walks a write's answer against the same table, and reads which status says that it was done (D464, D465)"],
       ]),
     },
   ],
@@ -418,7 +431,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/oracle.ts", "the harness's oracle reads three public tools through the seam (D426)"],
         ["src/api/document.ts", "the document seam sends the document it writes through validateDocument, countCohort and runAnalysis, and asks walkedAs whether an answer is one the walk returned (D432)"],
         ["src/api/reads.ts", "the operator screens' seam walks its answers and reads its refusals by the walk's own functions (walkWith, refusalsOf; D462)"],
-        ["src/api/writes.ts", "the write seam walks a write's answer and reads its refusals by the same functions (D464)"],
+        ["src/api/verdict.ts", "walks a write's answer and reads its refusals by the same functions (D464, D465)"],
       ]),
     },
   ],
@@ -439,8 +452,8 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/format.tsx", "listOf finds a facet by its key through sameText (D430)"],
         ["src/api/document.ts", "optionsOf mints each choice through choiceFor and reads a datatype through kindOf, and documentOf reads each choice through choiceText (D432)"],
         ["src/api/reads.ts", "wordOf reads a closed word of an operator's answer through memberIn (D462)"],
-        ["src/api/writes.ts", "holds each part of a write whole (wholeText, wholeJson) and compares two dataset ids (sameText; D464)"],
-        ["src/api/curator.ts", "gives the name a write is recorded as, whole (wholeName, D464)"],
+        ["src/api/writes.ts", "holds each part of a write whole (wholeText, wholeJson) and counts what one confirmation holds (sizeOf; D464, D465)"],
+        ["src/api/curator.ts", "gives the name a write is recorded as, whole (wholeName, D464), and reads a refusal's code through kindOf (D465)"],
       ]),
     },
   ],
@@ -494,6 +507,7 @@ export const OPERATOR_ONLY: readonly string[] = [
   "src/api/curator.ts",
   "src/api/reads.ts",
   "src/api/writes.ts",
+  "src/api/verdict.ts",
   "src/api/link.ts",
   "src/api/generated/operator-shapes.ts",
   "src/operator",

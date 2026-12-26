@@ -1,9 +1,11 @@
 /**
- * The provenance of a decoded node (D425): where in which answer the client decoded it. A node the
- * operator's client may send a number back from (a dataset state's `session`, one of its
- * `labels[]`, one of a queue's `proposals[]`) is stamped with its `Origin` as it is decoded, before
- * it is frozen, and the four flows that send one (`curator.ts`'s `takeOver`, `rejectProposal`,
- * `acceptProposal`, `queueAt`) read it back and refuse a node without one, or with another.
+ * The provenance of a decoded node (D425): where in which answer the client decoded it, and when that
+ * answer's request left (D465). A node the operator's client may send a number or a digest back from (a
+ * dataset state's `session`, one of its `labels[]`, one of a queue's `proposals[]`, a listing of a draft's
+ * changes) is stamped with its `Origin` as it is decoded, before it is frozen, and the flows that send
+ * one (`curator.ts`'s `takeOver`, `rejectProposal`, `acceptProposal`, `queueAt`, `changes`, `discard`)
+ * read it back and refuse a node without one, or with another. The root of each of those answers is
+ * stamped as well, so that an answer that lists nothing still says when it was asked for.
  *
  * **A private-field brand, not a map.** The origin is held in an ES private field, `#origin`, that
  * a return-override class adds to the node itself (the base constructor returns its argument, so
@@ -22,19 +24,21 @@
  * (a second stamp throws, the engine's own refusal of a private field added twice).
  *
  * `stamp` and `originOf` are `provenance.ts`'s alone (the lint's table of the internals of
- * `src/api/`, the import-graph test): `idAt` reads a node's origin back; no other code does.
+ * `src/api/`, the import-graph test): it alone reads a node's origin back.
  */
 import type { OperationId } from "./route";
 
-/** Where a node was decoded: the operation and the path of its answer, the dataset the request's
- * route named, and the operator client's era (its epoch, an object a lock, a forget or an unlock
- * replaces: a node of an earlier epoch, or of another client, is of another era). Recorded for 2xx
- * answers alone. */
+/** Where a node was decoded: the operation and the path of its answer (`""`, the root), the dataset the
+ * request's route named, the operator client's era (its epoch, an object a lock, a forget or an unlock
+ * replaces: a node of an earlier epoch, or of another client, is of another era), and the turn of the
+ * client's clock at which the request left (D465: `curator.ts`'s `behind`). Recorded for 2xx answers
+ * alone. */
 export interface Origin {
   readonly operation: OperationId;
   readonly path: string;
   readonly dataset: string;
   readonly era: object;
+  readonly turn: number;
 }
 
 /** The words of a refused stamp: fixed. */
@@ -79,11 +83,11 @@ export function stamp(target: object, origin: Origin): void {
   if (!Object.isExtensible(target) || read(target) !== null) {
     throw new TypeError(UNSTAMPABLE);
   }
-  write(target, Object.freeze({ operation: origin.operation, path: origin.path, dataset: origin.dataset, era: origin.era }));
+  write(target, Object.freeze({ operation: origin.operation, path: origin.path, dataset: origin.dataset, era: origin.era, turn: origin.turn }));
 }
 
 /** A node's origin, `null` for anything not stamped (a copy of a node included). `provenance.ts`'s
- * alone (`idAt`). */
+ * alone. */
 export function originOf(value: unknown): Origin | null {
   return typeof value === "object" && value !== null ? read(value) : null;
 }

@@ -266,29 +266,36 @@ function prepared(route: Route, headers: Headers, body: unknown): RequestInit {
   return init;
 }
 
+/** What the operator's client says of a request beside its credentials: its era (D425), and the turn of its
+ * clock at which the request leaves (D465). */
+export interface Asked {
+  readonly era: object;
+  readonly turn: number;
+}
+
 /** The hook that records the provenance of an answer's nodes (D425): for a 2xx answer that
- * `send` read (`era` given) to a route that names a dataset, `provenance.ts`'s recorder of the
+ * `send` read (`asked` given) to a route that names a dataset, `provenance.ts`'s recorder of the
  * route's operation; for anything else none, so that an answer `exchange` read, or one of any other
  * status, carries no origin. */
-function recording(route: Route, status: number, era: object | null): ((root: JsonOut) => void) | undefined {
+function recording(route: Route, status: number, asked: Asked | null): ((root: JsonOut) => void) | undefined {
   const dataset = datasetOf(route);
-  if (era === null || dataset === null || status < 200 || status > 299) {
+  if (asked === null || dataset === null || status < 200 || status > 299) {
     return undefined;
   }
-  return recorder(route.operation, { dataset, era }) ?? undefined;
+  return recorder(route.operation, { dataset, era: asked.era, turn: asked.turn }) ?? undefined;
 }
 
 /** The answer to a sent request: refused unread if it is not JSON (by its type), else read
- * through the cap and the decoder (`era`: `send`'s, the operator client's era, under which a 2xx
+ * through the cap and the decoder (`asked`: `send`'s, the operator client's era and turn, under which a 2xx
  * answer's feeding nodes are recorded; `null` for `exchange`'s). */
-async function received<O extends OperationId>(route: Route<O>, response: Response, era: object | null): Promise<Answer<O>> {
+async function received<O extends OperationId>(route: Route<O>, response: Response, asked: Asked | null): Promise<Answer<O>> {
   const type = response.headers.get("Content-Type");
   if (type === null || !/^application\/json\s*(?:;|$)/iu.test(type)) {
     await dropped(response.body);
     throw new ClientError("notJson");
   }
   const text = await readCapped(response, capOf(route.operation));
-  const body = decode(text, recording(route, response.status, era));
+  const body = decode(text, recording(route, response.status, asked));
   return { operation: route.operation, status: response.status, body, retryAfter: retryAfterOf(response.headers.get("Retry-After")) };
 }
 
@@ -378,7 +385,7 @@ function underOperator(url: string): boolean {
 /** Send an operator request (D423): to a route `routes.ts` made under this origin's `/operator/`
  * alone, with the credentials as headers (each refused unsent if it is not in its form, in fixed
  * words that hold none of it), aborted with `signal`. A 2xx answer's nodes that feed a request id
- * are recorded under the route's dataset and `era`, the operator client's (D425). Never throws once the request may have
+ * are recorded under the route's dataset and `asked`, the operator client's (D425, D465). Never throws once the request may have
  * left: a 401 is `unauthorized`, its body given up unread; a failed `fetch`, an abort, an answer that
  * cannot be read and a fault of the page's own at reading one (`failed`) are an unknown outcome,
  * `{kind: "unknown"}`, which the caller never sends again by itself. A route elsewhere, a
@@ -388,7 +395,7 @@ export async function send<O extends OperationId>(
   route: Route<O>,
   credentials: Credentials,
   signal: AbortSignal,
-  era: object,
+  asked: Asked,
   ...given: BodyArgument<O>
 ): Promise<Sent<O>> {
   const url = urlOf(route);
@@ -417,7 +424,7 @@ export async function send<O extends OperationId>(
     return { kind: "unauthorized" };
   }
   try {
-    return { kind: "answer", answer: await received(route, response, era) };
+    return { kind: "answer", answer: await received(route, response, asked) };
   } catch (error) {
     if (signal.aborted) {
       return { kind: "unknown", reason: "aborted" };

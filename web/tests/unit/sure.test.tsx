@@ -97,11 +97,15 @@ describe("the confirmation of a write", () => {
       const groups = Array.from({ length: 1 + next(6) }, (): Group => {
         const role = titles[next(titles.length)] ?? "where";
         expected.push(TITLES[role]);
-        const items = Array.from({ length: next(6) }, (): Item => {
+        const itemOf = (depth: number): Item => {
           made += 1;
           const of = roles[next(roles.length)] ?? "value";
           expected.push(LABELS[of]);
-          const kind = next(4);
+          const kind = next(depth === 0 ? 5 : 4);
+          if (kind === 4) {
+            // One of a list, with items of its own (D465).
+            return { role: of, kind: "items", shown: Array.from({ length: next(5) }, () => itemOf(1)) } as Item;
+          }
           if (kind === 0) {
             expected.push("97531");
             return { role: of, kind: "number", shown: number } as Item;
@@ -114,12 +118,12 @@ describe("the confirmation of a write", () => {
           const text = `text ${String(made)} ${"x".repeat(next(3000))} end ${String(made)}`;
           expected.push(text);
           return { role: of, kind: "whole", shown: held(kind === 2 ? wholeText(boxText(text)) : wholeJson(boxText(text))) } as Item;
-        });
-        return { role, items };
+        };
+        return { role, items: Array.from({ length: next(6) }, () => itemOf(0)) };
       });
       const shown = await render(<Sure prepared={{ operation: "reject", groups, serial: round } as unknown as Prepared} onClose={vi.fn()} />);
       inOrder(said(shown.container), [...expected, SEND]);
-      expect(shown.container.querySelectorAll(".item")).toHaveLength(groups.flatMap((group) => group.items).length);
+      expect(shown.container.querySelectorAll(".item")).toHaveLength(groups.flatMap((group) => group.items.flatMap((item) => (item.kind === "items" ? [item, ...item.shown] : [item]))).length);
       expect(shown.container.querySelectorAll("section")).toHaveLength(groups.length);
       shown.unmount();
     }
@@ -159,7 +163,7 @@ describe("the confirmation of a write", () => {
     const second = await render(<Sure prepared={ready(queue, 1)} onClose={vi.fn()} />);
     await press(first.container, SEND);
     await press(second.container, SEND);
-    expect(second.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.busy);
+    expect(second.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.busy);
     releases[0]?.(reply(200, REJECTED));
     await settle();
     await press(second.container, SEND);
@@ -199,7 +203,7 @@ describe("the confirmation of a write", () => {
     expect(buttons(shown.container, SEND)).toHaveLength(1);
     // The first is still out: this one is not sent, says why, and its button is there, with the focus.
     await press(shown.container, SEND);
-    expect(shown.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.busy);
+    expect(shown.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.busy);
     expect(document.activeElement).toBe(buttons(shown.container, SEND)[0]);
     await act(async () => {
       shown.root.render(<Sure prepared={third} onClose={vi.fn()} />);
@@ -222,10 +226,10 @@ describe("the confirmation of a write", () => {
     expect(closed).toHaveBeenCalledTimes(1);
     const other = await render(<Sure prepared={two} onClose={closed} />);
     await press(other.container, SEND);
-    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.spent);
+    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.spent);
     page.end();
     await press(other.container, SEND);
-    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.locked);
+    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.locked);
     expect(closed).toHaveBeenCalledTimes(1);
     const again = server();
     again.answer = () => reply(200, queueJson({ proposals: [proposal()] }));
@@ -236,7 +240,7 @@ describe("the confirmation of a write", () => {
     await queueOf();
     const old = await render(<Sure prepared={before} onClose={closed} />);
     await press(old.container, SEND);
-    expect(old.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.refused);
+    expect(old.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.refused);
     expect(closed).toHaveBeenCalledTimes(1);
     for (const one_ of [shown, other, old]) {
       one_.unmount();

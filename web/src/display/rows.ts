@@ -1046,12 +1046,22 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87a",
     basis: "derived",
-    must: "A session is taken over and discarded with its draft shown as a draft, which no reader sees: a take-over with who opened the session, and a discard with every change the draft holds against its base, an earlier holder's included; nothing is shown as published until a publish answers (derived from §12.3's draft, which no reader sees unless it asks for it, and D462's rule of every write).",
+    must: "A session is taken over and discarded with its draft shown as a draft, which readers see only if they ask for it (`@draft`). A take-over's confirmation shows the session's number, who opened it, its base and its draft, and what its present holder loses; a discard's, every change the draft holds against its base, an earlier holder's included, what else differs, the proposals accepted in it, and that it cannot be undone. A discard is offered only for the session this page holds, at the draft and the state its changes were listed at, and only where all of them are shown; where either is not offered, the page says why. Nothing is shown as published until a publish answers (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§12.3", "D415", "D423", "D462", "D464"],
+    spec: ["§12.3", "D415", "D423", "D462", "D464", "D465"],
     owner: "M5.5-act-b2",
     module: "src/operator/Session.tsx",
     test: "tests/unit/session.test.tsx",
+  },
+  {
+    id: "R103",
+    basis: "derived",
+    must: "What an open draft changes against the release it was opened from is shown as the server lists it, and said to be a draft: each change with its descriptor, its pointer, what happened, and what either side holds, a curation entry and a tombstone included; what else differs between the two; and the proposals accepted in it. Where the server may have more, that is said, with how many of the changes stand there; a change larger than the server lists is named, with its size and where its values are (derived from D463's listing and D462's rule that nothing is left out without a word).",
+    screens: ["operator"],
+    spec: ["§12.3", "D462", "D463", "D465", "A6"],
+    owner: "M5.5-act-b2",
+    module: "src/operator/Changes.tsx",
+    test: "tests/unit/changes.test.tsx",
   },
   {
     id: "R87b",
@@ -1096,7 +1106,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue; none is told as done but on the server's own answer that names the same dataset and proposal; one the server refused, with its refusals as data; one that was not made or not sent, as such. A queue read before a rejection ended says so, but for D464's limit (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue and for a take-over or a discard the dataset; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
     spec: ["D423", "D462", "D464", "A6"],
     owner: "M5.5-act-b1",
@@ -1255,6 +1265,11 @@ export const HELPERS: readonly Helper[] = [
   {
     module: "src/builder/model.ts",
     reason: "The builder's form as data (D433): picks of `optionsOf`' options, typed values and the rows' keys, and the seam's `Draft` made from them. It renders nothing and holds no text; R41 and R74 hold what the form shows and sends.",
+  },
+  {
+    module: "src/operator/Ways.tsx",
+    reason:
+      "What a person does at the command line where the page does not do it (D465): fixed words and the names of the command line's commands, from one table; no data. `e2e/session.spec.ts` runs every one of its ways.",
   },
   { module: "src/operator/url.ts", reason: "Forgets the operator entry's address (its hash and query) without reading it: no data." },
   {

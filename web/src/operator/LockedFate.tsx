@@ -21,6 +21,24 @@ export const TOLD = {
     "not-made": "A rejection was not made: the server refused this page's request before it did anything.",
     unsent: "A rejection was not sent: this page locked first.",
   },
+  take_over: {
+    interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on.",
+    unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again, and take the session over again before you go on.",
+    done: "A take-over of a session sent before this page locked was made. The lock ended this page's hold: to go on with the session, take it over again.",
+    refused: "The server refused a take-over of a session sent before this page locked, so it was not made.",
+    gone: "The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open.",
+    "not-made": "A take-over of a session was not made: the server refused this page's request before it did anything.",
+    unsent: "A take-over of a session was not sent: this page locked first.",
+  },
+  discard: {
+    interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+    unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+    done: "A discard sent before this page locked was made: the session was ended and its draft discarded.",
+    refused: "The server refused a discard of a session sent before this page locked, so nothing was discarded.",
+    gone: "The server refused a discard sent before this page locked, so nothing was discarded: the session or what its draft changed was no longer what this page showed, or no session was open.",
+    "not-made": "A discard of a session was not made: the server refused this page's request before it did anything.",
+    unsent: "A discard of a session was not sent: this page locked first.",
+  },
 } as const satisfies Readonly<Record<PastFate["operation"], Readonly<Record<PastFate["state"], string>>>>;
 
 /** The other fixed words. */

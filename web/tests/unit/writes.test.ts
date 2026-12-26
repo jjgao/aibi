@@ -21,8 +21,8 @@ import { boxText, isServerNumber, readText, ServerText, textOf } from "../../src
 import { operator } from "../../src/api/operator";
 import { type ReadAnswer, readDataset, readQueue, readQueueAt } from "../../src/api/reads";
 import { idOf, shownWhole, WholeValue } from "../../src/api/text";
-import { FORGED_WRITE, fates, type Group, type Item, type Prepared, prepareReject, type Sending, sendPrepared, SLOW_MS } from "../../src/api/writes";
-import { CSRF, proposal, queueJson, refusal, REJECTED, rejected, reply, STATE, TOKEN } from "./operator-support";
+import { FORGED_WRITE, fates, type Fate, type Group, type Item, type Prepared, prepareReject, type Sending, sendPrepared, SLOW_MS } from "../../src/api/writes";
+import { CSRF, proposal, queueJson, refusal, REJECTED, rejected, renamed, reply, STATE, TOKEN } from "./operator-support";
 
 type Queue = ReadAnswer<"queue">;
 
@@ -68,7 +68,7 @@ beforeEach(() => {
           reject(new DOMException("aborted", "AbortError"));
         });
       }
-      const answer = call.method === "POST" ? post(call) : url === "/operator/csrf" ? csrf() : url === "/operator/datasets" ? datasets() : url.includes("/queue") ? reply(200, queue) : reply(200, STATE);
+      const answer = call.method === "POST" ? post(call) : url === "/operator/csrf" ? csrf() : url === "/operator/datasets" ? datasets() : url.includes("/queue") ? reply(200, queue) : reply(200, renamed(STATE, "orchard"));
       Promise.resolve(answer).then(resolve, reject);
     });
   });
@@ -132,6 +132,14 @@ function ready(answer: Queue, index = 0): Prepared {
   return found;
 }
 
+/** The proposal a fate names: a rejection's alone has one. */
+function proposalOf(fate: Fate | undefined): string {
+  if (fate?.operation !== "reject") {
+    throw new Error("no rejection");
+  }
+  return textOf(fate.proposal);
+}
+
 const states = (): string[] => fates.live().map((fate) => fate.state.kind);
 const pasts = (): string[] => fates.past().map((fate) => fate.state);
 
@@ -149,6 +157,9 @@ describe("what a rejection shows", () => {
     }
     if (item.kind === "word") {
       return `<${item.shown}>`;
+    }
+    if (item.kind === "items") {
+      throw new Error("a rejection lists nothing");
     }
     const whole = shownWhole(item.shown);
     return whole.kind === "text" ? readText(whole.text) : `json ${JSON.stringify(plain(whole.tree))}`;
@@ -467,7 +478,7 @@ describe("sending", () => {
     const answer = await read();
     await sendPrepared(ready(answer, 1));
     expect(posts().map((call) => [call.url, call.body, call.headers["aibi-operator"]])).toEqual([["/operator/datasets/orchard/proposals/42/reject", "{}", "Ada%20Example"]]);
-    expect(fates.live().map((fate) => [fate.operation, readText(fate.dataset), textOf(fate.proposal), fate.state.kind])).toEqual([["reject", "orchard", "42", "done"]]);
+    expect(fates.live().map((fate) => [fate.operation, readText(fate.dataset), proposalOf(fate), fate.state.kind])).toEqual([["reject", "orchard", "42", "done"]]);
   });
 
   it("a prepared write is sent once; another of the same reading is spent; one of a later reading is not", async () => {
@@ -502,7 +513,7 @@ describe("sending", () => {
     post = (call) => rejected(call.url);
     expect(await sendPrepared(other)).toEqual({ kind: "sent" });
     // Of the fates that are known, the latest alone stays.
-    expect(fates.live().map((fate) => [textOf(fate.proposal), fate.state.kind])).toEqual([["42", "done"]]);
+    expect(fates.live().map((fate) => [proposalOf(fate), fate.state.kind])).toEqual([["42", "done"]]);
   });
 
   it("locked, or its node of before a lock: nothing is sent and no fate is told", async () => {

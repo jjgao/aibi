@@ -9,7 +9,7 @@
  * same epoch (for `unlock`, a forget or a `pagehide`: the client is locked while it unlocks, so
  * neither the idle timer nor another request of its epoch exists); it falls before the answer arrives, or after it, at every microtask from 0 to 80,
  * or after a macrotask. Whatever the timing, once the lock has happened the client is locked and
- * holds nothing (no handle, nothing it would send). A `commit` run in a later step than the epoch
+ * holds nothing (no handle, nothing it would send), and unlocked again it holds no handle either. A `commit` run in a later step than the epoch
  * check (an `await` between them) fails here.
  *
  * Also (n8): a 2xx answer's body given to a caller is the decoded root itself (identity: a later
@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
+import { holds } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -29,6 +30,9 @@ const DRAFT_2 = `sha256:${"b".repeat(64)}`;
 const MANIFEST = `sha256:${"c".repeat(64)}`;
 const STATE = `{"dataset":"d","latest":2,"labels":[{"label":2,"manifest":"${MANIFEST}","status":"published"}],"session":{"session":7,"base":"${MANIFEST}","draft":"${DRAFT}","opened_by":"operator:Ada"}}`;
 const QUEUE = `{"dataset":"d","release":"${MANIFEST}","label":2,"fields":[],"undeclared":[],"proposals":[{"id":4,"descriptor":"t","pointer":"/label","value":"T","remove":false,"proposer":"agent:x","at":"2026-01-01T00:00:00Z","release":"${MANIFEST}","stale":false,"accepted_in_draft":false}],"notes":[],"truncated":0}`;
+
+/** What the session's draft changes: nothing yet, of the draft `open` gives. */
+const LISTING = `{"dataset":"d","session":7,"base":"${MANIFEST}","draft":"${DRAFT}","state":"${DRAFT_2}","start":0,"total":0,"accepted_total":0,"changes":[],"accepted":[],"cells":[],"statistics":[],"report":false,"other":false}`;
 
 function text(status: number, body: string): Response {
   return new Response(body, { status, headers: { "Content-Type": "application/json" } });
@@ -88,6 +92,8 @@ function server(request: Request): Response {
       return json(200, { dataset: "d", labels: [] });
     case "GET /operator/datasets/d":
       return text(200, STATE);
+    case `GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(DRAFT)}`:
+      return text(200, LISTING);
     case "GET /operator/datasets/d/queue":
     case "GET /operator/datasets/d/queue?release=2":
       return text(200, QUEUE);
@@ -178,7 +184,12 @@ const OPERATIONS: Readonly<Record<Operation, Plan>> = {
   open: { key: "POST /operator/datasets/d/session/open", session: false, run: (client) => client.open("d") },
   change: { key: "POST /operator/datasets/d/session/change", session: true, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
   publish: { key: "POST /operator/datasets/d/session/publish", session: true, run: (client) => client.publish("d") },
-  discard: { key: "POST /operator/datasets/d/session/discard", session: true, run: (client) => client.discard("d") },
+  discard: {
+    key: "POST /operator/datasets/d/session/discard",
+    session: true,
+    prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))),
+    run: (client, node) => client.discard(node),
+  },
   withdraw: { key: "POST /operator/datasets/d/withdraw", session: false, run: (client) => client.withdraw("d", MANIFEST) },
   takeOver: {
     key: "POST /operator/datasets/d/session/take-over",
@@ -271,7 +282,11 @@ async function trial(operation: Operation, lock: Lock, timing: number | "before"
   await new Promise((resolve) => setTimeout(resolve, 0));
   const before = requests.length;
   const after = await client.datasets();
-  return { locked: client.view().locked && after.kind === "locked", holds: client.holds("d"), sent: requests.length - before };
+  const sent = requests.length - before;
+  const locked = client.view().locked && after.kind === "locked";
+  // A handle kept through the lock would be sent after the next unlock.
+  await client.unlock(TOKEN, "Ada");
+  return { locked, holds: client.view().locked || (await holds(client, "d")), sent };
 }
 
 describe("a lock against a late answer, at every timing", () => {
@@ -295,7 +310,7 @@ describe("a lock against a late answer, at every timing", () => {
     const { client } = rig();
     await client.unlock(TOKEN, "Ada");
     expect((await client.open("d")).kind).toBe("answer");
-    expect([client.view().locked, client.holds("d")]).toEqual([false, true]);
+    expect([client.view().locked, await holds(client, "d")]).toEqual([false, true]);
   });
 });
 
@@ -342,8 +357,8 @@ describe("what a caller is given (n8)", () => {
     idle();
     const before = requests.length;
     const outcome = (await plan.run(client, node)) as Outcome | WriteOutcome;
-    // The timer's lock starts an era: a node read before it is stale (D425); a rejection says so in its own
-    // words (`WriteOutcome`, D464).
+    // The timer's lock starts an era: a node read before it is stale (D425); a write a screen sends says so in
+    // its own words (`WriteOutcome`, D464).
     expect((outcome.kind === "unsent" && outcome.why === "stale") || outcome.kind === "locked" || (outcome.kind === "invalid" && (outcome.what === "session" || outcome.what === "stale"))).toBe(true);
     expect(requests.length).toBe(before);
     expect(client.view()).toEqual({ locked: true, reason: "idle" });

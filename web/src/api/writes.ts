@@ -1,29 +1,32 @@
 /**
- * The operator screens' write seam (D464), beside `reads.ts`: what a write would do, made to be shown whole
- * before it is sent (`prepareReject`), the one way to send it (`sendPrepared`), and what became of every
- * write this tab sent (`fates`). Its importers are named: the module that offers a write
- * (`src/operator/Reject.tsx`), the one that confirms it (`Sure.tsx`) and the two that tell its fate
- * (`Fate.tsx`, `LockedFate.tsx`), each of its own names alone (a lint row, the import-graph test). It gives
+ * The operator screens' write seam (D464, D465), beside `reads.ts`: what a write would do, made to be shown
+ * whole before it is sent (`prepareReject`, `prepareTakeOver`, `prepareDiscard`), the one way to send it
+ * (`sendPrepared`), and what became of every
+ * write this tab sent (`fates`). Its importers are named: the modules that offer a write
+ * (`src/operator/Reject.tsx`, `Session.tsx`), the one that confirms it (`Sure.tsx`) and the two that tell its
+ * fate (`Fate.tsx`, `LockedFate.tsx`), each of its own names alone (a lint row, the import-graph test). It gives
  * no client, no raw part of an answer and no number's or text's own characters.
  *
  * **What a write shows.** A `Prepared` holds, in private fields, its request and its `groups`: every part of
  * what the write would do, the text and the values each a `Whole` (`text.tsx`), so that nothing of it is
- * cut. It is made here alone, from the nodes the queue's walk made: a queue and a proposal of it
- * (`linkedOf`: a copy of either, or a proposal of another answer, is `node`). Where a part cannot be shown
- * whole there is no `Prepared` but `not-offered`, with why. What this holds, exactly: no write is sent but
+ * cut. It is made here alone, from the nodes a read's walk made: a queue and a proposal of it, a dataset's
+ * state and its session, or a listing of a draft's changes
+ * (`linkedOf`: a copy of one, or a proposal of another answer, is `node`). Where a part cannot be shown
+ * whole, or all of them are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`, `POINTS_MAX`),
+ * there is no `Prepared` but `not-offered`, with why. What this holds, exactly: no write is sent but
  * one whose groups were given to the component that can send it; `tests/unit/sure.test.tsx` holds that
  * component to show every item of every group before its button.
  *
- * **Sending.** One write at a time in the tab (`busy`, until the write's own end), a `Prepared` once and a
- * proposal once from one reading of the queue (`spent`; the client holds it too, by its era), and never
+ * **Sending.** One write at a time in the tab (`busy`, until the write's own end), a `Prepared` once and what
+ * it is of once from one reading of it (`spent`; the client holds it too, by its era), and never
  * again by itself, but for D423's one resend after `CSRF_REQUIRED`.
  *
  * **What became of it** (`FateState`):
  * - `out`: sent, no answer yet; `slow` once 45 seconds have passed;
- * - `done`: the write's own status (`OPERATOR_WRITES`) with a body the walk reads, each of whose members that
- *   names the write (a rejection's `dataset` and `proposal`) is what was shown and sent;
- * - `refused`: a 4xx with refusals the walk reads: the server's own no; `gone` where one says that it holds
- *   no such proposal open;
+ * - `done`: the write's own status and answer, each of whose members that names the write is what was shown
+ *   and sent (`verdict.ts`, which alone judges an answer: this module tells what it says);
+ * - `refused`: a 4xx with refusals the walk reads: the server's own no; `gone` where one says that what was
+ *   shown is not so any more (`GONE`: no such proposal open, another session or draft, or none);
  * - `not-made`: refused before anything ran, for its CSRF token (its own 401 and too many refused tokens
  *   lock the page, and are told after the lock);
  * - `unknown`: anything else. It may have been made: nothing says it was not.
@@ -34,24 +37,37 @@
  * operation's word and its state (`fates.past`), which outlives failed unlocks. A person dismisses a fate,
  * never one that is `out`; the store keeps every one of which nothing is known, and of the others the
  * latest. All of it ends with the document. Dismissing one changes no rule of sending.
+ *
+ * **What the client knows** is read through the same subscription, which tells after every write's end:
+ * whether an answer was asked for before a write to its dataset ended (`fates.behind`), and whether this page
+ * holds the session an answer shows (`fates.held`, D465).
  */
 import type { ServerNumber, ServerText } from "./box";
 import type { WriteOutcome } from "./curator";
-import type { operations } from "./generated/openapi";
-import { OPERATOR_SHAPES, OPERATOR_WRITES } from "./generated/operator-shapes";
 import type { JsonOut } from "./json";
 import { linkedOf } from "./link";
 import { operator } from "./operator";
-import { nodesAt, sameId } from "./provenance";
-import type { ReadAnswer } from "./reads";
-import { isWhole, kindOf, sameText, type Whole, wholeJson, wholeText } from "./text";
-import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
+import { nodesAt } from "./provenance";
+import { type OpenSession, type ReadAnswer, wordOf } from "./reads";
+import { isWhole, kindOf, sizeOf, type Whole, wholeJson, wholeText } from "./text";
+import type { BoxedJson, BoxedRefusals } from "./typed";
+import type { WriteOperation } from "./verdict";
 
-/** A write a screen can send, by its operation in the document. */
-export type WriteOperation = keyof typeof OPERATOR_WRITES;
+export type { WriteOperation } from "./verdict";
 
 type Queue = ReadAnswer<"queue">;
 type Proposal = Queue["proposals"][number];
+type State = ReadAnswer<"dataset_state">;
+type Listing = ReadAnswer<"session_changes">;
+type Change = Listing["changes"][number];
+type Side = NonNullable<Change["before"]>;
+
+/** The bounds of what one confirmation shows (D465), over all its groups together: the changes and the
+ * proposals accepted, the values of its JSON values (each list and map counted), and the code points of its
+ * texts. Measured: at each bound the page shows a confirmation within four seconds. */
+export const CHANGES_MAX = 1_000;
+export const VALUES_MAX = 32_768;
+export const POINTS_MAX = 131_072;
 
 // ---------------------------------------------------------------------------------------------
 // What a write shows.
@@ -66,29 +82,73 @@ export type Word =
   | "contradicts"
   | "no-evidence"
   | "rejection-final"
-  | "nothing-changes";
+  | "nothing-changes"
+  | "the-descriptor"
+  | "added"
+  | "removed"
+  | "changed"
+  | "curation"
+  | "tombstone"
+  | "not-there"
+  | "no-entry"
+  | "none"
+  | "differs"
+  | "same"
+  | "takes-over"
+  | "ends";
+
+/** The two releases a change of a draft stands between, and what is said of a member in each. */
+type SideName = "base" | "draft";
+type SideRole = `${SideName}-${"value" | "status" | "by" | "time" | "evidence" | "inferred" | "tombstone" | "tombstone-version"}`;
 
 /** One thing to be shown: a text or a value whole, a number of the server's, or a fixed word. */
 export type Item =
   | {
-      readonly role: "dataset" | "manifest" | "proposer" | "time" | "against" | "descriptor" | "pointer" | "value" | "evidence" | "recorded-as";
+      readonly role:
+        | "dataset"
+        | "manifest"
+        | "proposer"
+        | "time"
+        | "against"
+        | "descriptor"
+        | "pointer"
+        | "value"
+        | "evidence"
+        | "recorded-as"
+        | "opened-by"
+        | "base"
+        | "draft"
+        | "kind"
+        | "cells"
+        | "statistics"
+        | SideRole;
       readonly kind: "whole";
       readonly shown: Whole;
     }
-  | { readonly role: "label" | "number"; readonly kind: "number"; readonly shown: ServerNumber }
-  | { readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect"; readonly kind: "word"; readonly shown: Word };
+  | { readonly role: "label" | "number" | "session" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
+  | {
+      readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect" | "happened" | "cells" | "statistics" | "report" | "other" | "entry" | SideRole;
+      readonly kind: "word";
+      readonly shown: Word;
+    }
+  /** One of a list, a change or a proposal accepted: its own items. */
+  | { readonly role: "entry"; readonly kind: "items"; readonly shown: readonly Item[] };
 
 /** The items of one part of a write, in the order they are read. */
 export interface Group {
-  readonly role: "where" | "proposal" | "change" | "evidence" | "effect";
+  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "consequence";
   readonly items: readonly Item[];
 }
 
-/** What a `Prepared` sends, and what its fate says of it. */
+/** What a write is, and what of the server's its fate names beside the dataset: a rejection, its proposal. */
+export type About = { readonly operation: "reject"; readonly proposal: ServerNumber } | { readonly operation: Exclude<WriteOperation, "reject"> };
+
+/** What a `Prepared` sends, and what its fate says of it: `of`, the boxed node it is of (a write is sent once
+ * from one), and `node`, the decoded one the client is given. */
 interface Writing {
-  readonly operation: WriteOperation;
-  readonly queue: Queue;
-  readonly proposal: Proposal;
+  readonly about: About;
+  readonly dataset: ServerText;
+  readonly of: Proposal | OpenSession | Listing;
   readonly node: JsonOut;
 }
 
@@ -127,17 +187,18 @@ class PreparedWrite {
 
   /** Which write it is: what `Sure` is sent. */
   get operation(): WriteOperation {
-    return this.#request.operation;
+    return this.#request.about.operation;
   }
 
-  /** The dataset and the proposal it is of, for the confirmation's heading: the request's own, whatever is on
-   * the page beside it. */
+  /** The dataset and, of a rejection, the proposal it is of, for the confirmation's heading: the request's own,
+   * whatever is on the page beside it. */
   get dataset(): ServerText {
-    return this.#request.queue.dataset;
+    return this.#request.dataset;
   }
 
-  get proposal(): ServerNumber {
-    return this.#request.proposal.id;
+  get proposal(): ServerNumber | null {
+    const { about } = this.#request;
+    return about.operation === "reject" ? about.proposal : null;
   }
 
   /** All of what must be shown. */
@@ -157,15 +218,28 @@ Object.freeze(PreparedWrite);
 
 export type Prepared = PreparedWrite;
 
-/** Why a write is not offered: a part of it cannot be shown whole (`not-whole`); the proposal is accepted
- * in the open draft, where the server refuses to reject it (`accepted`); a rejection was sent from this
- * reading of the queue already (`spent`); the page holds no operator's name to record (`locked`); or the
- * proposal is not one of the queue it was given with, or not one the walk made (`node`). */
-export type NotOffered = { readonly kind: "not-offered"; readonly why: "not-whole" | "accepted" | "spent" | "locked" | "node" };
+/** Why each write is not offered: a part of it cannot be shown whole, or all of it is more than one
+ * confirmation shows (`not-whole`); the proposal is accepted
+ * in the open draft, where the server refuses to reject it (`accepted`); one was sent from this
+ * reading already (`spent`); the page holds no operator's name to record (`locked`); what it is of is not one
+ * the walk made, or a proposal not one of the queue it was given with (`node`); the answer was asked for
+ * before a write to its dataset ended, or one is out (`behind`); this page does not hold the session a
+ * listing is of, at that draft (`not-held`); or the server has more pages of the listing (`more`). */
+interface Whys {
+  readonly reject: "not-whole" | "accepted" | "spent" | "locked" | "node";
+  readonly take_over: "not-whole" | "spent" | "locked" | "node" | "behind";
+  readonly discard: "not-whole" | "spent" | "locked" | "node" | "behind" | "not-held" | "more";
+}
 
-const notOffered = (why: NotOffered["why"]): NotOffered => Object.freeze({ kind: "not-offered", why });
+/** Why a write of one operation is not offered. */
+export interface NotOffered<O extends WriteOperation = WriteOperation> {
+  readonly kind: "not-offered";
+  readonly why: Whys[O];
+}
 
-/** The proposals a rejection was sent for, by their boxed nodes. */
+const notOffered = <Why extends Whys[WriteOperation]>(why: Why): { readonly kind: "not-offered"; readonly why: Why } => Object.freeze({ kind: "not-offered", why });
+
+/** What a write was sent from, by its boxed nodes: a proposal, a session, a listing. */
 const SENT = new WeakSet();
 
 /** An item of a text or a value to be shown whole, or `null` where it cannot be. */
@@ -173,15 +247,53 @@ function item(role: Extract<Item, { readonly kind: "whole" }>["role"], shown: Wh
   return shown === null ? null : { role, kind: "whole", shown };
 }
 
-/** The groups, each frozen, or `null` where an item of one cannot be shown whole. */
+/** Items, each frozen, or `null` where one of them cannot be shown whole. */
+function itemsOf(items: readonly (Item | null)[]): readonly Item[] | null {
+  const whole = items.filter((one) => one !== null);
+  return whole.length === items.length ? Object.freeze(whole.map((one) => Object.freeze(one))) : null;
+}
+
+/** One of a list, with its own items, or `null` where one of them cannot be shown whole. */
+function entry(items: readonly (Item | null)[]): Item | null {
+  const shown = itemsOf(items);
+  return shown === null ? null : { role: "entry", kind: "items", shown };
+}
+
+/** What some items take of a confirmation's bounds. */
+interface Taken {
+  entries: number;
+  values: number;
+  points: number;
+}
+
+/** Count items into `taken`: whether all of them are still within the bounds of one confirmation. */
+function within(items: readonly Item[], taken: Taken): boolean {
+  return items.every((one) => {
+    if (one.kind === "whole") {
+      const { values, points } = sizeOf(one.shown);
+      taken.values += values ?? 0;
+      taken.points += points;
+    } else if (one.kind === "items") {
+      taken.entries += 1;
+      if (!within(one.shown, taken)) {
+        return false;
+      }
+    }
+    return taken.entries <= CHANGES_MAX && taken.values <= VALUES_MAX && taken.points <= POINTS_MAX;
+  });
+}
+
+/** The groups, each frozen, or `null` where an item of one cannot be shown whole or all of them together are
+ * over a bound of one confirmation. */
 function groupsOf(groups: readonly { readonly role: Group["role"]; readonly items: readonly (Item | null)[] }[]): readonly Group[] | null {
   const made: Group[] = [];
+  const taken: Taken = { entries: 0, values: 0, points: 0 };
   for (const { role, items } of groups) {
-    const whole = items.filter((one) => one !== null);
-    if (whole.length !== items.length) {
+    const whole = itemsOf(items);
+    if (whole === null || !within(whole, taken)) {
       return null;
     }
-    made.push(Object.freeze({ role, items: Object.freeze(whole.map((one) => Object.freeze(one))) }));
+    made.push(Object.freeze({ role, items: whole }));
   }
   return Object.freeze(made);
 }
@@ -201,7 +313,7 @@ function changeOf(proposal: Proposal): readonly (Item | null)[] {
 
 /** The rejection of an open proposal of a queue, with all it shows, or why it is not offered. Both are the
  * queue seam's own nodes (`readQueue`, `readQueueAt`): the queue names the dataset and the release. */
-export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotOffered {
+export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotOffered<"reject"> {
   const node = linkedOf(proposal);
   if (node === null || !nodesAt(linkedOf(queue), "proposals[]").some((one) => one === node)) {
     return notOffered("node");
@@ -241,7 +353,152 @@ export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotO
       items: [{ role: "effect", kind: "word", shown: "rejection-final" }, { role: "effect", kind: "word", shown: "nothing-changes" }, item("recorded-as", name)],
     },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { operation: "reject", queue, proposal, node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "reject", proposal: proposal.id }), dataset: queue.dataset, of: proposal, node });
+}
+
+/** A session, as every write to it says which it is. */
+function sessionItems(dataset: ServerText, { session, base, draft }: Pick<OpenSession, "session" | "base" | "draft">, openedBy: ServerText | null): readonly (Item | null)[] {
+  return [
+    item("dataset", wholeText(dataset)),
+    { role: "session", kind: "number", shown: session },
+    ...(openedBy === null ? [] : [item("opened-by", wholeText(openedBy))]),
+    item("base", wholeText(base)),
+    item("draft", wholeText(draft)),
+  ];
+}
+
+/** The take-over of the open session of a dataset, from the dataset's own state (`readDataset`), with all it
+ * shows, or why it is not offered (D465). */
+export function prepareTakeOver(state: State): Prepared | NotOffered<"take_over"> {
+  const { session } = state;
+  const node = linkedOf(session);
+  if (session === null || node === null || !nodesAt(linkedOf(state), "session").some((one) => one === node)) {
+    return notOffered("node");
+  }
+  if (SENT.has(session)) {
+    return notOffered("spent");
+  }
+  if (fates.behind(state)) {
+    return notOffered("behind");
+  }
+  const name = operator.recordedAs();
+  if (name === null) {
+    return notOffered("locked");
+  }
+  const groups = groupsOf([
+    { role: "session", items: sessionItems(state.dataset, session, session.opened_by) },
+    { role: "consequence", items: [{ role: "effect", kind: "word", shown: "takes-over" }, item("recorded-as", name)] },
+  ]);
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "take_over" }), dataset: state.dataset, of: session, node });
+}
+
+/** A JSON value of a side of a change. */
+const sideJson = (role: SideRole, value: BoxedJson): Item | null => item(role, wholeJson(value));
+
+/** What a member of a descriptor holds in one of the two releases, value and curation entry. */
+function sideItems(name: SideName, side: Side | undefined): readonly (Item | null)[] {
+  if (side === undefined) {
+    return [{ role: `${name}-value`, kind: "word", shown: "not-there" }];
+  }
+  const { value, entry: curated } = side;
+  if (curated === undefined) {
+    return [sideJson(`${name}-value`, value), { role: `${name}-status`, kind: "word", shown: "no-entry" }];
+  }
+  return [
+    sideJson(`${name}-value`, value),
+    item(`${name}-status`, wholeText(curated.status)),
+    item(`${name}-by`, wholeText(curated.by)),
+    item(`${name}-time`, wholeText(curated.at)),
+    curated.evidence === undefined ? { role: `${name}-evidence`, kind: "word", shown: "no-evidence" } : item(`${name}-evidence`, wholeText(curated.evidence)),
+    ...(curated.inferred === undefined ? [] : [sideJson(`${name}-inferred`, curated.inferred.value)]),
+  ];
+}
+
+/** The tombstone of a member in one of the two releases, where it has one. */
+function tombstoneItems(name: SideName, tombstone: Change["tombstone_before"]): readonly (Item | null)[] {
+  return tombstone === undefined ? [] : [sideJson(`${name}-tombstone`, tombstone.inferred.value), { role: `${name}-tombstone-version`, kind: "number", shown: tombstone.version }];
+}
+
+/** The field a change or an accepted proposal is of, or that it is of the descriptor itself. */
+const pointerItem = (pointer: ServerText): Item | null => (isWhole(pointer) ? { role: "pointer", kind: "word", shown: "the-descriptor" } : item("pointer", wholeText(pointer)));
+
+/** One change of a draft, all of it, or `null` where the server did not send all of it (`too_large`) or a part
+ * of it cannot be shown whole. */
+function draftChange(change: Change): Item | null {
+  const happened = wordOf(change.happened, "DraftChange.happened");
+  if (change.too_large !== undefined || happened === null) {
+    return null;
+  }
+  return entry([
+    item("descriptor", wholeText(change.descriptor)),
+    ...(change.kind === undefined ? [] : [item("kind", wholeText(change.kind))]),
+    pointerItem(change.pointer),
+    { role: "happened", kind: "word", shown: happened },
+    // At the descriptor itself the server gives neither side: its members follow, each a change of its own.
+    ...(isWhole(change.pointer) && change.before === undefined && change.after === undefined ? [] : [...sideItems("base", change.before), ...sideItems("draft", change.after)]),
+    ...tombstoneItems("base", change.tombstone_before),
+    ...tombstoneItems("draft", change.tombstone_after),
+  ]);
+}
+
+/** The tables a flag of a listing names, or that there is none; `null` in it where the server did not send the
+ * flag. */
+function tableItems(role: "cells" | "statistics", tables: readonly ServerText[] | undefined): readonly (Item | null)[] {
+  if (tables === undefined) {
+    return [null];
+  }
+  return tables.length === 0 ? [{ role, kind: "word", shown: "none" }] : tables.map((table) => item(role, wholeText(table)));
+}
+
+/** The entries of a list, or that it has none. */
+const listed = (entries: readonly (Item | null)[]): readonly (Item | null)[] => (entries.length === 0 ? [{ role: "entry", kind: "word", shown: "none" }] : entries);
+
+/** The discard of the session this page holds, from a listing of all its draft changes (`readChanges`), with
+ * all it shows, or why it is not offered (D465). */
+export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard"> {
+  const node = linkedOf(listing);
+  if (node === null) {
+    return notOffered("node");
+  }
+  if (SENT.has(listing)) {
+    return notOffered("spent");
+  }
+  const name = operator.recordedAs();
+  if (name === null) {
+    return notOffered("locked");
+  }
+  if (!fates.held(listing)) {
+    return notOffered("not-held");
+  }
+  if (fates.behind(listing)) {
+    return notOffered("behind");
+  }
+  if (listing.next !== undefined) {
+    return notOffered("more");
+  }
+  const { changes, accepted } = listing;
+  if (changes.length + accepted.length > CHANGES_MAX) {
+    return notOffered("not-whole");
+  }
+  const groups = groupsOf([
+    { role: "session", items: sessionItems(listing.dataset, listing, null) },
+    { role: "changes", items: listed(changes.map(draftChange)) },
+    {
+      role: "flags",
+      items: [
+        ...tableItems("cells", listing.cells),
+        ...tableItems("statistics", listing.statistics),
+        { role: "report", kind: "word", shown: listing.report ? "differs" : "same" },
+        { role: "other", kind: "word", shown: listing.other ? "differs" : "same" },
+      ],
+    },
+    {
+      role: "accepted",
+      items: listed(accepted.map((one) => entry([{ role: "number", kind: "number", shown: one.id }, item("descriptor", wholeText(one.descriptor)), pointerItem(one.pointer)]))),
+    },
+    { role: "consequence", items: [{ role: "effect", kind: "word", shown: "ends" }, item("recorded-as", name)] },
+  ]);
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard" }), dataset: listing.dataset, of: listing, node });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -259,16 +516,14 @@ export type FateState =
   | { readonly kind: "unknown" };
 
 /** A write this tab sent, while the page is unlocked: what it was, and what became of it. */
-export interface Fate {
+export type Fate = About & {
   readonly id: number;
-  readonly operation: WriteOperation;
   readonly dataset: ServerText;
-  readonly proposal: ServerNumber;
   readonly state: FateState;
-}
+};
 
 /** A write sent before a lock: its operation and its state in one word, and nothing the server gave.
- * `gone`: refused, since the server held no such proposal open; `interrupted`: it was out at the lock, and
+ * `gone`: refused, since what was shown was not so any more; `interrupted`: it was out at the lock, and
  * nothing is known of it; `unsent`: the lock came first. */
 export interface PastFate {
   readonly id: number;
@@ -276,13 +531,15 @@ export interface PastFate {
   readonly state: "done" | "refused" | "gone" | "not-made" | "unknown" | "interrupted" | "unsent";
 }
 
-/** What became of the writes, as the screens read it. `behind`: whether a queue was read before the end of
- * a write to its dataset, or one is out, so that it may list what is open no longer. */
+/** What became of the writes, as the screens read it. `behind`: whether an answer was asked for before the end
+ * of a write to its dataset, or one is out, so that it may show what is so no longer; `held`: whether this page
+ * holds the session an answer shows, at the draft it shows (both the client's own, D465). */
 export interface Fates {
   readonly subscribe: (listener: () => void) => () => void;
   readonly live: () => readonly Fate[];
   readonly past: () => readonly PastFate[];
-  readonly behind: (queue: Queue) => boolean;
+  readonly behind: (answer: Queue | State | Listing) => boolean;
+  readonly held: (shown: OpenSession | Listing) => boolean;
   readonly dismiss: (id: number) => void;
 }
 
@@ -294,12 +551,6 @@ let ids = 0;
 
 /** The write that is out: its fate's id, until its own end. */
 let out: number | null = null;
-
-/** The turns of the store: one more at each end of a write. A queue's is the one it was first
- * shown at, and an end's the one it came at, by dataset; none is kept past a lock. */
-let turn = 0;
-let first = new WeakMap<object, number>();
-let ends: readonly { readonly dataset: ServerText; readonly turn: number }[] = NONE;
 
 const listeners = new Set<() => void>();
 
@@ -327,15 +578,9 @@ function pastOf(state: FateState): PastFate["state"] {
   return state.kind === "refused" && state.gone ? "gone" : state.kind;
 }
 
-/** What is left at a lock: of the fates a word and a state, and of every box this module held, nothing,
- * whether or not a fate still stands (a person can dismiss one whose end is kept). */
+/** What is left at a lock: of the fates a word and a state, and of every box this module held, nothing. */
 function atLock(): void {
-  if (!operator.view().locked) {
-    return;
-  }
-  first = new WeakMap();
-  ends = NONE;
-  if (live.length === 0) {
+  if (!operator.view().locked || live.length === 0) {
     return;
   }
   past = kept([...past, ...live.map(({ id, operation, state }) => Object.freeze({ id, operation, state: pastOf(state) }))], (one) => one.state);
@@ -345,13 +590,12 @@ function atLock(): void {
 
 operator.subscribe(atLock);
 
-/** A write goes out: its fate. */
-function begin({ operation, queue, proposal }: Writing): Fate {
+/** A write goes out: its fate, which `sendPrepared` tells once the client has the write. */
+function begin({ about, dataset }: Writing): Fate {
   ids += 1;
-  const fate: Fate = Object.freeze({ id: ids, operation, dataset: queue.dataset, proposal: proposal.id, state: Object.freeze({ kind: "out", slow: false }) });
+  const fate: Fate = Object.freeze({ ...about, id: ids, dataset, state: Object.freeze({ kind: "out", slow: false }) });
   out = fate.id;
   live = Object.freeze([...live, fate]);
-  tell();
   return fate;
 }
 
@@ -363,17 +607,13 @@ function state(id: number, next: FateState): void {
 /** A write's own end: what became of it, before or after a lock; `null`, nothing was sent. */
 function end(fate: Fate, next: FateState | null): void {
   out = null;
-  turn += 1;
-  const { id, dataset } = fate;
+  const { id } = fate;
   if (live.some((one) => one.id === id)) {
     if (next === null) {
       live = Object.freeze(live.filter((one) => one.id !== id));
     } else {
       state(id, next);
       live = kept(live, (one) => one.state.kind);
-      if (next.kind !== "not-made") {
-        ends = Object.freeze([...ends.filter((one) => !sameText(one.dataset, dataset)), Object.freeze({ dataset, turn })]);
-      }
     }
   } else {
     // Locked while it was out. An answer that came in time says more than the lock did.
@@ -392,14 +632,8 @@ export const fates: Fates = Object.freeze({
   },
   live: () => live,
   past: () => past,
-  behind(queue: Queue) {
-    const seen = first.get(queue) ?? turn;
-    first.set(queue, seen);
-    return (
-      live.some((fate) => fate.state.kind === "out" && sameText(fate.dataset, queue.dataset)) ||
-      ends.some((one) => one.turn > seen && sameText(one.dataset, queue.dataset))
-    );
-  },
+  behind: (answer: Queue | State | Listing) => operator.behind(linkedOf(answer)),
+  held: (shown: OpenSession | Listing) => operator.held(linkedOf(shown)),
   dismiss(id: number) {
     if (id === out) {
       return;
@@ -419,43 +653,35 @@ export type Sending = { readonly kind: "sent" } | { readonly kind: "unsent"; rea
 
 const unsent = (why: Extract<Sending, { readonly kind: "unsent" }>["why"]): Sending => Object.freeze({ kind: "unsent", why });
 
-type Rejected = Boxed<operations["reject"]["responses"][200]["content"]["application/json"]>;
-
-/** The seam's one unchecked step (as `reads.ts`'s `isRead`): a body the walk read as the write's component. */
-function isRejected(value: unknown): value is Rejected {
-  return typeof value === "object" && value !== null;
-}
-
-/** Whether an answer says that this write was done: its own status, and a body the walk reads whose every
- * member that names a write names this one, as it was shown and sent. */
-function says({ operation, queue, proposal }: Writing, status: number, body: JsonOut): boolean {
-  const own = OPERATOR_WRITES[operation];
-  if (status !== own.status) {
-    return false;
-  }
-  const found = walkWith({ shapes: OPERATOR_SHAPES }, own.component, body);
-  return found.ok && isRejected(found.value) && sameText(found.value.dataset, queue.dataset) && sameId(found.value.proposal, proposal.id);
-}
+/** The refusals of each write that say that what it was of, as it was shown, is not so any more: no such
+ * proposal open; the session, its draft or its changes no longer the ones shown, or no session open. */
+const GONE = {
+  reject: ["UNKNOWN_PROPOSAL"],
+  take_over: ["CONFLICT", "NO_SESSION"],
+  discard: ["CONFLICT", "NO_SESSION"],
+} as const satisfies Readonly<Record<WriteOperation, readonly string[]>>;
 
 /** What the client's outcome makes of a write's fate; `null`, nothing was sent. */
-function fateOf(request: Writing, outcome: WriteOutcome): FateState | null {
-  switch (outcome.kind) {
-    case "answered":
-      return says(request, outcome.status, outcome.body) ? { kind: "done" } : { kind: "unknown" };
-    case "refused": {
-      const refusals = refusalsOf(outcome.status, outcome.body);
-      if (refusals === null) {
-        return { kind: "unknown" };
-      }
-      const gone = refusals.some((refusal) => kindOf(refusal.code, "RefusalCode") === "UNKNOWN_PROPOSAL");
-      return { kind: "refused", status: outcome.status, refusals, retryAfter: outcome.retryAfter, gone };
-    }
-    case "unknown":
-      return { kind: "unknown" };
-    case "not-made":
-      return { kind: "not-made" };
-    case "unsent":
-      return null;
+function fateOf(operation: WriteOperation, outcome: WriteOutcome): FateState | null {
+  if (outcome.kind === "unsent") {
+    return null;
+  }
+  if (outcome.kind !== "refused") {
+    return { kind: outcome.kind };
+  }
+  const gone: readonly (string | null)[] = GONE[operation];
+  return { ...outcome, gone: outcome.refusals.some((refusal) => gone.includes(kindOf(refusal.code, "RefusalCode"))) };
+}
+
+/** The client's own flow of each write, given the node the write is of. */
+function flow({ about, node }: Writing): Promise<WriteOutcome> {
+  switch (about.operation) {
+    case "reject":
+      return operator.rejectProposal(node);
+    case "take_over":
+      return operator.takeOver(node);
+    case "discard":
+      return operator.discard(node);
   }
 }
 
@@ -469,10 +695,10 @@ export async function sendPrepared(given: Prepared): Promise<Sending> {
   if (operator.view().locked) {
     return unsent("locked");
   }
-  if (SENT.has(request.proposal)) {
+  if (SENT.has(request.of)) {
     return unsent("spent");
   }
-  SENT.add(request.proposal);
+  SENT.add(request.of);
   const fate = begin(request);
   const slow = setTimeout(() => {
     state(fate.id, { kind: "out", slow: true });
@@ -480,12 +706,15 @@ export async function sendPrepared(given: Prepared): Promise<Sending> {
   }, SLOW_MS);
   let outcome: WriteOutcome;
   try {
-    outcome = await operator.rejectProposal(request.node);
+    const sending = flow(request);
+    // Told once the client has it, so that who asks then whether an answer is behind is told that it is.
+    tell();
+    outcome = await sending;
   } catch {
     // The client gives an outcome and never throws; if it did, the write may have gone out.
     outcome = { kind: "unknown" };
   }
   clearTimeout(slow);
-  end(fate, fateOf(request, outcome));
+  end(fate, fateOf(request.about.operation, outcome));
   return outcome.kind === "unsent" ? unsent(outcome.why === "locked" || outcome.why === "spent" ? outcome.why : "refused") : Object.freeze({ kind: "sent" });
 }
