@@ -807,6 +807,14 @@ class Store:
             ).fetchall()
         return {int(row[0]): redaction.Terms.loads(row[1]) for row in rows}
 
+    def waiting_redactions(self, dataset: str) -> list[int]:
+        """The ids of ``pending_redactions``, without their terms. An id is never given twice."""
+        with self.lock:
+            rows = self.db.connection.execute(
+                "SELECT id FROM pending_redactions WHERE dataset = ? ORDER BY id", (dataset,)
+            ).fetchall()
+        return [int(row[0]) for row in rows]
+
     def redacted(self, requests: Collection[int]) -> bool:
         """Whether the redactions ``requests`` ran, and the vacuum and the WAL checkpoint after
         them finished."""

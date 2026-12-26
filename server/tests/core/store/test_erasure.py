@@ -16,14 +16,15 @@ import pytest
 from pydantic import JsonValue
 
 from aibi.core.engine import build
+from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
-from aibi.core.store import parquet
+from aibi.core.store import parquet, sessions
 from aibi.core.store.build import BuildRefused, Layout
 from aibi.core.store.erasure import Erased, _Person, erase  # pyright: ignore[reportPrivateUsage]
 from aibi.core.store.manifest import hex_of
 from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sources import TypedSource
-from aibi.core.store.store import CHECKPOINT_RETRY, Store, StoreRefused
+from aibi.core.store.store import CHECKPOINT_RETRY, Pin, Store, StoreRefused
 
 Library = Any
 KEY = "m-17"
@@ -321,6 +322,95 @@ def test_erasure_is_refused_while_a_session_is_open_on_the_dataset(
         erase(store, "lib", "members", [KEY], "operator:ada")
     assert refused.value.refusal.code == "ERASURE_BLOCKED"
     assert store.resolve("lib", 1).status == "published"
+
+
+def _erased_while_read(store: Store, library: Library, imported: str) -> tuple[int, Pin]:
+    """A proposal that names the member, then their erasure, whose redaction a query on the
+    withdrawn release holds off: the proposal's id, and the query's pin."""
+    _propose(store, imported, "/label", f"Genre, as {KEY} said", "page 2")
+    _without_the_member(store, library)
+    query = store.pin()
+    query.manifest(imported)
+    assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+    return store.db.proposals("lib")[0].id, query
+
+
+def _accept(proposal: int) -> ChangeRequest:
+    return ChangeRequest.model_validate({"edits": [{"op": "accept", "proposal": proposal}]})
+
+
+def test_no_proposal_is_accepted_until_the_erasure_s_redaction_has_rewritten_it(
+    store: Store, library: Library, imported: str
+) -> None:
+    proposal, query = _erased_while_read(store, library, imported)
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    with pytest.raises(StoreRefused) as refused:
+        sessions.change(
+            store, "lib", opened.handle, opened.draft, _accept(proposal), "operator:ada"
+        )
+    assert refused.value.refusal.code == "DATASET_BUSY"
+    # An edit that reads no proposal is not held up, and moves the draft the refusal left alone.
+    relabel = {"op": "set", "descriptor": "books", "pointer": "/label", "value": "Books"}
+    edits = ChangeRequest.model_validate({"edits": [relabel]})
+    draft = sessions.change(store, "lib", opened.handle, opened.draft, edits, "operator:ada")
+    query.release()
+    draft = sessions.change(store, "lib", opened.handle, draft, _accept(proposal), "operator:ada")
+    sessions.publish(store, "lib", opened.handle, draft, "operator:ada")
+    latest = store.latest("lib")
+    assert latest is not None
+    labels = {d.id: d.label for d in store.descriptors(latest.manifest)}
+    assert labels["books.genre"] == f"Genre, as {MARK} said"
+    assert _holds(store, KEY) == []
+
+
+def test_a_redaction_that_runs_as_the_proposal_is_read_does_not_let_it_through(
+    store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The query ends just after the change has read the proposal: whether a redaction waits must
+    have been asked before."""
+    proposal, query = _erased_while_read(store, library, imported)
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    real = store.db.proposals
+
+    def read(*args: Any, **given: Any) -> Any:
+        found = real(*args, **given)
+        query.release()
+        return found
+
+    monkeypatch.setattr(store.db, "proposals", read)
+    with pytest.raises(StoreRefused) as refused:
+        sessions.change(
+            store, "lib", opened.handle, opened.draft, _accept(proposal), "operator:ada"
+        )
+    assert refused.value.refusal.code == "DATASET_BUSY"
+    query.release()
+    assert _holds(store, KEY) == []
+
+
+def test_another_dataset_s_waiting_redaction_holds_up_no_proposal(
+    store: Store, library: Library, imported: str
+) -> None:
+    _, query = _erased_while_read(store, library, imported)
+    with store.pin() as pin:
+        other = store.import_release(
+            pin, "annex", library.descriptors(), library.sources(), library.layouts
+        )
+        store.publish("annex", other.manifest.hash, "operator:ada")
+    with store.db.transaction() as db:
+        proposal = store.db.add_proposal(
+            db,
+            dataset="annex",
+            release=other.manifest.hash,
+            descriptor="books.genre",
+            pointer="/label",
+            value="Kind",
+            proposer="agent:helper",
+            evidence="page 2",
+            at=store.now(),
+        )
+    opened = sessions.open_session(store, "annex", "operator:ada")
+    sessions.change(store, "annex", opened.handle, opened.draft, _accept(proposal), "operator:ada")
+    query.release()
 
 
 def test_a_query_on_the_new_release_does_not_hold_off_the_redaction(
