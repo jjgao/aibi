@@ -18,7 +18,9 @@ import { boxText } from "../../src/api/box";
 import { OPERATOR_VOCABULARIES } from "../../src/api/generated/operator-shapes";
 import { fates } from "../../src/api/writes";
 import { wholeJson, wholeText } from "../../src/api/text";
+import { BEHIND } from "../../src/operator/Fate";
 import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { NO_DISCARD, NO_TAKE_OVER } from "../../src/operator/Session";
 import { ACTIONS, LABELS, SAID, Sure, TITLES, UNSENT, WORDS } from "../../src/operator/Sure";
 import { bare, boxed, buttons, press, proposal, queueJson, queueOf, ready, REJECTED, reply, said, server, settle } from "./operator-support";
 import { render } from "./render";
@@ -114,6 +116,22 @@ describe("what is said of a take-over and of a discard", () => {
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }
+    }
+  });
+
+  it("an answer behind a write is said to be by the write's end, never by its being sent, and what to read again with it", () => {
+    // D465: behind is what was asked for before a write ended, though the write was out by then already.
+    const shown = [BEHIND.queue, BEHIND.state, BEHIND.changes, NO_TAKE_OVER.behind, NO_DISCARD.behind];
+    for (const text of shown) {
+      expect(text).toMatch(/\basked for before the last write sent from this page to (?:this|its) dataset ended\b/u);
+    }
+    const unsent = [UNSENT.take_over.refused, UNSENT.discard.refused];
+    for (const text of unsent) {
+      expect(text).toMatch(/, or a write to the dataset has ended since (?:it was|its changes were) asked for\./u);
+    }
+    for (const text of [...shown.slice(1), ...unsent]) {
+      expect(text).toContain("Read the dataset again");
+      expect(text).not.toContain("sent since");
     }
   });
 });
