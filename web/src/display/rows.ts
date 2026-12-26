@@ -946,7 +946,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R101",
     basis: "derived",
-    must: "A text or a value that a write's confirmation shows is shown whole, or not at all: every value, every key and every code point of it, in the visible form (R42a's marks and R98's structure), a carriage return escaped wherever it stands and only what D312 keeps raw with no mark of its own, with no part left out and nothing said to be; a long one in a box that scrolls, is reached with the keyboard, has a name, and has its size said before it (derived from §12.3 and D462's rule that a write shows its full effect).",
+    must: "A text or a value that a write's confirmation shows is shown whole, or not at all: every value, every key and every code point of it, in the visible form (R42a's marks and R98's structure), and nothing is left out. A carriage return is escaped wherever it stands; the code points that D312 leaves raw have no mark (D464). A long one stands in a box that scrolls, is reached with the keyboard and has a name, and its size is said before it (derived from §12.3 and D462's rule that a write shows its full effect).",
     screens: ["operator"],
     spec: ["A6", "§12.3", "D312", "D462", "D464"],
     owner: "M5.5-act-b1",
@@ -1096,7 +1096,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue; none is told as done but on the server's own answer; one the server refused, with its refusals as data; one that was not made or not sent, as such. A queue read before a rejection ended says so (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue; none is told as done but on the server's own answer that names the same dataset and proposal; one the server refused, with its refusals as data; one that was not made or not sent, as such. A queue read before a rejection ended says so, but for D464's limit (derived from D423's outcomes and D462).",
     screens: ["operator"],
     spec: ["D423", "D462", "D464", "A6"],
     owner: "M5.5-act-b1",
