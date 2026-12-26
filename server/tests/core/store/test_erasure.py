@@ -1582,6 +1582,33 @@ def test_a_query_s_pin_does_not_wait_for_the_first_deletion(
     assert not erased.uploads_pending
 
 
+def test_the_uploads_go_before_the_link_registry_is_drained(
+    store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first deletion comes before anything is read of the releases, so a drain that fails
+    leaves no upload behind."""
+    _without_the_member(store, library)
+    erase(store, "lib", "members", [KEY], "operator:ada", uploads=_failing)
+
+    def broken(dataset: str | None = None) -> None:
+        raise RuntimeError("the drain failed")
+
+    monkeypatch.setattr(store, "record_known_links", broken)
+    deleted: list[str] = []
+    with pytest.raises(RuntimeError, match="drain"):
+        erase(
+            store,
+            "lib",
+            "members",
+            [KEY],
+            "operator:ada",
+            uploads=deleted.append,
+            redact_only=True,
+        )
+    assert deleted == ["lib"]
+    assert not store.db.upload_pending("lib")
+
+
 def test_erasure_holds_the_store_s_lock_from_its_checks_to_its_withdrawals(
     store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
