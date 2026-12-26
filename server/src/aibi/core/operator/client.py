@@ -7,7 +7,9 @@ ids are percent-encoded into paths; handles and erasure keys travel in bodies on
 read as JSON without the document parser's bounds (``unbounded_json``) and by the output models: the
 server is the one configured, and an answer can hold more JSON values, nested deeper, than a
 document may, so that a bounded reading would report a release that was published as an answer that
-is not JSON (D470). A refusal is raised as ``Refused``, with the status and every refusal, and
+is not JSON (D470). What else that parser refuses is taken too (``unbounded_json`` says what): the
+router writes none of it, and an answer goes into a model and onto the terminal, escaped, never into
+a document or a digest. A refusal is raised as ``Refused``, with the status and every refusal, and
 anything that is not the router's answer, a server that cannot be reached, or an answer that cannot
 be read (any ``httpx.HTTPError``, a body that fails to decode included), as ``Unreachable``.
 Requests ask for no content coding
@@ -80,8 +82,11 @@ class Answer[M: BaseModel]:
 
 
 def unbounded_json(source: bytes) -> JsonValue:
-    """A JSON text without the document parser's bounds on values and nesting; ``JsonError`` for
-    what is not JSON."""
+    """A JSON text without the document parser (``jsonio.parse_json``): neither its bounds on
+    values, nesting and paths, nor its other refusals. A member given twice is taken (the last one
+    wins), and so are ``NaN``, an infinity and a number too large for a double, an integer past
+    2^53 - 1, a lone surrogate or a noncharacter, a byte-order mark, and UTF-16 or UTF-32.
+    ``JsonError`` for what Python's own reader refuses."""
     try:
         parsed: JsonValue = json.loads(source)
     except (ValueError, RecursionError):

@@ -1048,25 +1048,30 @@ def _named(name: str | TextSegment | None, absent: str) -> str:
     return _given(name)
 
 
+def _left_out(count: int) -> str:
+    """The line under a count whose list the answer cut: the plain form prints no item of it."""
+    return f"  … the server's answer leaves out {count} of them; `--json` prints those it has"
+
+
 def _imported(published: ImportPublished) -> list[str]:
     """What was published. Each count is of the whole list, what the answer leaves out included
-    (D470); no line says that the report is read whole anywhere, since no command gives it so."""
+    (D470). The queue is named with its own bound, whether or not this answer was cut: it lists
+    every unconfirmed field first, so it can be short where this answer is whole."""
     dataset = escaped(published.dataset)
     lines = [f"Published {dataset} @{published.label} ({published.manifest})"]
     unlisted = published.changes_truncated or 0
     if changes := len(published.changes) + unlisted:
         lines.append(f"  {changes} changes carried or made by the re-import")
     if unlisted:
-        lines.append(f"  … and {unlisted} changes are not listed here")
+        lines.append(_left_out(unlisted))
     unlisted = published.notes_truncated or 0
     if notes := len(published.notes) + unlisted:
-        listed = "" if unlisted else " (aibi queue)"
-        lines.append(f"  {notes} notes in the import report{listed}")
-    if unlisted:
         lines.append(
-            f"  … and {unlisted} notes are not listed here; `aibi queue {dataset} --release "
-            f"{published.label}` lists the report's notes as far as its own bound allows"
+            f"  {notes} notes in the import report (`aibi queue {dataset} --release "
+            f"{published.label}` lists them as far as its own bound allows)"
         )
+    if unlisted:
+        lines.append(_left_out(unlisted))
     return lines + _proposers_lines(published.proposers)
 
 
