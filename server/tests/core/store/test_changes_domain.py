@@ -394,6 +394,9 @@ ENTRIES: list[tuple[Json | None, str]] = [
     (None, "none"),
     (ENTRY, "entry"),
     ({**ENTRY, "inferred": None}, "entry, inferred null"),
+    ({**ENTRY, "inferred": 1}, "entry, inferred 1"),
+    ({**ENTRY, "inferred": 1.0}, "entry, inferred 1"),
+    ({**ENTRY, "inferred": True}, "entry, inferred true"),
     ({**ENTRY, "evidence": "Seen"}, "entry, evidence"),
 ]
 KEPT_OUT: list[tuple[tuple[Any, int] | None, str]] = [
@@ -445,9 +448,9 @@ def _expected(before: Held, after: Held) -> str | None:
 
 
 def test_what_happened_is_the_table_s_for_every_pair_of_sides() -> None:
-    """105 states a side, a value and a tombstone together among them (which no store writes)."""
+    """180 states a side, a value and a tombstone together among them (which no store writes)."""
     states = _sides()
-    assert len(states) == 105
+    assert len(states) == 180
     met: Counter[str | None] = Counter()
     for before, after in itertools.product(states, repeat=2):
         expected = _expected(before, after)

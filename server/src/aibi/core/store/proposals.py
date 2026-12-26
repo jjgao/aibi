@@ -47,6 +47,7 @@ once it is full, so that 10,000 of 64 KiB each cost no more than a full queue. T
 open session's draft are read and pinned under the store's lock.
 """
 
+import hashlib
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -323,6 +324,32 @@ def held(
         if len(page) < _PAGE:
             return
         after = page[-1].id
+
+
+def session_state(store: Store, session: Session) -> str:
+    """What names everything an open session would publish (D463): ``sha256:`` of the canonical
+    bytes of its id, its draft and the proposals decided in it that are open still. The draft
+    alone does not name what a publish accepts: edited away and back, it has the same bytes while
+    a proposal was accepted or rejected in between. Two moments of equal state have the same
+    changes, and a publish of either marks the same proposals (``holding``). Read under the
+    store's lock."""
+    with store.lock:
+        stated: list[JsonValue] = [
+            session.id,
+            session.draft,
+            [*store.db.open_decisions(session.id)],
+        ]
+    return "sha256:" + hashlib.sha256(canonical(stated)).hexdigest()
+
+
+def check_state(store: Store, session: Session, state: str) -> None:
+    """Refuse (``CONFLICT``) a ``state`` that is not the session's: the reader was shown another."""
+    if state != session_state(store, session):
+        raise StoreRefused(
+            RefusalCode.CONFLICT,
+            "The session is not at the state shown: its draft or the proposals accepted in it "
+            "changed since; list the draft's changes again",
+        )
 
 
 def reject_proposal(store: Store, dataset: str, proposal: int, by: str) -> None:
@@ -689,6 +716,7 @@ __all__ = [
     "ProposersRun",
     "Shown",
     "Skipped",
+    "check_state",
     "curation_queue",
     "held",
     "holding",
@@ -696,4 +724,5 @@ __all__ = [
     "reject_proposal",
     "reject_proposals",
     "run_proposers",
+    "session_state",
 ]

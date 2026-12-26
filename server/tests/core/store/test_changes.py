@@ -3,7 +3,10 @@ on the lending library, whose drafts are built, gated and versioned as they are 
 ``test_changes_domain.py`` holds the comparison to its domain; here are the flags, the pages, the
 proposals a publish accepts, the lock and the pins."""
 
+import hashlib
 import json
+import random
+import shutil
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -22,11 +25,12 @@ from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import JsonError, canonical
 from aibi.core.schema.limits import MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
-from aibi.core.schema.operator import DraftChanges
+from aibi.core.schema.operator import DraftChanges, DraftNext
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
 from aibi.core.store import changes, proposals, sessions, statistics
 from aibi.core.store.build import read_report
 from aibi.core.store.changes import Unlisted, draft_changes
+from aibi.core.store.edits import EditRefused
 from aibi.core.store.manifest import Declared, Manifest
 from aibi.core.store.proposals import curation_queue, propose_descriptor, reject_proposal
 from aibi.core.store.sessions import Opened
@@ -73,20 +77,27 @@ class Desk:
         )
         return self.draft
 
-    def publish(self) -> None:
-        sessions.publish(self.store, "lib", self.opened.handle, self.draft, ADA, registry=REGISTRY)
+    def publish(self, state: str | None = None) -> None:
+        given = (self.store, "lib", self.opened.handle, self.draft, ADA)
+        sessions.publish(*given, state=state, registry=REGISTRY)
 
-    def discard(self) -> None:
-        sessions.discard(self.store, "lib", self.opened.handle, self.draft, ADA)
+    def discard(self, state: str | None = None) -> None:
+        sessions.discard(self.store, "lib", self.opened.handle, self.draft, ADA, state=state)
 
     def page(self, start: int | None = None) -> DraftChanges:
-        return draft_changes(self.store, "lib", self.draft, start=start)
+        """The page from ``start`` on, at the session's state now."""
+        state = None if start is None else self.page().state
+        return draft_changes(self.store, "lib", self.draft, state=state, start=start)
+
+    def after(self, following: DraftNext) -> DraftChanges:
+        given = (self.store, "lib", self.draft)
+        return draft_changes(*given, state=following.state, start=following.start)
 
     def pages(self) -> list[DraftChanges]:
         found = [self.page()]
         while (last := found[-1].next) is not None:
             assert len(found) < 1000
-            found.append(self.page(last.start))
+            found.append(self.after(last))
         return found
 
     def propose(self, descriptor: str, pointer: str = "/definition", **given: Any) -> int:
@@ -437,6 +448,41 @@ def test_a_blob_written_otherwise_with_the_same_contents_sets_other_alone(
     assert (page.other, page.cells, page.statistics, page.report) == (True, [], [], False)
 
 
+def test_a_table_whose_statistics_only_one_side_has_is_flagged(opens: Opens) -> None:
+    desk = opens()
+    desk.change(set_("members", "/label", "Readers"))
+    base, draft = desk.opened.base, desk.draft
+    digest = desk.store.manifest(base).statistics
+    assert digest is not None
+    decoded = statistics.decode(desk.store.blobs.read(digest))
+    fewer = {table: found for table, found in decoded.items() if table != "books"}
+    given = desk.store.blobs.put(statistics.encode(fewer))
+    whole = desk.store.manifest(draft)
+    altered(desk, statistics=given)
+    assert desk.page().statistics == ["books"]
+    desk.store._manifests[draft] = whole  # pyright: ignore[reportPrivateUsage]
+    was = desk.store.manifest(base).model_copy(update={"statistics": given})
+    desk.store._manifests[base] = was  # pyright: ignore[reportPrivateUsage]
+    assert desk.page().statistics == ["books"]
+
+
+def test_a_release_without_a_change_but_with_a_flag_is_a_listing_and_no_error(
+    opens: Opens,
+) -> None:
+    """An edit undone by a server that writes the statistics otherwise: the draft is not the base,
+    and the flag says so."""
+    desk = opens()
+    base = desk.store.manifest(desk.opened.base)
+    assert base.statistics is not None
+    spaced = json.dumps(json.loads(desk.store.blobs.read(base.statistics)), indent=1).encode()
+    desk.change(set_("members", "/label", "Readers"))
+    altered(desk, **{**dict(base), "statistics": desk.store.blobs.put(spaced)})
+    page = desk.page()
+    assert page.base != page.draft
+    assert (page.total, page.changes, page.other) == (0, [], True)
+    assert (page.cells, page.statistics, page.report) == ([], [], False)
+
+
 def test_a_release_whose_tables_stand_in_another_order_is_an_error(opens: Opens) -> None:
     """Nothing the store writes; a difference that no flag has a word for."""
     desk = opens()
@@ -501,6 +547,7 @@ def test_pages_of_any_size_are_the_whole_in_order(
         given = 0
         for number, page in enumerate(pages):
             assert (page.total, page.report, page.other) == (whole.total, False, False)
+            assert page.state == whole.state
             assert (page.cells, page.statistics) == (
                 (whole.cells, whole.statistics) if number == 0 else (None, None)
             )
@@ -508,7 +555,7 @@ def test_pages_of_any_size_are_the_whole_in_order(
             given += here
             # Only the last page may be empty, and only where a page was full at the last change.
             assert here or (number == len(pages) - 1 and given == whole.total)
-            assert page.next is None or page.next.start == given
+            assert page.next in (None, DraftNext(state=whole.state, start=given))
             if name == "MAX_CHANGES_ITEMS":
                 assert here <= bound
                 assert here == bound or page.next is None or given == whole.total
@@ -539,7 +586,7 @@ def test_a_page_full_at_the_last_change_gives_next_only_where_the_session_decide
     desk.change(set_("members", "/definition", "As imported"))
     page = desk.page()
     while page.next is not None and page.next.start < page.total:
-        page = desk.page(page.next.start)
+        page = desk.after(page.next)
     assert page.next is not None
     assert page.next.start == page.total
     with monkeypatch.context() as patched:
@@ -557,7 +604,7 @@ def test_a_page_full_at_the_last_change_gives_next_only_where_the_session_decide
         full = desk.page()
         assert full.next == page.next
         assert full.changes == whole.changes
-    last = desk.page(page.next.start)
+    last = desk.after(page.next)
     assert (last.changes, last.accepted, last.next) == ([], [], None)
     assert last.total == page.total
 
@@ -719,6 +766,282 @@ def test_the_accepted_are_what_a_publish_marks(
     assert marked == {item.id for item in page.accepted}
 
 
+# --- The state: what was listed is what a publish does --------------------------------------------
+
+N = "/extensions/shelf/n"
+Marks = dict[int, str]
+
+
+def shelved(opens: Opens) -> Desk:
+    """A base whose ``n`` an operator set, without an inference: removed, it leaves no entry and no
+    tombstone, so the draft's bytes come back whatever was accepted in between."""
+    return opens(LISTED, set_("members", N, 1))
+
+
+@dataclass
+class Listed:
+    """A listing, and what then happened to its session without the draft's hash telling."""
+
+    desk: Desk
+    page: DraftChanges
+    now: list[int]
+    """The proposals accepted since."""
+
+    @property
+    def accepted(self) -> list[int]:
+        return [item.id for item in self.page.accepted]
+
+
+def edited_away(desk: Desk, proposal: int) -> None:
+    desk.change(set_("members", N, 2))
+    reject_proposal(desk.store, "lib", proposal, ADA)
+    desk.change(remove("members", N))
+
+
+def grows(opens: Opens, monkeypatch: pytest.MonkeyPatch) -> Listed:
+    desk = shelved(opens)
+    proposal = desk.propose("members", N, remove=True)
+    desk.change(remove("members", N), set_("books", "/label", "Volumes"))
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 1)
+    page = desk.page()
+    desk.change(set_("members", N, 2), accept(proposal))
+    return Listed(desk, page, [proposal])
+
+
+def shrinks(opens: Opens, monkeypatch: pytest.MonkeyPatch) -> Listed:
+    desk = shelved(opens)
+    proposal = desk.propose("members", N, remove=True)
+    desk.change(accept(proposal))
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 1)
+    page = desk.page()
+    edited_away(desk, proposal)
+    return Listed(desk, page, [])
+
+
+def between_pages(opens: Opens, monkeypatch: pytest.MonkeyPatch) -> Listed:
+    """The first page ends inside the accepted proposals, one of which is then rejected."""
+    desk = shelved(opens)
+    numbers = [desk.propose("members", N, remove=True), desk.propose("books")]
+    numbers.append(desk.propose("loans"))
+    desk.change(*(accept(number) for number in numbers))
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", desk.page().total + 1)
+    page = desk.page()
+    assert [item.id for item in page.accepted] == numbers[:1]
+    edited_away(desk, numbers[0])
+    return Listed(desk, page, numbers[1:])
+
+
+def readers(desk: Desk, following: DraftNext) -> dict[str, Callable[[], object]]:
+    """Everything that takes a state, given ``following``'s."""
+    return {
+        "publish": lambda: desk.publish(following.state),
+        "discard": lambda: desk.discard(following.state),
+        "next page": lambda: desk.after(following),
+    }
+
+
+MOVED = {"grows": grows, "shrinks": shrinks, "between pages": between_pages}
+
+
+@pytest.mark.parametrize("reader", ["publish", "discard", "next page"])
+@pytest.mark.parametrize("name", MOVED)
+def test_a_session_whose_accepted_proposals_moved_under_the_same_draft_is_refused(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch, name: str, reader: str
+) -> None:
+    listed = MOVED[name](opens, monkeypatch)
+    desk, page = listed.desk, listed.page
+    assert page.next is not None
+    assert (page.session, page.draft) == (desk.opened.session, desk.draft)
+    assert page.next.state == page.state
+    before = statuses(desk.store)
+    given = readers(desk, page.next)[reader]
+    with pytest.raises(StoreRefused) as refused:
+        given()
+    assert refused.value.refusal.code == "CONFLICT"
+    assert statuses(desk.store) == before
+    # Listed again, the session is published as it is listed.
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", MAX_CHANGES_ITEMS)
+    again = desk.page()
+    assert again.state != page.state
+    assert [item.id for item in again.accepted] == listed.now
+    desk.publish(again.state)
+    marked = [number for number, status in statuses(desk.store).items() if status == "accepted"]
+    assert marked == listed.now
+
+
+@pytest.mark.parametrize("given", [{"start": 1}, {"state": "sha256:" + "0" * 64}])
+def test_a_state_without_a_start_or_a_start_without_a_state_is_refused(
+    opens: Opens, given: Json
+) -> None:
+    desk = busy(opens)
+    given = {**given, **({"state": desk.page().state} if "state" in given else {})}
+    with pytest.raises(StoreRefused) as refused:
+        draft_changes(desk.store, "lib", desk.draft, **given)
+    assert refused.value.refusal.code == "INVALID_VALUE"
+
+
+@pytest.mark.parametrize("reader", ["publish", "discard", "next page"])
+def test_a_state_of_another_session_with_the_same_draft_is_refused(
+    opens: Opens, reader: str
+) -> None:
+    desk = opens()
+    desk.change(set_("members", "/label", "Readers"))
+    draft, state = desk.draft, desk.page().state
+    desk.discard()
+    opened = sessions.open_session(desk.store, "lib", ADA)
+    # A set is dated, so the same edit gives another draft: the row is given the first one's.
+    with desk.store.db.transaction() as db:
+        db.execute("UPDATE sessions SET draft = ? WHERE id = ?", (draft, opened.session))
+    later = Desk(desk.store, opened, draft)
+    given = readers(later, DraftNext(state=state, start=1))[reader]
+    with pytest.raises(StoreRefused) as refused:
+        given()
+    assert refused.value.refusal.code == "CONFLICT"
+    assert desk.store.db.open_session_of("lib") is not None
+
+
+def test_the_state_is_the_hash_of_the_session_its_draft_and_its_open_decisions(
+    opens: Opens,
+) -> None:
+    """Those of an earlier session, open again since its discard, are not this one's."""
+    desk = opens()
+    numbers = [desk.propose(table) for table in ("members", "loans", "books")]
+    desk.change(accept(numbers[1]))
+    desk.discard()
+    opened = sessions.open_session(desk.store, "lib", ADA)
+    desk = Desk(desk.store, opened, opened.draft)
+    expected: list[int] = []
+    for number in (None, numbers[2], numbers[0]):
+        if number is not None:
+            desk.change(accept(number))
+            expected = sorted([*expected, number])
+        written = f'[{opened.session},"{desk.draft}",[{",".join(map(str, expected))}]]'
+        digest = hashlib.sha256(written.encode()).hexdigest()
+        assert desk.page().state == f"sha256:{digest}"
+
+
+def test_a_draft_that_moved_has_another_state(opens: Opens) -> None:
+    desk = opens()
+    states = [desk.page().state]
+    for label in ("Readers", "People"):
+        desk.change(set_("members", "/label", label))
+        states.append(desk.page().state)
+        with pytest.raises(StoreRefused):
+            desk.discard(states[-2])
+    assert len(set(states)) == 3
+
+
+@pytest.mark.parametrize("ending", ["publish", "discard"])
+def test_a_take_over_changes_nothing_listed_and_not_the_state(opens: Opens, ending: str) -> None:
+    desk = busy(opens)
+    page = desk.page()
+    bea = "operator:bea"
+    taken = sessions.take_over(desk.store, "lib", bea, session=page.session, expected=page.draft)
+    assert desk.page() == page
+    # The handle comes first: the earlier holder's is refused at the right state too.
+    with pytest.raises(StoreRefused):
+        desk.publish(page.state)
+    given = (desk.store, "lib", taken.handle, page.draft, bea)
+    if ending == "publish":
+        sessions.publish(*given, state=page.state, registry=REGISTRY)
+        marked = {n for n, status in statuses(desk.store).items() if status == "accepted"}
+        assert marked == {item.id for item in page.accepted}
+    else:
+        sessions.discard(*given, state=page.state)
+    assert desk.store.db.open_session_of("lib") is None
+
+
+@pytest.mark.parametrize("ending", ["grows", "shrinks"])
+def test_proposals_that_moved_under_the_same_draft_while_they_were_replayed_refuse_the_page(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    desk = shelved(opens)
+    first, second = (
+        desk.propose("members", N, remove=True, evidence=f"Reason {n}") for n in (1, 2)
+    )
+    desk.change(accept(first))
+    draft = desk.draft
+    real = changes.held
+
+    def moved(*given: Any) -> Any:
+        if ending == "shrinks":
+            edited_away(desk, first)
+        else:
+            desk.change(set_("members", N, 2), accept(second))
+        assert desk.draft == draft
+        return real(*given)
+
+    monkeypatch.setattr(changes, "held", moved)
+    with pytest.raises(StoreRefused) as refused:
+        draft_changes(desk.store, "lib", draft)
+    assert refused.value.refusal.code == "CONFLICT"
+
+
+def published_marks(desk: Desk, at: Path) -> Marks:
+    """What a publish marks now, of the open proposals: done on a copy of the store."""
+    desk.store.db.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    shutil.copytree(desk.store.root, at)
+    copy = Store(at, clock=ticking_clock())
+    try:
+        before = statuses(copy)
+        opened = sessions.take_over(copy, "lib", ADA)
+        sessions.publish(copy, "lib", opened.handle, desk.draft, ADA, registry=REGISTRY)
+        after = statuses(copy)
+    finally:
+        copy.close()
+        shutil.rmtree(at)
+    return {number: status for number, status in after.items() if status != before[number]}
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_the_same(
+    opens: Opens, tmp_path: Path, seed: int
+) -> None:
+    """A walk through a session's moves on two members: remove, set, accept, accept what the draft
+    holds already, reject, and take over. Moves the store refuses are left out."""
+    desk = opens(LISTED, set_("members", N, 1), set_("books", N, 1))
+    open_: dict[str, list[int]] = {
+        table: [desk.propose(table, N, remove=True, evidence=f"Reason {n}") for n in range(6)]
+        for table in ("members", "books")
+    }
+    draw = random.Random(seed)
+    seen: dict[str, tuple[DraftChanges, Marks]] = {}
+    accepted: dict[str, set[tuple[int, ...]]] = {}
+    again = 0
+    for _ in range(160):
+        table = draw.choice(sorted(open_))
+        number = draw.choice(open_[table])
+        move = draw.choice(["remove", "set", "accept", "over", "reject", "take over"])
+        try:
+            if move == "remove":
+                desk.change(remove(table, N))
+            elif move == "set":
+                desk.change(set_(table, N, 2))
+            elif move == "accept":
+                desk.change(accept(number))
+            elif move == "over":
+                desk.change(set_(table, N, 2), accept(number))
+            elif move == "reject":
+                reject_proposal(desk.store, "lib", number, ADA)
+            else:
+                desk.opened = sessions.take_over(desk.store, "lib", ADA)
+        except (StoreRefused, EditRefused):
+            continue
+        page = desk.page()
+        assert page.next is None
+        listed = tuple(item.id for item in page.accepted)
+        accepted.setdefault(page.draft, set()).add(listed)
+        if page.draft == page.base:
+            continue
+        again += page.state in seen
+        marks = published_marks(desk, tmp_path / "copy")
+        assert marks == dict.fromkeys(listed, "accepted")
+        assert seen.setdefault(page.state, (page, marks)) == (page, marks)
+    # The walk comes back to a state, and to a draft that by itself does not name what is accepted.
+    assert again > 10
+    assert max(len(found) for found in accepted.values()) > 3
+
+
 # --- The lock, the pins and the store as it was ---------------------------------------------------
 
 
@@ -773,6 +1096,34 @@ def test_the_store_s_lock_is_free_while_the_releases_are_compared_and_proposals_
     monkeypatch.setattr(proposals, "holds", replayed)
     desk.page()
     assert set(met) == {"compared", "held", "_flags", "shown", "holds"}
+
+
+def test_nothing_changes_the_session_between_its_state_and_its_decisions(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They are one moment's: a change sent meanwhile waits for the store's lock."""
+    desk = shelved(opens)
+    proposal = desk.propose("members", N, remove=True)
+    desk.change(remove("members", N))
+    draft, before = desk.draft, desk.page()
+    assert before.accepted == []
+    real = desk.store.db.session_decisions
+    sent: list[threading.Thread] = []
+
+    def meanwhile(session: int) -> list[int]:
+        if not sent:
+            edits = (set_("members", N, 2), accept(proposal))
+            sent.append(threading.Thread(target=desk.change, args=edits))
+            sent[0].start()
+            sent[0].join(timeout=1)
+        return real(session)
+
+    monkeypatch.setattr(desk.store.db, "session_decisions", meanwhile)
+    assert draft_changes(desk.store, "lib", draft) == before
+    sent[0].join()
+    after = desk.page()
+    assert (after.draft, [item.id for item in after.accepted]) == (draft, [proposal])
+    assert after.state != before.state
 
 
 def test_a_session_ended_and_swept_while_its_page_is_made_is_still_readable(

@@ -4489,6 +4489,11 @@
             "type": "integer",
             "x-aibi-server-number": true
           },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
+            "type": "string"
+          },
           "statistics": {
             "items": {
               "maxLength": 64,
@@ -4514,6 +4519,7 @@
           "session",
           "base",
           "draft",
+          "state",
           "total",
           "changes",
           "report",
@@ -4568,7 +4574,7 @@
       },
       "DraftNext": {
         "additionalProperties": false,
-        "description": "Where the next page starts: how many items the pages so far gave.",
+        "description": "What the request for the next page names, together: the state of this one, and how many\nitems the pages so far gave.",
         "properties": {
           "start": {
             "maximum": 9007199254740991,
@@ -4576,9 +4582,15 @@
             "title": "Start",
             "type": "integer",
             "x-aibi-server-number": true
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
+            "type": "string"
           }
         },
         "required": [
+          "state",
           "start"
         ],
         "title": "DraftNext",
@@ -11105,7 +11117,7 @@
       },
       "SessionEnd": {
         "additionalProperties": false,
-        "description": "A publish or a discard, with the session's handle and the draft it expects.",
+        "description": "A publish or a discard, with the session's handle and the draft it expects, and the\n``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone\ndoes not say which proposals a publish accepts (D463).",
         "properties": {
           "expected": {
             "pattern": "^sha256:[0-9a-f]{64}$",
@@ -11115,6 +11127,11 @@
           "handle": {
             "pattern": "^ses_[A-Za-z0-9_-]{43}$",
             "title": "Handle",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
             "type": "string"
           }
         },
@@ -19765,6 +19782,15 @@
             "in": "query",
             "name": "draft",
             "required": true,
+            "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
             "schema": {
               "pattern": "^sha256:[0-9a-f]{64}$",
               "type": "string"

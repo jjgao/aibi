@@ -32,6 +32,7 @@ from aibi.core.schema.operator import (
     DescriptorShown,
     DraftChanged,
     DraftChanges,
+    DraftNext,
     ErasedOut,
     ImportPublished,
     LoggedIssuance,
@@ -198,10 +199,13 @@ class OperatorClient:
         return self._get(path, DescriptorShown, params)
 
     def changes(
-        self, dataset: str, draft: str, *, start: int | None = None
+        self, dataset: str, draft: str, *, after: DraftNext | None = None
     ) -> Answer[DraftChanges]:
-        """A page of what the open session's draft changes against its base (D463)."""
-        params = {"draft": draft} if start is None else {"draft": draft, "start": str(start)}
+        """A page of what the open session's draft changes against its base (D463): the first, or
+        the one ``after``, which the page before gave as its ``next``."""
+        params = {"draft": draft}
+        if after is not None:
+            params |= {"state": after.state, "start": str(after.start)}
         path = self._dataset(dataset, "session", "changes")
         response = self._send(
             "GET", path, params=params, headers=self._headers, timeout=READ_TIMEOUT
@@ -306,12 +310,21 @@ class OperatorClient:
         body: dict[str, JsonValue] = {"handle": handle, "expected": expected, "edits": list(edits)}
         return self._post(self._dataset(dataset, "session", "change"), body, DraftChanged)
 
-    def publish(self, dataset: str, handle: str, expected: str) -> Answer[SessionPublishedOut]:
-        body: dict[str, JsonValue] = {"handle": handle, "expected": expected}
+    @staticmethod
+    def _ending(handle: str, expected: str, state: str | None) -> dict[str, JsonValue]:
+        given: dict[str, JsonValue] = {"handle": handle, "expected": expected}
+        return given if state is None else {**given, "state": state}
+
+    def publish(
+        self, dataset: str, handle: str, expected: str, *, state: str | None = None
+    ) -> Answer[SessionPublishedOut]:
+        body = self._ending(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "publish"), body, SessionPublishedOut)
 
-    def discard(self, dataset: str, handle: str, expected: str) -> Answer[SessionEnded]:
-        body: dict[str, JsonValue] = {"handle": handle, "expected": expected}
+    def discard(
+        self, dataset: str, handle: str, expected: str, *, state: str | None = None
+    ) -> Answer[SessionEnded]:
+        body = self._ending(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "discard"), body, SessionEnded)
 
 

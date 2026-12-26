@@ -31,18 +31,22 @@ sent without its values, with its size. The proposals are replayed only by a pag
 them; one that is full at the last change gives ``next`` where the session has any decision, so
 the last page may be empty.
 
-The session's row, both manifests, which are pinned, and the session's decisions are read under
-the store's lock; everything else is read and compared outside it. A proposal is read as open, so
-once they are replayed the session must still be open at that draft, or the page is refused: a
-publish or a rejection in between would have left some out. (Between two pages, a draft edited away
-from an accepted proposal and back to the same bytes, the proposal rejected meanwhile, shifts the
-later proposals' positions by one: a stated limit, D463.) It writes nothing and shows neither
-the session's handle nor its hash.
+**The state** (``proposals.session_state``) is on every page and in ``next``: it names the session,
+its draft and the proposals decided in it that are open still, since the draft's bytes alone do not
+say which proposals are accepted (edited away and back, they are the same). A page after the first
+is asked for at the state of the page before, and refused (``CONFLICT``) at another, so no two pages
+are of two states; a publish and a discard take the same state (``sessions``).
+
+The session's row, its state, both manifests, which are pinned, and the session's decisions are
+read under the store's lock; everything else is read and compared outside it. A proposal is read as
+open, so once they are replayed the session must still be at that state, or the page is refused: a
+publish or a rejection in between would have left some out. It writes nothing and shows
+neither the session's handle nor its hash.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from json import loads
+from json import dumps, loads
 from typing import Literal, cast
 
 from pydantic import JsonValue
@@ -65,7 +69,7 @@ from aibi.core.store import statistics
 from aibi.core.store.appdb import Session
 from aibi.core.store.build import read_report
 from aibi.core.store.manifest import Manifest
-from aibi.core.store.proposals import held
+from aibi.core.store.proposals import check_state, held, session_state
 from aibi.core.store.store import Store, StoreRefused
 from aibi.core.store.tombstones import Tombstone
 
@@ -163,13 +167,21 @@ def _checked(identifier: str, kind: str, stored: Json | None) -> dict[str, Membe
         or (member.entry.keys() <= _ENTRY and isinstance(member.entry.get("evidence", ""), str))
         for member in parts.values()
     )
-    if not known or canonical(_joined(identifier, kind, parts)) != canonical(whole):
+    if not known or not _same(_joined(identifier, kind, parts), whole):
         raise Unlisted
     return parts
 
 
 def _same(left: JsonValue, right: JsonValue) -> bool:
-    return canonical(left) == canonical(right)
+    """Whether two values have the same RFC 8785 bytes. Most have the same text already as
+    ``json`` writes it, which is much faster and tells ``1`` from ``true`` and from ``1.0``: the
+    same text is the same value. Another text decides nothing (``1.0`` is ``1``), so the canonical
+    bytes do."""
+    return _written(left) == _written(right) or canonical(left) == canonical(right)
+
+
+def _written(value: JsonValue) -> str:
+    return dumps(value, sort_keys=True)
 
 
 def _happened(before: Member | None, after: Member | None) -> Happened:
@@ -398,11 +410,11 @@ def _open(store: Store, dataset: str, draft: str) -> Session:
 
 
 def _accepted(
-    store: Store, session: Session, decided: list[int], passed: int, page: _Page
+    store: Store, session: Session, state: str, decided: list[int], passed: int, page: _Page
 ) -> tuple[list[DraftAccepted], bool]:
     """The proposals accepted that ``page`` still takes, after the ``passed`` that earlier pages
     gave, and whether there are more. They are read as open, without the store's lock, so the
-    session must still be as it was once they are; ``passed`` beyond them is refused."""
+    session must still be at ``state`` once they are; ``passed`` beyond them is refused."""
     found: list[DraftAccepted] = []
     more = False
     skipped = 0
@@ -418,10 +430,8 @@ def _accepted(
             more = True
             break
         found.append(item)
-    if decided and _open(store, session.dataset, session.draft).id != session.id:
-        raise StoreRefused(
-            RefusalCode.CONFLICT, "The session is not the one that was read: another was opened"
-        )
+    if decided:
+        check_state(store, _open(store, session.dataset, session.draft), state)
     if skipped < passed:
         raise StoreRefused(
             RefusalCode.INVALID_VALUE, "The start is past the last item of the draft's changes"
@@ -430,15 +440,25 @@ def _accepted(
 
 
 def draft_changes(
-    store: Store, dataset: str, draft: str, *, start: int | None = None
+    store: Store, dataset: str, draft: str, *, state: str | None = None, start: int | None = None
 ) -> DraftChanges:
     """The page from ``start`` on (from the first item, without it) of what the open session's
-    draft, which must be ``draft``, changes against its base. Raises ``StoreRefused``: no session
-    is open (``NO_SESSION``), it is at another draft (``CONFLICT``), or ``start`` is past the last
-    item (``INVALID_VALUE``)."""
+    draft, which must be ``draft``, changes against its base; ``start`` and ``state`` are those of
+    the page before's ``next``, both or neither. Raises ``StoreRefused``: one of the two alone
+    (``INVALID_VALUE``), no session is open (``NO_SESSION``), it is at another draft or another
+    state (``CONFLICT``), or ``start`` is past the last item (``INVALID_VALUE``)."""
+    if (state is None) != (start is None):
+        raise StoreRefused(
+            RefusalCode.INVALID_VALUE,
+            "A page after the first names the state and the start that the page before gave in "
+            "next: both or neither",
+        )
     with store.pin() as pin:
         with store.lock:
             session = _open(store, dataset, draft)
+            if state is not None:
+                check_state(store, session, state)
+            now = session_state(store, session)
             base, after = pin.manifest(session.base), pin.manifest(session.draft)
             decided = store.db.session_decisions(session.id)
         changes = compared(_contents(store, session.base), _contents(store, session.draft))
@@ -462,13 +482,14 @@ def draft_changes(
             more = True
         elif not more:
             passed = given - len(changes)
-            accepted, more = _accepted(store, session, decided, passed, page)
+            accepted, more = _accepted(store, session, now, decided, passed, page)
             given += len(accepted)
     return DraftChanges(
         dataset=dataset,
         session=session.id,
         base=session.base,
         draft=session.draft,
+        state=now,
         total=len(changes),
         changes=listed,
         cells=flags.cells if first else None,
@@ -476,7 +497,7 @@ def draft_changes(
         report=flags.report,
         other=flags.other,
         accepted=accepted,
-        next=DraftNext(start=given) if more else None,
+        next=DraftNext(state=now, start=given) if more else None,
     )
 
 

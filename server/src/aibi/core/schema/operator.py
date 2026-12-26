@@ -234,10 +234,13 @@ class SessionChange(ChangeRequest):
 
 
 class SessionEnd(_Request):
-    """A publish or a discard, with the session's handle and the draft it expects."""
+    """A publish or a discard, with the session's handle and the draft it expects, and the
+    ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
+    does not say which proposals a publish accepts (D463)."""
 
     handle: Handle = Field(repr=False)
     expected: Sha256
+    state: Sha256 | None = None
 
 
 class TakeOver(_Request):
@@ -507,8 +510,10 @@ class DraftAccepted(Output):
 
 
 class DraftNext(Output):
-    """Where the next page starts: how many items the pages so far gave."""
+    """What the request for the next page names, together: the state of this one, and how many
+    items the pages so far gave."""
 
+    state: Sha256
     start: PositiveInt
 
 
@@ -521,6 +526,10 @@ class DraftChanges(Output):
     session: PositiveInt
     base: Sha256
     draft: Sha256
+    state: Sha256
+    """What names everything a publish of the draft does now: the session, the draft and the
+    proposals decided in the session that are open still. It is the same on every page, and a
+    publish or a discard given it is refused once it is no longer the session's."""
     total: Count
     """The changes of every page together, the proposals accepted not counted."""
     changes: list[DraftChange]

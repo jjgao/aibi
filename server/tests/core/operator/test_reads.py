@@ -9,6 +9,7 @@ from fastapi.routing import iter_route_contexts
 
 from aibi.core.operator.router import require_operator
 from aibi.core.schema.curation import ProposalInput
+from aibi.core.store.changes import draft_changes
 from aibi.core.store.proposals import propose_descriptor
 
 Server = Any
@@ -81,7 +82,9 @@ def curated(server: Server, sites: Path) -> dict[str, Any]:
     edit = {"op": "set", "descriptor": "visits", "pointer": "/label", "value": "Visits"}
     changed = server.change("d", opened, edit)
     assert changed.status_code == 200
-    return {"latest": server.store.resolve("d").manifest, "draft": changed.json()["draft"]}
+    draft = changed.json()["draft"]
+    state = draft_changes(server.store, "d", draft).state
+    return {"latest": server.store.resolve("d").manifest, "draft": draft, "state": state}
 
 
 def _reads(curated: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
@@ -100,7 +103,10 @@ def _reads(curated: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
         ("/operator/datasets/d/descriptors/sites", {"release": curated["draft"]}),
         ("/operator/datasets/d/descriptors/nothing", {}),
         ("/operator/datasets/d/session/changes", {"draft": curated["draft"]}),
-        ("/operator/datasets/d/session/changes", {"draft": curated["draft"], "start": "1"}),
+        (
+            "/operator/datasets/d/session/changes",
+            {"draft": curated["draft"], "state": curated["state"], "start": "1"},
+        ),
         ("/operator/datasets/d/session/changes", {"draft": curated["latest"]}),
         ("/operator/datasets/e/session/changes", {"draft": curated["draft"]}),
         ("/operator/nothing", {}),

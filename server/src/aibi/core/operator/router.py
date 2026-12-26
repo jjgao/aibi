@@ -149,6 +149,7 @@ ReleaseQuery = Annotated[
 ]
 LabelQuery = Annotated[int | None, Query(ge=1, le=MAX_SAFE_INTEGER)]
 DraftQuery = Annotated[str, Query(pattern=r"^sha256:[0-9a-f]{64}$")]
+StateQuery = Annotated[str | None, Query(pattern=r"^sha256:[0-9a-f]{64}$")]
 StartQuery = Annotated[int | None, Query(ge=1, le=MAX_SAFE_INTEGER)]
 ExtensionQuery = Annotated[str, Query(min_length=1, max_length=16)]
 
@@ -464,10 +465,13 @@ def operator_router(services: Services) -> APIRouter:
         operation_id="session_changes",
     )
     def session_changes(
-        dataset: DatasetParameter, draft: DraftQuery, start: StartQuery = None
+        dataset: DatasetParameter,
+        draft: DraftQuery,
+        state: StateQuery = None,
+        start: StartQuery = None,
     ) -> Response:
         _known(store, dataset)
-        return _json(draft_changes(store, dataset, draft, start=start))
+        return _json(draft_changes(store, dataset, draft, state=state, start=start))
 
     # --- Uploads and imports -------------------------------------------------------------
 
@@ -789,6 +793,7 @@ def operator_router(services: Services) -> APIRouter:
             body.handle,
             body.expected,
             by,
+            state=body.state,
             registry=services.registry,
         )
         published = await run_known(dataset, publishing)
@@ -807,7 +812,15 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, DISCARD_BODY)
         if isinstance(body, Response):
             return body
-        discarding = partial(sessions.discard, store, dataset, body.handle, body.expected, by)
+        discarding = partial(
+            sessions.discard,
+            store,
+            dataset,
+            body.handle,
+            body.expected,
+            by,
+            state=body.state,
+        )
         await run_known(dataset, discarding)
         return _json(SessionEnded(dataset=dataset, outcome="discarded"))
 

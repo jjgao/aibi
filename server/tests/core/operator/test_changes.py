@@ -2,18 +2,33 @@
 answer's shape, a difference that cannot be shown, and the CLI over more than one page, over a
 draft that moves meanwhile, and with a text from data."""
 
+import itertools
 import json
 import logging
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import BaseModel
 
-from aibi.core.operator import router
+from aibi.core.operator import cli, router
 from aibi.core.operator.client import OperatorClient
 from aibi.core.schema.curation import ProposalInput
 from aibi.core.schema.jsonio import JsonError, parse_json
 from aibi.core.schema.limits import MAX_CHANGES_BYTES, MAX_DEPTH, MAX_VALUES
+from aibi.core.schema.operator import (
+    DraftAccepted,
+    DraftChange,
+    DraftChanges,
+    DraftEntry,
+    DraftSide,
+    DraftTombstone,
+    DraftValue,
+)
 from aibi.core.store import changes
 from aibi.core.store.proposals import propose_descriptor
 
@@ -62,10 +77,11 @@ def test_the_answer_is_the_page_as_the_store_makes_it(
     assert response.content == page.model_dump_json().encode()
     found = response.json()
     assert set(found) == {
-        *("dataset", "session", "base", "draft", "total", "changes", "cells", "statistics"),
-        *("report", "other", "accepted"),
+        *("dataset", "session", "base", "draft", "state", "total", "changes", "cells"),
+        *("statistics", "report", "other", "accepted"),
     }
     assert found["session"] == opened["session"]
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", found["state"])
     assert (found["base"], found["draft"]) == (opened["base"], opened["draft"])
     assert found["accepted"] == [{"id": 1, "descriptor": "sites", "pointer": "/definition"}]
     assert [(change["descriptor"], change["pointer"]) for change in found["changes"]] == [
@@ -90,14 +106,21 @@ def test_the_answer_is_the_page_as_the_store_makes_it(
         ({"draft": SHA, "start": "0"}, 422, None),
         ({"draft": SHA, "start": "-1"}, 422, None),
         ({"draft": SHA}, 409, "CONFLICT"),
+        ({"draft": SHA, "state": "A", "start": "1"}, 422, None),
         ({"start": "9007199254740991"}, 422, "INVALID_VALUE"),
+        ({"start": "1"}, 422, "INVALID_VALUE"),
+        ({"state": "now"}, 422, "INVALID_VALUE"),
+        ({"state": SHA, "start": "1"}, 409, "CONFLICT"),
     ],
     ids=str,
 )
 def test_what_the_route_refuses(
     server: Server, opened: dict[str, Any], params: dict[str, str], status: int, code: str | None
 ) -> None:
-    given = {"draft": opened["draft"], **params} if code == "INVALID_VALUE" else params
+    given = params if not params or "draft" in params else {"draft": opened["draft"], **params}
+    page = server.get(PATH, params={"draft": opened["draft"]}).json()
+    if params.get("state") == "now" or params.get("start") == "9007199254740991":
+        given["state"] = page["state"]
     response = server.get(PATH, params=given)
     assert response.status_code == status, response.text
     assert code is None or codes(response) == [code]
@@ -123,13 +146,14 @@ def test_no_answer_holds_the_session_s_handle_or_its_hash(
     session = server.store.db.open_session_of("d")
     assert session is not None
     monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
+    state = server.get(PATH, params={"draft": opened["draft"]}).json()["state"]
     texts = [
         server.get(PATH, params=params).text
         for params in (
             {"draft": opened["draft"]},
-            {"draft": opened["draft"], "start": "2"},
-            {"draft": opened["draft"], "start": "4"},
-            {"draft": opened["draft"], "start": "400"},
+            {"draft": opened["draft"], "state": state, "start": "2"},
+            {"draft": opened["draft"], "state": state, "start": "4"},
+            {"draft": opened["draft"], "state": state, "start": "400"},
             {"draft": opened["base"]},
         )
     ]
@@ -179,8 +203,8 @@ def test_the_cli_prints_every_page_as_one_listing(
         f"session {opened['session']}: {opened['draft']}, from {opened['base']}"
     )
     assert lines[1] == "  4 changes against the base"
-    assert "  removed sites.name /fields/datatype" in lines
-    assert lines[-1] == "  a publish accepts proposal 1: sites /definition"
+    assert "  removed sites.name (column) /fields/datatype" in lines
+    assert lines[-4] == "  a publish accepts proposal 1: sites /definition"
     entry = json.loads(
         next(line for line in lines if line.startswith("    tombstone after: ")).split(": ", 1)[1]
     )
@@ -196,7 +220,7 @@ def test_the_cli_says_what_the_flags_say(server: Server, sites: Path, run_cli: C
     server.import_("d", sites)
     opened = server.open("d")
     unchanged = run_cli("changes", "d")
-    assert unchanged.out.splitlines()[1:] == ["  0 changes against the base"]
+    assert unchanged.out.splitlines()[1:-3] == ["  0 changes against the base"]
     edit = set_("visits.count", "/fields/missing_codes", {"5": "UNKNOWN"})
     assert server.change("d", opened, edit).status_code == 200
     out = run_cli("changes", "d").out
@@ -211,11 +235,11 @@ def test_a_draft_that_moves_between_two_pages_is_refused_and_nothing_is_printed(
     real = OperatorClient.changes
     draft = opened["draft"]
 
-    def moving(self: Any, dataset: str, draft: str, *, start: int | None = None) -> Any:
-        if start is not None:
+    def moving(self: Any, dataset: str, draft: str, *, after: Any = None) -> Any:
+        if after is not None:
             changed = server.change("d", opened, set_("sites", "/label", "S"))
             assert changed.status_code == 200
-        return real(self, dataset, draft, start=start)
+        return real(self, dataset, draft, after=after)
 
     monkeypatch.setattr(OperatorClient, "changes", moving)
     ran = run_cli("changes", "d")
@@ -224,7 +248,7 @@ def test_a_draft_that_moves_between_two_pages_is_refused_and_nothing_is_printed(
     assert draft not in ran.out
 
 
-@pytest.mark.parametrize("member", ["session", "base", "draft", "total"])
+@pytest.mark.parametrize("member", ["session", "base", "draft", "state", "total"])
 def test_pages_of_two_states_are_refused(
     opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch, member: str
 ) -> None:
@@ -232,11 +256,11 @@ def test_pages_of_two_states_are_refused(
     monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
     real = OperatorClient.changes
 
-    def other(self: Any, dataset: str, draft: str, *, start: int | None = None) -> Any:
-        answer = real(self, dataset, draft, start=start)
-        if start is None:
+    def other(self: Any, dataset: str, draft: str, *, after: Any = None) -> Any:
+        answer = real(self, dataset, draft, after=after)
+        if after is None:
             return answer
-        given = {"session": 99, "base": SHA, "draft": SHA, "total": 5}[member]
+        given = {"session": 99, "base": SHA, "draft": SHA, "state": SHA, "total": 5}[member]
         return type(answer)(answer.value.model_copy(update={member: given}), answer.body)
 
     monkeypatch.setattr(OperatorClient, "changes", other)
@@ -245,21 +269,27 @@ def test_pages_of_two_states_are_refused(
     assert ran.err == "refused: the draft moved while its changes were read; run it again\n"
 
 
-@pytest.mark.parametrize("fault", ["a change short", "a page again", "a page skipped"])
+@pytest.mark.parametrize(
+    "fault", ["a change short", "a page again", "a page skipped", "another state"]
+)
 def test_pages_that_do_not_hold_every_change_are_no_listing(
     opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
     real = OperatorClient.changes
 
-    def faulty(self: Any, dataset: str, draft: str, *, start: int | None = None) -> Any:
-        answer = real(self, dataset, draft, start=start)
+    def faulty(self: Any, dataset: str, draft: str, *, after: Any = None) -> Any:
+        answer = real(self, dataset, draft, after=after)
         page = answer.value
         if fault == "a change short":
             page = page.model_copy(update={"next": None})
         elif page.next is not None:
-            wrong = page.next.start + 1 if fault == "a page skipped" else 2
-            page = page.model_copy(update={"next": page.next.model_copy(update={"start": wrong})})
+            wrong: dict[str, Any] = {"start": 2}
+            if fault == "a page skipped":
+                wrong = {"start": page.next.start + 1}
+            elif fault == "another state":
+                wrong = {"state": SHA}
+            page = page.model_copy(update={"next": page.next.model_copy(update=wrong)})
         return type(answer)(page, answer.body)
 
     monkeypatch.setattr(OperatorClient, "changes", faulty)
@@ -342,14 +372,403 @@ def test_a_page_past_the_document_parser_s_bounds_is_read(
         assert json.loads(ran.out)["changes"][0]["after"]["value"] == value
 
 
-def test_an_item_too_large_to_show_says_where_it_can_be_read(
-    opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch
+HIDDEN = {
+    "a zero-width space": "\u200b",
+    "a byte order mark": "\ufeff",
+    "a soft hyphen": "\u00ad",
+    "a tag character": "\U000e0041",
+}
+
+
+@pytest.mark.parametrize("name", HIDDEN)
+def test_a_label_changed_only_by_what_is_not_drawn_is_seen_to_change(
+    server: Server, sites: Path, run_cli: Cli, name: str
 ) -> None:
-    monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", 300)
+    character = HIDDEN[name]
+    server.import_("d", sites)
+    opened = server.open("d")
+    changed = server.change("d", opened, set_("sites", "/label", "si" + character + "tes"))
+    assert changed.status_code == 200, changed.text
+    ran = run_cli("changes", "d")
+    assert character not in ran.out
+    before, after = (
+        json.loads(next(line for line in ran.out.splitlines() if side in line).split(": ", 1)[1])
+        for side in ("    before: ", "    after: ")
+    )
+    assert (before["value"], after["value"]) == ("sites", "si" + character + "tes")
+    whole = run_cli("--json", "changes", "d")
+    assert character not in whole.out
+    assert json.loads(whole.out)["changes"][0]["after"]["value"] == after["value"]
+
+
+RELATION = "rel:visits.site_id"
+
+
+def too_large(run_cli: Cli, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """By the descriptor and the pointer, what the CLI says of a change too large to show."""
+    monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", 1)
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
     ran = run_cli("changes", "d")
     assert ran.code == 0, ran.err
     lines = ran.out.splitlines()
-    at = lines.index("  removed sites.name /fields/datatype")
-    show = "aibi show d sites.name --release"
-    assert lines[at + 1].startswith("    not shown: ")
-    assert lines[at + 1].endswith(f" bytes; see {show} {opened['base']} and {show} draft")
+    found: dict[str, str] = {}
+    for line, said in itertools.pairwise(lines):
+        if said.startswith("    not shown: "):
+            found[" ".join(line.split()[1:])] = said.split(" bytes; ", 1)[1]
+    return found
+
+
+def test_an_item_too_large_to_show_says_which_release_holds_its_descriptor(
+    server: Server, sites: Path, run_cli: Cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the base and the draft, in one of them, or in neither; and what is said there is so."""
+    server.import_("d", sites)
+    latest = server.store.latest("d")
+    assert latest is not None
+    [found] = [d for d in server.store.descriptors(latest.manifest) if d.id == RELATION]
+    written = found.model_dump(mode="json")
+    relation = {name: written[name] for name in ("kind", "id", "label", "fields")}
+    twice = {
+        "kind": "column",
+        "id": "visits.twice",
+        "label": "Twice",
+        "fields": {
+            "datatype": "number",
+            "derived": {"op": "arith", "operator": "*", "args": ["count", 2]},
+        },
+    }
+    removal = {"op": "remove_descriptor", "descriptor": RELATION}
+    server.curate("d", removal, {"op": "put", "descriptor": twice})
+    opened = server.open("d")
+    base = opened["base"]
+    edits = [
+        set_("sites", "/label", "Places"),
+        {"op": "put", "descriptor": relation},
+        {"op": "remove_descriptor", "descriptor": "visits.twice"},
+    ]
+    for edit in edits:
+        changed = server.change("d", opened, edit)
+        assert changed.status_code == 200, changed.text
+        opened["draft"] = changed.json()["draft"]
+    draft = opened["draft"]
+    said = too_large(run_cli, monkeypatch)
+    releases = {
+        "sites (table) /label": [base, draft],
+        f"{RELATION} (relationship) (the descriptor)": [draft],
+        f"{RELATION} (relationship) /label": [draft],
+        "visits.twice (column) (the descriptor)": [base],
+        "visits.twice (column) /label": [base],
+    }
+    for change, held in releases.items():
+        descriptor = change.split()[0]
+        shows = [f"aibi show d {descriptor} --release {release}" for release in held]
+        assert said[change] == f"see {' and '.join(shows)}, which shows no tombstone"
+        for show in shows:
+            assert run_cli(*show.split()[1:]).code == 0
+        for release in {base, draft} - set(held):
+            assert run_cli("show", "d", descriptor, "--release", release).code == 1
+    # Put back and removed again, it is in neither: its tombstones alone differ.
+    gone = server.change("d", opened, removal)
+    assert gone.status_code == 200, gone.text
+    said = too_large(run_cli, monkeypatch)
+    neither = [words for change, words in said.items() if change.startswith(RELATION)]
+    assert neither
+    assert set(neither) == {
+        "neither release has the descriptor, and no command shows its tombstone"
+    }
+
+
+# --- The text form holds the whole answer ---------------------------------------------------------
+
+A_SIDE = DraftSide(
+    value="v",
+    entry=DraftEntry(
+        status="asserted",
+        by="operator:ada",
+        at="2026-01-01T00:00:00Z",
+        evidence="e",
+        inferred=DraftValue(value=1),
+    ),
+)
+A_TOMBSTONE = DraftTombstone(inferred=DraftValue(value=2), version=3)
+A_CHANGE = DraftChange(
+    descriptor="sites",
+    pointer="/label",
+    kind="table",
+    happened="changed",
+    before=A_SIDE,
+    after=A_SIDE,
+    tombstone_before=A_TOMBSTONE,
+    tombstone_after=A_TOMBSTONE,
+)
+A_PAGE = DraftChanges(
+    dataset="d",
+    session=1,
+    base=SHA,
+    draft=SHA,
+    state=SHA,
+    total=2,
+    changes=[A_CHANGE, DraftChange(descriptor="visits", pointer="", happened="tombstone")],
+    cells=["sites"],
+    statistics=["sites"],
+    report=False,
+    other=False,
+    accepted=[DraftAccepted(id=1, descriptor="sites", pointer="/label")],
+)
+OTHER = "sha256:" + "1" * 64
+OTHERWISE: dict[tuple[type[BaseModel], str], list[Any]] = {
+    (DraftChanges, "dataset"): ["e"],
+    (DraftChanges, "session"): [2],
+    (DraftChanges, "base"): [OTHER],
+    (DraftChanges, "draft"): [OTHER],
+    (DraftChanges, "state"): [OTHER],
+    (DraftChanges, "total"): [3],
+    (DraftChanges, "changes"): [[], [A_CHANGE]],
+    (DraftChanges, "cells"): [[], ["visits"], ["sites", "visits"]],
+    (DraftChanges, "statistics"): [[], ["visits"], ["sites", "visits"]],
+    (DraftChanges, "report"): [True],
+    (DraftChanges, "other"): [True],
+    (DraftChanges, "accepted"): [[]],
+    (DraftChange, "descriptor"): ["books"],
+    (DraftChange, "pointer"): ["", "/definition"],
+    (DraftChange, "kind"): [None, "column"],
+    (DraftChange, "happened"): ["added", "removed", "curation"],
+    (DraftChange, "before"): [None],
+    (DraftChange, "after"): [None],
+    (DraftChange, "tombstone_before"): [None],
+    (DraftChange, "tombstone_after"): [None],
+    (DraftChange, "too_large"): [9],
+    (DraftSide, "value"): [None, "", {"v": "v"}],
+    (DraftSide, "entry"): [None],
+    (DraftEntry, "status"): ["imported"],
+    (DraftEntry, "by"): ["operator:bea"],
+    (DraftEntry, "at"): ["2026-01-02T00:00:00Z"],
+    (DraftEntry, "evidence"): [None, "", "f"],
+    (DraftEntry, "inferred"): [None, DraftValue(value=None)],
+    (DraftValue, "value"): [None, True],
+    (DraftTombstone, "inferred"): [DraftValue(value=None)],
+    (DraftTombstone, "version"): [4],
+    (DraftAccepted, "id"): [2],
+    (DraftAccepted, "descriptor"): ["books"],
+    (DraftAccepted, "pointer"): ["", "/definition"],
+}
+"""Other values of every member of the answer's models. ``DraftChanges.next`` is not among them:
+the CLI follows it, and prints every page (``test_the_cli_prints_every_page_as_one_listing``)."""
+
+
+def variants(
+    found: BaseModel, at: tuple[str, ...] = ()
+) -> Iterator[tuple[tuple[str, ...], BaseModel]]:
+    """``found`` with one member, of its own or of a model within it, given another value."""
+    for name in type(found).model_fields:
+        here = (*at, type(found).__name__, name)
+        if here == ("DraftChanges", "next"):
+            continue
+        value = getattr(found, name)
+        for other in OTHERWISE[(type(found), name)]:
+            if other != value or type(other) is not type(value):
+                yield here, found.model_copy(update={name: other})
+        inner: list[Any] = value if isinstance(value, list) else [value]
+        for number, item in enumerate(inner):
+            if isinstance(item, BaseModel):
+                for where, varied in variants(item, (*here, str(number))):
+                    given = (
+                        [*inner[:number], varied, *inner[number + 1 :]]
+                        if isinstance(value, list)
+                        else varied
+                    )
+                    yield where, found.model_copy(update={name: given})
+
+
+def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
+    """The text is all an operator reads: a member it left out would be told to nobody."""
+    assert {model for model, _ in OTHERWISE} == {
+        *(DraftChanges, DraftChange, DraftSide, DraftEntry, DraftValue, DraftTombstone),
+        DraftAccepted,
+    }
+    written = cli._changes([A_PAGE])  # pyright: ignore[reportPrivateUsage]
+    met: set[tuple[str, str]] = set()
+    for where, varied in variants(A_PAGE):
+        assert isinstance(varied, DraftChanges)
+        text = cli._changes([varied])  # pyright: ignore[reportPrivateUsage]
+        assert text != written, where
+        met.add((where[-2], where[-1]))
+    assert met == {(model.__name__, name) for model, name in OTHERWISE}
+
+
+# --- The state ------------------------------------------------------------------------------------
+
+
+@dataclass
+class Moved:
+    """A session listed at ``page``, whose accepted proposals then changed, its draft the same."""
+
+    opened: dict[str, Any]
+    page: dict[str, Any]
+
+
+REMOVAL = {"op": "remove", "descriptor": "visits", "pointer": "/definition"}
+OVER = set_("visits", "/definition", "Else")
+
+
+@pytest.fixture(params=["grows", "shrinks", "between pages"])
+def moved(
+    request: pytest.FixtureRequest, server: Server, sites: Path, monkeypatch: pytest.MonkeyPatch
+) -> Moved:
+    """An operator's definition has no inference: removed, it leaves nothing, so the draft's bytes
+    come back whatever was accepted in between."""
+    server.import_("d", sites)
+    server.curate("d", set_("visits", "/definition", "One visit"))
+    given = [
+        ProposalInput(descriptor="visits", pointer="/definition", remove=True),
+        ProposalInput(descriptor="sites", pointer="/definition", value="Places"),
+        ProposalInput(descriptor="sites.name", pointer="/definition", value="Name"),
+    ]
+    numbers = [propose_descriptor(server.store, "d", each, "agent:helper") for each in given]
+    accepts = [{"op": "accept", "proposal": number} for number in numbers]
+    opened = server.open("d")
+
+    def send(*edits: dict[str, Any]) -> None:
+        changed = server.change("d", opened, *edits)
+        assert changed.status_code == 200, changed.text
+        opened["draft"] = changed.json()["draft"]
+
+    more = set_("sites", "/label", "S")
+    if request.param == "grows":
+        send(REMOVAL, more)
+    elif request.param == "shrinks":
+        send(accepts[0], more)
+    else:
+        send(*accepts)
+    draft = opened["draft"]
+    total = server.get(PATH, params={"draft": draft}).json()["total"]
+    bound = total + 1 if request.param == "between pages" else 1
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", bound)
+    page = server.get(PATH, params={"draft": draft}).json()
+    if request.param == "grows":
+        send(OVER, accepts[0])
+    else:
+        send(OVER)
+        rejected = server.post(f"/operator/datasets/d/proposals/{numbers[0]}/reject")
+        assert rejected.status_code == 200, rejected.text
+        send(REMOVAL)
+    assert opened["draft"] == draft == page["draft"]
+    return Moved(opened, page)
+
+
+@pytest.mark.parametrize("reader", ["publish", "discard", "next page"])
+def test_a_session_that_is_not_at_the_state_listed_is_refused(
+    server: Server, moved: Moved, reader: str
+) -> None:
+    opened, page = moved.opened, moved.page
+    body = {"handle": opened["handle"], "expected": opened["draft"]}
+    ending = f"/operator/datasets/d/session/{reader}"
+    if reader == "next page":
+        following = page["next"]
+        assert following["state"] == page["state"]
+        response = server.get(PATH, params={"draft": opened["draft"], **following})
+    else:
+        response = server.post(ending, {**body, "state": page["state"]})
+    assert response.status_code == 409, response.text
+    assert codes(response) == ["CONFLICT"]
+    if reader != "next page":
+        now = server.get(PATH, params={"draft": opened["draft"]}).json()
+        ended = server.post(ending, {**body, "state": now["state"]})
+        assert ended.status_code == 200, ended.text
+
+
+@pytest.mark.parametrize("state", ["now", SHA + "0", 1, ""])
+def test_a_publish_s_state_is_a_hash(server: Server, opened: dict[str, Any], state: Any) -> None:
+    body = {"handle": opened["handle"], "expected": opened["draft"], "state": state}
+    for ending in ("publish", "discard"):
+        response = server.post(f"/operator/datasets/d/session/{ending}", body)
+        assert response.status_code == 422
+    assert server.store.db.open_session_of("d") is not None
+
+
+@pytest.mark.parametrize("action", ["publish", "discard"])
+def test_the_cli_ends_the_session_it_listed_and_no_other(
+    server: Server, sites: Path, run_cli: Cli, action: str
+) -> None:
+    """With the very command that ``aibi changes`` prints."""
+    server.import_("d", sites)
+    server.curate("d", set_("visits", "/definition", "One visit"))
+    removal = ProposalInput(descriptor="visits", pointer="/definition", remove=True)
+    number = propose_descriptor(server.store, "d", removal, "agent:helper")
+
+    def run(*argv: str, stdin: str = "") -> Any:
+        ran = run_cli(*argv, stdin=stdin)
+        assert ran.code == 0, ran.err
+        return ran
+
+    def command() -> list[str]:
+        lines = run("changes", "d").out.splitlines()
+        [found] = [line for line in lines[-2:] if f" {action} " in line]
+        words: list[str] = found.split()
+        assert words[:4] == ["aibi", "session", action, "d"]
+        return words[1:]
+
+    run("session", "open", "d")
+    run("session", "remove", "d", "visits", "/definition")
+    listed = command()
+    edits = [OVER, {"op": "accept", "proposal": number}]
+    run("session", "change", "d", "-", stdin=json.dumps({"edits": edits}))
+    refused = run_cli(*listed)
+    assert (refused.code, refused.out) == (1, "")
+    assert "CONFLICT" in refused.err
+    assert "`aibi changes d` lists its current draft" in refused.err
+    session = server.store.db.open_session_of("d")
+    assert session is not None
+    run(*command())
+    assert server.store.db.open_session_of("d") is None
+
+
+@pytest.mark.parametrize("action", ["open", "take-over", "remove"])
+def test_only_what_ends_a_session_takes_a_state(run_cli: Cli, action: str) -> None:
+    rest = ["visits", "/label"] if action == "remove" else []
+    ran = run_cli("session", action, "d", *rest, "--state", SHA)
+    assert ran.code == 2
+
+
+# --- What a server may answer ---------------------------------------------------------------------
+
+
+def test_an_empty_page_that_names_itself_as_the_next_is_no_listing(
+    opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Followed, it would be asked for without an end."""
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
+    real = OperatorClient.changes
+    asked: list[Any] = []
+
+    def looping(self: Any, dataset: str, draft: str, *, after: Any = None) -> Any:
+        answer = real(self, dataset, draft, after=after)
+        asked.append(after)
+        assert len(asked) < 5
+        if after is None:
+            return answer
+        page = answer.value.model_copy(update={"changes": [], "accepted": [], "next": after})
+        return type(answer)(page, answer.body)
+
+    monkeypatch.setattr(OperatorClient, "changes", looping)
+    ran = run_cli("changes", "d")
+    assert (ran.code, ran.out) == (3, "")
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>", b'{"dataset": "d"', b"\xff", b"[" * 100_000])
+def test_a_page_that_is_not_json_is_an_unreachable_server(
+    server: Server, opened: dict[str, Any], run_cli: Cli, body: bytes
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == PATH:
+            return httpx.Response(200, content=body)
+        answer = server.client.get(request.url.path, headers=dict(request.headers))
+        return httpx.Response(answer.status_code, content=answer.content)
+
+    transport = httpx.MockTransport(handler)
+    with httpx.Client(transport=transport, base_url="http://127.0.0.1:8000") as client:
+        ran = run_cli("changes", "d", client=client)
+    assert (ran.code, ran.out) == (3, "")
+    assert "Traceback" not in ran.err
+    assert opened["draft"] not in ran.err

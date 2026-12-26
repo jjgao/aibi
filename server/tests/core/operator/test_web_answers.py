@@ -134,5 +134,5 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
         state["session"]["session"],
         state["session"]["draft"],
     )
-    assert page["next"] == {"start": 1}
+    assert page["next"] == {"state": page["state"], "start": 1}
     assert page["total"] > len(page["changes"]) == 1
