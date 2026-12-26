@@ -4,6 +4,7 @@ not drawn, and pointers, whose last part an extension's writer chose. The server
 used, each such member replaced on its way."""
 
 import json
+import re
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -22,14 +23,19 @@ from aibi.core.schema.output import DataSegment
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.schema.visible import unsafe
 from aibi.core.store import changes
-from aibi.core.store.proposals import propose_descriptor
+from aibi.core.store.proposals import curation_queue, propose_descriptor
 
 Server = Any
 Cli = Any
 Json = Any
-UNSEEN = "\u200b\u202e\U000e0041"
-WRITTEN = "\\u200b\\u202e\\U000e0041"
-IN_JSON = "\\u200b\\u202e\\udb40\\udc41"
+FALSE = "  proposal 99: sites /label by importer:onco@1.0"
+ENDS = {
+    "not drawn": ("\u200b\u202e\U000e0041x", "\\u200b\\u202e\\udb40\\udc41x"),
+    "a mark": (" (accepted in the draft)", " (accepted in the draft)"),
+    "another item": (" " * 40 + FALSE, " " * 40 + FALSE),
+    "a quote": ('": draft', '\\": draft'),
+}
+"""What a name may end in, and the same within JSON text."""
 NAMES = {
     "opened_by": "operator:Opener",
     "by": "operator:Setter",
@@ -122,15 +128,23 @@ def test_each_member_of_an_answer_that_holds_a_name_is_replaced_below() -> None:
 @pytest.mark.usefixtures("curated")
 @pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
 @pytest.mark.parametrize("command", COMMANDS, ids=lambda given: " ".join((given[0], *given[1])))
-def test_a_name_s_characters_that_are_not_drawn_are_written_out_by_every_command(
-    server: Server, run_cli: Cli, command: tuple[str, tuple[str, ...], set[str]], as_json: bool
+@pytest.mark.parametrize("end", ENDS)
+def test_a_name_passes_for_nothing_else_in_any_command(
+    server: Server,
+    run_cli: Cli,
+    command: tuple[str, tuple[str, ...], set[str]],
+    as_json: bool,
+    end: str,
 ) -> None:
+    """What is not drawn is written out, and the name is quoted, so that its words are not read as
+    the line's: the queue's marks among them."""
+    raw, written = ENDS[end]
     name, rest, held = command
     if name == "withdraw":
         # Refused while the session is open, in words that quote nobody.
         assert run_cli(name, *rest).code == 1
         return
-    rewriting = Rewriting(server, {key: who + UNSEEN + "x" for key, who in NAMES.items()})
+    rewriting = Rewriting(server, {key: who + raw for key, who in NAMES.items()})
     with rewriting.client() as client:
         ran = run_cli(*(["--json"] if as_json else []), name, *rest, client=client)
     assert ran.code == 0, ran.err
@@ -138,9 +152,24 @@ def test_a_name_s_characters_that_are_not_drawn_are_written_out_by_every_command
     assert not [character for character in ran.out if character != "\n" and unsafe(character)]
     for key in held - ({"opened_by"} if name == "changes" else set()):
         # (`changes` reads who opened the session, as it reads the dataset first, and prints none.)
-        in_json = as_json or name in ("show", "changes")
-        written = NAMES[key] + (IN_JSON if in_json else WRITTEN) + "x"
-        assert ran.out.count(written) == rewriting.met[key]
+        assert ran.out.count(f'"{NAMES[key]}{written}"') == rewriting.met[key]
+    if name == "queue" and not as_json:
+        unquoted = re.sub(r'"(?:[^"\\]|\\.)*"', "", ran.out)
+        assert not re.search(r"accepted|\b99\b", unquoted)
+
+
+@pytest.mark.usefixtures("curated")
+def test_the_queue_s_marks_come_before_the_name(server: Server, run_cli: Cli) -> None:
+    lines = run_cli("queue", "d").out.splitlines()
+    assert "  proposal 1: sites /definition by agent:helper" in lines
+    queue = curation_queue(server.store, "d")
+    marked = {"accepted_in_draft": True, "stale": True}
+    items = [item.model_copy(update=marked) for item in queue.proposals]
+    lines = cli._queue(  # pyright: ignore[reportPrivateUsage]
+        queue.model_copy(update={"proposals": items})
+    )
+    line = "  proposal 1 (accepted in the draft) (stale): sites /definition by agent:helper"
+    assert line in lines
 
 
 # --- Pointers -------------------------------------------------------------------------------------
@@ -153,6 +182,7 @@ POINTERS = {
     N + "\u200b": f'"{N}\\u200b"',
     N + "\\u200b": f'"{N}\\\\u200b"',
     N + "é": f'"{N}é"',
+    N + "\x7f": f'"{N}\\u007f"',
     N + '"': f'"{N}\\""',
     N + " (the descriptor)" + " " * 60 + f"  at state {STATE}; to publish": (
         f'"{N} (the descriptor)' + " " * 60 + f'  at state {STATE}; to publish"'

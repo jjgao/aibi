@@ -118,7 +118,7 @@ def test_a_second_round_trip_with_uploads_proposals_and_a_take_over(
     )
     assert run("reject-all", "d").code == 2
     queued = done(run("queue", "d")).out
-    assert "proposal 1: counts /definition by importer:surveys@1.0.0 (accepted in the draft)" in (
+    assert "proposal 1 (accepted in the draft): counts /definition by importer:surveys@1.0.0" in (
         queued
     )
     assert "proposal 2" not in queued

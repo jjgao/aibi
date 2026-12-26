@@ -41,8 +41,8 @@ are of two states; a publish and a discard take the same state (``sessions``).
 The session's row, its state, both manifests, which are pinned, and the session's decisions are
 read under the store's lock; everything else is read and compared outside it. A proposal is read as
 open, so once they are replayed the session must still be at that state, or the page is refused: a
-publish or a rejection in between would have left some out. It writes nothing and shows
-neither the session's handle nor its hash.
+publish, a rejection or an erasure's redaction in between would have left some out. It writes
+nothing and shows neither the session's handle nor its hash.
 """
 
 from collections.abc import Mapping

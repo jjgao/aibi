@@ -270,7 +270,8 @@ def test_pages_of_two_states_are_refused(
 
 
 @pytest.mark.parametrize(
-    "fault", ["a change short", "a page again", "a page skipped", "another state"]
+    "fault",
+    ["a page short", "one change short", "a page again", "a page skipped", "another state"],
 )
 def test_pages_that_do_not_hold_every_change_are_no_listing(
     opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch, fault: str
@@ -285,8 +286,12 @@ def test_pages_that_do_not_hold_every_change_are_no_listing(
         assert len(asked) < 10
         answer = real(self, dataset, draft, after=after)
         page = answer.value
-        if fault == "a change short":
+        if fault == "a page short":
             page = page.model_copy(update={"next": None})
+        elif fault == "one change short":
+            if page.changes and page.changes[-1].pointer == "/label":
+                # The last of them, on a page that is not checked against a next one.
+                page = page.model_copy(update={"changes": page.changes[:-1], "next": None})
         elif page.next is not None:
             wrong: dict[str, Any] = {"start": 2}
             if fault == "a page skipped":
@@ -788,6 +793,18 @@ def test_the_cli_ends_the_session_it_listed_and_no_other(
     assert session is not None
     run(*command())
     assert server.store.db.open_session_of("d") is None
+
+
+@pytest.mark.parametrize("action", ["publish", "discard"])
+def test_the_help_says_what_leaving_the_state_out_permits(run_cli: Cli, action: str) -> None:
+    ran = run_cli("session", action, "--help")
+    assert ran.code == 0
+    words = {
+        "publish": "Without it, every proposal accepted in the session that the draft still holds "
+        "is accepted, listed or not",
+        "discard": "Without it, whatever the draft holds now is discarded, listed or not",
+    }[action]
+    assert words in " ".join(ran.out.split())
 
 
 @pytest.mark.parametrize("action", ["open", "take-over", "remove"])
