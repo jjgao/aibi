@@ -104,7 +104,7 @@ describe("the operator queue's cap, against every other read's", () => {
       health: true, count_cohort: true, curation_queue: true, describe_column: true, describe_dataset: true, explain: true, list_analyses: true,
       list_leaf_kinds: true, propose_descriptor: true, run_analysis: true, search_catalog: true, validate_document: true, csrf: true, datasets: true,
       dataset_state: true, descriptor: true, erase_dataset: true, import_dataset: true, reject_all: true, reject: true, proposers: true, queue: true,
-      reimport: true, change: true, discard: true, open_session: true, publish: true, take_over: true, upload: true, withdraw: true, issuance: true, prune: true,
+      reimport: true, change: true, discard: true, open_session: true, session_changes: true, publish: true, take_over: true, upload: true, withdraw: true, issuance: true, prune: true,
     } satisfies Record<OperationId, true>) as OperationId[];
     const document = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../../schemas/openapi.json"), "utf8")) as { paths: Record<string, Record<string, { operationId?: string }>> };
     expect([...operations].sort()).toEqual(Object.values(document.paths).flatMap((methods) => Object.values(methods).flatMap(({ operationId }) => operationId ?? [])).sort());
