@@ -237,7 +237,9 @@ class PruneRequest(_Request):
 
 class OpenRequest(_Request):
     """The opening of a session. ``release`` is the manifest of the release that was shown as the
-    dataset's latest: given, no session is opened (``CONFLICT``) from another (D466)."""
+    dataset's latest: given, no session is opened (``CONFLICT``) from another (D466). A browser's
+    must give it (D467), and a client that is not a browser, such as the operator CLI, may leave it
+    out."""
 
     release: Sha256 | None = None
 

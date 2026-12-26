@@ -3,7 +3,7 @@
     "schemas": {
       "Accept": {
         "additionalProperties": false,
-        "description": "Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of\nthe proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal\nproposes something else now, since an erasure rewrites one that names the person (D466).",
+        "description": "Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of\nthe proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal\nproposes something else now, since an erasure rewrites one that names the person (D466). A\nbrowser's must give it (D467), and a client that is not a browser, such as the operator CLI, may\nleave it out.",
         "properties": {
           "content": {
             "pattern": "^sha256:[0-9a-f]{64}$",
@@ -7993,7 +7993,7 @@
       },
       "OpenRequest": {
         "additionalProperties": false,
-        "description": "The opening of a session. ``release`` is the manifest of the release that was shown as the\ndataset's latest: given, no session is opened (``CONFLICT``) from another (D466).",
+        "description": "The opening of a session. ``release`` is the manifest of the release that was shown as the\ndataset's latest: given, no session is opened (``CONFLICT``) from another (D466). A browser's\nmust give it (D467), and a client that is not a browser, such as the operator CLI, may leave it\nout.",
         "properties": {
           "release": {
             "pattern": "^sha256:[0-9a-f]{64}$",
