@@ -34,15 +34,15 @@ the last page may be empty.
 **The state** (``proposals.session_state``) is on every page and in ``next``: it names the session,
 its draft, the proposals decided in it that are open still and the erasures' redactions that wait,
 since the draft's bytes alone do not say which proposals are accepted (edited away and back, they
-are the same; a redaction rewrites what a proposal proposes). A page after the first
-is asked for at the state of the page before, and refused (``CONFLICT``) at another, so no two pages
-are of two states; a publish and a discard take the same state (``sessions``).
+are the same). A page after the first is asked for at the state of the page before, and refused
+(``CONFLICT``) at another, so no two pages are of two states; a publish and a discard take the same
+state (``sessions``).
 
 The session's row, its state, both manifests, which are pinned, and the session's decisions are
 read under the store's lock; everything else is read and compared outside it. A proposal is read as
 open, so once they are replayed the session must still be at that state, or the page is refused: a
-publish, a rejection or an erasure's redaction in between would have left some out. It writes
-nothing and shows neither the session's handle nor its hash.
+publish or a rejection in between would have left some out. It writes nothing and shows neither the
+session's handle nor its hash.
 """
 
 from collections.abc import Mapping

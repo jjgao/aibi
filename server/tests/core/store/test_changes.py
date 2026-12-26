@@ -19,6 +19,7 @@ import pytest
 from pydantic import TypeAdapter
 from tests.core.catalog.world import ticking_clock
 from tests.core.store import changes_oracle as oracle
+from tests.core.store.set_aside import set_aside
 
 import aibi
 from aibi.core.catalog.service import Catalog
@@ -996,7 +997,8 @@ def test_the_state_is_the_hash_of_the_session_its_draft_its_open_decisions_and_w
     expected: list[int] = []
     for number in (None, numbers[2], numbers[0]):
         if number is not None:
-            desk.change(accept(number))
+            with set_aside(desk.store):
+                desk.change(accept(number))
             expected = sorted([*expected, number])
         numbered = ",".join(map(str, expected))
         written = f'[{opened.session},"{desk.draft}",[{numbered}],{waiting}]'
@@ -1113,14 +1115,16 @@ class Waiting:
 
 @pytest.fixture
 def waiting(opens: Opens, library: Library) -> Waiting:
-    """Three proposals accepted, the first of which quotes the person erased."""
+    """Three proposals accepted, the first of which quotes the person erased: a state that no order
+    of operations gives (``set_aside``), and that the state still tells apart."""
     desk, [read, *_] = peopled(opens, library)
     desk.discard()
     assert not erase(desk.store, "lib", "members", [read.person], ADA).redacted
     desk = reopened(desk)
     numbers = [desk.propose("books", value=said(read.person))]
     numbers += [desk.propose(table) for table in ("loans", "members")]
-    desk.change(*(accept(number) for number in numbers))
+    with set_aside(desk.store):
+        desk.change(*(accept(number) for number in numbers))
     return Waiting(desk, read, desk.page(), numbers)
 
 
@@ -1280,7 +1284,8 @@ def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_th
     """A walk through a session's moves on two members: remove, set, accept, accept what the draft
     holds already, reject, and take over; and, of each of three people whom some proposals quote,
     an erasure whose redaction waits, between two sessions, and the redaction, in one. Moves the
-    store refuses are left out."""
+    store refuses are left out, but an accept while a redaction waits, which is made with its row
+    set aside (``set_aside``)."""
     edits = (LISTED, set_("members", N, 1), set_("books", N, 1))
     desk, people = peopled(opens, library, *edits)
     open_: dict[str, list[int]] = {
@@ -1290,6 +1295,7 @@ def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_th
         ]
         for table in ("members", "books")
     }
+    asked: list[Read] = []
     erased: list[Read] = []
     ran = moved = 0
     draw = random.Random(seed)
@@ -1308,9 +1314,11 @@ def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_th
             elif move == "set":
                 desk.change(set_(table, N, text))
             elif move == "accept":
-                desk.change(accept(number))
+                with set_aside(desk.store):
+                    desk.change(accept(number))
             elif move == "over":
-                desk.change(set_(table, N, text), accept(number))
+                with set_aside(desk.store):
+                    desk.change(set_(table, N, text), accept(number))
             elif move == "reject":
                 reject_proposal(desk.store, "lib", number, ADA)
             elif move == "erase":
@@ -1318,23 +1326,37 @@ def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_th
                     continue
                 desk.discard()
                 erased.append(people.pop(0))
+                asked.append(erased[-1])
                 assert not erase(desk.store, "lib", "members", [erased[-1].person], ADA).redacted
                 desk = reopened(desk)
             elif move == "redact":
                 if not erased:
                     continue
                 read = erased.pop(draw.randrange(len(erased)))
-                if draw.random() < 0.5:
+                # A redaction waits for every query of a release withdrawn before it, so that of
+                # the first erasure whose query goes on, and all after it, still wait.
+                done = asked.index(erased[0]) if erased else len(asked)
+                # One that quotes a person whose redaction runs now, or whose query has ended.
+                runs = [PEOPLE.index(found.person) for found in asked[ran:done] or [read]]
+                quoting = [
+                    (each, numbers[at - len(PEOPLE)])
+                    for each, numbers in open_.items()
+                    for at in runs
+                    if statuses(desk.store)[numbers[at - len(PEOPLE)]] == "open"
+                    and numbers[at - len(PEOPLE)] not in {item.id for item in desk.page().accepted}
+                ]
+                if quoting and (draw.random() < 0.5 or not (people or erased or moved)):
                     # A draft that holds what quotes the person: too rare to wait for.
-                    quoting = open_[table][PEOPLE.index(read.person) - len(PEOPLE)]
-                    if statuses(desk.store)[quoting] == "open":
-                        desk.change(set_(table, N, text), accept(quoting))
+                    where, number = draw.choice(quoting)
+                    with set_aside(desk.store):
+                        desk.change(set_(where, N, text), accept(number))
                 before = desk.page()
                 read.query.release()
                 after = desk.page()
-                ran += 1
+                assert len(desk.store.waiting_redactions("lib")) == len(asked) - done
                 moved += before.accepted != after.accepted
-                assert before.state != after.state
+                assert (before.state != after.state) == (done > ran)
+                ran = done
                 assert before.changes == after.changes
             else:
                 desk.opened = sessions.take_over(desk.store, "lib", ADA)

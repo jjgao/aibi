@@ -333,14 +333,17 @@ def session_state(store: Store, session: Session) -> str:
     nothing else a publish does (its packs' proposers run then).
 
     The draft alone does not name what a publish accepts: edited away and back, it has the same
-    bytes while a proposal was accepted or rejected in between. Nor do the ids of the proposals:
-    ``holds`` reads their values, which an erasure's redaction rewrites, whenever the last query
-    that reads a withdrawn release ends and without the dataset's slot. No erasure starts while a
-    session is open (``erasure``, under the store's lock), so none is added to those that wait;
-    one that runs leaves ``pending_redactions`` in the transaction that rewrites the proposals
-    (``Store.run_pending_redactions``), and its id is never used again. So the values are the same
-    wherever the ids are. ``test_proposal_writers.py`` holds every statement that writes a
-    proposal to the columns read here.
+    bytes while a proposal was accepted or rejected in between.
+
+    The ids of the redactions are a second defence. ``holds`` reads the proposals' values, which an
+    erasure's redaction rewrites whenever the last query that reads a withdrawn release ends, and
+    without the dataset's slot. No proposal is accepted while one waits (``sessions.change``), and
+    no erasure starts while a session is open (``erasure``, under the store's lock), so none that
+    waits is left to rewrite a proposal accepted in the session. Were either to change, the state
+    would still tell: a redaction that runs leaves ``pending_redactions`` in the transaction that
+    rewrites the proposals (``Store.run_pending_redactions``), and its id is never used again, so
+    the values are the same wherever the ids are. ``test_proposal_writers.py`` holds every
+    statement that writes a proposal to the columns read here.
 
     Two moments of equal state therefore have the same changes, and a publish at either marks
     the same proposals (``holding``). Read under the store's lock, as one moment."""

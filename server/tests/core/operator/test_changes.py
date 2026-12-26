@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import BaseModel
+from tests.core.store.set_aside import set_aside
 
 from aibi.core.operator import cli, router
 from aibi.core.operator.client import OperatorClient
@@ -713,7 +714,8 @@ def test_a_session_is_not_at_the_state_listed_once_an_erasure_s_redaction_ran(
     server: Server, sites: Path, monkeypatch: pytest.MonkeyPatch, reader: str
 ) -> None:
     """The redaction waits for a query that reads the release withdrawn, and rewrites an accepted
-    proposal's value while a session opened since is open."""
+    proposal's value while a session opened since is open. The server accepts none while it waits,
+    so its row is set aside for the accept."""
     first = server.import_("d", sites)["manifest"]
     (sites / "sites.csv").write_bytes(b"site_id,name\ns1,North\ns2,South\n")
     (sites / "visits.csv").write_bytes(b"visit_id,site_id,count\nv1,s1,3\nv2,s2,5\nv3,s1,1\n")
@@ -729,8 +731,11 @@ def test_a_session_is_not_at_the_state_listed_once_an_erasure_s_redaction_ran(
         ProposalInput(descriptor="sites", pointer="/definition", value="Places"),
     ]
     numbers = [propose_descriptor(server.store, "d", each, "agent:helper") for each in given]
-    changed = server.change("d", opened, *({"op": "accept", "proposal": n} for n in numbers))
-    draft = changed.json()["draft"]
+    accepts = [{"op": "accept", "proposal": number} for number in numbers]
+    refused = server.change("d", opened, *accepts)
+    assert (refused.status_code, codes(refused)) == (409, ["DATASET_BUSY"])
+    with set_aside(server.store):
+        draft = server.change("d", opened, *accepts).json()["draft"]
     monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 3)
     page = server.get(PATH, params={"draft": draft}).json()
     assert [item["id"] for item in page["accepted"]] == numbers[:1]
