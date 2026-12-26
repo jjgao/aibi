@@ -8,7 +8,8 @@
  * **The rule.** A text is cut at `CUT` code points first (by code point, as `Array.from` counts
  * them: a surrogate pair is never split, a lone surrogate is one), unless the position is not cut
  * (`cut` is `null`: pointers, statistic references, data tokens and the server's own words, as the
- * server's page); then a carriage return immediately before a line feed is dropped; then each code
+ * server's page); then a carriage return immediately before a line feed is dropped, unless `exact` (what a
+ * write's confirmation shows, D464: there it is escaped as anywhere else); then each code
  * point is *unsafe* when it is not one of `KEPT` (tab, line feed, ZWNJ, ZWJ) and either the
  * server's list holds it (`ranges`) or the running engine's `\p{Cc}\p{Cf}\p{Cs}` does (`engine`), a
  * second arm so that a browser whose Unicode is newer than the server's escapes more, never less;
@@ -70,8 +71,9 @@ function escapeOf(point: number): string {
   return point < 0x10000 ? `\\u${hex.padStart(4, "0")}` : `\\U${hex.padStart(8, "0")}`;
 }
 
-/** The visible form of `text` (the module's rule), cut at `cut` code points unless it is `null`. */
-export function visibleForm(text: string, ranges: readonly (readonly [number, number])[] = UNSAFE, engine: RegExp = ENGINE, cut: number | null = CUT): Visible {
+/** The visible form of `text` (the module's rule), cut at `cut` code points unless it is `null`; `exact`,
+ * with no carriage return dropped. */
+export function visibleForm(text: string, ranges: readonly (readonly [number, number])[] = UNSAFE, engine: RegExp = ENGINE, cut: number | null = CUT, exact = false): Visible {
   const points: string[] = [];
   let truncated = false;
   for (const point of text) {
@@ -91,7 +93,7 @@ export function visibleForm(text: string, ranges: readonly (readonly [number, nu
     parts = [];
   };
   points.forEach((point, index) => {
-    if (point === "\r" && points[index + 1] === "\n") {
+    if (!exact && point === "\r" && points[index + 1] === "\n") {
       return;
     }
     const code = point.codePointAt(0) ?? 0;

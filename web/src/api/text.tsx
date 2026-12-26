@@ -41,8 +41,9 @@
  *   its props `{text}`, typed `unknown` to the caller), and its text is read as it renders. The
  *   position it renders in chooses the form through the layout's `FORM` context (`src/layout/form.ts`:
  *   `cut`, the default; `whole`, not cut, for pointers, references, data tokens and the server's
- *   words; `flat`, an `<option>`'s text, the escapes as literal text with no span); the layout's
- *   `Text`, `Ref` and `Segments` add the `<bdi>`, the data mark and the server's cut mark, and
+ *   words; `exact`, what a write's confirmation shows, not cut and with no carriage return dropped, D464;
+ *   `flat`, an `<option>`'s text, the escapes as literal text with no span); the layout's
+ *   `Text`, `Ref`, `Exact` and `Segments` add the `<bdi>`, the data mark and the server's cut mark, and
  *   `Option` adds none of them (an option holds text alone: its id, then ` — ` and its name, D441).
  *   Every form escapes the same code points. Residuals (D419's boundary, deliberate code): narrowing
  *   the element's `props` gives the box back, never its text; a detached `createRoot` and its
@@ -83,7 +84,7 @@ import { FORM } from "../layout/form";
 import { BoxedMap, boxText, entriesOf, isServerNumber, readText, type ServerNumber, ServerText } from "./box";
 import { FALLBACKS, GRAMMARS, VOCABULARIES } from "./generated/shapes";
 import type { BoxedJson } from "./typed";
-import { ENGINE, visibleForm } from "./visible";
+import { ENGINE, type Run, visibleForm } from "./visible";
 import { CUT, UNSAFE } from "./visible-ranges";
 
 /** The name of a generated vocabulary. */
@@ -563,26 +564,67 @@ function grouped(parts: readonly ReactElement[]): readonly ReactElement[] {
   return grouped(groups);
 }
 
+/** The elements of some runs, each escaped one in its span, in groups. */
+function elementsOf(runs: readonly Run[]): readonly ReactElement[] {
+  return grouped(
+    runs.map((run, index) =>
+      run.escaped ? (
+        <span key={index} className="escape">
+          {run.text}
+        </span>
+      ) : (
+        <Fragment key={index}>{run.text}</Fragment>
+      ),
+    ),
+  );
+}
+
+/** Runs parted after every `GROUP`th line feed. */
+function linesOf(runs: readonly Run[]): readonly (readonly Run[])[] {
+  const parts: Run[][] = [[]];
+  let feeds = 0;
+  for (const run of runs) {
+    let from = 0;
+    for (let at = run.text.indexOf("\n"); at !== -1; at = run.text.indexOf("\n", at + 1)) {
+      feeds += 1;
+      if (feeds % GROUP === 0) {
+        parts.at(-1)?.push({ escaped: run.escaped, text: run.text.slice(from, at + 1) });
+        parts.push([]);
+        from = at + 1;
+      }
+    }
+    if (from < run.text.length) {
+      parts.at(-1)?.push({ escaped: run.escaped, text: run.text.slice(from) });
+    }
+  }
+  return parts.at(-1)?.length === 0 ? parts.slice(0, -1) : parts;
+}
+
+/** The exact form (D464): a text of more lines than a group has them stands in blocks of so many, each with
+ * the data's own mark (`.lines`), since the time a browser takes over the lines of one block grows with
+ * their square too (Chromium: 2.5 to 4.3 s for 32,700 short lines, 0.04 to 0.07 s for the same in blocks). A line feed
+ * at the end of a block ends its last line and makes no other, so the lines are the text's own. */
+function exactly(runs: readonly Run[]): readonly ReactElement[] {
+  const parts = linesOf(runs);
+  return parts.length <= 1
+    ? elementsOf(runs)
+    : parts.map((part, index) => (
+        <span key={index} className="lines">
+          <span>{elementsOf(part)}</span>
+        </span>
+      ));
+}
+
 /** The visible form of the box's text, rendered in the form its position asks for. */
 function Shown({ text }: { readonly text: ServerText }): ReactNode {
   const form = useContext(FORM);
-  const { runs, truncated } = visibleForm(readText(text), UNSAFE, ENGINE, form === "whole" ? null : CUT);
+  const { runs, truncated } = visibleForm(readText(text), UNSAFE, ENGINE, form === "whole" || form === "exact" ? null : CUT, form === "exact");
   if (form === "flat") {
     return `${runs.map((run) => run.text).join("")}${truncated ? "\u2026" : ""}`;
   }
   return (
     <>
-      {grouped(
-        runs.map((run, index) =>
-          run.escaped ? (
-            <span key={index} className="escape">
-              {run.text}
-            </span>
-          ) : (
-            <Fragment key={index}>{run.text}</Fragment>
-          ),
-        ),
-      )}
+      {form === "exact" ? exactly(runs) : elementsOf(runs)}
       {truncated ? (
         <span className="cut" title="cut">
           {"\u2026"}

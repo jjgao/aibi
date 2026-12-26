@@ -1,8 +1,9 @@
 /**
  * A text or a JSON value shown whole (D464): what a write would assert, replace or remove, before the
- * person confirms it. The one exception to R01's cut, R98's bounds and D312's: nothing of it is cut and
- * nothing is said to be left out, because `wholeText` and `wholeJson` (`src/api/text.tsx`) give no `Whole`
- * of a value over their bounds, and such a write is not offered.
+ * person confirms it. The one exception to R01's cut, R98's bounds and D312's: nothing of it is cut or
+ * dropped (the form `exact`: what D312 keeps raw stays raw, D464) and nothing is said to be left out,
+ * because `wholeText` and `wholeJson` (`src/api/text.tsx`) give no `Whole` of a value over their bounds,
+ * and such a write is not offered.
  *
  * It is shown in the same marks as everywhere else (`Lined`, `Passage` and `Json`'s tree: isolated, escaped, marked
  * as data, a text that holds a line feed in a block of its own; `apart`, a text always in one, as a free
@@ -32,11 +33,11 @@ export function Whole({ value, box, apart = false }: { readonly value: Held; rea
   const shown = shownWhole(value);
   const all =
     shown.kind === "json" ? (
-      <Tree shown={shown.tree} whole />
+      <Tree shown={shown.tree} exact />
     ) : apart && !shown.long ? (
-      <Passage value={shown.text} whole />
+      <Passage value={shown.text} exact />
     ) : (
-      <Lined value={shown.text} whole />
+      <Lined value={shown.text} exact />
     );
   return shown.long ? (
     <div className="whole">

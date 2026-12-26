@@ -1,11 +1,12 @@
 /**
- * A server text in the DOM (D312, D428): `Text`, a text from data, isolated in a `<bdi>` of its own
- * so that its direction cannot reorder the page around it, cut at 2,000 code points and marked; and
- * `Ref`, a pointer, a statistic reference or a data token, isolated alike and not cut (the server's
- * page cuts neither). Each renders the visible form through `showText`, the one door from a server
- * text to the DOM, **in a form of its own** (`form.ts`): each sets it around the door, so that what
- * it shows never depends on an ancestor, and no module outside the layout and the door can set one;
- * the styling is `visible.css`, a stylesheet the build emits (D411).
+ * A server text in the DOM (D312, D428): `Text`, a text from data, isolated in a `<bdi>` of its own so that
+ * its direction cannot reorder the page around it, cut at 2,000 code points and marked; and `Ref`, a
+ * pointer, a statistic reference or a data token, isolated alike and not cut (the server's page cuts
+ * neither); and `Exact`, what a write's confirmation shows (`Whole.tsx`, D464). Each renders the visible
+ * form through `showText`, the one door from a server text to the DOM, **in a form of its own**
+ * (`form.ts`): each sets it around the door, so that what it shows never depends on an ancestor, and no
+ * module outside the layout and the door can set one; the styling is `visible.css`, a stylesheet the build
+ * emits (D411).
  */
 import "./visible.css";
 
@@ -38,6 +39,16 @@ export function Ref({ value, token = false, truncated = false }: { readonly valu
           …
         </span>
       ) : null}
+    </bdi>
+  );
+}
+
+/** A text that a write's confirmation shows (D464, `Whole.tsx`): isolated, never cut, and nothing of it
+ * dropped. */
+export function Exact({ value }: { readonly value: ServerText }): ReactElement {
+  return (
+    <bdi className="data">
+      <FORM value="exact">{showText(value)}</FORM>
     </bdi>
   );
 }

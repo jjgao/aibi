@@ -300,6 +300,13 @@ describe("the rules", () => {
     expect(whole.runs).toEqual([{ escaped: false, text: "x".repeat(5000) }]);
   });
 
+  it("drops a carriage return before a line feed, but escapes it as any other where the position is exact", () => {
+    const text = "a\r\nb\r\r\nc\rd\r";
+    const all = (exact: boolean): string => visibleForm(text, UNSAFE, ENGINE, null, exact).runs.map((run) => (run.escaped ? `<${run.text}>` : run.text)).join("");
+    expect(all(false)).toBe("a\nb<\\x0d>\nc<\\x0d>d<\\x0d>");
+    expect(all(true)).toBe("a<\\x0d>\nb<\\x0d\\x0d>\nc<\\x0d>d<\\x0d>");
+  });
+
   it("is frozen", () => {
     const found = visibleForm("a\u202e");
     expect(Object.isFrozen(found)).toBe(true);

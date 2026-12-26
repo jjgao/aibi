@@ -15,7 +15,7 @@ import { keyOf, NO_INDEX } from "../../src/layout/key";
 import { Link } from "../../src/layout/Link";
 import { NO_OPTION, NoOption, Option } from "../../src/layout/Option";
 import { Segments } from "../../src/layout/Segments";
-import { Ref, Text } from "../../src/layout/Text";
+import { Exact, Ref, Text } from "../../src/layout/Text";
 import { injectionProblems } from "./injection";
 import { render } from "./render";
 
@@ -26,6 +26,7 @@ describe("the injection harness over every position that opens a box", () => {
   it.each([
     ["Text", (box: ReturnType<typeof boxText>) => <Text value={box} />, []],
     ["Ref", (box: ReturnType<typeof boxText>) => <Ref value={box} />, []],
+    ["Exact", (box: ReturnType<typeof boxText>) => <Exact value={box} />, []],
     ["a data token of Segments", (box: ReturnType<typeof boxText>) => <Segments value={[{ kind: "data", data: box, truncated: true }]} />, []],
     ["a text segment of Segments", (box: ReturnType<typeof boxText>) => <Segments value={[{ kind: "text", text: box }]} />, []],
     [
@@ -150,6 +151,7 @@ const COMPONENTS: readonly (readonly [string, (box: ReturnType<typeof boxText>) 
       </select>
     ),
   ],
+  ["Exact", (box) => <Exact value={box} />],
 ];
 
 /** A text with an override, a lone surrogate, a carriage return and a line feed, and enough more
@@ -157,7 +159,7 @@ const COMPONENTS: readonly (readonly [string, (box: ReturnType<typeof boxText>) 
 const LONG = `a\u202eb\ud800c\r\nd${"x".repeat(2500)}`;
 
 describe("each component sets its own form: its output does not depend on an ancestor's (round 1 of #117)", () => {
-  const ANCESTORS: readonly (Form | null)[] = [null, "cut", "whole", "flat"];
+  const ANCESTORS: readonly (Form | null)[] = [null, "cut", "whole", "exact", "flat"];
 
   it.each(COMPONENTS.flatMap(([name, element]) => ANCESTORS.map((form) => [name, element, form] as const)))("%s under the ancestor form %s", async (_name, element, form) => {
     const bare = await render(element(boxText(LONG)));
@@ -178,7 +180,10 @@ describe("each component sets its own form: its output does not depend on an anc
     for (const [, element] of COMPONENTS) {
       shown.push(await html(element(boxText(LONG))));
     }
-    const [text, ref, , segment, option, named] = shown;
+    const [text, ref, , segment, option, named, exact] = shown;
+    expect(exact).toContain('c<span class="escape">\\x0d</span>\nd');
+    expect(exact).not.toContain('class="cut"');
+    expect(ref).toContain("c\nd");
     expect(text).toContain('<span class="escape">\\u202e</span>');
     expect(text).toContain('<span class="cut" title="cut">…</span>');
     expect(ref).toContain('<span class="escape">\\u202e</span>');
@@ -199,7 +204,7 @@ describe("each component sets its own form: its output does not depend on an anc
       shown.unmount();
       return found;
     };
-    expect(new Set([await html("cut"), await html("whole"), await html("flat")]).size).toBe(3);
+    expect(new Set([await html("cut"), await html("whole"), await html("exact"), await html("flat")]).size).toBe(4);
   });
 
   it("shows a real U+202E and the six characters that spell it apart, in every component but Option's (a marked escape cannot pass for data that spells one, D312)", async () => {

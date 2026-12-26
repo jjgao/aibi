@@ -58,9 +58,10 @@ function made(value: unknown): Held {
   return found;
 }
 
-/** The visible form of a text, written again here: each unsafe code point escaped, nothing cut. */
+/** The visible form of a text, written again here: each unsafe code point escaped, a carriage return wherever
+ * it stands, nothing cut. */
 function visible(text: string): string {
-  return Array.from(text.replaceAll("\r\n", "\n"))
+  return Array.from(text)
     .map((point) => {
       const code = point.codePointAt(0) ?? 0;
       if (!isUnsafe(code)) {
@@ -203,7 +204,7 @@ describe("all of a value is on the page", () => {
     }
   }, 60_000);
 
-  it("a text: whole, in its line, in a block where it holds a line feed or stands apart, each hostile one escaped", async () => {
+  it("a text: whole, in its line, in a block where it holds a line feed or stands apart, each hostile one escaped, a carriage return before a line feed too", async () => {
     for (const { text } of [...HOSTILE, { text: "a\r\nb" }, { text: "" }, { text: "x".repeat(10_000) }]) {
       const held = wholeText(boxText(text));
       expect(held).not.toBe(null);
@@ -217,6 +218,58 @@ describe("all of a value is on the page", () => {
         expect(apart.container.querySelectorAll(".block, .scrolls").length).toBe(1);
       }
     }
+  });
+});
+
+describe("the lines of a text stand in blocks of 256 (a browser's time over a block grows with the square of its lines)", () => {
+  /** What the page says of a text, its blocks of lines and the most line feeds in one, or in none of them. */
+  async function lines(text: string): Promise<{ readonly said: string | undefined; readonly blocks: string[]; readonly most: number }> {
+    const held = wholeText(boxText(text));
+    if (held === null) {
+      throw new Error("over a bound");
+    }
+    const shown = await render(<Whole value={held} box="text" />);
+    const { container } = shown;
+    const data = container.querySelector("bdi.data");
+    const parts = [...container.querySelectorAll(".lines")];
+    // Each stands in the isolate, and holds the one element that has the data's mark.
+    expect(parts.every((part) => part.parentElement === data && part.childNodes.length === 1 && part.firstElementChild?.tagName === "SPAN" && part.firstElementChild.className === "")).toBe(true);
+    const blocks = parts.map((part) => part.textContent);
+    expect(blocks.length === 0 || blocks.join("") === data?.textContent).toBe(true);
+    const most = Math.max(...(blocks.length === 0 ? [data?.textContent ?? ""] : blocks).map((block) => block.split("\n").length - 1));
+    const found = { said: data?.textContent, blocks, most };
+    shown.unmount();
+    return found;
+  }
+
+  it.each([0, 1, 255, 256, 257, 511, 512, 513, 32_767])("%i line feeds: every one said, no block of more than 256", async (feeds) => {
+    for (const text of ["\n".repeat(feeds), "a\n".repeat(feeds), `${"a\n".repeat(feeds)}z`, "\r\n".repeat(feeds)]) {
+      const found = await lines(text);
+      expect(found.said === visible(text)).toBe(true);
+      expect(found.most).toBeLessThanOrEqual(256);
+      // Only a text that needs them has them, and each but the last holds as many lines as it may.
+      const wanted = text.endsWith("z") ? Math.floor(feeds / 256) + 1 : Math.ceil(feeds / 256);
+      expect(found.blocks.length).toBe(wanted <= 1 ? 0 : wanted);
+      expect(found.blocks.slice(0, -1).every((block) => block.split("\n").length === 257 && block.endsWith("\n"))).toBe(true);
+      // No block is empty: an empty one would be a line that the text does not have.
+      expect(found.blocks.every((block) => block !== "")).toBe(true);
+    }
+  }, 120_000);
+
+  it("an escape in a block of lines keeps its mark, and what is between two its own", async () => {
+    const feeds = 600;
+    const held = wholeText(boxText("\u007fa\r\n".repeat(feeds)));
+    if (held === null) {
+      throw new Error("over a bound");
+    }
+    const { container } = await render(<Whole value={held} box="text" />);
+    expect(container.querySelectorAll(".lines")).toHaveLength(3);
+    expect([...container.querySelectorAll(".lines .escape")].map((escape) => escape.textContent)).toEqual(Array.from({ length: feeds }, () => ["\\x7f", "\\x0d"]).flat());
+  });
+
+  it("a form beside others has none", async () => {
+    const ref = await render(<Ref value={boxText("a\n".repeat(1000))} />);
+    expect(ref.container.querySelectorAll(".lines")).toHaveLength(0);
   });
 });
 
@@ -267,6 +320,7 @@ describe("a long one stands in a box that scrolls", () => {
     ["2,001 code points", { ["k".repeat(1000)]: "v".repeat(1001) }, true, "2", "2001"],
     ["8 levels", JSON.parse(nested(7, "0")) as unknown, false, "8", "0"],
     ["9 levels", JSON.parse(nested(8, "0")) as unknown, true, "9", "0"],
+    ["9 levels, then a shallow one", [JSON.parse(nested(7, "0")), 1] as unknown, true, "10", "0"],
   ])("%s", async (_what, one, long, values, characters) => {
     const { container } = await render(<Whole value={made(one)} box="value" />);
     const scrolls = container.querySelectorAll(".scrolls");
@@ -346,7 +400,15 @@ describe("a whole value is made by its measure alone", () => {
     }
   });
 
-  it("the operator's own name, whole", async () => {
+  it("the operator's own name, whole, as it is recorded: with the spaces around it and its own code points", async () => {
+    // A letter and its combining mark, and its spaces, which no-one reads but which are in the record.
+    const name = "  Zoe\u0308 \u00a0";
+    const own = wholeName(name);
+    expect(own).not.toBe(null);
+    if (own !== null) {
+      const { container } = await render(<Whole value={own} box="text" />);
+      expect(container.textContent).toBe(name);
+    }
     const held = wholeName("Ada\u202e \u{1f600}");
     expect(held).not.toBe(null);
     if (held !== null) {

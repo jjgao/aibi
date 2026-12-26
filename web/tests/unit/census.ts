@@ -356,6 +356,7 @@ export const EXEMPT: readonly (readonly [module: string, word: string, reason: s
   ["src/layout/ReleaseRef.tsx", "ReleaseRef.label", "a vocabulary's name, kindOf's argument"],
   ["src/layout/Segments.tsx", "whole", "a visible form's name (FORM's value)"],
   ["src/layout/Text.tsx", "whole", "a visible form's name (FORM's value)"],
+  ["src/layout/Text.tsx", "exact", "a visible form's name (FORM's value)"],
   ["src/layout/Population.tsx", "/n_true", "a pointer prop (Member's pointer)"],
   ["src/layout/Population.tsx", "/n_false", "a pointer prop (Member's pointer)"],
   ["src/layout/Population.tsx", "/n_unknown", "a pointer prop (Member's pointer)"],

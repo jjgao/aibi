@@ -16,7 +16,8 @@
  * in a right-to-left text); a data token of a message is underlined besides, with dashes; a cut is
  * marked. `.block` is a text that stands apart from the page's words, in a border of its own
  * (`Block.tsx`). */
-.data {
+.data,
+.lines > span {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background-color: #e6eefb;
@@ -26,9 +27,16 @@
 }
 
 @media (forced-colors: active) {
-  .data {
+  .data,
+  .lines > span {
     border: 1px solid currentColor;
   }
+}
+
+/* So many lines of a text that a write's confirmation shows (`text.tsx`'s exact form, D464): a block, with
+ * the data's mark on each line within it, which the mark of the text around it does not reach. */
+.lines {
+  display: block;
 }
 
 .token {
