@@ -321,7 +321,8 @@ export function consoleOf(page: Page): string[] {
 /** Tell the watcher what the operator matrix expects: each refusal by URL and status, and a
  * `requestfailed` for each operator URL (Chromium 141 reports a share of `/operator/` answers it
  * delivered in full, 200s among them, as `net::ERR_ABORTED` to Playwright, D423; the page's
- * `fetch` resolved and read each body, which the outcome shows). The two requests every unlock makes,
+ * `fetch` resolved and read each body, which the outcome shows, but a 401's, which the client gives up
+ * unread). The two requests every unlock makes,
  * the CSRF token's and the screens' first read, are among them. */
 export function expectOperator(watcher: Watcher, origin: string, refusals: readonly (readonly [string, number])[], paths: readonly string[]): void {
   for (const [route, code] of refusals) {

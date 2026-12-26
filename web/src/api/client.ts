@@ -21,7 +21,8 @@
  * `Request.prototype` but the stream (`json`, `text`, `arrayBuffer`, `blob`, `bytes`,
  * `formData`) throw, for good (not writable, not configurable), so that a body read through them
  * anywhere but here fails at run time; the end-to-end matrix checks that every `/api` and
- * `/operator` response a page received was decoded. What the seal does not stop, the lint does
+ * `/operator` response a page received was decoded (but a 401 to the operator's client, given up
+ * unread, D423). What the seal does not stop, the lint does
  * (D419): a body's stream (`response.body`, which the client reads itself), another realm's
  * `fetch` (an `about:blank` iframe has readers of its own), `XMLHttpRequest`, a JSON module
  * import (`import(url, { with: { type: "json" } })`) and the Cache API (`caches`) are refused by
@@ -378,7 +379,8 @@ function underOperator(url: string): boolean {
  * alone, with the credentials as headers (each refused unsent if it is not in its form, in fixed
  * words that hold none of it), aborted with `signal`. A 2xx answer's nodes that feed a request id
  * are recorded under the route's dataset and `era`, the operator client's (D425). Never throws once the request may have
- * left: a failed `fetch`, an abort and an answer that cannot be read are an unknown outcome,
+ * left: a 401 is `unauthorized`, its body given up unread; a failed `fetch`, an abort, an answer that
+ * cannot be read and a fault of the page's own at reading one (`failed`) are an unknown outcome,
  * `{kind: "unknown"}`, which the caller never sends again by itself. A route elsewhere, a
  * credential not in its form and a body with a number that is not finite throw, sending
  * nothing. The body is encoded afresh on each call. */
