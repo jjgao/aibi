@@ -2662,7 +2662,8 @@ export interface components {
          *     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
          *     does not say which proposals a publish accepts. Without a ``state`` a publish accepts every
          *     proposal accepted in the session that the draft still holds then, and a discard ends the
-         *     session as it is then, listed to the operator or not (D463).
+         *     session as it is then, listed to the operator or not (D463): a browser's discard must give
+         *     it (D465), and a client that is not a browser, such as the operator CLI, may leave it out.
          */
         readonly SessionEnd: {
             /** Expected */

@@ -1725,6 +1725,82 @@ def test_each_request_id_is_fed_by_a_response_id_of_an_operator_read(
         )
 
 
+DIGESTS_FILE = CLASSES_FILE.with_name("digests.json")
+"""The digests an operator's request takes, and the response member the web client takes each from
+(D465), which ``provenance.ts``' ``TEXT_FEEDS`` is held to by the web's tests."""
+
+DIGEST = "^sha256:"
+
+
+def request_digests(document: dict[str, Any], prefix: str) -> set[str]:
+    """The positions a request takes a digest at, of the operations whose path starts with
+    ``prefix``: a component's member (``SessionEnd.state``) or a parameter (``query:draft``)."""
+    found: set[str] = set()
+
+    def walk(node: Any, at: str, seen: frozenset[str]) -> None:
+        if str(node.get("pattern", "")).startswith(DIGEST):
+            found.add(at)
+        if "$ref" in node:
+            name = node["$ref"].removeprefix(COMPONENTS)
+            target = components(document)[name]
+            if name not in seen:
+                walk(target, name if "properties" in target else at, seen | {name})
+        for member, schema in node.get("properties", {}).items():
+            walk(schema, f"{at}.{member}", seen)
+        for key in ("anyOf", "oneOf", "allOf"):
+            for schema in node.get(key, []):
+                walk(schema, at, seen)
+        if isinstance(node.get("items"), dict):
+            walk(node["items"], f"{at}[]", seen)
+
+    for _, path, operation in operations(document):
+        if path.startswith(prefix):
+            for given in operation.get("parameters", []):
+                walk(given["schema"], f"{given['in']}:{given['name']}", frozenset())
+            for media in operation.get("requestBody", {}).get("content", {}).values():
+                walk(media["schema"], "body", frozenset())
+    return found
+
+
+def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
+    document: dict[str, Any],
+) -> None:
+    """``digests.json`` (D465): its positions are exactly the operator routes' request digests, in
+    order; each names the response member the client takes it from, a digest of the same grammar
+    in the 200 answer of an operator read of the same dataset (at ``path``, ``""`` the root), or
+    ``null`` and until when."""
+    fed = json.loads(DIGESTS_FILE.read_text(encoding="utf-8"))
+    assert list(fed) == ["why", "positions", "from", "until"]
+    assert fed["positions"] == sorted(request_digests(document, "/operator/"))
+    assert len(fed["positions"]) == 7
+    assert list(fed["from"]) == fed["positions"]
+    feeds = {position: feed for position, feed in fed["from"].items() if feed is not None}
+    assert set(feeds) == {
+        "SessionEnd.expected",
+        "SessionEnd.state",
+        "TakeOver.expected",
+        "query:draft",
+    }
+    assert list(fed["until"]) == [name for name, feed in fed["from"].items() if feed is None]
+    reads = {
+        operation["operationId"]: (method, path, operation)
+        for method, path, operation in operations(document)
+    }
+    for position, feed in feeds.items():
+        assert list(feed) == ["operation", "path", "read"], position
+        method, path, operation = reads[feed["operation"]]
+        assert method == "get", position
+        assert path.startswith("/operator/datasets/{dataset}"), position
+        schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
+        node = _resolved(document, schema)
+        for step in filter(None, feed["path"].split(".")):
+            node = _resolved(document, node["properties"][step])
+        assert node["type"] == "object", position
+        read = _resolved(document, node["properties"][feed["read"]])
+        assert read["type"] == "string", position
+        assert read["pattern"] == "^sha256:[0-9a-f]{64}$", position
+
+
 def test_every_request_number_is_classified(document: dict[str, Any]) -> None:
     """The 31 positions a request takes a number at are the classes' union, each in one class."""
     sets = [set(given["positions"]) for given in classes().values()]
