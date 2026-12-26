@@ -45,8 +45,8 @@
  *   context's value, a class given as a component), which `raw-flow` refuses by type (`display-slots.mjs`) but for a type that lies.
  * - **`display/elements`**: the elements and attributes the app may write, allow-lists measured on
  *   `src/` (`ELEMENTS`, `ATTRIBUTES`, and the prefixes `aria-` and `data-`); an `<option>` in
- *   `src/layout/Option.tsx` alone (D428); no spread; `ref` in the reviewed modules alone
- *   (`REF_MODULES`); `className`, `role`, `href`, `aria-*` and `data-*` of a literal type, `href`
+ *   `src/layout/Option.tsx` alone (D428); no spread; `ref`, and `tabIndex` as the literal -1, in the
+ *   reviewed modules alone (`REF_MODULES`); `className`, `role`, `href`, `aria-*` and `data-*` of a literal type, `href`
  *   also exactly one of a closed list of templates (`HREF_TEMPLATE`: `Link`'s `#/datasets/` and one
  *   `DatasetId`, and `ColumnLink`'s, which adds `/columns/` and one `ColumnId`).
  * - **`display/dom` (R91)**: no write to a member of a value of a type the DOM library declares, or
@@ -141,7 +141,7 @@ export const ATTRIBUTES = [
  * literal, but `href`'s templates (`HREF_TEMPLATE`: `Link`'s and `ColumnLink`'s targets; a bare id is no address). */
 export const LITERAL_ATTRIBUTES = ["className", "href", "role"];
 
-/** The modules that may write `ref` (D423's uncontrolled token field; D462's focus, whose node is focused
+/** The modules that may write `ref`, and `tabIndex` as the literal -1 (D423's uncontrolled token field; D462's focus, whose node is focused
  * and nothing else, never kept; the end-to-end harness's fields). */
 export const REF_MODULES = ["src/operator/Shell.tsx", "src/operator/Focus.tsx", "src/harness/Harness.tsx"];
 
@@ -828,6 +828,7 @@ const elements = {
       attribute: "The attribute {{name}} is not on D429's allow-list (scripts/lint/display.mjs's ATTRIBUTES).",
       spread: "No JSX spread (D429): each attribute and prop is a position the rules read.",
       ref: "ref is written in the reviewed modules alone (D429's REF_MODULES): a DOM node in a component's hands is a write waiting to happen.",
+      tab: "tabIndex is written in the reviewed modules alone, as the literal -1 (D429's REF_MODULES): elsewhere it takes a control out of the keyboard's reach or orders its stops.",
       literal: "{{name}} takes a literal (D429): {{type}}.",
     },
   },
@@ -857,6 +858,9 @@ const elements = {
           const listed = kindOf(key) === "JSXIdentifier" && (name.startsWith("aria-") || name.startsWith("data-") || ATTRIBUTES.includes(name));
           if (name === "ref" && !REF_MODULES.includes(file)) {
             context.report({ node: asNode(attribute), messageId: "ref" });
+          }
+          if (name === "tabIndex" && (!REF_MODULES.includes(file) || context.sourceCode.getText(asNode(fieldOf(attribute, "value"))) !== "{-1}")) {
+            context.report({ node: asNode(attribute), messageId: "tab" });
           }
           if (intrinsic && !listed) {
             context.report({ node: asNode(attribute), messageId: "attribute", data: { name } });

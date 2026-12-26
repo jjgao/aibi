@@ -490,6 +490,8 @@ export const ELEMENT_CASES: readonly Case[] = [
   { id: "hidden, off the list (it hides what the page says)", code: "export const e10b = <p hidden={true}>x</p>;", refused: ["elements"] },
   { id: "style", code: "export const e11 = <p style={{ color: 'red' }}>x</p>;", refused: ["elements"] },
   { id: "a ref outside the reviewed modules", code: "export const e12 = <p ref={r} />;", refused: ["elements"] },
+  { id: "a tabIndex outside the reviewed modules (a button the keyboard cannot reach)", code: "export const e43 = <button type=\"button\" tabIndex={-1}>x</button>;", refused: ["elements"], said: "tabIndex is written in the reviewed modules alone" },
+  { id: "a tabIndex of 0 outside the reviewed modules", code: "export const e44 = <p tabIndex={0}>x</p>;", refused: ["elements"], said: "tabIndex is written in the reviewed modules alone" },
   { id: "a className of type string", code: "export const e13 = <p className={words}>x</p>;", refused: ["elements"] },
   { id: "a className of a brand", code: "export const e14 = <p className={typed}>x</p>;", refused: ["elements"] },
   { id: "an aria-label of type string", code: "export const e15 = <p aria-label={words}>x</p>;", refused: ["elements"] },
@@ -543,6 +545,16 @@ export const ELEMENT_CASES: readonly Case[] = [
   { id: "a className given a ColumnId", code: 'import type { ColumnId as C200 } from "../api";\ndeclare const c200: C200;\nexport const e200 = <p className={c200}>x</p>;', refused: ["elements"], said: "className takes a literal" },
   { id: "a className of the column template (the templates are href's alone)", code: 'import type { ColumnId as C201, DatasetId as D201 } from "../api";\ndeclare const c201: `#/datasets/${D201}/columns/${C201}`;\nexport const e201 = <p className={c201}>x</p>;', refused: ["elements"], said: "className takes a literal" },
   { id: "an href of a bare DatasetId", code: 'import type { DatasetId } from "../api";\ndeclare const bare: DatasetId;\nexport const e20 = <a href={bare}>x</a>;', refused: ["elements"] },
+];
+
+/** `tabIndex` in a reviewed module (`REF_MODULES`), where the literal -1 alone may stand. */
+export const TAB_CASES: readonly Case[] = [
+  { id: "the literal -1", code: "export const t1 = <h2 tabIndex={-1}>x</h2>;", refused: [] },
+  ...["{0}", "{1}", "{-2}", '"-1"', "{+1}", "{turn}", "{-one}", "{one === 1 ? -1 : -1}", "{-1 as number}"].map(
+    (value, index): Case => ({ id: `tabIndex=${value}`, code: `export const t${String(index + 2)} = <h2 tabIndex=${value}>x</h2>;`, refused: ["elements"], said: "as the literal -1" }),
+  ),
+  { id: "a tabIndex with no value", code: "export const t20 = <h2 tabIndex>x</h2>;", refused: ["elements"], said: "as the literal -1" },
+  { id: "a tabIndex a component is given", code: "function T({ tabIndex }: { readonly tabIndex: number }) { return <p>{tabIndex === 0 ? 'a' : 'b'}</p>; }\nexport const t21 = <T tabIndex={0} />;", refused: ["elements"], said: "as the literal -1" },
 ];
 
 /** The specifiers (`display/specifiers`): each a line of its own. */
@@ -899,7 +911,7 @@ export function elementCases(elements: readonly string[], refusedElements: reado
     ...elements.filter((name) => name !== "option").map((name, index): Case => ({ id: `<${name}>`, code: `export const l${String(index)} = <${name} />;`, refused: [] })),
     ...refusedElements.map((name, index): Case => ({ id: `<${name}> (not listed)`, code: `export const n${String(index)} = <${name} />;`, refused: ["elements"] })),
     ...attributes
-      .filter((name) => name !== "ref" && name !== "key")
+      .filter((name) => name !== "ref" && name !== "key" && name !== "tabIndex")
       .map((name, index): Case => ({ id: `${name}= (listed)`, code: `export const a${String(index)} = <p ${name}=${/^on[A-Z]/u.test(name) ? "{() => undefined}" : name === "disabled" || name === "spellCheck" ? "{true}" : '"x"'} />;`, refused: [] })),
     ...literal.flatMap((name, index): Case[] => [
       { id: `${name}: a string`, code: `export const s${String(index)} = <p ${name}={words} />;`, refused: ["elements"] },
