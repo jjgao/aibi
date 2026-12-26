@@ -1050,7 +1050,7 @@ def _named(name: str | TextSegment | None, absent: str) -> str:
 
 def _left_out(count: int) -> str:
     """The line under a count whose list the answer cut: the plain form prints no item of it."""
-    return f"  … the server's answer leaves out {count} of them; `--json` prints those it has"
+    return f"  … the server's answer leaves out {count} of them"
 
 
 def _imported(published: ImportPublished) -> list[str]:

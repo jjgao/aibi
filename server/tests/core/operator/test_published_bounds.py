@@ -380,7 +380,7 @@ def notes_line(count: int, label: int) -> str:
 
 
 def left_out(count: int) -> str:
-    return f"  … the server's answer leaves out {count} of them; `--json` prints those it has"
+    return f"  … the server's answer leaves out {count} of them"
 
 
 def test_a_whole_answer_does_not_say_that_the_queue_has_every_note(
