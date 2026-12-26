@@ -1920,6 +1920,36 @@ FIN: list[tuple[str, list[Step], dict[str, Any], str, int, dict[str, Any], dict[
 ]
 
 
+def _another_s_redaction_waits() -> list[Step]:
+    """An erasure of ``z`` whose upload deletion failed and whose redaction can run."""
+    held: list[Any] = []
+    return [
+        enrol(["m-1", "m-17", "z"], [(1, "m-1"), (2, "m-17")], ["m-1", "m-17", "z"]),
+        enrol(M2, [(1, "m-1")], M2),
+        _fails(key=("z",), held=held),
+        enrol(["m-1"], [(1, "m-1")], M2, declare=False),
+        enrol(["m-1"], [(1, "m-1")], ["m-1"]),
+        _unpin_quietly(held),
+    ]
+
+
+def test_a_refusal_after_the_uploads_were_deleted_first_still_finishes_the_redaction(
+    tmp_path: Path,
+) -> None:
+    """With ``redact_only`` the uploads go before anything is decided, and the record with them:
+    the redaction an earlier erasure left is still finished before the cover-hit refusal."""
+    with fx.opened(tmp_path / "data") as store:
+        fx.run(store, _another_s_redaction_waits())
+        was = state(store)
+        assert (was["pending"], was["upload_pending"]) == (1, True)
+        CALLS.clear()
+        got = attempt(store, "members", ["m-17"], redact_only=True, uploads=_hook)
+        assert got == "ERASURE_BLOCKED E [3] [(1, (2,))]"
+        assert len(CALLS) == 1
+        now = state(store)
+        assert (now["pending"], now["upload_pending"]) == (0, False)
+
+
 @pytest.mark.parametrize(
     ("steps", "given", "expected", "calls", "before", "after"),
     [pytest.param(*case[1:], id=case[0]) for case in FIN],

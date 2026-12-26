@@ -1515,6 +1515,32 @@ def test_redact_only_erases_from_a_dataset_whose_every_release_is_withdrawn(
     assert _details(store, "note") == [{"member": MARK}]
 
 
+def test_the_uploads_still_to_delete_are_deleted_first_and_no_redaction_runs_with_them(
+    store: Store, library: Library, imported: str
+) -> None:
+    """A call refused for another row deletes what an earlier erasure asked for, says so, and
+    leaves that erasure's redaction waiting."""
+    _without_the_member(store, library)
+    with pytest.raises(RuntimeError, match="broken"):
+        erase(store, "lib", "members", [KEY], "operator:ada", uploads=_faulting)
+    deleted: list[str] = []
+    with pytest.raises(StoreRefused) as refused:
+        erase(
+            store,
+            "lib",
+            "members",
+            ["m-1"],
+            "operator:ada",
+            uploads=deleted.append,
+            redact_only=True,
+        )
+    assert refused.value.refusal.code == "ERASURE_BLOCKED"
+    assert str(refused.value).endswith("; the uploads still to delete are deleted")
+    assert deleted == ["lib"]
+    assert not store.db.upload_pending("lib")
+    assert store.waiting_redactions("lib")
+
+
 def test_erasure_holds_the_store_s_lock_from_its_checks_to_its_withdrawals(
     store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
