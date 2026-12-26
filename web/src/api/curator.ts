@@ -31,7 +31,7 @@
  * comes once the limit is past locks rather than counting. `pagehide` locks; a `pageshow` that
  * restores the page from the back/forward cache (`persisted`) locks too.
  *
- * **The answers.** A `401` locks (`token`); a `429` whose refusal names the limit
+ * **The answers.** A `401` locks (`token`), whatever its body is; a `429` whose refusal names the limit
  * `token_failures` locks (`failures`), and one naming another limit does not; `CSRF_REQUIRED`
  * fetches the CSRF token again and sends the request once more, once, and no other refusal is
  * ever sent again; a `CONFLICT` or `NO_SESSION` answer to a change, publish or discard drops that
@@ -63,7 +63,7 @@
  * never to the caller. A take-over or an accept whose outcome is unknown is never sent again.
  */
 import { isServerNumber } from "./box";
-import { type Answer, type BodyArgument, CSRF_FORM, type Credentials, send, TOKEN_FORM, type Unknown } from "./client";
+import { type Answer, type BodyArgument, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM, type Unknown } from "./client";
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
@@ -593,6 +593,16 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     return { kind: "refused", status, codes, body, retryAfter };
   }
 
+  /** What an unknown outcome decides: an answer whose body could not be read still had a status, and a
+   * 401 locks whatever its body is (the server refused the token, so it did nothing). */
+  function unread({ reason, status }: Sent & { readonly kind: "unknown" }): Outcome {
+    if (status === 401) {
+      lock("token");
+      return { kind: "locked", reason: "token" };
+    }
+    return { kind: "unknown", reason };
+  }
+
   /** The CSRF token, fetched with `found`'s token and name, in epoch `at`: the token, or the
    * outcome that stopped it. `commit` is given the token in the same step as the epoch check (no
    * `await` between them), and is the one place it is written to the closure. */
@@ -607,7 +617,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       return { kind: "unknown", reason: sent.kind === "unknown" ? sent.reason : "stale" };
     }
     if (sent.kind === "unknown") {
-      return sent;
+      return unread(sent);
     }
     if (signal.aborted) {
       // Cancelled (`unlock`'s `cancel`) after the answer came, before it was written: not kept.
@@ -644,7 +654,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         return { kind: "unknown", reason: sent.kind === "unknown" ? sent.reason : "stale" };
       }
       if (sent.kind === "unknown") {
-        return sent;
+        return unread(sent);
       }
       const { status, body } = sent.answer;
       if (attempt > 0 || status !== 403 || !refusals(body).codes.includes("CSRF_REQUIRED")) {

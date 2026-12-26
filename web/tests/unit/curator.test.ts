@@ -759,6 +759,52 @@ describe("statuses and limits", () => {
     expect(client.view().locked).toBe(true);
   });
 
+  const UNREADABLE: readonly (readonly [string, (status: number) => Response, string])[] = [
+    ["of another type", (status) => new Response("<html>", { status, headers: { "Content-Type": "text/html" } }), "notJson"],
+    ["without a type", (status) => new Response(null, { status }), "notJson"],
+    ["empty", (status) => new Response("", { status, headers: { "Content-Type": "application/json" } }), "undecodable"],
+    ["that does not decode", (status) => new Response("{", { status, headers: { "Content-Type": "application/json" } }), "undecodable"],
+    ["not UTF-8", (status) => new Response(new Uint8Array([0xff]), { status, headers: { "Content-Type": "application/json" } }), "notUtf8"],
+    ["over the cap", (status) => new Response("{}", { status, headers: { "Content-Type": "application/json", "Content-Length": String(RESPONSE_CAP_BYTES + 1) } }), "tooLarge"],
+    ["cut off", (status) => new Response(failing(), { status, headers: { "Content-Type": "application/json" } }), "interrupted"],
+    ["already failed, of another type", (status) => new Response(failing(), { status, headers: { "Content-Type": "text/html" } }), "notJson"],
+    ["already failed, over the cap", (status) => new Response(failing(), { status, headers: { "Content-Type": "application/json", "Content-Length": String(RESPONSE_CAP_BYTES + 1) } }), "tooLarge"],
+  ];
+
+  /** A body whose stream has failed: its reads and its cancel both reject with the engine's error. */
+  function failing(): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new TypeError("words of the engine's"));
+      },
+    });
+  }
+
+  it.each(UNREADABLE)("a body %s: a 401 locks, and any other status is unknown, once, with nothing thrown", async (_case, reply, reason) => {
+    for (const status of [200, 400, 401, 403, 409, 429, 500, 502, 503]) {
+      const { client } = await withSession();
+      routesTo["POST /operator/datasets/d/session/publish"] = () => reply(status);
+      sent = [];
+      const locks = status === 401;
+      expect(await client.publish("d"), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
+      expect(client.view().locked).toBe(locks);
+      expect(client.holds("d")).toBe(!locks);
+      expect(sent.length).toBe(1);
+    }
+  });
+
+  it("a 401 that cannot be read, to the CSRF token's request, locks: at a refetch and at an unlock", async () => {
+    const html = (): Response => new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
+    const { client } = await withSession();
+    routesTo["POST /operator/datasets/d/session/publish"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["GET /operator/csrf"] = html;
+    expect(await client.publish("d")).toEqual({ kind: "locked", reason: "token" });
+    expect(client.view()).toEqual({ locked: true, reason: "token" });
+    expect(client.holds("d")).toBe(false);
+    expect(await client.unlock(TOKEN, "Ada")).toEqual({ kind: "locked", reason: "token" });
+    expect(client.view()).toEqual({ locked: true, reason: "token" });
+  });
+
   it("a 401 locks: the token, the CSRF token and the handles are gone, and nothing more is sent", async () => {
     const { client } = await withSession();
     routesTo["GET /operator/datasets"] = () => json(401, refusal("TOKEN_REQUIRED"), { "WWW-Authenticate": 'Bearer realm="aibi-operator"' });
