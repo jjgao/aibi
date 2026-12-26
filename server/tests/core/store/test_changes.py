@@ -449,7 +449,9 @@ def test_pages_of_any_size_are_the_whole_in_order(
     assert len(whole.changes) > 8
     assert len(whole.accepted) == 3
     bounds: list[tuple[str, int]] = [("MAX_CHANGES_ITEMS", n) for n in range(1, count + 2)]
+    assert whole.disclosure is not None
     head = len(canonical([*(whole.cells or ())])) + len(canonical([*(whole.statistics or ())]))
+    head += len(whole.disclosure.model_dump_json().encode())
     exact = head + sum(sizes[:4])
     bounds += [("MAX_CHANGES_BYTES", n) for n in (max(sizes), exact - 1, exact, exact + 1)]
     first: dict[tuple[str, int], int] = {}
@@ -463,8 +465,10 @@ def test_pages_of_any_size_are_the_whole_in_order(
         for number, page in enumerate(pages):
             assert (page.total, page.report, page.other) == (whole.total, False, False)
             assert page.state == whole.state
-            assert (page.cells, page.statistics) == (
-                (whole.cells, whole.statistics) if number == 0 else (None, None)
+            assert (page.cells, page.statistics, page.disclosure) == (
+                (whole.cells, whole.statistics, whole.disclosure)
+                if number == 0
+                else (None, None, None)
             )
             here = len(page.changes) + len(page.accepted)
             given += here
@@ -513,7 +517,11 @@ def test_a_page_full_at_the_last_change_gives_next_only_where_the_session_decide
         patched.setattr(changes, "MAX_CHANGES_BYTES", 10**6)
         whole = desk.page()
         assert whole.next is None
-        size = sum(len(change.model_dump_json().encode()) for change in whole.changes) + 4
+        assert whole.disclosure is not None
+        size = sum(
+            len(shown.model_dump_json().encode()) for shown in (*whole.changes, whole.disclosure)
+        )
+        size += 4
         patched.setattr(changes, "MAX_CHANGES_BYTES", size)
         patched.setattr(changes, "held", replayed)
         full = desk.page()

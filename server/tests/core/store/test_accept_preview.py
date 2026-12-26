@@ -312,6 +312,7 @@ def open_again(desk: Desk) -> set[int]:
 
 
 FOLLOWS = "it follows from the others"
+UNBUILT = "it is of the manifest that the accept builds, whose hash no preview has"
 LISTED: dict[str, str | None] = {
     "dataset": "dataset",
     "session": "session",
@@ -323,7 +324,9 @@ LISTED: dict[str, str | None] = {
     "cells": "rebuilds",
     "statistics": "statistics",
     "report": "report_may_change",
+    "disclosure": "disclosure",
     "other": "other_may_change",
+    "withdrawn": UNBUILT,
     "accepted": "no_longer_accepted accepted_again",
     "next": FOLLOWS,
 }
@@ -333,7 +336,12 @@ accept does to it. A member that the listing gains is here only once the preview
 
 def test_every_member_of_the_listing_of_a_draft_s_changes_has_its_own_in_a_preview() -> None:
     assert LISTED.keys() == DraftChanges.model_fields.keys()
-    told = {name for given in LISTED.values() if given != FOLLOWS for name in str(given).split()}
+    told = {
+        name
+        for given in LISTED.values()
+        if given not in (FOLLOWS, UNBUILT)
+        for name in str(given).split()
+    }
     # The rest of a preview is about the proposal and what an accept can name.
     named_ = {"proposal", "content", "edits_content"}
     assert told | named_ == AcceptPreview.model_fields.keys()
@@ -383,6 +391,7 @@ def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> Comp
         assert after.cells == sorted(found.cells)
         assert after.statistics == sorted(found.statistics)
         assert (after.report, after.other) == (found.report, found.other)
+        assert after.disclosure == preview.disclosure
         # The operator's own listing of the draft against its release says the same.
         assert items(after) == items(preview)
         assert after.base == first.base

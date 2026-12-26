@@ -232,7 +232,9 @@ def test_the_proposers_run_after_an_import_and_on_request(
     assert len(proposals) == 1
     again = server.post("/operator/datasets/d/proposers")
     assert again.status_code == 200
-    assert again.json() == {"proposals": proposals, "skipped": []}
+    read = published.json()["manifest"]
+    assert published.json()["proposers"]["release"] == read
+    assert again.json() == {"release": read, "proposals": proposals, "skipped": []}
     queue = server.get("/operator/datasets/d/queue").json()
     assert [item["id"] for item in queue["proposals"]] == proposals
 
