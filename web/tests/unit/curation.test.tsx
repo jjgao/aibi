@@ -22,10 +22,9 @@ import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { holds } from "./holds";
 import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
+import { walksEveryPlace } from "./time";
 
-// R97 goes through every place of the screens, each with its reads shown and pending: 2.4 s alone. A display
-// row's test takes no options of its own (D427); the unit project's default stays 5 s.
-vi.setConfig({ testTimeout: 20_000 });
+walksEveryPlace();
 
 const AGAIN = "Read again";
 
@@ -269,7 +268,7 @@ describe("the operator screens", () => {
     };
     const five: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
-    // none of the four reads or writes.
+    // neither reads nor writes.
     const quiet: Readonly<Record<string, unknown>> = { ...five, behind: () => false, held: () => false, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),

@@ -16,6 +16,9 @@ import { describe, expect, it, vi } from "vitest";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { bare, brief, buttons, never, opened, press, queueJson, reply, rereads, server, settle, WITHDRAWN } from "./operator-support";
 import type { Rendered } from "./render";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const SESSION = "Read the session again";
 const AGAIN = "Read again";
@@ -189,5 +192,5 @@ describe("the operator screens, told and not seen", () => {
     expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 1, 4]);
     await settle();
     page.end();
-  }, 60_000);
+  });
 });

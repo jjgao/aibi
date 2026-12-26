@@ -16,6 +16,9 @@ import { operator } from "../../src/api/operator";
 import { readDatasets } from "../../src/api/reads";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const LIST = "/operator/datasets";
 const DATASET = "/operator/datasets/d";
@@ -193,7 +196,7 @@ describe("where the person goes", () => {
     }
     expect(settledReadAfterTheLock, "the sweep reaches a read that settles as read after the lock").toBeGreaterThan(0);
     expect(settledReadBefore, "the sweep reaches past the read's settling").toBeGreaterThan(0);
-  }, 60_000);
+  });
 
   it("keeps a place's paging to its mount: a re-read starts from the first step", async () => {
     const page = server();

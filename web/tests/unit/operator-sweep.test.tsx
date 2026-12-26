@@ -18,6 +18,9 @@ import { Queue } from "../../src/operator/Queue";
 import { HOSTILE, leafSweep, leavesOf, type Row } from "./injection";
 import { boxed, queueJson } from "./operator-support";
 import { render } from "./render";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const OWN = ["P", "DIV", "H3", "SECTION", "BUTTON"];
 const CLASSES = ["latest", "status", "string", "word", "key", "number", "stale", "rest", "block", "suppressed", "not-shown", "not-estimable"];
@@ -78,7 +81,7 @@ describe("no text of an operator's answer is ever more than text", () => {
     const every = leavesOf(answer).map((at) => at.join("/"));
     // Every text is shown but a note's statistic reference (R84) and the pointer its reason is under.
     expect(every.filter((at) => !shown.has(at))).toEqual(["notes/0/not_estimable/#key0", "notes/0/reference"]);
-  }, 60_000);
+  });
 });
 
 /** A text that spells the page's own lines, with line feeds between them. */
@@ -125,7 +128,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
       ["notes/0/not_estimable/#val0", "line data"],
     ]);
     expect(shown.filter(([at, where]) => where !== (others.get(at) ?? "block data"))).toEqual([]);
-  }, 60_000);
+  });
 
   it("evidence and a note's message stand in a block of their own whatever they hold", async () => {
     // The answers' own texts here have no line feed; what else has none stands in the page's lines.
@@ -171,5 +174,5 @@ describe("what is shown whole and what is cut", () => {
         "notes/0/message/0/text: words whole",
       ].sort(),
     );
-  }, 60_000);
+  });
 });
