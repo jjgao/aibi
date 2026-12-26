@@ -3,7 +3,7 @@
  * public one, D426): the walk of `generated/operator-shapes.ts` and `@redocly/ajv` over the document's
  * own components (`oracle-support.ts`, which reads no table) must give one verdict on every input.
  *
- * **The inputs**, each once a place (a list's index read as one): the server's own three answers, and
+ * **The inputs**, each once a place (a list's index read as one): the server's own four answers, and
  * some written here that hold every optional member and every arm those do not (`FULL`: a test holds
  * them all to every member of the table); then, at every object, each key dropped, each renamed and two
  * added (a plain one and a pointer); and at every leaf and every node, a value of each JSON type, and at
@@ -26,8 +26,8 @@ const DOCUMENT = JSON.parse(readFileSync(path.join(import.meta.dirname, "../../.
 const ANSWERS = (JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/operator-answers.json"), "utf8")) as { answers: { operation: string; status: number; body: string }[] }).answers;
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
-/** Bodies that hold what the server's three do not: every optional member, the other arm of each `or`, and
- * what a write a screen sends answers (D464). */
+/** Bodies that hold what the server's four do not: every optional member, the other arm of each `or`, and
+ * what the writes a screen sends answer (D464, D465; a take-over's answer is walked by no table). */
 const FULL: readonly (readonly [string, unknown])[] = [
   ["Datasets", { datasets: [{ dataset: "d", latest: null, labels: [], session: null }] }],
   ["DatasetState", { dataset: "d", latest: null, labels: [{ label: 1, manifest: DIGEST, status: "withdrawn" }], session: null }],
@@ -48,7 +48,38 @@ const FULL: readonly (readonly [string, unknown])[] = [
       truncated: 0,
     },
   ],
+  [
+    "DraftChanges",
+    {
+      dataset: "d",
+      session: 1,
+      base: DIGEST,
+      draft: DIGEST,
+      state: DIGEST,
+      total: 2,
+      changes: [
+        {
+          descriptor: "t",
+          pointer: "/a",
+          kind: "table",
+          happened: "changed",
+          before: { value: { a: [1] } },
+          after: { value: { a: [2] }, entry: { status: "asserted", by: "b", at: "2026-01-01T00:00:00Z", evidence: "e", inferred: { value: { a: 1 } } } },
+          tombstone_before: { inferred: { value: { a: 1 } }, version: 1 },
+          tombstone_after: { inferred: { value: { a: 1 } }, version: 1 },
+        },
+        { descriptor: "t", pointer: "", happened: "tombstone", too_large: 1 },
+      ],
+      cells: ["t"],
+      statistics: ["t"],
+      report: false,
+      other: true,
+      accepted: [{ id: 1, descriptor: "t", pointer: "/a" }],
+      next: { state: DIGEST, start: 1 },
+    },
+  ],
   ["Rejected", { dataset: "d", proposal: 1 }],
+  ["SessionEnded", { dataset: "d", outcome: "discarded" }],
 ];
 
 const BODIES: readonly (readonly [component: string, body: unknown])[] = [
@@ -143,7 +174,7 @@ const disagree = (shapes: Table): boolean => FROM_FULL.some(([, [component, valu
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(9);
+    expect(BODIES).toHaveLength(12);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }
@@ -202,10 +233,12 @@ describe("the operator's table and an independent validator agree (D462)", () =>
     }
     for (const words of new Set(Object.values(OPERATOR_VOCABULARIES).map((list) => JSON.stringify(list)))) {
       const list = JSON.parse(words) as string[];
+      // A list of one word is a `const` of the table, whose `v` is the word itself.
+      const takes = (node: Json): boolean => JSON.stringify(node["t"] === "const" ? [node["v"]] : node["v"]) === words;
       for (const word of list) {
-        judge(`without the word ${word}`, mutated((node) => (JSON.stringify(node["v"]) === words ? { ...node, v: list.filter((one) => one !== word) } : undefined)));
+        judge(`without the word ${word}`, mutated((node) => (takes(node) ? { t: "enum", v: list.filter((one) => one !== word) } : undefined)));
       }
-      judge(`the words ${words} and any other`, mutated((node) => (JSON.stringify(node["v"]) === words ? { t: "str" } : undefined)));
+      judge(`the words ${words} and any other`, mutated((node) => (takes(node) ? { t: "str" } : undefined)));
     }
     expect(survivors).toEqual([]);
     expect(mutants).toBeGreaterThan(130);

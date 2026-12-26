@@ -45,7 +45,7 @@ export function Place({
   readonly kind?: ServerText | null;
   readonly descriptor: ServerText;
   readonly pointer: ServerText;
-  readonly whole?: typeof WORDS.whole | "the coverage is not declared";
+  readonly whole?: typeof WORDS.whole | "the coverage is not declared" | "the descriptor itself";
 }): ReactElement {
   const word = kind === null ? null : wordOf(kind, "QueueField.kind");
   return (

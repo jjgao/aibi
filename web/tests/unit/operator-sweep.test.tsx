@@ -18,6 +18,9 @@ import { Queue } from "../../src/operator/Queue";
 import { HOSTILE, leafSweep, leavesOf, type Row } from "./injection";
 import { boxed, queueJson } from "./operator-support";
 import { render } from "./render";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const OWN = ["P", "DIV", "H3", "SECTION", "BUTTON"];
 const CLASSES = ["latest", "status", "string", "word", "key", "number", "stale", "rest", "block", "suppressed", "not-shown", "not-estimable"];
@@ -60,7 +63,7 @@ describe("no text of an operator's answer is ever more than text", () => {
 
   it("a dataset's state, and its session beside a queue", async () => {
     const state = boxed("dataset_state", JSON.stringify(STATE));
-    for (const make of [(value: typeof state) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />, (value: typeof state) => <Session state={value} />]) {
+    for (const make of [(value: typeof state) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />, (value: typeof state) => <Session state={value} />]) {
       const swept = await leafSweep(state, make, OWN, CLASSES, HOSTILE);
       expect(swept.problems).toEqual([]);
       expect(swept.leaves).toBe(8);
@@ -78,7 +81,7 @@ describe("no text of an operator's answer is ever more than text", () => {
     const every = leavesOf(answer).map((at) => at.join("/"));
     // Every text is shown but a note's statistic reference (R84) and the pointer its reason is under.
     expect(every.filter((at) => !shown.has(at))).toEqual(["notes/0/not_estimable/#key0", "notes/0/reference"]);
-  }, 60_000);
+  });
 });
 
 /** A text that spells the page's own lines, with line feeds between them. */
@@ -111,7 +114,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
     const queue = boxed("queue", QUEUE);
     const places = [
       ...(await placesOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)),
-      ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />)),
+      ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />)),
       ...(await placesOf(state, (value) => <Session state={value} />)),
       ...(await placesOf(queue, (value) => <Queue answer={value} asOf />)),
     ];
@@ -125,7 +128,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
       ["notes/0/not_estimable/#val0", "line data"],
     ]);
     expect(shown.filter(([at, where]) => where !== (others.get(at) ?? "block data"))).toEqual([]);
-  }, 60_000);
+  });
 
   it("evidence and a note's message stand in a block of their own whatever they hold", async () => {
     // The answers' own texts here have no line feed; what else has none stands in the page's lines.
@@ -160,7 +163,7 @@ describe("what is shown whole and what is cut", () => {
     const queue = boxed("queue", QUEUE);
     const STATE_SHOWN = ["dataset: whole", "labels/0/manifest: whole", "labels/0/status: cut", "labels/1/manifest: whole", "labels/1/status: cut", "session/opened_by: cut"];
     expect(await lengthsOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)).toEqual(STATE_SHOWN.map((at) => `datasets/0/${at}`));
-    expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} />)).toEqual(STATE_SHOWN);
+    expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />)).toEqual(STATE_SHOWN);
     expect(await lengthsOf(state, (value) => <Session state={value} />)).toEqual(["session/opened_by: cut"]);
     const shown = await lengthsOf(queue, (value) => <Queue answer={value} asOf />);
     // Every position the queue shows (the same as the spoof's above), and those of them that are whole.
@@ -171,5 +174,5 @@ describe("what is shown whole and what is cut", () => {
         "notes/0/message/0/text: words whole",
       ].sort(),
     );
-  }, 60_000);
+  });
 });

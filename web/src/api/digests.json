@@ -1,0 +1,42 @@
+{
+  "why": "A digest an operator's request takes, which its page took from a response: the draft a session was shown at, and the state the draft's changes were listed at.",
+  "positions": [
+    "SessionChange.expected",
+    "SessionEnd.expected",
+    "SessionEnd.state",
+    "TakeOver.expected",
+    "WithdrawRequest.release",
+    "query:draft",
+    "query:state"
+  ],
+  "from": {
+    "SessionChange.expected": null,
+    "SessionEnd.expected": {
+      "operation": "session_changes",
+      "path": "",
+      "read": "draft"
+    },
+    "SessionEnd.state": {
+      "operation": "session_changes",
+      "path": "",
+      "read": "state"
+    },
+    "TakeOver.expected": {
+      "operation": "dataset_state",
+      "path": "session",
+      "read": "draft"
+    },
+    "WithdrawRequest.release": null,
+    "query:draft": {
+      "operation": "dataset_state",
+      "path": "session",
+      "read": "draft"
+    },
+    "query:state": null
+  },
+  "until": {
+    "SessionChange.expected": "a screen changes a draft (M5.5): the held session's draft",
+    "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
+    "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
+  }
+}

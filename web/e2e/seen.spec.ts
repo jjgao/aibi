@@ -11,8 +11,8 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { hostile, ruled } from "./marks";
-import { expectOperator, injected, PATHS } from "./operator-kit";
+import { type Hostile, hostile, ruled } from "./marks";
+import { expectOperator, injected, listings, PATHS } from "./operator-kit";
 import { type Entry, seenLayers, seenProblems, taken, takenAway } from "./seen";
 
 /** Rules whose every declaration is one that any selector may have, and which change the visible form's own
@@ -85,9 +85,10 @@ async function missedBy(page: Page, screen: Locator, rule: string, layers: reado
   return layers.filter((layer) => found[layer].length === 0).map((layer) => `${layer}: ${rule}`);
 }
 
-for (const read of ["datasets", "dataset_state", "queue"] as const) {
-  test(`the screen of ${read} shows every word its DOM holds, at its size, in its colour and in its place`, async ({ page, origin, watcher }) => {
+for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {
+  test(`the screen of ${read} shows every word its DOM holds, at its size, in its colour and in its place`, async ({ page, context, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
+    listings(watcher, context);
     await injected(page, origin, read, hostile(read, LONG));
     // The whole page, with the line that says what became of the reads.
     const screen = page.locator("main");
@@ -160,6 +161,26 @@ const COVERING_WRITES: Readonly<Record<"asking" | "fate", readonly string[]>> = 
   fate: [".fate { outline: 40em solid black; }", ".fate { max-height: 20em; overflow: auto; }"],
 };
 
+/** Hold a confirmation, or what became of a write, to what its DOM holds, by every rule that would hide a part. */
+async function held(page: Page, which: keyof typeof HIDING_WRITES, parts: readonly string[]): Promise<void> {
+  const screen = page.locator("main");
+  for (const part of parts) {
+    expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
+  }
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  const missed: string[] = [];
+  for (const rule of HIDING_WRITES[which]) {
+    missed.push(...(await missedBy(page, screen, rule, ["declared", "laid"])));
+  }
+  for (const rule of COVERING_WRITES[which]) {
+    missed.push(...(await missedBy(page, screen, rule, ["declared"])));
+  }
+  expect(missed).toEqual([]);
+}
+
+/** A refusal with a hostile text in it. */
+const REFUSED = { status: 409, contentType: "application/json", body: JSON.stringify({ refusals: [{ code: "CONFLICT", path: null, message: [{ text: "Not this one: " }, { data: LONG }], alternatives: [] }] }) };
+
 test("the confirmation of a rejection, and what became of it, show every word their DOM holds (D464)", async ({ page, origin, watcher }) => {
   const reject = `${PATHS.queue.replace(/queue$/u, "proposals")}/1/reject`;
   expectOperator(watcher, origin, [[reject, 409]], [...Object.values(PATHS), reject]);
@@ -167,27 +188,48 @@ test("the confirmation of a rejection, and what became of it, show every word th
   // Of the dataset it was asked of, or nothing of it is sent back; every other text is hostile.
   const body = JSON.stringify({ ...(JSON.parse(made.body) as Readonly<Record<string, unknown>>), dataset: "queued", release: `[0] ${LONG}` });
   await injected(page, origin, "queue", { ...made, body });
-  await page.route(`${origin}${reject}`, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ refusals: [{ code: "CONFLICT", path: null, message: [{ text: "Not this one: " }, { data: LONG }], alternatives: [] }] }) }));
-  const screen = page.locator("main");
-  const held = async (which: keyof typeof HIDING_WRITES, parts: readonly string[]): Promise<void> => {
-    for (const part of parts) {
-      expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
-    }
-    expect(await seenProblems(screen, ENTRY)).toEqual([]);
-    const missed: string[] = [];
-    for (const rule of HIDING_WRITES[which]) {
-      missed.push(...(await missedBy(page, screen, rule, ["declared", "laid"])));
-    }
-    for (const rule of COVERING_WRITES[which]) {
-      missed.push(...(await missedBy(page, screen, rule, ["declared"])));
-    }
-    expect(missed).toEqual([]);
-  };
+  await page.route(`${origin}${reject}`, (route) => route.fulfill(REFUSED));
   await page.getByRole("button", { name: "Reject proposal 1…", exact: true }).click();
-  await held("asking", [".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await held(page, "asking", [".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
   await page.getByRole("button", { name: "Reject this proposal", exact: true }).click();
   await expect(page.locator(".fate").getByRole("button")).toHaveCount(2);
-  await held("fate", [".fate .data", ".behind"]);
+  await held(page, "fate", [".fate .data", ".behind"]);
+  watcher.clean();
+});
+
+test("the confirmations of a take-over and of a discard, and what became of them, show every word their DOM holds (D465)", async ({ page, context, origin, watcher }) => {
+  const session = `${PATHS.dataset_state}/session`;
+  expectOperator(watcher, origin, [[`${session}/discard`, 409]], [...Object.values(PATHS), `${session}/take-over`]);
+  listings(watcher, context);
+  const digest = `sha256:${"0".repeat(64)}`;
+  const shown = { session: 1, base: digest, draft: digest };
+  const parsed = (made: Hostile): Readonly<Record<string, unknown>> => JSON.parse(made.body) as Readonly<Record<string, unknown>>;
+  // What a write sends back, and the word a change is offered for, are in their forms; every other text is hostile.
+  const state = JSON.stringify({ ...parsed(hostile("dataset_state", LONG)), dataset: "queued", session: { ...shown, opened_by: `[0] ${LONG}` } });
+  await injected(page, origin, "dataset_state", { body: state, places: [] });
+  await page.route(`${origin}${session}/take-over`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dataset: "queued", ...shown, handle: `ses_${"A".repeat(43)}` }) }));
+  await page.route(`${origin}${session}/discard`, (route) => route.fulfill(REFUSED));
+  // One long text among short ones: all of them long would be more than one confirmation shows.
+  const listing = parsed(hostile("session_changes", LONG.slice(0, 40))) as { readonly changes: readonly Readonly<Record<string, unknown>>[] };
+  await page.route(/\/session\/changes\?draft=/u, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...listing, ...shown, dataset: "queued", state: digest, next: undefined, total: listing.changes.length, changes: listing.changes.map((change) => ({ ...change, happened: "changed", too_large: undefined, after: { value: LONG } })) }) }),
+  );
+  await page.getByRole("button", { name: "Take over the session of the dataset queued…", exact: true }).click();
+  await held(page, "asking", [".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await page.getByRole("button", { name: "Take over this session", exact: true }).click();
+  await expect(page.locator(".fate").getByRole("button")).toHaveCount(2);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
+  await expect(page.locator(".held")).toBeVisible();
+  // The way to the command line is among what is shown.
+  expect(await page.locator(".command").count()).toBe(2);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  await page.getByRole("button", { name: "What the draft changes", exact: true }).click();
+  await page.getByRole("button", { name: "Discard the session and its draft of the dataset queued…", exact: true }).click();
+  await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await page.getByRole("button", { name: "Discard this session and its draft", exact: true }).click();
+  await expect(page.locator(".fate", { hasText: "refused this discard" }).getByRole("button")).toHaveCount(2);
+  await held(page, "fate", [".fate .data", ".behind"]);
   watcher.clean();
 });
 

@@ -7,12 +7,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isServerNumber } from "../../src/api/box";
-import { ClientError, REFUSALS, RESPONSE_CAP_BYTES, send } from "../../src/api/client";
+import { type Asked, ClientError, REFUSALS, RESPONSE_CAP_BYTES, send } from "../../src/api/client";
 import { ACTIVITY_EVENTS, createCurator, type Curator, EDIT_LIMIT, type Edit, IDLE_CHECK_MS, IDLE_LIMIT_MS, NAME_LIMIT, type Outcome, type Targets } from "../../src/api/curator";
 import type { components } from "../../src/api/generated/openapi";
 import * as routes from "../../src/api/generated/routes";
 import type { JsonOut } from "../../src/api/json";
 import { route } from "../../src/api/route";
+import { holds } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const OTHER_TOKEN = `aibi_${"0therT".repeat(7)}W`;
@@ -26,8 +27,10 @@ const MANIFEST = `sha256:${"c".repeat(64)}`;
 const SECRETS = [TOKEN, OTHER_TOKEN, CSRF, CSRF_2, HANDLE, HANDLE_2];
 const NAME = "Ada (curator)!";
 const NAME_HEADER = "Ada%20%28curator%29%21";
-/** An era for the calls of `send` made here (the client's own is in its closure). */
-const ERA: object = Object.freeze({});
+/** The state of a listing: a digest of no release and no draft. */
+const STATE_OF = `sha256:${"e".repeat(64)}`;
+/** What the calls of `send` made here are asked in (the client's own era and turn are in its closure). */
+const ASKED: Asked = Object.freeze({ era: Object.freeze({}), turn: 0 });
 
 const REFUSAL_CODES: readonly components["schemas"]["RefusalCode"][] = [
   "INVALID_JSON", "DUPLICATE_KEY", "NON_FINITE_NUMBER", "INTEGER_OUT_OF_RANGE", "NULL_NOT_ALLOWED", "MISSING_MEMBER", "UNKNOWN_MEMBER", "WRONG_TYPE",
@@ -208,8 +211,21 @@ async function withSession(): Promise<Rig> {
   const made = await unlocked();
   const opened = await made.client.open("d");
   expect(opened.kind).toBe("answer");
-  expect(made.client.holds("d")).toBe(true);
+  expect(await holds(made.client, "d")).toBe(true);
   return made;
+}
+
+/** A listing of what the draft of `d`'s session 7 changes, read as a screen reads it: the state's session, then
+ * its changes at the draft the state showed. */
+async function listing(client: Curator, draft = DRAFT): Promise<JsonOut> {
+  routesTo["GET /operator/datasets/d"] = () => json(200, { dataset: "d", latest: 1, labels: [], session: { session: 7, base: MANIFEST, draft, opened_by: "operator:Ada" } });
+  routesTo[`GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(draft)}`] = () =>
+    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false });
+  const state = await client.dataset("d");
+  const session = state.kind === "answer" && typeof state.body === "object" && state.body !== null && "session" in state.body ? ((state.body as { readonly session: JsonOut }).session) : null;
+  const found = await client.changes(session);
+  expect(found.kind).toBe("answer");
+  return found.kind === "answer" ? found.body : null;
 }
 
 const bodies = () => sent.map((request) => request.body ?? "");
@@ -352,10 +368,10 @@ describe("what each operation sends, and where", () => {
     const signal = new AbortController().signal;
     const elsewhere = [routes.health(), routes.search_catalog(), routes.list_analyses()];
     for (const route of elsewhere) {
-      await expect(send(route, credentials, signal, ERA)).rejects.toThrow(new ClientError("notARoute"));
+      await expect(send(route, credentials, signal, ASKED)).rejects.toThrow(new ClientError("notARoute"));
     }
     const lookalike = { operation: "datasets", method: "GET", url: "/operator/datasets" } as const;
-    await expect(send(lookalike, credentials, signal, ERA)).rejects.toThrow(new ClientError("notARoute"));
+    await expect(send(lookalike, credentials, signal, ASKED)).rejects.toThrow(new ClientError("notARoute"));
     expect(sent).toEqual([]);
   });
 
@@ -365,7 +381,7 @@ describe("what each operation sends, and where", () => {
     ["lower-case hexadecimal", { token: TOKEN, operator: "%c3%a9", csrf: null }],
     ["a malformed CSRF token", { token: TOKEN, operator: "Ada", csrf: `${CSRF}\n` }],
   ])("send refuses %s in fixed words that hold none of it, sending nothing", async (_case, credentials) => {
-    const refused = await send(routes.datasets(), credentials, new AbortController().signal, ERA).then(
+    const refused = await send(routes.datasets(), credentials, new AbortController().signal, ASKED).then(
       () => null,
       (error: unknown) => error,
     );
@@ -383,7 +399,6 @@ describe("what each operation sends, and where", () => {
       await client.open(dataset),
       await client.change(dataset, [{ op: "confirm", descriptor: "t" }]),
       await client.publish(dataset),
-      await client.discard(dataset),
       await client.withdraw(dataset, MANIFEST),
     ]) {
       expect(outcome).toEqual({ kind: "invalid", what: "dataset" });
@@ -423,7 +438,7 @@ describe("the secrets", () => {
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
     routesTo["POST /operator/datasets/d/session/discard"] = () => json(200, { dataset: "d", outcome: "discarded" });
     await client.change("d", [{ op: "remove", descriptor: "t", pointer: "/label" }]);
-    await client.discard("d");
+    expect(await client.discard(await listing(client, DRAFT_2))).toEqual({ kind: "done" });
     await client.datasets();
     for (const request of sent) {
       const route = request.url.replace(/^\/operator\/datasets\/d\/session\//u, "");
@@ -443,9 +458,10 @@ describe("the handle rules", () => {
         sent = [];
         const { client } = await withSession();
         routesTo[`POST /operator/datasets/d/session/${operation}`] = () => json(409, refusal(code, message));
-        const outcome = operation === "change" ? await client.change("d", [{ op: "confirm", descriptor: "t" }]) : await client[operation]("d");
-        expect(outcome).toMatchObject({ kind: "refused", status: 409, codes: [code] });
-        expect(client.holds("d")).toBe(false);
+        const outcome = operation === "change" ? await client.change("d", [{ op: "confirm", descriptor: "t" }]) : operation === "publish" ? await client.publish("d") : await client.discard(await listing(client));
+        // A discard's refusals are given boxed, as a screen shows them (D465).
+        expect(outcome).toMatchObject(operation === "discard" ? { kind: "refused", status: 409 } : { kind: "refused", status: 409, codes: [code] });
+        expect(await holds(client, "d")).toBe(false);
         sent = [];
         expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "invalid", what: "session" });
         expect(sent).toEqual([]);
@@ -460,40 +476,43 @@ describe("the handle rules", () => {
       routesTo["POST /operator/datasets/d/session/change"] = () => json(422, refusal(code, "CONFLICT NO_SESSION: the handle is stale"));
       const outcome = await client.change("d", [{ op: "confirm", descriptor: "t" }]);
       expect(outcome).toMatchObject({ kind: "refused", codes: [code] });
-      expect(client.holds("d")).toBe(true);
+      expect(await holds(client, "d")).toBe(true);
     },
   );
 
   it("publish and discard drop the handle when they succeed; a change keeps it and sends its new draft next", async () => {
     for (const end of ["publish", "discard"] as const) {
       const { client } = await withSession();
-      routesTo[`POST /operator/datasets/d/session/${end}`] = () => json(200, {});
+      routesTo[`POST /operator/datasets/d/session/${end}`] = () => json(200, end === "publish" ? {} : { dataset: "d", outcome: "discarded" });
       routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
       expect((await client.change("d", [{ op: "confirm", descriptor: "t" }])).kind).toBe("answer");
-      expect(client.holds("d")).toBe(true);
-      expect((await client[end]("d")).kind).toBe("answer");
-      expect(client.holds("d")).toBe(false);
-      expect(sent.at(-1)?.body).toBe(`{"handle":"${HANDLE}","expected":"${DRAFT_2}"}`);
+      expect(await holds(client, "d")).toBe(true);
+      expect((end === "publish" ? await client.publish("d") : await client.discard(await listing(client, DRAFT_2))).kind).toBe(end === "publish" ? "answer" : "done");
+      expect(await holds(client, "d")).toBe(false);
+      expect(sent.at(-1)?.body).toBe(`{"handle":"${HANDLE}","expected":"${DRAFT_2}"${end === "publish" ? "" : `,"state":"${STATE_OF}"`}}`);
     }
   });
 
   it("an answer to open or change without a handle or a draft in form is an unknown outcome, and nothing is held", async () => {
-    routesTo["POST /operator/datasets/d/session/open"] = () => json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: "ses_short" });
     const { client } = await unlocked();
-    expect(await client.open("d")).toEqual({ kind: "unknown", reason: "undecodable" });
-    expect(client.holds("d")).toBe(false);
+    for (const wrong of [{ handle: "ses_short" }, { draft: "sha256:b" }, { draft: `${DRAFT}0` }, { draft: null }, { session: "7" }, { session: 0 }, { session: 7.5 }]) {
+      routesTo["POST /operator/datasets/d/session/open"] = () => json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: HANDLE, ...wrong });
+      expect(await client.open("d"), JSON.stringify(Object.keys(wrong))).toEqual({ kind: "unknown", reason: "undecodable" });
+      expect(await holds(client, "d")).toBe(false);
+    }
     const other = await withSession();
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: 5 });
     expect(await other.client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "undecodable" });
-    expect(other.client.holds("d")).toBe(false);
+    expect(await holds(other.client, "d")).toBe(false);
   });
 
   it("refuses a change, a publish or a discard without a session, sending nothing", async () => {
     const { client } = await unlocked();
+    const node = await listing(client);
     sent = [];
     expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "invalid", what: "session" });
     expect(await client.publish("d")).toEqual({ kind: "invalid", what: "session" });
-    expect(await client.discard("d")).toEqual({ kind: "invalid", what: "session" });
+    expect(await client.discard(node)).toEqual({ kind: "unsent", why: "not-held" });
     expect(sent).toEqual([]);
   });
 
@@ -514,7 +533,7 @@ describe("the handle rules", () => {
     expect((await client.open("d")).kind).toBe("answer");
     release?.(json(409, refusal("CONFLICT")));
     expect(await pending).toMatchObject({ kind: "refused", codes: ["CONFLICT"] });
-    expect(client.holds("d")).toBe(true);
+    expect(await holds(client, "d")).toBe(true);
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT });
     sent = [];
     await client.change("d", [{ op: "confirm", descriptor: "t" }]);
@@ -527,7 +546,7 @@ describe("the handle rules", () => {
     routesTo["POST /operator/datasets/e/session/change"] = () => json(409, refusal("CONFLICT"));
     await client.open("e");
     await client.change("e", [{ op: "confirm", descriptor: "t" }]);
-    expect([client.holds("d"), client.holds("e")]).toEqual([true, false]);
+    expect([await holds(client, "d"), await holds(client, "e")]).toEqual([true, false]);
   });
 });
 
@@ -630,7 +649,7 @@ describe("CSRF", () => {
     sent = [];
     expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toMatchObject({ kind: "refused", status: 403, codes: ["CSRF_REQUIRED"] });
     expect(sent.map((request) => request.url)).toEqual(["/operator/datasets/d/session/change", "/operator/csrf", "/operator/datasets/d/session/change"]);
-    expect(client.holds("d")).toBe(true);
+    expect(await holds(client, "d")).toBe(true);
   });
 
   it.each(REFUSAL_CODES.filter((code) => code !== "CSRF_REQUIRED"))("never sends again after a 403 %s", async (code) => {
@@ -656,7 +675,7 @@ describe("CSRF", () => {
     sent = [];
     expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "locked", reason: "token" });
     expect(sent.length).toBe(2);
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it("a forget while the CSRF token is fetched again drops the retry", async () => {
@@ -748,7 +767,7 @@ describe("statuses and limits", () => {
     const outcome = await client.datasets();
     expect(outcome).toEqual(locks ? { kind: "locked", reason: "failures" } : expect.objectContaining({ kind: "refused", status: 429 }));
     expect(client.view().locked).toBe(locks);
-    expect(client.holds("d")).toBe(!locks);
+    expect(await holds(client, "d")).toBe(!locks);
     expect(sent.length).toBe(1);
   });
 
@@ -788,7 +807,7 @@ describe("statuses and limits", () => {
       const locks = status === 401;
       expect(await client.publish("d"), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
       expect(client.view().locked).toBe(locks);
-      expect(client.holds("d")).toBe(!locks);
+      expect(await holds(client, "d")).toBe(!locks);
       expect(sent.length).toBe(1);
     }
   });
@@ -800,7 +819,7 @@ describe("statuses and limits", () => {
     routesTo["GET /operator/csrf"] = html;
     expect(await client.publish("d")).toEqual({ kind: "locked", reason: "token" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     expect(await client.unlock(TOKEN, "Ada")).toEqual({ kind: "locked", reason: "token" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
   });
@@ -886,7 +905,7 @@ describe("statuses and limits", () => {
     routesTo["GET /operator/datasets"] = () => json(401, refusal("TOKEN_REQUIRED"), { "WWW-Authenticate": 'Bearer realm="aibi-operator"' });
     expect(await client.datasets()).toEqual({ kind: "locked", reason: "token" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     sent = [];
     expect(await client.dataset("d")).toEqual({ kind: "locked", reason: "token" });
     expect(await client.publish("d")).toEqual({ kind: "invalid", what: "session" });
@@ -917,6 +936,7 @@ describe("unknown outcomes are never sent again", () => {
 
   it.each(cases.flatMap(([name, reply, reason]) => operations.map((operation) => [name, operation, reply, reason] as const)))("%s, for %s", async (_name, operation, reply, reason) => {
     const { client } = await withSession();
+    const node = await listing(client);
     handler = (request) => (request.url === "/operator/csrf" ? json(200, { csrf: CSRF }) : reply());
     sent = [];
     const run = {
@@ -924,14 +944,18 @@ describe("unknown outcomes are never sent again", () => {
       open: () => client.open("d"),
       change: () => client.change("d", [{ op: "confirm", descriptor: "t" }]),
       publish: () => client.publish("d"),
-      discard: () => client.discard("d"),
+      discard: () => client.discard(node),
       withdraw: () => client.withdraw("d", MANIFEST),
     }[operation];
-    expect(await run()).toEqual({ kind: "unknown", reason });
+    // Of a write a screen sent the client says that nothing is known, and gives no reason (`WriteOutcome`).
+    expect(await run()).toEqual(operation === "discard" ? { kind: "unknown" } : { kind: "unknown", reason });
     expect(sent.length).toBe(1);
     expect(client.view().locked).toBe(false);
-    if (operation !== "open") {
-      expect(client.holds("d")).toBe(true);
+    if (operation === "discard") {
+      // It may have ended the session: the hold is dropped, and a session still open is taken over (D465).
+      expect(await holds(client, "d")).toBe(false);
+    } else if (operation !== "open") {
+      expect(await holds(client, "d")).toBe(true);
     }
   });
 
@@ -987,9 +1011,9 @@ describe("the epoch", () => {
     client.forget();
     late.resolve(json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: HANDLE }));
     expect(await pending).toEqual({ kind: "unknown", reason: "stale" });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     await client.unlock(TOKEN, NAME);
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it("a late open whose answer arrived before the forget and whose body arrived after does not refill them either", async () => {
@@ -1015,7 +1039,7 @@ describe("the epoch", () => {
     push?.();
     const outcome = await pending;
     expect(outcome.kind).toBe("unknown");
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
   });
 
   it("a late CSRF answer of an unlock that was forgotten does not unlock", async () => {
@@ -1092,13 +1116,13 @@ describe("the epoch", () => {
     await client.open("d");
     late.resolve(json(409, refusal("CONFLICT")));
     expect(await pending).toEqual({ kind: "unknown", reason: "stale" });
-    expect(client.holds("d")).toBe(true);
+    expect(await holds(client, "d")).toBe(true);
   });
 
   it("an unlock forgets what an earlier unlock held: its handles and its in-flight requests", async () => {
     const { client } = await withSession();
     await client.unlock(OTHER_TOKEN, NAME);
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     sent = [];
     await client.datasets();
     expect(sent[0]?.headers["authorization"] === `Bearer ${OTHER_TOKEN}`).toBe(true);
@@ -1211,7 +1235,7 @@ describe("the idle lock", () => {
     const { client, window } = await withSession();
     window.fire("pagehide");
     expect(client.view()).toEqual({ locked: true, reason: "page" });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     expect(sent.at(-1)?.signal?.aborted).toBe(true);
   });
 
@@ -1221,14 +1245,14 @@ describe("the idle lock", () => {
     expect(restored.client.view().locked).toBe(false);
     restored.window.fire("pageshow", { persisted: true });
     expect(restored.client.view()).toEqual({ locked: true, reason: "restored" });
-    expect(restored.client.holds("d")).toBe(false);
+    expect(await holds(restored.client, "d")).toBe(false);
   });
 
   it("a forget locks, drops the handles and aborts what is in flight", async () => {
     const { client } = await withSession();
     client.forget();
     expect(client.view()).toEqual({ locked: true, reason: "forgotten" });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     expect(sent.at(-1)?.signal?.aborted).toBe(true);
   });
 
@@ -1331,7 +1355,7 @@ describe("send sends to a URL under /operator/ that no parser can move (m2)", ()
     ["another case", "/OPERATOR/datasets"],
     ["an empty URL", ""],
   ])("refuses %s, sending nothing", async (_case, url) => {
-    await expect(send(route("datasets", "GET", url), credentials, signal, ERA)).rejects.toThrow(new ClientError("notARoute"));
+    await expect(send(route("datasets", "GET", url), credentials, signal, ASKED)).rejects.toThrow(new ClientError("notARoute"));
     expect(sent).toEqual([]);
   });
 
@@ -1345,7 +1369,7 @@ describe("send sends to a URL under /operator/ that no parser can move (m2)", ()
     ["dots inside a segment", "/operator/datasets/a..b"],
     ["dots in a query", "/operator/datasets?path=../x"],
   ])("sends %s", async (_case, url) => {
-    expect((await send(route("datasets", "GET", url), credentials, signal, ERA)).kind).toBe("answer");
+    expect((await send(route("datasets", "GET", url), credentials, signal, ASKED)).kind).toBe("answer");
     expect(sent.map((request) => request.url)).toEqual([url]);
   });
 });
@@ -1370,7 +1394,7 @@ describe("an open answer's members are an allow-list, and no handle is nested in
     const { client, outcome } = await opening(extra);
     expect(keysOf(outcome)).toEqual(["base", "dataset", "draft", "session"]);
     expect(occurrences(outcome)).toBe(0);
-    expect(client.holds("d")).toBe(true);
+    expect(await holds(client, "d")).toBe(true);
   });
 
   it.each([
@@ -1389,7 +1413,7 @@ describe("an open answer's members are an allow-list, and no handle is nested in
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "discard", "forget", "holds", "install", "open", "publish", "queue", "queueAt", "recordedAs", "rejectProposal", "subscribe", "takeOver", "unlock", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "discard", "forget", "held", "install", "open", "publish", "queue", "queueAt", "recordedAs", "rejectProposal", "subscribe", "takeOver", "unlock", "view", "withdraw"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();
@@ -1403,13 +1427,13 @@ describe("the client object's members are pinned, and no member's result holds a
   it("is frozen, so that a member is never written through an alias (m10 of round 3), and so is everything it retains and hands out: its view, in every state", async () => {
     const { client } = rig();
     expect(Object.isFrozen(client)).toBe(true);
-    const alias: { holds: (dataset: string) => boolean } = client;
+    const alias: { held: (node: JsonOut) => boolean } = client;
     expect(() => {
-      alias.holds = () => true;
+      alias.held = () => true;
     }).toThrow(TypeError);
-    expect(client.holds("x")).toBe(false);
+    expect(client.held("x")).toBe(false);
     expect(() => {
-      Reflect.deleteProperty(client, "holds");
+      Reflect.deleteProperty(client, "held");
       Object.defineProperty(client, "view", { value: () => ({ locked: false, reason: null }) });
     }).toThrow(TypeError);
     for (const [, make] of STATES) {
@@ -1509,7 +1533,7 @@ describe("an unlock can be cancelled, and then holds nothing (m10)", () => {
     sent = [];
     expect(await client.datasets()).toEqual({ kind: "locked", reason: "forgotten" });
     expect(await client.open("d")).toEqual({ kind: "locked", reason: "forgotten" });
-    expect(client.holds("d")).toBe(false);
+    expect(await holds(client, "d")).toBe(false);
     expect(sent).toEqual([]);
   });
 
@@ -1576,7 +1600,7 @@ describe("an unlock can be cancelled, and then holds nothing (m10)", () => {
     expect(sent[0]?.signal?.aborted).toBe(true);
     expect(cancel.signal.aborted).toBe(false);
     expect(await pending).toEqual({ kind: "unknown", reason: "aborted" });
-    expect(made.client.holds("d")).toBe(false);
+    expect(await holds(made.client, "d")).toBe(false);
   });
 
   it("a cancel after the unlock is done changes nothing", async () => {

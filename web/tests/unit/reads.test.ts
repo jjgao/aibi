@@ -7,7 +7,7 @@
  *   (`unboxed` throws on a raw string, an unfrozen node or a value of any other kind).
  * - **The outcomes**: every outcome the client has, exhaustively by the types (`REASONS`, `LOCKS` and
  *   `WHATS` are records of the client's own unions, so a reason it gains does not compile until it is
- *   here), at each of the four reads; every status with every kind of body.
+ *   here), at each of the five reads; every status with every kind of body.
  * - **The link**: every object of every boxed answer, and every way of copying one, handed to
  *   `readQueueAt`: sent from a dataset state's `labels[]` alone, else refused with the client's own
  *   reason, sending nothing.
@@ -20,7 +20,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Curator, LockReason, Outcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import type { ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
+import type { OpenSession, ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -46,10 +49,12 @@ function fixture(at: string): string {
 const STATE = fixture("/operator/datasets/d");
 const QUEUE = fixture("/operator/datasets/d/queue");
 const DATASETS = fixture("/operator/datasets");
+const DRAFT = (JSON.parse(STATE) as { session: { draft: string } }).session.draft;
+const CHANGES = fixture(`/operator/datasets/d/session/changes?draft=${DRAFT}`);
 const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
 /** Each operation's own 200 body. */
-const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE };
+const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES };
 
 // ---------------------------------------------------------------------------------------------
 // The page: its modules, loaded afresh for each test (the client is a module's one).
@@ -64,16 +69,17 @@ let answer: (url: string) => Response | Promise<Response>;
 
 const text = (status: number, body: string, headers: Record<string, string> = {}): Response => new Response(status === 204 || status === 205 || status === 304 ? null : body, { status, headers: { "Content-Type": "application/json", ...headers } });
 
-/** The server: the fixtures at their paths; any other dataset's answers are `d`'s. */
+/** The server: the fixtures at their paths; any other dataset's answers are `d`'s, under its own name. */
 function served(url: string): Response {
   if (url === "/operator/csrf") {
     return text(200, JSON.stringify({ csrf: CSRF }));
   }
-  const found = ANSWERS.find((one) => one.method === "GET" && one.path === url);
+  const found = ANSWERS.find((one) => one.method === "GET" && one.path === decodeURIComponent(url));
   if (found !== undefined) {
     return text(found.status, found.body);
   }
-  return text(200, /\/queue(\?|$)/u.test(url) ? QUEUE : STATE);
+  const dataset = /^\/operator\/datasets\/([a-z]+)/u.exec(url)?.[1] ?? "";
+  return text(200, (/\/queue(\?|$)/u.test(url) ? QUEUE : /\/changes\?/u.test(url) ? CHANGES : STATE).replace('"dataset":"d"', `"dataset":"${dataset}"`));
 }
 
 beforeEach(() => {
@@ -119,7 +125,7 @@ async function given(outcome: (loaded: { readonly decode: (text: string) => Json
   vi.resetModules();
   const held: Outcome[] = [];
   const read = (): Promise<Outcome> => (held[0] === undefined ? Promise.reject(new Error("no outcome")) : Promise.resolve(held[0]));
-  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read } }));
+  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read } }));
   const loaded = await load();
   held.push(outcome({ decode: (body) => loaded.decoder.decode(body) }));
   return loaded;
@@ -142,7 +148,7 @@ function ok<T>(outcome: ReadOutcome<T>): T {
   return outcome.value;
 }
 
-/** The four reads, by name: each with its operation and a call of it from a fresh page. */
+/** The five reads, by name: each with its operation and a call of it from a fresh page. */
 const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readonly url: string; readonly call: (loaded: Page) => Promise<ReadOutcome<unknown>> }>> = {
   readDatasets: { operation: "datasets", url: "/operator/datasets", call: ({ reads }) => reads.readDatasets() },
   readDataset: { operation: "dataset_state", url: "/operator/datasets/d", call: async (loaded) => loaded.reads.readDataset(await idOf(loaded)) },
@@ -155,6 +161,16 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       sent = [];
       const label = state.kind === "ok" && "labels" in state.value ? state.value.labels[1] : undefined;
       return loaded.reads.readQueueAt(label as ReleaseLabel);
+    },
+  },
+  readChanges: {
+    operation: "session_changes",
+    url: `/operator/datasets/d/session/changes?draft=${encodeURIComponent(DRAFT)}`,
+    call: async (loaded) => {
+      const state = await loaded.reads.readDataset(await idOf(loaded));
+      sent = [];
+      const session = state.kind === "ok" && "session" in state.value ? state.value.session : undefined;
+      return loaded.reads.readChanges(session as OpenSession);
     },
   },
 };
@@ -289,7 +305,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
       }
     }
     expect(wrong).toEqual([]);
-    expect(judged).toBe(10 * 24);
+    expect(judged).toBe(11 * 24);
   });
 
   it.each([
@@ -323,7 +339,7 @@ describe("a list longer than a call can take as arguments (R81: an outcome, neve
     ["queue", "proposals"],
   ] as const)("%s: a 200 whose %s are 1,000,000 elements is unreadable, not a rejection", async (name, member) => {
     const loaded = await page();
-    answer = () => text(200, `{"${member}":[${"0,".repeat(LONG - 1)}0]}`);
+    answer = () => text(200, `{"dataset":"d","${member}":[${"0,".repeat(LONG - 1)}0]}`);
     const id = await idOf(loaded);
     expect(await (name === "queue" ? loaded.reads.readQueue(id) : loaded.reads.readDataset(id))).toEqual({ kind: "unreadable" });
   });
@@ -343,21 +359,30 @@ describe("the link: the queue as of a release is asked with the dataset state's 
 
   /** What handing over a node at each path comes to, by the plan's own table: the feed is sent, the other
    * feeding paths are of another operation or path, and every other node is none the client knows. */
-  const FEEDING: Readonly<Record<string, "ok" | "origin">> = { "dataset_state labels[]": "ok", "dataset_state session": "origin", "queue proposals[]": "origin" };
+  const FEEDING: Readonly<Record<string, "ok" | "origin">> = {
+    "dataset_state labels[]": "ok",
+    "dataset_state session": "origin",
+    "queue proposals[]": "origin",
+    "session_changes next": "origin",
+    // The answer itself, and each dataset of the list, of which the screens ask what the client knows (D465).
+    "datasets datasets[]": "origin",
+    "dataset_state ": "origin",
+    "queue ": "origin",
+    "session_changes ": "origin",
+  };
 
   it.each([
-    ["readDatasets", 0, 0],
-    ["readDataset", 2, 1],
-    ["readQueue", 0, 2],
-    ["readQueueAt", 0, 2],
+    ["readDatasets", 0, 1],
+    ["readDataset", 2, 2],
+    ["readQueue", 0, 3],
+    ["readQueueAt", 0, 3],
+    ["readChanges", 0, 2],
   ])("every object of %s's answer: %i sent, %i of another origin, every other no node", async (name, ok_, origin) => {
     const loaded = await page();
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
     const operation = CALLS[name]?.operation ?? "queue";
     // What is linked at all is what feeds: the client would refuse the others by itself, a link of theirs or none.
-    const linked = objects(root).filter(({ value }) => loaded.link.linkedOf(value) !== null && value !== root);
-    // A queue's root beside: the write seam asks it for its own proposals (D464), and it feeds no id.
-    expect(loaded.link.linkedOf(root) !== null).toBe(operation === "queue");
+    const linked = objects(root).filter(({ value }) => loaded.link.linkedOf(value) !== null);
     expect(linked.map(({ at }) => `${operation} ${at}`).filter((at) => FEEDING[at] === undefined)).toEqual([]);
     expect(linked).toHaveLength(ok_ + origin);
     const counts = { ok: 0, origin: 0, node: 0 };
@@ -431,14 +456,21 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     expect((await loaded.operator.queueAt(labels[1] ?? null)).kind).toBe("answer");
   });
 
-  it("a label is asked of the dataset its state was read from, whatever its answer says and whatever was read since", async () => {
+  it("a label is asked of the dataset its state was read from, whatever was read since; an answer that says it is another dataset's feeds nothing (D465)", async () => {
     const loaded = await page();
     const e = ok(await loaded.reads.readDataset(await idOf(loaded, "e")));
-    expect(loaded.box.readText(e.dataset)).toBe("d");
+    expect(loaded.box.readText(e.dataset)).toBe("e");
     ok(await loaded.reads.readDataset(await idOf(loaded, "d")));
     sent = [];
     await loaded.reads.readQueueAt(e.labels[1] as ReleaseLabel);
     expect(sent).toEqual([{ url: "/operator/datasets/e/queue?release=2", method: "GET" }]);
+    answer = () => text(200, STATE);
+    const wrong = ok(await loaded.reads.readDataset(await idOf(loaded, "e")));
+    expect(loaded.box.readText(wrong.dataset)).toBe("d");
+    sent = [];
+    expect(await loaded.reads.readQueueAt(wrong.labels[1] as ReleaseLabel)).toEqual({ kind: "unsent", what: "node" });
+    expect(await loaded.reads.readChanges(wrong.session as OpenSession)).toEqual({ kind: "unsent", what: "node" });
+    expect(sent).toEqual([]);
   });
 
   it("a label of an earlier era is refused as stale: after a lock, an unlock again, and of another page's client", async () => {
@@ -473,7 +505,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
 });
 
 describe("nothing the seam exports writes (D462)", () => {
-  it("its run-time exports are four reads and the words' door, and every read, called, sends GETs alone", async () => {
+  it("its run-time exports are five reads and the words' door, and every read, called, sends GETs alone", async () => {
     const loaded = await page();
     expect(Object.keys(loaded.reads).sort()).toEqual([...NAMES, "wordOf"].sort());
     const urls = new Set<string>();
@@ -504,7 +536,7 @@ describe("the operator's closed words (D462)", () => {
         given_ += found === null ? 0 : 1;
       }
     }
-    expect(names).toHaveLength(7);
+    expect(names).toHaveLength(11);
     expect(given_).toBe(names.reduce((sum, name) => sum + OPERATOR_VOCABULARIES[name].length, 0));
   });
 });

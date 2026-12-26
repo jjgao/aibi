@@ -26,6 +26,11 @@ export const TITLES = {
   change: "What it proposes",
   evidence: "Its evidence",
   effect: "What rejecting it does",
+  session: "The session",
+  changes: "What its draft changes",
+  flags: "What else of the draft differs from the release it was opened from",
+  accepted: "The proposals accepted in it",
+  consequence: "What this does",
 } as const satisfies Readonly<Record<Group["role"], string>>;
 
 /** What each item is: fixed. */
@@ -46,6 +51,33 @@ export const LABELS = {
   evidence: "Evidence:",
   effect: "",
   "recorded-as": "It is recorded as made by:",
+  session: "Session:",
+  "opened-by": "Opened by:",
+  base: "Opened from the release:",
+  draft: "Its draft:",
+  kind: "Kind:",
+  happened: "What happened:",
+  cells: "Tables whose cells differ:",
+  statistics: "Tables whose statistics differ:",
+  report: "The import report's notes:",
+  other: "Anything else of the release:",
+  entry: "",
+  "base-value": "In the release:",
+  "base-status": "In the release, its status:",
+  "base-by": "In the release, set by:",
+  "base-time": "In the release, set at:",
+  "base-evidence": "In the release, its evidence:",
+  "base-inferred": "In the release, inferred by the importer:",
+  "base-tombstone": "In the release, a tombstone keeps out:",
+  "base-tombstone-version": "In the release, the tombstone is of the descriptor's version:",
+  "draft-value": "In the draft:",
+  "draft-status": "In the draft, its status:",
+  "draft-by": "In the draft, set by:",
+  "draft-time": "In the draft, set at:",
+  "draft-evidence": "In the draft, its evidence:",
+  "draft-inferred": "In the draft, inferred by the importer:",
+  "draft-tombstone": "In the draft, a tombstone keeps out:",
+  "draft-tombstone-version": "In the draft, the tombstone is of the descriptor's version:",
 } as const satisfies Readonly<Record<Item["role"], string>>;
 
 /** The fixed words an item can be. */
@@ -60,29 +92,84 @@ export const SAID = {
   "rejection-final":
     "This is final: this proposal cannot be opened again. If a pack made it, the same version of the pack will not make it again with the same value and evidence. An agent or a model can propose the same again, and it would be listed as a new proposal.",
   "nothing-changes": "Nothing of the release changes, and nothing of an open draft.",
+  "the-descriptor": "the descriptor itself",
+  added: "added",
+  removed: "removed",
+  changed: "its value is changed",
+  curation: "its value is the same, and its curation entry is not",
+  tombstone: "nothing but its tombstone differs",
+  "not-there": "nothing there",
+  "no-entry": "no curation entry",
+  none: "none",
+  differs: "different",
+  same: "the same",
+  "takes-over":
+    "Whoever holds the session now can no longer change, publish or discard it. The draft stays as it is. If this page locks, is closed or is reloaded, it loses its hold and the session stays open.",
+  ends: "The session ends. The draft is never published, and its contents are deleted. The audit trail keeps that it was changed, and where. This cannot be undone. The proposals accepted in it stay open, and nothing else that is not listed here is lost.",
 } as const satisfies Readonly<Record<Word, string>>;
 
 /** The button of each write, and what is said while it is out: fixed. */
 export const ACTIONS = {
+  take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
+  discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
   reject: { send: "Reject this proposal", out: "The rejection is being sent. What becomes of it is told at the top of these screens." },
 } as const satisfies Readonly<Record<Prepared["operation"], { readonly send: string; readonly out: string }>>;
 
-/** Why a write did not leave the page: fixed. */
+const BUSY = "Not sent: another write is still waiting for its answer. What became of it is told at the top of these screens; this one can be sent once that one has ended.";
+const LOCKED = "Not sent: this page is locked.";
+
+/** Why a write did not leave the page, by its operation: fixed. */
 export const UNSENT = {
-  busy: "Not sent: another write is still waiting for its answer. What became of it is told at the top of these screens; this one can be sent once that one has ended.",
-  spent: "Not sent: a rejection of this proposal was sent from this reading of the queue already. Read the queue again; if the proposal is still listed, it can be rejected from there.",
-  locked: "Not sent: this page is locked.",
-  refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
-} as const satisfies Readonly<Record<Extract<Sending, { readonly kind: "unsent" }>["why"], string>>;
+  reject: {
+    busy: BUSY,
+    spent: "Not sent: a rejection of this proposal was sent from this reading of the queue already. Read the queue again; if the proposal is still listed, it can be rejected from there.",
+    locked: LOCKED,
+    refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
+  },
+  take_over: {
+    busy: BUSY,
+    spent: "Not sent: a take-over was sent from this reading of the dataset already. Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
+    locked: LOCKED,
+    refused: "Not sent: the session is not one this page can send back, or a write to the dataset has ended since it was asked for. Read the dataset again, and take the session over from there.",
+  },
+  discard: {
+    busy: BUSY,
+    spent: "Not sent: a discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
+    locked: LOCKED,
+    refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
+  },
+} as const satisfies Readonly<Record<Prepared["operation"], Readonly<Record<Extract<Sending, { readonly kind: "unsent" }>["why"], string>>>>;
 
 /** The other fixed words. */
 export const WORDS = { cancel: "Cancel" } as const;
 
+/** The box an item's text or value scrolls in, by what it is: a value, a free text, or any other text. */
+function boxOf(role: Item["role"]): "value" | "evidence" | "text" {
+  switch (role) {
+    case "evidence":
+    case "base-evidence":
+    case "draft-evidence":
+      return "evidence";
+    case "value":
+    case "base-value":
+    case "base-inferred":
+    case "base-tombstone":
+    case "draft-value":
+    case "draft-inferred":
+    case "draft-tombstone":
+      return "value";
+    default:
+      return "text";
+  }
+}
+
 /** What an item shows. */
 function Shown({ item }: { readonly item: Item }): ReactElement {
   switch (item.kind) {
-    case "whole":
-      return <Whole value={item.shown} box={item.role === "value" || item.role === "evidence" ? item.role : "text"} apart={item.role === "evidence"} />;
+    case "whole": {
+      const box = boxOf(item.role);
+      return <Whole value={item.shown} box={box} apart={box === "evidence"} />;
+    }
     case "number":
       return item.role === "label" ? (
         <>
@@ -93,7 +180,22 @@ function Shown({ item }: { readonly item: Item }): ReactElement {
       );
     case "word":
       return <>{SAID[item.shown]}</>;
+    case "items":
+      return <Items items={item.shown} />;
   }
+}
+
+/** Every item of a list of them, each with what it is. */
+function Items({ items }: { readonly items: readonly Item[] }): ReactElement {
+  return (
+    <>
+      {items.map((item, index) => (
+        <div className={item.kind === "items" ? "item one" : "item"} key={keyOf(index)}>
+          {LABELS[item.role]} <Shown item={item} />
+        </div>
+      ))}
+    </>
+  );
 }
 
 /** One part of what a write would do: every item of it. */
@@ -101,11 +203,7 @@ function Part({ group }: { readonly group: Group }): ReactElement {
   return (
     <section aria-label={TITLES[group.role]}>
       <p className="title">{TITLES[group.role]}</p>
-      {group.items.map((item, index) => (
-        <div className="item" key={keyOf(index)}>
-          {LABELS[item.role]} <Shown item={item} />
-        </div>
-      ))}
+      <Items items={group.items} />
     </section>
   );
 }
@@ -113,7 +211,7 @@ function Part({ group }: { readonly group: Group }): ReactElement {
 /** One write to confirm, from nothing. */
 function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly onClose: (sent: boolean) => void }): ReactElement {
   const [out, setOut] = useState(false);
-  const [why, setWhy] = useState<keyof typeof UNSENT | null>(null);
+  const [why, setWhy] = useState<Extract<Sending, { readonly kind: "unsent" }>["why"] | null>(null);
   const [tries, setTries] = useState(0);
   const words = ACTIONS[prepared.operation];
   // Off the page (a lock, a navigation) nothing is set: React keeps a state set after the unmount, and with
@@ -161,7 +259,7 @@ function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly on
           </button>
         </p>
       )}
-      {why === null ? null : <p role="alert">{UNSENT[why]}</p>}
+      {why === null ? null : <p role="alert">{UNSENT[prepared.operation][why]}</p>}
     </Present>
   );
 }

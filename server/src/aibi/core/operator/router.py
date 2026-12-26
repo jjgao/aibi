@@ -23,14 +23,14 @@ publishing, discarding and taking over a session (accepting a proposal is an ``a
 D248). A take-over carries ``{session, expected}``, the session and the draft the operator was
 shown, which the store compares under the session's slot (D415): a browser's must (request
 protection's record says whether a browser sent it, ``classify``), and a client that is not a
-browser, such as the CLI, may send ``{}``. Each is one synchronous request whose service call
-runs in a worker thread, which a dropped connection does not cancel. A body is a JSON object
-(``{}`` when empty), received within the deadlines of an upload (below, its length at most
-``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so
+browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the ``state``
+its changes were listed at, which a CLI's may leave out (D465). Each is one synchronous request
+whose service call runs in a worker thread, which a dropped connection does not cancel. A body is a
+JSON object (``{}`` when empty), received within the deadlines of an upload (below, its length at
+most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so
 that parsing a large body never holds up the event loop, and never by the framework; a body
-refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422
-with its refusals. The service functions raise the core's refusals, which ``api.errors``
-answers.
+refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with
+its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266):
@@ -247,6 +247,12 @@ def require_operator(request: Request) -> str:
 
 
 Operator = Annotated[str, Depends(require_operator)]
+
+
+def _by_a_browser(request: Request) -> bool:
+    """Whether a browser sent it, as request protection's record says; so taken without one."""
+    found = classified(request.scope)
+    return found is None or found.browser
 
 
 def _json(output: Output) -> Response:
@@ -812,6 +818,12 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, DISCARD_BODY)
         if isinstance(body, Response):
             return body
+        if body.state is None and _by_a_browser(request):
+            raise StoreRefused(
+                RefusalCode.INVALID_VALUE,
+                "A browser's discard names the state its changes were listed at (GET "
+                "/operator/datasets/<dataset>/session/changes)",
+            )
         discarding = partial(
             sessions.discard,
             store,
@@ -834,8 +846,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, TAKE_OVER_BODY)
         if isinstance(body, Response):
             return body
-        found = classified(request.scope)
-        browser = found is None or found.browser
+        browser = _by_a_browser(request)
         if (body.session is None) != (body.expected is None) or (browser and body.session is None):
             raise StoreRefused(
                 RefusalCode.INVALID_VALUE,

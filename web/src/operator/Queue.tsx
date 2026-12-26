@@ -11,8 +11,8 @@
  * is said there, once every entry before it is shown.
  *
  * An open proposal can be rejected from here (`Reject.tsx`, D464): this module hands it the queue and the
- * proposal, and imports nothing that writes. `Behind` says of a queue that it was read before a rejection
- * ended.
+ * proposal, and imports nothing that writes. `Behind` says of a queue that it was asked for before a write to
+ * its dataset ended.
  */
 import type { ReactElement } from "react";
 
@@ -130,7 +130,7 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
       <p className="meta">
         Manifest <Lined value={answer.release} whole />
       </p>
-      <Behind queue={answer} />
+      <Behind answer={answer} what="queue" />
       <p>{WORDS.released}</p>
       {asOf ? <p className="as-of">{AS_OF}</p> : null}
       {whole ? (

@@ -16,11 +16,16 @@ import { operator } from "../../src/api/operator";
 import { readDatasets } from "../../src/api/reads";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const LIST = "/operator/datasets";
 const DATASET = "/operator/datasets/d";
 const QUEUE = "/operator/datasets/d/queue";
 const AT = "/operator/datasets/d/queue?release=2";
+/** What the draft changes, asked for with the draft the state's session names. */
+const CHANGES = `/operator/datasets/d/session/changes?draft=${encodeURIComponent((JSON.parse(STATE) as { session: { draft: string } }).session.draft)}`;
 const BESIDE = bare("The dataset's session Read separately from this queue; it may have changed in between:");
 const SESSION = bare("opened by operator:Ada Lovelace");
 const SHOWN = bare("Its values are this release's, not an open draft's.");
@@ -39,7 +44,7 @@ describe("where the person goes", () => {
     await press(shown.container, "Read again");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
     await press(shown.container, "Open d");
-    expect([at(), asked(), ways()]).toEqual(["Dataset d", [`GET ${DATASET}`], ["All datasets", "Queue", "Queue as of release @2", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["Dataset d", [`GET ${DATASET}`], ["All datasets", "Queue", "What the draft changes", "Take over the session of the dataset d…", "Queue as of release @2", "Read again"]]);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${DATASET}`]);
     await press(shown.container, "Queue");
@@ -58,6 +63,12 @@ describe("where the person goes", () => {
     expect(bare(shown.words())).toContain(bare("This queue is as of a release you chose."));
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${AT}`]);
+    await press(shown.container, "This dataset");
+    expect([at(), asked()]).toEqual(["Dataset d", [`GET ${DATASET}`]]);
+    await press(shown.container, "What the draft changes");
+    expect([at(), asked(), ways()]).toEqual(["What the draft changes in session 2 of d", [`GET ${CHANGES}`], ["All datasets", "This dataset", "Read again"]]);
+    await press(shown.container, "Read again");
+    expect(asked()).toEqual([`GET ${CHANGES}`]);
     await press(shown.container, "All datasets");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
     page.end();
@@ -185,7 +196,7 @@ describe("where the person goes", () => {
     }
     expect(settledReadAfterTheLock, "the sweep reaches a read that settles as read after the lock").toBeGreaterThan(0);
     expect(settledReadBefore, "the sweep reaches past the read's settling").toBeGreaterThan(0);
-  }, 60_000);
+  });
 
   it("keeps a place's paging to its mount: a re-read starts from the first step", async () => {
     const page = server();

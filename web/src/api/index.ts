@@ -25,8 +25,10 @@
  * (`NUMBER_PINS`, beside the guard): `Num`, which shows one by its source text (`format.tsx`, the one
  * module that shows a number); the sanctioned predicates `isZero`, `isPositive` and `largestOf`
  * (`numbers.ts`), which give a boolean or a key of the map, never a number or its text, and of which
- * none compares two numbers given apart; `listOf`, a list's shown members and "and N more" for D312's lists alone,
- * by position; and `RetryAfter`, a refusal's `Retry-After`. Nothing exported gives a server number's
+ * none compares two numbers given apart; `listsAll`, whether a page of a draft's changes lists as many as the
+ * server counts (D465); `listOf`, a list's shown members and "and N more" for D312's lists alone,
+ * by position; `ChangesHere`, how many changes one page of a draft's lists (D465); and `RetryAfter`, a
+ * refusal's `Retry-After`. Nothing exported gives a server number's
  * text, or a JS number made from one.
  */
 export type { BoxedMap, ServerNumber, ServerText } from "./box";
@@ -57,7 +59,7 @@ export {
   valuesOf,
   type ValuesRead,
 } from "./typed";
-export { type Facet, type Listed, type Lists, type ListShown, listOf, NOT_READ, Num, type Refused, RetryAfter, WholeSize } from "./format";
-export { isPositive, isZero, largestOf, LISTED } from "./numbers";
+export { ChangesHere, type Facet, type Listed, type Lists, type ListShown, listOf, NOT_READ, Num, type Refused, RetryAfter, WholeSize } from "./format";
+export { isPositive, isZero, largestOf, LISTED, listsAll } from "./numbers";
 export { columnOf, columnOfAddress, compareText, holdsLineFeed, idOf, idOfAddress, isWhole, jsonOf, kindOf, memberOf, sameText, showText, shownWhole, type Choice, type ColumnId, type DatasetId, type GrammarName, type JsonShown, type Kind, type Member, type Role, type VocabularyName, type Whole, type WholeShown } from "./text";
 export { countDraft, optionsOf, runDraft, validateDraft, type CohortDraft, type Draft, type LeafDraft, type Option, type Options, type UnitOption } from "./document";

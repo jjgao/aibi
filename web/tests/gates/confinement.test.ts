@@ -440,7 +440,7 @@ describe("graphProblems on a graph (the rule's own cells)", () => {
   it("holds the importers of an internal to the table, statically and dynamically apart", () => {
     const graph = graphOf(root, { ...base, "src/a.ts": { imports: ["src/api/box.ts"] }, "src/b.ts": { dynamicImports: ["src/api/box.ts"] } });
     expect(graphProblems(root, graph)).toEqual([
-      expect.stringContaining('src/api/box.ts is imported: the importer "/w/src/a.ts" is not one of src/api/box.ts\'s (src/api/decode.ts, src/api/index.ts, src/api/curator.ts, src/api/provenance.ts, src/api/typed.ts, src/api/text.tsx, src/api/numbers.ts, src/api/format.tsx)'),
+      expect.stringContaining('src/api/box.ts is imported: the importer "/w/src/a.ts" is not one of src/api/box.ts\'s (src/api/decode.ts, src/api/index.ts, src/api/curator.ts, src/api/verdict.ts, src/api/provenance.ts, src/api/typed.ts, src/api/text.tsx, src/api/numbers.ts, src/api/format.tsx)'),
       expect.stringContaining('src/api/box.ts is imported dynamically: the importer "/w/src/b.ts"'),
     ]);
   });
@@ -580,9 +580,9 @@ describe("the table API_MODULES is the real graph's", () => {
     // The request half's three (D425): ids.ts, origin.ts, provenance.ts; the typed answers' three (D426):
     // typed.ts, text.tsx, generated/shapes.ts; the visible form's two (D428): visible.ts, visible-ranges.ts;
     // the numbers' two (D430): numbers.ts, format.tsx; the document seam's two (D432): document.ts,
-    // datatypes.ts; the operator seams' four (D462, D464): reads.ts, writes.ts, link.ts,
+    // datatypes.ts; the operator seams' five (D462, D464, D465): verdict.ts, reads.ts, writes.ts, link.ts,
     // generated/operator-shapes.ts.
-    expect(API_MODULES.size).toBe(25);
+    expect(API_MODULES.size).toBe(26);
   });
 });
 
