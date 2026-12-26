@@ -107,7 +107,9 @@ export { BRANDS, brandsOf, rawIn, yieldedBy };
 /** The intrinsic elements the app may write (`display/elements`), measured on `src/` (each is written
  * there today; a pull request that needs another adds it here, with its reason): none loads, embeds,
  * navigates or runs (`script`, `iframe`, `object`, `embed`, `img`, `link`, `meta`, `base`, `style`,
- * `title`), each a channel or a sink of its own (D411, D423). */
+ * `title`), each a channel or a sink of its own (D411, D423). `fieldset` and `legend` are a write's
+ * confirmation and its fate (D464): a group that its own heading names, with no `id` for an
+ * `aria-labelledby` to point at, which the attributes below do not have. Neither submits, loads or runs. */
 export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span"];
 
 /** The one module that writes an `<option>` (D428: a screen's own `<option>` would flatten a `<Text>`
