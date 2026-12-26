@@ -37,7 +37,7 @@
  * - **`showText(text)`** (D428): **the one door from a server text to the DOM**, a React element
  *   that renders the text's visible form (`visible.ts`: cut at 2,000 code points, a carriage return
  *   before a line feed dropped, each run of unsafe code points escaped in a `<span class="escape">`,
- *   the cut marked). The element holds the box, not its text (its type is this module's `Shown`,
+ *   the cut marked; its runs grouped in spans of `GROUP`, D464). The element holds the box, not its text (its type is this module's `Shown`,
  *   its props `{text}`, typed `unknown` to the caller), and its text is read as it renders. The
  *   position it renders in chooses the form through the layout's `FORM` context (`src/layout/form.ts`:
  *   `cut`, the default; `whole`, not cut, for pointers, references, data tokens and the server's
@@ -61,6 +61,12 @@
  *   anything is left out, because a map's own order is the engine's (D426). Where a bound is met the
  *   walk ends, and `rest` stands at that one place. Every leaf is the box the server's value was
  *   given in: no text, no number and no count comes out.
+ * - **`Whole`** (D464): a text or a JSON value that is shown whole or not at all: what a write would
+ *   assert, replace or remove. `wholeText` and `wholeJson` (`writes.ts`'s alone) measure first and give
+ *   `null` over a bound (`WHOLE_NODES`, `WHOLE_LEVELS`, `WHOLE_POINTS`: whatever value the server takes in
+ *   a proposal is within them), and `wholeName` (`curator.ts`'s alone) makes one of the operator's own name.
+ *   It is the one exception to R01's, R98's and D312's cuts. `shownWhole` gives the layout the tree with
+ *   no rest in it, and `sizeOf` its size to `format.tsx`.
  * - **`idOfAddress(raw)`** (D428): the one door for a dataset id from the address (a hash route's
  *   parameter, as the router decoded it, or the raw path segment of `/datasets/<id>`, never
  *   decoded): the grammar of `idOf`, so a text that is not of it gives `null`, which the router
@@ -74,7 +80,7 @@
 import { Fragment, type ReactElement, type ReactNode, useContext } from "react";
 
 import { FORM } from "../layout/form";
-import { BoxedMap, entriesOf, isServerNumber, readText, type ServerNumber, ServerText } from "./box";
+import { BoxedMap, boxText, entriesOf, isServerNumber, readText, type ServerNumber, ServerText } from "./box";
 import { FALLBACKS, GRAMMARS, VOCABULARIES } from "./generated/shapes";
 import type { BoxedJson } from "./typed";
 import { ENGINE, visibleForm } from "./visible";
@@ -328,10 +334,23 @@ interface Spending {
   ended: boolean;
 }
 
+/** What a walk may spend: its values, its levels and its code points. */
+interface Bounds {
+  readonly nodes: number;
+  readonly levels: number;
+  readonly points: number;
+}
+
+/** The bounds of a value shown beside others (R98). */
+const PART: Bounds = Object.freeze({ nodes: JSON_NODES, levels: JSON_LEVELS, points: JSON_POINTS });
+
+/** None: of a value already measured (`wholeJson`). */
+const ALL: Bounds = Object.freeze({ nodes: Infinity, levels: Infinity, points: Infinity });
+
 /** Spend a text's code points, at most the cut it is shown to: `false`, and the walk ends, when none
  * may begin. */
-function begins(text: ServerText, spending: Spending): boolean {
-  if (spending.points >= JSON_POINTS) {
+function begins(text: ServerText, spending: Spending, bounds: Bounds): boolean {
+  if (spending.points >= bounds.points) {
     spending.ended = true;
     return false;
   }
@@ -347,8 +366,8 @@ function isItems(value: BoxedJson): value is readonly BoxedJson[] {
 }
 
 /** One value of the walk, or `null` where it may not begin (the walk then has ended). */
-function shownOf(value: BoxedJson, level: number, spending: Spending): JsonShown | null {
-  if (spending.nodes >= JSON_NODES || level > JSON_LEVELS || (ServerText.holds(value) && !begins(value, spending))) {
+function shownOf(value: BoxedJson, level: number, spending: Spending, bounds: Bounds): JsonShown | null {
+  if (spending.nodes >= bounds.nodes || level > bounds.levels || (ServerText.holds(value) && !begins(value, spending, bounds))) {
     spending.ended = true;
     return null;
   }
@@ -368,7 +387,7 @@ function shownOf(value: BoxedJson, level: number, spending: Spending): JsonShown
   if (isItems(value)) {
     const items: JsonShown[] = [];
     for (const item of value) {
-      const shown = shownOf(item, level + 1, spending);
+      const shown = shownOf(item, level + 1, spending, bounds);
       if (shown !== null) {
         items.push(shown);
       }
@@ -380,11 +399,11 @@ function shownOf(value: BoxedJson, level: number, spending: Spending): JsonShown
   }
   const members: JsonMember[] = [];
   for (const [key, member] of [...entriesOf(value)].sort((a, b) => compareText(a[0], b[0]))) {
-    if (spending.nodes >= JSON_NODES || !begins(key, spending)) {
+    if (spending.nodes >= bounds.nodes || !begins(key, spending, bounds)) {
       spending.ended = true;
       return Object.freeze({ kind: "map", members: Object.freeze(members), rest: true });
     }
-    members.push(Object.freeze({ key, value: shownOf(member, level + 1, spending) }));
+    members.push(Object.freeze({ key, value: shownOf(member, level + 1, spending, bounds) }));
     if (spending.ended) {
       break;
     }
@@ -395,7 +414,153 @@ function shownOf(value: BoxedJson, level: number, spending: Spending): JsonShown
 /** A JSON value of an answer, as shown (the module's docstring); `null`, the rest, for no value
  * there is, since a first one always begins. */
 export function jsonOf(value: BoxedJson): JsonShown | null {
-  return shownOf(value, 1, { nodes: 0, points: 0, ended: false });
+  return shownOf(value, 1, { nodes: 0, points: 0, ended: false }, PART);
+}
+
+/** The most values a whole value has, its lists and maps counted: a proposal's value is at most 64 KiB
+ * of JSON (the server's `MAX_PROPOSAL_BYTES`), and `n` values take `2n - 1` bytes at least. */
+export const WHOLE_NODES = 32_768;
+
+/** The most lists and maps of a whole value that stand one inside another (the server's `MAX_DEPTH`);
+ * what the innermost holds stands inside them. */
+export const WHOLE_LEVELS = 64;
+
+/** The most code points of a whole value's texts and keys together: each takes a byte of the 64 KiB at
+ * least. */
+export const WHOLE_POINTS = 65_536;
+
+/** The size of a whole value: how many values a JSON value holds (`null` for a text), and the code points
+ * of its texts and keys. */
+export interface Size {
+  readonly values: number | null;
+  readonly points: number;
+}
+
+/** What a `Whole` holds, as the layout reads it: a text or a JSON value, and whether it is `long`: over a
+ * bound at which the form beside others (R01, R98) would have cut it. */
+export type WholeShown =
+  | { readonly kind: "text"; readonly text: ServerText; readonly long: boolean }
+  | { readonly kind: "json"; readonly tree: JsonShown; readonly long: boolean };
+
+/** The words of a refused construction of a whole value: fixed. */
+export const FORGED_WHOLE = "A whole value is made by its measure alone (D464).";
+
+const WHOLE_TOKEN: unique symbol = Symbol("aibi.whole");
+
+let makeWhole: (shown: WholeShown, size: Size) => WholeValue;
+let readWhole: (whole: WholeValue) => { readonly shown: WholeShown; readonly size: Size };
+
+/** A text or a JSON value that is shown whole or not at all (D464): made by `wholeText`, `wholeJson` and
+ * `wholeName`, each `null` over a bound, and read by `shownWhole` and `sizeOf`. */
+export class WholeValue {
+  readonly #shown: WholeShown;
+  readonly #size: Size;
+
+  private constructor(token: typeof WHOLE_TOKEN, shown: WholeShown, size: Size) {
+    if (token !== WHOLE_TOKEN) {
+      throw new TypeError(FORGED_WHOLE);
+    }
+    this.#shown = Object.freeze(shown);
+    this.#size = Object.freeze(size);
+    Object.freeze(this);
+  }
+
+  static {
+    makeWhole = (shown, size) => new WholeValue(WHOLE_TOKEN, shown, size);
+    readWhole = (whole) => ({ shown: whole.#shown, size: whole.#size });
+  }
+
+  /** Whether `value` is one this class made. */
+  static holds(value: unknown): value is WholeValue {
+    return typeof value === "object" && value !== null && #shown in value;
+  }
+}
+
+Object.freeze(WholeValue.prototype);
+Object.freeze(WholeValue);
+
+/** What `WholeValue` makes, as the rest of the page names it: the type alone, never the class. */
+export type Whole = WholeValue;
+
+/** What a measure has counted. */
+interface Measure {
+  values: number;
+  points: number;
+  levels: number;
+}
+
+/** Count a text's code points: whether the whole is still within its bound. */
+function pointed(text: ServerText, measure: Measure): boolean {
+  const raw = readText(text);
+  // Two code units a code point at most: a longer text is over without counting it.
+  measure.points += raw.length > 2 * WHOLE_POINTS ? raw.length : Array.from(raw).length;
+  return measure.points <= WHOLE_POINTS;
+}
+
+/** Count a value `inside` so many lists and maps, with all it holds: whether the whole is within its bounds. */
+function measured(value: BoxedJson, inside: number, measure: Measure): boolean {
+  measure.values += 1;
+  measure.levels = inside + 1 > measure.levels ? inside + 1 : measure.levels;
+  if (measure.values > WHOLE_NODES) {
+    return false;
+  }
+  if (ServerText.holds(value)) {
+    return pointed(value, measure);
+  }
+  if (isServerNumber(value) || value === null || typeof value === "boolean") {
+    return true;
+  }
+  if (inside >= WHOLE_LEVELS) {
+    return false;
+  }
+  return isItems(value) ? value.every((item) => measured(item, inside + 1, measure)) : entriesOf(value).every(([key, member]) => pointed(key, measure) && measured(member, inside + 1, measure));
+}
+
+/** A JSON value to show whole, or `null` where it is over a bound. `writes.ts`'s alone. */
+export function wholeJson(value: BoxedJson): Whole | null {
+  const measure: Measure = { values: 0, points: 0, levels: 0 };
+  const tree = measured(value, 0, measure) ? shownOf(value, 1, { nodes: 0, points: 0, ended: false }, ALL) : null;
+  const long = measure.values > JSON_NODES || measure.points > JSON_POINTS || measure.levels > JSON_LEVELS;
+  return tree === null ? null : makeWhole({ kind: "json", tree, long }, { values: measure.values, points: measure.points });
+}
+
+/** A text to show whole, or `null` where it is over the bound. `writes.ts`'s alone. */
+export function wholeText(text: ServerText): Whole | null {
+  const measure: Measure = { values: 1, points: 0, levels: 1 };
+  return pointed(text, measure) ? makeWhole({ kind: "text", text, long: measure.points > CUT }, { values: null, points: measure.points }) : null;
+}
+
+/** The operator's own name to show whole: the one text of a `Whole` that no answer carried.
+ * `curator.ts`'s alone, for the name a person typed at the last unlock (D464). */
+export function wholeName(name: string): Whole | null {
+  return wholeText(boxText(name));
+}
+
+/** What a whole value holds: `src/layout/Whole.tsx`'s, which shows all of it (a lint row). */
+export function shownWhole(whole: Whole): WholeShown {
+  return readWhole(whole).shown;
+}
+
+/** A whole value's size: `format.tsx`'s alone, which shows it. */
+export function sizeOf(whole: Whole): Size {
+  return readWhole(whole).size;
+}
+
+/** The most children an element of the visible form has. One text can be tens of thousands of runs, and
+ * the time a browser takes over a `<bdi>` grows with the square of its children (Chromium: 9 s for
+ * 65,000 runs side by side, 24 ms for the same runs in groups; D464). */
+export const GROUP = 256;
+
+/** Elements in spans of `GROUP`, spans of spans where there are more: `GROUP` at most at the top. */
+function grouped(parts: readonly ReactElement[]): readonly ReactElement[] {
+  if (parts.length <= GROUP) {
+    return parts;
+  }
+  const groups: ReactElement[] = [];
+  for (let from = 0; from < parts.length; from += GROUP) {
+    groups.push(<span key={from}>{parts.slice(from, from + GROUP)}</span>);
+  }
+  return grouped(groups);
 }
 
 /** The visible form of the box's text, rendered in the form its position asks for. */
@@ -407,13 +572,15 @@ function Shown({ text }: { readonly text: ServerText }): ReactNode {
   }
   return (
     <>
-      {runs.map((run, index) =>
-        run.escaped ? (
-          <span key={index} className="escape">
-            {run.text}
-          </span>
-        ) : (
-          <Fragment key={index}>{run.text}</Fragment>
+      {grouped(
+        runs.map((run, index) =>
+          run.escaped ? (
+            <span key={index} className="escape">
+              {run.text}
+            </span>
+          ) : (
+            <Fragment key={index}>{run.text}</Fragment>
+          ),
         ),
       )}
       {truncated ? (

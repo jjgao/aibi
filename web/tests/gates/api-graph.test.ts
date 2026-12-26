@@ -264,7 +264,7 @@ describe("the internals are named where they belong alone", () => {
     ["decode.ts", "decodedCount", ["src/api/decode.ts", "src/api/oracle.ts", "src/harness/Harness.tsx"]],
     ["client.ts", "send", ["src/api/client.ts", "src/api/curator.ts"]],
     ["client.ts", "exchange", ["src/api/client.ts", "src/api/oracle.ts", "src/api/typed.ts"]],
-    ["box.ts", "boxText", ["src/api/box.ts", "src/api/typed.ts"]],
+    ["box.ts", "boxText", ["src/api/box.ts", "src/api/text.tsx", "src/api/typed.ts"]],
     ["box.ts", "boxMap", ["src/api/box.ts", "src/api/typed.ts"]],
     ["box.ts", "readText", ["src/api/box.ts", "src/api/text.tsx"]],
     ["typed.ts", "walkComponent", ["src/api/oracle.ts", "src/api/typed.ts"]],
@@ -284,6 +284,11 @@ describe("the internals are named where they belong alone", () => {
     ["typed.ts", "walkWith", ["src/api/reads.ts", "src/api/typed.ts"]],
     ["typed.ts", "refusalsOf", ["src/api/reads.ts", "src/api/typed.ts"]],
     ["text.tsx", "memberIn", ["src/api/reads.ts", "src/api/text.tsx"]],
+    ["text.tsx", "wholeJson", ["src/api/text.tsx"]],
+    ["text.tsx", "wholeText", ["src/api/text.tsx"]],
+    ["text.tsx", "wholeName", ["src/api/text.tsx"]],
+    ["text.tsx", "WholeValue", ["src/api/text.tsx"]],
+    ["text.tsx", "sizeOf", ["src/api/format.tsx", "src/api/text.tsx"]],
     ["link.ts", "link", ["src/api/link.ts", "src/api/reads.ts"]],
     ["link.ts", "linkedOf", ["src/api/link.ts", "src/api/reads.ts"]],
     ["generated/operator-shapes.ts", "OPERATOR_SHAPES", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
@@ -429,6 +434,9 @@ const EXPORTS = [
   "UnitOption",
   "ValuesRead",
   "VocabularyName",
+  "Whole",
+  "WholeShown",
+  "WholeSize",
   "columnOf",
   "columnOfAddress",
   "compareText",
@@ -459,6 +467,7 @@ const EXPORTS = [
   "sameText",
   "searchCatalog",
   "showText",
+  "shownWhole",
   "start",
   "validateDraft",
   "valuesOf",
@@ -558,6 +567,11 @@ describe("src/api/index.ts", () => {
       declared("typed.ts", "walkWith"),
       declared("typed.ts", "refusalsOf"),
       declared("text.tsx", "memberIn"),
+      declared("text.tsx", "wholeJson"),
+      declared("text.tsx", "wholeText"),
+      declared("text.tsx", "wholeName"),
+      declared("text.tsx", "WholeValue"),
+      declared("text.tsx", "sizeOf"),
       declared("link.ts", "link"),
       declared("link.ts", "linkedOf"),
       declared("visible.ts", "visibleForm"),
@@ -608,6 +622,14 @@ describe("src/api/index.ts", () => {
     jsonOf: [
       "(value: BoxedJson): JsonShown | null",
       "a JSON value's tree (D462, R98): the server's own boxes, regrouped in the value's own order or by a map's keys, and the page's kinds and booleans, bounded; it reads no number of the value and gives no count of it",
+    ],
+    WholeSize: [
+      "({ whole }: { readonly whole: WholeValue; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
+      "a whole value's size (D464), as an element: a count the page made of the values and the characters it shows beside it, every one of them, never a server number",
+    ],
+    shownWhole: [
+      "(whole: WholeValue): WholeShown",
+      "what a whole value holds (D464), src/layout/'s alone by lint: a box the server sent, or a JSON value's tree as jsonOf gives it, with no rest; it reads no number of the value",
     ],
     optionsOf: [
       '(answer: Answered<"describe_dataset">): Options',
@@ -885,6 +907,14 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "({ refused }: { readonly refused: Refused; }): ReactElement<unknown, string | JSXElementConstructor<any>> | null",
     "a refusal's Retry-After (D430), as an element (a NUMBER_PINS row too): it reads no text of the refusals",
   ],
+  WholeSize: [
+    "({ whole }: { readonly whole: WholeValue; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
+    "a whole value's size (D464), as an element (a NUMBER_PINS row too): how many values and characters stand in the box after it, never a text of it",
+  ],
+  shownWhole: [
+    "(whole: WholeValue): WholeShown",
+    "what a whole value holds (D464), src/layout/'s alone by lint: the boxes the server sent, for Whole.tsx to show uncut (a NUMBER_PINS row too)",
+  ],
   showText: [
     "(text: ServerText): ReactElement<unknown, string | JSXElementConstructor<any>>",
     "the one door from a server text to the DOM (D428): an element whose props hold the box, never its text, rendering the visible form (D312) as the position's form asks",
@@ -907,6 +937,7 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:Num(): ReactElement (an unlisted library type)":
     "shows a server number by its exact source text (D430): its props hold the box, never its digits, which a module-private context hands to the digits as they render; a detached root's textContent reads them by deliberate code (D419's boundary; react-dom/client entry-only, D429)",
   "index.ts:RetryAfter(): ReactElement (an unlisted library type)": "a refusal's Retry-After in whole seconds (D430): a count the client parsed from a header, shown, never a server number",
+  "index.ts:WholeSize(): ReactElement (an unlisted library type)": "a whole value's size (D464): a count the page made of what it shows beside it, never a server number or a text",
   "index.ts:listOf().more: ReactElement (an unlisted library type)":
     "\"and N more\" for D312's lists alone (D430): a count the page made of the members the server sent, every one disclosed, never of a list §8.4 governs",
   "index.ts:showText(): ReactElement (an unlisted library type)":

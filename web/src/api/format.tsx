@@ -20,6 +20,7 @@
  *   `List` cannot show one list and count another. The page counts only what the server sent, every
  *   member of which is disclosed; a list the server cut itself (`tables`, with `tables_left_out`) is
  *   shown with the server's number through `Num`, never counted here.
+ * - **`WholeSize`** (D464): the size of a value shown whole, a count the page made of what it shows.
  * - **`RetryAfter`**: a refusal's `Retry-After`, in whole seconds, where the server gave one (D265,
  *   D422): the client's parse of the header, a count the page shows and never computes with.
  *
@@ -37,7 +38,7 @@ import { createContext, type ReactElement, useContext } from "react";
 import { entriesOf, type ServerNumber, type ServerText } from "./box";
 import type { components } from "./generated/openapi";
 import { countGlyphs, glyphsOf, LISTED, remainingOf } from "./numbers";
-import { sameText } from "./text";
+import { sameText, sizeOf, type Whole } from "./text";
 import type { Boxed, BoxedRefusals } from "./typed";
 
 /** A catalogue hit, as the typed answers give it. */
@@ -135,5 +136,21 @@ export function RetryAfter({ refused }: { readonly refused: Refused }): ReactEle
     <p className="retry">
       Try again after <bdi className="number">{countGlyphs(seconds)}</bdi> seconds (the server&apos;s Retry-After).
     </p>
+  );
+}
+
+/** A whole value's size (D464), said before a box that scrolls: how many values a JSON value holds, its
+ * lists and maps counted, and how many characters a text has, or a JSON value's texts and keys. */
+export function WholeSize({ whole }: { readonly whole: Whole }): ReactElement {
+  const { values, points } = sizeOf(whole);
+  return (
+    <>
+      {values === null ? null : (
+        <>
+          values: <bdi className="number">{countGlyphs(values)}</bdi>,{" "}
+        </>
+      )}
+      characters: <bdi className="number">{countGlyphs(points)}</bdi>
+    </>
   );
 }

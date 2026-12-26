@@ -563,9 +563,15 @@ const API_INTERNALS = [
   { module: "curator", names: ["createCurator"], owners: ["src/api/operator.ts"], message: "createCurator is operator.ts's alone: the page has one operator client (D423)." },
   {
     module: "box",
-    names: ["boxText", "boxMap"],
+    names: ["boxText"],
+    owners: ["src/api/typed.ts", "src/api/text.tsx"],
+    message: "boxText is typed.ts's alone, a server text made by the walk of an answer (D426), and text.tsx's, whose wholeName boxes the operator's own name (D464).",
+  },
+  {
+    module: "box",
+    names: ["boxMap"],
     owners: ["src/api/typed.ts"],
-    message: "boxText and boxMap are typed.ts's alone: a server text and a map of boxed keys are made by the walk of an answer (D426).",
+    message: "boxMap is typed.ts's alone: a map of boxed keys is made by the walk of an answer (D426).",
   },
   {
     module: "box",
@@ -607,9 +613,27 @@ const API_INTERNALS = [
   },
   {
     module: "text",
-    names: ["showText"],
+    names: ["showText", "shownWhole"],
     owners: ["src/api/index.ts"],
-    message: "showText, the one door from a server text to the DOM, is exported by the index alone, for src/layout/: no other module of src/api/ shows a text (D428).",
+    message: "showText, the one door from a server text to the DOM, and shownWhole, what a whole value holds, are exported by the index alone, for src/layout/: no other module of src/api/ shows a text (D428, D464).",
+  },
+  {
+    module: "text",
+    names: ["wholeJson", "wholeText"],
+    owners: ["src/api/writes.ts"],
+    message: "wholeJson and wholeText are writes.ts's alone: what a write would do is measured where the write is prepared, and no screen shows a value uncut anywhere else (D464).",
+  },
+  {
+    module: "text",
+    names: ["wholeName"],
+    owners: ["src/api/curator.ts"],
+    message: "wholeName is curator.ts's alone: the operator's own name is the one text shown whole that no answer carried (D464).",
+  },
+  {
+    module: "text",
+    names: ["sizeOf"],
+    owners: ["src/api/format.tsx"],
+    message: "sizeOf is format.tsx's alone: the one module that shows a number (D430, D464).",
   },
   {
     module: "visible",
@@ -679,13 +703,13 @@ const FORM_SYNTAX = [
  * The index's own file is not outside it: nothing imports itself. */
 const SHOW_MODULE = `(^|/)api(/index(\\.(${SPELLED.join("|")}))?)?$`;
 const SHOW =
-  "showText, the one door from a server text to the DOM, is src/layout/'s alone: a screen shows a text through Text, Ref, Segments or Option, which isolate it, mark it as data and set its form (D428).";
-const SHOW_PATTERNS = [{ regex: SHOW_MODULE, importNames: ["showText"], message: SHOW }];
+  "showText, the one door from a server text to the DOM, and shownWhole, what a whole value holds (D464), are src/layout/'s alone: a screen shows a text through Text, Ref, Segments, Option or Whole, which isolate it, mark it as data and set its form (D428).";
+const SHOW_PATTERNS = [{ regex: SHOW_MODULE, importNames: ["showText", "shownWhole"], message: SHOW }];
 
 /** `showText` from the index as a module of `src/api/` spells it (`.`, `./`, `./index`, with or without
  * an extension): every module of `src/api/` but the index itself (m4 of round 3 of #117: `SHOW_PATTERNS`
  * names the index by its directory, which a sibling does not write). */
-const API_INDEX_PATTERNS = [{ regex: `^\\.(/index(\\.(${SPELLED.join("|")}))?)?/?$`, importNames: ["showText"], message: SHOW }];
+const API_INDEX_PATTERNS = [{ regex: `^\\.(/index(\\.(${SPELLED.join("|")}))?)?/?$`, importNames: ["showText", "shownWhole"], message: SHOW }];
 
 /** The index as a dynamic import (`import("../api")`) or an import type that names the door
  * (`typeof import("../api").showText`), anywhere but the layout, where it reaches `showText` past the
@@ -693,7 +717,7 @@ const API_INDEX_PATTERNS = [{ regex: `^\\.(/index(\\.(${SPELLED.join("|")}))?)?/
  * door, and stays allowed: `tests/gates/typed.test.ts`.) @type {Restriction[]} */
 const SHOW_SYNTAX = [
   { selector: `ImportExpression[source.value=/${SHOW_MODULE.replaceAll("/", "\\/")}/i]`, message: SHOW },
-  { selector: `TSImportType[source.value=/${SHOW_MODULE.replaceAll("/", "\\/")}/i][qualifier.name='showText']`, message: SHOW },
+  { selector: `TSImportType[source.value=/${SHOW_MODULE.replaceAll("/", "\\/")}/i][qualifier.name=/^(showText|shownWhole)$/]`, message: SHOW },
 ];
 
 /** What the app may import of the router package, by specifier and name (D428): an allow-list, so

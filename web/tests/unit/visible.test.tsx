@@ -191,7 +191,9 @@ describe(`the visible form over every code point (list: Unicode ${UNIDATA_VERSIO
       expect(shown.container.textContent === expected, `plane ${String(start / step)}`).toBe(true);
       const spans = [...shown.container.querySelectorAll("span.escape")].map((span) => span.textContent);
       expect(spans).toEqual(points.filter((point) => LISTED[point] === 1).map(escape));
-      expect(shown.container.querySelectorAll("*").length).toBe(spans.length);
+      // Beside the escapes' spans, the groups of runs alone (D464): spans that say nothing of themselves.
+      const others = [...shown.container.querySelectorAll("*")].filter((element) => !(element.localName === "span" && element.attributes.length === 0));
+      expect(others.length).toBe(spans.length);
       shown.unmount();
     }
   });

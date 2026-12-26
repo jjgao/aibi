@@ -45,3 +45,21 @@
 .json .key {
   font-weight: bold;
 }
+
+/* A long value shown whole (D464, `Whole.tsx`): in a box that scrolls both ways, so that neither its
+ * length nor its depth moves what follows it off the page. Each level of a value keeps a width to be read
+ * in, however deep it stands: the box scrolls sideways rather than break its texts a letter a line. */
+.scrolls {
+  max-height: 20em;
+  overflow: auto;
+  border: 1px solid #767676;
+  padding: 0.5em;
+}
+.scrolls:focus-visible {
+  outline: 3px solid #1a56b0;
+  outline-offset: 1px;
+}
+.scrolls .json-list,
+.scrolls .json-map {
+  min-width: 12em;
+}

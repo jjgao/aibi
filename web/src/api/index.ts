@@ -57,7 +57,7 @@ export {
   valuesOf,
   type ValuesRead,
 } from "./typed";
-export { type Facet, type Listed, type Lists, type ListShown, listOf, NOT_READ, Num, type Refused, RetryAfter } from "./format";
+export { type Facet, type Listed, type Lists, type ListShown, listOf, NOT_READ, Num, type Refused, RetryAfter, WholeSize } from "./format";
 export { isPositive, isZero, largestOf, LISTED } from "./numbers";
-export { columnOf, columnOfAddress, compareText, holdsLineFeed, idOf, idOfAddress, isWhole, jsonOf, kindOf, memberOf, sameText, showText, type Choice, type ColumnId, type DatasetId, type GrammarName, type JsonShown, type Kind, type Member, type Role, type VocabularyName } from "./text";
+export { columnOf, columnOfAddress, compareText, holdsLineFeed, idOf, idOfAddress, isWhole, jsonOf, kindOf, memberOf, sameText, showText, shownWhole, type Choice, type ColumnId, type DatasetId, type GrammarName, type JsonShown, type Kind, type Member, type Role, type VocabularyName, type Whole, type WholeShown } from "./text";
 export { countDraft, optionsOf, runDraft, validateDraft, type CohortDraft, type Draft, type LeafDraft, type Option, type Options, type UnitOption } from "./document";

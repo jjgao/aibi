@@ -1,0 +1,356 @@
+/**
+ * A value shown whole (D464): `wholeJson` and `wholeText` measure a value and give `null` over a bound, and
+ * `src/layout/Whole.tsx` shows all of one that has none left out. The oracle reads the page back: from the
+ * roles, the classes and the words of the DOM alone it writes the value the page says, which must be the
+ * value given, its texts in the visible form an own function here escapes. The bounds are written here and
+ * held to the server's own limits, read from `limits.py`.
+ *
+ * Mutants: a text or a key cut at 2,000 code points; a value cut at 200 values or 8 levels; each bound one
+ * more or one less; keys not counted; UTF-16 units counted; a list at the 65th level taken; a value over a
+ * bound shown in part; a number or a `null` counted as no value; a long value outside its box, or a box with
+ * no name, no size or no stop of the tab key's; the size of another value; the runs of a text ungrouped, or
+ * grouped once where two levels are needed; a `Whole` forged.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import type { BoxedJson } from "../../src/api";
+import { boxText } from "../../src/api/box";
+import { decode } from "../../src/api/decode";
+import { FORGED_WHOLE, GROUP, shownWhole, sizeOf, wholeJson, wholeName, wholeText, WholeValue as Held } from "../../src/api/text";
+import { walkWith } from "../../src/api/typed";
+import { Json } from "../../src/layout/Json";
+import { Ref, Text } from "../../src/layout/Text";
+import { Whole } from "../../src/layout/Whole";
+import { HOSTILE, isUnsafe } from "./injection";
+import { render } from "./render";
+
+/** The server's own limits. */
+const LIMITS = readFileSync(path.join(import.meta.dirname, "../../../server/src/aibi/core/schema/limits.py"), "utf8");
+
+/** A constant of `limits.py`: a product of whole numbers. */
+function limit(name: string): number {
+  const written = new RegExp(`^${name} = ([0-9_* ]+)$`, "mu").exec(LIMITS)?.[1];
+  if (written === undefined) {
+    throw new Error(`no ${name}`);
+  }
+  return written.split("*").reduce((product, factor) => product * Number(factor.replaceAll("_", "").trim()), 1);
+}
+
+/** A JSON text as the walk boxes it. */
+function box(json: string): BoxedJson {
+  const found = walkWith({ shapes: {} }, { t: "json" }, decode(json));
+  if (!found.ok) {
+    throw new Error("does not walk");
+  }
+  return found.value as BoxedJson;
+}
+
+const whole = (value: unknown): Held | null => wholeJson(box(JSON.stringify(value)));
+
+function made(value: unknown): Held {
+  const found = whole(value);
+  if (found === null) {
+    throw new Error("over a bound");
+  }
+  return found;
+}
+
+/** The visible form of a text, written again here: each unsafe code point escaped, nothing cut. */
+function visible(text: string): string {
+  return Array.from(text.replaceAll("\r\n", "\n"))
+    .map((point) => {
+      const code = point.codePointAt(0) ?? 0;
+      if (!isUnsafe(code)) {
+        return point;
+      }
+      const hex = code.toString(16);
+      return code < 0x100 ? `\\x${hex.padStart(2, "0")}` : code < 0x10000 ? `\\u${hex.padStart(4, "0")}` : `\\U${hex.padStart(8, "0")}`;
+    })
+    .join("");
+}
+
+/** A value with its texts and keys in the visible form, a map as its members sorted by key: what the page says. */
+type Said = string | { readonly word: string } | { readonly number: string } | { readonly list: readonly Said[] } | { readonly map: readonly (readonly [string, Said])[] };
+
+function saying(value: unknown): Said {
+  if (typeof value === "string") {
+    return visible(value);
+  }
+  if (typeof value === "number") {
+    return { number: JSON.stringify(value) };
+  }
+  if (Array.isArray(value)) {
+    return { list: value.map(saying) };
+  }
+  if (typeof value === "object" && value !== null) {
+    return {
+      map: Object.entries(value)
+        .sort(([one], [two]) => (one < two ? -1 : 1))
+        .map(([key, member]) => [visible(key), saying(member)] as const),
+    };
+  }
+  return { word: String(value) };
+}
+
+/** What the page says at an element that holds one value, read from the DOM alone. */
+function read(nodes: readonly Node[]): Said {
+  const elements = nodes.filter((node): node is Element => node instanceof Element);
+  const [first] = elements;
+  if (first === undefined) {
+    throw new Error("nothing is said");
+  }
+  if (first.classList.contains("string")) {
+    const texts = first.querySelectorAll("bdi.data");
+    expect(texts).toHaveLength(1);
+    expect(first.textContent).toBe(`"${texts[0]?.textContent ?? ""}"`);
+    return texts[0]?.textContent ?? "";
+  }
+  if (first.classList.contains("number")) {
+    return { number: first.textContent };
+  }
+  expect(first.className).toBe("word");
+  const container = elements[1];
+  if (container === undefined) {
+    const word = first.textContent;
+    return word === "an empty list" ? { list: [] } : word === "an empty map" ? { map: [] } : { word };
+  }
+  const items = [...container.children];
+  expect(items.length).toBeGreaterThan(0);
+  expect(items.every((item) => item.getAttribute("role") === "listitem")).toBe(true);
+  if (container.classList.contains("json-list")) {
+    return { list: items.map((item) => read([...item.childNodes])) };
+  }
+  expect(container.className).toBe("json-map");
+  return {
+    map: items.map((item) => {
+      const [key, colon, ...value] = [...item.childNodes];
+      expect(key instanceof Element ? key.className : "").toBe("key");
+      expect(colon?.textContent).toBe(": ");
+      return [key?.textContent ?? "", read(value)] as const;
+    }),
+  };
+}
+
+/** What a whole value says on the page. */
+async function said(value: unknown): Promise<{ readonly said: Said; readonly container: Element }> {
+  const { container } = await render(<Whole value={made(value)} box="value" />);
+  const json = container.querySelector(".json");
+  if (json === null) {
+    throw new Error("no value");
+  }
+  return { said: read([...json.childNodes].filter((node) => !(node instanceof Element && node.classList.contains("note")))), container };
+}
+
+/** Lists one inside another, `depth` of them, `inner` in the innermost. */
+const nested = (depth: number, inner: string): string => `${"[".repeat(depth)}${inner}${"]".repeat(depth)}`;
+
+/** A small generator of the test's own (a linear congruence): the same values on every run. */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 48_271) % 2_147_483_647;
+    return state / 2_147_483_647;
+  };
+}
+
+function value(next: () => number, depth: number): unknown {
+  const pick = Math.floor(next() * (depth === 0 ? 5 : 8));
+  const text = (): string => (next() < 0.2 ? (HOSTILE[Math.floor(next() * HOSTILE.length)]?.text ?? "") : "abc \n".repeat(Math.floor(next() * 3)) + String(Math.floor(next() * 1000)));
+  switch (pick) {
+    case 0:
+      return null;
+    case 1:
+      return next() < 0.5;
+    case 2:
+      return Math.floor(next() * 1e6) / 8;
+    case 3:
+    case 4:
+      return text();
+    case 5:
+    case 6:
+      return Array.from({ length: Math.floor(next() * 6) }, () => value(next, depth - 1));
+    default:
+      return Object.fromEntries(Array.from({ length: Math.floor(next() * 6) }, () => [text(), value(next, depth - 1)]));
+  }
+}
+
+describe("all of a value is on the page", () => {
+  it("random values, hostile texts and keys among them, read back from the DOM", async () => {
+    const next = random(464);
+    let values = 0;
+    for (let round = 0; round < 400; round += 1) {
+      const one = value(next, 5);
+      const shown = await said(one);
+      expect(shown.said).toEqual(saying(one));
+      values += sizeOf(made(one)).values ?? 0;
+    }
+    expect(values).toBeGreaterThan(1000);
+  });
+
+  it("what the form beside others cuts: 1,000 values, 40 levels, a text and a key of 5,000 code points", async () => {
+    for (const one of [Array.from({ length: 1000 }, (_, index) => index), JSON.parse(nested(40, '"deep"')) as unknown, { a: "x".repeat(5000), ["k".repeat(5000)]: ["last"] }, Array.from({ length: 300 }, () => "0123456789")]) {
+      const shown = await said(one);
+      expect(shown.said).toEqual(saying(one));
+      expect(shown.container.textContent).not.toContain("not shown");
+      expect(shown.container.querySelector(".cut, .rest")).toBe(null);
+      // The control: the form beside others leaves some of it out.
+      const beside = await render(<Json value={box(JSON.stringify(one))} />);
+      expect(beside.container.querySelector(".cut, .rest")).not.toBe(null);
+    }
+  }, 60_000);
+
+  it("a text: whole, in its line, in a block where it holds a line feed or stands apart, each hostile one escaped", async () => {
+    for (const { text } of [...HOSTILE, { text: "a\r\nb" }, { text: "" }, { text: "x".repeat(10_000) }]) {
+      const held = wholeText(boxText(text));
+      expect(held).not.toBe(null);
+      if (held !== null) {
+        const { container } = await render(<Whole value={held} box="text" />);
+        expect(container.querySelector("bdi.data")?.textContent).toBe(visible(text));
+        expect(container.querySelectorAll(".block").length).toBe(text.includes("\n") ? 1 : 0);
+        const apart = await render(<Whole value={held} box="evidence" apart />);
+        expect(apart.container.querySelectorAll("bdi.data")).toHaveLength(1);
+        expect(apart.container.querySelector("bdi.data")?.textContent).toBe(visible(text));
+        expect(apart.container.querySelectorAll(".block, .scrolls").length).toBe(1);
+      }
+    }
+  });
+});
+
+describe("the bounds", () => {
+  it("are the server's: a value of 64 KiB of JSON, 64 lists and maps one inside another", () => {
+    const bytes = limit("MAX_PROPOSAL_BYTES");
+    const levels = limit("MAX_DEPTH");
+    expect([bytes, levels]).toEqual([65_536, 64]);
+    // The most values 64 KiB of JSON can hold: a list of one-digit numbers.
+    const most = `[${Array.from({ length: (bytes - 2) / 2 }, () => "0").join(",")}]`;
+    expect(Buffer.byteLength(most)).toBeLessThanOrEqual(bytes);
+    expect(wholeJson(box(most))).not.toBe(null);
+    // The most code points: one text.
+    expect(whole("x".repeat(bytes - 2))).not.toBe(null);
+    expect(wholeJson(box(nested(levels, "0")))).not.toBe(null);
+    expect(wholeJson(box(nested(levels, "")))).not.toBe(null);
+  });
+
+  it.each([
+    ["values, the list itself among them", (n: number) => `[${Array.from({ length: n - 1 }, () => "null").join(",")}]`, 32_768],
+    ["values of maps", (n: number) => `[${Array.from({ length: (n - 2) / 2 }, () => '{"":0}').join(",")},1]`, 32_768],
+    ["code points of a text", (n: number) => JSON.stringify("a".repeat(n)), 65_536],
+    ["code points outside the BMP, one each", (n: number) => JSON.stringify("\u{1f600}".repeat(n)), 65_536],
+    ["code points of keys and of what they name", (n: number) => JSON.stringify({ ["k".repeat(40_000)]: "v".repeat(n - 40_000) }), 65_536],
+    ["code points of many texts", (n: number) => JSON.stringify(["a".repeat(30_000), "b".repeat(30_000), "c".repeat(n - 60_000)]), 65_536],
+    ["lists one inside another, a number in the innermost", (n: number) => nested(n, "7"), 64],
+    ["lists one inside another, the innermost empty", (n: number) => nested(n, ""), 64],
+    ["maps one inside another", (n: number) => `${'{"a":'.repeat(n)}1${"}".repeat(n)}`, 64],
+  ])("%s: at the bound, whole; one more, not offered", (_what, json, bound) => {
+    const step = _what === "values of maps" ? 2 : 1;
+    expect(wholeJson(box(json(bound)))).not.toBe(null);
+    expect(wholeJson(box(json(bound + step)))).toBe(null);
+  });
+
+  it("a text's own bound, and a much longer text is refused", () => {
+    expect(wholeText(boxText("a".repeat(65_536)))).not.toBe(null);
+    expect(wholeText(boxText("a".repeat(65_537)))).toBe(null);
+    expect(wholeText(boxText("a".repeat(1_000_000)))).toBe(null);
+    expect(wholeText(boxText("\u{1f600}".repeat(65_537)))).toBe(null);
+  });
+});
+
+describe("a long one stands in a box that scrolls", () => {
+  it.each([
+    ["200 values", Array.from({ length: 199 }, () => 0), false, "200", "0"],
+    ["201 values", Array.from({ length: 200 }, () => 0), true, "201", "0"],
+    ["2,000 code points, keys and texts", { ["k".repeat(1000)]: "v".repeat(1000) }, false, "2", "2000"],
+    ["2,001 code points", { ["k".repeat(1000)]: "v".repeat(1001) }, true, "2", "2001"],
+    ["8 levels", JSON.parse(nested(7, "0")) as unknown, false, "8", "0"],
+    ["9 levels", JSON.parse(nested(8, "0")) as unknown, true, "9", "0"],
+  ])("%s", async (_what, one, long, values, characters) => {
+    const { container } = await render(<Whole value={made(one)} box="value" />);
+    const scrolls = container.querySelectorAll(".scrolls");
+    expect(scrolls).toHaveLength(long ? 1 : 0);
+    if (long) {
+      const [found] = scrolls;
+      expect(found?.getAttribute("tabindex")).toBe("0");
+      expect(found?.getAttribute("role")).toBe("group");
+      expect(found?.getAttribute("aria-label")).toBe("the whole value, in a box that scrolls");
+      expect(found?.querySelector(".json")).not.toBe(null);
+      // Its size stands before it.
+      expect(found?.previousElementSibling?.textContent).toBe(`Long: values: ${values}, characters: ${characters}. All of it is in this box, which scrolls.`);
+    }
+  });
+
+  it("a text's: over 2,000 code points, its size in characters alone, one box and no block around a passage", async () => {
+    for (const [length, long] of [[2000, false], [2001, true]] as const) {
+      const held = wholeText(boxText("e".repeat(length)));
+      expect(held).not.toBe(null);
+      if (held !== null) {
+        const { container } = await render(<Whole value={held} box="evidence" apart />);
+        expect(container.querySelectorAll(".scrolls")).toHaveLength(long ? 1 : 0);
+        expect(container.querySelectorAll(".block")).toHaveLength(long ? 0 : 1);
+        if (long) {
+          expect(container.querySelector(".size")?.textContent).toBe("Long: characters: 2001. All of it is in this box, which scrolls.");
+          expect(container.querySelector(".scrolls")?.getAttribute("aria-label")).toBe("the whole evidence, in a box that scrolls");
+        }
+      }
+    }
+  });
+});
+
+describe("the runs of a text stand in groups (a browser's time over a <bdi> grows with the square of its children)", () => {
+  /** The most child nodes of an element of a text's isolate, the isolate among them. */
+  const most = (container: Element): number => Math.max(...[...container.querySelectorAll("bdi.data, bdi.data *")].map((element) => element.childNodes.length));
+
+  it("no element of the whole form has more than 256 children, however the text alternates", async () => {
+    expect(GROUP).toBe(256);
+    for (const [text, runs] of [
+      ["a\u007f".repeat(32_768), 65_536],
+      ["a\u007f".repeat(128), 256],
+      [`${"a\u007f".repeat(128)}a`, 257],
+    ] as const) {
+      const held = wholeText(boxText(text));
+      expect(held).not.toBe(null);
+      if (held !== null) {
+        const { container } = await render(<Whole value={held} box="text" />);
+        expect(container.querySelectorAll(".escape")).toHaveLength(Math.floor(runs / 2));
+        expect(container.querySelector("bdi.data")?.textContent).toBe(visible(text));
+        expect(most(container)).toBe(runs > 256 ? 256 : runs);
+      }
+    }
+  }, 120_000);
+
+  it("a longer one still, past the whole form's bound (a pointer, a data token): groups of groups; and the cut form's", async () => {
+    const pairs = 256 * 256;
+    const ref = await render(<Ref value={boxText("a\u007f".repeat(pairs))} />);
+    expect(ref.container.querySelectorAll(".escape")).toHaveLength(pairs);
+    expect(most(ref.container)).toBe(256);
+    const cut = await render(<Text value={boxText("a\u007f".repeat(1500))} />);
+    expect(cut.container.querySelector("bdi.data")?.textContent).toBe(`${visible("a\u007f".repeat(1000))}…`);
+    expect(most(cut.container)).toBe(256);
+  }, 120_000);
+});
+
+describe("a whole value is made by its measure alone", () => {
+  it("not by hand, by a copy or by a proxy, and it shows nothing of itself", () => {
+    const held = made([1, "two"]);
+    expect(Held.holds(held)).toBe(true);
+    expect(Object.isFrozen(held)).toBe(true);
+    expect(Reflect.ownKeys(held)).toEqual([]);
+    const Loose = Held as unknown as new (...given: readonly unknown[]) => unknown;
+    expect(() => new Loose(Symbol("aibi.whole"), { kind: "text" }, {})).toThrow(FORGED_WHOLE);
+    for (const forged of [Object.assign({}, held), Object.create(held) as object, new Proxy(held, {}), {}, null]) {
+      expect(Held.holds(forged)).toBe(false);
+      expect(() => shownWhole(forged as Held)).toThrow(TypeError);
+    }
+  });
+
+  it("the operator's own name, whole", async () => {
+    const held = wholeName("Ada\u202e \u{1f600}");
+    expect(held).not.toBe(null);
+    if (held !== null) {
+      const { container } = await render(<Whole value={held} box="text" />);
+      expect(container.textContent).toBe("Ada\\u202e \u{1f600}");
+    }
+  });
+});

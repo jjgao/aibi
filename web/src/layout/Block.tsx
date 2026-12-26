@@ -35,11 +35,11 @@ export function Lined({ value, whole = false }: { readonly value: ServerText; re
   );
 }
 
-/** A free text, in a block of its own. */
-export function Passage({ value }: { readonly value: ServerText }): ReactElement {
+/** A free text, in a block of its own; `whole`, uncut (`Whole.tsx`'s, D464). */
+export function Passage({ value, whole = false }: { readonly value: ServerText; readonly whole?: boolean }): ReactElement {
   return (
     <span className="block" role="group" aria-label="text from the data">
-      <Text value={value} />
+      {whole ? <Ref value={value} /> : <Text value={value} />}
     </span>
   );
 }
