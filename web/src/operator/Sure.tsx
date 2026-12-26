@@ -130,7 +130,7 @@ export const UNSENT = {
     busy: BUSY,
     spent: "Not sent: a take-over was sent from this reading of the dataset already. Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
     locked: LOCKED,
-    refused: "Not sent: the session is not one this page can send back. Read the dataset again, and take the session over from there.",
+    refused: "Not sent: the session is not one this page can send back, or a write to the dataset has ended since it was asked for. Read the dataset again, and take the session over from there.",
   },
   discard: {
     busy: BUSY,

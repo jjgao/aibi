@@ -19,7 +19,7 @@
  * refusal; one dropped at another refusal, at a write not made, or by a state read; `held` that compares the
  * session or the draft alone; a clock that ticks when a request leaves, at a read, or not at an unknown; a
  * reading stamped as it is answered and not as it is asked for; `behind` for a reading of an earlier era; a
- * node sent twice.
+ * node sent twice; a take-over, or a discard, sent from a reading of before a write.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -136,7 +136,7 @@ function told(model: Model, step: Step): Told {
       if (!taking && !isHeld(model, reading)) {
         return quiet({}, "unsent not-held");
       }
-      if (!taking && isBehind(model, reading)) {
+      if (isBehind(model, reading)) {
         return quiet({}, "unsent behind");
       }
       const { end } = step;
@@ -423,7 +423,7 @@ describe("while a write is out", () => {
     expect([mine, other].map((node) => [client.held(node), client.behind(node)])).toEqual([[true, true], [true, true]]);
   });
 
-  it("a take-over lost only after a lock drops nothing of the session taken over since", async () => {
+  it("a take-over lost only after a lock drops nothing of the session given since, and no other is sent until its end", async () => {
     const client = createCurator();
     let lose: (error: Error) => void = () => undefined;
     let first = true;
@@ -435,7 +435,7 @@ describe("while a write is out", () => {
           lose = reject;
         });
       }
-      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/take-over") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(2) }) : reply(200, stateBody(MINE));
+      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/session/open") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(2) }) : reply(200, stateBody(MINE));
     };
     const read = async (): Promise<JsonOut> => ((await client.dataset("orchard")) as { body: Record<string, JsonOut> }).body["session"] ?? null;
     await client.unlock(TOKEN, "Ada");
@@ -445,7 +445,9 @@ describe("while a write is out", () => {
     });
     client.forget();
     await client.unlock(TOKEN, "Ada");
-    expect(await client.takeOver(await read())).toEqual({ kind: "done" });
+    // It is out still, whatever the lock was: a state read now is of before its end.
+    expect(await client.takeOver(await read())).toEqual({ kind: "unsent", why: "behind" });
+    expect((await client.open("orchard")).kind).toBe("answer");
     lose(new TypeError("lost"));
     expect(await out).toEqual({ kind: "unknown" });
     expect(client.held(await read())).toBe(true);

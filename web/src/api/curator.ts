@@ -1048,6 +1048,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (spent.has(node)) {
         return { kind: "unsent", why: "spent" };
       }
+      if (isBehind(session)) {
+        return { kind: "unsent", why: "behind" };
+      }
       spent.add(node);
       const commit = (verdict: Verdict, body: JsonOut): void => {
         const hold = verdict.kind === "done" ? holdOf(body) : null;
