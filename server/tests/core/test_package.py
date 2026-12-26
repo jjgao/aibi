@@ -2,6 +2,7 @@ import ast
 import importlib.util
 import os
 import re
+import string
 import subprocess
 import tomllib
 from importlib.metadata import version
@@ -379,18 +380,28 @@ def _leg_paths(tests: str, server: Path = SERVER) -> tuple[list[tuple[str, list[
     module that the job never runs. A path is therefore held to a closed grammar that both read
     alike, and anything else is refused before it is expanded: the characters ``A-Z a-z 0-9 _ . /
     -``, a ``*`` that is never beside another, and a class ``[x-y]`` of one ascending range of
-    lowercase letters or of digits; and it does not begin with ``-`` (an option). A match through
-    a name that begins with a dot is dropped, since bash's ``*`` does not match one."""
+    lowercase letters or of digits; it does not begin with ``-`` (an option), and no component of
+    it is empty, ``.`` or ``..`` (pathlib drops one bash keeps). As in bash, a name that begins
+    with a dot is matched only by a component that begins with one."""
     paths: list[tuple[str, list[str]]] = []
     found: list[str] = []
     for path in tests.split():
         ascending = all(low < high for low, high in re.findall(r"\[(.)-(.)\]", path))
-        if path.startswith("-") or not PATH.fullmatch(path) or not ascending:
+        parts = path.split("/")
+        plain = not {"", ".", ".."} & set(parts)
+        if path.startswith("-") or not PATH.fullmatch(path) or not ascending or not plain:
             found.append(f"a leg is given {path}, which bash and pathlib may not read alike")
             continue
         matched = [one.relative_to(server).as_posix() for one in sorted(server.glob(path))]
-        hidden = [one for one in matched if any(part[0] == "." for part in one.split("/"))]
-        paths.append((path, [one for one in matched if one not in hidden]))
+        read = [
+            one
+            for one in matched
+            if all(
+                part.startswith(".") or not name.startswith(".")
+                for part, name in zip(parts, one.split("/"), strict=True)
+            )
+        ]
+        paths.append((path, read))
     return paths, found
 
 
@@ -408,8 +419,10 @@ def _core_violations(ci: str) -> list[str]:
         found.append("the shards are not numbered 1 to n")
     given: list[str] = []
     for shard in shards:
-        if set(shard) != {"shard", "tests"} or not str(shard["tests"]).split():
+        if set(shard) != {"shard", "tests"}:
             found.append(f"a shard is not a number and its tests: {sorted(shard)}")
+        if not str(shard.get("tests", "")).split():
+            found.append("a shard has no tests")
         paths, wrong = _leg_paths(str(shard.get("tests", "")))
         found += wrong
         given += [path for path, _ in paths]
@@ -431,6 +444,43 @@ def test_every_core_test_runs_in_exactly_one_shard() -> None:
     assert not list(core.glob("*_test.py"))
     # A directory named test_* would be run by the top-level glob's shard and by its own unit.
     assert not [directory for directory in core.glob("test_*") if directory.is_dir()]
+
+
+CORE_LAST = "            tests: tests/core/catalog tests/core/api tests/core/store\n"
+CORE_FIRST = (
+    "      matrix:\n        include:\n          - shard: 1\n            tests: tests/core/analyses"
+)
+CORE_MUTANTS = {
+    "a shard excluded": (
+        CORE_FIRST,
+        CORE_FIRST.replace("include:", "exclude:\n          - shard: 2\n        include:"),
+        "the matrix has keys beyond its shards",
+    ),
+    "a shard numbered again": (
+        "          - shard: 4\n" + CORE_LAST,
+        "          - shard: 3\n" + CORE_LAST,
+        "the shards are not numbered 1 to n",
+    ),
+    "the shards cancel each other": (
+        "    timeout-minutes: 40\n    strategy:\n      fail-fast: false\n",
+        "    timeout-minutes: 40\n    strategy:\n      fail-fast: true\n",
+        "the matrix is not one whose shards all run",
+    ),
+    "an empty shard, which would run pytest's own testpaths": (
+        CORE_LAST,
+        CORE_LAST + '          - shard: 5\n            tests: ""\n',
+        "a shard has no tests",
+    ),
+}
+"""Each way the core shards' matrix could drift, as ``LEG_MUTANTS``."""
+
+
+@pytest.mark.parametrize("name", list(CORE_MUTANTS))
+def test_the_check_of_the_core_shards_notices_each_way_their_matrix_drifts(name: str) -> None:
+    old, new, expected = CORE_MUTANTS[name]
+    ci = CI.read_text()
+    assert ci.count(old) == 1
+    assert expected in _core_violations(ci.replace(old, new))
 
 
 LEG_RUNS = {
@@ -655,6 +705,18 @@ UNREAD = {
     "a tilde": ("~/", "test_*.py"),
     "a variable": ("$HOME/", "test_*.py"),
     "a quote": ("", "'test_*.py'"),
+    "a comment sign": ("", "test_#.py"),
+    "a semicolon": ("", "test_;.py"),
+    "an ampersand": ("", "test_&.py"),
+    "a pipe": ("", "test_|.py"),
+    "parentheses": ("", "test_(a).py"),
+    "a backslash": ("", "test_\\*.py"),
+    "a backquote": ("", "test_`a`.py"),
+    "a dot component": ("./", "test_*.py"),
+    "a last dot component": ("", "test_*.py/."),
+    "a parent component": ("../", "test_*.py"),
+    "an empty component": ("/", "test_*.py"),
+    "a last slash": ("", "test_*.py/"),
 }
 """Paths outside the grammar of a leg's, as a directory to put after the job's and a name."""
 LEG_PATHS = {
@@ -684,6 +746,63 @@ def test_a_leg_s_path_matches_no_hidden_name(tmp_path: Path) -> None:
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).touch()
     assert _leg_paths("*/*.py", tmp_path) == ([("*/*.py", ["seen/test_b.py"])], [])
+
+
+TREE_NAMES = (
+    "a/test_b.py",
+    "a/test_B.py",
+    "a/Test_c.py",
+    "a/test_2.py",
+    "a/.test_h.py",
+    "a/b/test_e.py",
+    "A/test_a.py",
+    ".h/test_a.py",
+    "d/test_d.py/test_f.py",
+    "n1/test_g.py",
+    "test_top.py",
+)
+"""Files with hidden, upper-case and digit names, and a directory named as a module."""
+
+
+def _patterns() -> list[str]:
+    """Paths made of a few components each, and every printable character put in one."""
+    directories = ["a", "A", ".h", "d", "n1", "*", ".*", "a*", "*1", "[a-b]", "n[0-9]", ".", ".."]
+    names = [
+        *("test_b.py", "test_B.py", ".test_h.py", "test_d.py", "b", "*", ".*", "*.py"),
+        *("test_*.py", "test_[0-9].py", "test_[a-z].py", "[a-z]*", "*/*.py", ".", ""),
+    ]
+    found = [*names, *(f"{directory}/{name}" for directory in directories for name in names)]
+    for character in string.printable:
+        if not character.isspace():
+            found += [f"{character}a/test_*.py", f"a/test_*{character}", f"a/{character}"]
+    return found
+
+
+def test_every_path_the_grammar_accepts_is_expanded_as_bash_expands_it(tmp_path: Path) -> None:
+    """``_leg_paths`` against bash itself: each accepted path, unquoted in a command as the job
+    writes it, gives the files the holder counts, and leaves the rest of the command."""
+    for name in TREE_NAMES:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).touch()
+    accepted = 0
+    for pattern in _patterns():
+        paths, refused = _leg_paths(pattern, tmp_path)
+        if refused or not paths:
+            continue
+        accepted += 1
+        ran = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c", f"printf '%s\\0' {pattern} END"],
+            cwd=tmp_path,
+            env={"PATH": os.environ["PATH"], "LC_ALL": "C.UTF-8"},
+            capture_output=True,
+            check=False,
+        )
+        words = ran.stdout.decode().split("\0")
+        assert words[-2:] == ["END", ""], pattern
+        # A word bash matched nothing for is left as it was written, and names no file.
+        given = sorted(word for word in words[:-2] if (tmp_path / word).exists())
+        assert [(pattern, sorted(paths[0][1]))] == [(pattern, given)]
+    assert accepted > 200
 
 
 def _names_alone(tmp_path: Path) -> Path:
@@ -809,11 +928,29 @@ BY_HAND = {"measurement"}
 
 
 def _marks(source: str) -> set[str]:
-    """The markers a module's source names as ``mark.<name>``, on itself or on a test."""
+    """The markers a module's source names as ``<mark>.<name>``, on itself or on a test, where
+    ``<mark>`` is ``pytest.mark`` or a name an import or an assignment binds to it. A marker
+    reached by ``getattr`` or through another module is not seen."""
+    nodes = list(ast.walk(ast.parse(source)))
+    bound = {
+        alias.asname or alias.name
+        for node in nodes
+        if isinstance(node, ast.ImportFrom) and node.module == "pytest"
+        for alias in node.names
+        if alias.name == "mark"
+    }
+    bound |= {
+        target.id
+        for node in nodes
+        if isinstance(node, ast.Assign) and ast.unparse(node.value).endswith(".mark")
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
     return {
         node.attr
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Attribute) and ast.unparse(node.value).split(".")[-1] == "mark"
+        for node in nodes
+        if isinstance(node, ast.Attribute)
+        and (ast.unparse(node.value).split(".")[-1] == "mark" or ast.unparse(node.value) in bound)
     }
 
 
@@ -836,10 +973,11 @@ def _unrun_marked(ci: str, modules: dict[str, str]) -> list[str]:
                 run_under.setdefault(given[2], set()).update(
                     one for _, matched in paths for one in matched
                 )
+    run_by_a_job = _deselected() - BY_HAND
     return [
         f"{module}: no job runs it with -m {marker}"
         for module, source in modules.items()
-        for marker in sorted(_marks(source) & (_deselected() - BY_HAND))
+        for marker in sorted(_marks(source) & run_by_a_job)
         if not any(
             module == path or module.startswith(f"{path}/") for path in run_under.get(marker, ())
         )
@@ -872,6 +1010,16 @@ def test_every_module_with_a_deselected_marker_is_run_under_it() -> None:
             "tests/packs/onco/test_moved.py",
             "@pytest.mark.mutation\ndef test_a(): ...\n",
             "mutation",
+        ),
+        (
+            "tests/core/test_moved.py",
+            "from pytest import mark as m\npytestmark = m.domain\n",
+            "domain",
+        ),
+        (
+            "tests/core/test_moved.py",
+            "import pytest\nm = pytest.mark\npytestmark = m.domain\n",
+            "domain",
         ),
     ],
 )
