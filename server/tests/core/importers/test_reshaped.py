@@ -23,9 +23,9 @@ from aibi.core.schema.loading import load_document
 from aibi.core.schema.pack_api import ImportResult, cell_digest
 from aibi.core.store import statistics
 from aibi.core.store.build import Layout
-from aibi.core.store.changes import draft_changes
+from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.sessions import change, open_session, publish
+from aibi.core.store.sessions import change, open_session, publish, take_over
 from aibi.core.store.sources import SourceValue, TextSource, TypedSource
 from aibi.core.store.store import Store
 
@@ -680,6 +680,41 @@ def test_a_change_to_what_the_importer_owns_is_refused(
     store: Store, orchard: str, edit: dict[str, Any], code: str
 ) -> None:
     assert code in _change_codes(store, orchard, edit)
+    accepted, shown = _accept_refused(store, edit)
+    assert any(found.startswith(f"{code} /draft/") for found in accepted)
+    # Its preview refuses the same (D466), but for what the gate finds in the data.
+    in_the_data = edit.get("pointer") == "/fields/permissible_values"
+    assert shown == ([] if in_the_data else accepted)
+
+
+def _accept_refused(store: Store, edit: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """What an accept of a proposal of the edit is refused for, and what its preview is (D466), as
+    code and place; the proposal is stored as one made under other rules would be."""
+    session = store.db.open_session_of("d")
+    assert session is not None
+    with store.db.transaction() as db:
+        number = store.db.add_proposal(
+            db,
+            dataset="d",
+            release=session.base,
+            descriptor=edit["descriptor"],
+            pointer=edit.get("pointer", ""),
+            value=edit.get("value"),
+            proposer="agent:helper",
+            evidence=None,
+            at="2026-01-01T00:00:00Z",
+            remove=edit["op"] != "set",
+        )
+    handle = take_over(store, "d", ADA).handle
+    request = ChangeRequest.model_validate({"edits": [{"op": "accept", "proposal": number}]})
+    with pytest.raises(EditRefused) as accepted:
+        change(store, "d", handle, session.draft, request, ADA)
+    shown: list[str] = []
+    try:
+        accept_preview(store, "d", session.draft, number, ADA)
+    except EditRefused as refused:
+        shown = [f"{found.code} {found.path}" for found in refused.refusals]
+    return [f"{found.code} {found.path}" for found in accepted.value.refusals], shown
 
 
 def test_removing_the_relationship_into_a_reshaped_table_is_refused(
