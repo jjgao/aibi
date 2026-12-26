@@ -64,7 +64,10 @@ def test_secrets_are_nowhere_but_where_they_belong(
     state_file = state / "aibi" / "sessions.json"
     assert first in state_file.read_text()
     assert run("session", "set", "d", "sites", "/label", "--text", "Sites") == 0
+    assert run("session", "preview", "d", "1") == 0
+    assert run("--json", "session", "preview", "d", "1") == 0
     assert run("session", "accept", "d", "1") == 0
+    assert run("session", "preview", "d", "1") == 1
     assert run("session", "publish", "d") == 0
     assert run("session", "take-over", "d") == 1
     assert run("session", "open", "d", "--show-handle") == 0
@@ -88,11 +91,18 @@ def test_secrets_are_nowhere_but_where_they_belong(
     handles.append(opened["handle"])
     stale = server.change("d", {**opened, "handle": handles[0]}, {"op": "accept", "proposal": 2})
     malformed = server.change("d", {**opened, "handle": opened["handle"] + "x"})
+    accept = {"op": "accept", "proposal": 2, "content": "sha256:" + "0" * 64}
+    rewritten = server.change("d", opened, accept)
+    path = "/operator/datasets/d/session/proposals/{}?draft=" + opened["draft"]
+    unknown = server.get(path.format(999))
+    refused_open = server.post(
+        "/operator/datasets/d/session/open", {"release": "sha256:" + "0" * 64}
+    )
     wrong = server.client.get(
         "/operator/datasets", headers={"Authorization": f"Bearer {new_token()}"}
     )
     erased = server.post("/operator/datasets/d/erase", {"table": "sites", "key": [KEY]})
-    for response in (stale, malformed, wrong, erased):
+    for response in (stale, malformed, wrong, erased, rewritten, unknown, refused_open):
         assert response.status_code >= 400
         refusals.append(response.text)
 

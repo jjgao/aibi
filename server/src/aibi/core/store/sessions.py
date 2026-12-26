@@ -16,6 +16,9 @@ by a publish again in the transaction that marks the proposals: the draft's hash
 proposals a publish accepts. Without a state a publish accepts every proposal accepted in the
 session that the draft still holds then.
 
+An opening may name the release it was shown as the dataset's latest, and is a ``CONFLICT`` where
+another is (D466): a withdrawal, an import and an erasure hold the slot it is compared in.
+
 A **change** applies its edits (``edits``, D245), sets versions against the session's base (D243),
 and checks the result in this order, the first stage that fails refusing it with all its refusals
 (D246): the descriptors' models; ``check_release``; the pack checks (``writes.check_writes``, within
@@ -30,7 +33,9 @@ that nothing holds off, because it failed or the erasure ended before it, is run
 starts while a session is open, so none is added to those that wait between that check and the
 change's commit. The new draft, its state in ``drafts``, the proposals it accepted and the audit
 entry are then written in one transaction, and the previous draft's blobs are swept once its pin is
-released.
+released. The stages before the build are one function, ``applied``, and what the build refuses
+before it reads a source is another (``build.same_tables``): what an accept would change
+(``changes.accept_preview``, D466) is worked out by the two, so that it is what the change does.
 
 **Publish** is refused as a ``CONFLICT`` when the session's base is no longer the latest published
 release, and ``NO_CHANGE`` when the draft equals it. It then runs the pack checks on every
@@ -47,12 +52,13 @@ dataset's operation slot, and the operator's name is the audit trail's actor (Q7
 import hashlib
 import hmac
 import secrets
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 
 from pydantic import JsonValue
 
 from aibi.core.engine.resolve import Operation
-from aibi.core.schema.curation import Accept, ChangeRequest
+from aibi.core.schema.curation import Accept, ChangeRequest, Edit
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.pack_api import PackRegistry
@@ -60,7 +66,7 @@ from aibi.core.schema.refusals import RefusalCode
 from aibi.core.schema.release import check_release
 from aibi.core.store.appdb import Session
 from aibi.core.store.build import BuildRefused
-from aibi.core.store.edits import EditRefused, apply
+from aibi.core.store.edits import Applied, EditRefused, apply
 from aibi.core.store.proposals import ProposersRun, check_state, holding, run_proposers
 from aibi.core.store.store import Store, StoreRefused
 from aibi.core.store.writes import (
@@ -142,8 +148,9 @@ def _checked(
     return session
 
 
-def open_session(store: Store, dataset: str, by: str) -> Opened:
-    """Open a curation session on the dataset's latest published release."""
+def open_session(store: Store, dataset: str, by: str, *, release: str | None = None) -> Opened:
+    """Open a curation session on the dataset's latest published release: given ``release``, the
+    one that was shown, a ``CONFLICT`` unless its manifest is that, decided in the slot (D466)."""
     operator(by)
     with store.exclusive(dataset, "session"):
         if store.db.open_session_of(dataset) is not None:
@@ -154,6 +161,12 @@ def open_session(store: Store, dataset: str, by: str) -> Opened:
         latest = store.latest(dataset)
         if latest is None:
             raise StoreRefused(RefusalCode.UNKNOWN_RELEASE, "The dataset has no published release")
+        if release is not None and latest.manifest != release:
+            raise StoreRefused(
+                RefusalCode.CONFLICT,
+                "The latest published release is not the one shown: another was published, or it "
+                "was withdrawn",
+            )
         handle, hashed = _new_handle()
         at = store.now()
         with store.db.transaction() as db:
@@ -166,6 +179,54 @@ def open_session(store: Store, dataset: str, by: str) -> Opened:
             }
             store.db.audit(db, at, dataset, by, "open", detail, session)
     return Opened(session, handle, latest.manifest, latest.manifest)
+
+
+def cleared(store: Store, dataset: str) -> None:
+    """Refuse (``DATASET_BUSY``) to read a proposal for an accept while an erasure's redaction of
+    the dataset waits, which would rewrite it (D223, D248)."""
+    if store.waiting_redactions(dataset):
+        store.run_pending_redactions()  # one that failed or never began waits for nothing
+    if store.waiting_redactions(dataset):
+        raise StoreRefused(
+            RefusalCode.DATASET_BUSY,
+            "An erasure has not cleared the dataset's proposals yet, because something "
+            "still reads a withdrawn release: accept a proposal once that has ended",
+        )
+
+
+def applied(
+    store: Store,
+    session: Session,
+    edits: Sequence[Edit],
+    by: str,
+    at: str,
+    registry: PackRegistry | None,
+) -> Applied:
+    """The session's draft after ``edits`` by ``by`` at ``at``, its descriptors at the versions the
+    server sets, through every check of a change that comes before its build (D246). It writes
+    nothing. The caller has pinned the draft and the base. Raises ``StoreRefused`` or
+    ``EditRefused``."""
+    before = store.descriptors(session.draft)
+    named = sorted({e.proposal for e in edits if isinstance(e, Accept)})
+    if named:
+        cleared(store, session.dataset)
+    held = holding(store, session, before, ids=named)
+    proposals = {
+        p.id: p for p in store.db.proposals(session.dataset, ids=named) if p.id not in held
+    }
+    found = apply(before, store.tombstones(session.draft), edits, by=by, at=at, proposals=proposals)
+    descriptors = versions(
+        store.descriptors(session.base), found.descriptors, store.tombstones(session.base)
+    )
+    only = changed(before, descriptors)
+    checked = (
+        check_release(descriptors),
+        check_writes(descriptors, registry, only=only, ceiling=WRITE_STEPS_MAX),
+    )
+    for refusals in checked:
+        if refusals:
+            raise EditRefused(by_id(refusals, descriptors, "draft"))
+    return replace(found, descriptors=descriptors)
 
 
 def change(
@@ -185,43 +246,12 @@ def change(
         session = _checked(store, dataset, handle, expected)
         with store.pin() as pin:
             pin.manifest(session.draft)
-            before = store.descriptors(session.draft)
-            named = sorted({e.proposal for e in request.edits if isinstance(e, Accept)})
-            if named and store.waiting_redactions(dataset):
-                store.run_pending_redactions()  # one that failed or never began waits for nothing
-            if named and store.waiting_redactions(dataset):
-                raise StoreRefused(
-                    RefusalCode.DATASET_BUSY,
-                    "An erasure has not cleared the dataset's proposals yet, because something "
-                    "still reads a withdrawn release: accept a proposal once that has ended",
-                )
-            held = holding(store, session, before, ids=named)
-            proposals = {
-                p.id: p for p in store.db.proposals(dataset, ids=named) if p.id not in held
-            }
-            applied = apply(
-                before,
-                store.tombstones(session.draft),
-                request.edits,
-                by=by,
-                at=store.now(),
-                proposals=proposals,
-            )
             pin.manifest(session.base)
-            descriptors = versions(
-                store.descriptors(session.base), applied.descriptors, store.tombstones(session.base)
-            )
-            only = changed(before, descriptors)
-            checked = (
-                check_release(descriptors),
-                check_writes(descriptors, registry, only=only, ceiling=WRITE_STEPS_MAX),
-            )
-            for refusals in checked:
-                if refusals:
-                    raise EditRefused(by_id(refusals, descriptors, "draft"))
+            made = applied(store, session, request.edits, by, store.now(), registry)
+            descriptors = made.descriptors
             try:
                 built = store.change_release(
-                    pin, session.draft, descriptors, tombstones=applied.tombstones
+                    pin, session.draft, descriptors, tombstones=made.tombstones
                 )
             except BuildRefused as error:
                 raise EditRefused(by_id(error.refusals, descriptors, "draft")) from None
@@ -232,22 +262,22 @@ def change(
                 raise EditRefused(rooted(refusals, "draft"))
             at = store.now()
             with store.db.transaction() as db:
-                accepted = store.db.proposals(dataset, ids=list(applied.accepted))
-                if len(accepted) != len(applied.accepted):
+                accepted = store.db.proposals(dataset, ids=list(made.accepted))
+                if len(accepted) != len(made.accepted):
                     raise StoreRefused(
                         RefusalCode.CONFLICT,
                         "A proposal the change accepts was decided meanwhile",
                     )
                 store.db.set_draft(db, session.id, draft)
                 store.db.record_draft(db, session.id, draft, at)
-                for proposal in applied.accepted:
+                for proposal in made.accepted:
                     store.db.decide_in_session(db, session.id, proposal)
                 detail: JsonValue = {
                     "base": session.base,
                     "previous": session.draft,
                     "draft": draft,
-                    "edits": [[identifier, written] for identifier, written in applied.touched],
-                    "proposals": list(applied.accepted),
+                    "edits": [[identifier, written] for identifier, written in made.touched],
+                    "proposals": list(made.accepted),
                 }
                 store.db.audit(db, at, dataset, by, "change", detail, session.id)
     return draft
@@ -377,7 +407,9 @@ __all__ = [
     "HANDLE_PREFIX",
     "Opened",
     "SessionPublished",
+    "applied",
     "change",
+    "cleared",
     "discard",
     "open_session",
     "operator",

@@ -27,6 +27,9 @@ so the server process stays the only writer of the store.
   session that moved in between is refused. ``--json`` prints them as one object. The state is
   printed with the commands that take it: ``aibi session publish`` and ``discard`` given
   ``--state`` are refused once the session is at another, so that they do what was listed.
+- **What an accept would change** (``aibi session preview``, D466) is printed as a draft's changes
+  are, for the draft that is open now, held by this CLI or not; it ends with the ``aibi session
+  accept`` that expects that draft. ``--json`` prints the answer.
 - **Sessions** (D267): ``$XDG_STATE_HOME/aibi/sessions.json`` (``~/.local/state`` by default),
   mode 0600 in a 0700 directory, written atomically, keeps each (server, dataset)'s handle and the
   last draft this CLI saw (``SessionState``). A change sends that draft as ``expected``, never one
@@ -76,6 +79,7 @@ from aibi.core.schema.curation import CurationQueue
 from aibi.core.schema.ids import is_identifier
 from aibi.core.schema.jsonio import JsonError, parse_json
 from aibi.core.schema.operator import (
+    AcceptPreview,
     Datasets,
     DatasetState,
     DescriptorShown,
@@ -86,6 +90,7 @@ from aibi.core.schema.operator import (
     ErasedOut,
     ImportPublished,
     LoggedIssuance,
+    OpenSession,
     ProposalsRejected,
     ProposersRan,
     Pruned,
@@ -391,6 +396,11 @@ def _parser() -> _Parser:
                 ),
             )
         actions[name] = action
+    preview = session.add_parser(
+        "preview", help="what accepting a proposal would change of the draft; it changes nothing"
+    )
+    preview.add_argument("dataset")
+    preview.add_argument("proposal", type=int)
     actions["change"].add_argument("file")
     actions["set"].add_argument("descriptor")
     actions["set"].add_argument("pointer")
@@ -489,9 +499,7 @@ class _Run:
         state: the session, the base, the draft, the state and the total are the same on each
         (D463)."""
         dataset = cast(str, self.args.dataset)
-        session = self.client.dataset(dataset).value.session
-        if session is None:
-            raise _Moved("no curation session is open on the dataset")
+        session = self.open_session(dataset)
         read = (session.session, session.base, session.draft)
         pages: list[Answer[DraftChanges]] = []
         after: DraftNext | None = None
@@ -519,6 +527,26 @@ class _Run:
             self.say(json_text(_merged([answer.body for answer in pages])))
         else:
             self.say(*_changes([answer.value for answer in pages]))
+
+    def open_session(self, dataset: str) -> OpenSession:
+        session = self.client.dataset(dataset).value.session
+        if session is None:
+            raise _Moved("no curation session is open on the dataset")
+        return session
+
+    def preview(self) -> None:
+        """What accepting a proposal would change of the draft that is open now (D466)."""
+        dataset, proposal = cast(str, self.args.dataset), cast(int, self.args.proposal)
+        session = self.open_session(dataset)
+        answer = self.client.preview(dataset, session.draft, proposal)
+        found = answer.value
+        read = (session.session, session.draft, proposal)
+        if (found.session, found.draft, found.proposal.id) != read:
+            raise _Moved("the draft moved while the change was worked out; run it again")
+        if self.args.json:
+            self.say(json_text(unbounded_json(answer.body)))
+        else:
+            self.say(*_preview(found))
 
     # --- Uploads and imports ---
 
@@ -667,6 +695,9 @@ class _Run:
 
     def session(self, action: str) -> int:
         dataset = cast(str, self.args.dataset)
+        if action == "preview":
+            self.preview()
+            return DONE
         if action in ("open", "take-over"):
             call = self.client.open if action == "open" else self.client.take_over
             opened = call(dataset).value
@@ -905,6 +936,43 @@ def _change(change: DraftChange, releases: Sequence[str], dataset: str) -> list[
         )
         lines.append(f"    not shown: {change.too_large} bytes; {elsewhere}")
     return lines
+
+
+def _preview(found: AcceptPreview) -> list[str]:
+    """What accepting a proposal would change, in full: the server never gives a part of it."""
+    dataset, proposal = escaped(found.dataset), found.proposal
+    lines = [
+        f"Accepting proposal {proposal.id} into the draft of {dataset}, session {found.session}: "
+        f"{found.draft}",
+        f"  {'removes' if proposal.remove else 'proposes'} {escaped(proposal.descriptor)} "
+        f"{_given(proposal.pointer) or _WHOLE}, by {_given(proposal.proposer)} at {proposal.at}",
+        f"  made against {proposal.release}"
+        + (" (stale: not the latest release)" if proposal.stale else ""),
+        f"  content {found.content}",
+    ]
+    if not proposal.remove:
+        lines.append(f"  value: {json_text(proposal.value, indent=None)}")
+    if proposal.evidence is not None:
+        lines.append(f"  evidence: {json_text(proposal.evidence, indent=None)}")
+    lines.append(
+        f"  {len(found.changes)} changes of the draft"
+        if found.changes
+        else "  the draft holds this already: accepting changes nothing of it"
+    )
+    for change in found.changes:
+        lines += _change(change, [], dataset)
+    for what, tables in (
+        ("the cells are read again from their source", found.rebuilds),
+        ("the statistics are counted again", found.statistics),
+    ):
+        if tables:
+            lines.append(f"  {what}: {', '.join(map(escaped, tables))}")
+    return [
+        *lines,
+        "  the data and the packs' validators are checked when it is accepted, which they may "
+        "still refuse:",
+        f"    aibi session accept {dataset} {proposal.id} --expected {found.draft}",
+    ]
 
 
 def _uploaded(uploaded: Uploaded) -> list[str]:

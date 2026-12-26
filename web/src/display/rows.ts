@@ -1066,7 +1066,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87b",
     basis: "derived",
-    must: "A session is opened and a proposal accepted into it, shown as a change of its draft, which no reader sees until a publish: with the proposal, every field it writes or removes and the value each had in the draft (derived from §12.3's draft and D462's rule of every write).",
+    must: "A session is opened and a proposal accepted into it, shown as a change of its draft, which readers see only if they ask for it (`@draft`): with the proposal, every field it writes or removes and the value each had in the draft (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
     spec: ["§11.2", "§12.3", "D415", "D423", "D462", "D464"],
     owner: "M5.5-act-b3",

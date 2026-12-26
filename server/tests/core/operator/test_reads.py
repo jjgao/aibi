@@ -20,6 +20,7 @@ ROUTES = [
     ("GET", "/operator/datasets/{dataset}/descriptors/{descriptor}"),
     ("GET", "/operator/datasets/{dataset}/queue"),
     ("GET", "/operator/datasets/{dataset}/session/changes"),
+    ("GET", "/operator/datasets/{dataset}/session/proposals/{proposal}"),
     ("POST", "/operator/datasets/{dataset}/erase"),
     ("POST", "/operator/datasets/{dataset}/import"),
     ("POST", "/operator/datasets/{dataset}/proposals/reject"),
@@ -109,6 +110,10 @@ def _reads(curated: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
         ),
         ("/operator/datasets/d/session/changes", {"draft": curated["latest"]}),
         ("/operator/datasets/e/session/changes", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/proposals/2", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/proposals/1", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/proposals/2", {"draft": curated["latest"]}),
+        ("/operator/datasets/e/session/proposals/2", {"draft": curated["draft"]}),
         ("/operator/nothing", {}),
     ]
 
@@ -125,7 +130,9 @@ def test_every_get_leaves_the_app_db_and_the_blobs_unchanged(
     paths = {path for path, _ in reads}
     for route in routes(server):
         if "GET" in route.methods and route.path.startswith("/operator"):
-            filled = route.path.replace("{dataset}", "d").replace("{descriptor}", "sites")
+            filled = route.path
+            for name, given in (("dataset", "d"), ("descriptor", "sites"), ("proposal", "2")):
+                filled = filled.replace(f"{{{name}}}", given)
             assert filled in paths, route.path
     before = _state(server)
     answered = {server.get(path, params=params).status_code for path, params in reads}

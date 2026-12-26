@@ -592,6 +592,24 @@ def _open_proposals(store: Store, dataset: str) -> Iterator[StoredProposal]:
         after = page[-1].id
 
 
+def queued(proposal: StoredProposal, latest: str | None, *, accepted: bool) -> QueueProposal:
+    """An open proposal as the queue lists it, ``latest`` being the manifest of the dataset's
+    latest published release and ``accepted`` whether the open session's draft holds it."""
+    return QueueProposal(
+        id=proposal.id,
+        descriptor=proposal.descriptor,
+        pointer=proposal.pointer,
+        value=proposal.value,
+        remove=proposal.remove,
+        proposer=proposal.proposer,
+        evidence=proposal.evidence,
+        at=proposal.at,
+        release=proposal.release,
+        stale=proposal.release != latest,
+        accepted_in_draft=accepted,
+    )
+
+
 def _bytes(item: Output) -> int:
     return len(item.model_dump_json().encode("utf-8", "surrogatepass"))
 
@@ -687,23 +705,8 @@ def curation_queue(
     proposals = () if queue.full else _open_proposals(store, dataset)
     for position, proposal in enumerate(proposals):
         last = proposal.id
-        queue.add(
-            "proposals",
-            position,
-            QueueProposal(
-                id=proposal.id,
-                descriptor=proposal.descriptor,
-                pointer=proposal.pointer,
-                value=proposal.value,
-                remove=proposal.remove,
-                proposer=proposal.proposer,
-                evidence=proposal.evidence,
-                at=proposal.at,
-                release=proposal.release,
-                stale=proposal.release != current,
-                accepted_in_draft=proposal.id in accepted,
-            ),
-        )
+        item = queued(proposal, current, accepted=proposal.id in accepted)
+        queue.add("proposals", position, item)
         if queue.full:
             break
     if queue.full:
@@ -736,6 +739,7 @@ __all__ = [
     "held",
     "holding",
     "propose_descriptor",
+    "queued",
     "reject_proposal",
     "reject_proposals",
     "run_proposers",

@@ -466,6 +466,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/operator/datasets/{dataset}/session/proposals/{proposal}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Accept Preview */
+        readonly get: operations["accept_preview"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/operator/datasets/{dataset}/session/publish": {
         readonly parameters: {
             readonly query?: never;
@@ -574,9 +591,13 @@ export interface components {
     schemas: {
         /**
          * Accept
-         * @description Apply an open proposal to the draft (D248).
+         * @description Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of
+         *     the proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal
+         *     proposes something else now, since an erasure rewrites one that names the person (D466).
          */
         readonly Accept: {
+            /** Content */
+            readonly content?: string;
             /**
              * Op
              * @constant
@@ -584,6 +605,32 @@ export interface components {
             readonly op: "accept";
             /** Proposal */
             readonly proposal: RequestId;
+        };
+        /**
+         * AcceptPreview
+         * @description What accepting one open proposal into an open session's draft would change (D466), worked out
+         *     by what a change itself runs, and not written.
+         *
+         *     A change is refused here for what refuses it before its tables are built. The build, the
+         *     validation gate over the data and the packs' validators are not run: a change shown here may
+         *     still be refused by them.
+         */
+        readonly AcceptPreview: {
+            /** Changes */
+            readonly changes: readonly components["schemas"]["DraftChange"][];
+            /** Content */
+            readonly content: string;
+            /** Dataset */
+            readonly dataset: string;
+            /** Draft */
+            readonly draft: string;
+            readonly proposal: components["schemas"]["QueueProposal"];
+            /** Rebuilds */
+            readonly rebuilds: readonly string[];
+            /** Session */
+            readonly session: ServerNumber;
+            /** Statistics */
+            readonly statistics: readonly string[];
         };
         /** AllClause */
         readonly AllClause: {
@@ -1410,6 +1457,8 @@ export interface components {
         };
         /** DraftChanged */
         readonly DraftChanged: {
+            /** Accepted */
+            readonly accepted: readonly ServerNumber[];
             /** Dataset */
             readonly dataset: string;
             /** Draft */
@@ -2053,6 +2102,15 @@ export interface components {
             readonly code: components["schemas"]["Data"];
             readonly label: components["schemas"]["Data"];
             readonly system: components["schemas"]["Data"];
+        };
+        /**
+         * OpenRequest
+         * @description The opening of a session. ``release`` is the manifest of the release that was shown as the
+         *     dataset's latest: given, no session is opened (``CONFLICT``) from another (D466).
+         */
+        readonly OpenRequest: {
+            /** Release */
+            readonly release?: string;
         };
         /**
          * OpenSession
@@ -7740,7 +7798,7 @@ export interface operations {
         };
         readonly requestBody: {
             readonly content: {
-                readonly "application/json": components["schemas"]["Empty"];
+                readonly "application/json": components["schemas"]["OpenRequest"];
             };
         };
         readonly responses: {
@@ -7751,6 +7809,179 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["SessionOpened"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 401: {
+                headers: {
+                    /** @description The curator token's scheme */
+                    readonly "WWW-Authenticate"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 405: {
+                headers: {
+                    /** @description The methods the path takes */
+                    readonly Allow?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 408: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 411: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly default: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+        };
+    };
+    readonly accept_preview: {
+        readonly parameters: {
+            readonly query: {
+                readonly draft: string;
+            };
+            readonly header: {
+                /** @description The operator's name, percent-encoded (D262) */
+                readonly "Aibi-Operator": string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
+                readonly "Aibi-CSRF"?: string;
+            };
+            readonly path: {
+                readonly dataset: string;
+                readonly proposal: RequestId;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The answer */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["AcceptPreview"];
                 };
             };
             /** @description Refused (D265): the refusals, the status the first one's */

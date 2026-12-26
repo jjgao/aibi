@@ -110,10 +110,13 @@ class RemoveDescriptor(_Request):
 
 
 class Accept(_Request):
-    """Apply an open proposal to the draft (D248)."""
+    """Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of
+    the proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal
+    proposes something else now, since an erasure rewrites one that names the person (D466)."""
 
     op: Literal["accept"]
     proposal: PositiveInt
+    content: Sha256 | None = None
 
 
 _OPS = ("set", "remove", "confirm", "put", "remove_descriptor", "accept")

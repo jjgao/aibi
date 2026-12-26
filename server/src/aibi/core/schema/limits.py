@@ -233,6 +233,8 @@ QUEUE_ITEMS = "queue_items"
 """Items of one curation queue (D250)."""
 QUEUE_BYTES = "queue_bytes"
 """Bytes of the items of one curation queue, in JSON (D250)."""
+CHANGES_BYTES = "changes_bytes"
+"""Bytes of the answer that says what accepting one proposal changes, in JSON (D466)."""
 EXTENSION_STEPS = "extension_steps"
 """Steps of evaluating one extension object against its pack's schema (D247)."""
 PACK_LEAVES = "pack_leaves"
@@ -269,7 +271,8 @@ MAX_CHANGES_ITEMS = 5_000
 MAX_CHANGES_BYTES = 6 * 2**20
 """Bytes of one page of a draft's changes in JSON, its table ids included, less than the 8 MiB the
 web client reads; a page holds one item at least, and a change larger than this alone is sent
-without its values, with its size (D463)."""
+without its values, with its size (D463). What accepting one proposal changes has no pages, and an
+answer of more bytes than these is refused (D466)."""
 
 REQUEST_BYTES = "request_bytes"
 """Bytes of one request body over HTTP; an upload's are bounded by ``import_bytes`` instead
@@ -458,6 +461,7 @@ __all__ = [
     "ARCHIVE_MEMBERS",
     "ARCHIVE_RATIO",
     "ASSET_REQUESTS",
+    "CHANGES_BYTES",
     "CHANGE_EDITS",
     "CLAUSES",
     "CLAUSE_DEPTH",

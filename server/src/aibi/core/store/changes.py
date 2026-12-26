@@ -1,4 +1,5 @@
-"""What a curation session's draft changes against its base (SPEC §11.2, §12.3, D463).
+"""What a curation session's draft changes against its base (SPEC §11.2, §12.3, D463), and what
+accepting a proposal would change of the draft (D466).
 
 A stored descriptor is taken apart into its **members** (``members``), each at a JSON Pointer:
 ``/label``, ``/definition``, ``/fields/<name>`` and ``/extensions/<pack>/<name>`` with the curation
@@ -43,18 +44,37 @@ read under the store's lock; everything else is read and compared outside it. A 
 open, so once they are replayed the session must still be at that state, or the page is refused: a
 publish or a rejection in between would have left some out. It writes nothing and shows neither the
 session's handle nor its hash.
+
+**Accepting a proposal** (``accept_preview``) is worked out by the functions that a change runs,
+never by rules of its own: ``sessions.applied``, up to the build, and ``build.same_tables``, what
+the build refuses before it reads a source. So it refuses what a change does by then, in its words,
+and the draft it compares is the one the change would build. The changes are ``compared``'s, of the
+draft against that, all of them or none: an answer over ``MAX_CHANGES_BYTES`` is refused
+(``LIMIT_EXCEEDED``), since a part of it would show an accept as doing less than it does. The tables
+it would make again are ``build.remade``'s, which the build itself goes by. The build, the
+validation gate and the packs' validators take the slot, and minutes on a large table: they are not
+run, and an accept may still be refused by them. The checks that are run include the packs' schemas,
+about 11 s for an extension object at the largest step budget; no slot is held meanwhile.
+
+The session's row, both releases, which are pinned, whether a redaction of the dataset waits and the
+proposal are read under the store's lock, in that order; no erasure starts while a session is open,
+so the proposal read is not one that an erasure is still to rewrite. The proposal shown and the one
+applied are one content (``edits.content_of``), which the accept can name. Nothing is written, but
+that a redaction which waits for nothing is run, as it is when any pin is released.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from json import dumps, loads
 from typing import Literal, cast
 
 from pydantic import JsonValue
 
+from aibi.core.schema.curation import Accept
 from aibi.core.schema.jsonio import canonical, escape_token
-from aibi.core.schema.limits import MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
+from aibi.core.schema.limits import CHANGES_BYTES, MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
 from aibi.core.schema.operator import (
+    AcceptPreview,
     DraftAccepted,
     DraftChange,
     DraftChanges,
@@ -65,14 +85,23 @@ from aibi.core.schema.operator import (
     DraftValue,
 )
 from aibi.core.schema.output import Output
-from aibi.core.schema.refusals import RefusalCode
-from aibi.core.store import statistics
+from aibi.core.schema.pack_api import PackRegistry
+from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
+from aibi.core.store import sessions, statistics
 from aibi.core.store.appdb import Session
-from aibi.core.store.build import read_report
+from aibi.core.store.build import (
+    BuildRefused,
+    descriptors_bytes,
+    read_report,
+    remade,
+    same_tables,
+)
+from aibi.core.store.edits import EditRefused, content_of
 from aibi.core.store.manifest import Manifest
-from aibi.core.store.proposals import check_state, held, session_state
+from aibi.core.store.proposals import check_state, held, queued, session_state
 from aibi.core.store.store import Store, StoreRefused
 from aibi.core.store.tombstones import Tombstone
+from aibi.core.store.writes import by_id
 
 Json = dict[str, JsonValue]
 Happened = Literal["added", "removed", "changed", "curation", "tombstone"]
@@ -320,9 +349,16 @@ def _notes(store: Store, manifest: Manifest) -> list[JsonValue]:
 
 
 def _contents(store: Store, release: str) -> Contents:
-    stored = cast(list[Json], loads(store.blobs.read(store.manifest(release).descriptors)))
-    descriptors = {cast(str, descriptor["id"]): descriptor for descriptor in stored}
-    return Contents(descriptors, {found.key: found for found in store.tombstones(release)})
+    return _stored(store.blobs.read(store.manifest(release).descriptors), store.tombstones(release))
+
+
+def _stored(descriptors: bytes, tombstones: Iterable[Tombstone]) -> Contents:
+    """What a release holds, from its descriptors' blob."""
+    listed = cast(list[Json], loads(descriptors))
+    return Contents(
+        {cast(str, descriptor["id"]): descriptor for descriptor in listed},
+        {found.key: found for found in tombstones},
+    )
 
 
 def _side(member: Member | None) -> DraftSide | None:
@@ -352,27 +388,35 @@ def _bytes(item: Output) -> int:
     return len(item.model_dump_json().encode("utf-8"))
 
 
-def shown(change: Change) -> tuple[DraftChange, int]:
-    """A change as the answer gives it, and its size; without its values where it is larger than
-    a page by itself."""
-    named = {
+def _named(change: Change) -> dict[str, str | None]:
+    return {
         "descriptor": change.descriptor,
         "pointer": change.pointer,
         "kind": change.kind,
         "happened": change.happened,
     }
-    item = DraftChange.model_validate(
+
+
+def _whole(change: Change) -> DraftChange:
+    """A change with everything each side holds."""
+    return DraftChange.model_validate(
         {
-            **named,
+            **_named(change),
             "before": _side(change.before),
             "after": _side(change.after),
             "tombstone_before": _kept_out(change.tombstone_before),
             "tombstone_after": _kept_out(change.tombstone_after),
         }
     )
+
+
+def shown(change: Change) -> tuple[DraftChange, int]:
+    """A change as a page gives it, and its size; without its values where it is larger than a
+    page by itself."""
+    item = _whole(change)
     size = _bytes(item)
     if size > MAX_CHANGES_BYTES:
-        item = DraftChange.model_validate({**named, "too_large": size})
+        item = DraftChange.model_validate({**_named(change), "too_large": size})
         size = _bytes(item)
     return item, size
 
@@ -502,11 +546,89 @@ def draft_changes(
     )
 
 
+# --- What an accept would change ------------------------------------------------------------------
+
+
+_EDIT = "/edits/0"
+
+
+def _asked(refusal: Refusal) -> Refusal:
+    """A refusal of the accept without the place of the edit, which the reader did not write: at
+    no place where it is about the proposal itself, and at ``/proposal/…`` where it is about a part
+    of it. One about the draft, at ``/draft/…``, stays where it is."""
+    path = refusal.path
+    if path is None or not path.startswith(_EDIT):
+        return refusal
+    path = path.removeprefix(_EDIT)
+    return refusal.model_copy(update={"path": path if path.startswith("/proposal/") else None})
+
+
+def accept_preview(
+    store: Store,
+    dataset: str,
+    draft: str,
+    proposal: int,
+    by: str,
+    *,
+    registry: PackRegistry | None = None,
+) -> AcceptPreview:
+    """What a change of the open session's draft, which must be ``draft``, by the one edit that
+    accepts ``proposal``, would change, asked for by the operator ``by``. Raises
+    ``StoreRefused`` or ``EditRefused``: no session is open (``NO_SESSION``), it is at another draft
+    (``CONFLICT``), a redaction of the dataset waits (``DATASET_BUSY``), then whatever refuses that
+    change before it reads a source, and last an answer that is too large (``LIMIT_EXCEEDED``)."""
+    sessions.operator(by)
+    with store.pin() as pin:
+        with store.lock:
+            session = _open(store, dataset, draft)
+            manifest = pin.manifest(session.draft)
+            pin.manifest(session.base)
+            latest = store.latest(dataset)
+            sessions.cleared(store, dataset)
+            stored = next(iter(store.db.proposals(dataset, ids=[proposal])), None)
+        content = None if stored is None else content_of(stored)
+        edit = Accept(op="accept", proposal=proposal, content=content)
+        before = store.descriptors(session.draft)
+        try:
+            made = sessions.applied(store, session, [edit], by, store.now(), registry)
+            try:
+                same_tables(manifest, before, made.descriptors)
+            except BuildRefused as error:
+                refusals = by_id(error.refusals, made.descriptors, "draft")
+                raise EditRefused(refusals) from None
+        except EditRefused as error:
+            raise EditRefused([_asked(refusal) for refusal in error.refusals]) from None
+        assert stored is not None
+        assert content is not None
+        after = _stored(descriptors_bytes(made.descriptors), made.tombstones)
+        changes = compared(_contents(store, session.draft), after)
+        again = remade(manifest, before, made.descriptors)
+    answer = AcceptPreview(
+        dataset=dataset,
+        session=session.id,
+        draft=session.draft,
+        proposal=queued(stored, None if latest is None else latest.manifest, accepted=False),
+        content=content,
+        changes=[_whole(change) for change in changes],
+        rebuilds=list(again.rebuilds),
+        statistics=list(again.statistics),
+    )
+    if _bytes(answer) > MAX_CHANGES_BYTES:
+        raise StoreRefused(
+            RefusalCode.LIMIT_EXCEEDED,
+            f"What accepting the proposal changes has more than {MAX_CHANGES_BYTES} bytes in JSON, "
+            "and is never given in part: no route and no command shows it whole",
+            limit=Limit(name=CHANGES_BYTES, max=MAX_CHANGES_BYTES),
+        )
+    return answer
+
+
 __all__ = [
     "Change",
     "Contents",
     "Member",
     "Unlisted",
+    "accept_preview",
     "compared",
     "draft_changes",
     "members",

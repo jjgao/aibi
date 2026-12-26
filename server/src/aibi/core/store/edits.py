@@ -21,7 +21,9 @@ tombstone it lifts, which is the latest import's (D240), since re-import compare
   re-import changes;
 - ``accept`` applies an open proposal as the operator's: its value or its removal, for a field
   or a whole descriptor, with the evidence ``Proposal <id>``, never the proposer's name or its
-  own rationale, which stay in the proposals table that erasure redacts (D248).
+  own rationale, which stay in the proposals table that erasure redacts (D248); an edit that
+  names what the proposal proposed when it was shown (``content_of``) applies nothing else
+  (D466).
 
 Re-adding a tombstoned field or descriptor lifts its tombstone; re-creating a descriptor by
 ``put`` turns each inference of its tombstone for a field the new descriptor leaves out into a
@@ -32,6 +34,7 @@ valid release. Every descriptor an edit touched is validated by its model, its p
 caller's.
 """
 
+import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -82,6 +85,18 @@ class Applied:
 def _refused(code: RefusalCode, where: Where, *message: Segment | str) -> EditRefused:
     segments = [text(part) if isinstance(part, str) else part for part in message]
     return EditRefused([Refusal(code=code, path=pointer(where), message=segments)])
+
+
+def content_of(proposal: StoredProposal) -> str:
+    """What names a proposal's content (D466): ``sha256:`` of the RFC 8785 bytes of its descriptor,
+    pointer, value and removal, all that an accept of it writes from."""
+    proposed: JsonValue = {
+        "descriptor": proposal.descriptor,
+        "pointer": proposal.pointer,
+        "value": proposal.value,
+        "remove": proposal.remove,
+    }
+    return "sha256:" + hashlib.sha256(canonical(proposed)).hexdigest()
 
 
 def _tokens(written: str) -> list[str]:
@@ -378,13 +393,22 @@ class _Draft:
         self.removed.add(identifier)
         self.touched.add((identifier, ""))
 
-    def accept(self, where: Where, proposal: StoredProposal | None, number: int) -> None:
+    def accept(
+        self, where: Where, proposal: StoredProposal | None, number: int, content: str | None
+    ) -> None:
         at = (*where, "proposal")
         if proposal is None:
             raise _refused(
                 RefusalCode.UNKNOWN_PROPOSAL,
                 at,
                 f"No open proposal of the dataset has the id {number}, or the draft accepted it",
+            )
+        if content is not None and content != content_of(proposal):
+            raise _refused(
+                RefusalCode.CONFLICT,
+                (*where, "content"),
+                "The proposal does not propose what was shown: it was rewritten since; read it "
+                "again",
             )
         if proposal.id in self.accepted:
             raise _refused(RefusalCode.CONFLICT, at, "The change accepts the proposal twice")
@@ -570,6 +594,7 @@ def apply(
             where,
             proposals.get(cast(Accept, edit).proposal),
             cast(Accept, edit).proposal,
+            cast(Accept, edit).content,
         ),
     }
     for index, edit in enumerate(edits):
@@ -595,6 +620,7 @@ __all__ = [
     "Applied",
     "EditRefused",
     "apply",
+    "content_of",
     "curated_pointers",
     "holds",
     "propose",

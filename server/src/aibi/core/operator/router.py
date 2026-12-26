@@ -5,32 +5,33 @@ does. Request protection checks every operator request's curator token and opera
 records the attribution in its scope; the router's own dependency (``require_operator``) refuses a
 request without it, so the router fails closed wherever it is mounted.
 
-**Reads** are ``GET``: the CSRF token, the datasets, one dataset, its curation queue, one
-descriptor of a release or of the draft, what the open session's draft changes against its base
-(a page of it, for the draft named, D463), and one issuance of the derivation log with its request,
-the document as written and the parameters used, which ``explain`` never gives a client (D302).
-They change no release, label, session, proposal or audit entry; the store's housekeeping when a
-pin is released may still run, as for any read. A
-dataset's state names its open session, never the session's handle. A dataset with no label is
-``UNKNOWN_DATASET`` on every route that names one, but an upload and an import, which make it;
-the route checks this once it has read the body and taken its place, so that a body refused,
-or one place too many, is answered as on any dataset.
+**Reads** are ``GET``: the CSRF token, the datasets, one dataset, its curation queue, one descriptor
+of a release or of the draft, what the open session's draft changes against its base (a page of it,
+for the draft named, D463), what accepting an open proposal would change of the draft named (D466),
+and one issuance of the derivation log with its request, the document as written and the parameters
+used, which ``explain`` never gives a client (D302). They change no release, label, session,
+proposal or audit entry; the store's housekeeping when a pin is released may still run, as for any
+read. A dataset's state names its open session, never the session's handle. A dataset with no label
+is ``UNKNOWN_DATASET`` on every route that names one, but an upload and an import, which make it;
+the route checks this once it has read the body and taken its place, so that a body refused, or one
+place too many, is answered as on any dataset.
 
 **Changes** are ``POST``: uploads, imports and re-imports, withdrawals, erasures, running the
 curation proposers, rejecting a proposal or every open proposal of one proposer or kind of proposer
 (D277), pruning the derivation log's ``count_cohort`` issuances (D300), and opening, changing,
-publishing, discarding and taking over a session (accepting a proposal is an ``accept`` edit,
-D248). A take-over carries ``{session, expected}``, the session and the draft the operator was
+publishing, discarding and taking over a session (accepting a proposal is an ``accept`` edit, D248;
+one may name the content that was shown, and an opening the release, each compared by the store,
+D466). A take-over carries ``{session, expected}``, the session and the draft the operator was
 shown, which the store compares under the session's slot (D415): a browser's must (request
 protection's record says whether a browser sent it, ``classify``), and a client that is not a
-browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the ``state``
-its changes were listed at, which a CLI's may leave out (D465). Each is one synchronous request
-whose service call runs in a worker thread, which a dropped connection does not cancel. A body is a
-JSON object (``{}`` when empty), received within the deadlines of an upload (below, its length at
-most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so
-that parsing a large body never holds up the event loop, and never by the framework; a body
-refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with
-its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
+browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the ``state`` its
+changes were listed at, which a CLI's may leave out (D465). Each is one synchronous request whose
+service call runs in a worker thread, which a dropped connection does not cancel. A body is a JSON
+object (``{}`` when empty), received within the deadlines of an upload (below, its length at most
+``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so that
+parsing a large body never holds up the event loop, and never by the framework; a body refused, or
+one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with its
+refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266):
@@ -73,7 +74,7 @@ from aibi.core.importers.errors import refused
 from aibi.core.importers.run import Published, import_dataset, reimport_dataset
 from aibi.core.importers.uploads import UploadArea
 from aibi.core.operator.auth import CSRF_KEY, OPERATOR_KEY, OPERATOR_PREFIX, valid_name
-from aibi.core.schema.curation import CurationQueue, QueueNote
+from aibi.core.schema.curation import Accept, CurationQueue, QueueNote
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.limits import (
     CONCURRENT_IMPORTS,
@@ -83,6 +84,7 @@ from aibi.core.schema.limits import (
 )
 from aibi.core.schema.loading import RequestResult, load_request
 from aibi.core.schema.operator import (
+    AcceptPreview,
     ChangeNote,
     ConnectionSource,
     Csrf,
@@ -99,6 +101,7 @@ from aibi.core.schema.operator import (
     IssuanceRequest,
     LabelState,
     LoggedIssuance,
+    OpenRequest,
     OpenSession,
     PathSource,
     ProposalsRejected,
@@ -124,7 +127,7 @@ from aibi.core.schema.output import Output, data
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, PackRegistry
 from aibi.core.schema.refusals import Limit, RefusalCode
 from aibi.core.store import sessions
-from aibi.core.store.changes import draft_changes
+from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.derivations import utc
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import (
@@ -210,7 +213,7 @@ REJECT_BODY = OperatorBody(Empty, "reject", "reject")
 REJECT_ALL_BODY = OperatorBody(RejectProposals, "reject_all", "reject_all")
 ISSUANCE_BODY = OperatorBody(IssuanceRequest, "issuance", "issuance")
 PRUNE_BODY = OperatorBody(PruneRequest, "prune", "prune")
-OPEN_BODY = OperatorBody(Empty, "open_", "open_session")
+OPEN_BODY = OperatorBody(OpenRequest, "open_", "open_session")
 CHANGE_BODY = OperatorBody(SessionChange, "change", "change")
 PUBLISH_BODY = OperatorBody(SessionEnd, "publish", "publish")
 DISCARD_BODY = OperatorBody(SessionEnd, "discard", "discard")
@@ -478,6 +481,20 @@ def operator_router(services: Services) -> APIRouter:
     ) -> Response:
         _known(store, dataset)
         return _json(draft_changes(store, dataset, draft, state=state, start=start))
+
+    @router.get(
+        "/datasets/{dataset}/session/proposals/{proposal}",
+        response_model=AcceptPreview,
+        operation_id="accept_preview",
+        name="accept_preview",
+    )
+    def preview(
+        dataset: DatasetParameter, proposal: ProposalParameter, draft: DraftQuery, by: Operator
+    ) -> Response:
+        _known(store, dataset)
+        return _json(
+            accept_preview(store, dataset, draft, proposal, by, registry=services.registry)
+        )
 
     # --- Uploads and imports -------------------------------------------------------------
 
@@ -757,7 +774,8 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, OPEN_BODY)
         if isinstance(body, Response):
             return body
-        opened = await run_known(dataset, partial(sessions.open_session, store, dataset, by))
+        opening = partial(sessions.open_session, store, dataset, by, release=body.release)
+        opened = await run_known(dataset, opening)
         return _json(_opened(dataset, opened))
 
     @router.post(
@@ -780,7 +798,10 @@ def operator_router(services: Services) -> APIRouter:
             by,
             registry=services.registry,
         )
-        return _json(DraftChanged(dataset=dataset, draft=await run_known(dataset, changing)))
+        draft = await run_known(dataset, changing)
+        # A change is made whole or not at all (D245), so every accept of its edits was.
+        accepted = sorted(edit.proposal for edit in body.edits if isinstance(edit, Accept))
+        return _json(DraftChanged(dataset=dataset, draft=draft, accepted=accepted))
 
     @router.post(
         "/datasets/{dataset}/session/publish",
