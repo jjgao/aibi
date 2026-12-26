@@ -8,6 +8,7 @@ select nothing of their own.
 Each holder is a function that returns what is wrong, and a table of mutants (edits a mistake would
 make to the workflow, SPEC or a script) asserts that each is noticed, with the reason expected."""
 
+import contextlib
 import importlib.util
 import re
 import subprocess
@@ -230,14 +231,15 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
         "determinism: the annotation step does not run on failure",
     ),
     "the annotation step's OUTCOMES names another step": (
-        ("Domain tests=${{ steps.domain.outcome }}", "Domain tests=${{ steps.flagsweep.outcome }}"),
+        ("=${{ steps.domain.outcome }}", "=${{ steps.flagsweep.outcome }}"),
         ("", ""),
         "domain: the annotation step's OUTCOMES does not name domain",
     ),
     "the domain job's annotation step removed": (
         (
             "      - name: Failed tests as annotations\n        if: failure()\n        env:\n"
-            '          OUTCOMES: "Domain tests=${{ steps.domain.outcome }}"\n'
+            '          OUTCOMES: "Domain tests, shard ${{ matrix.shard }}'
+            '=${{ steps.domain.outcome }}"\n'
             "        run: python3 ../.github/scripts/annotations.py\n",
             "",
         ),
@@ -343,7 +345,7 @@ def test_the_check_of_the_limits_notices_each_way_they_drift(name: str) -> None:
 SCRIPTS = {
     "annotations.py": "annotations",
     "determinism_report.py": "count",
-    "domain_report.py": "names",
+    "domain_report.py": "leg",
     "flagsweep_report.py": "names",
     "genomic_report.py": "names",
     "histories_report.py": "names",
@@ -351,20 +353,26 @@ SCRIPTS = {
     "siteclass_report.py": "names",
 }
 """Every script under ``.github/scripts``, by kind: ``names`` and ``count`` check that a marked
-directory's tests all passed (by name, or by count), ``mutation`` that a leg replayed its share of
+directory's tests all passed (by name, or by count), ``leg`` that the tests of the files a leg
+names all passed (by name), ``mutation`` that a leg replayed its share of
 D438's table, and ``annotations`` turns failed tests into annotations after a failure (D334): it
 always exits 0 and decides no job's result. The directory scripts' logic is tested here, the
 mutation script's command line here and its logic with the pack's suite
 (``tests/packs/onco/test_retention_mutants.py``)."""
 DECIDING = sorted(name for name, kind in SCRIPTS.items() if kind != "annotations")
-DIRECTORY = sorted(name for name, kind in SCRIPTS.items() if kind in ("names", "count"))
+DIRECTORY = sorted(name for name, kind in SCRIPTS.items() if kind in ("names", "count", "leg"))
 REPORT = re.compile(r"\.github/scripts/(\w+\.py)")
 
 
 def _report_command(name: str) -> str:
     """The one command CI runs a deciding script by: on its job's report, and the mutation
-    script on its leg."""
+    script on its leg, and the domain's on its leg's report and files."""
     command = f"python3 ../.github/scripts/{name} reports/{name.removesuffix('_report.py')}.xml"
+    if name == "domain_report.py":
+        command = (
+            f"python3 ../.github/scripts/{name} reports/domain-${{{{ matrix.shard }}}}.xml"
+            " ${{ matrix.tests }}"
+        )
     if name == "mutation_report.py":
         command += ' --shard "${AIBI_MUTANT_SHARD}"'
     return command
@@ -377,6 +385,8 @@ def _kind(text: str) -> str:
             return "names"
         if "def expected() -> int:" in text:
             return "count"
+        if "def expected(paths: list[str]) -> set[str]:" in text:
+            return "leg"
     if re.search(r'^TABLE = Path\("[^"]+"\)$', text, re.M):
         return "mutation"
     if "OUTCOMES" in text and "::error" in text:
@@ -470,10 +480,22 @@ REPORT_MUTANTS = {
         " exact command",
     ),
     "the annotation script made to decide": (
-        "_report.py reports/domain.xml\n",
-        "_report.py reports/domain.xml && python3 ../.github/scripts/annotations.py\n",
+        " ${{ matrix.tests }}\n      - name: Failed",
+        " ${{ matrix.tests }} && python3 ../.github/scripts/annotations.py\n      - name: Failed",
         "domain: Every domain test ran and passed runs ['domain_report.py', 'annotations.py'],"
         " not one deciding script",
+    ),
+    "the domain script given another leg's files": (
+        " ${{ matrix.tests }}\n      - name: Failed",
+        " tests/core/domain/test_grouped_domain.py\n      - name: Failed",
+        "domain: Every domain test ran and passed does not run domain_report.py as its exact"
+        " command",
+    ),
+    "the domain script given no files": (
+        " ${{ matrix.tests }}\n      - name: Failed",
+        "\n      - name: Failed",
+        "domain: Every domain test ran and passed does not run domain_report.py as its exact"
+        " command",
     ),
 }
 
@@ -610,12 +632,74 @@ run twice with another missing passes it (it compares counts): a stated gap of t
 pinned."""
 
 
+def _modules(files: dict[str, str]) -> list[str]:
+    """The test modules of a synthetic directory, as a leg names them."""
+    return [name for name in files if Path(name).name not in ("conftest.py", "__init__.py")]
+
+
+ONE = [("test_one", PASS), ("test_two", PASS)]
+THREE = [("test_three", PASS)]
+LEG_CASES: list[tuple[str, dict[str, str], list[str], list[tuple[str, str]], int]] = [
+    ("one file of two", TREE, ["a.py"], ONE, 0),
+    ("the other file", TREE, ["sub/b.py"], THREE, 0),
+    ("another leg's files", TREE, ["sub/b.py"], ONE, 1),
+    ("a file the report lacks", TREE, ["a.py", "sub/b.py"], ONE, 1),
+    ("no file", TREE, [], [*ONE, *THREE], 1),
+    ("a conftest", TREE, ["a.py", "conftest.py"], [*ONE, ("test_in_conftest", PASS)], 1),
+    ("an __init__", TREE, ["a.py", "__init__.py"], [*ONE, ("test_in_init", PASS)], 1),
+    ("a file that is not there", TREE, ["a.py", "c.py"], ONE, 1),
+    ("a file outside the directory", TREE, ["a.py", "../test_out.py"], ONE, 1),
+    ("a file with no test", {"a.py": "def helper():\n    pass\n"}, ["a.py"], ONE, 1),
+]
+"""The ``leg`` script against a tree: the files its command line names (under its ``TESTS``), the
+report and the expected exit."""
+
+
+def _leg_violations(script: Path, work: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What a ``leg`` script gets wrong: the ``names`` cases, given every test module of the tree,
+    and ``LEG_CASES``, each in process and through its command line."""
+    tests = _tests_path(script.read_text())
+    cases = [
+        (label, files, _modules(files), report, want) for label, files, report, want in NAMES_CASES
+    ] + LEG_CASES
+    found: list[str] = []
+    for index, (label, files, names, report, want) in enumerate(cases):
+        root = work / f"case-{index}"
+        _tree(root, tests, files)
+        (root / tests / ".." / "test_out.py").write_text("def test_one():\n    pass\n")
+        monkeypatch.chdir(root)
+        paths = [f"{tests}/{name}" for name in names]
+        given = _junit(root / "report.xml", report)
+        module = _load(script, f"leg_{index}")
+        returned = None
+        with contextlib.suppress(OSError):
+            returned = module.main(given, paths)
+        if returned != want:
+            found.append(f"{label}: main returned {returned}, not {want}")
+        ran = subprocess.run(
+            ["python3", str(script), given, *paths], cwd=root, capture_output=True, check=False
+        )
+        if ran.returncode != want:
+            found.append(f"{label}: the command exited {ran.returncode}, not {want}")
+    missing = subprocess.run(
+        ["python3", str(script), str(work / "missing.xml"), f"{tests}/a.py"],
+        cwd=work / "case-0",
+        capture_output=True,
+        check=False,
+    )
+    if missing.returncode == 0:
+        found.append("a missing report: the command exited 0")
+    return found
+
+
 def _directory_violations(script: Path, work: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What a ``names`` or ``count`` script gets wrong: each case of its kind's table, run in
     process from a working directory holding the synthetic tree at the script's own ``TESTS``
     path, and its command line on a passing and a failing report (CI reads only its exit
-    status) and on a missing one."""
+    status) and on a missing one. A ``leg`` script's are ``_leg_violations``."""
     text = script.read_text()
+    if _kind(text) == "leg":
+        return _leg_violations(script, work, monkeypatch)
     tests = _tests_path(text)
     cases = NAMES_CASES if _kind(text) == "names" else COUNT_CASES
     found: list[str] = []
@@ -679,6 +763,10 @@ def test_a_directory_script_reads_its_real_directory(
     module = _load(SCRIPTS_DIR / name, f"real_{name[:-3]}")
     if _kind(text) == "names":
         assert module.expected() == set(names)
+    elif _kind(text) == "leg":
+        assert module.modules() == {path.relative_to(SERVER) for path in modules}
+        given = [str(path.relative_to(SERVER)) for path in modules]
+        assert module.expected(given) == set(names)
     else:
         assert module.expected() == len(names)
 
@@ -763,6 +851,15 @@ COUNT_MUTANTS = {
     "a subdirectory is not read": (".rglob(", ".glob("),
     "the command exits 0": ("sys.exit(main(sys.argv[1]))", "main(sys.argv[1])"),
 }
+LEG_MUTANTS = {
+    **NAMES_MUTANTS,
+    "the command exits 0": (
+        "sys.exit(main(sys.argv[1], sys.argv[2:]))",
+        "main(sys.argv[1], sys.argv[2:])",
+    ),
+    "a path that is no module passes": ("if other:", "if False:"),
+    "the whole directory is expected": ("expected(paths)\n", "expected([str(m) for m in known])\n"),
+}
 MUTATION_MUTANTS = {
     "the command exits 0": ("sys.exit(main(named, given=leg))", "main(named, given=leg)"),
     "the leg is not passed on": ("main(named, given=leg)", "main(named)"),
@@ -773,6 +870,7 @@ SCRIPT_MUTANTS = [
     for label, edit in {
         "names": NAMES_MUTANTS,
         "count": COUNT_MUTANTS,
+        "leg": LEG_MUTANTS,
         "mutation": MUTATION_MUTANTS,
     }.get(kind, {}).items()
 ]
@@ -803,11 +901,11 @@ def test_the_scripts_tests_notice_each_mutant(
 TEST_RUNS = {
     "core": "uv run pytest ${{ matrix.tests }} --tb=short -o junit_family=xunit1"
     " --junitxml=reports/core-${{ matrix.shard }}.xml",
-    "other": "uv run pytest --ignore=tests/core --tb=short -o junit_family=xunit1"
-    " --junitxml=reports/other.xml || test $? -eq 5",
+    "other": "uv run pytest ${{ matrix.tests }} --tb=short -o junit_family=xunit1"
+    " --junitxml=reports/other-${{ matrix.shard }}.xml",
 }
 """The core and other tests' steps' commands (issue #191, item 3): any selection of its own, a
-``-m``, a ``-k``, a further ``--ignore``, changes one; the core shards' directories are
+``-m``, a ``-k``, an ``--ignore``, changes one; the legs' paths are
 ``tests/core/test_package.py``'s to hold."""
 ENVIRONMENT_WRITES = {
     "core": ['echo "AIBI_WORDING_BASE=${RUNNER_TEMP}/wording-base" >> "${GITHUB_ENV}"'],
@@ -855,13 +953,13 @@ def test_the_core_and_other_tests_select_nothing_of_their_own() -> None:
 
 SELECTION_MUTANTS = {
     "a marker of its own": (
-        "--junitxml=reports/other.xml ||",
-        '--junitxml=reports/other.xml -m "not slow" ||',
+        "--junitxml=reports/other-${{ matrix.shard }}.xml\n",
+        '--junitxml=reports/other-${{ matrix.shard }}.xml -m "not slow"\n',
         "other: the tests' step does not run exactly its stated command",
     ),
     "another ignored directory": (
-        "--ignore=tests/core ",
-        "--ignore=tests/core --ignore=tests/packs ",
+        "--junitxml=reports/other-${{ matrix.shard }}.xml\n",
+        "--junitxml=reports/other-${{ matrix.shard }}.xml --ignore=tests/packs\n",
         "other: the tests' step does not run exactly its stated command",
     ),
     "a deselection in a core shard": (

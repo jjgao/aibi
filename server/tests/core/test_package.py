@@ -112,22 +112,23 @@ def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_
 
 
 @pytest.mark.parametrize(
-    ("name", "tests"),
+    ("name", "tests", "paths"),
     [
-        ("domain", "tests/core/domain"),
-        ("flagsweep", "tests/core/flagsweep"),
-        ("siteclass", "tests/packs/onco/siteclass"),
-        ("histories", "tests/core/histories"),
-        ("genomic", "tests/packs/onco/genomic"),
+        ("domain", "tests/core/domain", "${{ matrix.tests }}"),
+        ("flagsweep", "tests/core/flagsweep", "tests/core/flagsweep"),
+        ("siteclass", "tests/packs/onco/siteclass", "tests/packs/onco/siteclass"),
+        ("histories", "tests/core/histories", "tests/core/histories"),
+        ("genomic", "tests/packs/onco/genomic", "tests/packs/onco/genomic"),
     ],
 )
 def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_their_own(
-    name: str, tests: str
+    name: str, tests: str, paths: str
 ) -> None:
     """D449 (``domain``), D451 (``flagsweep``), D453 (``histories``), D452 (``siteclass``, a pack's
     class test, read here as files alone) and D455 (``genomic``, the pack's leaf oracle):
     ``addopts`` deselects the marker, which is registered; every module under ``tests`` but its
-    conftests carries it at its top level; CI's job of that name runs them with ``-m <name>`` in a
+    conftests carries it at its top level; CI's job of that name runs them (the domain's two legs
+    their files, ``test_the_domain_s_legs_run_each_of_its_modules_once``) with ``-m <name>`` in a
     step that always runs and fails the job, and a later step checks its report holds a passing case
     of every test function there and nothing else (``<name>_report.py``, so that a run selecting
     none fails); and ``Server checks`` needs it."""
@@ -145,7 +146,7 @@ def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_th
     [step] = [
         step
         for step in steps
-        if any(line.strip().startswith(f"uv run pytest {tests} -m {name}") for line in step)
+        if any(line.strip().startswith(f"uv run pytest {paths} -m {name}") for line in step)
     ]
     assert not any(re.match(r"\s+-?\s*(if|continue-on-error|shell):", line) for line in step)
     assert not any("||" in line for line in step)
@@ -387,6 +388,193 @@ def test_every_core_test_runs_in_exactly_one_shard() -> None:
     assert not [directory for directory in core.glob("test_*") if directory.is_dir()]
 
 
+LEG_RUNS = {
+    "domain": "uv run pytest ${{ matrix.tests }} -m domain --durations=0 --tb=short"
+    " -o junit_family=xunit1 --junitxml=reports/domain-${{ matrix.shard }}.xml",
+    "other": "uv run pytest ${{ matrix.tests }} --tb=short -o junit_family=xunit1"
+    " --junitxml=reports/other-${{ matrix.shard }}.xml",
+}
+"""The command of the tests' step of each job in legs of files."""
+OWN_JOBS = ("tests/core", "tests/packs/onco/siteclass", "tests/packs/onco/genomic")
+"""The directories whose tests other jobs than ``other`` run."""
+
+
+def _leg_modules(job: str) -> list[str]:
+    """What the legs of ``domain`` or ``other`` must run between them, each once: every test
+    module of ``tests/core/domain``, or every test module of ``tests`` outside ``OWN_JOBS``, in
+    any directory and whatever its name begins with."""
+    root = SERVER / ("tests/core/domain" if job == "domain" else "tests")
+    found = {*root.rglob("test_*.py"), *root.rglob("*_test.py")}
+    names = sorted(path.relative_to(SERVER).as_posix() for path in found)
+    if job == "domain":
+        return names
+    return [name for name in names if not name.startswith(tuple(f"{own}/" for own in OWN_JOBS))]
+
+
+def _leg_violations(ci: str, job: str) -> list[str]:
+    """What CI's ``domain`` or ``other`` job gets wrong as a matrix of legs ``1`` to ``n``, none
+    of which cancels the others, each a list of paths (the shell's globs, no option) given to
+    pytest by the one command of ``LEG_RUNS``: every module of ``_leg_modules`` is in exactly one
+    leg, and nothing else is."""
+    parsed = yaml.safe_load(ci)["jobs"][job]
+    strategy = parsed["strategy"]
+    found: list[str] = []
+    if set(strategy) != {"fail-fast", "matrix"} or strategy["fail-fast"] is not False:
+        found.append("the matrix is not one whose legs all run")
+    if set(strategy["matrix"]) != {"include"}:
+        found.append("the matrix has keys beyond its legs")
+    legs = strategy["matrix"]["include"]
+    if [leg.get("shard") for leg in legs] != list(range(1, len(legs) + 1)):
+        found.append("the legs are not numbered 1 to n")
+    given: list[str] = []
+    for leg in legs:
+        if set(leg) != {"shard", "tests"} or not leg["tests"].split():
+            found.append(f"a leg is not a shard and its tests: {sorted(leg)}")
+        for path in str(leg.get("tests", "")).split():
+            matched = [one.relative_to(SERVER).as_posix() for one in sorted(SERVER.glob(path))]
+            if path.startswith("-") or not matched:
+                found.append(f"a leg is given {path}, which is no test module")
+            given += matched
+    wanted = _leg_modules(job)
+    found += [f"{name} is in no leg" for name in wanted if name not in given]
+    found += [f"{name} is in {given.count(name)} legs" for name in wanted if given.count(name) > 1]
+    found += [f"a leg runs {name}" for name in sorted(set(given) - set(wanted))]
+    runs = [step.get("run") for step in parsed["steps"] if step.get("id") == job]
+    if runs != [LEG_RUNS[job]]:
+        found.append("the tests' step does not run exactly its stated command")
+    return found
+
+
+@pytest.mark.parametrize("job", list(LEG_RUNS))
+def test_the_legs_of_a_job_run_each_of_its_modules_once(job: str) -> None:
+    """D340: the domain's and the other tests' jobs are each a matrix of legs that between them
+    run every module they stand for exactly once."""
+    assert _leg_modules(job)
+    assert _leg_violations(CI.read_text(), job) == []
+
+
+def test_the_domain_and_other_tests_modules_are_those_the_legs_are_held_to() -> None:
+    """The holder's domain is not empty where it matters: each marked directory has a job, and the
+    packs' top-level and the pack's modules are the other tests'."""
+    others = _leg_modules("other")
+    assert "tests/packs/test_imports.py" in others
+    assert "tests/packs/onco/test_study.py" in others
+    assert not [name for name in others if name.startswith(tuple(f"{own}/" for own in OWN_JOBS))]
+    assert all(name.startswith("tests/core/domain/") for name in _leg_modules("domain"))
+
+
+DOMAIN_UNIT = "              tests/core/domain/test_unit_answers.py\n"
+DOMAIN_NOTES = "              tests/core/domain/test_repointed_notes.py\n"
+FIRST_LEG = "tests: tests/packs/onco/test_[a-m]*.py\n"
+SECOND_LEG = "tests: tests/packs/onco/test_[n-z]*.py tests/packs/test_*.py\n"
+LEG_MUTANTS: dict[str, tuple[str, str, str, str]] = {
+    "a domain file dropped from its leg": (
+        "domain",
+        DOMAIN_UNIT,
+        "",
+        "tests/core/domain/test_unit_answers.py is in no leg",
+    ),
+    "a domain file in both legs": (
+        "domain",
+        DOMAIN_UNIT,
+        DOMAIN_UNIT + DOMAIN_NOTES,
+        "tests/core/domain/test_repointed_notes.py is in 2 legs",
+    ),
+    "a domain leg's -k": (
+        "domain",
+        DOMAIN_UNIT,
+        DOMAIN_UNIT + "              -k unit\n",
+        "a leg is given -k, which is no test module",
+    ),
+    "a domain leg's --ignore": (
+        "domain",
+        DOMAIN_UNIT,
+        DOMAIN_UNIT + "              --ignore=tests/core/domain/test_unit_answers.py\n",
+        "a leg is given --ignore=tests/core/domain/test_unit_answers.py, which is no test module",
+    ),
+    "a domain step's -k": (
+        "domain",
+        "--junitxml=reports/domain-${{ matrix.shard }}.xml\n",
+        "--junitxml=reports/domain-${{ matrix.shard }}.xml -k unit\n",
+        "the tests' step does not run exactly its stated command",
+    ),
+    "a domain leg that cancels the other": (
+        "domain",
+        "    timeout-minutes: 35\n    strategy:\n      fail-fast: false\n      matrix:\n"
+        "        include:\n          - shard: 1\n            tests: >-\n",
+        "    timeout-minutes: 35\n    strategy:\n      fail-fast: true\n      matrix:\n"
+        "        include:\n          - shard: 1\n            tests: >-\n",
+        "the matrix is not one whose legs all run",
+    ),
+    "a pattern that leaves modules out": (
+        "other",
+        FIRST_LEG,
+        "tests: tests/packs/onco/test_[a-l]*.py\n",
+        "tests/packs/onco/test_meta.py is in no leg",
+    ),
+    "a module in both legs": (
+        "other",
+        FIRST_LEG,
+        "tests: tests/packs/onco/test_[a-n]*.py tests/packs/test_imports.py\n",
+        "tests/packs/test_imports.py is in 2 legs",
+    ),
+    "the packs' own modules dropped": (
+        "other",
+        SECOND_LEG,
+        "tests: tests/packs/onco/test_[n-z]*.py\n",
+        "tests/packs/test_imports.py is in no leg",
+    ),
+    "a leg's -k": (
+        "other",
+        FIRST_LEG,
+        "tests: tests/packs/onco/test_[a-m]*.py -k study\n",
+        "a leg is given -k, which is no test module",
+    ),
+    "a leg's --ignore": (
+        "other",
+        FIRST_LEG,
+        "tests: tests/packs/onco/test_[a-m]*.py --ignore=tests/packs/onco/test_cna.py\n",
+        "a leg is given --ignore=tests/packs/onco/test_cna.py, which is no test module",
+    ),
+    "a leg given a directory of another job": (
+        "other",
+        SECOND_LEG,
+        "tests: tests/packs/onco/test_[n-z]*.py tests/packs/test_*.py tests/packs/onco/genomic\n",
+        "a leg runs tests/packs/onco/genomic",
+    ),
+    "the legs cancel each other": (
+        "other",
+        "    timeout-minutes: 35\n    strategy:\n      fail-fast: false\n      matrix:\n"
+        "        include:\n          - shard: 1\n            tests: tests/packs",
+        "    timeout-minutes: 35\n    strategy:\n      fail-fast: true\n      matrix:\n"
+        "        include:\n          - shard: 1\n            tests: tests/packs",
+        "the matrix is not one whose legs all run",
+    ),
+    "a key of a leg's own": (
+        "other",
+        FIRST_LEG,
+        FIRST_LEG + "            python: 3\n",
+        "a leg is not a shard and its tests: ['python', 'shard', 'tests']",
+    ),
+    "a leg numbered again": (
+        "other",
+        "          - shard: 2\n            " + SECOND_LEG,
+        "          - shard: 1\n            " + SECOND_LEG,
+        "the legs are not numbered 1 to n",
+    ),
+}
+"""Each way a job's legs could stop running its modules, each once, as a change of the workflow's
+text, and the violation expected."""
+
+
+@pytest.mark.parametrize("name", list(LEG_MUTANTS))
+def test_the_check_of_the_legs_notices_each_way_they_drift(name: str) -> None:
+    job, old, new, expected = LEG_MUTANTS[name]
+    ci = CI.read_text()
+    assert ci.count(old) == 1
+    assert expected in _leg_violations(ci.replace(old, new), job)
+
+
 NEEDED = ("static", "core", "other", "domain", "flagsweep", "siteclass", "histories", "genomic")
 """The jobs the ``Server checks`` job stands for."""
 RESULTS = ("success", "failure", "cancelled", "skipped")
@@ -519,16 +707,14 @@ STATIC_RUNS = (
     "uv run lint-imports",
 )
 """The static job's commands, each a step of its own."""
-OTHER_EMPTY = " || test $? -eq 5"
-"""A test step's one tolerance: pytest's exit 5 (no test collected), in the other tests' step."""
 ANNOTATIONS = "python3 ../.github/scripts/annotations.py"
 
 
 def _needed_job_violations(ci: str) -> list[str]:
     """What the jobs ``Server checks`` stands for must still be, as the determinism and mutation
     jobs are: no job or step whose failure is tolerated or skipped (``if`` but on the base's
-    wording step and D334's annotations step, ``continue-on-error``, ``||`` in a script but the
-    other tests' exit 5), no ``env``, ``defaults`` or ``shell`` of the workflow or a job but the
+    wording step and D334's annotations step, ``continue-on-error``, ``||`` in a script), no
+    ``env``, ``defaults`` or ``shell`` of the workflow or a job but the
     working directory, and the static job's four commands."""
     workflow = yaml.safe_load(ci)
     found: list[str] = []
@@ -552,12 +738,8 @@ def _needed_job_violations(ci: str) -> list[str]:
                 allowed = {"failure()"}
             if "if" in step and step["if"] not in allowed:
                 found.append(f"{name}: {label} runs under a condition")
-            if run.replace(OTHER_EMPTY, "", 1 if name == "other" else 0).count("||"):
+            if "||" in run:
                 found.append(f"{name}: {label} tolerates a failure (||)")
-        if name == "other" and not any(
-            str(step.get("run", "")).endswith(OTHER_EMPTY) for step in job.get("steps") or []
-        ):
-            found.append("other: the tests' step does not run pytest as stated")
     runs = [str(step.get("run", "")) for step in workflow["jobs"]["static"].get("steps") or []]
     found += [f"static: no step runs {run}" for run in STATIC_RUNS if runs.count(run) != 1]
     return found
@@ -589,15 +771,18 @@ NEEDED_JOB_MUTANTS = {
         "--junitxml=reports/core-${{ matrix.shard }}.xml || true",
     ),
     "the other step tolerates any failure": (
-        "--junitxml=reports/other.xml || test $? -eq 5",
-        "--junitxml=reports/other.xml || true",
+        "--junitxml=reports/other-${{ matrix.shard }}.xml",
+        "--junitxml=reports/other-${{ matrix.shard }}.xml || true",
+    ),
+    "the other step tolerates an empty collection": (
+        "--junitxml=reports/other-${{ matrix.shard }}.xml",
+        "--junitxml=reports/other-${{ matrix.shard }}.xml || test $? -eq 5",
     ),
     "pyright does not run": ("run: uv run pyright", 'run: "true"'),
     "the other job's default shell": (
-        "since v0.8.124 (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 35\n"
-        "    defaults:\n      run:\n        working-directory: server\n",
-        "since v0.8.124 (D340).\n    runs-on: ubuntu-latest\n    timeout-minutes: 35\n"
-        "    defaults:\n      run:\n        working-directory: server\n        shell: true {0}\n",
+        "tests/packs/test_*.py\n    defaults:\n      run:\n        working-directory: server\n",
+        "tests/packs/test_*.py\n    defaults:\n      run:\n        working-directory: server\n"
+        "        shell: true {0}\n",
     ),
     "the workflow's env": ("\njobs:\n", "\nenv:\n  PYTEST_ADDOPTS: -x\n\njobs:\n"),
     "the static job does not run": (
