@@ -493,9 +493,9 @@ jobs:
   web:
     name: Web checks
     # The web package (D418, D419): its licences and advisories, the generated API types against
-    # the checked-in OpenAPI document, types, lint and tests, both builds
-    # through the build's gate and check-bundle (which runs the real loader), and the policy
-    # matrix in Chromium against the built bundles served by the real server.
+    # the checked-in OpenAPI document, types, lint and tests. What runs the built bundles is
+    # the bundles job's, side by side: in one job they took 17 to 27 minutes of its 30 on 2026-12-26,
+    # `npm test` alone 13 to 18, and ran over it once (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -534,6 +534,38 @@ jobs:
         run: npm run lint
       - name: Unit and build tests
         run: npm test
+
+  bundles:
+    name: Web bundles
+    # The rest of the web package's checks (D418): the lint tests in two shuffled orders, both
+    # builds through the build's gate and check-bundle (which runs the real loader), and the
+    # policy matrix in Chromium against the built bundles served by the real server.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.18"
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - name: Install Python and the server, which check-bundle and the matrix run
+        working-directory: server
+        run: |
+          uv python install
+          uv sync --locked
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
       - name: The lint tests in two shuffled orders (each lint sees the package's own files)
         run: npm run test:shuffle
       - name: Build dist/ and check it (production)

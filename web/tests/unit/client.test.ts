@@ -234,6 +234,23 @@ describe("exchange", () => {
     await expect(exchange(routes.health())).rejects.toThrow(new ClientError("notJson"));
     fake("{}", "application/jsonx");
     await expect(exchange(routes.health())).rejects.toThrow(REFUSALS.notJson);
+    // The body is given up, and a stream that had already failed does not take the refusal's place.
+    let cancelled = 0;
+    const kept = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled += 1;
+      },
+    });
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(kept, { headers: { "Content-Type": "text/html" } })));
+    await expect(exchange(routes.health())).rejects.toThrow(new ClientError("notJson"));
+    expect(cancelled).toBe(1);
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new TypeError("the engine's words"));
+      },
+    });
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(broken, { headers: { "Content-Type": "text/html" } })));
+    await expect(exchange(routes.health())).rejects.toThrow(new ClientError("notJson"));
   });
 
   const lookalike: Route<"health"> = { operation: "health", method: "GET" };

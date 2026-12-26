@@ -31,7 +31,7 @@
  * comes once the limit is past locks rather than counting. `pagehide` locks; a `pageshow` that
  * restores the page from the back/forward cache (`persisted`) locks too.
  *
- * **The answers.** A `401` locks (`token`); a `429` whose refusal names the limit
+ * **The answers.** A `401` locks (`token`), its body unread; a `429` whose refusal names the limit
  * `token_failures` locks (`failures`), and one naming another limit does not; `CSRF_REQUIRED`
  * fetches the CSRF token again and sends the request once more, once, and no other refusal is
  * ever sent again; a `CONFLICT` or `NO_SESSION` answer to a change, publish or discard drops that
@@ -63,7 +63,7 @@
  * never to the caller. A take-over or an accept whose outcome is unknown is never sent again.
  */
 import { isServerNumber } from "./box";
-import { type Answer, type BodyArgument, CSRF_FORM, type Credentials, send, TOKEN_FORM, type Unknown } from "./client";
+import { type BodyArgument, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM, type Unknown } from "./client";
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
@@ -577,11 +577,12 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** What an answer decides, beside its body: a 401 locks; a 429 naming `token_failures` locks;
    * any other status is the answer's, or a refusal. */
-  function settled({ status, body, retryAfter }: Answer): Outcome {
-    if (status === 401) {
+  function settled(sent: Exclude<Sent, { readonly kind: "unknown" }>): Outcome {
+    if (sent.kind === "unauthorized") {
       lock("token");
       return { kind: "locked", reason: "token" };
     }
+    const { status, body, retryAfter } = sent.answer;
     const { codes, limits } = refusals(body);
     if (status === 429 && limits.includes("token_failures")) {
       lock("failures");
@@ -613,7 +614,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       // Cancelled (`unlock`'s `cancel`) after the answer came, before it was written: not kept.
       return { kind: "unknown", reason: "aborted" };
     }
-    const outcome = settled(sent.answer);
+    const outcome = settled(sent);
     if (outcome.kind !== "answer") {
       return outcome;
     }
@@ -646,9 +647,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (sent.kind === "unknown") {
         return sent;
       }
-      const { status, body } = sent.answer;
-      if (attempt > 0 || status !== 403 || !refusals(body).codes.includes("CSRF_REQUIRED")) {
-        return commit(settled(sent.answer));
+      if (attempt > 0 || sent.kind === "unauthorized" || sent.answer.status !== 403 || !refusals(sent.answer.body).codes.includes("CSRF_REQUIRED")) {
+        return commit(settled(sent));
       }
       if (checkIdle()) {
         return { kind: "locked", reason: current.reason ?? "start" };

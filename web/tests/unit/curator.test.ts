@@ -759,6 +759,128 @@ describe("statuses and limits", () => {
     expect(client.view().locked).toBe(true);
   });
 
+  const UNREADABLE: readonly (readonly [string, (status: number) => Response, string])[] = [
+    ["of another type", (status) => new Response("<html>", { status, headers: { "Content-Type": "text/html" } }), "notJson"],
+    ["without a type", (status) => new Response(null, { status }), "notJson"],
+    ["empty", (status) => new Response("", { status, headers: { "Content-Type": "application/json" } }), "undecodable"],
+    ["that does not decode", (status) => new Response("{", { status, headers: { "Content-Type": "application/json" } }), "undecodable"],
+    ["not UTF-8", (status) => new Response(new Uint8Array([0xff]), { status, headers: { "Content-Type": "application/json" } }), "notUtf8"],
+    ["over the cap", (status) => new Response("{}", { status, headers: { "Content-Type": "application/json", "Content-Length": String(RESPONSE_CAP_BYTES + 1) } }), "tooLarge"],
+    ["cut off", (status) => new Response(failing(), { status, headers: { "Content-Type": "application/json" } }), "interrupted"],
+    ["already failed, of another type", (status) => new Response(failing(), { status, headers: { "Content-Type": "text/html" } }), "notJson"],
+    ["already failed, over the cap", (status) => new Response(failing(), { status, headers: { "Content-Type": "application/json", "Content-Length": String(RESPONSE_CAP_BYTES + 1) } }), "tooLarge"],
+  ];
+
+  /** A body whose stream has failed: its reads and its cancel both reject with the engine's error. */
+  function failing(): ReadableStream<Uint8Array> {
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new TypeError("words of the engine's"));
+      },
+    });
+  }
+
+  it.each(UNREADABLE)("a body %s: a 401 locks, and any other status is unknown, once, with nothing thrown", async (_case, reply, reason) => {
+    for (const status of [200, 400, 401, 403, 407, 409, 429, 500, 502, 503]) {
+      const { client } = await withSession();
+      routesTo["POST /operator/datasets/d/session/publish"] = () => reply(status);
+      sent = [];
+      const locks = status === 401;
+      expect(await client.publish("d"), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
+      expect(client.view().locked).toBe(locks);
+      expect(client.holds("d")).toBe(!locks);
+      expect(sent.length).toBe(1);
+    }
+  });
+
+  it("a 401 that cannot be read, to the CSRF token's request, locks: at a refetch and at an unlock", async () => {
+    const html = (): Response => new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
+    const { client } = await withSession();
+    routesTo["POST /operator/datasets/d/session/publish"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["GET /operator/csrf"] = html;
+    expect(await client.publish("d")).toEqual({ kind: "locked", reason: "token" });
+    expect(client.view()).toEqual({ locked: true, reason: "token" });
+    expect(client.holds("d")).toBe(false);
+    expect(await client.unlock(TOKEN, "Ada")).toEqual({ kind: "locked", reason: "token" });
+    expect(client.view()).toEqual({ locked: true, reason: "token" });
+  });
+
+  it("a 401 locks before its body: one that never ends, one that stops after a chunk, and one whose cancel never settles, each given up", async () => {
+    const chunk = new TextEncoder().encode('{"refusals":');
+    for (const [type, first, settles] of [["application/json", null, true], ["application/json", chunk, true], ["text/html", chunk, false]] as const) {
+      const { client } = await withSession();
+      let cancelled = 0;
+      routesTo["GET /operator/datasets"] = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              if (first !== null) {
+                controller.enqueue(first);
+              }
+            },
+            cancel() {
+              cancelled += 1;
+              return settles ? undefined : new Promise<void>(() => undefined);
+            },
+          }),
+          { status: 401, headers: { "Content-Type": type } },
+        );
+      expect(await client.datasets()).toEqual({ kind: "locked", reason: "token" });
+      expect(client.view()).toEqual({ locked: true, reason: "token" });
+      expect(cancelled).toBe(1);
+    }
+  });
+
+  it("a 401 to the request sent again after CSRF_REQUIRED locks", async () => {
+    const { client } = await withSession();
+    let asked = 0;
+    routesTo["POST /operator/datasets/d/session/publish"] = () => {
+      asked += 1;
+      return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
+    };
+    expect(await client.publish("d")).toEqual({ kind: "locked", reason: "token" });
+    expect(asked).toBe(2);
+    expect(client.view()).toEqual({ locked: true, reason: "token" });
+  });
+
+  it("a fault of the page's own at reading an answer is `failed`, never thrown and never a cut-off answer", async () => {
+    const { client } = await withSession();
+    routesTo["POST /operator/datasets/d/session/publish"] = () => {
+      const answer = json(200, {});
+      Object.defineProperty(answer, "headers", {
+        get() {
+          throw new RangeError("words of the page's own fault");
+        },
+      });
+      return answer;
+    };
+    expect(await client.publish("d")).toEqual({ kind: "unknown", reason: "failed" });
+    expect(client.view().locked).toBe(false);
+  });
+
+  it("a request aborted while its answer is read is `aborted`, not a cut-off answer", async () => {
+    const { client } = await unlocked();
+    let cut: ((error: unknown) => void) | undefined;
+    routesTo["GET /operator/datasets"] = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            cut = (error) => {
+              controller.error(error);
+            };
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    const pending = client.datasets();
+    await vi.waitFor(() => {
+      expect(cut).toBeDefined();
+    });
+    client.forget();
+    cut?.(new DOMException("aborted", "AbortError"));
+    expect(await pending).toEqual({ kind: "unknown", reason: "aborted" });
+  });
+
   it("a 401 locks: the token, the CSRF token and the handles are gone, and nothing more is sent", async () => {
     const { client } = await withSession();
     routesTo["GET /operator/datasets"] = () => json(401, refusal("TOKEN_REQUIRED"), { "WWW-Authenticate": 'Bearer realm="aibi-operator"' });
@@ -911,6 +1033,34 @@ describe("the epoch", () => {
     sent = [];
     expect((await client.datasets()).kind).toBe("locked");
     expect(sent).toEqual([]);
+  });
+
+  it("a 401 that cannot be read, of an earlier epoch or after a cancel, locks nothing", async () => {
+    const html = (): Response => new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
+    const { client } = await unlocked();
+    const late = deferred();
+    routesTo["GET /operator/datasets"] = late.reply;
+    const pending = client.datasets();
+    await vi.waitFor(() => {
+      expect(late.asked()).toBe(true);
+    });
+    client.forget();
+    expect(await client.unlock(TOKEN, NAME)).toEqual({ kind: "unlocked" });
+    late.resolve(html());
+    expect(await pending).toEqual({ kind: "unknown", reason: "stale" });
+    expect(client.view().locked).toBe(false);
+    client.forget();
+    const slow = deferred();
+    routesTo["GET /operator/csrf"] = slow.reply;
+    const cancel = new AbortController();
+    const unlocking = client.unlock(TOKEN, NAME, cancel.signal);
+    await vi.waitFor(() => {
+      expect(slow.asked()).toBe(true);
+    });
+    cancel.abort();
+    slow.resolve(html());
+    expect(await unlocking).toEqual({ kind: "unknown", reason: "aborted" });
+    expect(client.view()).toEqual({ locked: true, reason: "forgotten" });
   });
 
   it("a late 401 of an earlier epoch does not lock the client a new unlock made", async () => {

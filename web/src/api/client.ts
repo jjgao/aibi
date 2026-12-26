@@ -21,7 +21,8 @@
  * `Request.prototype` but the stream (`json`, `text`, `arrayBuffer`, `blob`, `bytes`,
  * `formData`) throw, for good (not writable, not configurable), so that a body read through them
  * anywhere but here fails at run time; the end-to-end matrix checks that every `/api` and
- * `/operator` response a page received was decoded. What the seal does not stop, the lint does
+ * `/operator` response a page received was decoded (but a 401 to the operator's client, given up
+ * unread, D423). What the seal does not stop, the lint does
  * (D419): a body's stream (`response.body`, which the client reads itself), another realm's
  * `fetch` (an `about:blank` iframe has readers of its own), `XMLHttpRequest`, a JSON module
  * import (`import(url, { with: { type: "json" } })`) and the Cache API (`caches`) are refused by
@@ -159,12 +160,18 @@ export function start(engine: () => boolean = supported): boolean {
   return sealBodyReaders();
 }
 
+/** Give up a body unread. A stream that had already failed rejects its cancel with the engine's error,
+ * which must not take the place of the refusal the caller is about to give. */
+async function dropped(body: ReadableStream<Uint8Array> | null): Promise<void> {
+  await body?.cancel().catch(() => undefined);
+}
+
 /** A body's text, read from its stream under `cap`; the stream is cancelled when refused. */
 export async function readCapped(response: Response, cap: number = RESPONSE_CAP_BYTES): Promise<string> {
   const body = response.body;
   const declared = response.headers.get("Content-Length");
   if (declared !== null && /^[0-9]{1,16}$/u.test(declared) && Number(declared) > cap) {
-    await body?.cancel();
+    await dropped(body);
     throw new ClientError("tooLarge");
   }
   if (body === null) {
@@ -184,7 +191,6 @@ export async function readCapped(response: Response, cap: number = RESPONSE_CAP_
       }
       total += read.value.byteLength;
       if (total > cap) {
-        await reader.cancel();
         throw new ClientError("tooLarge");
       }
       text += utf8(decoder, read.value, { stream: true });
@@ -278,7 +284,7 @@ function recording(route: Route, status: number, era: object | null): ((root: Js
 async function received<O extends OperationId>(route: Route<O>, response: Response, era: object | null): Promise<Answer<O>> {
   const type = response.headers.get("Content-Type");
   if (type === null || !/^application\/json\s*(?:;|$)/iu.test(type)) {
-    await response.body?.cancel();
+    await dropped(response.body);
     throw new ClientError("notJson");
   }
   const text = await readCapped(response, capOf(route.operation));
@@ -325,9 +331,10 @@ export const CSRF_FORM = Object.freeze(/^[A-Za-z0-9_-]{43}$/u);
 /** Why the outcome of a request that may have reached the server is unknown (D423): its `fetch`
  * failed (`network`: no answer came, which says nothing of whether the server acted), the client
  * aborted it (`aborted`: a lock or a forget), or its answer could not be read (`interrupted`,
- * `tooLarge`, `notJson`, `notUtf8`, `undecodable`). The operator's client never sends such a
+ * `tooLarge`, `notJson`, `notUtf8`, `undecodable`; `failed` for any other error, which is a fault of
+ * this page's own). The operator's client never sends such a
  * request again by itself; the person reads the state afresh. */
-export type Unknown = "network" | "aborted" | "interrupted" | "tooLarge" | "notJson" | "notUtf8" | "undecodable";
+export type Unknown = "network" | "aborted" | "interrupted" | "tooLarge" | "notJson" | "notUtf8" | "undecodable" | "failed";
 
 /** The refusals of the client's own that come from reading an answer: an unknown outcome each. */
 const UNREAD: ReadonlyMap<Refusal, Unknown> = new Map([
@@ -348,9 +355,12 @@ export function noAnswer(error: unknown): boolean {
   return !(error instanceof DecodeError);
 }
 
-/** What `send` gives: the answer, or why the outcome is unknown. */
+/** What `send` gives: the answer; that the server refused the token (`unauthorized`: a 401, known by its
+ * status alone, its body given up unread, so that one that is no JSON or never ends says it as well,
+ * D423); or why the outcome is unknown. */
 export type Sent<O extends OperationId = OperationId> =
   | { readonly kind: "answer"; readonly answer: Answer<O> }
+  | { readonly kind: "unauthorized" }
   | { readonly kind: "unknown"; readonly reason: Unknown };
 
 /** Whether a route's URL is a path under this origin's `/operator/` that no URL parser can move
@@ -369,7 +379,8 @@ function underOperator(url: string): boolean {
  * alone, with the credentials as headers (each refused unsent if it is not in its form, in fixed
  * words that hold none of it), aborted with `signal`. A 2xx answer's nodes that feed a request id
  * are recorded under the route's dataset and `era`, the operator client's (D425). Never throws once the request may have
- * left: a failed `fetch`, an abort and an answer that cannot be read are an unknown outcome,
+ * left: a 401 is `unauthorized`, its body given up unread; a failed `fetch`, an abort, an answer that
+ * cannot be read and a fault of the page's own at reading one (`failed`) are an unknown outcome,
  * `{kind: "unknown"}`, which the caller never sends again by itself. A route elsewhere, a
  * credential not in its form and a body with a number that is not finite throw, sending
  * nothing. The body is encoded afresh on each call. */
@@ -401,19 +412,17 @@ export async function send<O extends OperationId>(
   } catch {
     return { kind: "unknown", reason: signal.aborted ? "aborted" : "network" };
   }
+  if (response.status === 401) {
+    void dropped(response.body);
+    return { kind: "unauthorized" };
+  }
   try {
     return { kind: "answer", answer: await received(route, response, era) };
   } catch (error) {
     if (signal.aborted) {
       return { kind: "unknown", reason: "aborted" };
     }
-    if (error instanceof DecodeError) {
-      return { kind: "unknown", reason: "undecodable" };
-    }
     const unread = error instanceof ClientError ? UNREAD.get(error.refusal) : undefined;
-    if (unread !== undefined) {
-      return { kind: "unknown", reason: unread };
-    }
-    throw error;
+    return { kind: "unknown", reason: error instanceof DecodeError ? "undecodable" : (unread ?? "failed") };
   }
 }
