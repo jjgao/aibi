@@ -327,17 +327,29 @@ def held(
 
 
 def session_state(store: Store, session: Session) -> str:
-    """What names everything an open session would publish (D463): ``sha256:`` of the canonical
-    bytes of its id, its draft and the proposals decided in it that are open still. The draft
-    alone does not name what a publish accepts: edited away and back, it has the same bytes while
-    a proposal was accepted or rejected in between. Two moments of equal state have the same
-    changes, and a publish of either marks the same proposals (``holding``). Read under the
-    store's lock."""
+    """What names the changes an open session's draft makes and the proposals a publish of it now
+    would mark accepted (D463): ``sha256:`` of the canonical bytes of its id, its draft, the
+    proposals decided in it that are open still, and the dataset's redactions that wait. It names
+    nothing else a publish does (its packs' proposers run then).
+
+    The draft alone does not name what a publish accepts: edited away and back, it has the same
+    bytes while a proposal was accepted or rejected in between. Nor do the ids of the proposals:
+    ``holds`` reads their values, which an erasure's redaction rewrites, whenever the last query
+    that reads a withdrawn release ends and without the dataset's slot. No erasure starts while a
+    session is open (``erasure``, under the store's lock), so none is added to those that wait;
+    one that runs leaves ``pending_redactions`` in the transaction that rewrites the proposals
+    (``Store.run_pending_redactions``), and its id is never used again. So the values are the same
+    wherever the ids are. ``test_proposal_writers.py`` holds every statement that writes a
+    proposal to the columns read here.
+
+    Two moments of equal state therefore have the same changes, and a publish at either marks
+    the same proposals (``holding``). Read under the store's lock, as one moment."""
     with store.lock:
         stated: list[JsonValue] = [
             session.id,
             session.draft,
             [*store.db.open_decisions(session.id)],
+            [*store.waiting_redactions(session.dataset)],
         ]
     return "sha256:" + hashlib.sha256(canonical(stated)).hexdigest()
 
@@ -348,7 +360,7 @@ def check_state(store: Store, session: Session, state: str) -> None:
         raise StoreRefused(
             RefusalCode.CONFLICT,
             "The session is not at the state shown: its draft or the proposals accepted in it "
-            "changed since; list the draft's changes again",
+            "may have changed since; list the draft's changes again",
         )
 
 

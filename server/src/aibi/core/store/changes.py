@@ -32,8 +32,9 @@ them; one that is full at the last change gives ``next`` where the session has a
 the last page may be empty.
 
 **The state** (``proposals.session_state``) is on every page and in ``next``: it names the session,
-its draft and the proposals decided in it that are open still, since the draft's bytes alone do not
-say which proposals are accepted (edited away and back, they are the same). A page after the first
+its draft, the proposals decided in it that are open still and the erasures' redactions that wait,
+since the draft's bytes alone do not say which proposals are accepted (edited away and back, they
+are the same; a redaction rewrites what a proposal proposes). A page after the first
 is asked for at the state of the page before, and refused (``CONFLICT``) at another, so no two pages
 are of two states; a publish and a discard take the same state (``sessions``).
 

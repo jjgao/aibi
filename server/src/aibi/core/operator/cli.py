@@ -382,7 +382,12 @@ def _parser() -> _Parser:
         if name in ("publish", "discard"):
             action.add_argument(
                 "--state",
-                help="the state `aibi changes` listed the draft at: refused if it is another now",
+                help="the state `aibi changes` listed the draft at: refused if it is another now. "
+                + (
+                    "Without it, every proposal the draft holds now is accepted, listed or not"
+                    if name == "publish"
+                    else "Without it, whatever the draft holds now is discarded, listed or not"
+                ),
             )
         actions[name] = action
     actions["change"].add_argument("file")
@@ -499,11 +504,12 @@ class _Run:
                 raise _Moved("the draft moved while its changes were read; run it again")
             pages.append(answer)
             listed += len(page.changes)
-            here = len(page.changes) + len(page.accepted)
-            given += here
+            given += len(page.changes) + len(page.accepted)
             if page.next is None:
                 break
-            if page.next != DraftNext(state=first.state, start=given) or not here:
+            if page.next.start <= (0 if after is None else after.start):
+                raise Unreachable("the server's pages do not come to an end")
+            if page.next != DraftNext(state=first.state, start=given):
                 raise Unreachable("the server's pages do not follow one another")
             after = page.next
         if listed != first.total:
@@ -738,8 +744,18 @@ def _segments(segments: Sequence[Segment]) -> str:
     return "".join(_segment(segment) for segment in segments)
 
 
+def _pointer(pointer: str) -> str:
+    """A JSON Pointer, whose names may be a text from data: as it is where it is plain (printable
+    ASCII without a space, a quote or a backslash), and as JSON text otherwise, so that a name's
+    own backslashes are told from an escape's and its spaces from the line's."""
+    return pointer if _PLAIN.fullmatch(pointer) else json_text(pointer, indent=None)
+
+
+_PLAIN = re.compile(r"[!#-\[\]-~]*")
+
+
 def _refusal(refusal: Refusal) -> list[str]:
-    where = "" if refusal.path is None else f" at {escaped(refusal.path)}"
+    where = "" if refusal.path is None else f" at {_pointer(refusal.path)}"
     lines = [f"refused: {escaped(str(refusal.code))}{where}: {_segments(refusal.message)}"]
     if refusal.alternatives:
         lines.append("  alternatives: " + ", ".join(_segments([a]) for a in refusal.alternatives))
@@ -770,16 +786,16 @@ def _datasets(found: Datasets) -> list[str]:
 def _queue(queue: CurationQueue) -> list[str]:
     lines = [f"Curation queue of {escaped(queue.dataset)} @{queue.label} ({queue.release}):"]
     lines += [
-        f"  field {escaped(item.descriptor)} {escaped(item.pointer)}: {item.status} "
+        f"  field {escaped(item.descriptor)} {_pointer(item.pointer)}: {item.status} "
         f"by {escaped(item.by)}"
         for item in queue.fields
     ]
     lines += [
-        f"  undeclared {escaped(item.descriptor)} {escaped(item.pointer)}"
+        f"  undeclared {escaped(item.descriptor)} {_pointer(item.pointer)}"
         for item in queue.undeclared
     ]
     lines += [
-        f"  proposal {item.id}: {escaped(item.descriptor)} {escaped(item.pointer)} "
+        f"  proposal {item.id}: {escaped(item.descriptor)} {_pointer(item.pointer)} "
         f"by {escaped(item.proposer)}"
         + (" (accepted in the draft)" if item.accepted_in_draft else "")
         + (" (stale)" if item.stale else "")
@@ -830,11 +846,18 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
         lines += _change(change, _releases(first, change, whole.get(change.descriptor)), dataset)
     lines += [
         f"  a publish accepts proposal {item.id}: {escaped(item.descriptor)} "
-        f"{escaped(item.pointer) or _WHOLE}"
+        f"{_pointer(item.pointer) or _WHOLE}"
         for page in pages
         for item in page.accepted
     ]
-    lines.append(f"  at state {first.state}; to publish or discard this and nothing else:")
+    hidden = [change for change in changes if change.too_large is not None]
+    if hidden:
+        named = (
+            f"{escaped(change.descriptor)} {_pointer(change.pointer) or _WHOLE}"
+            for change in hidden
+        )
+        lines.append(f"  {len(hidden)} of {len(changes)} changes are not shown: {', '.join(named)}")
+    lines.append(f"  at state {first.state}; to publish or discard the draft at this state:")
     return lines + [
         f"    aibi session {action} {dataset} --state {first.state}"
         for action in ("publish", "discard")
@@ -858,7 +881,7 @@ def _releases(page: DraftChanges, change: DraftChange, whole: str | None) -> lis
 
 def _change(change: DraftChange, releases: Sequence[str], dataset: str) -> list[str]:
     kind = "" if change.kind is None else f" ({change.kind})"
-    where = escaped(change.pointer) or _WHOLE
+    where = _pointer(change.pointer) or _WHOLE
     lines = [f"  {change.happened} {escaped(change.descriptor)}{kind} {where}"]
     sides: tuple[tuple[str, Output | None], ...] = (
         ("before", change.before),
@@ -895,7 +918,7 @@ def _proposers_lines(ran: ProposersRan | None) -> list[str]:
         lines.append("  proposals: " + ", ".join(str(number) for number in ran.proposals))
     lines += [
         f"  skipped from {escaped(item.pack)}: {_named(item.descriptor, '(the proposer)')} "
-        f"{_named(item.pointer, '')} ({escaped(', '.join(item.codes))})"
+        f"{_named(item.pointer, '', _pointer)} ({escaped(', '.join(item.codes))})"
         for item in ran.skipped
     ]
     if ran.truncated:
@@ -903,13 +926,15 @@ def _proposers_lines(ran: ProposersRan | None) -> list[str]:
     return lines
 
 
-def _named(name: str | TextSegment | None, absent: str) -> str:
+def _named(
+    name: str | TextSegment | None, absent: str, written: Callable[[str], str] = escaped
+) -> str:
     """A skipped proposal's name: the pack's text escaped, or the core's own words as they are."""
     if name is None:
         return absent
     if isinstance(name, TextSegment):
         return name.text
-    return escaped(name)
+    return written(name)
 
 
 def _imported(published: ImportPublished) -> list[str]:

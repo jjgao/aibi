@@ -4,9 +4,11 @@ on the lending library, whose drafts are built, gated and versioned as they are 
 proposals a publish accepts, the lock and the pins."""
 
 import hashlib
+import itertools
 import json
 import random
 import shutil
+import sqlite3
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -31,10 +33,12 @@ from aibi.core.store import changes, proposals, sessions, statistics
 from aibi.core.store.build import read_report
 from aibi.core.store.changes import Unlisted, draft_changes
 from aibi.core.store.edits import EditRefused
+from aibi.core.store.erasure import erase
 from aibi.core.store.manifest import Declared, Manifest
 from aibi.core.store.proposals import curation_queue, propose_descriptor, reject_proposal
+from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sessions import Opened
-from aibi.core.store.store import Store, StoreRefused
+from aibi.core.store.store import Pin, Store, StoreRefused
 
 Library = Any
 Json = dict[str, Any]
@@ -507,6 +511,28 @@ def test_a_release_that_differs_where_nothing_shows_is_an_error_not_an_empty_lis
 # --- Pages ----------------------------------------------------------------------------------------
 
 
+ALIKE = [
+    *(None, True, False, "true", "null", "", " ", 0, -0.0, 1, 1.0, "1", "1.0", 10, 10.5, 1.05, 105),
+    *(1e15, 10**15, 1e-7, "1e-7", "1E-7", 2**53 - 1, 2**53 - 2, "members", "Members", "MEMBERS"),
+    *("member", "members ", "é", "e\u0301", "É", "\u00df", "ss", "\\", "\\\\", '"', "\n", "\\n"),
+    *([], {}, [[]], [1], [True], [1.0], ["1"], [1, 2], [2, 1], [None], {"": None}, {"a": None}),
+    *({"a": 1, "b": 2}, {"b": 2, "a": 1}, {"a": 2, "b": 1}, {"A": 1, "b": 2}, {"a": 1.0, "b": 2}),
+    *({"a": [1.0]}, {"a": [1]}, {"a": [True]}, {"a": "[1]"}, {"a.0": 1}, {"a": 1}, "a", "A"),
+]
+"""JSON values close to one another: in case, in a digit or a sign, in type, in order, in space."""
+
+
+def test_two_values_are_the_same_exactly_when_their_canonical_bytes_are() -> None:
+    same = changes._same  # pyright: ignore[reportPrivateUsage]
+    equal = 0
+    for left, right in itertools.product(ALIKE, repeat=2):
+        expected = canonical(left) == canonical(right)
+        assert same(left, right) == expected, (left, right)
+        equal += expected
+    # Pairs of one value written in two ways are among them, and most pairs are not equal.
+    assert len(ALIKE) < equal < 2 * len(ALIKE)
+
+
 def busy(opens: Opens) -> Desk:
     """A draft of many changes, some of them proposals accepted."""
     desk = opens()
@@ -792,6 +818,56 @@ class Listed:
         return [item.id for item in self.page.accepted]
 
 
+PEOPLE = ("m-90", "m-91", "m-92")
+"""Members the library has not, each without a loan, for a test to erase."""
+
+
+@dataclass
+class Read:
+    """A person whom an erasure would leave waiting: ``query`` still reads ``release``, the last
+    that holds them."""
+
+    person: str
+    release: str
+    query: Pin
+
+
+def peopled(opens: Opens, library: Library, *edits: Json) -> tuple[Desk, list[Read]]:
+    """A desk on the library after one release for each of ``PEOPLE``, each without the one the
+    release before had first, and then one of ``edits``. Each earlier one is read by a query."""
+    desk = opens()
+    store = desk.store
+    desk.discard()
+    read: list[Read] = []
+    for first in range(len(PEOPLE) + 1):
+        rows = "".join(f"{name},Eve,2022-01-01,5,\n" for name in PEOPLE[first:]).encode()
+        with store.pin() as pin:
+            descriptors = [imported_by_a_file(found) for found in library.descriptors()]
+            sources = library.sources(members=library.members + rows)
+            built = store.import_release(pin, "lib", descriptors, sources, library.layouts)
+            store.publish("lib", built.manifest.hash, ADA)
+        if first < len(PEOPLE):
+            query = store.pin()
+            query.manifest(built.manifest.hash)
+            read.append(Read(PEOPLE[first], built.manifest.hash, query))
+    opened = sessions.open_session(store, "lib", ADA)
+    desk = Desk(store, opened, opened.draft)
+    if edits:
+        desk.change(*edits)
+        desk.publish()
+        desk = reopened(desk)
+    return desk, read
+
+
+def reopened(desk: Desk) -> Desk:
+    opened = sessions.open_session(desk.store, "lib", ADA)
+    return Desk(desk.store, opened, opened.draft)
+
+
+def said(name: str) -> str:
+    return f"as {name} said"
+
+
 def edited_away(desk: Desk, proposal: int) -> None:
     desk.change(set_("members", N, 2))
     reject_proposal(desk.store, "lib", proposal, ADA)
@@ -900,14 +976,21 @@ def test_a_state_of_another_session_with_the_same_draft_is_refused(
     assert desk.store.db.open_session_of("lib") is not None
 
 
-def test_the_state_is_the_hash_of_the_session_its_draft_and_its_open_decisions(
-    opens: Opens,
+@pytest.mark.parametrize("waiting", ["[]", "[1,3]"])
+def test_the_state_is_the_hash_of_the_session_its_draft_its_open_decisions_and_what_waits(
+    opens: Opens, waiting: str
 ) -> None:
-    """Those of an earlier session, open again since its discard, are not this one's."""
+    """The decisions of an earlier session, open again since its discard, are not this one's, nor
+    are another dataset's redactions."""
     desk = opens()
     numbers = [desk.propose(table) for table in ("members", "loans", "books")]
     desk.change(accept(numbers[1]))
     desk.discard()
+    query = desk.store.pin()
+    query.manifest(desk.opened.base)
+    if waiting != "[]":
+        for dataset in ("lib", "other", "lib"):
+            assert not desk.store.redact(dataset, Terms(["m-17"]), [desk.opened.base])
     opened = sessions.open_session(desk.store, "lib", ADA)
     desk = Desk(desk.store, opened, opened.draft)
     expected: list[int] = []
@@ -915,7 +998,8 @@ def test_the_state_is_the_hash_of_the_session_its_draft_and_its_open_decisions(
         if number is not None:
             desk.change(accept(number))
             expected = sorted([*expected, number])
-        written = f'[{opened.session},"{desk.draft}",[{",".join(map(str, expected))}]]'
+        numbered = ",".join(map(str, expected))
+        written = f'[{opened.session},"{desk.draft}",[{numbered}],{waiting}]'
         digest = hashlib.sha256(written.encode()).hexdigest()
         assert desk.page().state == f"sha256:{digest}"
 
@@ -939,8 +1023,12 @@ def test_a_take_over_changes_nothing_listed_and_not_the_state(opens: Opens, endi
     taken = sessions.take_over(desk.store, "lib", bea, session=page.session, expected=page.draft)
     assert desk.page() == page
     # The handle comes first: the earlier holder's is refused at the right state too.
-    with pytest.raises(StoreRefused):
-        desk.publish(page.state)
+    refused: list[Any] = []
+    for state in (page.state, "sha256:" + "0" * 64):
+        with pytest.raises(StoreRefused) as found:
+            desk.publish(state)
+        refused.append(found.value.refusal)
+    assert refused[0] == refused[1]
     given = (desk.store, "lib", taken.handle, page.draft, bea)
     if ending == "publish":
         sessions.publish(*given, state=page.state, registry=REGISTRY)
@@ -977,10 +1065,159 @@ def test_proposals_that_moved_under_the_same_draft_while_they_were_replayed_refu
     assert refused.value.refusal.code == "CONFLICT"
 
 
+@dataclass
+class Waiting:
+    """A session listed while an erasure's redaction waited, which ran then: the draft and the
+    proposals decided in it are as they were."""
+
+    desk: Desk
+    read: Read
+    page: DraftChanges
+    numbers: list[int]
+
+
+@pytest.fixture
+def waiting(opens: Opens, library: Library) -> Waiting:
+    """Three proposals accepted, the first of which quotes the person erased."""
+    desk, [read, *_] = peopled(opens, library)
+    desk.discard()
+    assert not erase(desk.store, "lib", "members", [read.person], ADA).redacted
+    desk = reopened(desk)
+    numbers = [desk.propose("books", value=said(read.person))]
+    numbers += [desk.propose(table) for table in ("loans", "members")]
+    desk.change(*(accept(number) for number in numbers))
+    return Waiting(desk, read, desk.page(), numbers)
+
+
+@pytest.mark.parametrize("reader", ["publish", "discard", "next page"])
+@pytest.mark.parametrize("now", ["shrinks", "grows"])
+def test_a_redaction_that_waited_moves_the_state_when_it_runs(
+    waiting: Waiting, monkeypatch: pytest.MonkeyPatch, now: str, reader: str
+) -> None:
+    """It rewrites what a proposal proposes, so that the draft no longer holds it, or, where the
+    draft was edited to the words it leaves, holds it from then on."""
+    desk, numbers = waiting.desk, waiting.numbers
+    if now == "grows":
+        desk.change(set_("books", "/definition", said(MARK)))
+    held = {"shrinks": numbers, "grows": numbers[1:]}
+    total = desk.page().total
+    # The first page ends after the first proposal accepted.
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", total + 1)
+    page = desk.page()
+    assert [item.id for item in page.accepted] == held[now][:1]
+    assert page.next is not None
+    draft, before = desk.draft, statuses(desk.store)
+    waiting.read.query.release()
+    assert desk.store.waiting_redactions("lib") == []
+    with pytest.raises(StoreRefused) as refused:
+        readers(desk, page.next)[reader]()
+    assert refused.value.refusal.code == "CONFLICT"
+    assert statuses(desk.store) == before
+    # Listed again, it is published as it is listed.
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", MAX_CHANGES_ITEMS)
+    again = desk.page()
+    assert (again.draft, again.changes) == (draft, desk.page().changes)
+    assert [item.id for item in again.accepted] == held["shrinks" if now == "grows" else "grows"]
+    assert again.state != page.state
+    desk.publish(again.state)
+    marked = [number for number, status in statuses(desk.store).items() if status == "accepted"]
+    assert marked == [item.id for item in again.accepted]
+
+
+@pytest.mark.parametrize("when", ["before the replay", "after it"])
+@pytest.mark.parametrize("what", ["a redaction", "a rejection"])
+def test_a_publish_whose_state_moves_while_it_reads_the_proposals_is_refused(
+    waiting: Waiting, monkeypatch: pytest.MonkeyPatch, what: str, when: str
+) -> None:
+    """Neither takes the dataset's slot. The state is compared again as the proposals are
+    marked: without a state, the publish marks what it read."""
+    desk, page = waiting.desk, waiting.page
+    if what == "a rejection":
+        # The draft no longer holds it, which is what may be rejected.
+        desk.change(set_("books", "/definition", "Else"))
+        page = desk.page()
+    real = sessions.holding
+    moved: list[int] = []
+
+    def move() -> None:
+        moved.append(1)
+        if what == "a redaction":
+            waiting.read.query.release()
+        else:
+            reject_proposal(desk.store, "lib", waiting.numbers[0], ADA)
+
+    def holding(*given: Any) -> set[int]:
+        if when == "before the replay":
+            move()
+        found = real(*given)
+        if when == "after it":
+            move()
+        return found
+
+    monkeypatch.setattr(sessions, "holding", holding)
+    latest = desk.store.latest("lib")
+    with pytest.raises(StoreRefused) as refused:
+        desk.publish(page.state)
+    assert refused.value.refusal.code == "CONFLICT"
+    assert moved
+    assert "accepted" not in statuses(desk.store).values()
+    assert desk.store.latest("lib") == latest
+    assert desk.store.db.open_session_of("lib") is not None
+    monkeypatch.setattr(sessions, "holding", real)
+    desk.publish(desk.page().state)
+    assert statuses(desk.store)[waiting.numbers[1]] == "accepted"
+
+
+@pytest.mark.parametrize("ending", ["publish", "discard"])
+def test_the_state_is_compared_once_the_slot_is_held(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """A session that moves just before the slot is taken is not ended by an earlier listing."""
+    desk = shelved(opens)
+    proposal = desk.propose("members", N, remove=True)
+    desk.change(remove("members", N))
+    draft, state = desk.draft, desk.page().state
+    real = desk.store.exclusive
+    moved: list[int] = []
+
+    def exclusive(dataset: str, kind: Any) -> Any:
+        if not moved:
+            moved.append(1)
+            desk.change(set_("members", N, 2), accept(proposal))
+            assert desk.draft == draft
+        return real(dataset, kind)
+
+    monkeypatch.setattr(desk.store, "exclusive", exclusive)
+    with pytest.raises(StoreRefused) as refused:
+        desk.publish(state) if ending == "publish" else desk.discard(state)
+    assert refused.value.refusal.code == "CONFLICT"
+    assert moved
+    assert desk.store.db.open_session_of("lib") is not None
+
+
+def test_without_a_state_a_publish_accepts_what_the_draft_holds_then_listed_or_not(
+    opens: Opens,
+) -> None:
+    """What an operator who gives none permits (D463)."""
+    desk = shelved(opens)
+    proposal = desk.propose("members", N, remove=True)
+    desk.change(remove("members", N))
+    listed = desk.page()
+    desk.change(set_("members", N, 2), accept(proposal))
+    assert (listed.draft, listed.accepted) == (desk.draft, [])
+    desk.publish()
+    assert statuses(desk.store) == {proposal: "accepted"}
+
+
 def published_marks(desk: Desk, at: Path) -> Marks:
-    """What a publish marks now, of the open proposals: done on a copy of the store."""
+    """What a publish marks now, of the open proposals: done on a copy of the store. The
+    redactions that wait are taken out of it, as no query holds them off there."""
     desk.store.db.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     shutil.copytree(desk.store.root, at)
+    copied = sqlite3.connect(at / desk.store.db.path.relative_to(desk.store.root))
+    copied.execute("DELETE FROM pending_redactions")
+    copied.commit()
+    copied.close()
     copy = Store(at, clock=ticking_clock())
     try:
         before = statuses(copy)
@@ -995,15 +1232,23 @@ def published_marks(desk: Desk, at: Path) -> Marks:
 
 @pytest.mark.parametrize("seed", range(3))
 def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_the_same(
-    opens: Opens, tmp_path: Path, seed: int
+    opens: Opens, library: Library, tmp_path: Path, seed: int
 ) -> None:
     """A walk through a session's moves on two members: remove, set, accept, accept what the draft
-    holds already, reject, and take over. Moves the store refuses are left out."""
-    desk = opens(LISTED, set_("members", N, 1), set_("books", N, 1))
+    holds already, reject, and take over; and, of each of three people whom some proposals quote,
+    an erasure whose redaction waits, between two sessions, and the redaction, in one. Moves the
+    store refuses are left out."""
+    edits = (LISTED, set_("members", N, 1), set_("books", N, 1))
+    desk, people = peopled(opens, library, *edits)
     open_: dict[str, list[int]] = {
-        table: [desk.propose(table, N, remove=True, evidence=f"Reason {n}") for n in range(6)]
+        table: [
+            *(desk.propose(table, N, remove=True, evidence=f"Reason {n}") for n in range(6)),
+            *(desk.propose(table, N, value=said(name)) for name in PEOPLE),
+        ]
         for table in ("members", "books")
     }
+    erased: list[Read] = []
+    ran = moved = 0
     draw = random.Random(seed)
     seen: dict[str, tuple[DraftChanges, Marks]] = {}
     accepted: dict[str, set[tuple[int, ...]]] = {}
@@ -1011,18 +1256,43 @@ def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_th
     for _ in range(160):
         table = draw.choice(sorted(open_))
         number = draw.choice(open_[table])
-        move = draw.choice(["remove", "set", "accept", "over", "reject", "take over"])
+        moves = ["remove", "set", "accept", "over", "reject", "take over", "erase", "redact"]
+        move = draw.choice(moves)
+        text = draw.choice([2, said(MARK), said(draw.choice(PEOPLE))])
         try:
             if move == "remove":
                 desk.change(remove(table, N))
             elif move == "set":
-                desk.change(set_(table, N, 2))
+                desk.change(set_(table, N, text))
             elif move == "accept":
                 desk.change(accept(number))
             elif move == "over":
-                desk.change(set_(table, N, 2), accept(number))
+                desk.change(set_(table, N, text), accept(number))
             elif move == "reject":
                 reject_proposal(desk.store, "lib", number, ADA)
+            elif move == "erase":
+                if not people:
+                    continue
+                desk.discard()
+                erased.append(people.pop(0))
+                assert not erase(desk.store, "lib", "members", [erased[-1].person], ADA).redacted
+                desk = reopened(desk)
+            elif move == "redact":
+                if not erased:
+                    continue
+                read = erased.pop(draw.randrange(len(erased)))
+                if draw.random() < 0.5:
+                    # A draft that holds what quotes the person: too rare to wait for.
+                    quoting = open_[table][PEOPLE.index(read.person) - len(PEOPLE)]
+                    if statuses(desk.store)[quoting] == "open":
+                        desk.change(set_(table, N, text), accept(quoting))
+                before = desk.page()
+                read.query.release()
+                after = desk.page()
+                ran += 1
+                moved += before.accepted != after.accepted
+                assert before.state != after.state
+                assert before.changes == after.changes
             else:
                 desk.opened = sessions.take_over(desk.store, "lib", ADA)
         except (StoreRefused, EditRefused):
@@ -1040,6 +1310,9 @@ def test_two_moments_of_one_state_list_the_same_and_a_publish_of_either_marks_th
     # The walk comes back to a state, and to a draft that by itself does not name what is accepted.
     assert again > 10
     assert max(len(found) for found in accepted.values()) > 3
+    # Every redaction ran in a session, and one of them, at least, changed what its draft holds.
+    assert (people, erased, ran) == ([], [], len(PEOPLE))
+    assert moved
 
 
 # --- The lock, the pins and the store as it was ---------------------------------------------------
@@ -1098,8 +1371,9 @@ def test_the_store_s_lock_is_free_while_the_releases_are_compared_and_proposals_
     assert set(met) == {"compared", "held", "_flags", "shown", "holds"}
 
 
+@pytest.mark.parametrize("read", ["session_state", "open_decisions", "session_decisions"])
 def test_nothing_changes_the_session_between_its_state_and_its_decisions(
-    opens: Opens, monkeypatch: pytest.MonkeyPatch
+    opens: Opens, monkeypatch: pytest.MonkeyPatch, read: str
 ) -> None:
     """They are one moment's: a change sent meanwhile waits for the store's lock."""
     desk = shelved(opens)
@@ -1107,23 +1381,50 @@ def test_nothing_changes_the_session_between_its_state_and_its_decisions(
     desk.change(remove("members", N))
     draft, before = desk.draft, desk.page()
     assert before.accepted == []
-    real = desk.store.db.session_decisions
+    reader: Any = changes if read == "session_state" else desk.store.db
+    real = getattr(reader, read)
     sent: list[threading.Thread] = []
 
-    def meanwhile(session: int) -> list[int]:
+    def meanwhile(*given: Any) -> Any:
         if not sent:
             edits = (set_("members", N, 2), accept(proposal))
             sent.append(threading.Thread(target=desk.change, args=edits))
             sent[0].start()
             sent[0].join(timeout=1)
-        return real(session)
+        return real(*given)
 
-    monkeypatch.setattr(desk.store.db, "session_decisions", meanwhile)
+    monkeypatch.setattr(reader, read, meanwhile)
     assert draft_changes(desk.store, "lib", draft) == before
     sent[0].join()
     after = desk.page()
     assert (after.draft, [item.id for item in after.accepted]) == (draft, [proposal])
     assert after.state != before.state
+
+
+def test_the_state_is_read_as_one_moment(opens: Opens, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whoever asks for it, the store's lock is held from its first read to its last."""
+    desk = busy(opens)
+    session = desk.store.db.open_session_of("lib")
+    assert session is not None
+    free: list[bool] = []
+
+    def take() -> None:
+        free.append(desk.store.lock.acquire(blocking=False))
+        if free[-1]:
+            desk.store.lock.release()
+
+    for holder, name in ((desk.store.db, "open_decisions"), (desk.store, "waiting_redactions")):
+        real = getattr(holder, name)
+
+        def read(given: Any, _real: Any = real) -> Any:
+            other = threading.Thread(target=take)
+            other.start()
+            other.join()
+            return _real(given)
+
+        monkeypatch.setattr(holder, name, read)
+    proposals.session_state(desk.store, session)
+    assert free == [False, False]
 
 
 def test_a_session_ended_and_swept_while_its_page_is_made_is_still_readable(

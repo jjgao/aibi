@@ -11,8 +11,9 @@ one, invalidating the old; given the session and the draft the operator was show
 ``CONFLICT`` unless the open session is that one and its draft that draft, compared while the
 session's slot is held, so that no change, discard or new session in between is taken over unseen
 (D415). A publish and a discard may also carry the **state** the draft's changes were listed at
-(``proposals.session_state``, D463), compared in the same slot, after the handle and the draft: the
-draft's hash does not say which proposals a publish accepts.
+(``proposals.session_state``, D463), compared in the same slot, after the handle and the draft, and
+by a publish again in the transaction that marks the proposals: the draft's hash does not say which
+proposals a publish accepts. Without a state a publish accepts whatever the draft holds then.
 
 A **change** applies its edits (``edits``, D245), sets versions against the session's base (D243),
 and checks the result in this order, the first stage that fails refusing it with all its refusals
@@ -282,7 +283,8 @@ def publish(
 ) -> SessionPublished:
     """Publish the draft as the dataset's next label, and end the session; raises
     ``StoreRefused`` or ``EditRefused``. Given ``state``, the one the draft's changes were listed
-    at, it accepts no proposal but those listed (D463). The curation proposers of the dataset's
+    at, it marks accepted exactly the proposals listed; without it, those the draft holds now,
+    listed to anybody or not (D463). The curation proposers of the dataset's
     packs then run on it, given a registry, and what they did is returned with the label (D249)."""
     operator(by)
     operation = Operation()
@@ -305,6 +307,10 @@ def publish(
             accepted = holding(store, session, descriptors)
         at = store.now()
         with store.db.transaction() as db:
+            if state is not None:
+                # What ``holding`` read may have moved since the first comparison: a rejection and
+                # an erasure's redaction take no slot. From here on the store's lock keeps it.
+                check_state(store, session, state)
             detail: dict[str, JsonValue] = {"base": session.base, "draft": session.draft}
             label = store.commit_label(
                 db, dataset, session.draft, by, "publish", detail, session.id

@@ -278,7 +278,11 @@ def test_pages_that_do_not_hold_every_change_are_no_listing(
     monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
     real = OperatorClient.changes
 
+    asked: list[Any] = []
+
     def faulty(self: Any, dataset: str, draft: str, *, after: Any = None) -> Any:
+        asked.append(after)
+        assert len(asked) < 10
         answer = real(self, dataset, draft, after=after)
         page = answer.value
         if fault == "a change short":
@@ -341,7 +345,8 @@ def test_a_pointer_that_is_data_is_escaped(
     )
     monkeypatch.setattr(router, "draft_changes", lambda *_, **__: sent)
     out = run_cli("changes", "d").out
-    assert out.count("/extensions/shelf/n\\x1b[31m\\u202e\\x0achanged") == len(listed) + 1
+    written = '"/extensions/shelf/n\\u001b[31m\\u202e\\nchanged sites /label"'
+    assert out.count(written) == len(listed) + 1
     assert chr(0x1B) not in out
     assert chr(0x202E) not in out
 
@@ -459,6 +464,15 @@ def test_an_item_too_large_to_show_says_which_release_holds_its_descriptor(
         "visits.twice (column) (the descriptor)": [base],
         "visits.twice (column) /label": [base],
     }
+    # What was not shown is named again beside the state, and nothing is said to be all there is.
+    last = run_cli("changes", "d").out.splitlines()[-4:]
+    assert last[0].startswith(f"  {len(said)} of {len(said)} changes are not shown: ")
+    named = last[0].split(": ", 1)[1].split(", ")
+    assert named == [re.sub(r" \(\w+\)", "", change, count=1) for change in said]
+    assert {"sites /label", "visits.twice (the descriptor)", f"{RELATION} /label"} <= set(named)
+    assert re.fullmatch(
+        r"  at state sha256:[0-9a-f]{64}; to publish or discard the draft at this state:", last[1]
+    )
     for change, held in releases.items():
         descriptor = change.split()[0]
         shows = [f"aibi show d {descriptor} --release {release}" for release in held]
@@ -596,6 +610,18 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
     assert met == {(model.__name__, name) for model, name in OTHERWISE}
 
 
+def test_the_items_that_are_not_shown_are_named_beside_the_state_and_no_others() -> None:
+    shown, other = A_PAGE.changes
+    large = other.model_copy(update={"too_large": 9})
+    for hidden, words in (
+        ([], []),
+        ([large], ["  1 of 2 changes are not shown: visits (the descriptor)"]),
+    ):
+        page = A_PAGE.model_copy(update={"changes": [shown, *(hidden or [other])]})
+        lines = cli._changes([page])  # pyright: ignore[reportPrivateUsage]
+        assert [line for line in lines if "are not shown" in line] == words
+
+
 # --- The state ------------------------------------------------------------------------------------
 
 
@@ -677,6 +703,47 @@ def test_a_session_that_is_not_at_the_state_listed_is_refused(
         assert ended.status_code == 200, ended.text
 
 
+@pytest.mark.parametrize("reader", ["publish", "discard", "next page"])
+def test_a_session_is_not_at_the_state_listed_once_an_erasure_s_redaction_ran(
+    server: Server, sites: Path, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    """The redaction waits for a query that reads the release withdrawn, and rewrites an accepted
+    proposal's value while a session opened since is open."""
+    first = server.import_("d", sites)["manifest"]
+    (sites / "sites.csv").write_bytes(b"site_id,name\ns1,North\ns2,South\n")
+    (sites / "visits.csv").write_bytes(b"visit_id,site_id,count\nv1,s1,3\nv2,s2,5\nv3,s1,1\n")
+    source = {"source": {"path": str(sites)}}
+    assert server.post("/operator/datasets/d/reimport", source).status_code == 200
+    query = server.store.pin()
+    query.manifest(first)
+    erased = server.post("/operator/datasets/d/erase", {"table": "sites", "key": ["s3"]})
+    assert erased.json()["redacted"] is False, erased.text
+    opened = server.open("d")
+    given = [
+        ProposalInput(descriptor="visits", pointer="/definition", value="As s3 has it"),
+        ProposalInput(descriptor="sites", pointer="/definition", value="Places"),
+    ]
+    numbers = [propose_descriptor(server.store, "d", each, "agent:helper") for each in given]
+    changed = server.change("d", opened, *({"op": "accept", "proposal": n} for n in numbers))
+    draft = changed.json()["draft"]
+    monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 3)
+    page = server.get(PATH, params={"draft": draft}).json()
+    assert [item["id"] for item in page["accepted"]] == numbers[:1]
+    query.release()
+    body = {"handle": opened["handle"], "expected": draft}
+    ending = f"/operator/datasets/d/session/{reader}"
+    if reader == "next page":
+        response = server.get(PATH, params={"draft": draft, **page["next"]})
+    else:
+        response = server.post(ending, {**body, "state": page["state"]})
+    assert response.status_code == 409, response.text
+    assert codes(response) == ["CONFLICT"]
+    now = server.get(PATH, params={"draft": draft}).json()
+    assert [item["id"] for item in now["accepted"]] == numbers[1:]
+    if reader != "next page":
+        assert server.post(ending, {**body, "state": now["state"]}).status_code == 200
+
+
 @pytest.mark.parametrize("state", ["now", SHA + "0", 1, ""])
 def test_a_publish_s_state_is_a_hash(server: Server, opened: dict[str, Any], state: Any) -> None:
     body = {"handle": opened["handle"], "expected": opened["draft"], "state": state}
@@ -733,22 +800,28 @@ def test_only_what_ends_a_session_takes_a_state(run_cli: Cli, action: str) -> No
 # --- What a server may answer ---------------------------------------------------------------------
 
 
-def test_an_empty_page_that_names_itself_as_the_next_is_no_listing(
-    opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("given", ["nothing", "the page again"])
+@pytest.mark.parametrize("start", ["the same", "one before", "one after"])
+def test_a_server_whose_pages_never_end_is_not_followed(
+    opened: dict[str, Any], run_cli: Cli, monkeypatch: pytest.MonkeyPatch, start: str, given: str
 ) -> None:
-    """Followed, it would be asked for without an end."""
+    """The second page names a next one that is not where it ends, and so would each after it."""
     monkeypatch.setattr(changes, "MAX_CHANGES_ITEMS", 2)
     real = OperatorClient.changes
     asked: list[Any] = []
 
     def looping(self: Any, dataset: str, draft: str, *, after: Any = None) -> Any:
-        answer = real(self, dataset, draft, after=after)
         asked.append(after)
         assert len(asked) < 5
         if after is None:
-            return answer
-        page = answer.value.model_copy(update={"changes": [], "accepted": [], "next": after})
-        return type(answer)(page, answer.body)
+            return real(self, dataset, draft)
+        answer = real(self, dataset, draft, after=after)
+        moved = {"the same": 0, "one before": -1, "one after": 1}[start]
+        following = after.model_copy(update={"start": after.start + moved})
+        update: dict[str, Any] = {"next": following}
+        if given == "nothing":
+            update |= {"changes": [], "accepted": []}
+        return type(answer)(answer.value.model_copy(update=update), answer.body)
 
     monkeypatch.setattr(OperatorClient, "changes", looping)
     ran = run_cli("changes", "d")

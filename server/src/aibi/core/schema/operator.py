@@ -236,7 +236,9 @@ class SessionChange(ChangeRequest):
 class SessionEnd(_Request):
     """A publish or a discard, with the session's handle and the draft it expects, and the
     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
-    does not say which proposals a publish accepts (D463)."""
+    does not say which proposals a publish accepts. Without a ``state`` a publish accepts every
+    proposal the draft holds then, and a discard ends the session as it is then, listed to the
+    operator or not (D463)."""
 
     handle: Handle = Field(repr=False)
     expected: Sha256
@@ -527,9 +529,10 @@ class DraftChanges(Output):
     base: Sha256
     draft: Sha256
     state: Sha256
-    """What names everything a publish of the draft does now: the session, the draft and the
-    proposals decided in the session that are open still. It is the same on every page, and a
-    publish or a discard given it is refused once it is no longer the session's."""
+    """What names the changes and the proposals ``accepted`` of every page together, and nothing
+    else a publish does: the session, its draft, the proposals decided in it that are open still
+    and the erasures' redactions that wait. It is the same on every page, and a publish or a
+    discard given it is refused once it is no longer the session's."""
     total: Count
     """The changes of every page together, the proposals accepted not counted."""
     changes: list[DraftChange]

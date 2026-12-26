@@ -2660,7 +2660,9 @@ export interface components {
          * SessionEnd
          * @description A publish or a discard, with the session's handle and the draft it expects, and the
          *     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
-         *     does not say which proposals a publish accepts (D463).
+         *     does not say which proposals a publish accepts. Without a ``state`` a publish accepts every
+         *     proposal the draft holds then, and a discard ends the session as it is then, listed to the
+         *     operator or not (D463).
          */
         readonly SessionEnd: {
             /** Expected */

@@ -47,7 +47,7 @@
       "method": "GET",
       "path": "/operator/datasets/d/session/changes?draft=sha256:1dbdccad8da3111f91e6b907f02d9d2154023b56ae5dc25d0c013638543b15b0",
       "status": 200,
-      "body": "{\"dataset\":\"d\",\"session\":2,\"base\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\",\"draft\":\"sha256:1dbdccad8da3111f91e6b907f02d9d2154023b56ae5dc25d0c013638543b15b0\",\"state\":\"sha256:f26dedf3291ac2e0c9a3496fa8256faef62bebb530aedde7cd60d5ab76b913bc\",\"total\":2,\"changes\":[{\"descriptor\":\"sites\",\"pointer\":\"/definition\",\"kind\":\"table\",\"happened\":\"added\",\"after\":{\"value\":\"Locations\",\"entry\":{\"status\":\"asserted\",\"by\":\"operator:Ada Lovelace\",\"at\":\"2026-01-01T00:00:17.000000Z\",\"evidence\":\"Proposal 3\"}}}],\"cells\":[],\"statistics\":[],\"report\":false,\"other\":false,\"accepted\":[],\"next\":{\"state\":\"sha256:f26dedf3291ac2e0c9a3496fa8256faef62bebb530aedde7cd60d5ab76b913bc\",\"start\":1}}"
+      "body": "{\"dataset\":\"d\",\"session\":2,\"base\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\",\"draft\":\"sha256:1dbdccad8da3111f91e6b907f02d9d2154023b56ae5dc25d0c013638543b15b0\",\"state\":\"sha256:de581027561c0bf16fb868157582807dc0f452e5f289e07b40e24c7d39bdeb8a\",\"total\":2,\"changes\":[{\"descriptor\":\"sites\",\"pointer\":\"/definition\",\"kind\":\"table\",\"happened\":\"added\",\"after\":{\"value\":\"Locations\",\"entry\":{\"status\":\"asserted\",\"by\":\"operator:Ada Lovelace\",\"at\":\"2026-01-01T00:00:17.000000Z\",\"evidence\":\"Proposal 3\"}}}],\"cells\":[],\"statistics\":[],\"report\":false,\"other\":false,\"accepted\":[],\"next\":{\"state\":\"sha256:de581027561c0bf16fb868157582807dc0f452e5f289e07b40e24c7d39bdeb8a\",\"start\":1}}"
     }
   ]
 }
