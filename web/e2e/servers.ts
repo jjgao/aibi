@@ -2,7 +2,7 @@
  * What `global-setup.ts` started, as the tests read it: the real `aibi-server` serving each
  * built bundle on a loopback port, and a second origin, another site's pages, on another port;
  * for the operator matrix (D423), a server of each bundle with the default `token_failures`
- * limit (`limits`), two servers the matrix kills (`mortal`, `falls`), and where the curator token is kept (a
+ * limit (`limits`), the servers the matrix kills (`mortal`, `falls`), and where the curator token is kept (a
  * 0600 file, never in this JSON, never printed).
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -17,6 +17,9 @@ export interface Served {
   readonly db: string;
 }
 
+/** A write whose server a test kills under it. */
+export type Falls = "reject" | "take_over" | "discard";
+
 export interface Servers {
   /** Each build's server: its origin (`http://127.0.0.1:<port>`) and its bundle directory. */
   readonly bundles: Record<Bundle, Served>;
@@ -25,8 +28,9 @@ export interface Servers {
   readonly limits: Record<Bundle, Served>;
   /** The end-to-end build's server that the matrix kills (its process id). */
   readonly mortal: Served & { readonly pid: number };
-  /** The production build's server that a write's test kills (D464): it holds the dataset `rejects` alone. */
-  readonly falls: Served & { readonly pid: number };
+  /** The production build's servers that the tests of the writes kill (D464, D465), one for each write: the
+   * first holds the dataset `rejects` alone, the others `sessions`. */
+  readonly falls: Readonly<Record<Falls, Served & { readonly pid: number }>>;
   /** The other site's port; its pages are at `http://localhost:<port>` (another site than
    * `127.0.0.1`) and at `http://127.0.0.1:<port>` (the same site, another origin). */
   readonly otherPort: number;

@@ -19,8 +19,12 @@ import type { ReadOutcome } from "../../src/api/reads";
 import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
-import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { holds } from "./holds";
+import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 const AGAIN = "Read again";
 
@@ -30,6 +34,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   dataset: ["Open d"],
   queue: ["Open d", "Queue"],
   "queue as of a release": ["Open d", "Queue as of release @2"],
+  "what the draft changes": ["Open d", "What the draft changes"],
 };
 
 async function goTo(page: Rendered, place: string): Promise<void> {
@@ -63,7 +68,7 @@ describe("the operator screens", () => {
       failed: "Nothing is known of this read: this page failed at reading what came back.",
       stale: "Nothing is known of this read: its answer came after the token was forgotten or locked.",
     };
-    const reopen = "Open the dataset again and choose the release there.";
+    const reopen = "Open the dataset again and choose it there.";
     const unsent: Readonly<Record<Unsent, string>> = {
       token: "Not sent: the curator token is not in its form.",
       name: "Not sent: the operator's name is not one the server accepts.",
@@ -71,10 +76,10 @@ describe("the operator screens", () => {
       manifest: "Not sent: the release's manifest is not in its form.",
       edits: "Not sent: the edits are not ones this page sends.",
       session: "Not sent: this page holds no curation session on the dataset.",
-      node: `Not sent: the release was not taken from the dataset's own state. ${reopen}`,
-      origin: `Not sent: the release was taken from another answer than the dataset's state. ${reopen}`,
-      stale: `Not sent: the release was read before the last lock. ${reopen}`,
-      member: "Not sent: the release has no number to ask for.",
+      node: `Not sent: the release or the session was not taken from the dataset's own state. ${reopen}`,
+      origin: `Not sent: the release or the session was taken from another answer than the dataset's state. ${reopen}`,
+      stale: `Not sent: the release or the session was read before the last lock. ${reopen}`,
+      member: "Not sent: the release has no number, or the session no draft, to ask for.",
       id: "Not sent: the release's number is not one the page can ask for.",
     };
     // Each outcome alone: its own words, and "Read again" but where that cannot help.
@@ -127,8 +132,8 @@ describe("the operator screens", () => {
       await goTo(shown, place);
       const again = rereads(shown.container);
       const reads = again.length;
-      // The release a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : [];
+      // The release or the session a person chose is the place itself, and is kept until they leave it.
+      const chosen = place === "queue as of a release" ? ["sha256:"] : place === "what the draft changes" ? ["Ada Lovelace", "sha256:"] : [];
       expect(reads).toBe(place.startsWith("queue") ? 2 : 1);
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
@@ -206,7 +211,7 @@ describe("the operator screens", () => {
         // The client holds a handle: it opened a session, as the screens of M5.5-act-b3 will.
         page.answer = () => reply(200, JSON.stringify({ dataset: "d", session: 7, base: `sha256:${"b".repeat(64)}`, draft: `sha256:${"d".repeat(64)}`, handle: HANDLE }));
         expect((await operator.open("d")).kind).toBe("answer");
-        expect(operator.holds("d")).toBe(true);
+        expect(await holds(operator, "d")).toBe(true);
         page.answer = brief;
         await goTo(shown, place);
         page.answer = answer;
@@ -230,7 +235,7 @@ describe("the operator screens", () => {
     expect.hasAssertions();
     // The client's outcomes, each body readable once: the seam's read. A second reader throws.
     const SENTINEL = "not-a-word-of-the-table";
-    const bodies = { "/operator/datasets": DATASETS, state: served("/operator/datasets/d"), queue: QUEUE };
+    const bodies = { "/operator/datasets": DATASETS, state: served("/operator/datasets/d"), queue: QUEUE, changes: CHANGES };
     const stateBody = await bodies.state.text();
     vi.resetModules();
     const { decode } = await import("../../src/api/decode");
@@ -261,9 +266,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const four: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE) };
-    // The write seam hears of a lock (D464): neither member reads or writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...four, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const five: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes) };
+    // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
+    // neither reads nor writes.
+    const quiet: Readonly<Record<string, unknown>> = { ...five, behind: () => false, held: () => false, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -289,7 +295,10 @@ describe("the operator screens", () => {
       await press(page.container, queue);
       await press(page.container, "All datasets");
     }
-    expect([...new Set(asked)].sort()).toEqual(["dataset", "datasets", "queue", "queueAt"]);
+    await press(page.container, "Open d");
+    await press(page.container, "What the draft changes");
+    await again();
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -303,10 +312,10 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The four modules of a write (D464), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Fate.tsx", "LockedFate.tsx", "Reject.tsx", "Sure.tsx"]);
+    // The five modules of a write (D464, D465), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Fate.tsx", "LockedFate.tsx", "Reject.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
-    expect(screens.sort()).toEqual(["Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx"]);
+    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");

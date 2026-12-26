@@ -8,15 +8,20 @@
  * release's node of the list feeds no request (D425 records no origin there), so a queue is offered from
  * a dataset's own state only. There, "Queue" reads the latest release's queue, where there is one, and
  * "Queue as of release @N" hands the release's own node back, for a release whose status the page
- * reads as published; a status it does not know is shown as data, and nothing is offered. A button that
+ * reads as published; a status it does not know is shown as data, and nothing is offered. There too, what
+ * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, and
+ * its take-over. The queue's place shows the session alone, which its state was read beside. A button that
  * stands once for each dataset or release says which one, so that no two on a screen have one name.
  */
 import type { ReactElement } from "react";
 
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
-import { type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
+import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
+import { Behind } from "./Fate";
 import { Paged } from "./Paged";
+import { SessionActs } from "./Session";
+import { WAITS } from "./Ways";
 
 /** A dataset's state, as its own read and the list's give it. */
 export type State = ReadAnswer<"dataset_state">;
@@ -30,7 +35,7 @@ export const WORDS = {
   noQueue: "Without one there is no curation queue.",
   noReleases: "No release.",
   noSession: "No open session.",
-  waits: "Imports into this dataset and withdrawals of its releases wait until the session ends.",
+  waits: WAITS,
   queue: "Queue",
   queueAt: "Queue as of release @",
   unknown: "status not known to this page:",
@@ -50,15 +55,21 @@ function Latest({ state }: { readonly state: State }): ReactElement {
   );
 }
 
-/** The open session and who opened it, or that there is none. */
+/** The open session and who opened it, or that there is none; and, of a state asked for before a write to its
+ * dataset ended, that it was: every place that shows a session shows it by this (D465). */
 export function Session({ state }: { readonly state: State }): ReactElement {
   const session = state.session;
-  return session === null ? (
-    <p className="session">{WORDS.noSession}</p>
-  ) : (
-    <p className="session open">
-      Open session <Num value={session.session} />, opened by <Lined value={session.opened_by} />. {WORDS.waits}
-    </p>
+  return (
+    <>
+      {session === null ? (
+        <p className="session">{WORDS.noSession}</p>
+      ) : (
+        <p className="session open">
+          Open session <Num value={session.session} />, opened by <Lined value={session.opened_by} />. {WORDS.waits}
+        </p>
+      )}
+      <Behind answer={state} what="state" />
+    </>
   );
 }
 
@@ -151,8 +162,19 @@ export function Datasets({ answer, onOpen }: { readonly answer: ReadAnswer<"data
   );
 }
 
-/** One dataset's state: what it is, and the queues that may be read. */
-export function Dataset({ state, onQueue, onQueueAt }: { readonly state: State; readonly onQueue: () => void; readonly onQueueAt: (label: ReleaseLabel) => void }): ReactElement {
+/** One dataset's state: what it is, the queues that may be read, and what may be done with its open session. */
+export function Dataset({
+  state,
+  onQueue,
+  onQueueAt,
+  onChanges,
+}: {
+  readonly state: State;
+  readonly onQueue: () => void;
+  readonly onQueueAt: (label: ReleaseLabel) => void;
+  readonly onChanges: (session: OpenSession) => void;
+}): ReactElement {
+  const { session } = state;
   return (
     <>
       <h3>
@@ -169,6 +191,15 @@ export function Dataset({ state, onQueue, onQueueAt }: { readonly state: State; 
         )}
       </p>
       <Session state={state} />
+      {session === null ? null : (
+        <SessionActs
+          state={state}
+          session={session}
+          onChanges={() => {
+            onChanges(session);
+          }}
+        />
+      )}
       <Releases state={state} onQueueAt={onQueueAt} />
     </>
   );

@@ -21,6 +21,8 @@
  *   member of which is disclosed; a list the server cut itself (`tables`, with `tables_left_out`) is
  *   shown with the server's number through `Num`, never counted here.
  * - **`WholeSize`** (D464): the size of a value shown whole, a count the page made of what it shows.
+ * - **`ChangesHere`** (D465): how many changes of a draft one page of the server's answer lists, beside the
+ *   server's own total, where it has more pages.
  * - **`RetryAfter`**: a refusal's `Retry-After`, in whole seconds, where the server gave one (D265,
  *   D422): the client's parse of the header, a count the page shows and never computes with.
  *
@@ -137,6 +139,17 @@ export function RetryAfter({ refused }: { readonly refused: Refused }): ReactEle
       Try again after <bdi className="number">{countGlyphs(seconds)}</bdi> seconds (the server&apos;s Retry-After).
     </p>
   );
+}
+
+/** One page of what a draft changes (D463), of which the changes alone are counted. */
+interface DraftPage {
+  readonly changes: Boxed<components["schemas"]["DraftChanges"]>["changes"];
+}
+
+/** How many of a draft's changes a page of the server's answer lists (D465): all of them stand on the page,
+ * a step at a time. */
+export function ChangesHere({ listing }: { readonly listing: DraftPage }): ReactElement {
+  return <bdi className="number">{countGlyphs(listing.changes.length)}</bdi>;
 }
 
 /** A whole value's size (D464), said before a box that scrolls: how many values a JSON value holds, its

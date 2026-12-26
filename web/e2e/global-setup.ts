@@ -10,7 +10,7 @@
  * D440), imported
  * through the operator router; a server of each bundle keeps the default `token_failures` limit
  * (`limits`), and one more end-to-end server is there to be killed (`mortal`), as is one of the
- * production build under a write (`falls`, D464). Each server is
+ * production build under each write (`falls`, D464, D465). Each server is
  * started, and stopped, by its own PID.
  *
  * **The curator token** `aibi-server new-token` makes is never printed: its hash goes into each
@@ -27,7 +27,7 @@ import path from "node:path";
 
 import { otherOrigin } from "./other-origin";
 import { guardRun } from "./run-guard.mjs";
-import { type Bundle, SCANNING_VARIABLE, SERVERS_VARIABLE, type Servers } from "./servers";
+import { type Bundle, type Falls, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
 
 const WEB = path.join(import.meta.dirname, "..");
 const SERVER = path.join(WEB, "..", "server");
@@ -42,8 +42,9 @@ const FIXTURES = path.join(WEB, "..", "fixtures");
  * (`fixtures/hostile`, with a second file made here: a hostile file name, a table's label, D440),
  * and, for the result screen (D435), the hostile values (`fixtures/hostile_values`), each without
  * its README; for the operator screens (D462), a dataset that is given proposals one whose only
- * release is withdrawn, and one whose proposals are rejected (D464). */
-export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects"] as const;
+ * release is withdrawn, one whose proposals are rejected (D464), and one whose sessions are taken over and
+ * discarded (D465). */
+export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects", "sessions"] as const;
 
 /** The datasets copied from a directory of `fixtures/` of the same name. */
 const COPIED: ReadonlySet<string> = new Set(["library", "orchard", "hostile", "hostile_values"]);
@@ -235,11 +236,16 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       limits[bundle] = (await start(`${bundle}-limits`, bundle, "limits")).served;
     }
     const mortal = await start("mortal", "e2e", "raised");
-    const falls = await start("falls", "prod", "raised");
-    await importDatasets(falls.served.origin, path.join(scratch, "falls", "imports"), token, ["rejects"]);
+    const falls = {} as Record<Falls, Served & { readonly pid: number }>;
+    for (const write of ["reject", "take_over", "discard"] as const) {
+      const name = `falls-${write}`;
+      const fallen = await start(name, "prod", "raised");
+      await importDatasets(fallen.served.origin, path.join(scratch, name, "imports"), token, [write === "reject" ? "rejects" : "sessions"]);
+      falls[write] = { ...fallen.served, pid: fallen.pid };
+    }
     const otherPort = await freePort();
     await new Promise<void>((resolve) => other.listen(otherPort, "127.0.0.1", () => { resolve(); }));
-    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls: { ...falls.served, pid: falls.pid }, otherPort, tokenFile, secretsFile };
+    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, otherPort, tokenFile, secretsFile };
     process.env[SERVERS_VARIABLE] = JSON.stringify(found);
   } catch (error) {
     // The error names a serve.log under the scratch directory (the log holds the token's hash,

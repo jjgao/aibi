@@ -11,10 +11,12 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { SLOW_MS } from "../../src/api/writes";
-import { TOLD, WORDS } from "../../src/operator/Fate";
+import { AGAIN, BEHIND, TITLES, TOLD, WORDS } from "../../src/operator/Fate";
 import { ACTIONS } from "../../src/operator/Sure";
 import { bare, buttons, DATASETS, never, opened, press, proposal, queueJson, refusal, REJECTED, renamed, reply, said, type Server, server, settle, STATE } from "./operator-support";
 import type { Rendered } from "./render";
+
+const SAYS = TOLD.reject;
 
 /** The operator entry at orchard's queue of two proposals, with `post` the answer to a write. */
 async function atQueue(page: Server, post: () => Response | Promise<Response>): Promise<Rendered> {
@@ -49,19 +51,19 @@ describe("what became of a write", () => {
   it("R89: an unknown fate is told as unknown, never as done, refused or not made, with what to read again; the others as what they are; each until it is dismissed, wherever the person goes", async () => {
     expect.hasAssertions();
     const cases: readonly (readonly [name: string, post: () => Response | Promise<Response>, told: string, csrf?: () => Response])[] = [
-      ["done", () => reply(200, REJECTED), TOLD.done],
-      ["refused", () => reply(409, refusal("CONFLICT")), TOLD.refused],
+      ["done", () => reply(200, REJECTED), SAYS.done],
+      ["refused", () => reply(409, refusal("CONFLICT")), SAYS.refused],
       ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why."],
-      ["no longer open, beside another refusal", () => reply(404, both("UNKNOWN_PROPOSAL", "CONFLICT")), TOLD.gone],
-      ["no longer open, after another refusal", () => reply(404, both("CONFLICT", "UNKNOWN_PROPOSAL")), TOLD.gone],
-      ["not made: its CSRF token refused, and no other given", () => reply(403, refusal("CSRF_REQUIRED")), TOLD["not-made"], () => reply(500, "{}")],
-      ["a 500 with refusals", () => reply(500, refusal("INTERNAL_ERROR")), TOLD.unknown],
-      ["a 502 with refusals", () => reply(502, refusal("CONFLICT")), TOLD.unknown],
-      ["a 201 with the answer", () => reply(201, REJECTED), TOLD.unknown],
-      ["another dataset's", () => reply(200, '{"dataset":"meadow","proposal":41}'), TOLD.unknown],
-      ["another proposal's", () => reply(200, '{"dataset":"orchard","proposal":42}'), TOLD.unknown],
-      ["a 409 of no refusals", () => reply(409, "<html>", { "Content-Type": "text/html" }), TOLD.unknown],
-      ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), TOLD.unknown],
+      ["no longer open, beside another refusal", () => reply(404, both("UNKNOWN_PROPOSAL", "CONFLICT")), SAYS.gone],
+      ["no longer open, after another refusal", () => reply(404, both("CONFLICT", "UNKNOWN_PROPOSAL")), SAYS.gone],
+      ["not made: its CSRF token refused, and no other given", () => reply(403, refusal("CSRF_REQUIRED")), SAYS["not-made"], () => reply(500, "{}")],
+      ["a 500 with refusals", () => reply(500, refusal("INTERNAL_ERROR")), SAYS.unknown],
+      ["a 502 with refusals", () => reply(502, refusal("CONFLICT")), SAYS.unknown],
+      ["a 201 with the answer", () => reply(201, REJECTED), SAYS.unknown],
+      ["another dataset's", () => reply(200, '{"dataset":"meadow","proposal":41}'), SAYS.unknown],
+      ["another proposal's", () => reply(200, '{"dataset":"orchard","proposal":42}'), SAYS.unknown],
+      ["a 409 of no refusals", () => reply(409, "<html>", { "Content-Type": "text/html" }), SAYS.unknown],
+      ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), SAYS.unknown],
     ];
     for (const [name, post, told, csrf] of cases) {
       const page = server();
@@ -70,22 +72,22 @@ describe("what became of a write", () => {
       expect(fate(shown), name).toBeNull();
       await reject(shown);
       expect(line(shown)?.textContent, name).toBe(told);
-      expect(bare(fate(shown)?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${WORDS.title} 41 ${WORDS.of} orchard`));
+      expect(bare(fate(shown)?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${TITLES.reject} 41 ${WORDS.of} orchard`));
       // A group named by its heading, which is its legend, and nothing else names it.
       const group = fate(shown);
       expect([group?.tagName, group?.firstElementChild?.tagName, group?.hasAttribute("aria-label"), group?.querySelectorAll("legend").length], name).toEqual(["FIELDSET", "LEGEND", false, 1]);
       expect(group?.querySelector("legend")?.textContent, name).toBe(group?.querySelector("h2")?.textContent);
       // The other states' words stand nowhere.
-      for (const other of Object.values(TOLD)) {
+      for (const other of Object.values(SAYS)) {
         expect(said(shown.container).includes(bare(other)), `${name}: ${other}`).toBe(other === told);
       }
       // A refusal's own words, as data; nothing of a body that is not read.
-      expect(fate(shown)?.textContent.includes("The server's words."), name).toBe(told === TOLD.refused || told === TOLD.gone);
+      expect(fate(shown)?.textContent.includes("The server's words."), name).toBe(told === SAYS.refused || told === SAYS.gone);
       expect(posts(page), name).toBe(1);
       // Gone elsewhere, and read again: it still stands.
       await press(shown.container, "All datasets");
       expect(line(shown)?.textContent, name).toBe(told);
-      await press(shown.container, WORDS.again);
+      await press(shown.container, AGAIN.reject);
       expect(line(shown)?.textContent, name).toBe(told);
       expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? ""), name).toBe(bare("Curation queue of orchard"));
       await press(shown.container, WORDS.dismiss);
@@ -103,36 +105,35 @@ describe("what became of a write", () => {
     try {
       await reject(shown);
       const region = line(shown);
-      expect(region?.textContent).toBe(TOLD.out);
+      expect(region?.textContent).toBe(SAYS.out);
       expect(document.activeElement).toBe(fate(shown)?.querySelector("h2"));
       expect(fate(shown)?.querySelectorAll("button")).toHaveLength(0);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(SLOW_MS);
       });
       expect(line(shown)).toBe(region);
-      expect(region?.textContent).toBe(TOLD.slow);
-      expect(TOLD.slow).toContain(`${String(SLOW_MS / 1000)} seconds`);
+      expect(region?.textContent).toBe(SAYS.slow);
+      expect(SAYS.slow).toContain(`${String(SLOW_MS / 1000)} seconds`);
       expect(fate(shown)?.querySelectorAll("button")).toHaveLength(0);
       release(reply(200, REJECTED));
       await settle();
       expect(line(shown)).toBe(region);
-      expect(region?.textContent).toBe(TOLD.done);
+      expect(region?.textContent).toBe(SAYS.done);
     } finally {
       vi.useRealTimers();
     }
     page.end();
   });
 
-  it("the queue read before a rejection ended says so, and one read after it does not", async () => {
+  it("the queue read before a rejection ended says so, and so does the session's state beside it, and none read after it does", async () => {
     const page = server();
     const shown = await atQueue(page, () => reply(200, REJECTED));
-    const behind = (): number => shown.container.querySelectorAll(".behind").length;
-    expect(behind()).toBe(0);
+    const behind = (): string[] => [...shown.container.querySelectorAll(".behind")].map((one) => one.textContent);
+    expect(behind()).toEqual([]);
     await reject(shown);
-    expect(behind()).toBe(1);
-    expect(shown.container.querySelector(".behind")?.textContent).toBe(WORDS.behind);
-    await press(shown.container, WORDS.again);
-    expect(behind()).toBe(0);
+    expect(behind()).toEqual([BEHIND.state, BEHIND.queue]);
+    await press(shown.container, AGAIN.reject);
+    expect(behind()).toEqual([]);
     page.end();
   });
 
@@ -159,9 +160,9 @@ describe("what became of a write", () => {
     const shown = await atQueue(page, () => reply(500, "{}"));
     await reject(shown, 0);
     await reject(shown, 1);
-    expect([...shown.container.querySelectorAll(".fate h2")].map((heading) => bare(heading.textContent))).toEqual([41, 42].map((id) => bare(`${WORDS.title} ${String(id)} ${WORDS.of} orchard`)));
+    expect([...shown.container.querySelectorAll(".fate h2")].map((heading) => bare(heading.textContent))).toEqual([41, 42].map((id) => bare(`${TITLES.reject} ${String(id)} ${WORDS.of} orchard`)));
     await press(shown.container, WORDS.dismiss, 0);
-    expect([...shown.container.querySelectorAll(".fate h2")].map((heading) => bare(heading.textContent))).toEqual([bare(`${WORDS.title} 42 ${WORDS.of} orchard`)]);
+    expect([...shown.container.querySelectorAll(".fate h2")].map((heading) => bare(heading.textContent))).toEqual([bare(`${TITLES.reject} 42 ${WORDS.of} orchard`)]);
     page.end();
   });
 
@@ -169,7 +170,7 @@ describe("what became of a write", () => {
     const page = server();
     const shown = await atQueue(page, () => reply(429, refusal("LIMIT_EXCEEDED", { limit: { name: "requests", max: 5 } }), { "Retry-After": "17" }));
     await reject(shown);
-    expect(line(shown)?.textContent).toBe(TOLD.refused);
+    expect(line(shown)?.textContent).toBe(SAYS.refused);
     expect(bare(fate(shown)?.textContent ?? "")).toContain("17");
     await settle(20);
     expect(posts(page)).toBe(1);

@@ -7,15 +7,20 @@
  * out; `onClose` told that a cancelled write was sent, or called for one that was not; a write put in the
  * place of another that keeps its state; a reason not said, or left from the press before; the button's focus
  * lost after one; a part with no name, or another's; a box that names another item than it holds; the evidence
- * in its line.
+ * in its line; a word of what happened given to another change; a sentence left out of what a take-over or a
+ * discard does, or of what is told of either, before a lock or once the page has locked.
  */
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Group, Item, Prepared } from "../../src/api/writes";
 import { boxText } from "../../src/api/box";
+import { OPERATOR_VOCABULARIES } from "../../src/api/generated/operator-shapes";
 import { fates } from "../../src/api/writes";
 import { wholeJson, wholeText } from "../../src/api/text";
+import { BEHIND, TOLD } from "../../src/operator/Fate";
+import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { NO_DISCARD, NO_TAKE_OVER } from "../../src/operator/Session";
 import { ACTIONS, LABELS, SAID, Sure, TITLES, UNSENT, WORDS } from "../../src/operator/Sure";
 import { bare, boxed, buttons, press, proposal, queueJson, queueOf, ready, REJECTED, reply, said, server, settle } from "./operator-support";
 import { render } from "./render";
@@ -39,6 +44,139 @@ function inOrder(text: string, parts: readonly string[]): void {
     from = at + bare(part).length;
   }
 }
+
+/**
+ * What a person must be told of a take-over and of a discard, as D465 and D463 have it, each sentence with what it
+ * is for: written from the two rows, and never from the tables it holds. A word or a sentence changed there is
+ * changed here by hand, with the row.
+ */
+const MUST = {
+  /** What happened to a member, of the draft against the release (D463's five, each its own). */
+  happened: {
+    added: "added", // The draft has it, and the release has not.
+    removed: "removed", // The release has it, and the draft has not.
+    changed: "its value is changed",
+    curation: "its value is the same, and its curation entry is not",
+    tombstone: "nothing but its tombstone differs",
+  },
+  effects: {
+    "takes-over": [
+      "Whoever holds the session now can no longer change, publish or discard it.",
+      "The draft stays as it is.",
+      "If this page locks, is closed or is reloaded, it loses its hold and the session stays open.",
+    ],
+    ends: [
+      "The session ends.",
+      "The draft is never published, and its contents are deleted.",
+      "The audit trail keeps that it was changed, and where.",
+      "This cannot be undone.",
+      // After a discard the accepted proposals are open again, and nothing else that is not listed is lost (D463).
+      "The proposals accepted in it stay open, and nothing else that is not listed here is lost.",
+    ],
+  },
+  /** After a lock: the operation and its state in fixed words, with what to do where nothing is known. */
+  locked: {
+    take_over: {
+      interrupted: ["A take-over of a session was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on."],
+      unknown: ["Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again, and take the session over again before you go on."],
+      // The lock dropped the hold the write had made.
+      done: ["A take-over of a session sent before this page locked was made.", "The lock ended this page's hold: to go on with the session, take it over again."],
+      refused: ["The server refused a take-over of a session sent before this page locked, so it was not made."],
+      gone: ["The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open."],
+      "not-made": ["A take-over of a session was not made: the server refused this page's request before it did anything."],
+      unsent: ["A take-over of a session was not sent: this page locked first."],
+    },
+    discard: {
+      // The request can still arrive and end the session, and taking it over is how to go on with it.
+      interrupted: ["A discard of a session was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again.", "If the session is still open, the request can still arrive and end it; to go on with it, take it over."],
+      unknown: ["Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again.", "If the session is still open, the request can still arrive and end it; to go on with it, take it over."],
+      done: ["A discard sent before this page locked was made: the session was ended and its draft discarded."],
+      refused: ["The server refused a discard of a session sent before this page locked, so nothing was discarded."],
+      gone: ["The server refused a discard sent before this page locked, so nothing was discarded: the session or what its draft changed was no longer what this page showed, or no session was open."],
+      "not-made": ["A discard of a session was not made: the server refused this page's request before it did anything."],
+      unsent: ["A discard of a session was not sent: this page locked first."],
+    },
+  },
+  /**
+   * Before a lock, the three states that say what a person does next. `slow`: 45 seconds have passed (D464), the
+   * one write out stays the only one, and forgetting the token leaves nothing known. `refused` and `not-made`:
+   * nothing was done, and how to try again from a new reading, for a discard of the changes too (D465).
+   */
+  told: {
+    take_over: {
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this take-over yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the take-over then, and the session has to be taken over again after unlocking.",
+      ],
+      refused: ["The server refused this take-over, so it was not made.", "To try again, read the dataset again and take the session over from there."],
+      "not-made": [
+        "The take-over was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "To try again, read the dataset again and take the session over from there.",
+      ],
+    },
+    discard: {
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this discard yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the discard then, and the dataset has to be read again after unlocking.",
+      ],
+      refused: ["The server refused this discard, so nothing was discarded.", "To try again, read the dataset again and what the draft changes, and discard it from there."],
+      "not-made": [
+        "The discard was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "To try again, read the dataset again and what the draft changes, and discard it from there.",
+      ],
+    },
+  },
+  /** Of D465's reasons for `not-whole`, the one that is not about a part's size: fewer or more than the `total`. */
+  notAllCounted: "or not as many as the server counts",
+} as const;
+
+describe("what is said of a take-over and of a discard", () => {
+  it("each of the five words of a change is its own, and the listing's vocabulary has no other", () => {
+    expect([...OPERATOR_VOCABULARIES["DraftChange.happened"]].sort()).toEqual(Object.keys(MUST.happened).sort());
+    for (const [word, text] of Object.entries(MUST.happened)) {
+      expect(SAID[word as keyof typeof MUST.happened], word).toBe(text);
+    }
+  });
+
+  it("each says all of what it does, and once the page has locked all of what became of it", () => {
+    for (const [effect, sentences] of Object.entries(MUST.effects)) {
+      expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
+    }
+    for (const operation of ["take_over", "discard"] as const) {
+      expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
+      for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
+        expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
+      }
+    }
+  });
+
+  it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
+    for (const operation of ["take_over", "discard"] as const) {
+      for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
+        expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
+      }
+    }
+    expect(NO_DISCARD["not-whole"]).toContain(MUST.notAllCounted);
+  });
+
+  it("an answer behind a write is said to be by the write's end, never by its being sent, and what to read again with it", () => {
+    // D465: behind is what was asked for before a write ended, though the write was out by then already.
+    const shown = [BEHIND.queue, BEHIND.state, BEHIND.changes, NO_TAKE_OVER.behind, NO_DISCARD.behind];
+    for (const text of shown) {
+      expect(text).toMatch(/\basked for before the last write sent from this page to (?:this|its) dataset ended\b/u);
+    }
+    const unsent = [UNSENT.take_over.refused, UNSENT.discard.refused];
+    for (const text of unsent) {
+      expect(text).toMatch(/, or a write to the dataset has ended since (?:it was|its changes were) asked for\./u);
+    }
+    for (const text of [...shown.slice(1), ...unsent]) {
+      expect(text).toContain("Read the dataset again");
+      expect(text).not.toContain("sent since");
+    }
+  });
+});
 
 describe("the confirmation of a write", () => {
   it("R80: a write shows every part of what it would do, uncut, before the one button that sends it, and is sent by that press alone, once", async () => {
@@ -97,11 +235,15 @@ describe("the confirmation of a write", () => {
       const groups = Array.from({ length: 1 + next(6) }, (): Group => {
         const role = titles[next(titles.length)] ?? "where";
         expected.push(TITLES[role]);
-        const items = Array.from({ length: next(6) }, (): Item => {
+        const itemOf = (depth: number): Item => {
           made += 1;
           const of = roles[next(roles.length)] ?? "value";
           expected.push(LABELS[of]);
-          const kind = next(4);
+          const kind = next(depth === 0 ? 5 : 4);
+          if (kind === 4) {
+            // One of a list, with items of its own (D465).
+            return { role: of, kind: "items", shown: Array.from({ length: next(5) }, () => itemOf(1)) } as Item;
+          }
           if (kind === 0) {
             expected.push("97531");
             return { role: of, kind: "number", shown: number } as Item;
@@ -114,12 +256,12 @@ describe("the confirmation of a write", () => {
           const text = `text ${String(made)} ${"x".repeat(next(3000))} end ${String(made)}`;
           expected.push(text);
           return { role: of, kind: "whole", shown: held(kind === 2 ? wholeText(boxText(text)) : wholeJson(boxText(text))) } as Item;
-        });
-        return { role, items };
+        };
+        return { role, items: Array.from({ length: next(6) }, () => itemOf(0)) };
       });
       const shown = await render(<Sure prepared={{ operation: "reject", groups, serial: round } as unknown as Prepared} onClose={vi.fn()} />);
       inOrder(said(shown.container), [...expected, SEND]);
-      expect(shown.container.querySelectorAll(".item")).toHaveLength(groups.flatMap((group) => group.items).length);
+      expect(shown.container.querySelectorAll(".item")).toHaveLength(groups.flatMap((group) => group.items.flatMap((item) => (item.kind === "items" ? [item, ...item.shown] : [item]))).length);
       expect(shown.container.querySelectorAll("section")).toHaveLength(groups.length);
       shown.unmount();
     }
@@ -159,7 +301,7 @@ describe("the confirmation of a write", () => {
     const second = await render(<Sure prepared={ready(queue, 1)} onClose={vi.fn()} />);
     await press(first.container, SEND);
     await press(second.container, SEND);
-    expect(second.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.busy);
+    expect(second.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.busy);
     releases[0]?.(reply(200, REJECTED));
     await settle();
     await press(second.container, SEND);
@@ -199,7 +341,7 @@ describe("the confirmation of a write", () => {
     expect(buttons(shown.container, SEND)).toHaveLength(1);
     // The first is still out: this one is not sent, says why, and its button is there, with the focus.
     await press(shown.container, SEND);
-    expect(shown.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.busy);
+    expect(shown.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.busy);
     expect(document.activeElement).toBe(buttons(shown.container, SEND)[0]);
     await act(async () => {
       shown.root.render(<Sure prepared={third} onClose={vi.fn()} />);
@@ -222,10 +364,10 @@ describe("the confirmation of a write", () => {
     expect(closed).toHaveBeenCalledTimes(1);
     const other = await render(<Sure prepared={two} onClose={closed} />);
     await press(other.container, SEND);
-    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.spent);
+    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.spent);
     page.end();
     await press(other.container, SEND);
-    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.locked);
+    expect(other.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.locked);
     expect(closed).toHaveBeenCalledTimes(1);
     const again = server();
     again.answer = () => reply(200, queueJson({ proposals: [proposal()] }));
@@ -236,7 +378,7 @@ describe("the confirmation of a write", () => {
     await queueOf();
     const old = await render(<Sure prepared={before} onClose={closed} />);
     await press(old.container, SEND);
-    expect(old.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.refused);
+    expect(old.container.querySelector('[role="alert"]')?.textContent).toBe(UNSENT.reject.refused);
     expect(closed).toHaveBeenCalledTimes(1);
     for (const one_ of [shown, other, old]) {
       one_.unmount();

@@ -10,13 +10,14 @@
  * - The operator's flows (D423): a button for each operation of the page's operator client (the
  *   one the shell unlocks), over the dataset, manifest and descriptor its fields hold; the request
  *   half's four (D425) read the node they send back from through the client first, and pass it
- *   whole: a take-over the dataset state's `session`, a rejection or an acceptance the first of
+ *   whole: a take-over the dataset state's `session`, a discard the listing of its draft's changes, a rejection or an acceptance the first of
  *   the queue's `proposals` whose `descriptor` is the field's, a named release's queue the dataset
  *   state's `labels` element whose `manifest` is the field's (the harness never sees a number's
  *   value, only the node), and a take-over from a copy of the session's node, which the client
  *   refuses unsent; the outcome
  *   is written to `output`'s data attributes: its kind, status, refusal codes, reason, what was
- *   invalid, why a write was not made or not sent (D464), whether the client holds a handle for the dataset, and the decoder's count. Never the
+ *   invalid, why a write was not made or not sent (D464), whether the client holds the session of the dataset state
+ *   that the button `held` reads (D465; empty for every other button), and the decoder's count. Never the
  *   token, a handle or the CSRF token, which the client gives no one.
  * - The injection corpus (D428): its button renders the oracle's corpus (boxes the walk made)
  *   through each component that opens a box (`Text`, `Ref`, `Segments`, `Option`), for the policy
@@ -34,8 +35,8 @@ import { Ref, Text } from "../layout/Text";
 
 export const HARNESS_MARKER = "aibi-e2e-harness-1b6f0c";
 
-/** What an operation answers: a rejection says what is known of the write (D464). */
-type Answered = Outcome | WriteOutcome;
+/** What an operation answers: a write a screen sends says what is known of it (D464, D465). */
+type Answered = Outcome | WriteOutcome | { readonly kind: "held"; readonly holds: boolean };
 
 /** A decoded node of the operator client's raw answers (the operator side stays raw, D426). */
 type JsonOut = Extract<Outcome, { readonly kind: "answer" }>["body"];
@@ -72,7 +73,7 @@ interface Fields {
 }
 
 /** The names of the operations the harness drives: its buttons' keys and labels, literals (D429). */
-const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove_descriptor", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy"] as const;
+const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove_descriptor", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy", "held"] as const;
 
 /** The operations the harness drives, by the name of their button. */
 const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fields) => Promise<Answered>>> = {
@@ -83,12 +84,14 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   confirm: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "confirm", descriptor }]),
   remove_descriptor: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "remove_descriptor", descriptor }]),
   publish: ({ dataset }) => operator.publish(dataset),
-  discard: ({ dataset }) => operator.discard(dataset),
+  // The state, then its draft's changes, whose listing the discard is sent from (D465).
+  discard: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.discard(listing))),
   withdraw: ({ dataset, manifest }) => operator.withdraw(dataset, manifest),
   take_over: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.takeOver(member(state, "session"))),
   reject: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => operator.rejectProposal(first(queue, "proposals", "descriptor", descriptor))),
   accept: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => operator.acceptProposal(first(queue, "proposals", "descriptor", descriptor))),
   queue_at: ({ dataset, manifest }) => read(operator.dataset(dataset), (state) => operator.queueAt(first(state, "labels", "manifest", manifest))),
+  held: ({ dataset }) => read(operator.dataset(dataset), (state) => Promise.resolve({ kind: "held", holds: operator.held(member(state, "session")) })),
   // A copy of the session's node (its own members, boxes and all): no node the client decoded, so
   // refused before anything is sent (D425's run-time oracle for a forged input).
   take_over_copy: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.takeOver(Object.fromEntries(Object.entries(member(state, "session") ?? {})))),
@@ -118,7 +121,7 @@ function Corpus({ segments }: { readonly segments: readonly BoxedSegment[] }) {
 
 interface Shown {
   readonly outcome: Answered;
-  readonly holds: boolean;
+  readonly holds: boolean | null;
   readonly decoded: number;
   readonly runs: number;
 }
@@ -163,7 +166,7 @@ export default function Harness() {
             const fields = { dataset: dataset.current?.value ?? "", manifest: manifest.current?.value ?? "", descriptor: descriptor.current?.value ?? "" };
             void OPERATIONS[name](fields).then((found) => {
               runs.current += 1;
-              setShown({ outcome: found, holds: operator.holds(fields.dataset), decoded: decodedCount(), runs: runs.current });
+              setShown({ outcome: found, holds: found.kind === "held" ? found.holds : null, decoded: decodedCount(), runs: runs.current });
             });
           }}
         />
@@ -177,7 +180,7 @@ export default function Harness() {
         data-reason={outcome !== undefined && "reason" in outcome ? outcome.reason : ""}
         data-what={outcome?.kind === "invalid" ? outcome.what : ""}
         data-why={outcome !== undefined && "why" in outcome ? outcome.why : ""}
-        data-holds={shown === null ? "" : shown.holds ? "yes" : "no"}
+        data-holds={shown === null || shown.holds === null ? "" : shown.holds ? "yes" : "no"}
         data-decoded={shown?.decoded ?? ""}
       />
     </p>

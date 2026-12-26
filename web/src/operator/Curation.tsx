@@ -5,14 +5,15 @@
  *
  * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone
  * and gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no
- * token, no handle and no session. What a write shows, sends and comes to stands in modules of its own
- * (`Reject.tsx`, `Sure.tsx`, `Fate.tsx`; D464); `Fates` stands above the places, so that what became of a
- * rejection is told wherever the person has gone since.
+ * token and no handle. What a write shows, sends and comes to stands in modules of its own
+ * (`Reject.tsx`, `Session.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465); `Fates` stands above the places, so that
+ * what became of a write is told wherever the person has gone since.
  *
  * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its
- * queue, or its queue as of a release (the release's own node, which the seam takes and nothing else).
+ * queue, its queue as of a release, or what its open session's draft changes (the release's or the session's
+ * own node, which the seam takes and nothing else).
  * Its heading names it before any answer comes, by the nodes the place was opened with: the dataset's id
- * and the release's number, as the server gave them. One counter keys every read, so that each open,
+ * and the release's or the session's number, as the server gave them. One counter keys every read, so that each open,
  * switch and re-read is a mount of its own that starts from nothing: an earlier answer never stands in
  * for one that has not come (React may keep the read before it until the next press; a lock drops all of
  * them, `operator-gc.test.ts`). Nothing reads again by itself. A queue's place reads the dataset's state as
@@ -32,11 +33,12 @@ import "./operator.css";
 import { type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, Num, type ServerText } from "../api";
-import { type ReadAnswer, readDataset, readDatasets, type ReadOutcome, readQueue, readQueueAt, type ReleaseLabel } from "../api/reads";
+import { type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, type ReadOutcome, readQueue, readQueueAt, type ReleaseLabel } from "../api/reads";
 import { type Loaded, loader, type Store } from "../catalogue/load";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
+import { Changes, type Listing } from "./Changes";
 import { Dataset, Datasets, Session, type State } from "./Datasets";
 import { Fates } from "./Fate";
 import { Heading } from "./Focus";
@@ -69,10 +71,10 @@ export const UNSENT_WORDS = {
   manifest: "Not sent: the release's manifest is not in its form.",
   edits: "Not sent: the edits are not ones this page sends.",
   session: "Not sent: this page holds no curation session on the dataset.",
-  node: "Not sent: the release was not taken from the dataset's own state. Open the dataset again and choose the release there.",
-  origin: "Not sent: the release was taken from another answer than the dataset's state. Open the dataset again and choose the release there.",
-  stale: "Not sent: the release was read before the last lock. Open the dataset again and choose the release there.",
-  member: "Not sent: the release has no number to ask for.",
+  node: "Not sent: the release or the session was not taken from the dataset's own state. Open the dataset again and choose it there.",
+  origin: "Not sent: the release or the session was taken from another answer than the dataset's state. Open the dataset again and choose it there.",
+  stale: "Not sent: the release or the session was read before the last lock. Open the dataset again and choose it there.",
+  member: "Not sent: the release has no number, or the session no draft, to ask for.",
   id: "Not sent: the release's number is not one the page can ask for.",
 } as const satisfies Readonly<Record<Unsent, string>>;
 
@@ -90,13 +92,15 @@ export const WORDS = {
   queue: "Curation queue of",
   asOf: ", as of release @",
   session: "The dataset's session",
+  changes: "What the draft changes in session",
+  changesOf: "of",
   back: "All datasets",
   toDataset: "This dataset",
   beside: "Read separately from this queue; it may have changed in between:",
 } as const;
 
 /** What the standing line calls each place's own read: fixed. */
-const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue" } as const;
+const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes" } as const;
 
 /** What the standing line says of a read, by what the read holds: fixed. */
 export const TOLD = {
@@ -228,7 +232,8 @@ type Place =
       readonly release: ReleaseLabel | null;
       readonly main: Store<ReadOutcome<Queued>>;
       readonly beside: Store<ReadOutcome<State>>;
-    };
+    }
+  | { readonly at: "draft"; readonly dataset: DatasetId; readonly name: ServerText; readonly session: OpenSession; readonly main: Store<ReadOutcome<Listing>> };
 
 const toList = (): Place => ({ at: "list", main: loader(readDatasets) });
 const toDataset = (dataset: DatasetId, name: ServerText): Place => ({ at: "dataset", dataset, name, main: loader(() => readDataset(dataset)) });
@@ -241,6 +246,8 @@ const toQueue = (dataset: DatasetId, name: ServerText, release: ReleaseLabel | n
   beside: loader(() => readDataset(dataset)),
 });
 
+const toDraft = (dataset: DatasetId, name: ServerText, session: OpenSession): Place => ({ at: "draft", dataset, name, session, main: loader(() => readChanges(session)) });
+
 /** The place, its read made anew. */
 function mainAnew(place: Place): Place {
   switch (place.at) {
@@ -250,6 +257,8 @@ function mainAnew(place: Place): Place {
       return toDataset(place.dataset, place.name);
     case "queue":
       return { ...toQueue(place.dataset, place.name, place.release), beside: place.beside };
+    case "draft":
+      return toDraft(place.dataset, place.name, place.session);
   }
 }
 
@@ -293,8 +302,8 @@ export function Curation(): ReactElement {
   return (
     <>
       <Fates
-        onQueue={(dataset, name) => {
-          go(toQueue(dataset, name, null));
+        onAgain={(what, dataset, name) => {
+          go(what === "queue" ? toQueue(dataset, name, null) : toDataset(dataset, name));
         }}
       />
       <p className="told" role="status">
@@ -347,10 +356,33 @@ export function Curation(): ReactElement {
                 onQueueAt={(release) => {
                   go(toQueue(place.dataset, place.name, release));
                 }}
+                onChanges={(session) => {
+                  go(toDraft(place.dataset, place.name, session));
+                }}
               />
             )}
             onAgain={mainAgain}
           />
+        </section>
+      ) : place.at === "draft" ? (
+        <section className="curation" aria-label="what the draft changes">
+          <div className="head">
+            <p>
+              {all}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              >
+                {WORDS.toDataset}
+              </button>
+            </p>
+            <Heading key={keyOf(main)} level={2} taken={taken === "main"}>
+              {WORDS.changes} <Num value={place.session.session} /> {WORDS.changesOf} <Lined value={place.name} whole />
+            </Heading>
+          </div>
+          <Read key={keyOf(main)} store={place.main} show={(listing) => <Changes listing={listing} />} onAgain={mainAgain} />
         </section>
       ) : (
         <section className="curation" aria-label="curation queue">

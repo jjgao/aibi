@@ -35,14 +35,20 @@
  * never a server number); `remainingOf` (how many members of a list of a given length the page
  * does not show, past `LISTED`).
  *
+ * **A listing's own count** (D465, `NUMBER_PINS`): `listsAll`, whether one page of what a draft changes is all
+ * of it: no other page, and the server's `total` is how many changes the page lists. It takes the listing whole,
+ * by its type, and gives a boolean of a number that is shown and a list that is shown beside it.
+ *
  * **`document.ts`'s alone** (`API_INTERNALS`): `isCountOf` (whether a server number is the whole count
  * the page made: `optionsOf` asks it once, of `columns_total` and the number of columns the answer
  * lists, and gives only the boolean `partial`, D432). It would be a bisection oracle were it exported;
  * it is no export of the index.
  */
 import { type BoxedMap, entriesOf, type ServerNumber, type ServerText, textOf } from "./box";
+import type { components } from "./generated/openapi";
 import { VOCABULARIES } from "./generated/shapes";
 import { compareText, kindOf } from "./text";
+import type { Boxed } from "./typed";
 import { LISTED } from "./visible-ranges";
 
 export { LISTED };
@@ -146,6 +152,15 @@ export function isZero(number: ServerNumber): boolean {
  * never of two server numbers. */
 export function isCountOf(number: ServerNumber, count: number): boolean {
   return isCount(count) && sourceOf(number) === count.toString(10);
+}
+
+/** A page of what a draft changes (D463), of which its changes are counted. */
+type DraftListing = Pick<Boxed<components["schemas"]["DraftChanges"]>, "changes" | "next" | "total">;
+
+/** Whether a page of a draft's changes lists all of them (D465): the server gives no page after it, and counts
+ * as many as it sent. */
+export function listsAll(listing: DraftListing): boolean {
+  return listing.next === undefined && isCountOf(listing.total, listing.changes.length);
 }
 
 /** Whether a server number is above zero: no minus sign, and not zero. */

@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { ReleaseLabel } from "../../src/api/reads";
+import type { OpenSession, ReleaseLabel } from "../../src/api/reads";
 import { boxText } from "../../src/api/box";
 import { Dataset, Datasets, Session } from "../../src/operator/Datasets";
 import { bare, boxed, buttons, DATASETS, press, said } from "./operator-support";
@@ -32,6 +32,8 @@ type State = (typeof STATES)[number];
 const latestWords = (state: State): string => (state.latest === null ? "No published release." : `Latest published release: @${String(state.latest)}`);
 const sessionWords = (state: State): string =>
   state.session === null ? "No open session." : "Open session 5, opened by operator:Ada Lovelace. Imports into this dataset and withdrawals of its releases wait until the session ends.";
+/** What a dataset's own state offers of its session, one this page does not hold (D465): nothing where none is open. */
+const actsWords = (state: State): string => (state.session === null ? "" : `What the draft changes Take over the session of the dataset ${state.dataset}…`);
 const releaseWords = (state: State, offers: boolean): string =>
   state.labels.length === 0
     ? "No release."
@@ -64,6 +66,7 @@ describe("the datasets", () => {
   it("a dataset's own state offers its queue where a release is published, and its queue as of each published one, handing on that release", async () => {
     for (const state of STATES) {
       const queues: (ReleaseLabel | "latest")[] = [];
+      const changes: OpenSession[] = [];
       const boxedState = boxed("dataset_state", JSON.stringify(state));
       const page = await render(
         <Dataset
@@ -74,10 +77,13 @@ describe("the datasets", () => {
           onQueueAt={(label) => {
             queues.push(label);
           }}
+          onChanges={(session) => {
+            changes.push(session);
+          }}
         />,
       );
       const action = state.latest === null ? "Without one there is no curation queue." : "Queue";
-      expect(said(page.container)).toBe(bare(`${state.dataset} ${latestWords(state)} ${action} ${sessionWords(state)} ${releaseWords(state, true)}`));
+      expect(said(page.container)).toBe(bare(`${state.dataset} ${latestWords(state)} ${action} ${sessionWords(state)} ${actsWords(state)} ${releaseWords(state, true)}`));
       const published = boxedState.labels.filter((_, index) => state.labels[index]?.status === "published");
       state.labels.forEach(({ label, status }) => {
         expect(buttons(page.container, `Queue as of release @${String(label)}`)).toHaveLength(status === "published" ? 1 : 0);
@@ -89,6 +95,9 @@ describe("the datasets", () => {
       published.forEach((label, index) => {
         expect(queues[index + 1]).toBe(label);
       });
+      // What the open session's draft changes is asked of the state's own session (D465).
+      expect(changes).toEqual(boxedState.session === null ? [] : [boxedState.session]);
+      expect(changes[0] ?? null).toBe(boxedState.session);
       page.unmount();
     }
   });
@@ -96,9 +105,9 @@ describe("the datasets", () => {
   it("shows a status it does not know as data, and offers nothing for it", async () => {
     const state = boxed("dataset_state", JSON.stringify(STATES[4]));
     for (const status of ["Published", "published ", "retired", ""]) {
-      const page = await render(<Dataset state={{ ...state, labels: state.labels.map((label) => ({ ...label, status: boxText(status) })) }} onQueue={() => undefined} onQueueAt={() => undefined} />);
+      const page = await render(<Dataset state={{ ...state, labels: state.labels.map((label) => ({ ...label, status: boxText(status) })) }} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />);
       expect(said(page.container)).toContain(bare(`@1 status not known to this page: ${status} · manifest ${manifest(1)}`));
-      expect(page.container.querySelectorAll("button")).toHaveLength(0);
+      expect([...page.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith("Queue"))).toHaveLength(0);
       page.unmount();
     }
   });
@@ -114,7 +123,7 @@ describe("the datasets", () => {
   it("shows 100 datasets and 100 releases a step, a dataset's latest release and session always", async () => {
     const labels = Array.from({ length: 150 }, (_, index) => release(index + 1, index === 149 ? "published" : "withdrawn"));
     const many = { dataset: "many", latest: 150, labels, session: SESSION };
-    const page = await render(<Dataset state={boxed("dataset_state", JSON.stringify(many))} onQueue={() => undefined} onQueueAt={() => undefined} />);
+    const page = await render(<Dataset state={boxed("dataset_state", JSON.stringify(many))} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />);
     expect(page.container.querySelectorAll(".release")).toHaveLength(100);
     expect(said(page.container)).toContain(bare("Latest published release: @150 Queue Open session 5, opened by operator:Ada Lovelace."));
     await press(page.container, "Show 100 more releases of many");

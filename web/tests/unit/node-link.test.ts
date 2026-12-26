@@ -50,7 +50,7 @@ describe("a boxed node's link", () => {
     link(linked, FROM);
     expect(originOf(linked)).toBe(null);
     const stamped = {};
-    stamp(stamped, { operation: "dataset_state", path: "labels[]", dataset: "d", era: {} });
+    stamp(stamped, { operation: "dataset_state", path: "labels[]", dataset: "d", era: {}, turn: 0 });
     expect(linkedOf(stamped)).toBe(null);
   });
 

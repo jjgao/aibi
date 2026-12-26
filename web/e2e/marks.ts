@@ -56,7 +56,8 @@ export function hostile(read: keyof typeof OPERATOR_READS, spelled = SPOOF): Hos
       case "arr":
         return shape.i.t === "seg" ? [{ text: text(`${at}{words}`) }, { data: text(`${at}{data}`) }] : [made(shape.i, `${at}[]`, false), made(shape.i, `${at}[]`, true)];
       case "rec":
-        return Object.fromEntries(Object.entries(shape.p).map(([name, member]) => [name, made(member, `${at}.${name}`, second)]));
+        // A change with a size is one whose sides are not sent (D463): the second alone has one.
+        return Object.fromEntries(Object.entries(shape.p).filter(([name]) => name !== "too_large" || second).map(([name, member]) => [name, made(member, `${at}.${name}`, second)]));
       case "map":
         return Object.fromEntries((shape.pp ?? [["", shape.v] as const]).map(([, member]) => [keyOf(shape.k ?? { t: "str" }, at), made(member, `${at}{value}`, second)]));
       case "all": {

@@ -29,11 +29,11 @@ export const NOT_OFFERED = {
   spent: "A rejection of this proposal was sent from this reading of the queue already. Read the queue again; if the proposal is still listed, it can be rejected from there.",
   locked: "Not offered: this page is locked.",
   node: "Not offered: this proposal is not one of the queue on this page. Read the queue again, and reject it from there.",
-} as const satisfies Readonly<Record<NotOffered["why"], string>>;
+} as const satisfies Readonly<Record<NotOffered<"reject">["why"], string>>;
 
 /** A proposal's rejection: its button, or its confirmation. */
 export function Reject({ queue, proposal }: { readonly queue: Queued; readonly proposal: Queued["proposals"][number] }): ReactElement {
-  const [asked, setAsked] = useState<Prepared | NotOffered | null>(null);
+  const [asked, setAsked] = useState<Prepared | NotOffered<"reject"> | null>(null);
   const [cancelled, setCancelled] = useState(false);
   if (proposal.accepted_in_draft) {
     return <p className="state">{NOT_OFFERED.accepted}</p>;
@@ -43,7 +43,7 @@ export function Reject({ queue, proposal }: { readonly queue: Queued; readonly p
       <fieldset className="asking">
         <legend>
           <Heading level={3} taken>
-            {WORDS.action} <Num value={asked.proposal} /> {WORDS.of} <Lined value={asked.dataset} whole />?
+            {WORDS.action} {asked.proposal === null ? null : <Num value={asked.proposal} />} {WORDS.of} <Lined value={asked.dataset} whole />?
           </Heading>
         </legend>
         <Sure

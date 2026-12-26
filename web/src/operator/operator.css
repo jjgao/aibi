@@ -80,3 +80,13 @@
 .asking h3 {
   margin-top: 0.75em;
 }
+/* One of a list of a draft's changes or of the proposals accepted in it (D465): apart from the next. */
+.asking .one {
+  border-top: 1px solid #ddd;
+  margin-top: 0.5em;
+}
+
+/* A command a person gives at the command line (D465). */
+.command {
+  font-weight: bold;
+}

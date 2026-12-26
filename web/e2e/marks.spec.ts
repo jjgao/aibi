@@ -14,19 +14,21 @@
  */
 import { expect, test } from "./fixtures";
 import { hostile, marks, ONE_LINE, ruled, without } from "./marks";
-import { expectOperator, injected, PATHS } from "./operator-kit";
+import { expectOperator, injected, listings, PATHS } from "./operator-kit";
 
 /** The positions of each answer that its screen does not show: a session's two manifests, and a note's
- * statistic reference (R84). */
+ * statistic reference (R84); the state a listing of a draft's changes was made at, which a discard names (D465). */
 const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   datasets: ["datasets.datasets[].session.base", "datasets.datasets[].session.draft"],
   dataset_state: ["dataset_state.session.base", "dataset_state.session.draft"],
   queue: ["queue.notes[].reference"],
+  session_changes: ["session_changes.next.state", "session_changes.state"],
 };
 
-for (const read of ["datasets", "dataset_state", "queue"] as const) {
-  test(`a text that spells the page's lines is told from them at every position of ${read}, on every line`, async ({ page, origin, watcher }) => {
+for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {
+  test(`a text that spells the page's lines is told from them at every position of ${read}, on every line`, async ({ page, context, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
+    listings(watcher, context);
     const made = hostile(read);
     const screen = await injected(page, origin, read, made);
 
@@ -64,11 +66,12 @@ for (const read of ["datasets", "dataset_state", "queue"] as const) {
 }
 
 /** The positions whose text stands in a block whatever it holds. */
-const ALWAYS = ["queue.fields[].evidence", "queue.notes[].message{data}", "queue.notes[].message{words}", "queue.proposals[].evidence"];
+const ALWAYS = ["session_changes.changes[].after.entry.evidence", "session_changes.changes[].before.entry.evidence", "queue.fields[].evidence", "queue.notes[].message{data}", "queue.notes[].message{words}", "queue.proposals[].evidence"];
 
-for (const read of ["datasets", "dataset_state", "queue"] as const) {
-  test(`a text with no line feed is told from the page's words by its mark alone at every position of ${read}, on screen and on paper`, async ({ page, origin, watcher }) => {
+for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {
+  test(`a text with no line feed is told from the page's words by its mark alone at every position of ${read}, on screen and on paper`, async ({ page, context, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
+    listings(watcher, context);
     const made = hostile(read, ONE_LINE);
     const screen = await injected(page, origin, read, made);
     const at = (place: number): string => made.places[place] ?? "";
@@ -79,7 +82,7 @@ for (const read of ["datasets", "dataset_state", "queue"] as const) {
     expect(await wrong("screen")).toEqual([]);
     const positions = new Set(found.map(({ place }) => at(place)));
     expect([...new Set(made.places)].filter((place) => !positions.has(place)).sort()).toEqual(HIDDEN[read]);
-    expect([...new Set(found.filter(({ block }) => block).map(({ place }) => at(place)))].sort()).toEqual(read === "queue" ? ALWAYS : []);
+    expect([...new Set(found.filter(({ block }) => block).map(({ place }) => at(place)))].sort()).toEqual(ALWAYS.filter((place) => place.startsWith(`${read}.`)));
 
     // The line under each line takes no room of its own, and widens no page.
     const height = async (): Promise<number> => (await screen.boundingBox())?.height ?? 0;
