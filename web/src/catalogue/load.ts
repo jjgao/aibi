@@ -1,6 +1,8 @@
 /**
- * The tab's one queue of public tool calls (D431, D422) and the outcomes React reads through
- * `useSyncExternalStore`: it renders nothing and holds no text.
+ * The tab's one queue of calls and the outcomes React reads through `useSyncExternalStore`: the
+ * catalogue's public tool calls (D431, D422) and, in the operator entry's own tab, the operator
+ * screens' reads (D462, which show their own words for the deadline). It renders nothing and holds
+ * no text of an answer: a store holds its call's outcome for as long as something holds the store.
  *
  * - **A store per load.** `loader(call)` gives a store whose call starts on its first subscribe,
  *   never twice: StrictMode's subscribe, unsubscribe and subscribe again keep the store that
@@ -15,7 +17,8 @@
  *   `tool_seconds` is a fixed 30 s, a wait for a place inside it). On expiry the store shows the
  *   deadline's own words (`DEADLINE`) and leaves the queue, unsent if it was not yet sent; an answer
  *   that arrives later is discarded. The clock is stopped (`stop`, the one place that clears it)
- *   when the call settles, when the deadline fires and when the store is dropped.
+ *   when the call settles, when the deadline fires and when the store is dropped. It ends no call: an
+ *   operator read still waiting ends when the token is forgotten or locked, whose abort settles it.
  *
  * The two timer calls are D429's reviewed sites (`scripts/lint/display.mjs`' `SITES`: the rule
  * `dom` reports the callee, so each site matches the identifier, once in this file); this module's

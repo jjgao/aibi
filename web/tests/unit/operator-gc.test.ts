@@ -1,0 +1,54 @@
+/**
+ * After a lock nothing holds an operator's answer (D462, R97): `operator-gc.cases.tsx`, run by a Vitest of
+ * its own (`operator-gc.config.ts`) in a process started with `--expose-gc`, which no process can be given
+ * later; this test reads its report, each case by its name.
+ *
+ * Mutants: a module variable of the screens that keeps the last answer, or the last release, or the last
+ * node that was focused; the shell
+ * keeping its children on a lock; the queue of calls keeping its settled stores, or a dropped one.
+ */
+import { execFile } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { expect, it } from "vitest";
+
+const WEB = path.join(import.meta.dirname, "../..");
+
+const CASES = [
+  ...["list", "dataset", "queue", "queue as of a release", "a queue's later entries"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
+  "control: an answer kept in a module's variable is held, all of it",
+  "control: a heading that took the focus, kept, is held, and let go is gone",
+  "control: one release kept is held with its decoded node, and nothing else",
+];
+
+interface Report {
+  readonly testResults: readonly { readonly assertionResults: readonly { readonly title: string; readonly status: string; readonly failureMessages: readonly string[] }[] }[];
+}
+
+/** The run's report, written to a directory of its own; with no report, its last output. */
+async function run(): Promise<Report & { readonly said: string }> {
+  const scratch = mkdtempSync(path.join(os.tmpdir(), "aibi-operator-gc-"));
+  const output = path.join(scratch, "report.json");
+  const argv = [path.join(WEB, "node_modules/vitest/vitest.mjs"), "run", "--config", "tests/unit/operator-gc.config.ts", "--reporter=json", `--outputFile=${output}`];
+  // Another Vitest's variables and options are not the child's.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_OPTIONS" && !name.startsWith("VITEST")));
+  try {
+    const said = await new Promise<string>((resolve) => {
+      execFile(process.execPath, argv, { cwd: WEB, env, timeout: 100_000 }, (_error, stdout, stderr) => {
+        resolve(`${stdout}${stderr}`.slice(-2000));
+      });
+    });
+    return { ...(existsSync(output) ? (JSON.parse(readFileSync(output, "utf8")) as Report) : { testResults: [] }), said };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+it("after a lock nothing holds an operator's answer: every case, in a process that can force a collection", async () => {
+  const report = await run();
+  const ran = report.testResults.flatMap(({ assertionResults }) => assertionResults);
+  expect(ran.filter(({ status }) => status !== "passed").map(({ title, failureMessages }) => `${title}: ${failureMessages.join(" ").slice(0, 300)}`)).toEqual([]);
+  expect(ran.map(({ title }) => title), report.said).toEqual(CASES);
+}, 120_000);

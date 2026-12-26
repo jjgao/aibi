@@ -580,8 +580,8 @@ describe("the table API_MODULES is the real graph's", () => {
     // The request half's three (D425): ids.ts, origin.ts, provenance.ts; the typed answers' three (D426):
     // typed.ts, text.tsx, generated/shapes.ts; the visible form's two (D428): visible.ts, visible-ranges.ts;
     // the numbers' two (D430): numbers.ts, format.tsx; the document seam's two (D432): document.ts,
-    // datatypes.ts.
-    expect(API_MODULES.size).toBe(21);
+    // datatypes.ts; the operator seam's three (D462): reads.ts, link.ts, generated/operator-shapes.ts.
+    expect(API_MODULES.size).toBe(24);
   });
 });
 

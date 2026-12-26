@@ -21,8 +21,10 @@
  */
 import net from "node:net";
 
+import type { Request } from "@playwright/test";
+
 import { expect, test } from "./fixtures";
-import { api, checkCredentials, consoleOf, expectOperator, IDLE_LIMIT_MS, noSecrets, record, run, SHELL, status, unlock, WRONG_TOKEN } from "./operator-kit";
+import { api, checkCredentials, consoleOf, expectOperator, IDLE_LIMIT_MS, noSecrets, record, run, SHELL, status, unlock, unlocked, WRONG_TOKEN } from "./operator-kit";
 import { curatorToken, remember, servers } from "./servers";
 
 const UNLOCKED = SHELL.unlocked;
@@ -38,7 +40,7 @@ test.describe("the token's shell", () => {
     const field = page.locator('input[name="token"]');
     expect(await field.evaluate((element) => [element.getAttribute("type"), element.getAttribute("autocomplete"), element.hasAttribute("value")])).toEqual(["password", "off", false]);
     await unlock(page, token);
-    await expect(status(page)).toHaveText(UNLOCKED);
+    await unlocked(page);
     await expect(field).toHaveCount(0);
     await noSecrets(page, consoled, [token]);
     await page.getByRole("button", { name: "Forget the token" }).click();
@@ -46,9 +48,26 @@ test.describe("the token's shell", () => {
     expect(await page.locator('input[name="token"]').evaluate((element) => (element instanceof HTMLInputElement ? element.value : "?"))).toBe("");
     const records = await recorded.all();
     checkCredentials(records, origin, token);
-    expect(records.filter((request) => request.url.includes("/operator/")).map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual(["GET /operator/csrf"]);
+    expect(records.filter((request) => request.url.includes("/operator/")).map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual(["GET /operator/csrf", "GET /operator/datasets"]);
     await noSecrets(page, consoled, [token]);
     watcher.clean();
+  });
+
+  test("control: a first read the browser loses does not pass for an unlocked page", async ({ page, origin, watcher }) => {
+    expectOperator(watcher, origin, [], []);
+    await page.route(`${origin}/operator/datasets`, (route) => route.abort("connectionreset"));
+    await page.goto(`${origin}/curate`);
+    await unlock(page, curatorToken());
+    await expect(page.locator('section[aria-label="datasets"]')).toContainText("Nothing is known of this read: no answer came from the server.");
+    // The watcher lets an operator read be lost: `unlocked` is what says that this one was.
+    watcher.clean();
+    for (const holds of ["datasets", "no dataset"] as const) {
+      const waited = await unlocked(page, holds).then(
+        () => "passed",
+        (error: unknown) => (error instanceof Error ? error.message : "no error"),
+      );
+      expect(waited).toContain("toBeVisible");
+    }
   });
 
   test("keeps a refused token nowhere: the 401 leaves it locked, the field emptied", async ({ page, context, origin, watcher }) => {
@@ -128,7 +147,7 @@ test.describe("the operator client, driven by the harness", () => {
     expectOperator(watcher, origin, [], ["/operator/datasets", base, `${base}/queue`, `${base}/session/open`, `${base}/session/change`, `${base}/session/publish`]);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
-    await expect(status(page)).toHaveText(UNLOCKED);
+    await unlocked(page);
     expect(await run(page, "datasets")).toMatchObject({ kind: "answer", status: "200" });
     expect(await run(page, "dataset", { dataset: "flow" })).toMatchObject({ kind: "answer", status: "200", holds: "no" });
     expect(await run(page, "queue")).toMatchObject({ kind: "answer", status: "200" });
@@ -140,7 +159,8 @@ test.describe("the operator client, driven by the harness", () => {
     const records = await recorded.all();
     checkCredentials(records, origin, token);
     const operations = records.filter((request) => new URL(request.url).pathname.startsWith("/operator/")).map((request) => `${request.method} ${new URL(request.url).pathname}`);
-    expect(operations).toEqual(["GET /operator/csrf", "GET /operator/datasets", `GET ${base}`, `GET ${base}/queue`, `POST ${base}/session/open`, `POST ${base}/session/change`, `POST ${base}/session/publish`]);
+    // The first read of the datasets is the screens' own, the second the harness's.
+    expect(operations).toEqual(["GET /operator/csrf", "GET /operator/datasets", "GET /operator/datasets", `GET ${base}`, `GET ${base}/queue`, `POST ${base}/session/open`, `POST ${base}/session/change`, `POST ${base}/session/publish`]);
     const handles = new Set(records.flatMap((request) => [...(request.body ?? "").matchAll(/ses_[A-Za-z0-9_-]{43}/gu)].map((found) => found[0])));
     expect(handles.size).toBe(1);
     const change = records.find((request) => request.url.endsWith("/session/change"));
@@ -377,14 +397,15 @@ test.describe("the operator client, driven by the harness", () => {
     expectOperator(watcher, origin, [], [open, "/operator/datasets"]);
     await page.goto(`${origin}/curate`);
     await unlock(page, curatorToken());
-    await expect(status(page)).toHaveText(UNLOCKED);
+    await unlocked(page);
     await page.route(`${origin}${open}`, (route) => route.abort());
     await page.route(`${origin}/operator/datasets`, (route) => route.abort("connectionreset"));
     expect(await run(page, "open", { dataset: "library" })).toMatchObject({ kind: "unknown", reason: "network", holds: "no" });
     expect(await run(page, "datasets")).toMatchObject({ kind: "unknown", reason: "network" });
     const sent = await recorded.all();
     expect(sent.filter((request) => request.url.endsWith(open)).length).toBe(1);
-    expect(sent.filter((request) => request.url.endsWith("/operator/datasets")).length).toBe(1);
+    // The screens' own read, before the abort, and the harness's one.
+    expect(sent.filter((request) => request.url.endsWith("/operator/datasets")).length).toBe(2);
     await expect(status(page)).toHaveText(UNLOCKED);
     watcher.clean();
   });
@@ -393,11 +414,18 @@ test.describe("the operator client, driven by the harness", () => {
     const recorded = record(context);
     const held = "/operator/datasets";
     expectOperator(watcher, origin, [], [held]);
-    const failures: string[] = [];
-    page.on("requestfailed", (request) => failures.push(`${request.url()} ${request.failure()?.errorText ?? ""}`));
     await page.goto(`${origin}/curate`);
     await unlock(page, curatorToken());
-    await expect(status(page)).toHaveText(UNLOCKED);
+    await unlocked(page);
+    // The screens' own read has ended: from here each request of the route is the harness's.
+    const failures: string[] = [];
+    const asked = new Set<Request>();
+    page.on("request", (request) => asked.add(request));
+    page.on("requestfailed", (request) => {
+      if (asked.has(request)) {
+        failures.push(`${request.url()} ${request.failure()?.errorText ?? ""}`);
+      }
+    });
     let reached = (): void => undefined;
     const arrived = new Promise<void>((resolve) => {
       reached = resolve;
@@ -427,7 +455,8 @@ test.describe("the operator client, driven by the harness", () => {
     await expect(status(page)).toHaveText(SHELL.forgotten);
     release();
     await expect.poll(() => failures.filter((failure) => failure.startsWith(`${origin}${held} `))).toEqual([`${origin}${held} net::ERR_ABORTED`]);
-    expect((await recorded.all()).filter((request) => request.url.endsWith(held)).length).toBe(1);
+    expect([...asked].filter((request) => request.url() === `${origin}${held}`).length).toBe(1);
+    expect((await recorded.all()).filter((request) => request.url.endsWith(held)).length).toBe(2);
     watcher.clean();
   });
 
@@ -439,7 +468,7 @@ test.describe("the operator client, driven by the harness", () => {
     expectOperator(watcher, origin, [], ["/operator/datasets"]);
     await page.goto(`${origin}/curate`);
     await unlock(page, curatorToken());
-    await expect(status(page)).toHaveText(UNLOCKED);
+    await unlocked(page, "no dataset");
     await page.route(`${origin}/operator/datasets`, async (route) => {
       try {
         process.kill(pid, "SIGKILL");
@@ -465,7 +494,8 @@ test.describe("the operator client, driven by the harness", () => {
       await route.continue();
     });
     expect(await run(page, "datasets")).toMatchObject({ kind: "unknown", reason: "network" });
-    expect((await recorded.all()).filter((request) => request.url.endsWith("/operator/datasets")).length).toBe(1);
+    // The screens' own read, while the server lived, and the harness's one.
+    expect((await recorded.all()).filter((request) => request.url.endsWith("/operator/datasets")).length).toBe(2);
     watcher.clean();
   });
 });

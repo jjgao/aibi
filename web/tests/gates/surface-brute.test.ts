@@ -488,7 +488,7 @@ beforeAll(() => {
   const copy = client();
   const text = (lines: readonly string[]): string => `${lines.join("\n")}\n`;
   // First the place operators: the assignability of each witness's type to the place's.
-  const first = check({ [CURATOR]: copy, [FILES.witness]: text(made.files.witness), [FILES.place]: text(made.files.place), [FILES.generic]: text(made.files.generic), "src/probe-surface.ts": "export * as oracle from './api/oracle';\n" });
+  const first = check({ [CURATOR]: copy, [FILES.witness]: text(made.files.witness), [FILES.place]: text(made.files.place), [FILES.generic]: text(made.files.generic), "src/probe-surface.ts": "export * as oracle from './api/oracle';\nexport * as reads from './api/reads';\n" });
   const symbols = new Map<string, ts.Symbol>(
     (["witness", "place", "generic"] as const).flatMap((file) => first.checker.getExportsOfModule(first.checker.getSymbolAtLocation(first.source(FILES[file])) as ts.Symbol).map((symbol) => [`${file}:${symbol.getName()}`, symbol] as const)),
   );
@@ -543,7 +543,7 @@ beforeAll(() => {
       question.line = calls.length - 1;
     }
   }
-  checked = check({ [CURATOR]: copy, [FILES.witness]: text(made.files.witness), [FILES.place]: text(made.files.place), [FILES.generic]: text(made.files.generic), [FILES.calls]: text(calls), "src/probe-surface.ts": "export * as oracle from './api/oracle';\n" });
+  checked = check({ [CURATOR]: copy, [FILES.witness]: text(made.files.witness), [FILES.place]: text(made.files.place), [FILES.generic]: text(made.files.generic), [FILES.calls]: text(calls), "src/probe-surface.ts": "export * as oracle from './api/oracle';\nexport * as reads from './api/reads';\n" });
   const wrong = failing(checked, FILES.calls);
   expect([...wrong].filter((line) => line < PREAMBLE.length + GIVEN.length + 3).map((line) => calls[line])).toEqual([]);
   reached = new Set();
@@ -847,7 +847,7 @@ describe("the surface gate against the compiler over the output forms: a member 
       }
     }
     const file = "src/operator/probe-outputs.ts";
-    const made = check({ [CURATOR]: copyWith(members), [file]: `${calls.join("\n")}\n`, "src/probe-surface.ts": "export * as oracle from './api/oracle';\n" });
+    const made = check({ [CURATOR]: copyWith(members), [file]: `${calls.join("\n")}\n`, "src/probe-surface.ts": "export * as oracle from './api/oracle';\nexport * as reads from './api/reads';\n" });
     outputVisits = surface(made.program, made.checker).visits;
     const wrong = failing(made, file);
     reachedBy = new Map();

@@ -42,7 +42,7 @@ import {
   SITES,
   SPECIFIERS,
 } from "../../scripts/lint/display.mjs";
-import { ADDRESS_ENTRY_CASES, type Case, displayLinter, lintCases, wrong } from "./display-lint";
+import { ADDRESS_ENTRY_CASES, type Case, displayLinter, lintCases, TAB_CASES, wrong } from "./display-lint";
 import { check, WEB } from "./program";
 import { ALLOWED as ROUTER_ALLOWED, MODULE, OWN as ROUTER_OWN, sources } from "./router-scan";
 
@@ -421,6 +421,23 @@ describe("the reviewed sites stand once, and the exemptions are where D429 says"
     expect(wrong(inHarness, [...exempt, ...held])).toEqual([]);
     const elsewhere = await lintCases(linter, CATALOGUE, header, [{ ...exempt[0], refused: ["raw-text", "elements"] } as Case]);
     expect(wrong(elsewhere, [{ ...exempt[0], refused: ["raw-text", "elements"] } as Case])).toEqual([]);
+  });
+
+  it("tabIndex is the literal -1 in every reviewed module, and nowhere else (D462's focus; a control out of the keyboard's reach, or stops in an order of its own)", async () => {
+    const header = "declare const turn: number;\ndeclare const one: 1;";
+    for (const file of REF_MODULES) {
+      const linted = await lintCases(linter, file, header, TAB_CASES);
+      expect(linted.fatal).toEqual([]);
+      expect(wrong(linted, TAB_CASES), file).toEqual([]);
+    }
+    const [first] = TAB_CASES;
+    if (first === undefined) {
+      throw new Error("no case");
+    }
+    for (const file of [CATALOGUE, "src/operator/Curation.tsx", "src/operator/Paged.tsx", "src/layout/Block.tsx"]) {
+      const refused: Case[] = [{ ...first, refused: ["elements"], said: "tabIndex is written in the reviewed modules alone" }];
+      expect(wrong(await lintCases(linter, file, header, refused), refused), file).toEqual([]);
+    }
   });
 
   it("a row's said is asserted: a refusal whose message does not say it is wrong (the negative control)", async () => {

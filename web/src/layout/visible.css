@@ -1,10 +1,38 @@
-/* The visible form's styling (D312, D428), a stylesheet the build emits (D411: no inline style).
- * A text from data keeps its tabs and line feeds (`pre-wrap`: `a\nb` and `a b`, ` x` and `x`, look
- * apart); an escaped run is boxed apart from the data, left to right whatever the data's direction
- * (so a backslash never shows after its hex in a right-to-left text); a data token is marked as
- * data; a cut is marked. */
+/* The visible form's styling (D312, D428, D462), a stylesheet the build emits (D411: no inline style).
+ *
+ * **Data is told from the page's words by a mark on every line it takes, never by its words or its
+ * place alone** (D462): a text from data may spell any line the page writes, and with its line feeds
+ * kept it may stand where that line would. So `.data` has a line under it and a background of its own,
+ * on each of its lines (`clone`). The line is what holds on paper, where a browser prints no
+ * background, and has 3:1 or more against the page, the background and a block; it is grey and solid,
+ * and a link's own is the browser's, in the link's colour. Where the browser takes the colours away
+ * (forced colours) the text has a border on all four sides. Nothing the page says has any of the
+ * three. A text on the background has a contrast of 4.5:1 or more: black, and each colour the
+ * screens set.
+ *
+ * It keeps its tabs and line feeds (`pre-wrap`: `a\nb` and `a b`, ` x` and `x`, look apart), and a text
+ * with no place to break breaks anywhere rather than widen the page. An escaped run is boxed apart
+ * from the data, left to right whatever the data's direction (so a backslash never shows after its hex
+ * in a right-to-left text); a data token of a message is underlined besides, with dashes; a cut is
+ * marked. `.block` is a text that stands apart from the page's words, in a border of its own
+ * (`Block.tsx`). */
 .data {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background-color: #e6eefb;
+  border-bottom: 1px solid #767676;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+@media (forced-colors: active) {
+  .data {
+    border: 1px solid currentColor;
+  }
+}
+
+.token {
+  border-bottom: 1px dashed currentColor;
 }
 
 .escape {
@@ -16,10 +44,15 @@
   font-size: 0.85em;
 }
 
-.token {
-  border-bottom: 1px dashed currentColor;
+.cut {
+  color: #595959;
 }
 
-.cut {
-  color: GrayText;
+.block {
+  display: block;
+  margin: 0.25em 0;
+  padding: 0.25em 0.5em;
+  border: 1px solid #767676;
+  background-color: #f6f6f6;
+  overflow-wrap: anywhere;
 }

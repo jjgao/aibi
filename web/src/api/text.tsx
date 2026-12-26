@@ -48,6 +48,19 @@
  *   the element's `props` gives the box back, never its text; a detached `createRoot` and its
  *   `textContent`, or `react-dom/server`, read the visible form's text (closed in the app by D429's
  *   specifier allow-list, `react-dom/client` in the entries alone).
+ * - **`isWhole(pointer)`** (D462): whether a pointer is the empty text, true for `""` alone: a
+ *   curation pointer that names no field (the whole descriptor, or a coverage nobody declared), which
+ *   shown as a text would be nothing at all. It gives a boolean.
+ * - **`holdsLineFeed(text)`** (D462): whether a text holds a line feed, the one break of a line that the
+ *   visible form keeps: the layout stands such a text in a block of its own (`src/layout/Block.tsx`). It
+ *   gives a boolean.
+ * - **`jsonOf(value)`** (D462, R98): an `x-aibi-json` value as a tree of the page's own kinds, bounded:
+ *   the first `JSON_NODES` values in order, `JSON_LEVELS` deep, and no text or key begun once
+ *   `JSON_POINTS` code points are spent (one that begins is whole: `Text` cuts it as it cuts any, so
+ *   each spends at most the visible form's cut). A map's members are sorted by `compareText` before
+ *   anything is left out, because a map's own order is the engine's (D426). Where a bound is met the
+ *   walk ends, and `rest` stands at that one place. Every leaf is the box the server's value was
+ *   given in: no text, no number and no count comes out.
  * - **`idOfAddress(raw)`** (D428): the one door for a dataset id from the address (a hash route's
  *   parameter, as the router decoded it, or the raw path segment of `/datasets/<id>`, never
  *   decoded): the grammar of `idOf`, so a text that is not of it gives `null`, which the router
@@ -61,8 +74,9 @@
 import { Fragment, type ReactElement, type ReactNode, useContext } from "react";
 
 import { FORM } from "../layout/form";
-import { type BoxedMap, entriesOf, readText, type ServerText } from "./box";
+import { BoxedMap, entriesOf, isServerNumber, readText, type ServerNumber, ServerText } from "./box";
 import { FALLBACKS, GRAMMARS, VOCABULARIES } from "./generated/shapes";
+import type { BoxedJson } from "./typed";
 import { ENGINE, visibleForm } from "./visible";
 import { CUT, UNSAFE } from "./visible-ranges";
 
@@ -267,6 +281,121 @@ export function compareText(a: ServerText, b: ServerText): number {
   const first = readText(a);
   const second = readText(b);
   return first < second ? -1 : first > second ? 1 : 0;
+}
+
+/** Whether a pointer is the empty text: one that names no field. */
+export function isWhole(pointer: ServerText): boolean {
+  return readText(pointer) === "";
+}
+
+/** Whether a text holds a line feed, which the visible form keeps: one that takes lines of its own. */
+export function holdsLineFeed(text: ServerText): boolean {
+  return readText(text).includes("\n");
+}
+
+/** The values of one JSON value that are shown at most, its lists and maps counted (R98). */
+export const JSON_NODES = 200;
+
+/** How deep a JSON value is shown: the value itself is the first level (R98). */
+export const JSON_LEVELS = 8;
+
+/** The code points of texts and keys after which no other one begins (R98). */
+export const JSON_POINTS = 2000;
+
+/** A member of a map, as shown: its key and its value (`null` where the rest begins at the value). */
+export interface JsonMember {
+  readonly key: ServerText;
+  readonly value: JsonShown | null;
+}
+
+/** A JSON value as shown (R98): `rest`, on a list or a map, says that what follows its last member
+ * shown, and everything after it, is left out. */
+export type JsonShown =
+  | { readonly kind: "text"; readonly text: ServerText }
+  | { readonly kind: "number"; readonly number: ServerNumber }
+  | { readonly kind: "true" }
+  | { readonly kind: "false" }
+  | { readonly kind: "null" }
+  | { readonly kind: "list"; readonly items: readonly JsonShown[]; readonly rest: boolean }
+  | { readonly kind: "map"; readonly members: readonly JsonMember[]; readonly rest: boolean };
+
+const JSON_WORDS = Object.freeze({ true: Object.freeze({ kind: "true" }), false: Object.freeze({ kind: "false" }), null: Object.freeze({ kind: "null" }) } as const);
+
+/** What a walk of one JSON value has spent, and whether it has ended. */
+interface Spending {
+  nodes: number;
+  points: number;
+  ended: boolean;
+}
+
+/** Spend a text's code points, at most the cut it is shown to: `false`, and the walk ends, when none
+ * may begin. */
+function begins(text: ServerText, spending: Spending): boolean {
+  if (spending.points >= JSON_POINTS) {
+    spending.ended = true;
+    return false;
+  }
+  // Two code units a code point at most, so the slice holds the cut's worth of any longer text.
+  const { length } = Array.from(readText(text).slice(0, 2 * CUT));
+  spending.points += length > CUT ? CUT : length;
+  return true;
+}
+
+/** Whether a value is a list (`Array.isArray` narrows no read-only list). */
+function isItems(value: BoxedJson): value is readonly BoxedJson[] {
+  return Array.isArray(value);
+}
+
+/** One value of the walk, or `null` where it may not begin (the walk then has ended). */
+function shownOf(value: BoxedJson, level: number, spending: Spending): JsonShown | null {
+  if (spending.nodes >= JSON_NODES || level > JSON_LEVELS || (ServerText.holds(value) && !begins(value, spending))) {
+    spending.ended = true;
+    return null;
+  }
+  spending.nodes += 1;
+  if (ServerText.holds(value)) {
+    return Object.freeze({ kind: "text", text: value });
+  }
+  if (isServerNumber(value)) {
+    return Object.freeze({ kind: "number", number: value });
+  }
+  if (value === null) {
+    return JSON_WORDS.null;
+  }
+  if (typeof value === "boolean") {
+    return value ? JSON_WORDS.true : JSON_WORDS.false;
+  }
+  if (isItems(value)) {
+    const items: JsonShown[] = [];
+    for (const item of value) {
+      const shown = shownOf(item, level + 1, spending);
+      if (shown !== null) {
+        items.push(shown);
+      }
+      if (spending.ended) {
+        return Object.freeze({ kind: "list", items: Object.freeze(items), rest: shown === null });
+      }
+    }
+    return Object.freeze({ kind: "list", items: Object.freeze(items), rest: false });
+  }
+  const members: JsonMember[] = [];
+  for (const [key, member] of [...entriesOf(value)].sort((a, b) => compareText(a[0], b[0]))) {
+    if (spending.nodes >= JSON_NODES || !begins(key, spending)) {
+      spending.ended = true;
+      return Object.freeze({ kind: "map", members: Object.freeze(members), rest: true });
+    }
+    members.push(Object.freeze({ key, value: shownOf(member, level + 1, spending) }));
+    if (spending.ended) {
+      break;
+    }
+  }
+  return Object.freeze({ kind: "map", members: Object.freeze(members), rest: false });
+}
+
+/** A JSON value of an answer, as shown (the module's docstring); `null`, the rest, for no value
+ * there is, since a first one always begins. */
+export function jsonOf(value: BoxedJson): JsonShown | null {
+  return shownOf(value, 1, { nodes: 0, points: 0, ended: false });
 }
 
 /** The visible form of the box's text, rendered in the form its position asks for. */

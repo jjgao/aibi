@@ -921,7 +921,7 @@ export const ROWS: readonly Row[] = [
     module: "src/layout/Field.tsx",
     test: "tests/unit/field.test.tsx",
   },
-  // G. The operator's screens (M5.5-min, M5.5-act and M5.5-import, D462; D423's shell is built and exempt below).
+  // G. The operator's screens (M5.5-min, M5.5-act and M5.5-import, D462; D423's shell and the entry's screen, which mounts these, are exempt below).
   {
     id: "R80",
     basis: "spec statement",
@@ -1011,6 +1011,16 @@ export const ROWS: readonly Row[] = [
     owner: "M5.5-min",
     module: "src/operator/Curation.tsx",
     test: "tests/unit/curation.test.tsx",
+  },
+  {
+    id: "R98",
+    basis: "derived",
+    must: "A JSON value of an operator's answer (a field's, a proposal's) is shown as data in its structure and types: a string in quotes, a number by the server's text, `true`, `false` and `null` in words, a list's members in order and a map's sorted by name before anything is left out, and said to be. What it gives the page is bounded for each value (its values, its levels and its texts' code points), and where the bound ends it says that the rest is not shown (derived from A6, §5.1's values and D426, whose maps keep no order of the server's).",
+    screens: ["operator"],
+    spec: ["A6", "§5.1", "D277", "D426", "D462"],
+    owner: "M5.5-min",
+    module: "src/layout/Json.tsx",
+    test: "tests/unit/json.test.tsx",
   },
   {
     id: "R87",
@@ -1138,12 +1148,12 @@ export const EXEMPT: readonly Exemption[] = [
   { module: "src/catalogue/Failure.tsx", reason: "The root error element: fixed words, never the error's message." },
   {
     module: "src/operator/Operator.tsx",
-    reason: "D423's shell, built before this table: fixed words and the lock's states, held by `tests/unit/operator.test.tsx`; M5.5's screens are rows (R80–R89, R96, R97).",
+    reason: "The operator entry's screen: fixed words, the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R98); held by `tests/unit/operator.test.tsx`.",
   },
   {
     module: "src/operator/Shell.tsx",
     reason:
-      "D423's shell: fixed words and the lock's states (why it is locked, Cancel, forget the token), held by `tests/unit/shell.test.tsx`; it reads an unlock's `kind`, `what` and `reason` (closed words) alone. Its operator client also returns answers whose `body` and `codes` are raw, which the shell does not read: R93 refuses naming them outside `src/api/`, and R90 (at a JSX position) and R91 (a DOM write or call) refuse a raw text where it would land (D429; a render slot reached past JSX, a component slot included, is R90f's and R90g's, closed by `display/raw-flow`).",
+      "D423's shell: fixed words and the lock's states (why it is locked, Cancel, forget the token), and its caller's `children` while it is unlocked alone (R97), held by `tests/unit/shell.test.tsx`; it reads an unlock's `kind`, `what` and `reason` (closed words) alone. Its operator client also returns answers whose `body` and `codes` are raw, which the shell does not read: R93 refuses naming them outside `src/api/`, and R90 (at a JSX position) and R91 (a DOM write or call) refuse a raw text where it would land (D429; a render slot reached past JSX, a component slot included, is R90f's and R90g's, closed by `display/raw-flow`).",
   },
   {
     module: "src/operator/Confirm.tsx",
@@ -1158,7 +1168,22 @@ export const HELPERS: readonly Helper[] = [
   {
     module: "src/catalogue/load.ts",
     reason:
-      "The tab's one queue of public tool calls and the outcomes React reads (D431): it renders nothing and holds no text; its two timer calls are D429's `SITES`, held by `tests/unit/load.test.ts`' source cell.",
+      "The tab's one queue of calls, the public tools' and the operator screens' reads (D462), and the outcomes React reads (D431): it renders nothing and holds no text; its two timer calls are D429's `SITES`, held by `tests/unit/load.test.ts`' source cell.",
+  },
+  {
+    module: "src/operator/Paged.tsx",
+    reason:
+      "The operator lists' steps (D462): it renders the elements its caller makes, 20 or 100 at a time and each once, a button and fixed words; no text and no count of its own. `tests/unit/paged.test.tsx` holds it.",
+  },
+  {
+    module: "src/operator/Focus.tsx",
+    reason:
+      "Where the focus goes on the operator screens (D462): a heading or a list's entry around its caller's children, focused as it is mounted; a reviewed module of D429's `REF_MODULES` with no text of its own. `tests/unit/curation-focus.test.tsx` and `tests/unit/paged.test.tsx` hold it.",
+  },
+  {
+    module: "src/layout/Block.tsx",
+    reason:
+      "A text that holds line feeds, in a block of its own (D462): `Text`, `Ref` and `Segments` in a border, a group with one of two fixed names for a screen reader (`text from the data`, `message with text from the data`) and no other word of the page's; R42a, R70, R83 to R85, R96 and R98 show their texts through it, and `tests/unit/operator-sweep.test.tsx` and `e2e/marks.spec.ts` hold it at every position of the operator's answers.",
   },
   {
     module: "src/builder/model.ts",

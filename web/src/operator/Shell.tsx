@@ -1,6 +1,8 @@
 /**
  * The token's shell (D412, D423), in fixed words: while the client is locked, why, and a form
- * for the operator's name and the curator token; while it is unlocked, the forget-token action.
+ * for the operator's name and the curator token; while it is unlocked, the forget-token action, and
+ * under it the operator screens, its `children`, which it renders nowhere else: **a lock unmounts
+ * them** and everything they read with them (D462, R97). It hands them nothing.
  *
  * The token field is an **uncontrolled** `<input type="password" autocomplete="off">`, read by
  * its ref when the form is sent and emptied at once: a controlled one (`value={state}`) is written
@@ -13,7 +15,7 @@
  * `data-lpignore`, `data-bwignore`) are requests, not a barrier: Chrome may still offer to save the
  * token once the form is gone (a residual of D423, which the person consents to).
  */
-import { type SyntheticEvent, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type SyntheticEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { type LockReason, operator, type Unlocked } from "../api/operator";
 
@@ -61,7 +63,7 @@ export const UNLOCKED_WORDS = "Unlocked. The token is held by this page alone, u
 const subscribe = (listener: () => void) => operator.subscribe(listener);
 const view = () => operator.view();
 
-export function Shell() {
+export function Shell({ children }: { readonly children?: ReactNode }) {
   const state = useSyncExternalStore(subscribe, view);
   const name = useRef<HTMLInputElement>(null);
   const token = useRef<HTMLInputElement>(null);
@@ -71,18 +73,21 @@ export function Shell() {
 
   if (!state.locked) {
     return (
-      <section aria-label="token">
-        <p role="status">{UNLOCKED_WORDS}</p>
-        <button
-          type="button"
-          onClick={() => {
-            setWords(null);
-            operator.forget();
-          }}
-        >
-          Forget the token
-        </button>
-      </section>
+      <>
+        <section aria-label="token">
+          <p role="status">{UNLOCKED_WORDS}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setWords(null);
+              operator.forget();
+            }}
+          >
+            Forget the token
+          </button>
+        </section>
+        {children}
+      </>
     );
   }
 

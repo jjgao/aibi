@@ -5,8 +5,8 @@
  * `NonNullable<T>`, `AbortSignal`, a nested member, a returned function and a `this`, and no check
  * of declared types sees an extra member of an object, so it cannot be complete).
  *
- * **The roots** are the client's: every value `src/api/operator.ts` and `src/api/oracle.ts` export
- * (the modules outside `src/api/` may import besides the index, which `api-graph.test.ts` holds
+ * **The roots** are the client's: every value `src/api/operator.ts`, `src/api/oracle.ts` and the
+ * operator screens' seam, `src/api/reads.ts` (D462), export (the modules outside `src/api/` may import besides the index, which `api-graph.test.ts` holds
  * with its own check, `takers.ts`) and `curator.ts`'s `createCurator`. Each root's type is walked
  * as an **output** (what the client gives); the walk reaches every function type from there:
  *
@@ -14,13 +14,15 @@
  *   signatures and its construct signatures (every overload); a list (`Array`, `ReadonlyArray`), a
  *   tuple and a `Promise` of the default library by their elements; the boxes (`ServerNumber`, and
  *   `ServerText`, which the harness's oracle gives in its corpus, D428: each frozen, its methods
- *   take nothing and throw) and a primitive are leaves; any other output (`unknown`, `any`,
+ *   take nothing and throw) and a primitive are leaves; a `BoxedMap`, frozen as they are, is looked
+ *   at by the type of its values (D462); any other output (`unknown`, `any`,
  *   `object`, a type parameter, a conditional or an indexed type), and an object type that a
  *   function is assignable to (`{}`, `{ readonly length: number }`, `{ readonly name: string }`,
  *   `{ readonly toString: () => string }`, `Record<never, string>`: a caller narrows it to a function
  *   by `typeof r === "function"` and calls it with a box, which is the compiler's own rule), is a
  *   problem: the walk cannot see through it; a member that is `any` or `unknown` is one;
- * - a signature is a problem if it is generic; its `this` and each parameter (a rest parameter by
+ * - a signature is a problem if it is generic, but for the one pinned whole (`GENERICS`), which is
+ *   walked at its constraints; its `this` and each parameter (a rest parameter by
  *   its elements, which the call makes) is an **input**, and its return an output;
  * - a member, an index signature or a tuple the caller can write (no `readonly`, a setter, a method
  *   declared as a method, a mutable `Array`) is an input as well, at its written type.
@@ -103,6 +105,10 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "operator.rejectProposal(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425)" },
   "operator.acceptProposal(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425)" },
   "operator.queueAt(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425)" },
+  "readDataset(#0)": { shape: "string & { readonly [src/api/text.tsx:datasetBrand]: true }", why: "a dataset's id as the page may ask for it: idOf's brand over a string the grammar read, which no box is (D426)" },
+  "readQueue(#0)": { shape: "string & { readonly [src/api/text.tsx:datasetBrand]: true }", why: "a dataset's id, as readDataset's" },
+  "readQueueAt(#0)": { shape: "{ readonly label: ServerNumber; readonly manifest: ServerText; readonly status: ServerText }", why: "a release of a dataset's state, boxed: the seam reads nothing of it, and asks the link which decoded node it was made from, null for any other value (D462)" },
+  "wordOf(#0)": { shape: "ServerText", why: "a boxed text: compared with the code's own words by memberIn, which gives one of them or null" },
   "createCurator(#0)": {
     shape: "{ readonly monotonic: () => number; readonly wall: () => number }",
     why: "the clocks, the page's or a test's: called, and read as numbers",
@@ -110,6 +116,15 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "createCurator(#1)": {
     shape: "{ readonly clear: (unknown) => void; readonly set: (() => void, number) => unknown }",
     why: "the timer, the page's setInterval and clearInterval or a test's: what set gives is handed back to clear, never read",
+  },
+};
+
+/** The generic signatures the walk admits, by their place: each whole, as the checker prints it, and
+ * walked at its constraints (`surface`). Any other generic is a problem. */
+export const GENERICS: Readonly<Record<string, Pin>> = {
+  wordOf: {
+    shape: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
+    why: "the operator screens' door to a closed word (D462): the name of a vocabulary gives the type of its words, literals of the code, and nothing else follows from it",
   },
 };
 
@@ -237,7 +252,7 @@ function tupleElements(target: ts.TupleType, elements: readonly string[]): strin
 
 /** The exact shape of a type: its structure printed, the program's types expanded member by member
  * (names of parameters left out, members sorted), a library type by its name and type arguments,
- * and the box (`box.ts`'s class, whose members are private or throw) by its name. A key that is a
+ * and a box (`box.ts`'s `ServerNumber` and `ServerText`, whose members are private or throw) by its name. A key that is a
  * unique symbol is printed by its declaration (`memberName`), a tuple with its elements' flags
  * (`readonly [A, B?, ...C[]]`), and a type met again while it is printed as `@` and its declaration
  * (`declarationOf`: the program's types are named by their file, so that a same-named type of
@@ -245,6 +260,7 @@ function tupleElements(target: ts.TupleType, elements: readonly string[]): strin
  * printed as `?` and the checker's text, never equal to a pin. */
 export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.Type): string {
   const box = boxOf(program, checker);
+  const textBox = boxOf(program, checker, "ServerText");
   const stack: ts.Type[] = [];
   const signature = (found: ts.Signature, kind: "" | "new "): string => {
     const parameters = found.getParameters().map((parameter) => {
@@ -264,6 +280,9 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
     }
     if (found === box) {
       return "ServerNumber";
+    }
+    if (found === textBox) {
+      return "ServerText";
     }
     if (found.isUnion() || found.isIntersection()) {
       stack.push(found);
@@ -311,7 +330,7 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
 }
 
 /** The client's roots: each value a root module exports, by its name, and `createCurator`. */
-export const ROOT_MODULES = ["src/api/operator.ts", "src/api/oracle.ts"] as const;
+export const ROOT_MODULES = ["src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts"] as const;
 
 /** The walk of the client's surface over a program: the problems, and what it looked at. */
 export interface Surface {
@@ -336,8 +355,8 @@ function exportsOf(program: ts.Program, checker: ts.TypeChecker, file: string): 
   return checker.getExportsOfModule(module).map((symbol) => ((symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol));
 }
 
-/** A box's type, `box.ts`'s `ServerNumber` or `ServerText`. */
-function boxOf(program: ts.Program, checker: ts.TypeChecker, name: "ServerNumber" | "ServerText" = "ServerNumber"): ts.Type {
+/** A box's type, `box.ts`'s `ServerNumber`, `ServerText` or the generic `BoxedMap`. */
+function boxOf(program: ts.Program, checker: ts.TypeChecker, name: "ServerNumber" | "ServerText" | "BoxedMap" = "ServerNumber"): ts.Type {
   const box = exportsOf(program, checker, "src/api/box.ts").find((symbol) => symbol.getName() === name);
   if (box === undefined) {
     throw new Error(`box.ts exports no ${name}`);
@@ -346,12 +365,13 @@ function boxOf(program: ts.Program, checker: ts.TypeChecker, name: "ServerNumber
 }
 
 /** The walk (module docstring). */
-export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Readonly<Record<string, Pin>> = PINS, budget: number = BUDGET): Surface {
+export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Readonly<Record<string, Pin>> = PINS, budget: number = BUDGET, generics: Readonly<Record<string, Pin>> = GENERICS): Surface {
   const problems: Problem[] = [];
   const inputs: string[] = [];
   const met = new Set<string>();
   const boxType = boxOf(program, checker);
   const textType = boxOf(program, checker, "ServerText");
+  const mapType = boxOf(program, checker, "BoxedMap");
   const problem = (at: string, why: string): void => {
     problems.push({ at, why });
   };
@@ -383,7 +403,24 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
 
   const signature = (found: ts.Signature, at: string, seen: readonly ts.Type[]): void => {
     if ((found.typeParameters?.length ?? 0) > 0) {
-      problem(at, "a generic signature");
+      const generic = generics[at];
+      if (generic === undefined) {
+        problem(at, "a generic signature");
+      } else {
+        met.add(at);
+        // Pinned whole, by the checker's text, and walked at its constraints: what any caller's
+        // instantiation is assignable to. A place without one stays what it is, and is refused below.
+        const printed = checker.signatureToString(found, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call);
+        if (printed !== generic.shape) {
+          problem(at, `pinned to ${generic.shape}, is ${printed}`);
+        }
+        const bound = (type: ts.Type): ts.Type => checker.getBaseConstraintOfType(type) ?? type;
+        found.getParameters().forEach((parameter, index) => {
+          input(bound(checker.getTypeOfSymbol(parameter)), `${at}(#${String(index)})`);
+        });
+        output(bound(found.getReturnType()), `${at}()`, seen);
+        return;
+      }
     }
     if (found.thisParameter !== undefined) {
       input(checker.getTypeOfSymbol(found.thisParameter), `${at}(this)`);
@@ -444,6 +481,14 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
     }
     if (seen.length > DEPTH) {
       problem(at, "an output nested deeper than the walk looks");
+      return;
+    }
+    if (((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0 && (type as ts.TypeReference).target === mapType) {
+      // A map of the walk's: frozen, its methods take nothing and throw, as the other boxes'; what
+      // it holds is what the walk gave.
+      checker.getTypeArguments(type as ts.TypeReference).forEach((element) => {
+        output(element, `${at}{}`, seen);
+      });
       return;
     }
     const kind = container(program, type);
@@ -520,7 +565,7 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
     problem("createCurator()", "gives another type than operator's");
   }
 
-  for (const at of Object.keys(pins)) {
+  for (const at of [...Object.keys(pins), ...Object.keys(generics)]) {
     if (!met.has(at)) {
       problem(at, "a pin no input meets");
     }

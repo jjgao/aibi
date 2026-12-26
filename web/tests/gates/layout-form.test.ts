@@ -89,6 +89,9 @@ function valueExports(checked: Checked): string[] {
  * is an owner's edit of `src/layout/`; any new export is a change of this list, so a reviewed one
  * (D430's: the shared components and their fixed words, none a door or the context). */
 const LAYOUT_EXPORTS = [
+  "src/layout/Block.tsx: Lined",
+  "src/layout/Block.tsx: Message",
+  "src/layout/Block.tsx: Passage",
   "src/layout/Caveat.tsx: Caveats",
   "src/layout/Caveat.tsx: FOR_INSPECTION",
   "src/layout/Caveat.tsx: Inspection",
@@ -103,6 +106,10 @@ const LAYOUT_EXPORTS = [
   "src/layout/Figure.tsx: NOT_SHOWN",
   "src/layout/Figure.tsx: REASON_WORDS",
   "src/layout/Figure.tsx: SUPPRESSED",
+  "src/layout/Json.tsx: BY_NAME",
+  "src/layout/Json.tsx: EMPTY",
+  "src/layout/Json.tsx: Json",
+  "src/layout/Json.tsx: REST",
   "src/layout/Link.tsx: ColumnLink",
   "src/layout/Link.tsx: Link",
   "src/layout/List.tsx: List",

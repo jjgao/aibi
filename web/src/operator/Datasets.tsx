@@ -1,0 +1,175 @@
+/**
+ * The datasets and their releases (D462; D427's R96, §11.2, §12.3): `Datasets`, every dataset with its
+ * releases, the latest published one or that there is none, and its open session; `Dataset`, one
+ * dataset's state, with what may be read of it; `Session`, the open session alone, which stands beside a
+ * queue. Every text is data, through `Lined`; a number is the server's.
+ *
+ * **What is offered.** The list offers "Open" alone, for an id the page may ask for (`idOf`): a
+ * release's node of the list feeds no request (D425 records no origin there), so a queue is offered from
+ * a dataset's own state only. There, "Queue" reads the latest release's queue, where there is one, and
+ * "Queue as of release @N" hands the release's own node back, for a release whose status the page
+ * reads as published; a status it does not know is shown as data, and nothing is offered. A button that
+ * stands once for each dataset or release says which one, so that no two on a screen have one name.
+ */
+import type { ReactElement } from "react";
+
+import { type DatasetId, idOf, Num, type ServerText } from "../api";
+import { type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
+import { Lined } from "../layout/Block";
+import { Paged } from "./Paged";
+
+/** A dataset's state, as its own read and the list's give it. */
+export type State = ReadAnswer<"dataset_state">;
+
+/** The fixed words of these screens. */
+export const WORDS = {
+  none: "No dataset.",
+  unopened: "This dataset's id is not one this page can ask for, so it cannot be opened here.",
+  open: "Open",
+  noRelease: "No published release.",
+  noQueue: "Without one there is no curation queue.",
+  noReleases: "No release.",
+  noSession: "No open session.",
+  waits: "Imports into this dataset and withdrawals of its releases wait until the session ends.",
+  queue: "Queue",
+  queueAt: "Queue as of release @",
+  unknown: "status not known to this page:",
+} as const;
+
+/** The words of a release's status. */
+const STATUS = { published: "published", withdrawn: "withdrawn" } as const;
+
+/** The latest published release, or that there is none. */
+function Latest({ state }: { readonly state: State }): ReactElement {
+  return state.latest === null ? (
+    <span className="latest">{WORDS.noRelease}</span>
+  ) : (
+    <span className="latest">
+      Latest published release: @<Num value={state.latest} />
+    </span>
+  );
+}
+
+/** The open session and who opened it, or that there is none. */
+export function Session({ state }: { readonly state: State }): ReactElement {
+  const session = state.session;
+  return session === null ? (
+    <p className="session">{WORDS.noSession}</p>
+  ) : (
+    <p className="session open">
+      Open session <Num value={session.session} />, opened by <Lined value={session.opened_by} />. {WORDS.waits}
+    </p>
+  );
+}
+
+/** One release: its label, its status, its manifest and, where `onQueueAt` is given and the release is
+ * published, its queue. */
+function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
+  const status = wordOf(label.status, "LabelState.status");
+  return (
+    <div className="release">
+      @<Num value={label.label} />{" "}
+      {status === null ? (
+        <span className="status">
+          {WORDS.unknown} <Lined value={label.status} />
+        </span>
+      ) : (
+        <span className="status">{STATUS[status]}</span>
+      )}{" "}
+      · manifest <Lined value={label.manifest} whole />
+      {onQueueAt !== null && status === "published" ? (
+        <>
+          {" "}
+          <button
+            type="button"
+            onClick={() => {
+              onQueueAt(label);
+            }}
+          >
+            {WORDS.queueAt}
+            <Num value={label.label} />
+          </button>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** A dataset's releases, a step at a time. */
+function Releases({ state, onQueueAt }: { readonly state: State; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
+  return state.labels.length === 0 ? (
+    <p className="state">{WORDS.noReleases}</p>
+  ) : (
+    <Paged
+      members={state.labels}
+      step={100}
+      what={
+        <>
+          releases of <Lined value={state.dataset} whole />
+        </>
+      }
+      each={(label) => <Release label={label} onQueueAt={onQueueAt} />}
+    />
+  );
+}
+
+/** One dataset of the list. */
+function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (dataset: DatasetId, name: ServerText) => void }): ReactElement {
+  const id = idOf(state.dataset);
+  return (
+    <div className="dataset">
+      <h3>
+        <Lined value={state.dataset} whole />
+      </h3>
+      <p>
+        <Latest state={state} />{" "}
+        {id === null ? (
+          WORDS.unopened
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onOpen(id, state.dataset);
+            }}
+          >
+            {WORDS.open} <Lined value={state.dataset} whole />
+          </button>
+        )}
+      </p>
+      <Session state={state} />
+      <Releases state={state} onQueueAt={null} />
+    </div>
+  );
+}
+
+/** Every dataset. */
+export function Datasets({ answer, onOpen }: { readonly answer: ReadAnswer<"datasets">; readonly onOpen: (dataset: DatasetId, name: ServerText) => void }): ReactElement {
+  return answer.datasets.length === 0 ? (
+    <p className="state">{WORDS.none}</p>
+  ) : (
+    <Paged members={answer.datasets} step={100} what={<>datasets</>} each={(state) => <Listed state={state} onOpen={onOpen} />} />
+  );
+}
+
+/** One dataset's state: what it is, and the queues that may be read. */
+export function Dataset({ state, onQueue, onQueueAt }: { readonly state: State; readonly onQueue: () => void; readonly onQueueAt: (label: ReleaseLabel) => void }): ReactElement {
+  return (
+    <>
+      <h3>
+        <Lined value={state.dataset} whole />
+      </h3>
+      <p>
+        <Latest state={state} />{" "}
+        {state.latest === null ? (
+          WORDS.noQueue
+        ) : (
+          <button type="button" onClick={onQueue}>
+            {WORDS.queue}
+          </button>
+        )}
+      </p>
+      <Session state={state} />
+      <Releases state={state} onQueueAt={onQueueAt} />
+    </>
+  );
+}

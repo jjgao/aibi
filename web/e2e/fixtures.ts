@@ -172,7 +172,7 @@ export const WORDS = {
   notFound: "aibi Nothing is here. The catalogue",
   refused: "aibi No dataset has that address. The catalogue",
   failure: "aibi This screen failed to load. Reload the page to try again.",
-  operator: "aibi operator Enter your name and the curator token to begin. Your name Curator token Unlock The operator screens are not built yet. The catalogue",
+  operator: "aibi operator Enter your name and the curator token to begin. Your name Curator token Unlock The catalogue",
   harness: "aibi-e2e-harness-1b6f0c",
 } as const;
 

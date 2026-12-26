@@ -36,7 +36,7 @@ import ts from "typescript";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { isTooling } from "../../scripts/tooling.mjs";
-import { ServerNumber, ServerText } from "../../src/api/box";
+import { BoxedMap, ServerNumber, ServerText } from "../../src/api/box";
 import { appOptions, check, WEB } from "./program";
 import { declarationOf, surface } from "./surface";
 import { gives, takes, takesText, type Takes } from "./takers";
@@ -400,6 +400,7 @@ const EXPORTS = [
   "InvalidCause",
   "JsonIn",
   "JsonInNull",
+  "JsonShown",
   "Kind",
   "LISTED",
   "LeafDraft",
@@ -437,11 +438,14 @@ const EXPORTS = [
   "describeDataset",
   "entriesOf",
   "explain",
+  "holdsLineFeed",
   "idOf",
   "idOfAddress",
   "isPositive",
   "isServerNumber",
+  "isWhole",
   "isZero",
+  "jsonOf",
   "kindOf",
   "largestOf",
   "listAnalyses",
@@ -460,7 +464,7 @@ const EXPORTS = [
   "valuesOf",
 ];
 
-describe("the surface walk's leaves: the two boxes' methods take no parameter (round 1 of #117)", () => {
+describe("the surface walk's leaves: the boxes' methods take no parameter (round 1 of #117)", () => {
   /** The members of a class's instances (its private fields apart) that are not a function of no
    * parameter, by the checker: the surface walk treats a box as a leaf (`surface.ts`), so an input a
    * callback is held in (`map(f)`, `then(f)`) would be one the walk never sees. */
@@ -475,12 +479,12 @@ describe("the surface walk's leaves: the two boxes' methods take no parameter (r
     });
   }
 
-  it.each(["ServerNumber", "ServerText"] as const)("%s: every member is a method of no parameter, by the type", (name) => {
+  it.each(["ServerNumber", "ServerText", "BoxedMap"] as const)("%s: every member is a method of no parameter, by the type", (name) => {
     expect(takesSomething(checker, checker.getDeclaredTypeOfSymbol(exported("box.ts", name)))).toEqual([]);
   });
 
   it("holds at run time too: each method of each box's prototype declares no parameter", () => {
-    for (const box of [ServerNumber, ServerText]) {
+    for (const box of [ServerNumber, ServerText, BoxedMap]) {
       const found = Reflect.ownKeys(box.prototype).filter((key) => key !== "constructor");
       expect(found.length).toBeGreaterThanOrEqual(5);
       for (const key of found) {
@@ -600,6 +604,10 @@ describe("src/api/index.ts", () => {
     valuesOf: [
       '(result: Answered<"run_analysis">["results"][number]): ValuesRead',
       "the values seam (D434): it reads no number of the result; it gives the result's own values, walked when this seam walked the answer, boxes the server sent regrouped by the server's own kind, and two page words, never a number or its text (pinned by identity: signatureText)",
+    ],
+    jsonOf: [
+      "(value: BoxedJson): JsonShown | null",
+      "a JSON value's tree (D462, R98): the server's own boxes, regrouped in the value's own order or by a map's keys, and the page's kinds and booleans, bounded; it reads no number of the value and gives no count of it",
     ],
     optionsOf: [
       '(answer: Answered<"describe_dataset">): Options',
@@ -856,6 +864,12 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "the values seam (D434): a result's values, read only from a result the typed answers gave (a module WeakMap), its column labels the canonical document's boxes; no text is read (pinned by identity: signatureText)",
   ],
   sameText: ["(a: ServerText, b: ServerText): boolean", "the sanctioned equality: a boolean"],
+  holdsLineFeed: ["(text: ServerText): boolean", "whether a text holds a line feed, the one break of a line the visible form keeps (D462): a boolean"],
+  isWhole: ["(pointer: ServerText): boolean", "whether a curation pointer is the empty text, one fixed text of the code's (D462): a boolean"],
+  jsonOf: [
+    "(value: BoxedJson): JsonShown | null",
+    "a JSON value's tree (D462, R98), of the boxes the server sent and the page's kinds: a map's members in compareText's order, and where a bound of the page ends it (its texts' lengths spent together, never one of them given); no text comes out",
+  ],
   compareText: ["(a: ServerText, b: ServerText): number", "the sanctioned order: a number (an ordering oracle for deliberate code, D426's residual)"],
   entriesOf: ["<V>(map: BoxedMap<V>): readonly (readonly [ServerText, V])[]", "a map's entries, keys boxed"],
   memberOf: ["<V>(map: BoxedMap<V>, name: string): Member<V>", "a member's value by the page's own word, or found: false"],

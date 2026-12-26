@@ -8,7 +8,8 @@
 import type { APIRequestContext, APIResponse, BrowserContext, Locator, Page, Request } from "@playwright/test";
 
 import { expect, type Watcher } from "./fixtures";
-import { remember } from "./servers";
+import type { Hostile } from "./marks";
+import { curatorToken, remember } from "./servers";
 
 export const SHELL = {
   start: "Enter your name and the curator token to begin.",
@@ -43,6 +44,44 @@ export async function unlock(page: Page, token: string, name = "e2e operator"): 
   }, token);
   expect(await field.evaluate((element) => element.hasAttribute("value")), "the token field's value attribute while it holds the token").toBe(false);
   await page.getByRole("button", { name: "Unlock" }).click();
+}
+
+/** The shell's words of an unlocked page, and the operator screens' first read ended: every unlock mounts
+ * them, and they read the datasets once (D462), so a test that counts, holds or aborts a request
+ * of `/operator/datasets` waits for that one first. The read must have answered, with what `holds` says
+ * the server's list holds: `expectOperator` lets the browser abandon it (a page that closes does), so a
+ * failed one would pass unseen otherwise. */
+export async function unlocked(page: Page, holds: "datasets" | "no dataset" = "datasets"): Promise<void> {
+  await expect(status(page)).toHaveText(SHELL.unlocked);
+  await expect(page.locator('section[aria-label="datasets"]')).toHaveCount(1);
+  await expect(page.locator('section[aria-label="datasets"]')).not.toContainText("Reading…");
+  await expect(page.locator(holds === "datasets" ? 'section[aria-label="datasets"] .dataset' : 'section[aria-label="datasets"] .state:text-is("No dataset.")').first()).toBeVisible();
+}
+
+/** The paths of the operator's reads the screens make. */
+export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator/datasets/queued", queue: "/operator/datasets/queued/queue" } as const;
+
+/** Unlock the page and go to the screen of a read whose answer is `made`'s, of this status. The document, its
+ * policy, its styles and the way to the screen are the real server's. */
+export async function injected(page: Page, origin: string, read: keyof typeof PATHS, made: Hostile, status = 200): Promise<Locator> {
+  const answer = async (): Promise<void> => {
+    await page.route(`${origin}${PATHS[read]}`, (route) => route.fulfill({ status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: made.body }));
+  };
+  if (read === "datasets") {
+    await answer();
+  }
+  await page.goto(`${origin}/curate`);
+  await unlock(page, curatorToken());
+  await unlocked(page);
+  if (read !== "datasets") {
+    await page.getByRole("button", { name: "Open queued", exact: true }).click();
+    const dataset = page.locator('section[aria-label="dataset"]');
+    await expect(dataset.locator(".release")).toHaveCount(1);
+    await answer();
+    await dataset.getByRole("button", { name: read === "queue" ? "Queue" : "Read again", exact: true }).click();
+  }
+  await expect(page.locator(".curation").filter({ hasText: "[0] " })).toHaveCount(1);
+  return page.locator(".curation");
 }
 
 export interface Shown {
@@ -282,12 +321,13 @@ export function consoleOf(page: Page): string[] {
 /** Tell the watcher what the operator matrix expects: each refusal by URL and status, and a
  * `requestfailed` for each operator URL (Chromium 141 reports a share of `/operator/` answers it
  * delivered in full, 200s among them, as `net::ERR_ABORTED` to Playwright, D423; the page's
- * `fetch` resolved and read each body, which the outcome shows). */
+ * `fetch` resolved and read each body, which the outcome shows). The two requests every unlock makes,
+ * the CSRF token's and the screens' first read, are among them. */
 export function expectOperator(watcher: Watcher, origin: string, refusals: readonly (readonly [string, number])[], paths: readonly string[]): void {
   for (const [route, code] of refusals) {
     watcher.expect(`${origin}${route}`, code);
   }
-  for (const route of new Set([...paths, ...refusals.map(([found]) => found), "/operator/csrf"])) {
+  for (const route of new Set([...paths, ...refusals.map(([found]) => found), "/operator/csrf", "/operator/datasets"])) {
     watcher.expect(`${origin}${route}`, "failed");
   }
 }
