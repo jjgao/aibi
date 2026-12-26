@@ -11,7 +11,7 @@
   of ``fixtures/library`` there, without ``formats/`` or its README.
 - ``surveys`` is a test-only pack (SPEC §10.1): its importer is the core's file importer, which
   lists the pack in the dataset's ``packs``; its proposer proposes a definition for each table
-  that has none.
+  that has none (``harness.surveys_registry``).
 - ``run_cli`` runs ``aibi`` in process against the application, with its state in ``tmp_path``;
   ``make_cli`` makes one for another server, operator or state directory.
 
@@ -29,26 +29,14 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.core.operator.harness import BASE_URL, Cli, Server
+from tests.core.operator.harness import BASE_URL, Cli, Server, surveys_registry
 
-import aibi
 from aibi.core.api.app import create_app
 from aibi.core.api.config import BASE, ServerConfig
 from aibi.core.api.protection import Policy
 from aibi.core.api.serve import services_of
-from aibi.core.importers.files import FileImporter
 from aibi.core.operator.auth import hash_token, new_token
-from aibi.core.schema.descriptors import DatasetDescriptor, Descriptor, TableDescriptor
-from aibi.core.schema.pack_api import (
-    ConfinedPath,
-    ImportOptions,
-    ImportResult,
-    Pack,
-    PackManifest,
-    PackRegistry,
-    Proposal,
-    ReleaseView,
-)
+from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.store.store import Store
 
 FIXTURES = Path(__file__).resolve().parents[4] / "fixtures"
@@ -61,59 +49,6 @@ def _clock() -> Callable[[], datetime]:
     ticks = itertools.count()
     start = datetime(2026, 1, 1, tzinfo=UTC)
     return lambda: start + timedelta(seconds=next(ticks))
-
-
-# --- The surveys pack -----------------------------------------------------------------------------
-
-SURVEYS_BY = "importer:surveys@1.0.0"
-
-
-def _listing(descriptor: Descriptor, at: str) -> Descriptor:
-    written: dict[str, Any] = descriptor.model_dump(mode="json")
-    written["fields"]["packs"] = ["surveys"]
-    written["curation"]["/fields/packs"] = {
-        "status": "imported",
-        "by": SURVEYS_BY,
-        "at": at,
-        "inferred": ["surveys"],
-    }
-    return DatasetDescriptor.model_validate(written)
-
-
-class SurveyImporter:
-    """The core's file importer, whose dataset lists the surveys pack."""
-
-    def import_source(self, source: ConfinedPath, options: ImportOptions) -> ImportResult:
-        result = FileImporter().import_source(source, options)
-        descriptors = [
-            _listing(d, options.at) if isinstance(d, DatasetDescriptor) else d
-            for d in result.descriptors
-        ]
-        return replace(result, descriptors=descriptors)
-
-
-def propose_definitions(release: ReleaseView) -> list[Proposal] | tuple[Proposal, ...]:
-    return [
-        Proposal(
-            descriptor.id,
-            "/definition",
-            f"The survey's {descriptor.id}",
-            evidence="The surveys pack defines every table",
-        )
-        for descriptor in release.descriptors.values()
-        if isinstance(descriptor, TableDescriptor) and descriptor.definition is None
-    ]
-
-
-def surveys_registry() -> PackRegistry:
-    pack = Pack(
-        manifest=PackManifest(
-            id="surveys", version="1.0.0", results_version=1, requires_core=">=0.0.1"
-        ),
-        importer=SurveyImporter(),
-        proposer=propose_definitions,
-    )
-    return PackRegistry([pack], core_version=aibi.__version__)
 
 
 @pytest.fixture
