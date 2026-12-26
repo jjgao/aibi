@@ -10,8 +10,9 @@
  * - The operator's flows (D423): a button for each operation of the page's operator client (the
  *   one the shell unlocks), over the dataset, manifest and descriptor its fields hold; the request
  *   half's four (D425) read the node they send back from through the client first, and pass it
- *   whole: a take-over the dataset state's `session`, a discard the listing of its draft's changes, a rejection or an acceptance the first of
- *   the queue's `proposals` whose `descriptor` is the field's, a named release's queue the dataset
+ *   whole: a take-over the dataset state's `session`, a discard the listing of its draft's changes, an opening
+ *   the dataset's state, a rejection the first of the queue's `proposals` whose `descriptor` is the field's, an
+ *   acceptance the preview read from that proposal (D467), a named release's queue the dataset
  *   state's `labels` element whose `manifest` is the field's (the harness never sees a number's
  *   value, only the node), and a take-over from a copy of the session's node, which the client
  *   refuses unsent; the outcome
@@ -80,7 +81,7 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   datasets: () => operator.datasets(),
   dataset: ({ dataset }) => operator.dataset(dataset),
   queue: ({ dataset }) => operator.queue(dataset),
-  open: ({ dataset }) => operator.open(dataset),
+  open: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.open(state)),
   confirm: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "confirm", descriptor }]),
   remove_descriptor: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "remove_descriptor", descriptor }]),
   publish: ({ dataset }) => operator.publish(dataset),
@@ -89,7 +90,7 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   withdraw: ({ dataset, manifest }) => operator.withdraw(dataset, manifest),
   take_over: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.takeOver(member(state, "session"))),
   reject: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => operator.rejectProposal(first(queue, "proposals", "descriptor", descriptor))),
-  accept: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => operator.acceptProposal(first(queue, "proposals", "descriptor", descriptor))),
+  accept: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => read(operator.preview(first(queue, "proposals", "descriptor", descriptor)), (preview) => operator.acceptProposal(preview))),
   queue_at: ({ dataset, manifest }) => read(operator.dataset(dataset), (state) => operator.queueAt(first(state, "labels", "manifest", manifest))),
   held: ({ dataset }) => read(operator.dataset(dataset), (state) => Promise.resolve({ kind: "held", holds: operator.held(member(state, "session")) })),
   // A copy of the session's node (its own members, boxes and all): no node the client decoded, so

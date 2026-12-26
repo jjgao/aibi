@@ -926,9 +926,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over, accept, edit and rejection goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87d, R102).",
+    must: "Each withdraw, discard, publish, take-over, accept, edit and rejection goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87e, R102).",
     screens: ["operator"],
-    spec: ["D412", "D423", "D462", "D464", "§11.2", "§14"],
+    spec: ["D412", "D423", "D462", "D464", "D467", "§11.2", "§14"],
     owner: "M5.5-act-b1",
     module: "src/operator/Sure.tsx",
     test: "tests/unit/sure.test.tsx",
@@ -946,9 +946,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R101",
     basis: "derived",
-    must: "A text or a value that a write's confirmation shows is shown whole, or not at all: every value, every key and every code point of it, in the visible form (R42a's marks and R98's structure), and nothing is left out. A carriage return is escaped wherever it stands; the code points that D312 leaves raw have no mark (D464). A long one stands in a box that scrolls, is reached with the keyboard and has a name, and its size is said before it (derived from §12.3 and D462's rule that a write shows its full effect).",
+    must: "A text or a value that a write's confirmation shows is shown whole, or not at all: every value, every key and every code point of it, in the visible form (R42a's marks and R98's structure), and nothing is left out. A carriage return is escaped wherever it stands, and so is every code point of the classes D467 names, which D312 leaves raw and which are drawn as nothing, as a blank or by no glyph, joiners included, with a line above the text that says so. A long one stands in a box that scrolls, is reached with the keyboard and has a name, and its size is said before it (derived from §12.3 and D462's rule that a write shows its full effect).",
     screens: ["operator"],
-    spec: ["A6", "§12.3", "D312", "D462", "D464"],
+    spec: ["A6", "§12.3", "D312", "D462", "D464", "D467"],
     owner: "M5.5-act-b1",
     module: "src/layout/Whole.tsx",
     test: "tests/unit/whole.test.tsx",
@@ -1066,12 +1066,22 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87b",
     basis: "derived",
-    must: "A session is opened and a proposal accepted into it, shown as a change of its draft, which readers see only if they ask for it (`@draft`): with the proposal, every field it writes or removes and the value each had in the draft (derived from §12.3's draft and D462's rule of every write).",
+    must: "An open proposal is accepted into the session this page holds from the server's own answer to what the accept would change, read for that draft and that proposal at a place of its own. The confirmation shows the session and its draft; the proposal, its evidence, or that there is none, and that the accept writes neither its evidence nor its proposer; every change the draft would have, what is removed first and said, with what each member holds now and would hold, its curation entry and tombstone included, or that the draft holds it already; the tables read or counted again, what of the report and of the rest may change; the session's other proposals that the draft would no longer hold, or hold again; what the request names; and that it is the draft that changes, which readers see only if they ask for it (`@draft`), as whose assertion, and that the server may still refuse it. It is offered only while this page holds that session at that draft, nothing was sent to the dataset since, and all of it can be shown; where it is not, the page says why. A refusal to work the answer out is shown with its words, and is not asked again but by the person (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§11.2", "§12.3", "D415", "D423", "D462", "D464"],
+    spec: ["§11.2", "§12.3", "A5", "A6", "D423", "D462", "D464", "D466", "D467"],
     owner: "M5.5-act-b3",
     module: "src/operator/Accept.tsx",
     test: "tests/unit/accept.test.tsx",
+  },
+  {
+    id: "R87e",
+    basis: "derived",
+    must: "A session is opened from the dataset's own state, where none is open and a release is published. The confirmation shows the dataset, the release the request names, by its label and its manifest, what a session does and refuses until it ends, that readers see its draft only if they ask for it (`@draft`), what a lock, a reload or a closed page loses, and the name it is recorded as. Where it is not offered, the page says why (derived from §12.3's draft and D462's rule of every write).",
+    screens: ["operator"],
+    spec: ["§11.2", "§12.3", "D423", "D462", "D464", "D466", "D467"],
+    owner: "M5.5-act-b3",
+    module: "src/operator/Open.tsx",
+    test: "tests/unit/open.test.tsx",
   },
   {
     id: "R87c",
@@ -1106,9 +1116,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue and for a take-over or a discard the dataset; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue and for an opening, a take-over, an accept or a discard the dataset; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
-    spec: ["D423", "D462", "D464", "A6"],
+    spec: ["D423", "D462", "D464", "D467", "A6"],
     owner: "M5.5-act-b1",
     module: "src/operator/Fate.tsx",
     test: "tests/unit/fate.test.tsx",
@@ -1303,7 +1313,7 @@ export const RETIRED: readonly Retired[] = [
   { id: "R31", reason: "Split into a and b by D435 (M5.4-min builds a; M5.C owns b)." },
   { id: "R34", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
   { id: "R37", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
-  { id: "R87", reason: "Split into a, b, c and d by D464 (M5.5-act-b2 owns a, M5.5-act-b3 b, M5.5-act-b4 c, M5.5-act-b5 d)." },
+  { id: "R87", reason: "Split into a, b, c and d by D464, and e out of b by D467 (M5.5-act-b2 owns a, M5.5-act-b3 b and e, M5.5-act-b4 c, M5.5-act-b5 d)." },
 ];
 
 /** The server's alone: not display obligations, listed so that none is forgotten. */

@@ -27,6 +27,25 @@ type Showing = Parameters<typeof fates.held>[0];
 
 /** What is said of a write, by what it is and what became of it: fixed. */
 export const TOLD = {
+  open: {
+    out: "The opening is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this opening yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the opening then, and the dataset has to be read again after unlocking.",
+    done: "The session is open, and this page holds it. Read the dataset again to go on with it.",
+    refused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there.",
+    gone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
+    "not-made": "No session was opened: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the dataset again and open a session from there.",
+    unknown:
+      "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+  },
+  accept: {
+    out: "The accept is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this accept yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the accept then, and the session has to be taken over after unlocking.",
+    done: "The draft holds the proposal now. It is marked accepted when the session is published. Read the queue again to go on.",
+    refused: "The server refused this accept, so it was not made and the draft is as it was. This page still holds the session. To try again, read the queue again and accept the proposal from there.",
+    gone: "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
+    "not-made": "The accept was not made: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the queue again and accept the proposal from there.",
+    unknown: "Nothing is known of this. Read the dataset again, take the session over, and read what the draft changes.",
+  },
   reject: {
     out: "The rejection is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this rejection yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the rejection then, and the queue has to be read again after unlocking.",
@@ -67,10 +86,18 @@ export const WORDS = {
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
-/** What each write's fate offers to read again: the queue a rejection was sent from, the dataset otherwise. */
-export const AGAIN = { reject: "Read the queue again", take_over: "Read the dataset again", discard: "Read the dataset again" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+/** What a fate offers to read again, a queue or a dataset: fixed. */
+export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
+
+/** Which of the two: the queue a proposal was rejected or accepted from, and the dataset otherwise, as after an
+ * accept of which nothing is known or which was refused for what this page showed, since the session may be to
+ * be taken over. */
+function againOf({ operation, state }: Fate): keyof typeof AGAIN {
+  const lost = state.kind === "unknown" || (state.kind === "refused" && state.gone);
+  return operation === "reject" || (operation === "accept" && !lost) ? "queue" : "dataset";
+}
 
 /** What is said of an answer asked for before a write to its dataset ended, or while one is out: fixed. */
 export const BEHIND = {
@@ -107,7 +134,7 @@ function Told({
     <fieldset className="fate">
       <legend>
         <Heading level={2} taken>
-          {TITLES[fate.operation]} {fate.operation === "reject" ? <Num value={fate.proposal} /> : null} {WORDS.of} <Lined value={dataset} whole />
+          {TITLES[fate.operation]} {"proposal" in fate ? <Num value={fate.proposal} /> : null} {WORDS.of} <Lined value={dataset} whole />
         </Heading>
       </legend>
       <p role="status">{toldOf(fate)}</p>
@@ -119,10 +146,10 @@ function Told({
               <button
                 type="button"
                 onClick={() => {
-                  onAgain(fate.operation === "reject" ? "queue" : "dataset", id, dataset);
+                  onAgain(againOf(fate), id, dataset);
                 }}
               >
-                {AGAIN[fate.operation]}
+                {AGAIN[againOf(fate)]}
               </button>{" "}
             </>
           )}
@@ -163,9 +190,9 @@ export function useBehind(answer: Answer): boolean {
   return useSyncExternalStore(fates.subscribe, () => fates.behind(answer));
 }
 
-/** Whether this page holds the session an answer shows, at the draft it shows. */
-export function useHeld(shown: Showing): boolean {
-  return useSyncExternalStore(fates.subscribe, () => fates.held(shown));
+/** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */
+export function useHeld(shown: Showing | null): boolean {
+  return useSyncExternalStore(fates.subscribe, () => shown !== null && fates.held(shown));
 }
 
 /** Says of an answer that it was asked for before a write to its dataset ended; nothing where it was not. */

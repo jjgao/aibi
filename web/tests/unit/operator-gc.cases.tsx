@@ -21,7 +21,7 @@ import { fates } from "../../src/api/writes";
 import { WORDS } from "../../src/operator/Fate";
 import { WORDS as SESSION } from "../../src/operator/Session";
 import { ACTIONS } from "../../src/operator/Sure";
-import { buttons, CHANGES, clearFates, fixture, HANDLE, never, opened, press, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
+import { buttons, CHANGES, clearFates, fixture, HANDLE, never, opened, press, PREVIEW, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -61,7 +61,8 @@ function parts(value: unknown, found = new Set<object>()): Set<object> {
 }
 
 /** The answers the screens of a page were given: what their `answer`, `state`, `listing`, `session`,
- * `value` and `label` props hold, and a prepared write (`prepared`) and what became of one (`fate`). */
+ * `value` and `label` props hold, a queue's and a proposal's, what an accept would change (`preview`), and a
+ * prepared write (`prepared`) and what became of one (`fate`). */
 function answersOf(container: Element): object[] {
   const key = Object.keys(container).find((name) => name.startsWith("__reactContainer$"));
   const found = new Set<object>();
@@ -75,7 +76,7 @@ function answersOf(container: Element): object[] {
     visited.add(fiber);
     const props: unknown = Reflect.get(fiber, "memoizedProps");
     if (typeof props === "object" && props !== null && typeof Reflect.get(fiber, "type") === "function") {
-      for (const name of ["answer", "state", "listing", "session", "value", "label", "prepared", "fate"]) {
+      for (const name of ["answer", "state", "listing", "session", "value", "label", "prepared", "fate", "preview", "queue", "beside", "proposal"]) {
         parts(Reflect.get(props, name), found);
       }
     }
@@ -116,6 +117,8 @@ const ASKED = "that is asked for";
 const TAKE = "Take over the session of the dataset d…";
 const DISCARD = "Discard the session and its draft of the dataset d…";
 
+const OPEN = "Open a curation session on the dataset d…";
+
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   list: [],
   dataset: ["Open d"],
@@ -131,18 +134,31 @@ function done(url: string): Response {
     const { session } = JSON.parse(fixture("/operator/datasets/d")) as { session: { session: number; base: string; draft: string } };
     return reply(200, JSON.stringify({ dataset: "d", session: session.session, base: session.base, draft: session.draft, handle: HANDLE }));
   }
+  if (url.endsWith("/session/open")) {
+    const { labels } = JSON.parse(fixture("/operator/datasets/d")) as { labels: { manifest: string }[] };
+    const release = labels.at(-1)?.manifest;
+    return reply(200, JSON.stringify({ dataset: "d", session: 9, base: release, draft: release, handle: HANDLE }));
+  }
+  if (url.endsWith("/session/change")) {
+    const { draft, edits_content } = JSON.parse(PREVIEW) as { draft: string; edits_content: string };
+    return reply(200, JSON.stringify({ dataset: "d", draft, accepted: [1], edits_content }));
+  }
   return reply(200, url.endsWith("/discard") ? '{"dataset":"d","outcome":"discarded"}' : '{"dataset":"d","proposal":1}');
 }
 
 /** A queue of 25 proposals, of which the page shows 20: the server's own first proposal, again and again. */
 function long(url: string): Response {
-  if (/\/(?:take-over|discard)$/u.test(url)) {
+  if (/\/(?:take-over|discard|session\/open|session\/change)$/u.test(url)) {
     return done(url);
   }
   if (url.includes("/session/changes")) {
     // The server's own page, as the last one: a discard is offered beside no other.
     const page = JSON.parse(CHANGES) as { readonly changes: readonly unknown[] };
     return reply(200, JSON.stringify({ ...page, next: undefined, total: page.changes.length }));
+  }
+  if (url.includes("/session/proposals/")) {
+    const preview = JSON.parse(PREVIEW) as { readonly proposal: object };
+    return reply(200, JSON.stringify({ ...preview, proposal: { ...preview.proposal, id: 1 } }));
   }
   if (!url.endsWith("/queue")) {
     return served(url);
@@ -188,6 +204,11 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   if (place === "a queue's later entries" || rejection !== null) {
     page.answer = long;
   }
+  if (rejection?.[1] === "/session/open") {
+    // An opening is offered where no session is open.
+    page.answer = (url) => (url === "/operator/datasets/d" ? reply(200, JSON.stringify({ ...(JSON.parse(fixture(url)) as object), session: null })) : long(url));
+  }
+  const inner = page.answer;
   const shown = await opened();
   const references: WeakRef<object>[] = [];
   // Each object once: the dataset's id is shown at every place, in the node the list gave.
@@ -218,7 +239,7 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   const reached: string[] = [];
   const answer = REJECTIONS[rejection?.[0] ?? ""];
   if (answer !== undefined) {
-    page.answer = (url) => (url.endsWith(rejection?.[1] ?? "") ? answer.post(url) : long(url));
+    page.answer = (url) => (url.endsWith(rejection?.[1] ?? "") ? answer.post(url) : inner(url));
     // The page has the token of its unlock: this route is asked for another.
     page.csrf = answer.csrf ?? page.csrf;
   }
@@ -287,18 +308,21 @@ describe("what a lock leaves for the collector", () => {
     });
   }
 
-  /** What the fates say at last: a discard comes after a take-over that is done, which stands until the end of
+  /** What the fates say at last: a discard and an accept come after a take-over that is done, which stands until the end of
    * another write of which something is known. */
   const lastly = (write: string, state: string): string => {
     const own = REJECTIONS[state]?.state;
-    const before = write === "a discard" && (own === undefined || own === "out" || own === "unknown") ? ["done"] : [];
+    const before = ["a discard", "an accept"].includes(write) && (own === undefined || own === "out" || own === "unknown") ? ["done"] : [];
     return [...before, ...(own === undefined ? [] : [own])].join();
   };
-  // A session's writes (D465): the confirmations hold the state's session or every change of the draft, the
+  // A session's writes (D465, D467): the confirmations hold the state's session or its latest release, every
+  // change of the draft or of what an accept would make of it, the
   // client the handle, the session's number and its draft, and which readings are of before a write's end.
   for (const [write, to, ways, tags] of [
     ["a take-over", "/take-over", [TAKE, ACTIONS.take_over.send], ["H2", "H3", "H2"]],
     ["a discard", "/discard", [TAKE, ACTIONS.take_over.send, "Read again", SESSION.changes, DISCARD, ACTIONS.discard.send], ["H2", "H3", "H2", "H2", "H2", "H3", "H2"]],
+    ["an opening", "/session/open", [OPEN, ACTIONS.open.send], ["H2", "H3", "H2"]],
+    ["an accept", "/session/change", [TAKE, ACTIONS.take_over.send, "Read again", "Queue", "Accept proposal 1…", ACTIONS.accept.send], ["H2", "H3", "H2", "H2", "H2", "H2", "H2"]],
   ] as const) {
     for (const state of [ASKED, ...Object.keys(REJECTIONS)]) {
       it(`${write} ${state}: nothing of it is held`, async () => {

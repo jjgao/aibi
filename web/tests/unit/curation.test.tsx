@@ -19,14 +19,16 @@ import type { ReadOutcome } from "../../src/api/reads";
 import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
-import { holds } from "./holds";
-import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, press, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { hold, holds } from "./holds";
+import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, OPEN, press, PREVIEW, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
 
 const AGAIN = "Read again";
+
+const ACCEPT = "what accepting a proposal would change";
 
 /** The places a person can stand in, each with the presses that lead to it from the list. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
@@ -35,9 +37,16 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   queue: ["Open d", "Queue"],
   "queue as of a release": ["Open d", "Queue as of release @2"],
   "what the draft changes": ["Open d", "What the draft changes"],
+  [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
 };
 
 async function goTo(page: Rendered, place: string): Promise<void> {
+  if (place === ACCEPT) {
+    // It is offered to the page that holds the session alone.
+    await act(async () => {
+      await hold(operator, "d", { session: OPEN.session, base: OPEN.base, draft: OPEN.draft }, HANDLE);
+    });
+  }
   for (const words of PLACES[place] ?? []) {
     await press(page.container, words);
   }
@@ -76,11 +85,12 @@ describe("the operator screens", () => {
       manifest: "Not sent: the release's manifest is not in its form.",
       edits: "Not sent: the edits are not ones this page sends.",
       session: "Not sent: this page holds no curation session on the dataset.",
-      node: `Not sent: the release or the session was not taken from the dataset's own state. ${reopen}`,
-      origin: `Not sent: the release or the session was taken from another answer than the dataset's state. ${reopen}`,
-      stale: `Not sent: the release or the session was read before the last lock. ${reopen}`,
-      member: "Not sent: the release has no number, or the session no draft, to ask for.",
-      id: "Not sent: the release's number is not one the page can ask for.",
+      busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
+      node: `Not sent: the release, the session or the proposal was not taken from an answer that this page read. ${reopen}`,
+      origin: `Not sent: the release, the session or the proposal was taken from another answer than the one it is chosen in. ${reopen}`,
+      stale: `Not sent: the release, the session or the proposal was read before the last lock. ${reopen}`,
+      member: "Not sent: the release or the proposal has no number, or the session no draft, to ask for.",
+      id: "Not sent: the release's or the proposal's number is not one the page can ask for.",
     };
     // Each outcome alone: its own words, and "Read again" but where that cannot help.
     const cases: readonly (readonly [Held<never>, string, boolean])[] = [
@@ -101,7 +111,6 @@ describe("the operator screens", () => {
       const page = await render(
         <Result
           held={held}
-          words="Read again"
           show={() => <p>shown</p>}
           onAgain={() => {
             asked += 1;
@@ -131,10 +140,10 @@ describe("the operator screens", () => {
       const shown = await opened();
       await goTo(shown, place);
       const again = rereads(shown.container);
-      const reads = again.length;
-      // The release or the session a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : place === "what the draft changes" ? ["Ada Lovelace", "sha256:"] : [];
-      expect(reads).toBe(place.startsWith("queue") ? 2 : 1);
+      expect(again).toEqual([AGAIN]);
+      const reads = place.startsWith("queue") ? 2 : 1;
+      // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
+      const chosen = place === "queue as of a release" ? ["sha256:"] : place === "what the draft changes" ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -150,7 +159,9 @@ describe("the operator screens", () => {
         await settle();
         expect(page.sent.length - sent, `${place}: ${name}, sent`).toBe(reads);
         expect(still(shown), `${place}: ${name}`).toEqual(chosen);
-        expect(bare(shown.container.textContent).split(bare(words)).length - 1, `${place}: ${name}`).toBe(reads);
+        // An answer that is not of the proposal, the session and the draft a preview was asked for is none (D467).
+        const said = place === ACCEPT && name === "another answer's shape" ? unknown.undecodable : words;
+        expect(bare(shown.container.textContent).split(bare(said)).length - 1, `${place}: ${name}`).toBe(reads);
       }
       page.answer = brief;
       for (const words_ of again) {
@@ -208,9 +219,10 @@ describe("the operator screens", () => {
         const page = server();
         page.answer = brief;
         const shown = await opened();
-        // The client holds a handle: it opened a session, as the screens of M5.5-act-b3 will.
-        page.answer = () => reply(200, JSON.stringify({ dataset: "d", session: 7, base: `sha256:${"b".repeat(64)}`, draft: `sha256:${"d".repeat(64)}`, handle: HANDLE }));
-        expect((await operator.open("d")).kind).toBe("answer");
+        // The client holds a handle, as after a take-over.
+        await act(async () => {
+          await hold(operator, "d", { session: OPEN.session, base: OPEN.base, draft: OPEN.draft }, HANDLE);
+        });
         expect(await holds(operator, "d")).toBe(true);
         page.answer = brief;
         await goTo(shown, place);
@@ -266,10 +278,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const five: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes) };
+    const six: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...five, behind: () => false, held: () => false, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...six, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -298,7 +310,11 @@ describe("the operator screens", () => {
     await press(page.container, "Open d");
     await press(page.container, "What the draft changes");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "queue", "queueAt"]);
+    await press(page.container, "This dataset");
+    await press(page.container, "Queue");
+    await press(page.container, "Accept proposal 2…");
+    await again();
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "preview", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -312,8 +328,8 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The five modules of a write (D464, D465), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Fate.tsx", "LockedFate.tsx", "Reject.tsx", "Session.tsx", "Sure.tsx"]);
+    // The seven modules of a write (D464, D465, D467), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Accept.tsx", "Fate.tsx", "LockedFate.tsx", "Open.tsx", "Reject.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
     expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
     for (const name of screens) {

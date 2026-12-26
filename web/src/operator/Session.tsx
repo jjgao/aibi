@@ -34,8 +34,8 @@ export const WORDS = {
   discard: "Discard the session and its draft",
   of: "of the dataset",
   changes: "What the draft changes",
-  held: "This page took over this session. Another may have taken it over since.",
-  heldListing: "This page holds this session. Another may have taken it over since.",
+  held: "This page holds this session. Another may have taken it over since.",
+  queue: "To accept a proposal into its draft, go to the queue of the latest release.",
 } as const;
 
 /** Why a take-over is not offered: fixed. */
@@ -136,6 +136,7 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
       {held ? (
         <>
           <p className="held">{WORDS.held}</p>
+          <p>{WORDS.queue}</p>
           <Way to="change" />
         </>
       ) : (
@@ -194,7 +195,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
   const known = listing.next !== undefined ? "more" : !listsAll(listing) || listing.changes.some((change) => change.too_large !== undefined) ? "not-whole" : null;
   return (
     <>
-      <p className="held">{WORDS.heldListing}</p>
+      <p className="held">{WORDS.held}</p>
       {known !== null ? (
         <>
           <p className="state">{NO_DISCARD[known]}</p>

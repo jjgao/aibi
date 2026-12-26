@@ -13,6 +13,7 @@ export const CLI_WAYS = {
   change: ["aibi session take-over", "aibi session change"],
   discard: ["aibi session take-over", "aibi changes", "aibi session discard"],
   list: ["aibi changes"],
+  accept: ["aibi session take-over", "aibi session preview", "aibi session accept"],
 } as const;
 
 /** What waits while a session is open: said beside each open session, and beside the way to end one at the
@@ -21,11 +22,13 @@ export const WAITS = "Imports into this dataset and withdrawals of its releases 
 
 /** The words around them: fixed. */
 export const WORDS = {
-  change: "To change the draft, take the session over from the command line:",
+  change: "To change the draft in any other way, take the session over from the command line:",
   discard: "To discard the draft, use the command line:",
   list: "To read all of it, use the command line:",
+  accept: "To see it and accept the proposal, use the command line:",
   then: ", then ",
   printed: "The second lists the draft's changes, and ends with the last as it is to be given.",
+  shown: "The second lists what the accept would change, and ends with the last as it is to be given; one too large for the server to list is too large for the command line too.",
   ends: "That ends this page's hold.",
 } as const;
 
@@ -49,6 +52,7 @@ export function Way({ to }: { readonly to: keyof typeof CLI_WAYS }): ReactElemen
       <Command way={to} at={0} />
       <Command way={to} at={1} />
       <Command way={to} at={2} />.{to === "discard" ? <> {WORDS.printed}</> : null}
+      {to === "accept" ? <> {WORDS.shown}</> : null}
       {to === "list" ? null : <> {WORDS.ends}</>}
     </p>
   );

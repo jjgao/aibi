@@ -20,15 +20,14 @@ import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
 
-const SESSION = "Read the session again";
 const AGAIN = "Read again";
 
 /** Each place: the presses that lead to it from the list, its heading, and what the line calls its read. */
 const PLACES = {
   list: { by: [], heading: "Datasets", title: "Datasets", reads: [AGAIN] },
   dataset: { by: ["Open d"], heading: "Dataset d", title: "Dataset", reads: [AGAIN] },
-  queue: { by: ["Open d", "Queue"], heading: "Curation queue of d", title: "Curation queue", reads: [SESSION, AGAIN] },
-  "queue as of a release": { by: ["Open d", "Queue as of release @2"], heading: "Curation queue of d, as of release @2", title: "Curation queue", reads: [SESSION, AGAIN] },
+  queue: { by: ["Open d", "Queue"], heading: "Curation queue of d", title: "Curation queue", reads: [AGAIN] },
+  "queue as of a release": { by: ["Open d", "Queue as of release @2"], heading: "Curation queue of d, as of release @2", title: "Curation queue", reads: [AGAIN] },
   "what the draft changes": { by: ["Open d", "What the draft changes"], heading: "What the draft changes in session 2 of d", title: "What the draft changes", reads: [AGAIN] },
 } as const;
 
@@ -51,7 +50,7 @@ const line = (title: string, told: string, session?: string): string => bare(`${
 
 describe("the operator screens, told and not seen", () => {
   it("each place names itself in its heading, and the line says what became of its reads, whatever that is", async () => {
-    for (const { by, heading: named, title, reads } of Object.values(PLACES)) {
+    for (const { by, heading: named, title } of Object.values(PLACES)) {
       const page = server();
       page.answer = brief;
       const shown = await opened();
@@ -60,7 +59,7 @@ describe("the operator screens, told and not seen", () => {
       }
       const [standing] = lines(shown);
       expect(standing?.getAttribute("role")).toBe("status");
-      const session = reads.length === 2 ? [READ] : [];
+      const session = title === "Curation queue" ? [READ] : [];
       expect(bare(standing?.textContent ?? "")).toBe(line(title, READ, ...session));
       for (const [name, [answer, told]] of Object.entries(OUTCOMES)) {
         page.answer = brief;
@@ -85,7 +84,7 @@ describe("the operator screens, told and not seen", () => {
     page.answer = brief;
     const shown = await opened();
     const [standing] = lines(shown);
-    for (const words of ["Open d", "Queue", SESSION, AGAIN, "This dataset", "Queue as of release @2", "All datasets"]) {
+    for (const words of ["Open d", "Queue", AGAIN, "This dataset", "Queue as of release @2", "All datasets"]) {
       await press(shown.container, words);
       expect(lines(shown)).toEqual([standing]);
       expect(standing?.isConnected).toBe(true);
@@ -121,22 +120,21 @@ describe("the operator screens, told and not seen", () => {
       // It takes the focus when it is given it, and is no stop of the tab key's.
       expect(document.activeElement?.getAttribute("tabindex"), words).toBe("-1");
     }
-    for (const { by, reads } of Object.values(PLACES)) {
+    for (const { by, reads, title } of Object.values(PLACES)) {
       for (const words of by) {
         await press(shown.container, words);
       }
-      const session = shown.container.querySelector(".beside h3");
-      // Each twice in a row, and one after the other: every press asks once and takes the focus there.
-      for (const words of [...reads, ...reads].flatMap((one) => [one, one])) {
+      // Twice in a row: every press asks once for each of the place's reads (a queue's and the state's beside it,
+      // D467) and takes the focus to its heading.
+      for (const words of [...reads, ...reads]) {
         const sent = page.sent.length;
         buttons(shown.container, words)[0]?.focus();
         await press(shown.container, words);
-        expect(page.sent.length - sent, words).toBe(1);
-        expect(document.activeElement, words).toBe(words === SESSION ? shown.container.querySelector(".beside h3") : heading(shown));
+        expect(page.sent.length - sent, words).toBe(title === "Curation queue" ? 2 : 1);
+        expect(document.activeElement, words).toBe(heading(shown));
         expect(document.activeElement?.isConnected).toBe(true);
         expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
       }
-      expect(session === null).toBe(reads.length === 1);
       if (by.length > 0) {
         await press(shown.container, "All datasets");
       }
@@ -189,7 +187,7 @@ describe("the operator screens, told and not seen", () => {
     // Forget; the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
     // with a rejection offered at each of the twenty proposals shown (D464); what the draft changes and its
     // accepted proposals, each longer than a step, and what a dataset's session is offered (D465).
-    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 4 + 20, 5, 1 + 2 + 2 + 1, 4]);
+    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 2 + 1, 4]);
     await settle();
     page.end();
   });

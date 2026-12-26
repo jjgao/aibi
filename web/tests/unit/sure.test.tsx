@@ -18,8 +18,10 @@ import { boxText } from "../../src/api/box";
 import { OPERATOR_VOCABULARIES } from "../../src/api/generated/operator-shapes";
 import { fates } from "../../src/api/writes";
 import { wholeJson, wholeText } from "../../src/api/text";
+import { NO_ACCEPT } from "../../src/operator/Accept";
 import { BEHIND, TOLD } from "../../src/operator/Fate";
 import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { NO_OPEN } from "../../src/operator/Open";
 import { NO_DISCARD, NO_TAKE_OVER } from "../../src/operator/Session";
 import { ACTIONS, LABELS, SAID, Sure, TITLES, UNSENT, WORDS } from "../../src/operator/Sure";
 import { bare, boxed, buttons, press, proposal, queueJson, queueOf, ready, REJECTED, reply, said, server, settle } from "./operator-support";
@@ -46,8 +48,8 @@ function inOrder(text: string, parts: readonly string[]): void {
 }
 
 /**
- * What a person must be told of a take-over and of a discard, as D465 and D463 have it, each sentence with what it
- * is for: written from the two rows, and never from the tables it holds. A word or a sentence changed there is
+ * What a person must be told of a take-over, a discard, an opening and an accept, as D463 and D465 to D467 have it,
+ * each sentence with what it is for: written from the rows, and never from the tables it holds. A word or a sentence changed there is
  * changed here by hand, with the row.
  */
 const MUST = {
@@ -73,6 +75,39 @@ const MUST = {
       // After a discard the accepted proposals are open again, and nothing else that is not listed is lost (D463).
       "The proposals accepted in it stay open, and nothing else that is not listed here is lost.",
     ],
+    opens: [
+      "A curation session is opened, and this page holds it.",
+      "Its draft starts as a copy of this release, which does not change.",
+      // D462: what every operator of the dataset waits for.
+      "Until the session ends, imports, re-imports, withdrawals and erasures of this dataset are refused.",
+      "If this page locks, is closed or is reloaded, it loses its hold and the session stays open: it has to be taken over to go on.",
+    ],
+    // §12.3: a draft is read by who asks for it, and by no one else.
+    readers: ["Readers see the draft only if they ask for it (as @draft, or by its hash), from now until the session ends."],
+    accepts: [
+      "This is written into the session's draft, and nowhere else: the published release does not change.",
+      "The proposal is marked accepted when the session is published, if the draft still holds it; if the session is discarded, the proposal stays open.",
+    ],
+    "accepts-nothing": ["The proposal is marked accepted only if the session is published, which needs a draft that differs from its release."],
+    asserts: ["Each value written is recorded as asserted, under the name below, at the time the server writes it: the time shown for it above is that of this reading."],
+    // A preview runs neither the build nor the packs' validators (D466).
+    "may-refuse": ["The server checks the data, and runs the packs' checks, when this is sent, and may still refuse it.", "If it refuses, the draft stays as it is."],
+    "evidence-not-written": ["The accept writes neither this evidence nor who proposed it into the draft."],
+    // The next four are D466's lists and flags: each pair, where it names something and where it does not.
+    "removes-some": ["This takes something out of the draft.", "What it takes out is listed first."],
+    "holds-it": ["The draft holds this already, so nothing in it changes."],
+    rebuilds: ["The cells of these tables are read again from their source.", "Their values, missing cells and statistics may change:"],
+    "no-rebuilds": ["The cells of no table are read again."],
+    "counts-again": ["The statistics of these tables are counted again, and which columns show their values may change:"],
+    "no-counts": ["The statistics of no other table are counted again."],
+    "report-may": ["The import report may change: a note on a column's declared assumption is written, dropped or counted again."],
+    "report-same": ["The import report does not change."],
+    "other-may": ["The coverage of a table that an importer reshaped may be checked again, and a digest of what that check reads, which the draft keeps, may change."],
+    "other-same": ["Nothing else of the draft changes."],
+    "others-stay": ["The draft holds the ones it holds now, and no other."],
+    "others-change": ["Which of them the draft holds changes.", "A publish marks accepted the ones the draft holds then; one that it does not hold is open again."],
+    "curation-replaced": ["its value stays; who stated it, when and on what evidence is replaced"],
+    "curation-given": ["its value stays; it has no curation entry now, and is given one"],
   },
   /** After a lock: the operation and its state in fixed words, with what to do where nothing is known. */
   locked: {
@@ -95,6 +130,34 @@ const MUST = {
       gone: ["The server refused a discard sent before this page locked, so nothing was discarded: the session or what its draft changed was no longer what this page showed, or no session was open."],
       "not-made": ["A discard of a session was not made: the server refused this page's request before it did anything."],
       unsent: ["A discard of a session was not sent: this page locked first."],
+    },
+    open: {
+      // A session of the person's own name may be the one; if none is there, it can still come.
+      interrupted: [
+        "An opening of a session was being sent when this page locked.",
+        "Nothing is known of it: after unlocking, read the dataset again.",
+        "A session shown there under your name may be the one: take it over to go on.",
+        "If none is shown, the request may still arrive and open one.",
+      ],
+      unknown: [
+        "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again.",
+        "A session shown there under your name may be the one: take it over to go on.",
+        "If none is shown, the request may still arrive and open one.",
+      ],
+      done: ["An opening sent before this page locked was made: the session is open.", "The lock ended this page's hold: to go on with the session, take it over."],
+      refused: ["The server refused an opening of a session sent before this page locked, so none was opened."],
+      gone: ["The server refused an opening of a session sent before this page locked, so none was opened: the latest release was no longer the one this page showed."],
+      "not-made": ["No session was opened: the server refused this page's request before it did anything."],
+      unsent: ["An opening of a session was not sent: this page locked first."],
+    },
+    accept: {
+      interrupted: ["An accept of a proposal was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again, take the session over, and read what the draft changes."],
+      unknown: ["Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again, take the session over, and read what the draft changes."],
+      done: ["An accept of a proposal sent before this page locked was made: the draft holds it.", "The lock ended this page's hold: to go on with the session, take it over."],
+      refused: ["The server refused an accept of a proposal sent before this page locked, so it was not made and the draft was left as it was."],
+      gone: ["The server refused an accept of a proposal sent before this page locked, so it was not made: the session, its draft or the proposal was no longer as this page showed it, or no session was open."],
+      "not-made": ["An accept of a proposal was not made: the server refused this page's request before it did anything."],
+      unsent: ["An accept of a proposal was not sent: this page locked first."],
     },
   },
   /**
@@ -132,7 +195,7 @@ const MUST = {
   notAllCounted: "or not as many as the server counts",
 } as const;
 
-describe("what is said of a take-over and of a discard", () => {
+describe("what is said of each write of a session", () => {
   it("each of the five words of a change is its own, and the listing's vocabulary has no other", () => {
     expect([...OPERATOR_VOCABULARIES["DraftChange.happened"]].sort()).toEqual(Object.keys(MUST.happened).sort());
     for (const [word, text] of Object.entries(MUST.happened)) {
@@ -144,7 +207,7 @@ describe("what is said of a take-over and of a discard", () => {
     for (const [effect, sentences] of Object.entries(MUST.effects)) {
       expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
     }
-    for (const operation of ["take_over", "discard"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept"] as const) {
       expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
@@ -163,11 +226,12 @@ describe("what is said of a take-over and of a discard", () => {
 
   it("an answer behind a write is said to be by the write's end, never by its being sent, and what to read again with it", () => {
     // D465: behind is what was asked for before a write ended, though the write was out by then already.
-    const shown = [BEHIND.queue, BEHIND.state, BEHIND.changes, NO_TAKE_OVER.behind, NO_DISCARD.behind];
+    const shown = [BEHIND.queue, BEHIND.state, BEHIND.changes, NO_TAKE_OVER.behind, NO_DISCARD.behind, NO_OPEN.behind];
+    expect(NO_ACCEPT.behind).toMatch(/\basked for before the last write sent from this page to this dataset ended, or one is out\b/u);
     for (const text of shown) {
       expect(text).toMatch(/\basked for before the last write sent from this page to (?:this|its) dataset ended\b/u);
     }
-    const unsent = [UNSENT.take_over.refused, UNSENT.discard.refused];
+    const unsent = [UNSENT.take_over.refused, UNSENT.discard.refused, UNSENT.open.refused];
     for (const text of unsent) {
       expect(text).toMatch(/, or a write to the dataset has ended since (?:it was|its changes were) asked for\./u);
     }

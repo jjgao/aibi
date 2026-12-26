@@ -67,7 +67,7 @@ async function nodes(element: ReactElement): Promise<number> {
 }
 
 type Name = "fields" | "undeclared" | "proposals" | "notes";
-const queue = (parts: { readonly [K in Name]?: readonly unknown[] }) => <Queue answer={boxed("queue", queueJson({ ...parts, truncated: 9 }))} asOf />;
+const queue = (parts: { readonly [K in Name]?: readonly unknown[] }) => <Queue answer={boxed("queue", queueJson({ ...parts, truncated: 9 }))} asOf beside={null} onAccept={() => undefined} />;
 
 /** The nodes one more entry adds to a section: the page's nodes with two of them less those with one,
  * held to be the same for a third. */

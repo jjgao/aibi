@@ -39,7 +39,7 @@ const FOLLOW = bare("More entries follow");
 const times = (text: string, part: string): number => text.split(part).length - 1;
 
 async function shown(json: string, asOf = false) {
-  const page = await render(<Queue answer={boxed("queue", json)} asOf={asOf} />);
+  const page = await render(<Queue answer={boxed("queue", json)} asOf={asOf} beside={null} onAccept={() => undefined} />);
   const section = (name: (typeof SECTIONS)[number]): Element => {
     const found = page.container.querySelector(`section[aria-label="${LABELS[name]}"]`);
     if (found === null) {
@@ -125,7 +125,7 @@ describe("the curation queue", () => {
     }
     const answer = boxed("queue", queueJson({ fields: [field()] }));
     const strange = { ...answer, fields: answer.fields.map((one) => ({ ...one, status: boxText("Proposed") })) };
-    const page = await render(<Queue answer={strange} asOf={false} />);
+    const page = await render(<Queue answer={strange} asOf={false} beside={null} onAccept={() => undefined} />);
     expect(said(page.container)).toContain(bare("status not known to this page: Proposed, by importer:x@1"));
     page.unmount();
   });

@@ -631,8 +631,9 @@ describe("the real builds' chunks hold the oracle's counter where only the harne
       expect(held, mode).toEqual([]);
       const operator = chunks.find((chunk) => chunk.isEntry && chunk.facadeModuleId?.endsWith("/operator.html") === true);
       expect(operator?.moduleIds.some((id) => id.endsWith("/src/api/operator.ts")), mode).toBe(true);
-      // The request half's four flows (D425) are the operator client's: in no chunk the catalogue
+      // The request half's flows (D425, D467) are the operator client's: in no chunk the catalogue
       // loads, by their names as the minifier keeps them, and in the operator entry's (the control).
+      // Not `open` and `preview`: the routes' table, which every read has, holds both as words.
       const flows = ["takeOver", "rejectProposal", "acceptProposal", "queueAt"];
       const catalogue = [...loaded].map((name) => byName.get(name)?.code ?? "").join("\n");
       expect(flows.filter((flow) => catalogue.includes(flow)), mode).toEqual([]);
