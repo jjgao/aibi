@@ -143,8 +143,8 @@ function ownDataset(node: JsonOut): string | null {
 /** The hook that stamps an answer's nodes at the paths of its operation (`pathsOf`), `null` for an
  * operation that has none (no hook, no cost). An answer whose own `dataset` is not the one its
  * request named is not stamped at all (D464, D465): its nodes feed writes, which go to the dataset asked for
- * while the screen that confirms one shows the answer's. Where the request named none, each node is stamped
- * with the dataset it names itself, and one that names none is not stamped. */
+ * while the screen that confirms one shows the answer's. Where the request named none, so must the
+ * answer; each node is stamped with the dataset it names itself, and one that names none is not stamped. */
 export function recorder(operation: OperationId, tag: Tag): ((root: JsonOut) => void) | null {
   const paths = pathsOf(operation);
   if (paths.length === 0) {
@@ -152,7 +152,7 @@ export function recorder(operation: OperationId, tag: Tag): ((root: JsonOut) => 
   }
   return (root) => {
     const { dataset: asked, era, turn } = tag;
-    if (asked !== null && ownDataset(root) !== asked) {
+    if (ownDataset(root) !== asked) {
       return;
     }
     for (const path of paths) {

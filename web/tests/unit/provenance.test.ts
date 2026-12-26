@@ -1005,6 +1005,15 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
       const root = decode(`{${named}"session":{"dataset":"d","session":3}}`, recorder("dataset_state", { dataset: "d", era: {}, turn: 0 }) ?? undefined);
       expect([originOf(root), originOf(pick(root, "session"))], named).toEqual([null, null]);
     }
+    // A list of datasets is no dataset's: one that says it is, is stamped nowhere.
+    const list = decode('{"dataset":"d","datasets":[{"dataset":"d"}]}', recorder("datasets", { dataset: null, era: {}, turn: 0 }) ?? undefined);
+    expect(originOf(pick(list, "datasets", 0))).toBe(null);
+  });
+
+  it("a node that names a dataset of its own is of the one its request named, which its write goes to", () => {
+    const era = {};
+    const root = decode('{"dataset":"d","session":{"dataset":"e","session":3}}', recorder("dataset_state", { dataset: "d", era, turn: 0 }) ?? undefined);
+    expect([askedAt(root, era), askedAt(pick(root, "session"), era)]).toEqual([{ dataset: "d", turn: 0 }, { dataset: "d", turn: 0 }]);
   });
 
   it("nodesAt is rooted: a node of the same name deeper down is not at the path", () => {

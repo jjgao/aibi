@@ -5,7 +5,7 @@
  * fresh by `npm run generate:check`. `src/api/typed.ts` walks every answer of a public tool the web
  * calls against it, validating and boxing in one pass (every string a `ServerText`, every map a
  * `BoxedMap` with boxed keys), so that what it returns is the shape the generated types say, at
- * full depth, or the answer is `invalid`. The operator's three reads (D462) and its writes (D464) have a
+ * full depth, or the answer is `invalid`. The operator's reads (D462, D465) and its writes (D464) have a
  * table of their own, made by the same builders (`operatorShapesOf`): `src/api/generated/operator-shapes.ts`,
  * which `src/api/reads.ts` and `src/api/writes.ts` alone import, so that the public table and the
  * catalogue's bundle hold none of it.
