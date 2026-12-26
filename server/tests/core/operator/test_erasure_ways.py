@@ -156,16 +156,22 @@ def _way_on(server: Server, releases: str, waiting: bool, kept: Path, held: bool
         became = f"only. {words[0].upper()}{words[1:]}." if whole else f"; {words}"
         assert (found["code"], said.endswith(became)) == (refusal, True), said
         if not held:
-            _as_without_a_record(server, found["message"], refusal)
+            # The coverage hit runs a waiting redaction's steps, the hook among them, and says
+            # so though nothing is recorded as still to delete.
+            says_again = whole and waiting
+            _as_without_a_record(server, found["message"], refusal, says_again)
     assert (kept.exists(), server.store.db.upload_pending("lib")) == (held, held)
 
 
-def _as_without_a_record(server: Server, said: list[dict[str, str]], refusal: str) -> None:
+def _as_without_a_record(
+    server: Server, said: list[dict[str, str]], refusal: str, says_again: bool
+) -> None:
     """The same call again, nothing now recorded as still to delete, gives the same segments but
-    the last: what is data stays data."""
+    the last, or, where it deletes the uploads again (``says_again``), every segment: what is data
+    stays data."""
     again = server.post("/operator/datasets/lib/erase", AGAIN)
     [found] = again.json()["refusals"]
-    assert said[:-1] == found["message"]
+    assert found["message"] == (said if says_again else said[:-1])
     if refusal == "INVALID_KEY":
         assert any("data" in part for part in found["message"])
 
@@ -255,3 +261,64 @@ def test_redact_only_answers_over_a_withdrawn_release_with_a_damaged_manifest(
     response = server.post("/operator/datasets/lib/erase", AGAIN)
     assert response.status_code == 200, response.text
     assert response.json()["redacted"] is True
+
+
+DELETED = " Every upload of the dataset is deleted, later ones included."
+STILL = " The upload area is still to delete."
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["free", "held"])
+@pytest.mark.parametrize(
+    ("waiting", "recorded", "key"),
+    [
+        (True, True, "m-17"),
+        (True, False, "m-17"),
+        (False, True, "z"),
+        (False, False, "z"),
+    ],
+    ids=["waits, recorded", "waits, unrecorded", "another's key", "nothing unfinished"],
+)
+def test_a_coverage_refusal_without_redact_only_says_what_it_deleted(
+    server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+    waiting: bool,
+    recorded: bool,
+    key: str,
+    held: bool,
+) -> None:
+    """Without ``redact_only`` a refused call deletes only where the coverage hit runs what an
+    erasure left unfinished (D408), and then it says so."""
+    denied: set[str] = set()
+    _holding(monkeypatch, denied)
+    area = server.services.uploads
+    first = fx.publish(
+        server.store,
+        fx.enrol([*ALL, "z"], [(1, "m-1"), (2, "m-17")], [*ALL, "z"]),
+    )
+    fx.publish(server.store, fx.enrol(["m-1", "z"], [(1, "m-1")], ["m-1", "z"]))
+    if waiting:
+        server.store.pin().manifest(first)
+    old = area.put("lib", [b"member_id\nm-17\n"], "csv", limit=100)
+    if recorded:
+        denied.add(old.name)
+    erased = server.post("/operator/datasets/lib/erase", BODY)
+    assert erased.json()["uploads_pending"] is recorded
+    denied.clear()
+    fx.publish(
+        server.store,
+        fx.enrol(["m-1"], [(1, "m-1")], ["m-1", "m-17", "z"], declare=False),
+    )
+    new = area.put("lib", [b"member_id\nm-1\n"], "csv", limit=100)
+    if held:
+        denied.add(new.name)
+    response = server.post("/operator/datasets/lib/erase", {"table": "members", "key": [key]})
+    [found] = response.json()["refusals"]
+    assert found["code"] == "ERASURE_BLOCKED"
+    said = "".join(part.get("text", part.get("data", "")) for part in found["message"])
+    ran = (waiting and key == "m-17") or recorded
+    if ran:
+        assert said.endswith(STILL if held else DELETED), said
+        assert new.exists() is held
+    else:
+        assert "upload" not in said, said
+        assert new.exists()

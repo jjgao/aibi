@@ -91,7 +91,8 @@ a query's pin takes, and before any release is read. Every upload of the dataset
 included; a refusal that follows ends by saying so, or that the area is still to delete. No
 redaction runs there. Only an open session refuses before it, so a release that cannot be read is
 refused, or fails, after the uploads are deleted. Without ``redact_only`` a refused key deletes
-nothing.
+nothing, but for the coverage hit of step 1 that runs an unfinished erasure's steps 4 and 5: its
+refusal says what became of the uploads too.
 
 The audit trail records the erasure without the key, which would otherwise need erasing too:
 its entry holds the table, the labels withdrawn, the mode and the number of terms, and
@@ -294,9 +295,11 @@ def _decide(
                     # they run first, in ``_again``'s order, and nothing new is done (D408).
                     _delete_uploads(store, dataset, uploads)
                     store.run_pending_redactions()
-                raise StoreRefused(
-                    RefusalCode.ERASURE_BLOCKED, _blocked(store, dataset, person, blocking)
-                )
+                ran = uploads is not None and bool(waiting or unfinished)
+                with _saying_what_became_of_uploads(store, dataset, ran):
+                    raise StoreRefused(
+                        RefusalCode.ERASURE_BLOCKED, _blocked(store, dataset, person, blocking)
+                    )
         if holding:
             terms, mode = person.terms(), "withdraw"
         else:
@@ -338,8 +341,8 @@ def _decide(
 def _saying_what_became_of_uploads(
     store: Store, dataset: str, deleted_first: bool
 ) -> Generator[None]:
-    """With ``deleted_first`` (the dataset's uploads were deleted before anything was decided), a
-    refusal raised in the block ends with what became of them."""
+    """With ``deleted_first`` (the dataset's uploads were deleted before the refusal was
+    decided), a refusal raised in the block ends with what became of them."""
     try:
         yield
     except StoreRefused as refused:

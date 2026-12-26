@@ -1609,9 +1609,22 @@ def test_the_uploads_go_before_the_link_registry_is_drained(
     assert not store.db.upload_pending("lib")
 
 
-def _damage(store: Store, manifest: str) -> None:
-    """Corrupt the manifest's blob, and drop what the store keeps of it, as a restart would."""
-    store.blobs.path(hex_of(manifest)).write_bytes(b"damaged")
+UNREADABLE = ["corrupt", "a directory", "a symlink"]
+
+
+def _damage(store: Store, manifest: str, how: str = "corrupt") -> None:
+    """Damage the manifest's blob, and drop what the store keeps of it, as a restart would. The
+    symlink leads to the blob's own bytes, so that only its being a link is wrong."""
+    path = store.blobs.path(hex_of(manifest))
+    if how == "corrupt":
+        path.write_bytes(b"damaged")
+    else:
+        moved = store.root / "moved"
+        path.rename(moved)
+        if how == "a directory":
+            path.mkdir()
+        else:
+            path.symlink_to(moved)
     store._manifests.clear()  # pyright: ignore[reportPrivateUsage]
 
 
@@ -1624,8 +1637,10 @@ def _waits_on_a_reader(store: Store, library: Library) -> tuple[Pin, str]:
     return query, store.labels("lib")[0].manifest
 
 
+@pytest.mark.parametrize("damage_first", [True, False], ids=["damage first", "redaction first"])
+@pytest.mark.parametrize("how", UNREADABLE)
 def test_the_store_opens_over_a_damaged_withdrawn_manifest_and_redacts(
-    tmp_path: Path, library: Library
+    tmp_path: Path, library: Library, how: str, damage_first: bool
 ) -> None:
     root = tmp_path / "data"
     store = Store(root)
@@ -1634,9 +1649,19 @@ def test_the_store_opens_over_a_damaged_withdrawn_manifest_and_redacts(
             pin, "lib", library.descriptors(), library.sources(), library.layouts
         )
         store.publish("lib", built.manifest.hash, "operator:ada")
-    _, withdrawn = _waits_on_a_reader(store, library)
-    _damage(store, withdrawn)
-    store.close()  # with the reader still there, as a process that ends
+    if damage_first:
+        _note(store, {"member": KEY})
+        _without_the_member(store, library)
+        store.withdraw("lib", 1, "operator:ada")
+        _damage(store, store.labels("lib")[0].manifest, how)
+        store.pin().add("0" * 64)  # something no live release references
+        erased = erase(store, "lib", "members", [KEY], "operator:ada", redact_only=True)
+        assert not erased.redacted
+    else:
+        _, withdrawn = _waits_on_a_reader(store, library)
+        _damage(store, withdrawn, how)
+    assert store.waiting_redactions("lib")
+    store.close()  # with the pin still there, as a process that ends
     reopened = Store(root)
     try:
         assert not reopened.waiting_redactions("lib")
@@ -1645,7 +1670,7 @@ def test_the_store_opens_over_a_damaged_withdrawn_manifest_and_redacts(
         reopened.close()
 
 
-@pytest.mark.parametrize("error", ["corrupt", "unparsable"])
+@pytest.mark.parametrize("error", [*UNREADABLE, "unparsable"])
 def test_a_damaged_withdrawn_manifest_holds_a_redaction_while_anything_not_live_is_pinned(
     store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
@@ -1654,8 +1679,8 @@ def test_a_damaged_withdrawn_manifest_holds_a_redaction_while_anything_not_live_
     query, withdrawn = _waits_on_a_reader(store, library)
     only_withdrawn = store.manifest(withdrawn).blobs() - store.referenced()
     live = store.labels("lib")[-1].manifest
-    if error == "corrupt":
-        _damage(store, withdrawn)
+    if error != "unparsable":
+        _damage(store, withdrawn, error)
     else:
         real = store.manifest
 
