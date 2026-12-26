@@ -616,3 +616,21 @@ def test_the_check_of_the_needed_jobs_notices_each_way_they_weaken(old: str, new
     ci = CI.read_text()
     assert ci.count(old) == 1
     assert _needed_job_violations(ci.replace(old, new))
+
+
+def test_every_module_of_the_application_but_those_that_mount_the_router_is_kept_from_changes() -> (
+    None
+):
+    """D463: the operator router alone serves what a draft changes. A module added to
+    ``aibi.core.api`` joins the contract that says so."""
+    contracts = tomllib.loads((SERVER / "pyproject.toml").read_text())["tool"]["importlinter"]
+    [found] = [
+        contract
+        for contract in contracts["contracts"]
+        if contract["forbidden_modules"] == ["aibi.core.store.changes"]
+    ]
+    api = {f"aibi.core.api.{path.stem}" for path in (SERVER / "src/aibi/core/api").glob("*.py")}
+    mounting = {f"aibi.core.api.{name}" for name in ("__init__", "app", "openapi", "serve")}
+    named = {name for name in found["source_modules"] if name.startswith("aibi.core.api.")}
+    assert mounting <= api
+    assert named == api - mounting

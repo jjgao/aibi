@@ -221,9 +221,17 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "The tools' surfaces import no operator operation (SPEC §11.2, D278, D408)"
+name = "The tools' surfaces and the public pages import no operator operation (SPEC §11.2, D278, D408, D463)"
 type = "forbidden"
-source_modules = ["aibi.core.api.tools", "aibi.core.mcp", "aibi.core.catalog"]
+source_modules = [
+    "aibi.core.api.tools",
+    "aibi.core.api.page",
+    "aibi.core.api.markup",
+    "aibi.core.api.chrome",
+    "aibi.core.api.routes",
+    "aibi.core.mcp",
+    "aibi.core.catalog",
+]
 forbidden_modules = [
     "aibi.core.store.changes",
     "aibi.core.store.erasure",
@@ -236,6 +244,36 @@ ignore_imports = [
     "aibi.core.api.errors -> aibi.core.importers.errors",
     "aibi.core.api.errors -> aibi.core.operator.auth",
 ]
+
+[[tool.importlinter.contracts]]
+name = "What a draft changes is the operator router's alone (SPEC D463)"
+type = "forbidden"
+# Every other module of the HTTP application but those that mount the router (app, and serve and
+# openapi, which build the application); tests/core/test_package.py holds the list to them.
+source_modules = [
+    "aibi.core.api.bundle",
+    "aibi.core.api.chrome",
+    "aibi.core.api.config",
+    "aibi.core.api.connections",
+    "aibi.core.api.errors",
+    "aibi.core.api.logs",
+    "aibi.core.api.markup",
+    "aibi.core.api.openapi_normalise",
+    "aibi.core.api.openapi_vocabulary",
+    "aibi.core.api.origins",
+    "aibi.core.api.packs",
+    "aibi.core.api.page",
+    "aibi.core.api.protection",
+    "aibi.core.api.rates",
+    "aibi.core.api.routes",
+    "aibi.core.api.tools",
+    "aibi.core.analyses",
+    "aibi.core.catalog",
+    "aibi.core.engine",
+    "aibi.core.importers",
+    "aibi.core.mcp",
+]
+forbidden_modules = ["aibi.core.store.changes"]
 
 [[tool.importlinter.contracts]]
 name = "The operator CLI talks to the server over HTTP only (SPEC §11.2, D268)"
