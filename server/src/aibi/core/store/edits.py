@@ -54,7 +54,7 @@ from aibi.core.schema.descriptors import RELEASE_KINDS, Descriptor
 from aibi.core.schema.jsonio import JsonError, canonical, escape_token, pointer
 from aibi.core.schema.loading import load_descriptor
 from aibi.core.schema.output import Segment, data, text
-from aibi.core.schema.refusals import Refusal, RefusalCode, finish_refusals
+from aibi.core.schema.refusals import Limit, Refusal, RefusalCode, finish_refusals
 from aibi.core.store.appdb import StoredProposal
 from aibi.core.store.tombstones import Tombstone, ordered
 
@@ -89,14 +89,23 @@ def _refused(code: RefusalCode, where: Where, *message: Segment | str) -> EditRe
 
 def content_of(proposal: StoredProposal) -> str:
     """What names a proposal's content (D466): ``sha256:`` of the RFC 8785 bytes of its descriptor,
-    pointer, value and removal, all that an accept of it writes from."""
-    proposed: JsonValue = {
+    pointer, value and removal, all that an accept of it writes from.
+
+    The object is written a member at a time: a stored value may be nested as deep as JSON is read
+    (``MAX_DEPTH``), and an object around it would be one level more. Such a value has its content
+    too, and is refused for what a release cannot hold (``_Draft._validated``)."""
+    proposed: Json = {
         "descriptor": proposal.descriptor,
         "pointer": proposal.pointer,
-        "value": proposal.value,
         "remove": proposal.remove,
+        "value": proposal.value,
     }
-    return "sha256:" + hashlib.sha256(canonical(proposed)).hexdigest()
+    written = b",".join(canonical(name) + b":" + canonical(proposed[name]) for name in proposed)
+    return _sha256(b"{" + written + b"}")
+
+
+def _sha256(written: bytes) -> str:
+    return "sha256:" + hashlib.sha256(written).hexdigest()
 
 
 def _tokens(written: str) -> list[str]:
@@ -472,15 +481,21 @@ class _Draft:
     def _validated(
         self, identifier: str, written: Json, root: str, refusals: list[Refusal]
     ) -> Descriptor | None:
+        """The descriptor of a release, or none and why. A release holds its descriptors in a list,
+        one level of nesting that the descriptor cannot take: what the list could not hold is
+        refused here, for a proposal as for a change of a draft (D466)."""
         prefix = f"/{root}/{escape_token(identifier)}"
         try:
-            source = canonical(written)
+            source = canonical([written])[1:-1]
         except JsonError as error:
             refusals.append(
                 Refusal(
                     code=RefusalCode(error.code),
-                    path=prefix + (error.pointer or ""),
+                    path=prefix + (error.pointer or "").removeprefix("/0"),
                     message=[text(error.message)],
+                    limit=None
+                    if error.limit is None
+                    else Limit(name=error.limit[0], max=error.limit[1]),
                 )
             )
             return None

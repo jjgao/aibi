@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tests.core.store import changes_oracle as oracle
 from tests.core.store.conftest import parse
 from tests.core.store.desk import (
@@ -606,6 +607,77 @@ def test_what_a_change_refuses_before_its_build_the_preview_refuses_alike(
     [found, *_] = alike(desk, number)
     assert found.code == code
     assert found.path == path
+
+
+def nested(depth: int) -> Any:
+    value: Any = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+NESTED = {
+    "a field": lambda desk, value: {"pointer": NOTE, "value": value},
+    "a whole descriptor": lambda desk, value: {
+        "pointer": "",
+        "value": {**desk.body("members"), "extensions": {"shelf": {"note": value}}},
+    },
+}
+TOO_DEEP = "/members/extensions/shelf/note" + "/0" * 60
+
+
+@pytest.mark.parametrize("depth", [60, 61, 62])
+@pytest.mark.parametrize("form", NESTED)
+def test_what_a_release_cannot_hold_for_its_depth_is_not_proposed_and_not_accepted(
+    opens: Opens, form: str, depth: int
+) -> None:
+    """A release's list, the descriptor, its extensions and the pack's take 4 of the 64 levels."""
+    desk = opens(PACKED)
+    given = NESTED[form](desk, nested(depth))
+    if depth == 60:
+        number = desk.propose("members", **given)
+        assert desk.preview(number).changes
+        desk.change(accept(number))
+        assert desk.page().changes
+        desk.publish()
+        return
+    before = desk.draft
+    by_operator = {**given, "descriptor": "members", "op": "set"}
+    if not given["pointer"]:
+        by_operator = {"op": "put", "descriptor": given["value"]}
+    if not given["pointer"] and depth == 62:
+        # Deeper than JSON is read at, by itself: no request holds it.
+        for reading in (
+            lambda: desk.propose("members", **given),
+            lambda: desk.change(by_operator),
+        ):
+            with pytest.raises(ValidationError, match="nested too deep"):
+                reading()
+        return
+    for root, refusing in (
+        ("/descriptors", lambda: desk.propose("members", **given)),
+        ("/draft", lambda: desk.change(by_operator)),
+    ):
+        [found] = refused(refusing)
+        assert (found.code, found.path) == ("LIMIT_EXCEEDED", root + TOO_DEEP)
+        assert found.limit is not None
+        assert (found.limit.name, found.limit.max) == ("nesting_depth", 64)
+    assert desk.draft == before
+
+
+@pytest.mark.parametrize("form", NESTED)
+def test_a_proposal_stored_deeper_than_a_release_holds_is_refused_in_words_and_can_be_rejected(
+    opens: Opens, form: str
+) -> None:
+    """At the depth that a proposal could be stored at before it was refused."""
+    desk = opens(PACKED)
+    number = row(desk, descriptor="members", **NESTED[form](desk, nested(61)))
+    [found] = alike(desk, number)
+    assert (found.code, found.path) == ("LIMIT_EXCEEDED", "/draft" + TOO_DEEP)
+    [asked] = refused(lambda: desk.change({**accept(number), "content": "sha256:" + "0" * 64}))
+    assert (asked.code, asked.path) == ("CONFLICT", "/edits/0/content")
+    reject_proposal(desk.store, "lib", number, ADA)
+    assert not curation_queue(desk.store, "lib").proposals
 
 
 def test_the_packs_now_installed_are_asked(opens: Opens) -> None:
