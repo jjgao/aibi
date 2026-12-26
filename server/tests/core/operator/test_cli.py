@@ -196,6 +196,33 @@ def test_an_erasure_key_is_read_from_standard_input(
     assert [label.withdrawn for label in server.store.labels("d")] == [True, False]
 
 
+def test_an_erasure_with_uploads_still_to_delete_says_how_to_finish(
+    server: Server, sites: Path, run_cli: Cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept = server.services.uploads.put("d", [b"k\n1\n"], "csv", limit=100)
+    done(run_cli("import", "d", str(sites)))
+    (sites / "sites.csv").write_bytes(b"site_id,name\ns1,North\ns2,South\n")
+    (sites / "visits.csv").write_bytes(b"visit_id,site_id,count\nv1,s1,3\n")
+    done(run_cli("reimport", "d", str(sites)))
+    unlink = os.unlink
+
+    def held(path: Any, **given: Any) -> None:
+        if Path(path).name == kept.name:
+            raise OSError("the file is held")
+        unlink(path, **given)
+
+    with monkeypatch.context() as patched:
+        patched.setattr("os.unlink", held)
+        erased = done(run_cli("erase", "d", "sites", stdin='["s3"]'))
+    assert erased.out.splitlines()[1:] == [
+        "  the upload area is still to delete: once its files can be deleted, erase again "
+        "with --redact-only, which also deletes every upload of the dataset, later ones included"
+    ]
+    again = done(run_cli("erase", "d", "sites", "--redact-only", stdin='["s3"]'))
+    assert "upload area" not in again.out
+    assert not kept.exists()
+
+
 @pytest.mark.parametrize("written", ["", "s3", '"s3"', "[]", '{"key": ["s3"]}', '[["s3"]]', "[1"])
 def test_an_erasure_key_that_is_not_a_json_array_of_values_is_a_usage_error(
     run_cli: Cli, written: str
