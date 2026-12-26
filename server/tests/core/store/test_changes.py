@@ -1015,6 +1015,36 @@ def test_a_draft_that_moved_has_another_state(opens: Opens) -> None:
     assert len(set(states)) == 3
 
 
+def test_a_state_that_differs_in_one_character_is_another(opens: Opens) -> None:
+    desk = busy(opens)
+    session, state = desk.store.db.open_session_of("lib"), desk.page().state
+    assert session is not None
+    proposals.check_state(desk.store, session, state)
+    for at in range(len("sha256:"), len(state)):
+        other = state[:at] + ("1" if state[at] == "0" else "0") + state[at + 1 :]
+        with pytest.raises(StoreRefused) as refused:
+            proposals.check_state(desk.store, session, other)
+        assert refused.value.refusal.code == "CONFLICT"
+
+
+@pytest.mark.parametrize("ending", ["publish", "discard"])
+def test_the_draft_expected_is_compared_where_a_state_is_given_too(
+    opens: Opens, ending: str
+) -> None:
+    desk = opens()
+    earlier = desk.change(set_("members", "/label", "Readers"))
+    desk.change(set_("members", "/label", "People"))
+    refused: list[Any] = []
+    state = desk.page().state
+    desk.draft = earlier
+    for given in (None, state):
+        with pytest.raises(StoreRefused) as found:
+            desk.publish(given) if ending == "publish" else desk.discard(given)
+        refused.append(found.value.refusal)
+    assert refused[0] == refused[1]
+    assert desk.store.db.open_session_of("lib") is not None
+
+
 @pytest.mark.parametrize("ending", ["publish", "discard"])
 def test_a_take_over_changes_nothing_listed_and_not_the_state(opens: Opens, ending: str) -> None:
     desk = busy(opens)
@@ -1032,10 +1062,15 @@ def test_a_take_over_changes_nothing_listed_and_not_the_state(opens: Opens, endi
     given = (desk.store, "lib", taken.handle, page.draft, bea)
     if ending == "publish":
         sessions.publish(*given, state=page.state, registry=REGISTRY)
-        marked = {n for n, status in statuses(desk.store).items() if status == "accepted"}
-        assert marked == {item.id for item in page.accepted}
+        rows = desk.store.db.connection.execute(
+            "SELECT id, decided_by FROM proposals WHERE status = 'accepted'"
+        )
+        # Accepted by whoever published, not by whoever opened the session.
+        assert dict(rows.fetchall()) == {item.id: bea for item in page.accepted} != {}
     else:
         sessions.discard(*given, state=page.state)
+    audited = "SELECT action, actor FROM audit ORDER BY id DESC LIMIT 1"
+    assert desk.store.db.connection.execute(audited).fetchone() == (ending, bea)
     assert desk.store.db.open_session_of("lib") is None
 
 
@@ -1124,7 +1159,7 @@ def test_a_redaction_that_waited_moves_the_state_when_it_runs(
     assert marked == [item.id for item in again.accepted]
 
 
-@pytest.mark.parametrize("when", ["before the replay", "after it"])
+@pytest.mark.parametrize("when", ["before the replay", "after it", "as they are marked"])
 @pytest.mark.parametrize("what", ["a redaction", "a rejection"])
 def test_a_publish_whose_state_moves_while_it_reads_the_proposals_is_refused(
     waiting: Waiting, monkeypatch: pytest.MonkeyPatch, what: str, when: str
@@ -1154,7 +1189,15 @@ def test_a_publish_whose_state_moves_while_it_reads_the_proposals_is_refused(
             move()
         return found
 
+    marking = desk.store.db.transaction
+
+    def transaction() -> Any:
+        if when == "as they are marked" and not moved:
+            move()
+        return marking()
+
     monkeypatch.setattr(sessions, "holding", holding)
+    monkeypatch.setattr(desk.store.db, "transaction", transaction)
     latest = desk.store.latest("lib")
     with pytest.raises(StoreRefused) as refused:
         desk.publish(page.state)

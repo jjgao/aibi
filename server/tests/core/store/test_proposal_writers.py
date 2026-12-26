@@ -14,6 +14,7 @@ import inspect
 import re
 import sqlite3
 import textwrap
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -140,50 +141,82 @@ def columns_read(store: Store, imported: str, monkeypatch: pytest.MonkeyPatch) -
 
 
 class Writer(NamedTuple):
-    """A statement that writes proposals: its module, its kind, and the columns it sets."""
+    """A statement that writes a table: the module and the function it stands in, its kind, and
+    the columns it sets."""
 
     module: str
+    function: str
     kind: str
     columns: frozenset[str]
 
 
 MOVES = {
-    Writer("core/store/appdb.py", "INSERT", frozenset()): (
+    Writer("core/store/appdb.py", "AppDB.add_proposal", "INSERT", frozenset()): (
         "a new id, which no session has decided: the ids of its open decisions are the same, and "
         "so is what is held, until an accept adds it to them"
     ),
-    Writer("core/store/appdb.py", "UPDATE", frozenset({"status", "decided_at", "decided_by"})): (
-        "the ids of the session's open decisions"
-    ),
-    Writer("core/store/redaction.py", "UPDATE", frozenset({"value", "evidence"})): (
-        "the ids of the dataset's waiting redactions"
-    ),
+    Writer(
+        "core/store/appdb.py",
+        "AppDB.decide",
+        "UPDATE",
+        frozenset({"status", "decided_at", "decided_by"}),
+    ): "the ids of the session's open decisions",
+    Writer(
+        "core/store/redaction.py", "_proposals", "UPDATE", frozenset({"value", "evidence"})
+    ): "the ids of the dataset's waiting redactions",
 }
 """What moves ``session_state`` with each statement that writes a column read."""
+COMMENT = re.compile(r"--[^\n]*|/\*.*?(?:\*/|$)", re.DOTALL)
+VERB = (
+    r"\b(?:(?:insert(?:\s+or\s+\w+)?|replace)\s+into|update(?:\s+or\s+(?:abort|fail|ignore|"
+    r"replace|rollback))?|delete\s+from)"
+)
+QUOTE = r"[\"'`\[\]]?"
 WRITES = re.compile(
-    r"\b(?:insert\s+(?:or\s+\w+\s+)?into|replace\s+into|update(?:\s+or\s+\w+)?|delete\s+from)"
-    r"\s+[\"'`\[]?(\w+|\{)",
+    rf"{VERB}(?:\s+|(?=[\"'`\[]))(?:{QUOTE}(?:main|temp){QUOTE}\s*\.\s*)?{QUOTE}(\w+|[{{%$?:@])",
     re.IGNORECASE,
 )
-"""A statement that writes, and its table: ``{`` where that is not written out."""
+"""A statement that writes, and its table: a sign where that is put in later."""
+CUT = re.compile(
+    rf"(?:\b(?:UPDATE|INTO|FROM)|(?i:{VERB}))"
+    rf"(?:\s*{QUOTE}(?i:main|temp){QUOTE}\s*\.)?[\s\"'`\[]*$"
+)
+"""A text that ends where the table goes."""
 
 
-def _texts(module: Path) -> Iterator[str]:
-    """The texts of a module, those of an f-string with its fields as ``{}``."""
-    inside: set[ast.AST] = set()
-    for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
+def _texts(module: Path) -> Iterator[tuple[str, str]]:
+    """The texts of a module, bytes among them, each with the function it stands in; those of an
+    f-string with its fields as ``{}``."""
+
+    def within(node: ast.AST, function: str) -> Iterator[tuple[str, str]]:
         if isinstance(node, ast.JoinedStr):
-            inside |= set(node.values)
-            yield "".join(
-                str(part.value) if isinstance(part, ast.Constant) else "{}" for part in node.values
+            yield (
+                function,
+                "".join(
+                    str(part.value) if isinstance(part, ast.Constant) else "{}"
+                    for part in node.values
+                ),
             )
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in inside:
-            yield node.value
+            for part in node.values:
+                if isinstance(part, ast.FormattedValue):
+                    yield from within(part.value, function)
+            return
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                yield function, node.value
+            elif isinstance(node.value, bytes):
+                yield function, node.value.decode("latin-1")
+        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            function = f"{function}.{node.name}".lstrip(".")
+        for child in ast.iter_child_nodes(node):
+            yield from within(child, function)
+
+    yield from within(ast.parse(module.read_text(encoding="utf-8")), "")
 
 
-def _sets(statement: str, database: sqlite3.Connection) -> tuple[set[str], set[str]]:
-    """What SQLite says a statement does to ``proposals`` once compiled: the kinds, and the
-    columns an update sets."""
+def _sets(statement: str, database: sqlite3.Connection, table: str) -> tuple[set[str], set[str]]:
+    """What SQLite says a statement does to ``table`` once compiled: the kinds, and the columns
+    an update sets."""
     kinds: set[str] = set()
     columns: set[str] = set()
     names = {
@@ -192,8 +225,8 @@ def _sets(statement: str, database: sqlite3.Connection) -> tuple[set[str], set[s
         sqlite3.SQLITE_DELETE: "DELETE",
     }
 
-    def noted(action: int, table: str | None, column: str | None, *_: str | None) -> int:
-        if action in names and table == "proposals":
+    def noted(action: int, written: str | None, column: str | None, *_: str | None) -> int:
+        if action in names and written == table:
             kinds.add(names[action])
             if column is not None:
                 columns.add(column)
@@ -207,16 +240,22 @@ def _sets(statement: str, database: sqlite3.Connection) -> tuple[set[str], set[s
     return kinds, columns
 
 
-def writers(source: Path, database: sqlite3.Connection) -> set[Writer]:
-    found: set[Writer] = set()
+def writers(
+    source: Path, database: sqlite3.Connection, table: str = "proposals"
+) -> Counter[Writer]:
+    """The statements that write ``table``, counted: two alike in one function are two. A text
+    that is a write without its table, or that SQLite does not compile, is an error."""
+    found: Counter[Writer] = Counter()
     for module in sorted(source.rglob("*.py")):
-        for text in _texts(module):
+        for function, given in _texts(module):
+            text = COMMENT.sub(" ", given)
             tables = {name.lower() for name in WRITES.findall(text)}
-            assert "{" not in tables, f"{module}: a write whose table is not written out"
-            if "proposals" in tables:
-                [kind], columns = _sets(text, database)
+            written = all(name.isidentifier() for name in tables) and not CUT.search(text)
+            assert written, f"{module}, {function}: a write whose table is not written out"
+            if table in tables:
+                [kind], columns = _sets(text, database, table)
                 name = module.relative_to(source).as_posix()
-                found.add(Writer(name, kind, frozenset(columns)))
+                found[Writer(name, function, kind, frozenset(columns))] += 1
     return found
 
 
@@ -235,12 +274,19 @@ def test_every_write_of_what_a_draft_s_holding_reads_moves_the_state(
     }
     found = writers(SOURCE, database)
     # A row's insertion and its deletion write every column it has.
-    of_concern = {w for w in found if w.kind != "UPDATE" or w.columns & columns_read}
-    assert of_concern == MOVES.keys()
+    of_concern = {w: n for w, n in found.items() if w.kind != "UPDATE" or w.columns & columns_read}
+    assert of_concern == dict.fromkeys(MOVES, 1)
     # What is left writes nothing that is read: a proposal made again names a later release.
-    assert found - of_concern == {
-        Writer("core/store/appdb.py", "UPDATE", frozenset({"release"})),
+    assert {w: n for w, n in found.items() if w not in of_concern} == {
+        Writer("core/store/appdb.py", "AppDB.restate", "UPDATE", frozenset({"release"})): 1,
     }
+
+
+def _more(tmp_path: Path, statement: str) -> Path:
+    package = tmp_path / "source" / "deep"
+    package.mkdir(parents=True)
+    (package / "more.py").write_text(f"def f(db, table):\n    db.execute({statement})\n")
+    return package.parent
 
 
 @pytest.mark.parametrize(
@@ -251,22 +297,63 @@ def test_every_write_of_what_a_draft_s_holding_reads_moves_the_state(
         '"DELETE FROM proposals WHERE id = ?"',
         '"INSERT OR REPLACE INTO proposals (id, at) VALUES (?, ?)"',
         '("UPDATE OR IGNORE proposals"\n " SET proposer = ?")',
-        'f"UPDATE {table} SET value = ?"',
+        '"UPDATE main.proposals SET value = ?"',
+        '\'UPDATE "main" . "proposals" SET value = ?\'',
+        '"UPDATE /* the queue */ proposals SET value = ?"',
+        '"UPDATE -- the queue\\n proposals SET value = ?"',
+        "'UPDATE\"proposals\"SET value = ?'",
+        '"UPDATE[proposals]SET value = ?"',
+        'b"UPDATE proposals SET value = ?".decode()',
+        """f"UPDATE proposals SET value = '{table}'\"""",
     ],
 )
 def test_a_further_writer_is_found(
     tmp_path: Path, database: sqlite3.Connection, statement: str
 ) -> None:
-    package = tmp_path / "source" / "deep"
-    package.mkdir(parents=True)
-    (package / "more.py").write_text(f"def f(db, table):\n    db.execute({statement})\n")
-    if "{" in statement:
-        with pytest.raises(AssertionError, match="not written out"):
-            writers(package.parent, database)
-        return
-    [writer] = writers(package.parent, database)
+    [writer] = writers(_more(tmp_path, statement), database).elements()
     assert writer not in MOVES
-    assert writer.module == "deep/more.py"
+    assert (writer.module, writer.function) == ("deep/more.py", "f")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'f"UPDATE {table} SET value = ?"',
+        'f"UPDATE main.{table} SET value = ?"',
+        '"UPDATE {} SET value = ?".format(table)',
+        '"UPDATE %s SET value = ?" % table',
+        '"UPDATE \\"%s\\" SET value = ?" % table',
+        '"DELETE FROM %(table)s" % {"table": table}',
+        '"UPDATE " + table + " SET value = ?"',
+        '"update " + table + " set value = ?"',
+        '"UPDATE main." + table + " SET value = ?"',
+        '"INSERT INTO " + table + " (id) VALUES (?)"',
+        '"DELETE FROM " + table',
+        '" ".join(["UPDATE", table, "SET value = ?"])',
+        '" ".join(["DELETE", "FROM", table])',
+        '" ".join(["INSERT", "INTO", table, "(id) VALUES (?)"])',
+        '"UPDATE /* the queue */" + table + " SET value = ?"',
+    ],
+)
+def test_a_write_whose_table_is_not_written_out_fails(
+    tmp_path: Path, database: sqlite3.Connection, statement: str
+) -> None:
+    with pytest.raises(AssertionError, match="not written out"):
+        writers(_more(tmp_path, statement), database)
+
+
+def test_a_second_statement_like_one_there_is_counted(
+    tmp_path: Path, database: sqlite3.Connection
+) -> None:
+    [there] = [writer for writer in MOVES if writer.module == "core/store/redaction.py"]
+    source = tmp_path / "source"
+    module = source / there.module
+    module.parent.mkdir(parents=True)
+    text = (SOURCE / there.module).read_text(encoding="utf-8")
+    statement = '"UPDATE proposals SET value = ?, evidence = ? WHERE id = ?"'
+    assert text.count(statement) == 1
+    module.write_text(text.replace(statement, f"{statement} or {statement}"), encoding="utf-8")
+    assert writers(source, database) == {there: 2}
 
 
 # --- What the redactions' ids say -----------------------------------------------------------------
@@ -284,10 +371,15 @@ def _callers(name: str) -> set[str]:
 
 
 def test_no_redaction_is_added_while_a_session_is_open(
-    store: Store, library: Library, imported: str
+    store: Store, library: Library, imported: str, database: sqlite3.Connection
 ) -> None:
     """An erasure alone asks for one, and it is refused; a redaction added and run between two
     reads would leave no trace in the ids that wait."""
+    found = writers(SOURCE, database, "pending_redactions")
+    assert {(w.module, w.function, w.kind): n for w, n in found.items()} == {
+        ("core/store/store.py", "Store.request_redaction", "INSERT"): 1,
+        ("core/store/store.py", "Store.run_pending_redactions", "DELETE"): 1,
+    }
     assert _callers("request_redaction") == {
         "core/store/erasure.py",
         "core/store/store.py",  # ``Store.redact``, which nothing of the server calls
