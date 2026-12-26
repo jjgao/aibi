@@ -255,7 +255,9 @@ def test_redact_only_answers_over_a_withdrawn_release_with_a_damaged_manifest(
     """The release was damaged while live, then withdrawn; no redaction waits."""
     fx.publish(server.store, WITHOUT)
     damaged = fx.publish(server.store, HELD)
-    server.store.blobs.path(hex_of(damaged)).write_bytes(b"damaged")
+    blob = server.store.blobs.path(hex_of(damaged))
+    blob.chmod(0o644)
+    blob.write_bytes(b"damaged")
     server.store.withdraw("lib", 2, fx.ADA)
     server.store._manifests.clear()  # pyright: ignore[reportPrivateUsage]
     response = server.post("/operator/datasets/lib/erase", AGAIN)

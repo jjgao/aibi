@@ -1617,6 +1617,7 @@ def _damage(store: Store, manifest: str, how: str = "corrupt") -> None:
     symlink leads to the blob's own bytes, so that only its being a link is wrong."""
     path = store.blobs.path(hex_of(manifest))
     if how == "corrupt":
+        path.chmod(0o644)
         path.write_bytes(b"damaged")
     else:
         moved = store.root / "moved"
@@ -1707,7 +1708,9 @@ def test_a_damaged_live_manifest_stops_no_redaction_in_a_running_store(
     """It was read when it was published, and is kept."""
     query, _ = _waits_on_a_reader(store, library)
     live = store.labels("lib")[-1].manifest
-    store.blobs.path(hex_of(live)).write_bytes(b"damaged")
+    blob = store.blobs.path(hex_of(live))
+    blob.chmod(0o644)
+    blob.write_bytes(b"damaged")
     reader = store.pin()
     reader.add(hex_of(live))
     query.release()
