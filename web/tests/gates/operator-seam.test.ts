@@ -20,7 +20,7 @@ import path from "node:path";
 import ts from "typescript";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { OPERATOR_READS as READ_PATHS, operatorShapesOf, renderOperatorShapes, renderShapes, ShapeError } from "../../scripts/generate-shapes.mjs";
+import { OPERATOR_READS as READ_PATHS, OPERATOR_WRITES as WRITE_PATHS, operatorShapesOf, renderOperatorShapes, renderShapes, ShapeError } from "../../scripts/generate-shapes.mjs";
 import * as table from "../../src/api/generated/operator-shapes";
 import { OPERATIONS, type Shape, SHAPES } from "../../src/api/generated/shapes";
 import { check, type Checked, WEB } from "./program";
@@ -229,7 +229,10 @@ describe("(c) the operator's table (D462)", () => {
     ]);
     expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
-    expect(new Set([...named, ...Object.values(table.OPERATOR_READS)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
+    // The writes (D464): each a POST, with the one status whose body says it was done.
+    expect([...WRITE_PATHS]).toEqual([["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"]]);
+    expect(table.OPERATOR_WRITES).toEqual({ reject: { status: 200, component: "Rejected" } });
+    expect(new Set([...named, ...Object.values(table.OPERATOR_READS), ...Object.values(table.OPERATOR_WRITES).map((write) => write.component)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
   });
 
   it("is frozen through and through, and its closed words are the enums of its table", () => {
@@ -253,7 +256,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(11);
+    expect(COMPONENTS).toHaveLength(12);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -266,7 +269,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(9);
+    expect(own).toHaveLength(10);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));
@@ -274,6 +277,7 @@ describe("(c) the operator's table (D462)", () => {
     expect(renderOperatorShapes(DOCUMENT)).toBe(readFileSync(path.join(WEB, "src/api/generated/operator-shapes.ts"), "utf8"));
   });
 
+  const WRITE = ["paths", "/operator/datasets/{dataset}/proposals/{proposal}/reject", "post"];
   const RESPONSES = ["paths", "/operator/datasets", "get", "responses"];
   it.each([
     ["another operation at a read's path", ["paths", "/operator/datasets", "get", "operationId"], "all_datasets"],
@@ -284,6 +288,10 @@ describe("(c) the operator's table (D462)", () => {
     ["a member whose schema the walk cannot check", ["components", "schemas", "LabelState", "properties", "manifest"], { type: "string", format: "digest" }],
     ["a record left open", ["components", "schemas", "LabelState", "additionalProperties"], { type: "string" }],
     ["a word read fail-closed, which this door does not read", ["components", "schemas", "LabelState", "properties", "status"], { $ref: "#/components/schemas/Severity" }],
+    ["another operation at a write's path", [...WRITE, "operationId"], "accept"],
+    ["a write's refusal of another component", [...WRITE, "responses", "409", "content", "application/json", "schema"], { $ref: "#/components/schemas/Rejected" }],
+    ["a write with no 200", [...WRITE, "responses"], {}],
+    ["a write's answer whose member the walk cannot check", ["components", "schemas", "Rejected", "properties", "proposal"], { type: "integer", multipleOf: 2 }],
   ])("refuses to generate for %s", (_case, at, value) => {
     expect(() => operatorShapesOf(changed(at, value))).toThrow(ShapeError);
   });
@@ -298,6 +306,7 @@ describe("(c) the operator's table (D462)", () => {
     for (const [at, value] of [
       [["components", "schemas", "LabelState", "required"], ["label"]],
       [["components", "schemas", "LabelState", "properties", "status", "enum"], ["published"]],
+      [["components", "schemas", "Rejected", "required"], ["dataset"]],
     ] as const) {
       expect(JSON.stringify(operatorShapesOf(changed(at, value)))).not.toBe(before);
     }
