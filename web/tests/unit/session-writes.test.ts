@@ -16,6 +16,9 @@
  * with a change too large to list, or without its flags, offered; a copy, a proxy, another dataset's or an
  * earlier unlock's answer taken; a session not of the state it is given with; a reason told for another.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { boxText, isServerNumber, readText, ServerText, textOf } from "../../src/api/box";
@@ -149,14 +152,14 @@ const FULL = listingOf({
   accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
 });
 
-type Path = readonly (string | number)[];
+type At = readonly (string | number)[];
 
 /** Every leaf of a JSON value, by its path. */
-function leaves(value: unknown, at: Path = []): Path[] {
+function leaves(value: unknown, at: At = []): At[] {
   return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, member]) => leaves(member, [...at, Array.isArray(value) ? Number(key) : key])) : [at];
 }
 
-const without = (path: Path): string => path.map((step) => (typeof step === "number" ? "[]" : step)).join(".");
+const without = (at: At): string => at.map((step) => (typeof step === "number" ? "[]" : step)).join(".");
 
 /** The paths a shape of the generated table has, a JSON value's as one, a list's as its elements'. */
 function shaped(shape: Shape, at = "", optional = false): { readonly path: string; readonly optional: boolean; readonly shape: Shape }[] {
@@ -179,7 +182,7 @@ function shaped(shape: Shape, at = "", optional = false): { readonly path: strin
 }
 
 /** A copy of a value with the member at a path replaced, or left out. */
-function put(value: unknown, path: Path, by: { readonly to: unknown } | null): unknown {
+function put(value: unknown, path: At, by: { readonly to: unknown } | null): unknown {
   const [step, ...rest] = path;
   if (step === undefined) {
     return by?.to;
@@ -406,6 +409,33 @@ describe("the bounds of one confirmation", () => {
     expect(await made(65_537)).toEqual({ kind: "not-offered", why: "not-whole" });
     given.state = () => reply(200, stateJson({ session: { ...SESSION, opened_by: "o".repeat(65_537) } }));
     expect(prepareTakeOver(await readState())).toEqual({ kind: "not-offered", why: "not-whole" });
+  });
+});
+
+describe("a listing the server gives in more than one page", () => {
+  /** A constant of the server's `limits.py`: a product of whole numbers and their powers. */
+  function limit(name: string): number {
+    const text = readFileSync(path.join(import.meta.dirname, "../../../server/src/aibi/core/schema/limits.py"), "utf8");
+    const written = new RegExp(`^${name} = ([0-9_* ]+)$`, "mu").exec(text)?.[1] ?? "none";
+    const powers = written.replaceAll("_", "").split(" * ").map((factor) => factor.split("**").map(Number));
+    return powers.reduce((product, [base = Number.NaN, power = 1]) => product * base ** power, 1);
+  }
+
+  it("is over a confirmation's bounds too, so that asking for the next page would offer no discard: the longest listing within them is less than one page", () => {
+    const [bytes, items] = [limit("MAX_CHANGES_BYTES"), limit("MAX_CHANGES_ITEMS")];
+    expect([bytes, items]).toEqual([6_291_456, 5_000]);
+    expect(CHANGES_MAX).toBeLessThan(items);
+    // The longest a code point is as JSON, and the longest a number the server gives is; every value one of
+    // them, every change with every member, each of the texts within the bound and those of the changes besides.
+    const longest = Math.max(...["\u0001", "\u2028", "\u{1f333}", '"', "\\", "\ud800"].map((one) => Buffer.byteLength(JSON.stringify(one)) - 2));
+    const number = -1.7976931348623157e308;
+    const values = { value: Array.from({ length: VALUES_MAX }, () => number) };
+    const full = curated({ inferred: { value: 0 }, evidence: "" });
+    const tombstone = { version: Number.MAX_SAFE_INTEGER, inferred: { value: 0 } };
+    const one = change({ happened: "tombstone", kind: "relationship", before: { value: 0, entry: full }, after: { value: 0, entry: full }, tombstone_before: tombstone, tombstone_after: tombstone });
+    const all = Buffer.byteLength(JSON.stringify([values, ...Array.from({ length: CHANGES_MAX }, () => one)])) + longest * POINTS_MAX;
+    expect(longest).toBe(6);
+    expect(all).toBeLessThan(bytes);
   });
 });
 
