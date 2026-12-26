@@ -1183,7 +1183,7 @@ export const HELPERS: readonly Helper[] = [
   {
     module: "src/layout/Block.tsx",
     reason:
-      "A text that holds line feeds, in a block of its own (D462): `Text`, `Ref` and `Segments` in a border, with no word of the page's; R83 to R85, R96 and R98 show their texts through it, and `tests/unit/operator-sweep.test.tsx` and `e2e/marks.spec.ts` hold it at every position of the operator's answers.",
+      "A text that holds line feeds, in a block of its own (D462): `Text`, `Ref` and `Segments` in a border, a group with one of two fixed names for a screen reader (`text from the data`, `message with text from the data`) and no other word of the page's; R42a, R70, R83 to R85, R96 and R98 show their texts through it, and `tests/unit/operator-sweep.test.tsx` and `e2e/marks.spec.ts` hold it at every position of the operator's answers.",
   },
   {
     module: "src/builder/model.ts",

@@ -2,10 +2,13 @@
  *
  * **Data is told from the page's words by a mark on every line it takes, never by its words or its
  * place alone** (D462): a text from data may spell any line the page writes, and with its line feeds
- * kept it may stand where that line would. So `.data` has a background of its own, on each of its
- * lines (`clone`), and where the browser takes backgrounds away (forced colours) a border on each.
- * Nothing the page says has either. A text on it has a contrast of 4.5:1 or more: black, and each
- * colour the screens set.
+ * kept it may stand where that line would. So `.data` has a line under it and a background of its own,
+ * on each of its lines (`clone`). The line is what holds on paper, where a browser prints no
+ * background, and has 3:1 or more against the page, the background and a block; it is grey and solid,
+ * and a link's own is the browser's, in the link's colour. Where the browser takes the colours away
+ * (forced colours) the text has a border on all four sides. Nothing the page says has any of the
+ * three. A text on the background has a contrast of 4.5:1 or more: black, and each colour the
+ * screens set.
  *
  * It keeps its tabs and line feeds (`pre-wrap`: `a\nb` and `a b`, ` x` and `x`, look apart), and a text
  * with no place to break breaks anywhere rather than widen the page. An escaped run is boxed apart
@@ -17,6 +20,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background-color: #e6eefb;
+  border-bottom: 1px solid #767676;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }

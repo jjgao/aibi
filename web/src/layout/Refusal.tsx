@@ -9,15 +9,16 @@
  * with its `Population`). `WITHHELD_UNDER_K`
  * (§8.4, D353) is led by fixed words: the output is withheld under the disclosure setting its
  * message names, no value is shown, and its alternatives (`count_cohort` and the disclosed
- * analyses) are offered instead, never run.
+ * analyses) are offered instead, never run. A code, a path, a message, an alternative or a limit's
+ * name that holds a line feed stands in a block of its own (`Block.tsx`, D462), on the public screens too,
+ * which share this module; one that holds none stands in its line.
  */
 import { Fragment, type ReactElement } from "react";
 
 import { type BoxedRefusals, kindOf, Num, type Refused, RetryAfter } from "../api";
+import { Lined, Message } from "./Block";
 import { keyOf } from "./key";
 import { Counted } from "./Population";
-import { Segments } from "./Segments";
-import { Ref } from "./Text";
 
 /** A refusal, as the typed answers give it. */
 export type BoxedRefusal = BoxedRefusals[number];
@@ -43,7 +44,7 @@ export function Refusal({ value }: { readonly value: BoxedRefusal }): ReactEleme
     <div role="listitem" className={withheld ? "refusal withheld" : "refusal"}>
       {withheld ? <p className="withheld">{WITHHELD}</p> : null}
       <p>
-        <Ref value={value.code} /> at {value.path === null ? DOCUMENT_LEVEL : <Ref value={value.path} />}: <Segments value={value.message} />
+        <Lined value={value.code} whole /> at {value.path === null ? DOCUMENT_LEVEL : <Lined value={value.path} whole />}: <Message value={value.message} lined />
       </p>
       {alternatives.length === 0 ? null : (
         <div className="alternatives">
@@ -53,7 +54,7 @@ export function Refusal({ value }: { readonly value: BoxedRefusal }): ReactEleme
               <Fragment key={keyOf(index)}>
                 {index === 0 ? null : ", "}
                 <span role="listitem">
-                  <Segments value={[alternative]} />
+                  <Message value={[alternative]} lined />
                 </span>
               </Fragment>
             ))}
@@ -62,7 +63,7 @@ export function Refusal({ value }: { readonly value: BoxedRefusal }): ReactEleme
       )}
       {value.limit === undefined ? null : (
         <p className="limit">
-          Limit: <Ref value={value.limit.name} />, at most <Num value={value.limit.max} />.
+          Limit: <Lined value={value.limit.name} whole />, at most <Num value={value.limit.max} />.
         </p>
       )}
       {counts.length === 0 ? null : (

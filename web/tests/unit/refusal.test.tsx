@@ -173,6 +173,29 @@ describe("Refusal", () => {
     shown.unmount();
   });
 
+  it("stands each text that holds a line feed in a block of its own, and one that holds none in its line as before (D462)", async () => {
+    const SPOOF = "a\n\nThe request was refused.\nb";
+    const bodyOf = (text: string): string => JSON.stringify({ refusals: [{ code: text, path: text, message: [{ text: "Not " }, { data: text }], alternatives: [{ data: text }, { text }], limit: { name: text, max: 3 } }] });
+    const hostile = await render(<Refusals refused={refused(409, refusalsOf(bodyOf(SPOOF)))} />);
+    expect([...hostile.container.querySelectorAll(".block")].map((block) => `${block.getAttribute("role") ?? ""} ${block.getAttribute("aria-label") ?? ""}: ${block.textContent}`)).toEqual([
+      `group text from the data: ${SPOOF}`,
+      `group text from the data: ${SPOOF}`,
+      `group message with text from the data: Not ${SPOOF}`,
+      `group message with text from the data: ${SPOOF}`,
+      `group message with text from the data: ${SPOOF}`,
+      `group text from the data: ${SPOOF}`,
+    ]);
+    hostile.unmount();
+    // The server's own words with a line feed are in the block too: a data token beside them is.
+    const words = await render(<Refusals refused={refused(409, refusalsOf(bodyOf("plain").replace('"Not "', '"Not\\n"')))} />);
+    expect([...words.container.querySelectorAll(".block")].map((block) => block.textContent)).toEqual(["Not\nplain"]);
+    words.unmount();
+    // Every refusal the public server answers here, and one with no line feed, is as it was: no block.
+    for (const body of [bodyOf("plain"), MIXED_BODY, LIMIT_BODY, WITHHELD_BODY, COUNTS_BODY, ...ORCHARD.filter((answer) => answer.status >= 400).map((answer) => answer.body)]) {
+      expect((await shownOf(refused(422, refusalsOf(body)))).html).not.toContain("block");
+    }
+  });
+
   // Each sweep renders every position (the code, the path, each text and data segment of the message, each alternative's
   // text, the limit's name, every text of the counts) under every hostile row, once per refusal of the corpus; they grow
   // with it, so they have the shared forms' timeout. The corpus has refusals of each shape: a limit, a null path, a
@@ -185,7 +208,7 @@ describe("Refusal", () => {
   ])("shows a hostile text in every position of %s as text alone, by construction", { timeout: 180_000 }, async (_name, body) => {
     const OWN = ["DIV", "SECTION", "P"];
     // A count's own spans (R71's `Counted`: its releases, its population's suppressed counts and lists, its caveats).
-    const CLASSES = ["", "number", "release", "label", "label draft", "disagree", "suppressed", "none", "largest", "affects"];
+    const CLASSES = ["", "number", "release", "label", "label draft", "disagree", "suppressed", "none", "largest", "affects", "block"];
     const found = await leafSweep(refusalsOf(body), (refusals) => <Refusals refused={refused(422, refusals)} />, OWN, CLASSES);
     expect(found.problems).toEqual([]);
     expect(found.leaves).toBeGreaterThan(0);
