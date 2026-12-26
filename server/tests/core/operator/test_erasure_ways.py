@@ -241,3 +241,17 @@ def test_a_release_whose_links_cannot_be_read_is_refused_after_the_uploads_are_d
     assert "link registry is incomplete" in response.text
     assert "every upload of the dataset is deleted, later ones included" in response.text
     assert (kept.exists(), server.store.db.upload_pending("lib")) == (False, False)
+
+
+def test_redact_only_answers_over_a_withdrawn_release_with_a_damaged_manifest(
+    server: Server,
+) -> None:
+    """The release was damaged while live, then withdrawn; no redaction waits."""
+    fx.publish(server.store, WITHOUT)
+    damaged = fx.publish(server.store, HELD)
+    server.store.blobs.path(hex_of(damaged)).write_bytes(b"damaged")
+    server.store.withdraw("lib", 2, fx.ADA)
+    server.store._manifests.clear()  # pyright: ignore[reportPrivateUsage]
+    response = server.post("/operator/datasets/lib/erase", AGAIN)
+    assert response.status_code == 200, response.text
+    assert response.json()["redacted"] is True

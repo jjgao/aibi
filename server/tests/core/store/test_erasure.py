@@ -1609,6 +1609,87 @@ def test_the_uploads_go_before_the_link_registry_is_drained(
     assert not store.db.upload_pending("lib")
 
 
+def _damage(store: Store, manifest: str) -> None:
+    """Corrupt the manifest's blob, and drop what the store keeps of it, as a restart would."""
+    store.blobs.path(hex_of(manifest)).write_bytes(b"damaged")
+    store._manifests.clear()  # pyright: ignore[reportPrivateUsage]
+
+
+def _waits_on_a_reader(store: Store, library: Library) -> tuple[Pin, str]:
+    """An erasure whose redaction a reader of release 1 holds off; release 1's manifest."""
+    _note(store, {"member": KEY})
+    _without_the_member(store, library)
+    query = _reader(store)
+    assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+    return query, store.labels("lib")[0].manifest
+
+
+def test_the_store_opens_over_a_damaged_withdrawn_manifest_and_redacts(
+    tmp_path: Path, library: Library
+) -> None:
+    root = tmp_path / "data"
+    store = Store(root)
+    with store.pin() as pin:
+        built = store.import_release(
+            pin, "lib", library.descriptors(), library.sources(), library.layouts
+        )
+        store.publish("lib", built.manifest.hash, "operator:ada")
+    _, withdrawn = _waits_on_a_reader(store, library)
+    _damage(store, withdrawn)
+    store.close()  # with the reader still there, as a process that ends
+    reopened = Store(root)
+    try:
+        assert not reopened.waiting_redactions("lib")
+        assert _details(reopened, "note") == [{"member": MARK}]
+    finally:
+        reopened.close()
+
+
+@pytest.mark.parametrize("error", ["corrupt", "unparsable"])
+def test_a_damaged_withdrawn_manifest_holds_a_redaction_while_anything_not_live_is_pinned(
+    store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    """A pin of a live release holds nothing off; one of a blob no live release references does,
+    since the damaged manifest may reference it."""
+    query, withdrawn = _waits_on_a_reader(store, library)
+    only_withdrawn = store.manifest(withdrawn).blobs() - store.referenced()
+    live = store.labels("lib")[-1].manifest
+    if error == "corrupt":
+        _damage(store, withdrawn)
+    else:
+        real = store.manifest
+
+        def unparsable(manifest: str) -> Any:
+            if manifest == withdrawn:
+                raise ValueError("not a manifest")
+            return real(manifest)
+
+        monkeypatch.setattr(store, "manifest", unparsable)
+    other, reader = store.pin(), store.pin()
+    other.add(sorted(only_withdrawn)[0])
+    reader.manifest(live)
+    query.release()
+    assert store.waiting_redactions("lib")
+    other.release()
+    assert not store.waiting_redactions("lib")  # the live release's reader holds nothing off
+    assert _details(store, "note") == [{"member": MARK}]
+    reader.release()
+
+
+def test_a_damaged_live_manifest_stops_no_redaction_in_a_running_store(
+    store: Store, library: Library, imported: str
+) -> None:
+    """It was read when it was published, and is kept."""
+    query, _ = _waits_on_a_reader(store, library)
+    live = store.labels("lib")[-1].manifest
+    store.blobs.path(hex_of(live)).write_bytes(b"damaged")
+    reader = store.pin()
+    reader.add(hex_of(live))
+    query.release()
+    assert not store.waiting_redactions("lib")
+    reader.release()
+
+
 def test_erasure_holds_the_store_s_lock_from_its_checks_to_its_withdrawals(
     store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

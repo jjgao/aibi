@@ -884,7 +884,10 @@ class Store:
 
     def _holds(self, manifest: str, live: Collection[str]) -> bool:
         """Whether a pin holds the manifest, or a blob it references that is not among ``live``
-        (``referenced``, worked out once for all the manifests a run asks of)."""
+        (``referenced``, worked out once for all the manifests a run asks of). What a corrupt or
+        unparsable manifest references is not known, so it is held while anything is pinned that
+        is not among ``live``: a redaction then waits no less than for the manifest whole, and at
+        the opening, with nothing pinned, it runs."""
         digest = hex_of(manifest)
         if digest in self.pinned:
             return True
@@ -892,6 +895,8 @@ class Store:
             referenced = self.manifest(manifest).blobs()
         except MissingBlobError:
             return False
+        except (CorruptBlobError, ValueError):
+            return any(blob not in live for blob in self.pinned)
         return any(blob in self.pinned and blob not in live for blob in referenced)
 
 
