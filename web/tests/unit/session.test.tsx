@@ -6,9 +6,10 @@
  *
  * Mutants: a take-over offered for the session this page holds, or beside a state of before a write; a discard
  * offered without the hold, beside changes of before a write, with more pages, or with a change not listed; a
- * word that calls the draft published, or hidden from readers; a reason or a way left out, or another's; a
- * confirmation headed by what stands beside it; the focus left behind, or not given back at Cancel; a button
- * that sends what no confirmation showed; a hold said that a refusal has ended.
+ * word that calls the draft published, or hidden from readers; a reason or a way left out, or another's, or
+ * what waits for the session left out beside the way to end it; a confirmation headed by what stands beside it;
+ * the focus left behind, or not given back at Cancel; a button that sends what no confirmation showed; a hold
+ * said that a refusal has ended.
  */
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -19,7 +20,7 @@ import { fates } from "../../src/api/writes";
 import { AGAIN, Fates, WORDS as FATE } from "../../src/operator/Fate";
 import { Discard, NO_DISCARD, NO_TAKE_OVER, SessionActs, WORDS } from "../../src/operator/Session";
 import { ACTIONS, SAID } from "../../src/operator/Sure";
-import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
+import { CLI_WAYS, WAITS, WORDS as WAYS } from "../../src/operator/Ways";
 import { bare, buttons, HANDLE, holding as holds, press, refusal, reply, said, type Server, server } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { answers, change, digest, ENDED, holding, type Listing, listingOf, readListing, readState, SESSION, type State, stateJson, takeOver } from "./session-support";
@@ -175,15 +176,18 @@ describe("a session on the page", () => {
     };
     const { state, listing } = await holding();
     given.listing = () => reply(200, JSON.stringify(listingOf({ next: { state: digest("c"), start: 1 } })));
-    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD.more) + way("discard"));
+    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD.more + WAITS) + way("discard"));
     given.listing = () => reply(200, JSON.stringify(listingOf({ changes: [{ descriptor: "t", pointer: "/x", happened: "changed", too_large: 7_000_000 }] })));
-    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD["not-whole"]) + way("discard"));
+    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD["not-whole"] + WAITS) + way("discard"));
+    // As many changes as it lists, or the server counts others.
+    given.listing = () => reply(200, JSON.stringify(listingOf({ total: 2 })));
+    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD["not-whole"] + WAITS) + way("discard"));
     // Over the bound of a confirmation, which is known once it is prepared: the button stands.
     given.listing = () => reply(200, JSON.stringify(listingOf({ cells: Array.from({ length: 3 }, () => "c".repeat(60_000)) })));
     const over = await render(<Discard listing={await readListing(state)} />);
     await open(over.container, DISCARD);
     expect(alert(over.container)).toBe(NO_DISCARD["not-whole"]);
-    expect(said(over.container)).toContain(way("discard"));
+    expect(said(over.container)).toContain(bare(WAITS) + way("discard"));
     over.unmount();
     // Another draft, or another session: not this page's to end.
     for (const other of [{ draft: digest("e") }, { session: 4 }]) {

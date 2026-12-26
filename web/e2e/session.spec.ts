@@ -508,7 +508,9 @@ for (const start of ["the command line opened it, and the page took it over", "t
     await askDiscard(page).click();
     await expect(page.getByText("The draft's changes are more than this page shows for one confirmation")).toBeVisible();
     await expect(sendDiscard(page)).toHaveCount(0);
-    const commands = await commandsOf(changes(page).locator('section[aria-label="discard"]'));
+    const elsewhere = changes(page).locator('section[aria-label="discard"]');
+    await expect(elsewhere.getByText("Imports into this dataset and withdrawals of its releases wait until the session ends.")).toBeVisible();
+    const commands = await commandsOf(elsewhere);
     expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session discard"]);
     follow(commands);
     expect((await stateOf(request, origin)).session).toBeNull();

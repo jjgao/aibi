@@ -9,7 +9,8 @@
  * then said, with what is not known of it: whether another has taken it over since. A discard, where this page
  * holds the session at the draft the listing is of, and all of it can be shown. Neither, beside an answer
  * asked for before a write to the dataset ended. Where one is not offered the page says why and what to do,
- * and takes every command it names from one table (`Ways.tsx`).
+ * and takes every command it names from one table (`Ways.tsx`); where the page will not offer a discard at all,
+ * it says beside that way what waits until the session ends.
  *
  * **What is never said** is that a draft is published, or that it is hidden: a reader who asks for it
  * (`@draft`, §12.3) reads it.
@@ -22,7 +23,7 @@ import { Lined } from "../layout/Block";
 import { Behind, useBehind, useHeld } from "./Fate";
 import { Heading, Press } from "./Focus";
 import { Sure } from "./Sure";
-import { Way } from "./Ways";
+import { WAITS, Way } from "./Ways";
 
 type State = Parameters<typeof prepareTakeOver>[0];
 type Listing = Parameters<typeof prepareDiscard>[0];
@@ -46,7 +47,8 @@ export const NO_TAKE_OVER = {
   behind: "Not offered: a write to this dataset has been sent since this was asked for. Read the dataset again, and take the session over from there.",
 } as const satisfies Readonly<Record<NotOffered<"take_over">["why"], string>>;
 
-/** Why a discard is not offered: fixed. `more` and `not-whole` are followed by the way at the command line. */
+/** Why a discard is not offered: fixed. `more` and `not-whole` are followed by what waits until the session
+ * ends and the way at the command line. */
 export const NO_DISCARD = {
   "not-whole": "The draft's changes are more than this page shows for one confirmation, or a part of them cannot be shown whole, so it does not offer to discard them.",
   more: "This page has not read all of the draft's changes, so it does not offer to discard them.",
@@ -143,13 +145,24 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
     </>
   );
 }
+/** Where the page cannot offer a discard whatever is read again: what waits for the session, and the way to end
+ * it at the command line. */
+function Elsewhere(): ReactElement {
+  return (
+    <>
+      <p>{WAITS}</p>
+      <Way to="discard" />
+    </>
+  );
+}
+
 
 /** Why a discard is not offered, and what to do. */
 function NoDiscard({ why }: { readonly why: NotOffered<"discard">["why"] }): ReactElement {
   return (
     <>
       <p role="alert">{NO_DISCARD[why]}</p>
-      {why === "more" || why === "not-whole" ? <Way to="discard" /> : null}
+      {why === "more" || why === "not-whole" ? <Elsewhere /> : null}
     </>
   );
 }
@@ -186,7 +199,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
       {known !== null ? (
         <>
           <p className="state">{NO_DISCARD[known]}</p>
-          <Way to="discard" />
+          <Elsewhere />
         </>
       ) : (
         <Ask

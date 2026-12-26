@@ -15,6 +15,10 @@ export const CLI_WAYS = {
   list: ["aibi changes"],
 } as const;
 
+/** What waits while a session is open: said beside each open session, and beside the way to end one at the
+ * command line (D462). */
+export const WAITS = "Imports into this dataset and withdrawals of its releases wait until the session ends.";
+
 /** The words around them: fixed. */
 export const WORDS = {
   change: "To change the draft, take the session over from the command line:",

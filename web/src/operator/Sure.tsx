@@ -105,7 +105,7 @@ export const SAID = {
   same: "the same",
   "takes-over":
     "Whoever holds the session now can no longer change, publish or discard it. The draft stays as it is. If this page locks, is closed or is reloaded, it loses its hold and the session stays open.",
-  ends: "The session ends. The draft is never published, and its contents are deleted. The audit trail keeps that it was changed, and where. This cannot be undone. The proposals accepted in it stay open.",
+  ends: "The session ends. The draft is never published, and its contents are deleted. The audit trail keeps that it was changed, and where. This cannot be undone. The proposals accepted in it stay open, and nothing else that is not listed here is lost.",
 } as const satisfies Readonly<Record<Word, string>>;
 
 /** The button of each write, and what is said while it is out: fixed. */

@@ -21,6 +21,7 @@ import { Lined } from "../layout/Block";
 import { Paged } from "./Paged";
 import { SessionActs } from "./Session";
 
+import { WAITS } from "./Ways";
 /** A dataset's state, as its own read and the list's give it. */
 export type State = ReadAnswer<"dataset_state">;
 
@@ -33,7 +34,7 @@ export const WORDS = {
   noQueue: "Without one there is no curation queue.",
   noReleases: "No release.",
   noSession: "No open session.",
-  waits: "Imports into this dataset and withdrawals of its releases wait until the session ends.",
+  waits: WAITS,
   queue: "Queue",
   queueAt: "Queue as of release @",
   unknown: "status not known to this page:",
