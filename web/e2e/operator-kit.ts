@@ -90,6 +90,8 @@ export interface Shown {
   readonly codes: string;
   readonly reason: string;
   readonly what: string;
+  /** Why a write was not made or not sent. */
+  readonly why: string;
   readonly holds: string;
   readonly decoded: string;
 }
@@ -127,9 +129,28 @@ export async function run(
     codes: await read("codes"),
     reason: await read("reason"),
     what: await read("what"),
+    why: await read("why"),
     holds: await read("holds"),
     decoded: await read("decoded"),
   };
+}
+
+/** Whether the page's client holds the open session of the dataset last asked for, read from its state now
+ * (D465): `yes` or `no`. */
+export async function held(page: Page): Promise<string> {
+  const found = await run(page, "held");
+  expect(found.kind).toBe("held");
+  return found.holds;
+}
+
+/** Expect the browser to abandon a listing of a draft's changes, as it may any operator answer
+ * (`expectOperator`): each names the draft it is of, which no test knows before. */
+export function listings(watcher: Watcher, context: BrowserContext): void {
+  context.on("request", (request) => {
+    if (/^\/operator\/datasets\/[a-z0-9_]+\/session\/changes$/u.test(new URL(request.url()).pathname)) {
+      watcher.expect(request.url(), "failed");
+    }
+  });
 }
 
 export interface Recorded {
