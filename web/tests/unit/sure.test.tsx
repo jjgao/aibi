@@ -7,15 +7,18 @@
  * out; `onClose` told that a cancelled write was sent, or called for one that was not; a write put in the
  * place of another that keeps its state; a reason not said, or left from the press before; the button's focus
  * lost after one; a part with no name, or another's; a box that names another item than it holds; the evidence
- * in its line.
+ * in its line; a word of what happened given to another change; a sentence left out of what a take-over or a
+ * discard does, or of what is told of either once the page has locked.
  */
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Group, Item, Prepared } from "../../src/api/writes";
 import { boxText } from "../../src/api/box";
+import { OPERATOR_VOCABULARIES } from "../../src/api/generated/operator-shapes";
 import { fates } from "../../src/api/writes";
 import { wholeJson, wholeText } from "../../src/api/text";
+import { TOLD as LOCKED } from "../../src/operator/LockedFate";
 import { ACTIONS, LABELS, SAID, Sure, TITLES, UNSENT, WORDS } from "../../src/operator/Sure";
 import { bare, boxed, buttons, press, proposal, queueJson, queueOf, ready, REJECTED, reply, said, server, settle } from "./operator-support";
 import { render } from "./render";
@@ -39,6 +42,81 @@ function inOrder(text: string, parts: readonly string[]): void {
     from = at + bare(part).length;
   }
 }
+
+/**
+ * What a person must be told of a take-over and of a discard, as D465 and D463 have it, each sentence with what it
+ * is for: written from the two rows, and never from the tables it holds. A word or a sentence changed there is
+ * changed here by hand, with the row.
+ */
+const MUST = {
+  /** What happened to a member, of the draft against the release (D463's five, each its own). */
+  happened: {
+    added: "added", // The draft has it, and the release has not.
+    removed: "removed", // The release has it, and the draft has not.
+    changed: "its value is changed",
+    curation: "its value is the same, and its curation entry is not",
+    tombstone: "nothing but its tombstone differs",
+  },
+  effects: {
+    "takes-over": [
+      "Whoever holds the session now can no longer change, publish or discard it.",
+      "The draft stays as it is.",
+      "If this page locks, is closed or is reloaded, it loses its hold and the session stays open.",
+    ],
+    ends: [
+      "The session ends.",
+      "The draft is never published, and its contents are deleted.",
+      "The audit trail keeps that it was changed, and where.",
+      "This cannot be undone.",
+      // After a discard the accepted proposals are open again, and nothing else that is not listed is lost (D463).
+      "The proposals accepted in it stay open, and nothing else that is not listed here is lost.",
+    ],
+  },
+  /** After a lock: the operation and its state in fixed words, with what to do where nothing is known. */
+  locked: {
+    take_over: {
+      interrupted: ["A take-over of a session was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on."],
+      unknown: ["Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again, and take the session over again before you go on."],
+      // The lock dropped the hold the write had made.
+      done: ["A take-over of a session sent before this page locked was made.", "The lock ended this page's hold: to go on with the session, take it over again."],
+      refused: ["The server refused a take-over of a session sent before this page locked, so it was not made."],
+      gone: ["The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open."],
+      "not-made": ["A take-over of a session was not made: the server refused this page's request before it did anything."],
+      unsent: ["A take-over of a session was not sent: this page locked first."],
+    },
+    discard: {
+      // The request can still arrive and end the session, and taking it over is how to go on with it.
+      interrupted: ["A discard of a session was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again.", "If the session is still open, the request can still arrive and end it; to go on with it, take it over."],
+      unknown: ["Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again.", "If the session is still open, the request can still arrive and end it; to go on with it, take it over."],
+      done: ["A discard sent before this page locked was made: the session was ended and its draft discarded."],
+      refused: ["The server refused a discard of a session sent before this page locked, so nothing was discarded."],
+      gone: ["The server refused a discard sent before this page locked, so nothing was discarded: the session or what its draft changed was no longer what this page showed, or no session was open."],
+      "not-made": ["A discard of a session was not made: the server refused this page's request before it did anything."],
+      unsent: ["A discard of a session was not sent: this page locked first."],
+    },
+  },
+} as const;
+
+describe("what is said of a take-over and of a discard", () => {
+  it("each of the five words of a change is its own, and the listing's vocabulary has no other", () => {
+    expect([...OPERATOR_VOCABULARIES["DraftChange.happened"]].sort()).toEqual(Object.keys(MUST.happened).sort());
+    for (const [word, text] of Object.entries(MUST.happened)) {
+      expect(SAID[word as keyof typeof MUST.happened], word).toBe(text);
+    }
+  });
+
+  it("each says all of what it does, and once the page has locked all of what became of it", () => {
+    for (const [effect, sentences] of Object.entries(MUST.effects)) {
+      expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
+    }
+    for (const operation of ["take_over", "discard"] as const) {
+      expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
+      for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
+        expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
+      }
+    }
+  });
+});
 
 describe("the confirmation of a write", () => {
   it("R80: a write shows every part of what it would do, uncut, before the one button that sends it, and is sent by that press alone, once", async () => {
