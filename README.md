@@ -152,8 +152,9 @@ pack 0.3.0, accept them with `aibi session open <dataset>`,
 `aibi session accept <dataset> <proposal id>...` (the ids are listed by `aibi queue <dataset>`; read
 each proposal's evidence with `aibi --json queue <dataset>` before accepting, since the plain listing
 omits it and the evidence says that PFS and DSS are unusable until an event coding is declared, that the
-clock and entry are undeclared, and that a proposal may be stale) and
-`aibi session publish <dataset>`, and
+clock and entry are undeclared, and that a proposal may be stale), list what the draft changes and
+which proposals a publish accepts with `aibi changes <dataset>`, and publish what was listed with
+`aibi session publish <dataset> --state <the state it printed>`;
 `survival.km` and `survival.cox` then run through
 `run_analysis` (MCP or `POST /api/tools/run_analysis`; a view names its endpoint when two are usable).
 Survival does not run in the web app: its builder makes only `summary.distribution`, and survival is
