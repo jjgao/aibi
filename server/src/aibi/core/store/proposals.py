@@ -49,7 +49,7 @@ open session's draft are read and pinned under the store's lock.
 
 import hashlib
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -309,17 +309,24 @@ def holding(
 
 
 def held(
-    store: Store, dataset: str, draft: Sequence[Descriptor], decided: Sequence[int]
+    store: Store,
+    dataset: str,
+    draft: Sequence[Descriptor],
+    decided: Sequence[int],
+    *,
+    about: Collection[str] | None = None,
 ) -> Iterator[StoredProposal]:
     """The open proposals among ``decided``, those a session's ``accept`` edits applied, that
-    ``draft`` still holds, by id. They are read a page at a time and each is replayed, so a caller
-    that lists them does it without the store's lock (D463)."""
-    if not decided:
+    ``draft`` still holds, by id; given ``about``, only those of these descriptors. They are read a
+    page at a time and each is replayed, so a caller that lists them does it without the store's
+    lock (D463). Whether one is held follows from its own descriptor alone (``edits.holds``), so
+    two drafts hold the same proposals of every descriptor that is the same in both."""
+    if not decided or (about is not None and not about):
         return
     by_id = {descriptor.id: descriptor for descriptor in draft}
     ids, after = list(decided), 0
     while True:
-        page = store.db.proposals(dataset, ids=ids, after=after, limit=_PAGE)
+        page = store.db.proposals(dataset, ids=ids, about=about, after=after, limit=_PAGE)
         yield from (proposal for proposal in page if holds(by_id, proposal))
         if len(page) < _PAGE:
             return

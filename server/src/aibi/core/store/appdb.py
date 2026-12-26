@@ -46,7 +46,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from collections.abc import Generator, Iterable
+from collections.abc import Collection, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1247,12 +1247,13 @@ class AppDB:
         *,
         status: str | None = "open",
         ids: list[int] | None = None,
+        about: Collection[str] | None = None,
         after: int = 0,
         limit: int | None = None,
     ) -> list[StoredProposal]:
         """The dataset's proposals, by id: those of ``status`` (every one when ``None``), or,
-        given ``ids``, those among them; only those whose id is above ``after``, and at most
-        ``limit`` of them."""
+        given ``ids``, those among them, or, given ``about``, those of these descriptors; only
+        those whose id is above ``after``, and at most ``limit`` of them."""
         query = (
             "SELECT id, dataset, release, descriptor, pointer, value, proposer, evidence, at,"
             " status FROM proposals WHERE dataset = ? AND id > ?"
@@ -1264,6 +1265,9 @@ class AppDB:
         if ids is not None:
             query += " AND id IN (SELECT value FROM json_each(?))"
             parameters.append(json.dumps(sorted(ids)))
+        if about is not None:
+            query += " AND descriptor IN (SELECT value FROM json_each(?))"
+            parameters.append(json.dumps(sorted(about)))
         query += " ORDER BY id"
         if limit is not None:
             query += " LIMIT ?"

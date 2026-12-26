@@ -54,8 +54,8 @@ draft against that, all of them or none: an answer over ``MAX_CHANGES_BYTES`` is
 it would make again are ``build.remade``'s, which the build itself goes by, and so is whether the
 import report, or anything else that the flags are about, may change. The session's other proposals
 that the draft would stop holding, or hold again, are ``proposals.held``'s of the draft and of the
-result. So the preview has a member for each of ``DraftChanges`` that an accept can move, which the
-tests hold to the members of the model.
+result, asked only of the descriptors that the accept changes. So the preview has a member for each
+of ``DraftChanges`` that an accept can move, which the tests hold to the members of the model.
 
 The build, the validation gate and the packs' validators take the slot, and minutes on a large
 table: they are not run, and an accept may still be refused by them. The checks that are run include
@@ -618,8 +618,10 @@ def accept_preview(
         after = _stored(descriptors_bytes(made.descriptors), made.tombstones)
         changes = compared(_contents(store, session.draft), after)
         again = remade(manifest, before, made.descriptors)
+        # A proposal about any other descriptor is held by both or by neither.
+        about = {change.descriptor for change in changes}
         was, now = (
-            {found.id for found in held(store, dataset, descriptors, decided)}
+            {found.id for found in held(store, dataset, descriptors, decided, about=about)}
             for descriptors in (before, made.descriptors)
         )
     answer = AcceptPreview(

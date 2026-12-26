@@ -59,9 +59,10 @@ from aibi.core.schema.operator import AcceptPreview, DraftChanges
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
 from aibi.core.schema.refusals import Refusal
 from aibi.core.store import build as builds
-from aibi.core.store import changes, sessions
+from aibi.core.store import changes, proposals, sessions
 from aibi.core.store.changes import accept_preview
 from aibi.core.store.edits import EditRefused, content_of, edits_content
+from aibi.core.store.edits import holds as holding_
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import curation_queue, reject_proposal
 from aibi.core.store.store import StoreRefused
@@ -1019,6 +1020,36 @@ def test_the_other_proposals_that_an_accept_opens_or_accepts_again_are_named(ope
     assert lists(first) == ([second], [])
     desk.change(accept(third))
     assert open_again(desk) == {first, beside, third}
+
+
+def replaying(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The ids of the proposals replayed from now on, in order."""
+    found: list[int] = []
+
+    def holds(descriptors: Any, proposal: Any) -> bool:
+        found.append(proposal.id)
+        return holding_(descriptors, proposal)
+
+    monkeypatch.setattr(proposals, "holds", holds)
+    return found
+
+
+def test_only_the_proposals_of_what_an_accept_changes_are_replayed(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The others are held by the draft and by the result, or by neither."""
+    desk = opens()
+    of_it = [desk.propose("members"), desk.propose("members", "/label", value="People")]
+    beside = [desk.propose(identifier) for identifier in ("books", "loans", LATE)]
+    desk.change(*map(accept, (*of_it, *beside)))
+    other = desk.propose("members", value="Another")
+    same = desk.propose("members", "", value=desk.body("members"))
+    replayed = replaying(monkeypatch)
+    assert desk.preview(other).no_longer_accepted == of_it[:1]
+    assert replayed == [*of_it, *of_it]
+    replayed.clear()
+    assert desk.preview(same).changes == []
+    assert replayed == []
 
 
 # --- The state an accept names --------------------------------------------------------------------
