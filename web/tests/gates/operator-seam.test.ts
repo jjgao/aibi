@@ -312,7 +312,7 @@ describe("(d) writes.ts gives five writes, and no other is reachable (D464, D465
       ["NOT_OFFERED", "Reject", "WORDS"],
       ["NO_OPEN", "Open", "WORDS"],
       ["Discard", "NO_DISCARD", "NO_TAKE_OVER", "SessionActs", "WORDS"],
-      ["Accept", "AcceptButton", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
+      ["Accept", "AcceptButton", "BESIDE", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
       ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
       ["AGAIN", "BEHIND", "Behind", "Fates", "TITLES", "TOLD", "WORDS", "useBehind", "useHeld"],
       ["LockedFates", "TOLD", "WORDS"],

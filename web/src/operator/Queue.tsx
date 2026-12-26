@@ -21,7 +21,7 @@ import { isZero, Num } from "../api";
 import { type ReadAnswer, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
-import { AcceptButton, type Beside, Offer } from "./Accept";
+import { AcceptButton, BESIDE, type Beside, Offer } from "./Accept";
 import { Behind } from "./Fate";
 import { Note } from "./Notes";
 import { Paged } from "./Paged";
@@ -97,11 +97,11 @@ function Undeclared({ value }: { readonly value: Queued["undeclared"][number] })
 }
 
 /** One open proposal, its accept and its rejection. */
-function Open({ queue, value, beside, onAccept }: { readonly queue: Queued; readonly value: Queued["proposals"][number]; readonly beside: Beside; readonly onAccept: (proposal: Queued["proposals"][number]) => void }): ReactElement {
+function Open({ queue, value, onAccept }: { readonly queue: Queued; readonly value: Queued["proposals"][number]; readonly onAccept: (proposal: Queued["proposals"][number]) => void }): ReactElement {
   return (
     <>
       <Proposal value={value} />
-      <AcceptButton queue={queue} beside={beside} proposal={value} onAccept={onAccept} />
+      <AcceptButton queue={queue} proposal={value} onAccept={onAccept} />
       <Reject queue={queue} proposal={value} />
     </>
   );
@@ -166,7 +166,9 @@ export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Que
         {answer.proposals.length === 0 ? (
           <Empty sure={proposals} />
         ) : (
-          <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} beside={beside} onAccept={onAccept} />} end={breaks(proposals)} />
+          <BESIDE value={beside}>
+            <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} onAccept={onAccept} />} end={breaks(proposals)} />
+          </BESIDE>
         )}
       </section>
       <section aria-label="import report">

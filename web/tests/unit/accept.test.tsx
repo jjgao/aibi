@@ -6,9 +6,9 @@
  *
  * Mutants: an accept offered without the hold, beside a queue or a state of before a write, or while the state is
  * being read; of a proposal the draft holds; the reason given once for each proposal, or where there is none; an
- * accept prepared again after it was sent; a part of the confirmation left out; a refusal said to be a lack of a
- * place, or the reverse; a preview asked for again by the page itself; the way at the command line left out, or
- * named where reading again helps.
+ * accept not offered where the state comes after the queue; an accept prepared again after it was sent; a part of
+ * the confirmation left out; a refusal said to be a lack of a place, or the reverse; a preview asked for again by
+ * the page itself; the way at the command line left out, or named where reading again helps.
  */
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -69,6 +69,38 @@ describe("an accept in the queue", () => {
     given.state = () => reply(200, stateJson({ session: { ...SESSION, draft: digest("7") } }));
     await cases(await readState(), [], [NO_OFFER["not-held"]]);
     page.end();
+  });
+
+  it("is offered whichever of the queue and the state beside it is answered first, in the queue it stands in", async () => {
+    for (const first of ["queue", "state"] as const) {
+      const page = server();
+      const given = answers(page);
+      await takeOver();
+      const shown = await render(<Curation />);
+      await settle();
+      await press(shown.container, "Open orchard");
+      await settle();
+      const waiting: (() => void)[] = [];
+      const slow = first === "queue" ? "state" : "queue";
+      const answer = given[slow];
+      given[slow] = () =>
+        new Promise((resolve) => {
+          waiting.push(() => {
+            resolve(answer());
+          });
+        });
+      await press(shown.container, "Queue");
+      await settle();
+      expect([waiting.length, accepts(shown.container), offers(shown.container)], first).toEqual([1, [], []]);
+      await act(async () => {
+        waiting[0]?.();
+        await Promise.resolve();
+      });
+      await settle();
+      expect([accepts(shown.container), offers(shown.container)], first).toEqual([[bare("Accept proposal 41…")], []]);
+      shown.unmount();
+      page.end();
+    }
   });
 
   it("nothing is said of accepting where no proposal is open", async () => {

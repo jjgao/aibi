@@ -13,7 +13,7 @@
  * - `Refused`, what is said beside the server's own words where it refuses to work the answer out: nothing was
  *   changed. The hold is kept whatever the refusal says (`curator.ts`), and nothing asks again but the person.
  */
-import { type ReactElement, useState } from "react";
+import { createContext, type ReactElement, useContext, useState } from "react";
 
 import { Num } from "../api";
 import { type NotOffered, type Prepared, prepareAccept } from "../api/writes";
@@ -32,6 +32,10 @@ type Session = Parameters<typeof useHeld>[0];
 /** A dataset's state, as the queue's place read it beside the queue; `null` where it was not read, and `pending`
  * until it is. */
 export type Beside = (Extract<Answer, { readonly labels: unknown }> & { readonly session: Session | null }) | "pending" | null;
+
+/** The state read beside the queue that the proposals stand in: a context, since a list keeps the entries it has
+ * made (`Paged.tsx`) and the state may come after them. */
+export const BESIDE = createContext<Beside>(null);
 
 /** The fixed words. */
 export const WORDS = { action: "Accept proposal", of: "of the dataset" } as const;
@@ -88,8 +92,8 @@ export function Offer({ queue, beside }: { readonly queue: Queued; readonly besi
 }
 
 /** A proposal's accept: the button that reads what it would change, where it is offered. */
-export function AcceptButton({ queue, beside, proposal, onAccept }: { readonly queue: Queued; readonly beside: Beside; readonly proposal: Proposal; readonly onAccept: (proposal: Proposal) => void }): ReactElement | null {
-  const offer = useOffer(queue, beside);
+export function AcceptButton({ queue, proposal, onAccept }: { readonly queue: Queued; readonly proposal: Proposal; readonly onAccept: (proposal: Proposal) => void }): ReactElement | null {
+  const offer = useOffer(queue, useContext(BESIDE));
   return offer !== "offered" || proposal.accepted_in_draft ? null : (
     <p>
       <button
