@@ -59,7 +59,7 @@ describe("what the draft changes", () => {
     const entries = [...shown.container.querySelectorAll(".change")].map((one) => bare(one.textContent));
     expect(entries).toHaveLength(6);
     const wanted = [
-      [SAID.changed, 'In the release: a map', 'a: "x"', "b: 1", "imported, by importer:aibi at 2026-12-02T09:00:00Z", 'Inferred by the importer: "guess"', 'In the draft: "Fruit trees"', "asserted, by operator:Ada"],
+      [SAID.changed, 'In the release: a map', 'a: "x"', "b: 1", "imported, by importer:aibi at 2026-12-02T09:00:00Z", 'Inferred by the importer: "guess"', 'In the draft: "Fruit trees"', "asserted, by operator:Ada", "Evidence: The source says so."],
       ["tab:gone", WORDS.descriptor, SAID.tombstone, `The release's tombstone: it keeps out the importer's "old", removed at the descriptor's version 4`, `The draft's tombstone: it keeps out the importer's "new", removed at the descriptor's version 5`],
       ["/key", SAID.added, `In the release: ${WORDS.notThere}`, 'In the draft: a list', '"id"', WORDS.noEntry],
       ["/fields/size", SAID.removed, "In the release: null", `In the draft: ${WORDS.notThere}`],

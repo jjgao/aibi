@@ -12,7 +12,7 @@
  * cut. It is made here alone, from the nodes a read's walk made: a queue and a proposal of it, a dataset's
  * state and its session, or a listing of a draft's changes
  * (`linkedOf`: a copy of one, or a proposal of another answer, is `node`). Where a part cannot be shown
- * whole, or all of them are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`, `POINTS_MAX`),
+ * whole, or all of a discard's are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`, `POINTS_MAX`),
  * there is no `Prepared` but `not-offered`, with why. What this holds, exactly: no write is sent but
  * one whose groups were given to the component that can send it; `tests/unit/sure.test.tsx` holds that
  * component to show every item of every group before its button.
@@ -62,12 +62,14 @@ type Listing = ReadAnswer<"session_changes">;
 type Change = Listing["changes"][number];
 type Side = NonNullable<Change["before"]>;
 
-/** The bounds of what one confirmation shows (D465), over all its groups together: the changes and the
- * proposals accepted, the values of its JSON values (each list and map counted), and the code points of its
- * texts. Measured: at each bound the page shows a confirmation within four seconds. */
+/** The bounds of what the confirmation of a discard shows (D465), over all its groups together: the changes
+ * and the proposals accepted, the values of its JSON values (each list and map counted), and the code points
+ * of its texts. Measured: at each bound Chromium shows the slowest confirmation tried within four seconds; at
+ * twice the points, right-to-left letters and escapes by turns took it over six. The other writes show one
+ * thing each, which `text.tsx` bounds. */
 export const CHANGES_MAX = 1_000;
 export const VALUES_MAX = 32_768;
-export const POINTS_MAX = 131_072;
+export const POINTS_MAX = 65_536;
 
 // ---------------------------------------------------------------------------------------------
 // What a write shows.
@@ -218,8 +220,8 @@ Object.freeze(PreparedWrite);
 
 export type Prepared = PreparedWrite;
 
-/** Why each write is not offered: a part of it cannot be shown whole, or all of it is more than one
- * confirmation shows (`not-whole`); the proposal is accepted
+/** Why each write is not offered: a part of it cannot be shown whole, or all of a discard
+ * is more than one confirmation shows (`not-whole`); the proposal is accepted
  * in the open draft, where the server refuses to reject it (`accepted`); one was sent from this
  * reading already (`spent`); the page holds no operator's name to record (`locked`); what it is of is not one
  * the walk made, or a proposal not one of the queue it was given with (`node`); the answer was asked for
@@ -283,14 +285,12 @@ function within(items: readonly Item[], taken: Taken): boolean {
   });
 }
 
-/** The groups, each frozen, or `null` where an item of one cannot be shown whole or all of them together are
- * over a bound of one confirmation. */
+/** The groups, each frozen, or `null` where an item of one cannot be shown whole. */
 function groupsOf(groups: readonly { readonly role: Group["role"]; readonly items: readonly (Item | null)[] }[]): readonly Group[] | null {
   const made: Group[] = [];
-  const taken: Taken = { entries: 0, values: 0, points: 0 };
   for (const { role, items } of groups) {
     const whole = itemsOf(items);
-    if (whole === null || !within(whole, taken)) {
+    if (whole === null) {
       return null;
     }
     made.push(Object.freeze({ role, items: whole }));
@@ -498,7 +498,8 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
     },
     { role: "consequence", items: [{ role: "effect", kind: "word", shown: "ends" }, item("recorded-as", name)] },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard" }), dataset: listing.dataset, of: listing, node });
+  const taken: Taken = { entries: 0, values: 0, points: 0 };
+  return groups?.every(({ items }) => within(items, taken)) !== true ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard" }), dataset: listing.dataset, of: listing, node });
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -83,10 +83,10 @@
 /* One of a list of a draft's changes or of the proposals accepted in it (D465): apart from the next. */
 .asking .one {
   border-top: 1px solid #ddd;
-  padding-top: 0.5em;
+  margin-top: 0.5em;
 }
 
 /* A command a person gives at the command line (D465). */
 .command {
-  font-family: monospace;
+  font-weight: bold;
 }

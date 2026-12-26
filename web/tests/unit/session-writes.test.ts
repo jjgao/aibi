@@ -27,7 +27,7 @@ import type { Shape } from "../../src/api/generated/shapes";
 import { operator } from "../../src/api/operator";
 import { readChanges, readDataset } from "../../src/api/reads";
 import { idOf, shownWhole } from "../../src/api/text";
-import { CHANGES_MAX, type Group, type Item, POINTS_MAX, prepareDiscard, prepareTakeOver, sendPrepared, VALUES_MAX } from "../../src/api/writes";
+import { CHANGES_MAX, fates, type Group, type Item, POINTS_MAX, type Prepared, prepareDiscard, prepareTakeOver, sendPrepared, VALUES_MAX } from "../../src/api/writes";
 import { CSRF, HANDLE, refusal, reply, type Server, server } from "./operator-support";
 import { answers, type Answers, change, curated, digest, ENDED, holding, type Listing, listingOf, offered, openedJson, readListing, readState, SESSION, stateJson, takeOver } from "./session-support";
 
@@ -372,6 +372,10 @@ describe("what a discard shows", () => {
 describe("the bounds of one confirmation", () => {
   const points = (text: string): number => Array.from(text).length;
 
+  it("are the ones that were measured (D465)", () => {
+    expect([CHANGES_MAX, VALUES_MAX, POINTS_MAX]).toEqual([1_000, 32_768, 65_536]);
+  });
+
   it("changes and accepted proposals together, at the bound and one over, whichever is the last", async () => {
     const small = { descriptor: "t", pointer: "/x", happened: "removed" };
     for (const [changes, accepted] of [
@@ -396,19 +400,20 @@ describe("the bounds of one confirmation", () => {
   }, 60_000);
 
   it("code points over every group together, the fixed texts, the keys and the operator's name counted, at the bound and one over", async () => {
-    const own = change({ before: { value: { key: "\u{1f333}".repeat(60_000) } }, after: { value: "\u{1f333}".repeat(60_000) } });
-    const shown = [SESSION.base, SESSION.draft, "orchard", "tab:trees", "/label", "table", "key", "tab:y", "/z", "Ada"].reduce((sum, text) => sum + points(text), 120_000);
+    const own = change({ before: { value: { key: "\u{1f333}".repeat(28_000) } }, after: { value: "\u{1f333}".repeat(28_000) } });
+    const shown = [SESSION.base, SESSION.draft, "orchard", "tab:trees", "/label", "table", "key", "tab:y", "/z", "Ada"].reduce((sum, text) => sum + points(text), 56_000);
     const made = (extra: number): Promise<ReturnType<typeof prepareDiscard>> => discardOf(listingOf({ changes: [own], cells: ["c".repeat(POINTS_MAX - shown + extra)], accepted: [{ id: 1, descriptor: "tab:y", pointer: "/z" }] }));
     expect("groups" in (await made(0))).toBe(true);
     expect(await made(1)).toEqual({ kind: "not-offered", why: "not-whole" });
   }, 60_000);
 
-  it("one text over the bound of a whole text is not shown whole, though the confirmation has room", async () => {
-    const made = (length: number): Promise<ReturnType<typeof prepareDiscard>> => discardOf(listingOf({ changes: [change({ after: { value: "v".repeat(length) } })] }));
+  it("are a discard's alone: a take-over shows the longest text that can be shown whole, and not one a point longer", async () => {
+    const made = async (length: number): Promise<ReturnType<typeof prepareTakeOver>> => {
+      given.state = () => reply(200, stateJson({ session: { ...SESSION, opened_by: "o".repeat(length) } }));
+      return prepareTakeOver(await readState());
+    };
     expect("groups" in (await made(65_536))).toBe(true);
     expect(await made(65_537)).toEqual({ kind: "not-offered", why: "not-whole" });
-    given.state = () => reply(200, stateJson({ session: { ...SESSION, opened_by: "o".repeat(65_537) } }));
-    expect(prepareTakeOver(await readState())).toEqual({ kind: "not-offered", why: "not-whole" });
   });
 });
 
@@ -564,6 +569,24 @@ describe("what is sent", () => {
     // Ended: the page holds nothing, and a later reading of the same session is not one it can discard.
     expect(why(prepareDiscard(await readListing(await readState())))).toBe("not-held");
     vi.stubGlobal("fetch", real);
+  });
+
+  it("a refusal says that what was shown is not so any more by its code alone, wherever that one stands", async () => {
+    const told = async (made: Prepared): Promise<unknown> => {
+      await sendPrepared(made);
+      const state = fates.live().at(-1)?.state;
+      return state?.kind === "refused" ? state.gone : state?.kind;
+    };
+    const all = (codes: readonly string[]): string => JSON.stringify({ refusals: codes.flatMap((code) => (JSON.parse(refusal(code)) as { refusals: unknown[] }).refusals) });
+    for (const [codes, gone] of [[["CONFLICT"], true], [["NO_SESSION"], true], [["DATASET_BUSY", "NO_SESSION"], true], [["DATASET_BUSY"], false], [["UNKNOWN_PROPOSAL"], false], [["pack.CONFLICT"], false]] as const) {
+      given.takeOver = () => reply(200, openedJson());
+      const { listing } = await holding();
+      given.discard = () => reply(409, all(codes));
+      given.takeOver = () => reply(409, all(codes));
+      const taking = offered(prepareTakeOver(await readState()));
+      expect([await told(offered(prepareDiscard(listing))), await told(taking)], codes.join(" and ")).toEqual([gone, gone]);
+      operator.forget();
+    }
   });
 
   it("the seam reads what a draft changes at the draft of the state's own session", async () => {

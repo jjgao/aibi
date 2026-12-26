@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
 import { fates } from "../../src/api/writes";
+import { AGAIN, Fates, WORDS as FATE } from "../../src/operator/Fate";
 import { Discard, NO_DISCARD, NO_TAKE_OVER, SessionActs, WORDS } from "../../src/operator/Session";
 import { ACTIONS, SAID } from "../../src/operator/Sure";
 import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
@@ -251,6 +252,28 @@ describe("a session on the page", () => {
     expect([bare(document.activeElement?.textContent ?? ""), names(discarding.container)]).toEqual([DISCARD, [DISCARD]]);
     expect(posts(page).filter((one) => one === "discard")).toEqual([]);
     discarding.unmount();
+    page.end();
+  });
+
+  it("what became of either sends a person back to the dataset, not to its queue", async () => {
+    const page = server();
+    const given = answers(page);
+    given.discard = () => reply(200, ENDED);
+    const asked: unknown[] = [];
+    const told = async (operation: "take_over" | "discard"): Promise<void> => {
+      const shown = await render(<Fates onAgain={(what) => asked.push([operation, what])} />);
+      expect(names(shown.container)).toEqual([bare(AGAIN[operation]), bare(FATE.dismiss)]);
+      await press(shown.container, AGAIN[operation]);
+      shown.unmount();
+    };
+    const { listing } = await holding();
+    await told("take_over");
+    const shown = await render(<Discard listing={listing} />);
+    await open(shown.container, DISCARD);
+    await press(shown.container, ACTIONS.discard.send);
+    shown.unmount();
+    await told("discard");
+    expect(asked).toEqual([["take_over", "dataset"], ["discard", "dataset"]]);
     page.end();
   });
 
