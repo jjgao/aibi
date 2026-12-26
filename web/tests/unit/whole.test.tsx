@@ -23,8 +23,8 @@ import { FORGED_WHOLE, GROUP, type JsonShown, shownWhole, sizeOf, WHOLE_FEEDS, w
 import { walkWith } from "../../src/api/typed";
 import { Json } from "../../src/layout/Json";
 import { Ref, Text } from "../../src/layout/Text";
-import { Whole } from "../../src/layout/Whole";
-import { HOSTILE, isUnsafe } from "./injection";
+import { ESCAPED, Whole } from "../../src/layout/Whole";
+import { CORPUS } from "./injection";
 import { render } from "./render";
 
 /** The server's own limits. */
@@ -58,13 +58,17 @@ function made(value: unknown): Held {
   return found;
 }
 
-/** The visible form of a text, written again here: each unsafe code point escaped, a carriage return wherever
- * it stands, nothing cut. */
+/** Whether the exact form escapes a code point wherever it stands (D467), by Unicode's own properties: neither
+ * the lists nor the expressions of `visible.ts`. */
+const undrawn = (code: number): boolean => code !== 0x9 && code !== 0xa && code !== 0x20 && /^(?:\p{C}|\p{Z}|\p{Default_Ignorable_Code_Point}|\u2800|\u{1107f}|\u{13441}|\u{13442}|\u{16fe4}|\u{1d159}|\ufffc)$/u.test(String.fromCodePoint(code));
+
+/** The exact form of a text, written again here: each code point that may not be drawn escaped, a line feed
+ * where it is the last, nothing cut and nothing dropped. */
 function visible(text: string): string {
   return Array.from(text)
-    .map((point) => {
+    .map((point, index, points) => {
       const code = point.codePointAt(0) ?? 0;
-      if (!isUnsafe(code)) {
+      if (!undrawn(code) && !(point === "\n" && index === points.length - 1)) {
         return point;
       }
       const hex = code.toString(16);
@@ -159,7 +163,7 @@ function random(seed: number): () => number {
 
 function value(next: () => number, depth: number): unknown {
   const pick = Math.floor(next() * (depth === 0 ? 5 : 8));
-  const text = (): string => (next() < 0.2 ? (HOSTILE[Math.floor(next() * HOSTILE.length)]?.text ?? "") : "abc \n".repeat(Math.floor(next() * 3)) + String(Math.floor(next() * 1000)));
+  const text = (): string => (next() < 0.2 ? (CORPUS[Math.floor(next() * CORPUS.length)]?.text ?? "") : "abc \n".repeat(Math.floor(next() * 3)) + String(Math.floor(next() * 1000)));
   switch (pick) {
     case 0:
       return null;
@@ -205,7 +209,7 @@ describe("all of a value is on the page", () => {
   }, 60_000);
 
   it("a text: whole, in its line, in a block where it holds a line feed or stands apart, each hostile one escaped, a carriage return before a line feed too", async () => {
-    for (const { text } of [...HOSTILE, { text: "a\r\nb" }, { text: "" }, { text: "x".repeat(10_000) }]) {
+    for (const { text } of [...CORPUS, { text: "a\r\nb" }, { text: "a\n" }, { text: "" }, { text: "x".repeat(10_000) }]) {
       const held = wholeText(boxText(text));
       expect(held).not.toBe(null);
       if (held !== null) {
@@ -218,6 +222,41 @@ describe("all of a value is on the page", () => {
         expect(apart.container.querySelectorAll(".block, .scrolls").length).toBe(1);
       }
     }
+  });
+});
+
+describe("a line above a value says that some of it is shown as escapes, and only where some is (D467)", () => {
+  const said_ = async (value: Held): Promise<string[]> => {
+    const shown = await render(<Whole value={value} box="value" />);
+    const notes = [...shown.container.querySelectorAll("p.note")].map((note) => note.textContent).filter((text) => text.includes("may not be drawn"));
+    shown.unmount();
+    return notes;
+  };
+
+  it("the words, which say no more than that they may look like others", () => {
+    expect(ESCAPED).toEqual({
+      text: "This text has characters that may not be drawn, or may look like others. They are shown as escapes here.",
+      json: "This value has characters that may not be drawn, or may look like others. They are shown as escapes here.",
+    });
+  });
+
+  it("a text: every one of the corpus, by what is escaped in it", async () => {
+    for (const { text } of [...CORPUS, { text: "" }, { text: "plain, caf\u00e9 e\u0301" }, { text: "a\n" }, { text: "a\nb" }, { text: "a\u00a0b" }]) {
+      const held = wholeText(boxText(text)) ?? made(null);
+      expect(await said_(held)).toEqual(visible(text) === text ? [] : [ESCAPED.text]);
+    }
+  });
+
+  it.each([
+    ["a text in it", { a: ["x", "a\u00a0b"] }, true],
+    ["a key in it", { "a\u200d": 1 }, true],
+    ["a text that ends in a line feed", ["a\n"], true],
+    ["the first of many texts", ["\u3164", "b", "c"], true],
+    ["nothing", { a: ["x", 1, null, true] }, false],
+    ["nothing, long", Array.from({ length: 300 }, () => "a b"), false],
+    ["one of a long value", [...Array.from({ length: 300 }, () => "a b"), "\ufe0f"], true],
+  ])("a value: %s", async (_case, value, some) => {
+    expect(await said_(made(value))).toEqual(some ? [ESCAPED.json] : []);
   });
 });
 
@@ -264,7 +303,7 @@ describe("the lines of a text stand in blocks of 256 (a browser's time over a bl
     }
     const { container } = await render(<Whole value={held} box="text" />);
     expect(container.querySelectorAll(".lines")).toHaveLength(3);
-    expect([...container.querySelectorAll(".lines .escape")].map((escape) => escape.textContent)).toEqual(Array.from({ length: feeds }, () => ["\\x7f", "\\x0d"]).flat());
+    expect([...container.querySelectorAll(".lines .escape")].map((escape) => escape.textContent)).toEqual(Array.from({ length: feeds }, (_, index) => ["\\x7f", index === feeds - 1 ? "\\x0d\\x0a" : "\\x0d"]).flat());
   });
 
   it("a form beside others has none", async () => {
@@ -457,13 +496,13 @@ describe("a whole value is made by its measure alone", () => {
     expect(own).not.toBe(null);
     if (own !== null) {
       const { container } = await render(<Whole value={own} box="text" />);
-      expect(container.textContent).toBe(name);
+      expect(container.querySelector("bdi.data")?.textContent).toBe(visible(name));
     }
     const held = wholeName("Ada\u202e \u{1f600}");
     expect(held).not.toBe(null);
     if (held !== null) {
       const { container } = await render(<Whole value={held} box="text" />);
-      expect(container.textContent).toBe("Ada\\u202e \u{1f600}");
+      expect(container.querySelector("bdi.data")?.textContent).toBe("Ada\\u202e \u{1f600}");
     }
   });
 });

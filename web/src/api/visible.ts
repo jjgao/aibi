@@ -9,7 +9,7 @@
  * them: a surrogate pair is never split, a lone surrogate is one), unless the position is not cut
  * (`cut` is `null`: pointers, statistic references, data tokens and the server's own words, as the
  * server's page); then a carriage return immediately before a line feed is dropped, unless `exact` (what a
- * write's confirmation shows, D464: there it is escaped as anywhere else); then each code
+ * write's confirmation shows, D464 and below); then each code
  * point is *unsafe* when it is not one of `KEPT` (tab, line feed, ZWNJ, ZWJ) and either the
  * server's list holds it (`ranges`) or the running engine's `\p{Cc}\p{Cf}\p{Cs}` does (`engine`), a
  * second arm so that a browser whose Unicode is newer than the server's escapes more, never less;
@@ -18,10 +18,17 @@
  * the same characters written in the data and a text of invisible characters grows the page a few
  * times at most.
  *
+ * **The exact form** (D464, D467) is what the confirmation of a write shows. D312 leaves raw what a page may
+ * draw as nothing, or as another character; a person who confirms is told of those too. So every code point is
+ * escaped there but U+0020, a tab and a line feed that is not the text's last when it is of D312's classes, a
+ * joiner, a separator of any kind, one that Unicode calls ignorable by default (`RAW_BY_D312`), unassigned or
+ * private (the engine's `\p{Cn}\p{Co}`), or one of `BLANKS`; a carriage return is dropped nowhere. A line feed
+ * that ends the text is escaped because it ends no line that is seen. What this cannot tell apart, D467 lists.
+ *
  * `ranges` and `engine` are parameters so that a test tells the two arms apart (a reduced list
  * proves the engine arm; a stub expression the list's).
  */
-import { CUT, KEPT, UNSAFE } from "./visible-ranges";
+import { CUT, KEPT, RAW_BY_D312, UNSAFE } from "./visible-ranges";
 
 /** A run of the visible form: shown as it is, or an escaped run (its escapes' text). */
 export interface Run {
@@ -62,6 +69,51 @@ function listed(point: number, ranges: readonly (readonly [number, number])[]): 
   return false;
 }
 
+/** The engine's arm of the exact form alone: a code point that is not assigned, or is of private use. */
+const EXACT_ENGINE: RegExp = Object.freeze(/^[\p{Cn}\p{Co}]$/u);
+
+/** What Unicode assigns, does not call ignorable, and a font draws as a blank or as nothing: the Brahmi number
+ * joiner, the two Egyptian blanks, the Khitan filler, the null notehead; and the object replacement character,
+ * which stands for something that is not there. */
+const BLANKS: readonly number[] = Object.freeze([0x1107f, 0x13441, 0x13442, 0x16fe4, 0x1d159, 0xfffc]);
+
+/** Whether D312's form escapes a code point. */
+function unsafe(point: string, code: number, ranges: readonly (readonly [number, number])[], engine: RegExp): boolean {
+  return !KEPT_POINTS.has(code) && (listed(code, ranges) || engine.test(point));
+}
+
+/** Whether the exact form escapes a code point that D312's leaves raw; `last`, the text's last one. */
+function alsoExactly(point: string, code: number, last: boolean): boolean {
+  if (code === 0xa) {
+    return last;
+  }
+  if (code === 0x9 || (code >= 0x20 && code < 0x7f)) {
+    return false;
+  }
+  return (
+    KEPT_POINTS.has(code) ||
+    code === RAW_BY_D312.braille_blank ||
+    BLANKS.includes(code) ||
+    listed(code, RAW_BY_D312.default_ignorable_assigned) ||
+    listed(code, RAW_BY_D312.default_ignorable_unassigned) ||
+    listed(code, RAW_BY_D312.space_separators) ||
+    EXACT_ENGINE.test(point)
+  );
+}
+
+/** Whether the exact form of a text escapes any of it. */
+export function escapesExactly(text: string): boolean {
+  let at = 0;
+  for (const point of text) {
+    at += point.length;
+    const code = point.codePointAt(0) ?? 0;
+    if (unsafe(point, code, UNSAFE, ENGINE) || alsoExactly(point, code, at === text.length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A code point's escape: `\xNN` below U+0100, `\uNNNN` below U+10000, `\UNNNNNNNN` above. */
 function escapeOf(point: number): string {
   const hex = point.toString(16);
@@ -71,8 +123,8 @@ function escapeOf(point: number): string {
   return point < 0x10000 ? `\\u${hex.padStart(4, "0")}` : `\\U${hex.padStart(8, "0")}`;
 }
 
-/** The visible form of `text` (the module's rule), cut at `cut` code points unless it is `null`; `exact`,
- * with no carriage return dropped. */
+/** The visible form of `text` (the module's rule), cut at `cut` code points unless it is `null`; `exact`, its
+ * exact form. */
 export function visibleForm(text: string, ranges: readonly (readonly [number, number])[] = UNSAFE, engine: RegExp = ENGINE, cut: number | null = CUT, exact = false): Visible {
   const points: string[] = [];
   let truncated = false;
@@ -97,12 +149,12 @@ export function visibleForm(text: string, ranges: readonly (readonly [number, nu
       return;
     }
     const code = point.codePointAt(0) ?? 0;
-    const unsafe = !KEPT_POINTS.has(code) && (listed(code, ranges) || engine.test(point));
-    if (unsafe !== escaped) {
+    const found = unsafe(point, code, ranges, engine) || (exact && alsoExactly(point, code, index === points.length - 1));
+    if (found !== escaped) {
       close();
-      escaped = unsafe;
+      escaped = found;
     }
-    parts.push(unsafe ? escapeOf(code) : point);
+    parts.push(found ? escapeOf(code) : point);
   });
   close();
   return Object.freeze({ runs: Object.freeze(runs), truncated });

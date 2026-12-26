@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import { showText } from "../../src/api/text";
-import { ENGINE, visibleForm } from "../../src/api/visible";
+import { ENGINE, escapesExactly, visibleForm } from "../../src/api/visible";
 import { CUT, KEPT, RAW_BY_D312, UNIDATA_VERSION, UNSAFE } from "../../src/api/visible-ranges";
 import { FORM } from "../../src/layout/form";
 import { render } from "./render";
@@ -298,6 +298,55 @@ describe("the rules", () => {
     const whole = visibleForm("x".repeat(5000), UNSAFE, ENGINE, null);
     expect(whole.truncated).toBe(false);
     expect(whole.runs).toEqual([{ escaped: false, text: "x".repeat(5000) }]);
+  });
+
+  /** What the exact form escapes, written here by Unicode's own properties (D467): the separators, the
+   * ignorable by default, every `C*` category, U+2800 and six points by name. Raw are U+0020, tab and a line feed
+   * that is not last. It shares neither the lists nor the expressions of `visible.ts`. */
+  const DRAWN_AS_NOTHING = /^(?:\p{C}|\p{Z}|\p{Default_Ignorable_Code_Point}|\u2800|\u{1107f}|\u{13441}|\u{13442}|\u{16fe4}|\u{1d159}|\ufffc)$/u;
+  const escapedExactly = (character: string, last: boolean): boolean => (character === "\n" ? last : character !== " " && character !== "\t" && DRAWN_AS_NOTHING.test(character));
+
+  it("the exact form over every code point, in a text and at its end: what may not be drawn is escaped, everything else is raw (D467)", () => {
+    const wrong: string[] = [];
+    let raised = 0;
+    for (let point = 0; point <= LAST; point += 1) {
+      const character = String.fromCodePoint(point);
+      for (const last of [false, true]) {
+        const text = last ? `a${character}` : `a${character}b`;
+        const wanted = escapedExactly(character, last) ? [{ escaped: false, text: "a" }, { escaped: true, text: escape(point) }, ...(last ? [] : [{ escaped: false, text: "b" }])] : [{ escaped: false, text }];
+        const found = visibleForm(text, UNSAFE, ENGINE, null, true).runs;
+        if (found.length !== wanted.length || found.some((run, index) => run.escaped !== wanted[index]?.escaped || run.text !== wanted[index].text) || escapesExactly(text) !== escapedExactly(character, last)) {
+          wrong.push(`${point.toString(16)}${last ? " last" : ""}`);
+        }
+        // The form beside others is as it was: what the exact one adds is raw there.
+        if (!last && escapedExactly(character, false) && LISTED[point] !== 1 && !ENGINE.test(character)) {
+          raised += 1;
+          if (visibleForm(text, UNSAFE, ENGINE, null).runs.length !== 1) {
+            wrong.push(`${point.toString(16)} beside others`);
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    // Unassigned and private points, the most of them; and no fewer than the raw record's own.
+    expect(raised).toBeGreaterThan(900_000);
+  }, 120_000);
+
+  it.each([
+    ["one line feed at the end", "a\n", "a<\\x0a>"],
+    ["two: the first ends a line that is seen", "a\n\n", "a\n<\\x0a>"],
+    ["a line feed alone", "\n", "<\\x0a>"],
+    ["none at the end", "a\nb", "a\nb"],
+    ["a carriage return before the last", "a\r\n", "a<\\x0d\\x0a>"],
+    ["the space and the no-break space", "a \u00a0b", "a <\\xa0>b"],
+    ["an emoji joined", "\u{1f469}\u200d\u{1f680}", "\u{1f469}<\\u200d>\u{1f680}"],
+    ["a variation selector", "\u2764\ufe0f", "\u2764<\\ufe0f>"],
+    ["Persian with its non-joiner", "\u0645\u06cc\u200c\u062e\u0648", "\u0645\u06cc<\\u200c>\u062e\u0648"],
+    ["a filler alone", "\u3164", "<\\u3164>"],
+    ["nothing", "", ""],
+  ])("exactly: %s", (_case, text, shown) => {
+    expect(visibleForm(text, UNSAFE, ENGINE, null, true).runs.map((run) => (run.escaped ? `<${run.text}>` : run.text)).join("")).toBe(shown);
+    expect(escapesExactly(text)).toBe(shown.includes("<"));
   });
 
   it("drops a carriage return before a line feed, but escapes it as any other where the position is exact", () => {
