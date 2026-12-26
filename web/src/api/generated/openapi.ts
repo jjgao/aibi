@@ -639,6 +639,8 @@ export interface components {
             readonly report_may_change: boolean;
             /** Session */
             readonly session: ServerNumber;
+            /** State */
+            readonly state: string;
             /** Statistics */
             readonly statistics: readonly string[];
         };
@@ -2719,6 +2721,9 @@ export interface components {
          * @description A change to the draft (D245), with the session's handle and the draft it expects, and what
          *     names the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``
          *     have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).
+         *     ``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,
+         *     the change is refused (``CONFLICT``) at another. The draft alone does not say which proposals
+         *     are accepted in the session, and so not which of them an accept would open again.
          */
         readonly SessionChange: {
             /** Edits */
@@ -2729,6 +2734,8 @@ export interface components {
             readonly expected: string;
             /** Handle */
             readonly handle: string;
+            /** State */
+            readonly state?: string;
         };
         /**
          * SessionEnd

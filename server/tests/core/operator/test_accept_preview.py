@@ -161,6 +161,56 @@ def test_a_change_names_the_edits_that_were_shown(server: Server, opened: dict[s
     assert changed.json()["edits_content"] == named
 
 
+def test_a_change_names_the_state_it_was_shown_at(server: Server, opened: dict[str, Any]) -> None:
+    shown = server.get(PATH.format(opened["number"]), params={"draft": opened["draft"]}).json()
+    listed = server.get("/operator/datasets/d/session/changes", params={"draft": opened["draft"]})
+    assert shown["state"] == listed.json()["state"]
+    edits = [{"op": "accept", "proposal": opened["number"]}]
+    body = {"handle": opened["handle"], "expected": opened["draft"], "edits": edits}
+    change = "/operator/datasets/d/session/change"
+    with server.store.exclusive("d", "session"):  # compared in the slot, as the draft is
+        assert codes(server.post(change, {**body, "state": OTHER})) == ["DATASET_BUSY"]
+    wrong = server.post(change, {**body, "state": OTHER})
+    assert (wrong.status_code, codes(wrong)) == (409, ["CONFLICT"])
+    assert server.get("/operator/datasets/d").json()["session"]["draft"] == opened["draft"]
+    malformed = server.post(change, {**body, "state": "now"})
+    assert (malformed.status_code, malformed.json()["refusals"][0]["path"]) == (422, "/state")
+    assert server.post(change, {**body, "state": shown["state"]}).status_code == 200
+
+
+def test_the_line_of_a_preview_is_refused_once_another_proposal_is_accepted(
+    server: Server, sites: Path, run_cli: Cli
+) -> None:
+    """Accepted from another window, it leaves the draft its bytes."""
+    server.import_("d", sites)
+    assert run_cli("session", "open", "d").code == 0
+    path = "/operator/datasets/d/descriptors/sites"
+    body = server.get(path, params={"release": "draft"}).json()["descriptor"]
+    value = {k: v for k, v in body.items() if k not in ("version", "curation")}
+    first = propose(server, "sites", pointer="", value=value)
+    second = propose(server, "sites", pointer="", value={**value, "label": "Places"})
+    said = run_cli("session", "preview", "d", str(second)).out.splitlines()[-1].split()
+    assert run_cli("session", "accept", "d", str(first)).code == 0
+    ran = run_cli(*said[1:])
+    assert (ran.code, ran.out) == (1, "")
+    assert ran.err.startswith("refused: CONFLICT: The session is not at the state shown")
+    out = run_cli("session", "preview", "d", str(second)).out
+    assert f"Proposal {first}, accepted in this session, is open again." in out
+    assert run_cli(*out.splitlines()[-1].split()[1:]).code == 0
+
+
+def test_the_cli_takes_a_state_for_several_proposals(
+    server: Server, sites: Path, run_cli: Cli
+) -> None:
+    server.import_("d", sites)
+    assert run_cli("session", "open", "d").code == 0
+    numbers = [str(propose(server, name, value="Said")) for name in ("sites", "sites.name")]
+    refused = run_cli("session", "accept", "d", *numbers, "--state", OTHER)
+    assert (refused.code, refused.out) == (1, "")
+    state = json.loads(run_cli("--json", "session", "preview", "d", numbers[0]).out)["state"]
+    assert run_cli("session", "accept", "d", *numbers, "--state", state).code == 0
+
+
 # --- One at a time --------------------------------------------------------------------------------
 
 
@@ -311,7 +361,7 @@ def test_the_cli_prints_the_preview_of_the_draft_open_now(
     sent = server.get(PATH.format(number), params={"draft": opened["draft"]}).json()
     assert lines[-1] == (
         f"    aibi session accept d {number} --expected {opened['draft']} "
-        f"--content {sent['content']}"
+        f"--content {sent['content']} --state {sent['state']}"
     )
     told = json.loads(answer.out)
     for found in (sent, told):  # each at its own time
@@ -349,7 +399,11 @@ def test_the_line_of_one_session_does_not_accept_a_rewritten_proposal_in_the_nex
         db.execute("UPDATE proposals SET value = ? WHERE id = ?", ('"As ▮ said"', number))
     assert run_cli("session", "open", "d").code == 0
     assert server.get("/operator/datasets/d").json()["session"]["draft"] == draft
+    # The state names the session, so it tells them apart; the content does by itself.
     ran = run_cli(*said[1:])
+    assert ran.code == 1
+    assert "The session is not at the state shown" in ran.err
+    ran = run_cli(*said[1 : said.index("--state")])
     assert ran.code == 1
     assert "CONFLICT at /edits/0/content" in ran.err
     assert "hint" not in ran.err  # it says that the session was changed, which it was not
@@ -501,6 +555,7 @@ A_PREVIEW = AcceptPreview(
     rebuilds=["sites"],
     statistics=["visits"],
     edits_content=SHA,
+    state=SHA,
     report_may_change=False,
     other_may_change=False,
     no_longer_accepted=[],
@@ -531,6 +586,7 @@ OTHERWISE: dict[str, list[Any]] = {
     "rebuilds": [[], ["books"], ["books", "sites"]],
     "statistics": [[], ["books"], ["books", "visits"]],
     "edits_content": [OTHER],
+    "state": [OTHER],
     "report_may_change": [True],
     "other_may_change": [True],
     "no_longer_accepted": [[2], [2, 3]],

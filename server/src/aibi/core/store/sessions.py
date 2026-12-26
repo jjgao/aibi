@@ -237,13 +237,16 @@ def change(
     request: ChangeRequest,
     by: str,
     *,
+    state: str | None = None,
     registry: PackRegistry | None = None,
 ) -> str:
-    """Apply a change to the draft; returns the new draft's manifest hash. Raises
-    ``StoreRefused`` or ``EditRefused``."""
+    """Apply a change to the draft; returns the new draft's manifest hash. Given ``state``, the one
+    that what was shown of the change was worked out at, the session is still at it: the same
+    proposals are accepted in it, so an accept opens again, or accepts again, those that
+    ``accept_preview`` named (D466). Raises ``StoreRefused`` or ``EditRefused``."""
     operator(by)
     with store.exclusive(dataset, "session"):
-        session = _checked(store, dataset, handle, expected)
+        session = _checked(store, dataset, handle, expected, state)
         with store.pin() as pin:
             pin.manifest(session.draft)
             pin.manifest(session.base)

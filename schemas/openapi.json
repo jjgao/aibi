@@ -114,6 +114,11 @@
             "type": "integer",
             "x-aibi-server-number": true
           },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
+            "type": "string"
+          },
           "statistics": {
             "items": {
               "maxLength": 64,
@@ -131,6 +136,7 @@
           "dataset",
           "session",
           "draft",
+          "state",
           "proposal",
           "content",
           "edits_content",
@@ -11217,7 +11223,7 @@
       },
       "SessionChange": {
         "additionalProperties": false,
-        "description": "A change to the draft (D245), with the session's handle and the draft it expects, and what\nnames the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``\nhave it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).",
+        "description": "A change to the draft (D245), with the session's handle and the draft it expects, and what\nnames the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``\nhave it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).\n``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,\nthe change is refused (``CONFLICT``) at another. The draft alone does not say which proposals\nare accepted in the session, and so not which of them an accept would open again.",
         "properties": {
           "edits": {
             "items": {
@@ -11260,6 +11266,11 @@
           "handle": {
             "pattern": "^ses_[A-Za-z0-9_-]{43}$",
             "title": "Handle",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
             "type": "string"
           }
         },

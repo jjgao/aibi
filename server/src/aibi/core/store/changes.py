@@ -36,8 +36,8 @@ the last page may be empty.
 its draft, the proposals decided in it that are open still and the erasures' redactions that wait,
 since the draft's bytes alone do not say which proposals are accepted (edited away and back, they
 are the same). A page after the first is asked for at the state of the page before, and refused
-(``CONFLICT``) at another, so no two pages are of two states; a publish and a discard take the same
-state (``sessions``).
+(``CONFLICT``) at another, so no two pages are of two states; a publish, a discard and a change take
+the same state (``sessions``).
 
 The session's row, its state, both manifests, which are pinned, and the session's decisions are
 read under the store's lock; everything else is read and compared outside it. A proposal is read as
@@ -62,14 +62,16 @@ table: they are not run, and an accept may still be refused by them. The checks 
 the packs' schemas, about 11 s for an extension object at the largest step budget; no slot is held
 meanwhile, and the router works out one preview at a time.
 
-The session's row and its decisions, both releases, which are pinned, whether a redaction of the
-dataset waits and the proposal are read under the store's lock; no erasure starts while a session is
-open, so the proposal read is not one that an erasure is still to rewrite. One that is not there
-then is refused, though it be made meanwhile. The proposal shown and the one applied are one content
-(``edits.content_of``), which the accept can name, as it can the edit itself
+The session's row, its state and its decisions, both releases, which are pinned, whether a redaction
+of the dataset waits and the proposal are read under the store's lock; no erasure starts while a
+session is open, so the proposal read is not one that an erasure is still to rewrite. One that is
+not there then is refused, though it be made meanwhile. The proposal shown and the one applied are
+one content (``edits.content_of``), which the accept can name, as it can the edit itself
 (``edits.edits_content``). The other proposals are read as open, twice and after the lock: one that
-somebody rejects meanwhile may be missing from a list, or be in one it should not be in. Nothing is
-written, but that a redaction which waits for nothing is run, as it is when any pin is released.
+somebody rejects meanwhile may be missing from a list, or be in one it should not be in. The session
+is at another state then, as it is once another proposal is accepted, though the draft be the same
+bytes: a change that names the ``state`` given here is refused. Nothing is written, but that a
+redaction which waits for nothing is run, as it is when any pin is released.
 """
 
 from collections.abc import Iterable, Mapping
@@ -597,6 +599,7 @@ def accept_preview(
             pin.manifest(session.base)
             latest = store.latest(dataset)
             sessions.cleared(store, dataset)
+            state = session_state(store, session)
             decided = store.db.session_decisions(session.id)
             stored = next(iter(store.db.proposals(dataset, ids=[proposal])), None)
         if stored is None:
@@ -623,6 +626,7 @@ def accept_preview(
         dataset=dataset,
         session=session.id,
         draft=session.draft,
+        state=state,
         proposal=queued(stored, None if latest is None else latest.manifest, accepted=False),
         content=content_of(stored),
         edits_content=edits_content([edit]),

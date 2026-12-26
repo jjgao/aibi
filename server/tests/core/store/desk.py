@@ -58,11 +58,10 @@ class Desk:
     draft: str
     seen: list[str] = field(default_factory=list[str])
 
-    def change(self, *edits: Json) -> str:
+    def change(self, *edits: Json, state: str | None = None) -> str:
         request = ChangeRequest.model_validate({"edits": list(edits)})
-        self.draft = sessions.change(
-            self.store, "lib", self.opened.handle, self.draft, request, ADA, registry=REGISTRY
-        )
+        given = (self.store, "lib", self.opened.handle, self.draft, request, ADA)
+        self.draft = sessions.change(*given, state=state, registry=REGISTRY)
         return self.draft
 
     def publish(self, state: str | None = None) -> None:

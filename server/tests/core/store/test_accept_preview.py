@@ -316,7 +316,7 @@ LISTED: dict[str, str | None] = {
     "session": "session",
     "base": FOLLOWS,  # the session's, which no change moves
     "draft": "draft",
-    "state": FOLLOWS,  # it names the draft and the proposals decided
+    "state": "state",
     "total": FOLLOWS,
     "changes": "changes",
     "cells": "rebuilds",
@@ -352,7 +352,7 @@ def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> Comp
             preview = desk.preview(proposal)
         except EditRefused:
             return alike(desk, proposal)
-        desk.change({**accept(proposal), "content": preview.content})
+        desk.change({**accept(proposal), "content": preview.content}, state=preview.state)
         oracle.agree(was, held(store, desk.draft), items(preview))
         found = moved(store, before, desk.draft)
     now = open_again(desk)
@@ -361,6 +361,7 @@ def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> Comp
         desk.opened.session,
         before,
     )
+    assert preview.state == first.state
     assert preview.proposal == listed
     assert found.cells <= set(preview.rebuilds)
     assert found.statistics <= {*preview.rebuilds, *preview.statistics}
@@ -1018,6 +1019,77 @@ def test_the_other_proposals_that_an_accept_opens_or_accepts_again_are_named(ope
     assert lists(first) == ([second], [])
     desk.change(accept(third))
     assert open_again(desk) == {first, beside, third}
+
+
+# --- The state an accept names --------------------------------------------------------------------
+
+
+def refused_at_another_state(desk: Desk, shown: AcceptPreview) -> None:
+    """The accept of what was shown, at the state shown: refused, with nothing written."""
+    before = (desk.draft, desk.page())
+    with pytest.raises(StoreRefused) as refused:
+        desk.change({**accept(shown.proposal.id), "content": shown.content}, state=shown.state)
+    assert (refused.value.refusal.code, refused.value.refusal.path) == ("CONFLICT", None)
+    assert (desk.draft, desk.page()) == before
+
+
+@pytest.mark.parametrize("guarded", [True, False], ids=["shown again", "no guard"])
+def test_an_accept_from_another_window_that_leaves_the_draft_s_bytes_is_told_by_the_state(
+    opens: Opens, guarded: bool
+) -> None:
+    desk = opens()
+    body = desk.body("members")
+    first = desk.propose("members", "", value=body)
+    second = desk.propose("members", "", value={**body, "label": "People"})
+    shown = desk.preview(second)
+    assert (shown.no_longer_accepted, shown.accepted_again) == ([], [])
+    draft = desk.draft
+    desk.change(accept(first))
+    assert desk.draft == draft
+    refused_at_another_state(desk, shown)
+    now = desk.preview(second)
+    assert (now.draft, now.content, now.edits_content) == (
+        shown.draft,
+        shown.content,
+        shown.edits_content,
+    )
+    assert now.no_longer_accepted == [first]
+    if guarded:
+        desk.change({**accept(second), "content": now.content}, state=now.state)
+    else:
+        desk.change(accept(second))
+    assert open_again(desk) == {second}
+
+
+@pytest.mark.parametrize("meanwhile", [False, True], ids=["after it", "while it is worked out"])
+def test_a_rejection_after_a_preview_read_the_session_is_told_by_the_state(
+    opens: Opens, monkeypatch: pytest.MonkeyPatch, meanwhile: bool
+) -> None:
+    desk = opens()
+    first, second, third = (
+        desk.propose("members", value=value, evidence=why)
+        for value, why in (("A", "One"), ("B", "Two"), ("A", "Three"))
+    )
+    desk.change(accept(first))
+    desk.change(accept(second))
+    if meanwhile:
+        real = changes.held
+
+        def rejected(*given: Any, **named: Any) -> Any:
+            monkeypatch.setattr(changes, "held", real)
+            reject_proposal(desk.store, "lib", first, ADA)
+            return real(*given, **named)
+
+        monkeypatch.setattr(changes, "held", rejected)
+    shown = desk.preview(third)
+    if not meanwhile:
+        assert (shown.no_longer_accepted, shown.accepted_again) == ([second], [first])
+        reject_proposal(desk.store, "lib", first, ADA)
+    refused_at_another_state(desk, shown)
+    now = desk.preview(third)
+    assert (now.no_longer_accepted, now.accepted_again) == ([second], [])
+    desk.change({**accept(third), "content": now.content}, state=now.state)
+    assert open_again(desk) == {third}
 
 
 # --- The content an accept names ------------------------------------------------------------------

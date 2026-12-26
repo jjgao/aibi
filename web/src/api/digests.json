@@ -5,6 +5,7 @@
     "OpenRequest.release",
     "SessionChange.edits_content",
     "SessionChange.expected",
+    "SessionChange.state",
     "SessionEnd.expected",
     "SessionEnd.state",
     "TakeOver.expected",
@@ -17,6 +18,7 @@
     "OpenRequest.release": null,
     "SessionChange.edits_content": null,
     "SessionChange.expected": null,
+    "SessionChange.state": null,
     "SessionEnd.expected": {
       "operation": "session_changes",
       "path": "",
@@ -45,6 +47,7 @@
     "OpenRequest.release": "a screen opens a session (M5.5): the manifest of the release shown as the latest (D466)",
     "SessionChange.edits_content": "a screen changes a draft (M5.5): what named the edits that its preview worked out (D466)",
     "SessionChange.expected": "a screen changes a draft (M5.5): the held session's draft",
+    "SessionChange.state": "a screen changes a draft (M5.5): the state that the preview shown was worked out at (D466)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }

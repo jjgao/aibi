@@ -419,6 +419,12 @@ def _parser() -> _Parser:
         help="the content that `aibi session preview` showed of the one proposal: refused if it "
         "proposes something else now",
     )
+    actions["accept"].add_argument(
+        "--state",
+        help="the state `aibi session preview` showed: refused if the session is at another now. "
+        "Without it, the accept may open again a proposal accepted in the session that the preview "
+        "did not name",
+    )
     for name in ("set", "confirm", "put"):
         actions[name].add_argument("--evidence")
     return parser
@@ -731,7 +737,9 @@ class _Run:
                 self.answer(ended, _discarded)
                 self.state.forget(self.server, dataset)
             else:
-                changed = self.client.change(dataset, handle, expected, self.edits(action))
+                state = self.args.state if action == "accept" else None
+                edits = self.edits(action)
+                changed = self.client.change(dataset, handle, expected, edits, state=state)
                 draft = self.answer(changed, _changed).draft
                 self.state.put(self.server, dataset, handle, draft)
         except Refused as refused:
@@ -1005,7 +1013,7 @@ def _preview(found: AcceptPreview) -> list[str]:
         "  the data and the packs' validators are checked when it is accepted, which they may "
         "still refuse:",
         f"    aibi session accept {dataset} {proposal.id} --expected {found.draft} "
-        f"--content {found.content}",
+        f"--content {found.content} --state {found.state}",
     ]
 
 

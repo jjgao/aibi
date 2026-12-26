@@ -314,26 +314,33 @@ class OperatorClient:
         return self._post(self._dataset(dataset, "session", "take-over"), {}, SessionOpened)
 
     def change(
-        self, dataset: str, handle: str, expected: str, edits: Sequence[JsonValue]
+        self,
+        dataset: str,
+        handle: str,
+        expected: str,
+        edits: Sequence[JsonValue],
+        *,
+        state: str | None = None,
     ) -> Answer[DraftChanged]:
-        body: dict[str, JsonValue] = {"handle": handle, "expected": expected, "edits": list(edits)}
+        body = self._given(handle, expected, state)
+        body["edits"] = list(edits)
         return self._post(self._dataset(dataset, "session", "change"), body, DraftChanged)
 
     @staticmethod
-    def _ending(handle: str, expected: str, state: str | None) -> dict[str, JsonValue]:
+    def _given(handle: str, expected: str, state: str | None) -> dict[str, JsonValue]:
         given: dict[str, JsonValue] = {"handle": handle, "expected": expected}
         return given if state is None else {**given, "state": state}
 
     def publish(
         self, dataset: str, handle: str, expected: str, *, state: str | None = None
     ) -> Answer[SessionPublishedOut]:
-        body = self._ending(handle, expected, state)
+        body = self._given(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "publish"), body, SessionPublishedOut)
 
     def discard(
         self, dataset: str, handle: str, expected: str, *, state: str | None = None
     ) -> Answer[SessionEnded]:
-        body = self._ending(handle, expected, state)
+        body = self._given(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "discard"), body, SessionEnded)
 
 

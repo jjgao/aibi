@@ -236,13 +236,17 @@ class OpenRequest(_Request):
 class SessionChange(ChangeRequest):
     """A change to the draft (D245), with the session's handle and the draft it expects, and what
     names the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``
-    have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466)."""
+    have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).
+    ``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,
+    the change is refused (``CONFLICT``) at another. The draft alone does not say which proposals
+    are accepted in the session, and so not which of them an accept would open again."""
 
     model_config = _HIDDEN
 
     handle: Handle = Field(repr=False)
     expected: Sha256
     edits_content: Sha256 | None = None
+    state: Sha256 | None = None
 
 
 class SessionEnd(_Request):
@@ -581,6 +585,10 @@ class AcceptPreview(Output):
     dataset: DatasetId
     session: PositiveInt
     draft: Sha256
+    state: Sha256
+    """What names the draft and the proposals accepted in the session, as ``DraftChanges`` gives it
+    (D463). ``no_longer_accepted`` and ``accepted_again`` follow from it and from the proposal: a
+    change that gives it is refused once either could be another."""
     proposal: QueueProposal
     """The proposal as the curation queue lists it."""
     content: Sha256

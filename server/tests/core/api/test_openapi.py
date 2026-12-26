@@ -1772,7 +1772,7 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
     fed = json.loads(DIGESTS_FILE.read_text(encoding="utf-8"))
     assert list(fed) == ["why", "positions", "from", "until"]
     assert fed["positions"] == sorted(request_digests(document, "/operator/"))
-    assert len(fed["positions"]) == 10
+    assert len(fed["positions"]) == 11
     assert list(fed["from"]) == fed["positions"]
     feeds = {position: feed for position, feed in fed["from"].items() if feed is not None}
     assert set(feeds) == {

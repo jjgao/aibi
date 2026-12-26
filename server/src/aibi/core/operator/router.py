@@ -21,18 +21,18 @@ curation proposers, rejecting a proposal or every open proposal of one proposer 
 (D277), pruning the derivation log's ``count_cohort`` issuances (D300), and opening, changing,
 publishing, discarding and taking over a session (accepting a proposal is an ``accept`` edit, D248;
 one may name the content that was shown, and an opening the release, each compared by the store, and
-a change the edits that were shown, compared here before the slot is taken, D466). A take-over
-carries ``{session, expected}``, the session and the draft the operator was shown, which the store
-compares under the session's slot (D415): a browser's must (request protection's record says whether
-a browser sent it, ``classify``), and a client that is not a browser, such as the CLI, may send
-``{}``. A browser's discard must likewise carry the ``state`` its changes were listed at, which a
-CLI's may leave out (D465). Each is one synchronous request whose service call runs in a worker
-thread, which a dropped connection does not cancel. A body is a JSON object (``{}`` when empty),
-received within the deadlines of an upload (below, its length at most ``max_body_bytes`` when it
-declares none) and read by ``load_request`` in a worker thread, so that parsing a large body never
-holds up the event loop, and never by the framework; a body refused, or one whose stored text holds
-a secret's shape (``stored_secrets``), is answered 422 with its refusals. The service functions
-raise the core's refusals, which ``api.errors`` answers.
+a change the edits that were shown, compared here before the slot is taken, and the session's
+``state``, compared in it, D466). A take-over carries ``{session, expected}``, the session and the
+draft the operator was shown, which the store compares under the session's slot (D415): a browser's
+must (request protection's record says whether a browser sent it, ``classify``), and a client that
+is not a browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the
+``state`` its changes were listed at, which a CLI's may leave out (D465). Each is one synchronous
+request whose service call runs in a worker thread, which a dropped connection does not cancel. A
+body is a JSON object (``{}`` when empty), received within the deadlines of an upload (below, its
+length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker
+thread, so that parsing a large body never holds up the event loop, and never by the framework; a
+body refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422
+with its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
@@ -812,7 +812,7 @@ def operator_router(services: Services) -> APIRouter:
                 ]
             )
         given = (store, dataset, request.handle, request.expected, request, by)
-        draft = sessions.change(*given, registry=services.registry)
+        draft = sessions.change(*given, state=request.state, registry=services.registry)
         # A change is made whole or not at all (D245), so every accept of its edits was.
         accepted = sorted(edit.proposal for edit in request.edits if isinstance(edit, Accept))
         return DraftChanged(dataset=dataset, draft=draft, accepted=accepted, edits_content=content)
