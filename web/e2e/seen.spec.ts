@@ -244,6 +244,24 @@ const LINES: Readonly<Record<string, string>> = {
   "right to left, then left to right, with spaces and escapes": `\u05d0 \u202e\n${"abc!   \r\n".repeat(600)}`,
 };
 
+/** Rules that part the blocks of a text's lines, or move it, by a declaration that any other element may have:
+ * held by the forms alone (`FORMS` in `seen.ts`). A gap between two blocks would read as an empty line. */
+const PARTING: readonly string[] = [".curation .lines { margin-top: 1em; }", ".curation .data:has(> .lines) { margin-left: 0.5em; }", ".curation .lines > span { margin-left: 0.5em; }"];
+
+test("blocks of lines that are parted, or moved, fail by the form each part has (D464)", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  const screen = await asked(page, origin, { value: "line\n".repeat(600) });
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  for (const rule of PARTING) {
+    const added = await ruled(page, [rule]);
+    const { laid, declared } = await seenLayers(screen, ENTRY);
+    await added.removed();
+    expect([laid.length > 0, declared], rule).toEqual([true, []]);
+  }
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  watcher.clean();
+});
+
 for (const [name, value] of Object.entries(LINES)) {
   test(`a text of many lines, in blocks of them, is laid out and marked as in one, in forced colours too: ${name} (D464)`, async ({ page, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));

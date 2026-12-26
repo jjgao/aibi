@@ -6,7 +6,7 @@
  * held to the server's own limits, read from `limits.py`.
  *
  * Mutants: a text or a key cut at 2,000 code points; a value cut at 200 values or 8 levels; each bound one
- * more or one less, or a smaller one on the tree than on the measure; keys not counted; line feeds not counted; UTF-16 units counted; a list at the 65th level taken; a value over a
+ * more or one less, or a smaller one on the tree than on the measure; keys not counted; line feeds not counted, or not those after a carriage return; UTF-16 units counted; a list at the 65th level taken; a value over a
  * bound shown in part; a number or a `null` counted as no value; a long value outside its box, or a box with
  * no name, no size or no stop of the tab key's; the size of another value; the runs of a text ungrouped, or
  * grouped once where two levels are needed; a `Whole` forged.
@@ -353,6 +353,9 @@ describe("a long one stands in a box that scrolls", () => {
     ["9 levels", JSON.parse(nested(8, "0")) as unknown, true, "9", "0"],
     ["40 line feeds, of a key and of texts", { ["\n".repeat(10)]: ["\n".repeat(10), "a\nb".repeat(20)] }, false, "3", "80"],
     ["41 line feeds", { ["\n".repeat(10)]: ["\n".repeat(10), "a\nb".repeat(21)] }, true, "4", "83"],
+    ["40 line feeds, each after a carriage return", ["\r\n".repeat(20), "\r\n".repeat(20)], false, "3", "80"],
+    ["41 line feeds, each after a carriage return", ["\r\n".repeat(20), "\r\n".repeat(21)], true, "3", "82"],
+    ["41 carriage returns alone, which end no line", ["\r".repeat(41)], false, "2", "41"],
     ["9 levels, then a shallow one", [JSON.parse(nested(7, "0")), 1] as unknown, true, "10", "0"],
   ])("%s", async (_what, one, long, values, characters) => {
     const { container } = await render(<Whole value={made(one)} box="value" />);
@@ -371,13 +374,14 @@ describe("a long one stands in a box that scrolls", () => {
 
   it("a text's of more than 40 line feeds, however few its characters", async () => {
     expect(WHOLE_FEEDS).toBe(40);
-    for (const [feeds, long] of [[40, false], [41, true], [1999, true]] as const) {
-      const held = wholeText(boxText("\n".repeat(feeds)));
+    for (const [end, count, long] of [["\n", 40, false], ["\n", 41, true], ["\n", 1999, true], ["\r\n", 40, false], ["\r\n", 41, true], ["\r", 41, false]] as const) {
+      const text = end.repeat(count);
+      const held = wholeText(boxText(text));
       expect(held).not.toBe(null);
       if (held !== null) {
         const { container } = await render(<Whole value={held} box="evidence" apart />);
         expect(container.querySelectorAll(".scrolls")).toHaveLength(long ? 1 : 0);
-        expect(container.querySelector(".size")?.textContent ?? null).toBe(long ? `Long: characters: ${String(feeds)}. All of it is in this box, which scrolls.` : null);
+        expect(container.querySelector(".size")?.textContent ?? null).toBe(long ? `Long: characters: ${String(text.length)}. All of it is in this box, which scrolls.` : null);
       }
     }
   });
