@@ -1,8 +1,9 @@
 """Opening a session and accepting a proposal over HTTP (SPEC §11.2; D415, D466, D467): a browser's
 opening names the ``release`` it was shown as the latest, and each accept of its change the
-``content`` it was shown (``GET …/session/proposals/{proposal}``), as request protection's record of
-the request says; one without them opens and changes nothing. A client that is not a browser may
-leave both out. Also: what the page says of a draft's readers, asked of a public tool."""
+``content`` it was shown and the session's ``state`` it was shown at
+(``GET …/session/proposals/{proposal}``), as request protection's record of the request says; one
+without them opens and changes nothing. A client that is not a browser may leave each out. Also:
+what the page says of a draft's readers, asked of a public tool."""
 
 import re
 from pathlib import Path
@@ -65,15 +66,18 @@ def test_a_browsers_opening_names_the_release_it_was_shown(server: Server, sites
     assert opened.json()["base"] == opened.json()["draft"] == latest(server)
 
 
-def test_a_browsers_accept_names_the_content_it_was_shown(server: Server, sites: Path) -> None:
-    """Every accept of a change that names none is refused, each at its own place, and nothing of
-    the change is made; an edit that is no accept needs none."""
+def test_a_browsers_accept_names_what_it_was_shown(server: Server, sites: Path) -> None:
+    """Every accept of a change that names no content is refused, each at its own place, and so is
+    a change with an accept that names no state; nothing of the change is made, and an edit that is
+    no accept needs neither."""
     server.import_("d", sites)
     first, second = propose(server), propose(server, "One visit")
     own = browser(server)
     held = server.open("d")
-    contents = [preview(server, number, held["draft"])["content"] for number in (first, second)]
-    body = {"handle": held["handle"], "expected": held["draft"]}
+    shown = [preview(server, number, held["draft"]) for number in (first, second)]
+    contents = [found["content"] for found in shown]
+    stateless = {"handle": held["handle"], "expected": held["draft"]}
+    body = {**stateless, "state": shown[0]["state"]}
     bare = [{"op": "accept", "proposal": number} for number in (first, second)]
     named = [{**edit, "content": content} for edit, content in zip(bare, contents, strict=True)]
     before = open_session(server)
@@ -90,17 +94,29 @@ def test_a_browsers_accept_names_the_content_it_was_shown(server: Server, sites:
             ("INVALID_VALUE", f"/edits/{at}/content") for at in places
         ]
         assert held["handle"] not in refused.text
-    stale = server.post(CHANGE, {**body, "edits": [{**bare[0], "content": OTHER}]}, headers=own)
-    assert (stale.status_code, codes(stale)) == (409, ["CONFLICT"])
+    for given, edits, places in (
+        (stateless, [named[0]], ["/state"]),
+        ({**body, "state": None}, [RELABEL, named[0]], ["/state"]),
+        (stateless, bare, ["/edits/0/content", "/edits/1/content", "/state"]),
+    ):
+        refused = server.post(CHANGE, {**given, "edits": edits}, headers=own)
+        assert refused.status_code == 422, refused.text
+        assert [found["path"] for found in refused.json()["refusals"]] == places
+    for stale in (
+        {**body, "edits": [{**bare[0], "content": OTHER}]},
+        {**body, "state": OTHER, "edits": [named[0]]},
+    ):
+        moved = server.post(CHANGE, stale, headers=own)
+        assert (moved.status_code, codes(moved)) == (409, ["CONFLICT"])
     assert open_session(server) == before, "a refused accept moved the draft"
     accepted = server.post(CHANGE, {**body, "edits": [named[0]]}, headers=own)
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["accepted"] == [first]
-    relabelled = {**body, "expected": accepted.json()["draft"], "edits": [RELABEL]}
+    relabelled = {**stateless, "expected": accepted.json()["draft"], "edits": [RELABEL]}
     assert server.post(CHANGE, relabelled, headers=own).status_code == 200
 
 
-def test_a_client_that_is_not_a_browser_may_leave_both_out(server: Server, sites: Path) -> None:
+def test_a_client_that_is_not_a_browser_may_leave_each_out(server: Server, sites: Path) -> None:
     server.import_("d", sites)
     number = propose(server)
     held = server.post(OPEN)
@@ -131,7 +147,8 @@ def test_without_the_protection_record_it_is_taken_for_a_browsers(
     before = open_session(server)
     with TestClient(attributed, base_url=BASE_URL) as client:
         refused = client.post(OPEN if operation == "open" else CHANGE, json=body)
-    assert (refused.status_code, codes(refused)) == (422, ["INVALID_VALUE"]), refused.text
+    missing = ["INVALID_VALUE"] * (1 if operation == "open" else 2)
+    assert (refused.status_code, codes(refused)) == (422, missing), refused.text
     assert open_session(server) == before
 
 
@@ -143,9 +160,10 @@ def test_who_reads_a_draft_an_accept_wrote(server: Server, sites: Path) -> None:
     number = propose(server, "Every visit of a site")
     own = browser(server)
     held = server.post(OPEN, {"release": latest(server)}, headers=own).json()
-    content = preview(server, number, held["draft"])["content"]
-    edits = [{"op": "accept", "proposal": number, "content": content}]
-    given = {"handle": held["handle"], "expected": held["draft"], "edits": edits}
+    shown = preview(server, number, held["draft"])
+    edits = [{"op": "accept", "proposal": number, "content": shown["content"]}]
+    given = {"handle": held["handle"], "expected": held["draft"], "state": shown["state"]}
+    given["edits"] = edits
     draft = server.post(CHANGE, given, headers=own).json()["draft"]
     policy = Policy.of(server.config, csrf_key=b"k" * 32)
     tools = create_app(policy, server.services, tools=tools_of(server.config, server.store, None))

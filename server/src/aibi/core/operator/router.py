@@ -280,14 +280,16 @@ def _by_a_browser(request: Request) -> bool:
     return found is None or found.browser
 
 
-def _unnamed(edit: int) -> Refusal:
-    """The refusal of a browser's accept that does not name the content it was shown (D467)."""
+def _unnamed(path: str) -> Refusal:
+    """The refusal of a browser's accept that does not name the content it was shown, or the
+    session's state it was shown at (D467)."""
     return Refusal(
         code=RefusalCode.INVALID_VALUE,
-        path=f"/edits/{edit}/content",
+        path=path,
         message=[
             text(
-                "A browser's accept names the content of the proposal it was shown (GET "
+                "A browser's accept names the content of the proposal it was shown, and the "
+                "session's state it was shown at (GET "
                 "/operator/datasets/<dataset>/session/proposals/<proposal>)"
             )
         ],
@@ -904,13 +906,11 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, CHANGE_BODY)
         if isinstance(body, Response):
             return body
-        unnamed = [
-            at
-            for at, edit in enumerate(body.edits)
-            if isinstance(edit, Accept) and edit.content is None
-        ]
+        accepts = [(at, edit) for at, edit in enumerate(body.edits) if isinstance(edit, Accept)]
+        unnamed = [f"/edits/{at}/content" for at, edit in accepts if edit.content is None]
+        unnamed += ["/state"] if accepts and body.state is None else []
         if unnamed and _by_a_browser(request):
-            raise EditRefused([_unnamed(at) for at in unnamed])
+            raise EditRefused([_unnamed(path) for path in unnamed])
         return _json(await run_known(dataset, partial(changing, dataset, body, by)))
 
     @router.post(

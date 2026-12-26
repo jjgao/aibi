@@ -1780,6 +1780,7 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
         "OpenRequest.release",
         "SessionChange.edits_content",
         "SessionChange.expected",
+        "SessionChange.state",
         "SessionEnd.expected",
         "SessionEnd.state",
         "TakeOver.expected",

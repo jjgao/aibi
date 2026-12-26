@@ -2761,7 +2761,8 @@ export interface components {
          *     have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).
          *     ``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,
          *     the change is refused (``CONFLICT``) at another. The draft alone does not say which proposals
-         *     are accepted in the session, and so not which of them an accept would open again.
+         *     are accepted in the session, and so not which of them an accept would open again. A browser's
+         *     change that accepts a proposal must give it (D467).
          */
         readonly SessionChange: {
             /** Edits */
