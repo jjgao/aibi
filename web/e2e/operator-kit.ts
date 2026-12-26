@@ -63,9 +63,9 @@ export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator
 
 /** Unlock the page and go to the screen of a read whose answer is `made`'s, of this status. The document, its
  * policy, its styles and the way to the screen are the real server's. */
-export async function injected(page: Page, origin: string, read: keyof typeof PATHS, made: Hostile, status = 200): Promise<Locator> {
+export async function injected(page: Page, origin: string, read: keyof typeof PATHS | "session_changes", made: Hostile, status = 200): Promise<Locator> {
   const answer = async (): Promise<void> => {
-    await page.route(`${origin}${PATHS[read]}`, (route) => route.fulfill({ status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: made.body }));
+    await page.route(read === "session_changes" ? /\/operator\/datasets\/queued\/session\/changes\?draft=/u : `${origin}${PATHS[read]}`, (route) => route.fulfill({ status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: made.body }));
   };
   if (read === "datasets") {
     await answer();
@@ -78,7 +78,16 @@ export async function injected(page: Page, origin: string, read: keyof typeof PA
     const dataset = page.locator('section[aria-label="dataset"]');
     await expect(dataset.locator(".release")).toHaveCount(1);
     await answer();
-    await dataset.getByRole("button", { name: read === "queue" ? "Queue" : "Read again", exact: true }).click();
+    if (read === "session_changes") {
+      // An open session, whose draft the listing is asked for by: the rest of the state is the server's own.
+      await page.route(`${origin}${PATHS.dataset_state}`, async (route) => {
+        const answered = await route.fetch();
+        const digest = `sha256:${"0".repeat(64)}`;
+        await route.fulfill({ response: answered, json: { ...((await answered.json()) as object), session: { session: 1, base: digest, draft: digest, opened_by: "operator:e2e" } } });
+      });
+      await dataset.getByRole("button", { name: "Read again", exact: true }).click();
+    }
+    await dataset.getByRole("button", { name: read === "queue" ? "Queue" : read === "session_changes" ? "What the draft changes" : "Read again", exact: true }).click();
   }
   await expect(page.locator(".curation").filter({ hasText: "[0] " })).toHaveCount(1);
   return page.locator(".curation");
