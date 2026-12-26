@@ -37,6 +37,7 @@ const COVERING: readonly string[] = [
   ".curation p, .scrolls .json-list { min-width: 12em; }",
   ".scrolls .json-list, .curation p { min-width: 12em; }",
   "@media all { .meta { color: #555; } }",
+  "@media all { .data, .lines > span { border: 1px solid currentColor; } }",
   "@media (forced-colors: active) { .meta { color: #555; } }",
   "@media (forced-colors: active) { .data { color: #555; } }",
   "@font-face { font-family: serif; src: local('x'); }",
