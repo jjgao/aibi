@@ -2688,10 +2688,10 @@ def test_the_descriptors_a_sweep_spares_never_hold_a_redaction_back(
             assert hex_of(manifest) in store.referenced()
             assert descriptors not in store.referenced()
             assert descriptors in store._spared()  # pyright: ignore[reportPrivateUsage]
-            assert not store._holds(manifest)  # pyright: ignore[reportPrivateUsage]
+            assert not store._holds(manifest, store.referenced())  # pyright: ignore[reportPrivateUsage]
             with store.pin() as pin:
                 pin.add(descriptors)
-                assert store._holds(manifest)  # pyright: ignore[reportPrivateUsage]
+                assert store._holds(manifest, store.referenced())  # pyright: ignore[reportPrivateUsage]
 
 
 def _damage(root: Path, manifest: str, how: str) -> str:

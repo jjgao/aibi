@@ -394,8 +394,11 @@ def run_proposers(
 
     The release stays pinned until the last proposal is recorded. A re-import and an erasure may
     withdraw it while a proposer works: the erasure's redaction then waits for the pin, and
-    rewrites the proposals made from what the release said of the erased person."""
-    with store.pin() as pin:
+    rewrites the proposals made from what the release said of the erased person. A proposer that
+    never returns holds the redaction off, and every accept of the dataset with it, until the
+    server is started again. The pin's release leaves the redaction to the store's housekeeping
+    thread, so that neither its time nor its failure is the committed publish's."""
+    with store.pin(background=True) as pin:
         with store.lock:
             latest = store.latest(dataset)
             if latest is None:

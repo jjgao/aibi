@@ -183,7 +183,7 @@ def change(
                 raise StoreRefused(
                     RefusalCode.DATASET_BUSY,
                     "An erasure has not cleared the dataset's proposals yet, because something "
-                    "still reads a release it withdrew: accept a proposal once that has ended",
+                    "still reads a withdrawn release: accept a proposal once that has ended",
                 )
             held = holding(store, session, before, ids=named)
             proposals = {

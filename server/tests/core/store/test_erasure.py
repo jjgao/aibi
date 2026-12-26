@@ -24,7 +24,7 @@ from aibi.core.store import parquet, sessions
 from aibi.core.store.build import BuildRefused, Layout
 from aibi.core.store.erasure import Erased, _Person, erase  # pyright: ignore[reportPrivateUsage]
 from aibi.core.store.manifest import hex_of
-from aibi.core.store.proposals import reject_proposal, run_proposers
+from aibi.core.store.proposals import ProposersRun, reject_proposal, run_proposers
 from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sources import TypedSource
 from aibi.core.store.store import CHECKPOINT_RETRY, Pin, Store, StoreRefused
@@ -456,46 +456,135 @@ def test_another_dataset_s_waiting_redaction_holds_up_no_proposal(
     query.release()
 
 
+def _shelved(library: Library, genre: str) -> list[Descriptor]:
+    """The library's descriptors, its dataset listing the pack ``shelf`` and its genre labelled."""
+    return [
+        build.dataset(packs=["shelf"])
+        if d.kind == "dataset"
+        else (d.model_copy(update={"label": genre}) if d.id == "books.genre" else d)
+        for d in library.descriptors()
+    ]
+
+
+def _shelf(propose: Any) -> PackRegistry:
+    manifest = PackManifest(id="shelf", version="1.0.0", results_version=1, requires_core=">=0")
+    return PackRegistry([Pack(manifest=manifest, proposer=propose)], core_version=aibi.__version__)
+
+
+def _naming_the_member(store: Store, library: Library, *, fuller: bool = False) -> int:
+    """A release that holds the member and whose genre label names them; its label. A
+    ``fuller`` one has another label, other members and other loans, so that the two share no
+    blob that a release without the member does not hold too."""
+    genre = f"Genre, as {KEY} wrote" if fuller else f"Genre, as {KEY} said"
+    sources = library.sources()
+    if fuller:
+        extra = library.members + b"m-90,Zed,2019-05-01,33,chess\n"
+        sources = library.sources(members=extra, loans=library.loans[:-1])
+    with store.pin() as pin:
+        built = store.import_release(pin, "lib", _shelved(library, genre), sources, library.layouts)
+        return store.publish("lib", built.manifest.hash, "operator:ada")
+
+
+@pytest.mark.parametrize(
+    "withdrawn",
+    ["by the erasure", "by hand", "by hand, another by it", "by hand, then another by hand"],
+)
 def test_what_a_proposer_makes_of_a_release_erased_meanwhile_is_redacted(
-    store: Store, library: Library
+    store: Store, library: Library, withdrawn: str
 ) -> None:
     """A pack's proposer reads a release whose label names the member, and while it works the
-    member is re-imported away and erased: the redaction waits until its proposal is recorded."""
-
-    def descriptors(genre: str) -> list[Descriptor]:
-        given = [
-            build.dataset(packs=["shelf"]) if d.kind == "dataset" else d
-            for d in library.descriptors()
-        ]
-        return [
-            d.model_copy(update={"label": genre}) if d.id == "books.genre" else d for d in given
-        ]
-
+    member is re-imported away and erased: the redaction waits until its proposal is recorded,
+    whoever withdrew the release it read."""
+    if withdrawn == "by hand, another by it":
+        _naming_the_member(store, library, fuller=True)
+    read = _naming_the_member(store, library)
+    others = withdrawn == "by hand, then another by hand"
     erased: list[Erased] = []
 
     def propose(release: Any) -> list[Proposal]:
-        if erased:
-            return []
         said = release.descriptors["books.genre"].label
-        _without_the_member(store, library, descriptors("Genre"))
-        erased.append(erase(store, "lib", "members", [KEY], "operator:ada"))
+        by_hand = withdrawn != "by the erasure"
+        if by_hand:
+            store.withdraw("lib", read, "operator:ada")
+        if others:
+            store.withdraw("lib", _naming_the_member(store, library, fuller=True), "operator:ada")
+        _without_the_member(store, library, _shelved(library, "Genre"))
+        redact_only = withdrawn == "by hand" or others
+        erased.append(
+            erase(store, "lib", "members", [KEY], "operator:ada", redact_only=redact_only)
+        )
         return [Proposal("books.genre", "/definition", f"Called {said}")]
 
-    with store.pin() as pin:
-        built = store.import_release(
-            pin, "lib", descriptors(f"Genre, as {KEY} said"), library.sources(), library.layouts
-        )
-        store.publish("lib", built.manifest.hash, "operator:ada")
-    manifest = PackManifest(id="shelf", version="1.0.0", results_version=1, requires_core=">=0")
-    registry = PackRegistry(
-        [Pack(manifest=manifest, proposer=propose)], core_version=aibi.__version__
-    )
-    ran = run_proposers(store, "lib", registry)
+    ran = run_proposers(store, "lib", _shelf(propose))
     assert (len(ran.proposals), ran.skipped) == (1, ())
     assert not erased[0].redacted
+    by_it = withdrawn in ("by the erasure", "by hand, another by it")
+    assert erased[0].withdrawn == ((1,) if by_it else ())
+    assert store.housekept(60)
     assert [value for _, value, _ in _proposals(store)] == [f"Called Genre, as {MARK} said"]
     assert store.waiting_redactions("lib") == []
     assert _holds(store, KEY) == []
+
+
+@pytest.mark.parametrize("withdrawn", [1, 4])
+def test_the_live_releases_are_read_once_however_many_withdrawn_ones_are_asked_of(
+    store: Store, library: Library, withdrawn: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every pin's release asks whether the redaction may run, under the store's lock."""
+    query = store.pin()
+    for number in range(withdrawn):
+        with store.pin() as pin:
+            labelled = _shelved(library, f"Genre {number}")
+            built = store.import_release(pin, "lib", labelled, library.sources(), library.layouts)
+            label = store.publish("lib", built.manifest.hash, "operator:ada")
+        if number < withdrawn - 1:
+            store.withdraw("lib", label, "operator:ada")
+        else:
+            query.manifest(built.manifest.hash)
+    _without_the_member(store, library)
+    assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+    read: list[int] = []
+    real = store.referenced
+
+    def counted() -> set[str]:
+        read.append(1)
+        return real()
+
+    monkeypatch.setattr(store, "referenced", counted)
+    assert store.run_pending_redactions() == 0
+    assert len(read) == 1
+    query.release()
+    assert store.waiting_redactions("lib") == []
+
+
+def test_a_redaction_that_fails_as_the_proposers_end_does_not_fail_the_publish(
+    store: Store, library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The publish has committed: what it answers is its label and what the proposers did."""
+    _naming_the_member(store, library)
+
+    def propose(release: Any) -> list[Proposal]:
+        _without_the_member(store, library, _shelved(library, "Genre"))
+        assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
+        return []
+
+    def full(*args: object) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    opened = sessions.open_session(store, "lib", "operator:ada")
+    edits = ChangeRequest.model_validate({"edits": [RELABEL]})
+    draft = sessions.change(store, "lib", opened.handle, opened.draft, edits, "operator:ada")
+    with monkeypatch.context() as patched:
+        patched.setattr("aibi.core.store.store.redaction.redact", full)
+        published = sessions.publish(
+            store, "lib", opened.handle, draft, "operator:ada", registry=_shelf(propose)
+        )
+        assert store.housekept(60)
+    assert (published.label, published.proposers) == (2, ProposersRun((), ()))
+    assert len(store.waiting_redactions("lib")) == 1
+    with store.pin():
+        pass
+    assert store.waiting_redactions("lib") == []
 
 
 def test_the_proposers_pin_the_latest_release_before_it_can_be_withdrawn(
