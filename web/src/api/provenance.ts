@@ -79,7 +79,7 @@ export const TEXT_FEEDS = Object.freeze({
 export type TextFeedName = keyof typeof TEXT_FEEDS;
 
 /** A release's manifest, a draft's id or a listing's state: `sha256:` and 64 lower-case hexadecimal digits. */
-export const DIGEST_FORM = /^sha256:[0-9a-f]{64}$/u;
+export const DIGEST_FORM = Object.freeze(/^sha256:[0-9a-f]{64}$/u);
 
 /** What `send` knows of a request beside its answer: the dataset its route named, the client's
  * era and the turn at which it left (`Origin`). */
