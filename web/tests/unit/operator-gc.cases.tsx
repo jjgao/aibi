@@ -287,8 +287,13 @@ describe("what a lock leaves for the collector", () => {
     });
   }
 
-  /** What the fates say before each is sent: a discard comes after a take-over that is done. */
-  const BEFORE = { "a take-over": "", "a discard": "done" };
+  /** What the fates say at last: a discard comes after a take-over that is done, which stands until the end of
+   * another write of which something is known. */
+  const lastly = (write: string, state: string): string => {
+    const own = REJECTIONS[state]?.state;
+    const before = write === "a discard" && (own === undefined || own === "out" || own === "unknown") ? ["done"] : [];
+    return [...before, ...(own === undefined ? [] : [own])].join();
+  };
   // A session's writes (D465): the confirmations hold the state's session or every change of the draft, the
   // client the handle, the session's number and its draft, and which readings are of before a write's end.
   for (const [write, to, ways, tags] of [
@@ -299,7 +304,7 @@ describe("what a lock leaves for the collector", () => {
       it(`${write} ${state}: nothing of it is held`, async () => {
         const { taken, left, focused, elementsLeft, reached } = await locked("dataset", false, () => undefined, [state, to, ...(state === ASKED ? ways.slice(0, -1) : ways)]);
         // The case is of the state that it names: the last way sends this write.
-        expect(reached.at(-1)).toBe(state === ASKED ? BEFORE[write] : REJECTIONS[state]?.state);
+        expect(reached.at(-1)).toBe(lastly(write, state));
         expect(taken).toBeGreaterThan(25);
         expect(left).toBe(0);
         expect(focused).toEqual(state === ASKED ? tags.slice(0, -1) : tags);
