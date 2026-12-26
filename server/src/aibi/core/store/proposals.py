@@ -97,7 +97,7 @@ from aibi.core.schema.release import check_release
 from aibi.core.store.appdb import Session, StoredProposal
 from aibi.core.store.build import importers_own, read_report
 from aibi.core.store.edits import EditRefused, holds, propose
-from aibi.core.store.store import Store, StoreRefused
+from aibi.core.store.store import Label, Store, StoreRefused
 from aibi.core.store.writes import (
     attributed,
     by_id,
@@ -390,15 +390,27 @@ def run_proposers(
     raised: this runs after a publish has committed. A proposal the same proposer made before
     and an operator rejected is not made again. The report holds at most ``MAX_QUEUE_ITEMS``
     skipped, and counts the rest (``truncated``); each proposer gives at most
-    ``MAX_QUEUE_ITEMS`` proposals (``copiers.proposals``)."""
-    latest = store.latest(dataset)
-    if latest is None:
-        return ProposersRun((), ())
+    ``MAX_QUEUE_ITEMS`` proposals (``copiers.proposals``).
+
+    The release stays pinned until the last proposal is recorded. A re-import and an erasure may
+    withdraw it while a proposer works: the erasure's redaction then waits for the pin, and
+    rewrites the proposals made from what the release said of the erased person."""
     with store.pin() as pin:
-        pin.manifest(latest.manifest)
-        descriptors = store.descriptors(latest.manifest)
+        with store.lock:
+            latest = store.latest(dataset)
+            if latest is None:
+                return ProposersRun((), ())
+            pin.manifest(latest.manifest)
+        views = Operation() if operation is None else operation
+        return _run_proposers(store, dataset, registry, latest, views)
+
+
+def _run_proposers(
+    store: Store, dataset: str, registry: PackRegistry, latest: Label, views: Operation
+) -> ProposersRun:
+    """``run_proposers`` on ``latest``, which the caller keeps pinned until this returns."""
+    descriptors = store.descriptors(latest.manifest)
     packs = [pack for pack in packs_of(descriptors) if pack in registry.ids]
-    views = Operation() if operation is None else operation
     ids: list[int] = []
     skipped: list[Skipped] = []
     left_out = 0
