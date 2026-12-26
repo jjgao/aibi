@@ -28,6 +28,7 @@ from tests.core.operator.harness import surveys_registry
 
 from aibi.core.importers.run import Published
 from aibi.core.operator import cli, router
+from aibi.core.operator.client import unbounded_json
 from aibi.core.schema import limits
 from aibi.core.schema.curation import CurationQueue
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
@@ -56,6 +57,10 @@ SHARES = {
 }
 
 
+CODES = ["INVALID_VALUE", "UNKNOWN_FIELD"]
+"""A skipped item's codes: two, so that an item given with the first alone is seen."""
+
+
 def made(member: str, given: str) -> tuple[Any, Json]:
     """An item of the list, as the server holds it and, by hand, as the answer gives it: one more
     character of an ASCII ``given`` is one more byte of the item."""
@@ -66,8 +71,8 @@ def made(member: str, given: str) -> tuple[Any, Json]:
         pointer = "/extensions/shelf/" + given
         said = {"descriptor": "t.a", "pointer": pointer, "happened": "added"}
         return Change("t.a", pointer, "added"), said
-    said = {"pack": "shelf", "descriptor": "t", "pointer": given, "codes": ["INVALID_VALUE"]}
-    return Skipped("shelf", "t", given, ("INVALID_VALUE",)), said
+    said = {"pack": "shelf", "descriptor": "t", "pointer": given, "codes": CODES}
+    return Skipped("shelf", "t", given, tuple(CODES)), said
 
 
 def written(items: Sequence[Json]) -> int:
@@ -325,9 +330,9 @@ def test_every_route_that_answers_with_the_proposers_part_bounds_it(
 COLUMNS = 4_000
 
 
-def wide(prefix: str) -> bytes:
-    header = ",".join(f"Reading {prefix}{n}" for n in range(COLUMNS))
-    rows = (",".join(str(row * n % 97) for n in range(COLUMNS)) for row in (1, 2, 3))
+def wide(prefix: str, columns: int = COLUMNS) -> bytes:
+    header = ",".join(f"Reading {prefix}{n}" for n in range(columns))
+    rows = (",".join(str(row * n % 97) for n in range(columns)) for row in (1, 2, 3))
     return "\n".join([header, *rows, ""]).encode()
 
 
@@ -363,11 +368,37 @@ def test_a_wide_file_re_imported_with_other_headers_is_told_as_published(
     lines = ran.out.splitlines()
     assert lines[0].startswith("Published d @3 (sha256:")
     assert lines[1] == f"  {changed} changes carried or made by the re-import"
-    assert lines[2] == f"  {len(stored)} notes in the import report"
-    assert lines[3] == (
-        f"  … and {published['notes_truncated']} notes are not listed here; `aibi queue d "
-        "--release 3` lists the report's notes as far as its own bound allows"
+    assert lines[2] == notes_line(len(stored), 3)
+    assert lines[3] == left_out(published["notes_truncated"])
+
+
+def notes_line(count: int, label: int) -> str:
+    return (
+        f"  {count} notes in the import report (`aibi queue d --release {label}` lists them as far "
+        "as its own bound allows)"
     )
+
+
+def left_out(count: int) -> str:
+    return f"  … the server's answer leaves out {count} of them; `--json` prints those it has"
+
+
+def test_a_whole_answer_does_not_say_that_the_queue_has_every_note(
+    server: Server, run_cli: Any
+) -> None:
+    """The queue lists every unconfirmed field first, so it is short where the answer is whole."""
+    file = server.imports / "wide.csv"
+    for prefix in ("a", "b"):
+        file.write_bytes(wide(prefix, 3_000))
+        ran = run_cli("import" if prefix == "a" else "reimport", "d", str(file))
+        assert (ran.code, ran.err) == (0, "")
+    manifest = server.get("/operator/datasets/d").json()["labels"][-1]["manifest"]
+    stored = json.loads(server.store.blobs.read(server.store.manifest(manifest).report))["notes"]
+    assert len(stored) <= MAX_QUEUE_ITEMS
+    queue = server.get("/operator/datasets/d/queue?release=2").json()
+    assert len(queue["notes"]) + queue["truncated"] == len(stored)
+    assert queue["truncated"] > 0
+    assert ran.out.splitlines()[2:] == [notes_line(len(stored), 2)]
 
 
 ROWS = (1, 2, 3, 4, 5)
@@ -390,6 +421,27 @@ def many_valued(name: str) -> tuple[tuple[str, ...], bytes]:
         answer = router._published("d", published)  # pyright: ignore[reportPrivateUsage]
         command = ("reimport", "d", "/x.csv")
     return command, bytes(router._json(answer).body)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("body", "read"),
+    [
+        (b'{"a": 1, "a": 2}', {"a": 2}),
+        (b"[1e999]", [float("inf")]),
+        (b"[-Infinity]", [float("-inf")]),
+        (b"[9007199254740993]", [9007199254740993]),
+        (b'["\\ud800"]', ["\ud800"]),
+        (b'["\\uffff"]', ["\uffff"]),
+        (b"\xef\xbb\xbf[1]", [1]),
+        ("[1]".encode("utf-16"), [1]),
+        ("[1]".encode("utf-32"), [1]),
+    ],
+)
+def test_the_client_takes_what_else_the_document_parser_refuses(body: bytes, read: Any) -> None:
+    """The forms D470 and ``unbounded_json`` name (``NaN``, which equals nothing, by its kin)."""
+    with pytest.raises(JsonError):
+        parse_json(body)
+    assert unbounded_json(body) == read
 
 
 @pytest.mark.parametrize("name", ["reimport", "queue"])
@@ -429,16 +481,15 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     assert lines(whole) == [
         f"Published d @7 ({SHA})",
         "  3 changes carried or made by the re-import",
-        "  2 notes in the import report (aibi queue)",
+        notes_line(2, 7),
         *ran,
     ]
     assert lines(cut) == [
         f"Published d @7 ({SHA})",
         "  23 changes carried or made by the re-import",
-        "  … and 20 changes are not listed here",
-        "  12 notes in the import report",
-        "  … and 10 notes are not listed here; `aibi queue d --release 7` lists the report's notes "
-        "as far as its own bound allows",
+        left_out(20),
+        notes_line(12, 7),
+        left_out(10),
         ran[0],
         "  … and 30 more proposals",
         ran[1],
