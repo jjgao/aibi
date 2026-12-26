@@ -49,7 +49,8 @@
  * `decode.ts`'s and `provenance.ts`'s, so that one function, `idAt`, reads a box's text for a
  * request, and `numbers.ts`'s, which reads it for the page alone, D430 (its glyphs, `glyphsOf`,
  * `format.tsx`'s alone, and the sanctioned predicates; both modules held to the number rules above);
- * `requestId`, `originOf` and `stamp` `provenance.ts`'s, `idAt` `curator.ts`'s, `recorder`, `urlOf`
+ * `requestId`, `originOf` and `stamp` `provenance.ts`'s, `idAt` `curator.ts`'s, `sameId` (whether two boxes hold one id: a boolean, D464)
+ * `writes.ts`'s, `recorder`, `urlOf`
  * and `datasetOf` `client.ts`'s; and the document seam's, D432: `choiceFor`, `choiceText`,
  * `ofTable`, `walkedAs`, the datatypes and the three functions that send a document
  * `document.ts`'s). The
@@ -526,7 +527,18 @@ const NUMBER_SYNTAX = [
   { selector: "ImportExpression:not([source.type='Literal'])", message: IMPORT },
 ];
 
-const SEAM = "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462).";
+const SEAM =
+  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the four modules' that offer, confirm and tell a write (D464).";
+
+/** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
+ * offers a write, one confirms and sends it, two tell what became of it.
+ * @type {readonly { readonly file: string, readonly names: string[] }[]} */
+const WRITERS = [
+  { file: "src/operator/Reject.tsx", names: ["prepareReject", "NotOffered", "Prepared"] },
+  { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
+  { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState"] },
+  { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate"] },
+];
 
 /** The internals of `src/api/`: each module's names that its owner alone imports, within
  * `src/api/` (outside it, every import is of the index, or of the modules the operator entry and
@@ -538,7 +550,7 @@ const API_INTERNALS = [
     names: ["textOf"],
     owners: ["src/api/decode.ts", "src/api/provenance.ts", "src/api/numbers.ts"],
     message:
-      "textOf, the reading of a box's text, is decode.ts's, provenance.ts's idAt's and numbers.ts's alone (its glyphs for format.tsx and its predicates, D430): no member of the operator client reads a box's digits (D425).",
+      "textOf, the reading of a box's text, is decode.ts's, provenance.ts's (idAt, and sameId's comparison) and numbers.ts's alone (its glyphs for format.tsx and its predicates, D430): no member of the operator client reads a box's digits (D425).",
   },
   {
     module: "numbers",
@@ -552,20 +564,27 @@ const API_INTERNALS = [
     owners: ["src/api/document.ts"],
     message: "isCountOf, whether a server number is a count the page made, is document.ts's alone: optionsOf asks it once and gives a boolean (D432).",
   },
-  { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's idAt's alone (D425)." },
+  { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's alone, for idAt and sameId (D425, D464)." },
   { module: "origin", names: ["stamp"], owners: ["src/api/provenance.ts"], message: "stamp is provenance.ts's alone: a node is stamped as it is decoded (D425)." },
   { module: "origin", names: ["originOf"], owners: ["src/api/provenance.ts"], message: "originOf is provenance.ts's idAt's alone: a node's provenance is read where its id is (D425)." },
   { module: "provenance", names: ["recorder"], owners: ["src/api/client.ts"], message: "recorder is client.ts's alone: send records a 2xx answer's feeding nodes (D425)." },
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's four flows' alone (D425)." },
+  { module: "provenance", names: ["sameId"], owners: ["src/api/writes.ts"], message: "sameId, which compares a write's answer with what was sent and gives a boolean, is writes.ts's alone (D464)." },
   { module: "route", names: ["urlOf", "datasetOf"], owners: ["src/api/client.ts"], message: "a route's URL and dataset are client.ts's alone: no component reads a URL (D425)." },
   { module: "decode", names: ["decode", "revive"], owners: ["src/api/client.ts"], message: "decode is client.ts's alone (D419)." },
   { module: "client", names: ["send"], owners: ["src/api/curator.ts"], message: "send, which sets the operator's credentials, is curator.ts's alone (D423)." },
   { module: "curator", names: ["createCurator"], owners: ["src/api/operator.ts"], message: "createCurator is operator.ts's alone: the page has one operator client (D423)." },
   {
     module: "box",
-    names: ["boxText", "boxMap"],
+    names: ["boxText"],
+    owners: ["src/api/typed.ts", "src/api/text.tsx"],
+    message: "boxText is typed.ts's alone, a server text made by the walk of an answer (D426), and text.tsx's, whose wholeName boxes the operator's own name (D464).",
+  },
+  {
+    module: "box",
+    names: ["boxMap"],
     owners: ["src/api/typed.ts"],
-    message: "boxText and boxMap are typed.ts's alone: a server text and a map of boxed keys are made by the walk of an answer (D426).",
+    message: "boxMap is typed.ts's alone: a map of boxed keys is made by the walk of an answer (D426).",
   },
   {
     module: "box",
@@ -607,9 +626,27 @@ const API_INTERNALS = [
   },
   {
     module: "text",
-    names: ["showText"],
+    names: ["showText", "shownWhole"],
     owners: ["src/api/index.ts"],
-    message: "showText, the one door from a server text to the DOM, is exported by the index alone, for src/layout/: no other module of src/api/ shows a text (D428).",
+    message: "showText, the one door from a server text to the DOM, and shownWhole, what a whole value holds, are exported by the index alone, for src/layout/: no other module of src/api/ shows a text (D428, D464).",
+  },
+  {
+    module: "text",
+    names: ["wholeJson", "wholeText"],
+    owners: ["src/api/writes.ts"],
+    message: "wholeJson and wholeText are writes.ts's alone: what a write would do is measured where the write is prepared, and no screen shows a value uncut anywhere else (D464).",
+  },
+  {
+    module: "text",
+    names: ["wholeName"],
+    owners: ["src/api/curator.ts"],
+    message: "wholeName is curator.ts's alone: the operator's own name is the one text shown whole that no answer carried (D464).",
+  },
+  {
+    module: "text",
+    names: ["sizeOf"],
+    owners: ["src/api/format.tsx"],
+    message: "sizeOf is format.tsx's alone: the one module that shows a number (D430, D464).",
   },
   {
     module: "visible",
@@ -620,20 +657,32 @@ const API_INTERNALS = [
   {
     module: "operator",
     names: ["operator"],
-    owners: ["src/api/reads.ts"],
-    message: "The page's operator client is reads.ts's alone in src/api/: the operator screens' seam calls its four reads, and no other module hands it on (D462).",
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "The page's operator client is reads.ts's and writes.ts's alone in src/api/: the operator screens' seams call its reads and the writes a screen confirms, and no other module hands it on (D462, D464).",
   },
   {
     module: "generated/operator-shapes",
-    names: ["OPERATOR_SHAPES", "OPERATOR_READS", "OPERATOR_VOCABULARIES"],
+    names: ["OPERATOR_SHAPES"],
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "The operator's table is reads.ts's and writes.ts's alone: the catalogue's bundle carries none of it (D462, D464).",
+  },
+  {
+    module: "generated/operator-shapes",
+    names: ["OPERATOR_READS", "OPERATOR_VOCABULARIES"],
     owners: ["src/api/reads.ts"],
-    message: "The operator's table is reads.ts's alone: the catalogue's bundle carries none of it (D462).",
+    message: "The operator's reads and their words are reads.ts's alone: the catalogue's bundle carries none of them (D462).",
+  },
+  {
+    module: "generated/operator-shapes",
+    names: ["OPERATOR_WRITES"],
+    owners: ["src/api/writes.ts"],
+    message: "What says that a write was done is writes.ts's alone to read (D464).",
   },
   {
     module: "typed",
     names: ["walkWith", "refusalsOf"],
-    owners: ["src/api/reads.ts"],
-    message: "walkWith, the walk against another table, and refusalsOf are the operator screens' seam's alone: a public tool's answer is walked by typed.ts (D426, D462).",
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "walkWith, the walk against another table, and refusalsOf are the operator screens' seams' alone: a public tool's answer is walked by typed.ts (D426, D462, D464).",
   },
   {
     module: "text",
@@ -643,9 +692,15 @@ const API_INTERNALS = [
   },
   {
     module: "link",
-    names: ["link", "linkedOf"],
+    names: ["link"],
     owners: ["src/api/reads.ts"],
-    message: "The link from a boxed node to the decoded one is the operator screens' seam's alone, made and read (D462).",
+    message: "The link from a boxed node to the decoded one is made by reads.ts alone, as it walks an answer (D462).",
+  },
+  {
+    module: "link",
+    names: ["linkedOf"],
+    owners: ["src/api/reads.ts", "src/api/writes.ts"],
+    message: "The link from a boxed node to the decoded one is the operator screens' seams' alone to read (D462, D464).",
   },
 ];
 
@@ -679,13 +734,13 @@ const FORM_SYNTAX = [
  * The index's own file is not outside it: nothing imports itself. */
 const SHOW_MODULE = `(^|/)api(/index(\\.(${SPELLED.join("|")}))?)?$`;
 const SHOW =
-  "showText, the one door from a server text to the DOM, is src/layout/'s alone: a screen shows a text through Text, Ref, Segments or Option, which isolate it, mark it as data and set its form (D428).";
-const SHOW_PATTERNS = [{ regex: SHOW_MODULE, importNames: ["showText"], message: SHOW }];
+  "showText, the one door from a server text to the DOM, and shownWhole, what a whole value holds (D464), are src/layout/'s alone: a screen shows a text through Text, Ref, Segments, Option or Whole, which isolate it, mark it as data and set its form (D428).";
+const SHOW_PATTERNS = [{ regex: SHOW_MODULE, importNames: ["showText", "shownWhole"], message: SHOW }];
 
 /** `showText` from the index as a module of `src/api/` spells it (`.`, `./`, `./index`, with or without
  * an extension): every module of `src/api/` but the index itself (m4 of round 3 of #117: `SHOW_PATTERNS`
  * names the index by its directory, which a sibling does not write). */
-const API_INDEX_PATTERNS = [{ regex: `^\\.(/index(\\.(${SPELLED.join("|")}))?)?/?$`, importNames: ["showText"], message: SHOW }];
+const API_INDEX_PATTERNS = [{ regex: `^\\.(/index(\\.(${SPELLED.join("|")}))?)?/?$`, importNames: ["showText", "shownWhole"], message: SHOW }];
 
 /** The index as a dynamic import (`import("../api")`) or an import type that names the door
  * (`typeof import("../api").showText`), anywhere but the layout, where it reaches `showText` past the
@@ -693,7 +748,7 @@ const API_INDEX_PATTERNS = [{ regex: `^\\.(/index(\\.(${SPELLED.join("|")}))?)?/
  * door, and stays allowed: `tests/gates/typed.test.ts`.) @type {Restriction[]} */
 const SHOW_SYNTAX = [
   { selector: `ImportExpression[source.value=/${SHOW_MODULE.replaceAll("/", "\\/")}/i]`, message: SHOW },
-  { selector: `TSImportType[source.value=/${SHOW_MODULE.replaceAll("/", "\\/")}/i][qualifier.name='showText']`, message: SHOW },
+  { selector: `TSImportType[source.value=/${SHOW_MODULE.replaceAll("/", "\\/")}/i][qualifier.name=/^(showText|shownWhole)$/]`, message: SHOW },
 ];
 
 /** What the app may import of the router package, by specifier and name (D428): an allow-list, so
@@ -890,6 +945,25 @@ export default defineConfig(
       ],
     },
   },
+  ...WRITERS.map(({ file, names }) => /** @satisfies {import("eslint").Linter.Config} */ (/** @type {const} */ ({
+    // The four modules of a write (D464): the index and the write seam, by the names of the module's own
+    // part alone, so that the one module that sends is the one that shows all it sends.
+    files: [file],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { regex: "(^|/)api/(?!(index|writes)(\\.ts)?$)", message: SEAM },
+            { regex: "(^|/)api/writes(\\.ts)?$", allowImportNames: names, message: `${file} imports of src/api/writes.ts its own names alone: ${names.join(", ")} (D464).` },
+            ...FORM_PATTERNS,
+            ...SHOW_PATTERNS,
+            ...routerPatterns(ROUTER_ALLOWED),
+          ],
+        },
+      ],
+    },
+  }))),
   {
     // The shell alone imports the page's operator client (`src/api/operator.ts`, D423), to unlock and
     // to forget; the index does not re-export it (its listeners would follow it into the catalogue).

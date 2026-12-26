@@ -25,11 +25,13 @@
  * never a count of data. `idAt` takes a position's name (`FeedName`) and looks its feed up in
  * `FEEDS`, which is frozen, so no caller names the member read. `curator.ts`'s four flows are the
  * only importers of `idAt`, and each is given a
- * decoded node and nothing else. This module's exports are held exactly (`FEEDS`, `idAt`, `nodesAt`
- * and `recorder`, and their types), and `textOf`, `requestId` and `originOf` are each called once,
- * inside `idAt` (`request-half.test.ts` (h)): no other function of it reads a box.
+ * decoded node and nothing else. `sameId` compares two boxes' ids and gives a boolean
+ * (`writes.ts`'s alone, D464). This module's exports are held exactly (`FEEDS`, `idAt`, `nodesAt`,
+ * `recorder` and `sameId`, and their types); `textOf` and `requestId` are each called once, inside `idIn`,
+ * which `idAt` and `sameId` alone call, and `originOf` once, inside `idAt` (`request-half.test.ts` (h)): no
+ * other function of it reads a box.
  */
-import { isServerNumber, textOf } from "./box";
+import { isServerNumber, type ServerNumber, textOf } from "./box";
 import { type RequestId, requestId } from "./ids";
 import type { JsonOut } from "./json";
 import { originOf, stamp } from "./origin";
@@ -43,7 +45,7 @@ export interface Feed {
 }
 
 /** The four request ids' feeds and the one position's (`query:start`, which no flow sends before
- * M5.5-act: it goes with the `state` of the same `next`, read as a take-over's `expected` is, since
+ * M5.5-act-b2: it goes with the `state` of the same `next`, read as a take-over's `expected` is, since
  * the server refuses either alone), by position (`classes.json`'s `from`), frozen through and through: `readonly` is not
  * held through an alias (m14 of round 4), so a feed that a body could write through one
  * (`loose.read = "value"`) is a feed that cannot be written. `idAt` takes a position's name, never
@@ -108,13 +110,18 @@ function pathsOf(operation: OperationId): string[] {
 }
 
 /** The hook that stamps an answer's nodes at the paths its operation feeds, `null` for an
- * operation that feeds nothing (no hook, no cost). */
+ * operation that feeds nothing (no hook, no cost). A queue whose own `dataset` is not the one its
+ * request named is not stamped at all (D464): its proposals feed writes, which go to the dataset asked for
+ * while the screen that confirms one shows the queue's. */
 export function recorder(operation: OperationId, tag: Tag): ((root: JsonOut) => void) | null {
   const paths = pathsOf(operation);
   if (paths.length === 0) {
     return null;
   }
   return (root) => {
+    if (operation === "queue" && (!isRecord(root) || !Object.hasOwn(root, "dataset") || root["dataset"] !== tag.dataset)) {
+      return;
+    }
     for (const path of paths) {
       for (const node of nodesAt(root, path)) {
         stamp(node, { operation, path, dataset: tag.dataset, era: tag.era });
@@ -137,8 +144,21 @@ export interface Fed {
   readonly node: JsonRecord;
 }
 
-/** The request id a decoded node holds at a position of `FEEDS`, in an era: the only reader of a
- * box's text. It takes the position's *name* and looks the feed up itself (m14 of round 4: given a
+/** The request id a box's text spells, or `null`: this module's alone, for `idAt` and `sameId`. */
+function idIn(box: ServerNumber): RequestId | null {
+  return requestId(textOf(box));
+}
+
+/** Whether two boxes hold the same request id (D464): what a write's answer says it did against what was
+ * sent. `false` where either is no box or its text is no request id, so that two of those are never the
+ * same; it gives a boolean, never an id or a text. `writes.ts`'s alone. */
+export function sameId(a: JsonOut, b: JsonOut): boolean {
+  const id = isServerNumber(a) ? idIn(a) : null;
+  return id !== null && isServerNumber(b) && idIn(b) === id;
+}
+
+/** The request id a decoded node holds at a position of `FEEDS`, in an era: the only function that gives
+ * one of a box's text. It takes the position's *name* and looks the feed up itself (m14 of round 4: given a
  * feed, a caller could name the member read, and so read a box that is no id), so the node must be
  * one the recorder stamped (`originOf`), for that feed's operation and path, in this era, and own
  * the member the feed reads, holding a box whose text is a request id (`requestId`); anything else
@@ -159,6 +179,6 @@ export function idAt(node: JsonOut, position: FeedName, era: object): Fed | Refu
   if (!isServerNumber(found)) {
     return "member";
   }
-  const id = requestId(textOf(found));
+  const id = idIn(found);
   return id === null ? "id" : { dataset: origin.dataset, id, node };
 }

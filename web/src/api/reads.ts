@@ -29,6 +29,9 @@
  * origin. A dataset of the list (`readDatasets`) is no dataset's state: its labels are not linked,
  * because D425 records no origin there, and are refused as `node`.
  *
+ * A queue's own node is linked too, for `writes.ts` alone (D464): it holds that the proposal it is given to
+ * reject is one of the queue it is shown with.
+ *
  * This module imports the page's operator client, so it is the operator entry's alone, as its table is
  * (the build's gate).
  */
@@ -74,6 +77,10 @@ function isRead<O extends ReadOperation>(_operation: O, value: unknown): value i
 function walked<O extends ReadOperation>(operation: O, body: JsonOut): ReadOutcome<ReadAnswer<O>> {
   const feeds: readonly Feed[] = Object.values(FEEDS);
   const feeding = new Map<object, JsonOut>(feeds.filter((feed) => feed.operation === operation).flatMap((feed) => nodesAt(body, feed.path).map((node) => [node, node] as const)));
+  if (operation === "queue" && typeof body === "object" && body !== null) {
+    // The queue itself, which names the dataset and the release a write to one of its proposals shows (D464).
+    feeding.set(body, body);
+  }
   const made = (record: object, from: object): void => {
     const node = feeding.get(from);
     if (node !== undefined) {

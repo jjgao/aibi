@@ -13,6 +13,12 @@
  *     the object of a call of `unlock`, `forget`, `view` or `subscribe`, and exports a reviewed list.
  * (c) **The operator's table is one document's with the types** (`takers.ts`' `conformance`, as the
  *     public table's), it names no component it lacks, and the public table carries none of it.
+ * (d) **`src/api/writes.ts` is held exactly (D464)**: its run-time exports by name, its functions by their
+ *     signatures; it names the client only to call `rejectProposal`, `recordedAs`, `view` and
+ *     `subscribe`, `rejectProposal` once. The client's other methods that write are listed with the part
+ *     of the plan that gives each a screen, so that one more, or one made reachable, is reviewed here. The
+ *     four modules of a write hand on nothing of the seam: their run-time exports are components and
+ *     fixed words.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +26,7 @@ import path from "node:path";
 import ts from "typescript";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { OPERATOR_READS as READ_PATHS, operatorShapesOf, renderOperatorShapes, renderShapes, ShapeError } from "../../scripts/generate-shapes.mjs";
+import { OPERATOR_READS as READ_PATHS, OPERATOR_WRITES as WRITE_PATHS, operatorShapesOf, renderOperatorShapes, renderShapes, ShapeError } from "../../scripts/generate-shapes.mjs";
 import * as table from "../../src/api/generated/operator-shapes";
 import { OPERATIONS, type Shape, SHAPES } from "../../src/api/generated/shapes";
 import { check, type Checked, WEB } from "./program";
@@ -128,7 +134,7 @@ let real: Checked;
 
 beforeAll(() => {
   real = check({
-    "src/probe-seam.ts": "export * from './api/reads';\nexport { Shell } from './operator/Shell';\n",
+    "src/probe-seam.ts": "export * from './api/reads';\nexport { Shell } from './operator/Shell';\nexport { Operator } from './operator/Operator';\nexport * as writes from './api/writes';\n",
     [BOXED]: `import type { Boxed, components } from "./api";\ntype S = components["schemas"];\n${COMPONENTS.map((name, index) => `export type B${String(index)} = Boxed<S[${JSON.stringify(name)}]>;\n`).join("")}`,
   });
 }, 120_000);
@@ -206,6 +212,93 @@ describe("(b) the shell uses the client and hands it to nobody (D462)", () => {
   });
 });
 
+/** The run-time exports of the write seam (D464): each function by its signature, and three values. */
+const WRITE_EXPORTS: Readonly<Record<string, string>> = {
+  FORGED_WRITE: "no function this module declares",
+  SLOW_MS: "no function this module declares",
+  fates: "no function this module declares",
+  prepareReject: "(queue: Queue, proposal: Proposal): Prepared | NotOffered",
+  sendPrepared: "(given: Prepared): Promise<Sending>",
+};
+
+/** The client's members the write seam may call (D464). */
+const WRITING = ["recordedAs", "rejectProposal", "subscribe", "view"];
+
+/** The client's methods that write and that no screen reaches yet, by the part that gives each one its
+ * screen (D464): until then none is called from `src/` but by the harness. */
+const WAITING: Readonly<Record<string, string>> = {
+  takeOver: "M5.5-act-b2",
+  discard: "M5.5-act-b2",
+  open: "M5.5-act-b3",
+  acceptProposal: "M5.5-act-b3",
+  change: "M5.5-act-b4",
+  publish: "M5.5-act-c",
+  withdraw: "M5.5-act-c",
+};
+
+/** The client's members that neither read from nor write to a release: the shell's, the harness's, and the
+ * name a write is recorded as. */
+const OTHERS = ["forget", "holds", "install", "recordedAs", "subscribe", "unlock", "view"];
+
+describe("(d) writes.ts gives one write, and no other is reachable (D464)", () => {
+  const WRITES = "src/api/writes.ts";
+  const WRITES_TEXT = readFileSync(path.join(WEB, WRITES), "utf8");
+
+  it("exports exactly the reviewed names, its functions by their signatures", () => {
+    expect(exportsOf(real, WRITES)).toEqual(WRITE_EXPORTS);
+  });
+
+  it("names the client only to send a rejection, once, to know whose name it is recorded as, and to hear of a lock", () => {
+    const { wrong, calls } = uses(real, WRITES, WRITING);
+    expect(wrong).toEqual([]);
+    expect([...new Set(calls)].sort()).toEqual(WRITING);
+    expect(calls.filter((call) => call === "rejectProposal")).toHaveLength(1);
+  });
+
+  it("every member of the client is a read, the one write with a screen, one that waits for its part, or neither", () => {
+    const client = real.checker.getExportsOfModule(real.checker.getSymbolAtLocation(real.source("src/api/operator.ts")) ?? never()).find((symbol) => symbol.name === "operator") ?? never();
+    const members = real.checker.getTypeOfSymbol(client).getProperties().map((member) => member.name);
+    expect(members.sort()).toEqual([...READING, "rejectProposal", ...Object.keys(WAITING), ...OTHERS].sort());
+    // Neither seam, nor the shell, names one that waits.
+    for (const file of [READS, WRITES, SHELL]) {
+      expect(uses(real, file, members).calls.filter((call) => Object.hasOwn(WAITING, call)), file).toEqual([]);
+    }
+  });
+
+  it.each([
+    ["the client itself", "export { operator };\n", true],
+    ["a write that waits, called", "export const f = () => operator.publish('d');\n", true],
+    ["a write that waits, inside", "void operator.discard('d');\n", false],
+    ["the rejection, bare", "export const f = operator.rejectProposal;\n", true],
+    ["a prepared write's request", "export { requestOf };\n", true],
+    ["what makes one", "export { make };\n", true],
+    ["the class of a prepared write", "export { PreparedWrite };\n", true],
+    ["the decoded node of a boxed one", "export { linkedOf };\n", true],
+  ])("sees %s", (_case, added, exported) => {
+    const checked = check({ [WRITES]: `${WRITES_TEXT}\n${added}` });
+    const differs = JSON.stringify(exportsOf(checked, WRITES)) !== JSON.stringify(exportsOf(real, WRITES));
+    expect(differs).toBe(exported);
+    expect(differs || uses(checked, WRITES, WRITING).wrong.length > 0).toBe(true);
+  });
+
+  it.each([
+    ["a rejection of a proposal alone, with no queue", "export function prepareReject(queue: Queue, proposal: Proposal)", "export function prepareReject(proposal: Proposal, queue: Queue)"],
+    ["a sending that takes anything", "export async function sendPrepared(given: Prepared)", "export async function sendPrepared(given: Prepared, _again?: boolean)"],
+  ])("pins a signature: %s", (_case, from, to) => {
+    expect(WRITES_TEXT).toContain(from);
+    expect(exportsOf(check({ [WRITES]: WRITES_TEXT.replace(from, to) }), WRITES)).not.toEqual(WRITE_EXPORTS);
+  });
+
+  it("the four modules of a write export components and fixed words alone", () => {
+    expect(["Reject", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
+      ["NOT_OFFERED", "Reject", "WORDS"],
+      ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
+      ["Behind", "Fates", "TOLD", "WORDS"],
+      ["LockedFates", "TOLD", "WORDS"],
+    ]);
+  });
+});
+
 const DOCUMENT = JSON.parse(readFileSync(path.join(WEB, "../schemas/openapi.json"), "utf8")) as Record<string, unknown>;
 
 /** The document with one value of it replaced, by its path. */
@@ -229,7 +322,10 @@ describe("(c) the operator's table (D462)", () => {
     ]);
     expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
-    expect(new Set([...named, ...Object.values(table.OPERATOR_READS)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
+    // The writes (D464): each a POST, with the one status whose body says it was done.
+    expect([...WRITE_PATHS]).toEqual([["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"]]);
+    expect(table.OPERATOR_WRITES).toEqual({ reject: { status: 200, component: "Rejected" } });
+    expect(new Set([...named, ...Object.values(table.OPERATOR_READS), ...Object.values(table.OPERATOR_WRITES).map((write) => write.component)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
   });
 
   it("is frozen through and through, and its closed words are the enums of its table", () => {
@@ -253,7 +349,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(11);
+    expect(COMPONENTS).toHaveLength(12);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -266,7 +362,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(9);
+    expect(own).toHaveLength(10);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));
@@ -274,6 +370,7 @@ describe("(c) the operator's table (D462)", () => {
     expect(renderOperatorShapes(DOCUMENT)).toBe(readFileSync(path.join(WEB, "src/api/generated/operator-shapes.ts"), "utf8"));
   });
 
+  const WRITE = ["paths", "/operator/datasets/{dataset}/proposals/{proposal}/reject", "post"];
   const RESPONSES = ["paths", "/operator/datasets", "get", "responses"];
   it.each([
     ["another operation at a read's path", ["paths", "/operator/datasets", "get", "operationId"], "all_datasets"],
@@ -284,6 +381,10 @@ describe("(c) the operator's table (D462)", () => {
     ["a member whose schema the walk cannot check", ["components", "schemas", "LabelState", "properties", "manifest"], { type: "string", format: "digest" }],
     ["a record left open", ["components", "schemas", "LabelState", "additionalProperties"], { type: "string" }],
     ["a word read fail-closed, which this door does not read", ["components", "schemas", "LabelState", "properties", "status"], { $ref: "#/components/schemas/Severity" }],
+    ["another operation at a write's path", [...WRITE, "operationId"], "accept"],
+    ["a write's refusal of another component", [...WRITE, "responses", "409", "content", "application/json", "schema"], { $ref: "#/components/schemas/Rejected" }],
+    ["a write with no 200", [...WRITE, "responses"], {}],
+    ["a write's answer whose member the walk cannot check", ["components", "schemas", "Rejected", "properties", "proposal"], { type: "integer", multipleOf: 2 }],
   ])("refuses to generate for %s", (_case, at, value) => {
     expect(() => operatorShapesOf(changed(at, value))).toThrow(ShapeError);
   });
@@ -298,6 +399,7 @@ describe("(c) the operator's table (D462)", () => {
     for (const [at, value] of [
       [["components", "schemas", "LabelState", "required"], ["label"]],
       [["components", "schemas", "LabelState", "properties", "status", "enum"], ["published"]],
+      [["components", "schemas", "Rejected", "required"], ["dataset"]],
     ] as const) {
       expect(JSON.stringify(operatorShapesOf(changed(at, value)))).not.toBe(before);
     }

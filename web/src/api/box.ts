@@ -22,7 +22,7 @@
  * `box` and `textOf` are this module's internals: the lint lets only `decode.ts` import `box`, and
  * only `decode.ts`, `provenance.ts` and `numbers.ts` import `textOf` (`provenance.ts`'s `idAt` is the
  * one function that reads a box's text for a request, from a node stamped for its feed in its era:
- * D425, MA3 of round 3; `numbers.ts` reads it for the page alone, giving `format.tsx` its glyphs and
+ * D425, MA3 of round 3; its `sameId` compares two boxes' ids and gives a boolean: D464; `numbers.ts` reads it for the page alone, giving `format.tsx` its glyphs and
  * the predicates a boolean or a key: D430), and a test over the TypeScript program holds that no
  * other module of `src/` names them and that `src/api/index.ts` exports neither.
  *
@@ -107,8 +107,8 @@ export function box(text: string): ServerNumber {
   return make(text);
 }
 
-/** The source text a box holds; a value that is no box throws (the brand check). `provenance.ts`'s
- * `idAt` (D425), `numbers.ts` (D430) and the tests alone call it. */
+/** The source text a box holds; a value that is no box throws (the brand check). `provenance.ts` (for
+ * `idAt`, D425, and `sameId`, D464), `numbers.ts` (D430) and the tests alone call it. */
 export function textOf(number: ServerNumber): string {
   return read(number);
 }

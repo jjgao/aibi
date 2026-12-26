@@ -4,13 +4,48 @@
  * cut, in both builds. The answers are made from the generated table (`marks.ts`); the documents, their
  * policy and their styles are the real server's.
  *
- * The controls are rules put into the page's stylesheets, each of which hides, shrinks or moves away a word
- * of the page's or of the data's: the check fails on each alone.
+ * The controls are rules put into the page's stylesheets, each of which hides, covers, clips, shrinks or moves
+ * away a word of the page's or of the data's, or takes a mark of the visible form away: the check fails on each
+ * alone, by the layer it is said to (the rule as it is declared, the page as it is laid out) or by both.
  */
+import type { Locator, Page } from "@playwright/test";
+
 import { expect, test } from "./fixtures";
 import { hostile, ruled } from "./marks";
 import { expectOperator, injected, PATHS } from "./operator-kit";
-import { seenProblems } from "./seen";
+import { type Entry, seenLayers, seenProblems, taken, takenAway } from "./seen";
+
+/** Rules whose every declaration is one that any selector may have, and which change the visible form's own
+ * marks: held by the page as it is laid out alone (`FORMS`). */
+const MARKING: readonly string[] = [".cut { color: #555; }", ".cut { margin-left: 0.5em; }"];
+
+/** Rules that leave every size, colour and place that the check measures as it was, and cover, clip or shrink a
+ * text all the same: held by the declaration alone (`SCOPED`). The first five and the filled image passed before
+ * act-b1's code round 1. */
+const COVERING: readonly string[] = [
+  ".data { outline: 3em solid black; outline-offset: -3em; }",
+  ".data { border-image: linear-gradient(black, black) 1 fill; border-image-outset: 2em; }",
+  ".data { border-top: 3em solid #ccc; }",
+  ".data { padding: 1em 0; }",
+  ".data { border-radius: 3em; }",
+  ".data { font-size-adjust: 0.01; }",
+  ".meta { font-weight: bold !important; }",
+  ".meta { --x: 40em; border-top: var(--x) solid; }",
+  ".data { font-weight: bold; }",
+  ".data, .curation p { border-bottom: 1px solid #767676; }",
+  ".block { max-height: 20em; overflow: auto; }",
+  ".curation p, .scrolls .json-list { min-width: 12em; }",
+  ".scrolls .json-list, .curation p { min-width: 12em; }",
+  "@media all { .meta { color: #555; } }",
+  "@media all { .data, .lines > span { border: 1px solid currentColor; } }",
+  "@media (forced-colors: active) { .meta { color: #555; } }",
+  "@media (forced-colors: active) { .data { color: #555; } }",
+  "@font-face { font-family: serif; src: local('x'); }",
+  "@layer x { .meta { color: #555; } }",
+  ".curation { .meta { color: #555; } }",
+];
+
+const ENTRY: Entry = "operator";
 
 /** A text with escapes in it, past the cut, which wraps and holds a line feed. */
 const LONG = `a\u202eb \u200b\n${"and nobody declared this ".repeat(100)}`;
@@ -23,8 +58,11 @@ const HIDING: readonly string[] = [
   ".cut { font-size: 0; }",
   ".token { border-bottom: none; }",
   ".block { margin: -1.5em 0; }",
-  ".block { margin: 0; }",
   ".block { display: inline; }",
+  ".block { margin: 0; }",
+  ".block { margin: 2em; }",
+  ".data { margin: 0 1em; }",
+  ".escape { border-style: solid; }",
   ".data { font-size: 1px; }",
   ".data { font-size: 0.9em; }",
   ".data { margin-left: -100em; }",
@@ -37,6 +75,16 @@ const HIDING: readonly string[] = [
   ".curation .status, .curation .title { font-size: 1px; }",
 ];
 
+type Layer = "declared" | "laid";
+
+/** The layers, of those said to fail on a rule, that it gets past. */
+async function missedBy(page: Page, screen: Locator, rule: string, layers: readonly Layer[]): Promise<string[]> {
+  const added = await ruled(page, [rule]);
+  const found = await seenLayers(screen, ENTRY);
+  await added.removed();
+  return layers.filter((layer) => found[layer].length === 0).map((layer) => `${layer}: ${rule}`);
+}
+
 for (const read of ["datasets", "dataset_state", "queue"] as const) {
   test(`the screen of ${read} shows every word its DOM holds, at its size, in its colour and in its place`, async ({ page, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
@@ -46,21 +94,234 @@ for (const read of ["datasets", "dataset_state", "queue"] as const) {
     for (const part of [".data", ".cut", ".escape", ".block", ".told", ...(read === "queue" ? [".truncated", ".accepted", ".rest", ".stale", ".token"] : [])]) {
       expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
     }
-    expect(await seenProblems(screen)).toEqual([]);
+    expect(await seenProblems(screen, ENTRY)).toEqual([]);
     const missed: string[] = [];
     for (const rule of HIDING) {
       // A rule of the queue's parts alone hides nothing of the other screens.
       if (read !== "queue" && rule.startsWith(".token")) {
         continue;
       }
-      const added = await ruled(page, [rule]);
-      if ((await seenProblems(screen)).length === 0) {
-        missed.push(rule);
-      }
-      await added.removed();
+      missed.push(...(await missedBy(page, screen, rule, ["declared", "laid"])));
+    }
+    for (const rule of MARKING) {
+      missed.push(...(await missedBy(page, screen, rule, ["laid"])));
+    }
+    for (const rule of COVERING) {
+      missed.push(...(await missedBy(page, screen, rule, ["declared"])));
     }
     expect(missed).toEqual([]);
-    expect(await seenProblems(screen)).toEqual([]);
+    expect(await seenProblems(screen, ENTRY)).toEqual([]);
+    // What stands in no stylesheet of the document's: an element's own style, and a sheet that a script adopts.
+    await screen.evaluate((root) => {
+      root.querySelector("p")?.style.setProperty("min-width", "12em");
+    });
+    expect((await seenLayers(screen, ENTRY)).declared).toEqual([expect.stringMatching(/^P\..* has a style of its own: min-width: 12em;$/u)]);
+    await screen.evaluate((root) => {
+      root.querySelector("[style]")?.removeAttribute("style");
+      const sheet = new CSSStyleSheet();
+      sheet.insertRule(".data { min-width: 12em; }");
+      document.adoptedStyleSheets = [sheet];
+    });
+    expect((await seenLayers(screen, ENTRY)).declared).toEqual([".data declares min-width: 12em"]);
+    watcher.clean();
+  });
+}
+
+/** Rules that hide what a rejection would do, or what became of it. */
+const HIDING_WRITES: Readonly<Record<"asking" | "fate", readonly string[]>> = {
+  asking: [
+    ".asking .item { display: none; }",
+    ".asking .title { font-size: 1px; }",
+    ".asking h3 { color: white; }",
+    ".size { display: none; }",
+    ".scrolls { display: none; }",
+    ".scrolls .escape { color: #e6eefb; }",
+  ],
+  fate: [".fate { display: none; }", ".fate p { margin-top: -2em; }", ".fate h2 { color: white; }", ".behind { font-size: 1px; }"],
+};
+
+/** Those that cover, clip or move what is not measured (`COVERING`). */
+const COVERING_WRITES: Readonly<Record<"asking" | "fate", readonly string[]>> = {
+  asking: [
+    ".asking .item { outline: 40em solid black; outline-offset: -40em; }",
+    ".asking section { max-height: 20em; }",
+    ".asking .item { max-height: 20em; }",
+    ".asking { max-height: 20em; overflow: auto; }",
+    ".asking .item { border-top: 40em solid #ccc; }",
+    ".asking .item { margin-top: 400em; }",
+    ".scrolls { overflow: hidden; }",
+    ".scrolls { max-height: 1em; }",
+    ".scrolls { border-radius: 20em; }",
+    ".scrolls:focus-visible { outline-offset: -20em; }",
+    ".scrolls .json-list { min-width: 400em; }",
+    ".lines { display: inline; }",
+    ".lines > span { background-color: black; }",
+  ],
+  fate: [".fate { outline: 40em solid black; }", ".fate { max-height: 20em; overflow: auto; }"],
+};
+
+test("the confirmation of a rejection, and what became of it, show every word their DOM holds (D464)", async ({ page, origin, watcher }) => {
+  const reject = `${PATHS.queue.replace(/queue$/u, "proposals")}/1/reject`;
+  expectOperator(watcher, origin, [[reject, 409]], [...Object.values(PATHS), reject]);
+  const made = hostile("queue", LONG);
+  // Of the dataset it was asked of, or nothing of it is sent back; every other text is hostile.
+  const body = JSON.stringify({ ...(JSON.parse(made.body) as Readonly<Record<string, unknown>>), dataset: "queued", release: `[0] ${LONG}` });
+  await injected(page, origin, "queue", { ...made, body });
+  await page.route(`${origin}${reject}`, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ refusals: [{ code: "CONFLICT", path: null, message: [{ text: "Not this one: " }, { data: LONG }], alternatives: [] }] }) }));
+  const screen = page.locator("main");
+  const held = async (which: keyof typeof HIDING_WRITES, parts: readonly string[]): Promise<void> => {
+    for (const part of parts) {
+      expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
+    }
+    expect(await seenProblems(screen, ENTRY)).toEqual([]);
+    const missed: string[] = [];
+    for (const rule of HIDING_WRITES[which]) {
+      missed.push(...(await missedBy(page, screen, rule, ["declared", "laid"])));
+    }
+    for (const rule of COVERING_WRITES[which]) {
+      missed.push(...(await missedBy(page, screen, rule, ["declared"])));
+    }
+    expect(missed).toEqual([]);
+  };
+  await page.getByRole("button", { name: "Reject proposal 1…", exact: true }).click();
+  await held("asking", [".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await page.getByRole("button", { name: "Reject this proposal", exact: true }).click();
+  await expect(page.locator(".fate").getByRole("button")).toHaveCount(2);
+  await held("fate", [".fate .data", ".behind"]);
+  watcher.clean();
+});
+
+/** The page asked to reject the first proposal of a queue of texts that are not hostile, but for what is given. */
+async function asked(page: Page, origin: string, over: Readonly<Record<string, unknown>>): Promise<Locator> {
+  const made = hostile("queue", "x");
+  const answer = JSON.parse(made.body) as { proposals: Record<string, unknown>[] };
+  const body = JSON.stringify({ ...answer, dataset: "queued", release: "[0] ", proposals: answer.proposals.map((proposal) => ({ ...proposal, remove: false, value: "v", ...over })) });
+  await injected(page, origin, "queue", { ...made, body });
+  await page.getByRole("button", { name: "Reject proposal 1…", exact: true }).click();
+  return page.locator("main");
+}
+
+test("a declaration that is held both ways and is taken out fails, each alone: the operator's sheets (D464)", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  await injected(page, origin, "datasets", hostile("datasets", "x"));
+  const screen = page.locator("main");
+  const { tried, missed } = await takenAway(page, screen, ENTRY);
+  expect([missed, tried > 150]).toEqual([[], true]);
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  watcher.clean();
+});
+
+test("a long value whose box does not scroll is printed over what follows it, and the page as it is laid out says so by itself (D464)", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  const screen = await asked(page, origin, { value: "word ".repeat(3000), evidence: "short" });
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  for (const names of [["overflow-x", "overflow-y"], ["overflow-y"], ["overflow-x"]]) {
+    const out = [];
+    for (const name of names) {
+      out.push(await taken(page, "scoped", ".scrolls", name));
+    }
+    const { laid } = await seenLayers(screen, ENTRY);
+    for (const { back } of out.reverse()) {
+      await back();
+    }
+    expect(laid.some((problem) => problem.startsWith("DIV.scrolls does not scroll: ")), names.join()).toBe(names.length === 2);
+    // By the places of the texts alone.
+    expect(laid.includes("DIV.scrolls: a text stands outside it"), names.join()).toBe(names.length === 2);
+  }
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  // The same of any block that holds a text and is made lower than it.
+  const lower = await ruled(page, [".asking section { max-height: 3em; }"]);
+  expect((await seenLayers(screen, ENTRY)).laid).toContainEqual(expect.stringMatching(/^SECTION\.: a text stands outside it$/u));
+  await lower.removed();
+  watcher.clean();
+});
+
+/** Texts of more lines than a block of them holds. */
+const LINES: Readonly<Record<string, string>> = {
+  "with empty lines": Array.from({ length: 1001 }, (_, index) => (index % 3 === 0 ? "" : `line ${String(index)}`)).join("\n"),
+  "that ends with a line feed": "line\n".repeat(600),
+  "right to left": "\u05d0\u05d1 abc!\n".repeat(600),
+  "right to left, then left to right, with spaces and escapes": `\u05d0 \u202e\n${"abc!   \r\n".repeat(600)}`,
+};
+
+/** Rules that part the blocks of a text's lines, or move it, by a declaration that any other element may have:
+ * held by the forms alone (`FORMS` in `seen.ts`). A gap between two blocks would read as an empty line. */
+const PARTING: readonly string[] = [".curation .lines { margin-top: 1em; }", ".curation .data:has(> .lines) { margin-left: 0.5em; }", ".curation .lines > span { margin-left: 0.5em; }"];
+
+test("blocks of lines that are parted, or moved, fail by the form each part has (D464)", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  const screen = await asked(page, origin, { value: "line\n".repeat(600) });
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  for (const rule of PARTING) {
+    const added = await ruled(page, [rule]);
+    const { laid, declared } = await seenLayers(screen, ENTRY);
+    await added.removed();
+    expect([laid.length > 0, declared], rule).toEqual([true, []]);
+  }
+  expect(await seenProblems(screen, ENTRY)).toEqual([]);
+  watcher.clean();
+});
+
+for (const [name, value] of Object.entries(LINES)) {
+  test(`a text of many lines, in blocks of them, is laid out and marked as in one, in forced colours too: ${name} (D464)`, async ({ page, origin, watcher }) => {
+    expectOperator(watcher, origin, [], Object.values(PATHS));
+    const screen = await asked(page, origin, { value });
+    expect(await seenProblems(screen, ENTRY)).toEqual([]);
+    const text = page.locator(".asking bdi.data").filter({ has: page.locator(".lines") });
+    await expect(text).toHaveCount(1);
+    for (const forcedColors of ["none", "active"] as const) {
+      await page.emulateMedia({ forcedColors });
+      const found = await text.evaluate((data) => {
+        const block = data.parentElement;
+        if (block === null) {
+          throw new Error("no block");
+        }
+        const marked = (element: Element): string => {
+          const style = getComputedStyle(element);
+          const sides = ["top", "right", "bottom", "left"].map((side) => ["width", "style", "color"].map((what) => style.getPropertyValue(`border-${side}-${what}`)).join(" "));
+          return [...sides, style.backgroundColor, style.whiteSpace, style.overflowWrap, style.getPropertyValue("box-decoration-break")].join("; ");
+        };
+        /** The block's height, and where each line of the text in it stands. */
+        const laid = (): { readonly height: number; readonly lines: readonly string[] } => {
+          const from = block.getBoundingClientRect();
+          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          const lines: string[] = [];
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            range.selectNodeContents(node);
+            lines.push(...[...range.getClientRects()].filter((one) => one.width > 0).map((one) => [one.left - from.left, one.top - from.top, one.width].map((part) => part.toFixed(1)).join(" ")));
+          }
+          return { height: from.height, lines };
+        };
+        const blocks = [...data.querySelectorAll(".lines")];
+        const marks = blocks.map((one) => (getComputedStyle(one).display === "block" && one.firstElementChild !== null ? marked(one.firstElementChild) : "none"));
+        const grouped = laid();
+        // The height of a line: the first block's, over the lines it has.
+        const [first] = blocks;
+        const line = first === undefined ? 0 : first.getBoundingClientRect().height / Math.max(1, (first.textContent.match(/\n/gu) ?? []).length);
+        // The same text in one block: its runs as they are, with nothing around so many lines of them.
+        const one = document.createElement("bdi");
+        one.className = "data";
+        for (const { firstElementChild } of blocks) {
+          one.append(...[...(firstElementChild?.childNodes ?? [])].map((node) => node.cloneNode(true)));
+        }
+        one.normalize();
+        data.replaceWith(one);
+        const whole = laid();
+        const mark = marked(one);
+        one.replaceWith(data);
+        return { blocks: blocks.length, marks: [...new Set(marks)], mark, grouped, whole, line };
+      });
+      expect(found.blocks).toBeGreaterThan(1);
+      expect(found.marks).toEqual([found.mark]);
+      expect(found.mark.split("; ").slice(0, 4).filter((side) => side.includes("solid"))).toHaveLength(forcedColors === "active" ? 4 : 1);
+      expect(found.grouped.lines).toEqual(found.whole.lines);
+      // The one difference, of D464's limit: in forced colours one block shows an empty line, in its border, for a
+      // line feed that ends the text; the blocks show nothing for it, as both do in the page's own colours.
+      const empty = forcedColors === "active" && value.endsWith("\n") ? found.line : 0;
+      expect(found.whole.height - found.grouped.height).toBeCloseTo(empty, 1);
+      expect(found.whole.height).toBeGreaterThan(5000);
+    }
     watcher.clean();
   });
 }

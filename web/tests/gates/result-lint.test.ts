@@ -59,12 +59,14 @@ export const PROBLEMS = {
   hook: "a hook, lazy or startTransition called",
   values: "a result's values member named outside src/api/ (valuesOf is the door)",
   isolate: "a <bdi> outside Text.tsx and format.tsx",
-  isolateClass: "an isolate's class (data, token or number) outside Text.tsx and format.tsx",
+  isolateClass: "an isolate's class (data, token, number or lines) outside its modules",
 } as const;
 
 /** The modules that write an isolate (g). */
 export const ISOLATE_MODULES = ["src/layout/Text.tsx", "src/api/format.tsx"];
-const ISOLATE_CLASSES = ["data", "token", "number"];
+const ISOLATE_CLASSES = ["data", "token", "number", "lines"];
+/** The module that writes `lines`, whose element within has data's mark (D464), and no other class of them. */
+const LINES_MODULE = "src/api/text.tsx";
 
 export interface Problem {
   readonly file: string;
@@ -334,7 +336,7 @@ export function isolateProblems(checked: Checked, file: string): Problem[] {
     if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name) && node.name.text === "className" && node.initializer !== undefined) {
       const expression = ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer;
       const texts = expression === undefined ? [] : ts.isStringLiteral(expression) ? [expression.text] : literals(checker.getTypeAtLocation(expression));
-      if (texts.some((text) => text.split(/\s+/u).some((one) => ISOLATE_CLASSES.includes(one)))) {
+      if (texts.some((text) => text.split(/\s+/u).some((one) => ISOLATE_CLASSES.includes(one) && !(one === "lines" && file === LINES_MODULE)))) {
         add(PROBLEMS.isolateClass, node);
       }
     }
@@ -418,6 +420,7 @@ const CONTROLS: readonly (readonly [string, string, readonly string[]])[] = [
   ["a page word in a data isolate fails (g) (i7)", `return <p><bdi className="data">suppressed</bdi></p>;`, [PROBLEMS.isolate, PROBLEMS.isolateClass]],
   ["a bdi of no class fails (g)", `return <p><bdi>2</bdi></p>;`, [PROBLEMS.isolate]],
   ["an isolate's class on a span, by a union, fails (g)", `return <p><span className={rows.length > 0 ? "data token" : "x"}>2</span></p>;`, [PROBLEMS.isolateClass]],
+  ["a page word in a block of data's lines fails (g) (D464)", `return <p><span className="lines"><span>Rejecting is harmless.</span></span></p>;`, [PROBLEMS.isolateClass]],
   ["an isolate's class by a constant fails (g)", `const C = "number" as const; return <p><span className={C}>2</span></p>;`, [PROBLEMS.isolateClass]],
   ["a bdi made by createElement fails (g) (and (b): an element called for)", `return React.createElement("bdi", null, "2");`, [PROBLEMS.call, PROBLEMS.isolate]],
   ["another class passes (g)", `return <p className={rows.length > 0 ? "note" : "meta numbers"}>x</p>;`, []],

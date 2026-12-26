@@ -499,6 +499,10 @@ const SEAM_SOURCES = ["web/src/api/document.ts", "web/src/api/datatypes.ts", "we
 
 /** The words a seam source file's comments may name, each with why: the client's own contract. */
 const SOURCE_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "web/src/api/text.tsx": {
+    MAX_DEPTH: "the bound of a proposal's value a whole value is measured by (D464, not a rule of a draft): whole.test.tsx holds WHOLE_LEVELS to it",
+    MAX_PROPOSAL_BYTES: "the bound of a proposal's value a whole value is measured by (D464, not a rule of a draft): whole.test.tsx holds WHOLE_NODES and WHOLE_POINTS to it",
+  },
   "web/src/api/typed.ts": { "200": "the status of an answer the client walks (D426's own contract with its transport, not a rule of a tool)" },
 };
 

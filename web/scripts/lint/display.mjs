@@ -46,7 +46,7 @@
  * - **`display/elements`**: the elements and attributes the app may write, allow-lists measured on
  *   `src/` (`ELEMENTS`, `ATTRIBUTES`, and the prefixes `aria-` and `data-`); an `<option>` in
  *   `src/layout/Option.tsx` alone (D428); no spread; `ref`, and `tabIndex` as the literal -1, in the
- *   reviewed modules alone (`REF_MODULES`); `className`, `role`, `href`, `aria-*` and `data-*` of a literal type, `href`
+ *   reviewed modules alone (`REF_MODULES`), and as the literal 0 in `SCROLL_MODULE` alone; `className`, `role`, `href`, `aria-*` and `data-*` of a literal type, `href`
  *   also exactly one of a closed list of templates (`HREF_TEMPLATE`: `Link`'s `#/datasets/` and one
  *   `DatasetId`, and `ColumnLink`'s, which adds `/columns/` and one `ColumnId`).
  * - **`display/dom` (R91)**: no write to a member of a value of a type the DOM library declares, or
@@ -107,8 +107,10 @@ export { BRANDS, brandsOf, rawIn, yieldedBy };
 /** The intrinsic elements the app may write (`display/elements`), measured on `src/` (each is written
  * there today; a pull request that needs another adds it here, with its reason): none loads, embeds,
  * navigates or runs (`script`, `iframe`, `object`, `embed`, `img`, `link`, `meta`, `base`, `style`,
- * `title`), each a channel or a sink of its own (D411, D423). */
-export const ELEMENTS = ["a", "bdi", "button", "div", "form", "h1", "h2", "h3", "input", "label", "main", "option", "output", "p", "section", "select", "span"];
+ * `title`), each a channel or a sink of its own (D411, D423). `fieldset` and `legend` are a write's
+ * confirmation and its fate (D464): a group that its own heading names, with no `id` for an
+ * `aria-labelledby` to point at, which the attributes below do not have. Neither submits, loads or runs. */
+export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span"];
 
 /** The one module that writes an `<option>` (D428: a screen's own `<option>` would flatten a `<Text>`
  * and lose the escape's mark). */
@@ -144,6 +146,10 @@ export const LITERAL_ATTRIBUTES = ["className", "href", "role"];
 /** The modules that may write `ref`, and `tabIndex` as the literal -1 (D423's uncontrolled token field; D462's focus, whose node is focused
  * and nothing else, never kept; the end-to-end harness's fields). */
 export const REF_MODULES = ["src/operator/Shell.tsx", "src/operator/Focus.tsx", "src/harness/Harness.tsx"];
+
+/** The one module that may write `tabIndex` as the literal 0 (D464): a box that scrolls is a stop of the tab
+ * key's, or the keyboard alone cannot read what a write would do. */
+export const SCROLL_MODULE = "src/layout/Whole.tsx";
 
 /** The end-to-end harness: in the end-to-end build alone (`plugins/gate.ts` (a) fails any other build
  * that holds a module of it), its `data-*` attributes are read by Playwright, never shown, so they
@@ -828,7 +834,7 @@ const elements = {
       attribute: "The attribute {{name}} is not on D429's allow-list (scripts/lint/display.mjs's ATTRIBUTES).",
       spread: "No JSX spread (D429): each attribute and prop is a position the rules read.",
       ref: "ref is written in the reviewed modules alone (D429's REF_MODULES): a DOM node in a component's hands is a write waiting to happen.",
-      tab: "tabIndex is written in the reviewed modules alone, as the literal -1 (D429's REF_MODULES): elsewhere it takes a control out of the keyboard's reach or orders its stops.",
+      tab: "tabIndex is written in the reviewed modules alone, as the literal -1 (D429's REF_MODULES), or as 0 on the box that scrolls (D464's SCROLL_MODULE): elsewhere it takes a control out of the keyboard's reach or orders its stops.",
       literal: "{{name}} takes a literal (D429): {{type}}.",
     },
   },
@@ -859,7 +865,8 @@ const elements = {
           if (name === "ref" && !REF_MODULES.includes(file)) {
             context.report({ node: asNode(attribute), messageId: "ref" });
           }
-          if (name === "tabIndex" && (!REF_MODULES.includes(file) || context.sourceCode.getText(asNode(fieldOf(attribute, "value"))) !== "{-1}")) {
+          const stop = file === SCROLL_MODULE ? "{0}" : REF_MODULES.includes(file) ? "{-1}" : null;
+          if (name === "tabIndex" && context.sourceCode.getText(asNode(fieldOf(attribute, "value"))) !== stop) {
             context.report({ node: asNode(attribute), messageId: "tab" });
           }
           if (intrinsic && !listed) {

@@ -38,6 +38,7 @@ import {
   LITERAL_ATTRIBUTES,
   OPTION_MODULE,
   REF_MODULES,
+  SCROLL_MODULE,
   ROUTER_SPECIFIERS,
   SITES,
   SPECIFIERS,
@@ -438,6 +439,18 @@ describe("the reviewed sites stand once, and the exemptions are where D429 says"
       const refused: Case[] = [{ ...first, refused: ["elements"], said: "tabIndex is written in the reviewed modules alone" }];
       expect(wrong(await lintCases(linter, file, header, refused), refused), file).toEqual([]);
     }
+  });
+
+  it("tabIndex is the literal 0 in the module of the box that scrolls, and no other value there (D464: the keyboard alone must scroll what a write would do)", async () => {
+    const cases: Case[] = [
+      { id: "the literal 0", code: "export const s1 = <div tabIndex={0}>x</div>;", refused: [] },
+      ...["{-1}", "{1}", '"0"', "{+0}", "{turn}"].map((value, index): Case => ({ id: `tabIndex=${value}`, code: `export const s${String(index + 2)} = <div tabIndex=${value}>x</div>;`, refused: ["elements"], said: "as 0 on the box that scrolls" })),
+      { id: "a ref", code: "export const s9 = <div ref={null}>x</div>;", refused: ["elements"], said: "ref is written in the reviewed modules alone" },
+    ];
+    const linted = await lintCases(linter, SCROLL_MODULE, "declare const turn: number;", cases);
+    expect(linted.fatal).toEqual([]);
+    expect(wrong(linted, cases)).toEqual([]);
+    expect(readFileSync(path.join(WEB, SCROLL_MODULE), "utf8").match(/tabIndex=\{0\}/gu)).toHaveLength(1);
   });
 
   it("a row's said is asserted: a refusal whose message does not say it is wrong (the negative control)", async () => {

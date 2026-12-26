@@ -45,3 +45,38 @@
 .json .key {
   font-weight: bold;
 }
+
+/* A long value shown whole (D464, `Whole.tsx`): one of more than 200 values, 8 levels, 2,000 code points or
+ * 40 line feeds stands in a box that scrolls both ways, so that what follows it is never further off than a
+ * value within those bounds puts it. The height and the scrolling go together: without the second, the value
+ * would be printed over what follows. Each level of a value keeps a width to be read
+ * in, however deep it stands: the box scrolls sideways rather than break its texts a letter a line. */
+.scrolls {
+  max-height: 20em;
+  overflow: auto;
+  border: 1px solid #767676;
+  padding: 0.5em;
+}
+.scrolls:focus-visible {
+  outline: 3px solid #1a56b0;
+  outline-offset: 1px;
+}
+.scrolls .json-list,
+.scrolls .json-map {
+  min-width: 12em;
+}
+
+/* The confirmation of a write, and what became of one (D464). */
+.asking,
+.fate {
+  border: 2px solid #1a56b0;
+  margin: 1em 0;
+  padding: 0 1em;
+  min-width: 0;
+}
+.asking .item {
+  margin: 0.5em 0;
+}
+.asking h3 {
+  margin-top: 0.75em;
+}

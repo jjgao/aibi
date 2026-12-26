@@ -21,11 +21,12 @@ import type { ReactElement } from "react";
 
 import { type BoxedSegment, holdsLineFeed, type ServerText } from "../api";
 import { Segments } from "./Segments";
-import { Ref, Text } from "./Text";
+import { Exact, Ref, Text } from "./Text";
 
-/** A text, in its line or, where it holds a line feed, in a block of its own. */
-export function Lined({ value, whole = false }: { readonly value: ServerText; readonly whole?: boolean }): ReactElement {
-  const shown = whole ? <Ref value={value} /> : <Text value={value} />;
+/** A text, in its line or, where it holds a line feed, in a block of its own; `whole`, uncut, and `exact`,
+ * with nothing of it dropped besides (`Whole.tsx`'s, D464). */
+export function Lined({ value, whole = false, exact = false }: { readonly value: ServerText; readonly whole?: boolean; readonly exact?: boolean }): ReactElement {
+  const shown = exact ? <Exact value={value} /> : whole ? <Ref value={value} /> : <Text value={value} />;
   return holdsLineFeed(value) ? (
     <span className="block" role="group" aria-label="text from the data">
       {shown}
@@ -35,11 +36,11 @@ export function Lined({ value, whole = false }: { readonly value: ServerText; re
   );
 }
 
-/** A free text, in a block of its own. */
-export function Passage({ value }: { readonly value: ServerText }): ReactElement {
+/** A free text, in a block of its own; `exact`, uncut and with nothing dropped (`Whole.tsx`'s, D464). */
+export function Passage({ value, exact = false }: { readonly value: ServerText; readonly exact?: boolean }): ReactElement {
   return (
     <span className="block" role="group" aria-label="text from the data">
-      <Text value={value} />
+      {exact ? <Exact value={value} /> : <Text value={value} />}
     </span>
   );
 }

@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { box, isServerNumber, OPAQUE } from "../../src/api/box";
 import { exchange } from "../../src/api/client";
-import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome } from "../../src/api/curator";
+import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import { decode } from "../../src/api/decode";
 import * as routes from "../../src/api/generated/routes";
 import { isRequestIdText, requestId } from "../../src/api/ids";
@@ -204,6 +204,28 @@ function pick(value: JsonOut, ...keys: (string | number)[]): JsonOut {
 const INVALID = (what: string): Outcome => ({ kind: "invalid", what }) as Outcome;
 
 type Method = "takeOver" | "rejectProposal" | "acceptProposal" | "queueAt";
+
+/** An outcome as `method` gives it: a rejection's says what is known of the write (`WriteOutcome`, D464). */
+function given(method: Method, outcome: Outcome): Outcome | WriteOutcome {
+  if (method !== "rejectProposal") {
+    return outcome;
+  }
+  switch (outcome.kind) {
+    case "invalid":
+      return { kind: "unsent", why: outcome.what };
+    case "locked":
+      return outcome.reason === "token" || outcome.reason === "failures" ? { kind: "not-made", why: outcome.reason } : { kind: "unsent", why: "locked" };
+    case "unknown":
+      return { kind: "unknown" };
+    case "answer":
+      return { kind: "answered", status: outcome.status, body: outcome.body };
+    case "refused":
+      return { kind: "refused", status: outcome.status, body: outcome.body, retryAfter: outcome.retryAfter };
+  }
+}
+
+/** Whether the server's answer is the outcome: a 2xx. */
+const answered = (outcome: Outcome | WriteOutcome): boolean => outcome.kind === "answer" || outcome.kind === "answered";
 const METHODS: readonly Method[] = ["takeOver", "rejectProposal", "acceptProposal", "queueAt"];
 
 /** Each flow's feed, as the plan names it (`classes.json`'s `from`, which a gate holds equal to
@@ -393,12 +415,12 @@ describe("every node of every answer, at each flow: sent from its feed alone (D4
           accepted += 1;
           const want = expected(method, raw, "d");
           // Sent: the server's answer is the outcome (the withdrawn label's queue is its 409).
-          if ((outcome.kind !== "answer" && outcome.kind !== "refused") || fresh.length !== 1 || fresh[0]?.method !== want.method || fresh[0].url !== want.url || !want.body(fresh[0].body)) {
+          if ((!answered(outcome) && outcome.kind !== "refused") || fresh.length !== 1 || fresh[0]?.method !== want.method || fresh[0].url !== want.url || !want.body(fresh[0].body)) {
             wrong.push(`${method}(${at}): ${JSON.stringify([outcome.kind, fresh.map((one) => [one.method, one.url, one.body])])}`);
           }
         } else {
           const why = recorded ? "origin" : "node";
-          if (JSON.stringify(outcome) !== JSON.stringify(INVALID(why)) || fresh.length !== 0) {
+          if (JSON.stringify(outcome) !== JSON.stringify(given(method, INVALID(why))) || fresh.length !== 0) {
             wrong.push(`${method}(${at}): ${JSON.stringify(outcome)}, ${String(fresh.length)} sent`);
           }
         }
@@ -443,6 +465,14 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
     await client.takeOver(pick(state, "session"));
     expect(sent.at(-1)?.url).toBe("/operator/datasets/e/session/take-over");
     expect([client.holds("e"), client.holds("d")]).toEqual([true, false]);
+    // A queue that says it is another dataset's feeds no write (D464): nothing of it is sent back.
+    const other = body(await client.queue("e"));
+    expect(pick(other, "dataset")).toBe("d");
+    const before = sent.length;
+    expect(await client.rejectProposal(pick(other, "proposals", 0))).toEqual({ kind: "unsent", why: "node" });
+    expect(await client.acceptProposal(pick(other, "proposals", 0))).toEqual(INVALID("node"));
+    expect(sent.length).toBe(before);
+    overrides["GET /operator/datasets/e/queue"] = () => text(200, QUEUE.body.replace('"dataset":"d"', '"dataset":"e"'));
     const queue = body(await client.queue("e"));
     await client.rejectProposal(pick(queue, "proposals", 0));
     expect(sent.at(-1)?.url).toBe(`/operator/datasets/e/proposals/${String(RAW_QUEUE.proposals[0]?.id)}/reject`);
@@ -512,6 +542,7 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
     const state = body(await client.dataset("d"));
     expect((await client.takeOver(pick(state, "session"))).kind).toBe("answer");
     expect([client.holds("x"), client.holds("d")]).toEqual([true, true]);
+    overrides["GET /operator/datasets/x/queue"] = () => text(200, QUEUE.body.replace('"dataset":"d"', '"dataset":"x"'));
     const queue = body(await client.queue("x"));
     expect((await client.acceptProposal(pick(queue, "proposals", 0))).kind).toBe("answer");
     expect(sent.at(-1)?.url).toBe("/operator/datasets/x/session/change");
@@ -531,7 +562,7 @@ describe("the four flows send what the plan says, and nothing of the caller's", 
     const at = body(await client.queueAt(pick(body(await client.dataset("d")), "labels", 1)));
     expect(sent.at(-1)?.url).toBe("/operator/datasets/d/queue?release=2");
     expect((await client.acceptProposal(pick(at, "proposals", 0))).kind).toBe("answer");
-    expect((await client.rejectProposal(pick(at, "proposals", 1))).kind).toBe("answer");
+    expect((await client.rejectProposal(pick(at, "proposals", 1))).kind).toBe("answered");
     expect(sent.at(-1)?.url).toBe(`/operator/datasets/d/proposals/${String(RAW_QUEUE.proposals[1]?.id)}/reject`);
   });
 
@@ -585,10 +616,10 @@ describe("a copy of a node is no node: refused as such, sending nothing (m8, n6)
     const node = await own(client, method);
     expect(originOf(node)).not.toBe(null);
     const before = sent.length;
-    expect(await client[method](copy(node) as JsonOut)).toEqual(INVALID("node"));
+    expect(await client[method](copy(node) as JsonOut)).toEqual(given(method, INVALID("node")));
     expect(sent.length).toBe(before);
     // The control: the node itself is taken.
-    expect((await client[method](node)).kind).toBe("answer");
+    expect(answered(await client[method](node))).toBe(true);
   });
 
   it("a node cannot be thawed, re-prototyped or turned to JSON (the engine refuses, before any flow)", async () => {
@@ -638,7 +669,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     const base: Partial<Origin> = { operation: FEED_OF[method].operation as Origin["operation"], path: FEED_OF[method].path };
     const { client, node } = await forged({ ...base, ...change }, ID);
     const before = sent.length;
-    expect(await client[method](node)).toEqual(INVALID(why));
+    expect(await client[method](node)).toEqual(given(method, INVALID(why)));
     expect(sent.length).toBe(before);
   });
 
@@ -647,7 +678,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     if (method === "acceptProposal") {
       await client.open("x");
     }
-    expect((await client[method](node)).kind).toBe("answer");
+    expect(answered(await client[method](node))).toBe(true);
     expect(sent.at(-1)?.url).toContain("/operator/datasets/x/");
   });
 
@@ -665,7 +696,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
   ] as const)("%s refuses %s", async (method, _name, members, why) => {
     const { client, node } = await forged({ operation: FEED_OF[method].operation as Origin["operation"], path: FEED_OF[method].path }, members);
     const before = sent.length;
-    expect(await client[method](node)).toEqual(INVALID(why));
+    expect(await client[method](node)).toEqual(given(method, INVALID(why)));
     expect(sent.length).toBe(before);
   });
 
@@ -690,7 +721,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     const { client, node } = await forged({ operation: FEED_OF[method].operation as Origin["operation"], path: FEED_OF[method].path }, members);
     const before = sent.length;
     await polluted(name, value, async () => {
-      expect(await client[method](node)).toEqual(INVALID("member"));
+      expect(await client[method](node)).toEqual(given(method, INVALID("member")));
     });
     expect(sent.length).toBe(before);
   });
@@ -742,7 +773,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
     const nodes: Record<Method, JsonOut> = { takeOver: pick(state, "session"), queueAt: pick(state, "labels", 1), rejectProposal: pick(queue, "proposals", 0), acceptProposal: pick(queue, "proposals", 0) };
     for (const method of METHODS) {
       const before = sent.length;
-      expect(await client[method](nodes[method])).toEqual(INVALID("stale"));
+      expect(await client[method](nodes[method])).toEqual(given(method, INVALID("stale")));
       expect(sent.length).toBe(before);
     }
   });
@@ -833,8 +864,12 @@ describe("the grammar of a request id (m11)", () => {
     const node = pick(body(await client.queue("d")), "proposals", 0);
     const before = sent.length;
     const outcome = await client.rejectProposal(node);
+    if (url !== null) {
+      // A node is sent once, whatever became of it: the client's own rule, under the write seam's (D464).
+      expect(await client.rejectProposal(node)).toEqual({ kind: "unsent", why: "spent" });
+    }
     if (url === null) {
-      expect(outcome).toEqual(INVALID("id"));
+      expect(outcome).toEqual({ kind: "unsent", why: "id" });
       expect(sent.length).toBe(before);
     } else {
       expect(sent.slice(before).map((one) => one.url)).toEqual([url]);
@@ -927,7 +962,7 @@ describe("the brand is on the feeds' nodes alone (n6: placement)", () => {
 // The transport (MB1): credentials, CSRF once, unknown outcomes, the idle lock, a late answer.
 
 /** Each flow run against the client's own fresh node. */
-async function flow(client: Curator, method: Method): Promise<Outcome> {
+async function flow(client: Curator, method: Method): Promise<Outcome | WriteOutcome> {
   switch (method) {
     case "takeOver":
       return client.takeOver(pick(body(await client.dataset("d")), "session"));
@@ -960,7 +995,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     };
     overrides["GET /operator/csrf"] = () => json(200, { csrf: CSRF_2 });
     const before = sent.length;
-    expect((await flow(client, method)).kind).toBe("answer");
+    expect(answered(await flow(client, method))).toBe(true);
     const mine = sent.slice(before).filter((one) => `${one.method} ${one.url}` === KEY[method]);
     expect(mine.map((one) => [one.body, one.headers["aibi-csrf"]])).toEqual([
       [mine[0]?.body ?? null, CSRF],
@@ -974,7 +1009,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
       return asked > 5 ? json(418, refusal("NOT_FOUND")) : json(403, refusal("CSRF_REQUIRED"));
     };
     const again = sent.length;
-    expect(await flow(client, method)).toMatchObject({ kind: "refused", codes: ["CSRF_REQUIRED"] });
+    expect(await flow(client, method)).toMatchObject({ kind: "refused", status: 403, body: { refusals: [{ code: "CSRF_REQUIRED" }] } });
     expect(sent.slice(again).filter((one) => `${one.method} ${one.url}` === KEY[method]).length).toBe(2);
   });
 
@@ -983,7 +1018,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     await client.open("d");
     const held = client.holds("d");
     overrides[KEY[method]] = () => Promise.reject(new TypeError("Failed to fetch"));
-    expect(await flow(client, method)).toEqual({ kind: "unknown", reason: "network" });
+    expect(await flow(client, method)).toEqual(given(method, { kind: "unknown", reason: "network" }));
     expect(sent.filter((one) => `${one.method} ${one.url}` === KEY[method]).length).toBe(1);
     expect(client.holds("d")).toBe(held);
   });
@@ -992,7 +1027,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     const { client } = await unlocked();
     await client.open("d");
     overrides[KEY[method]] = () => json(401, refusal("TOKEN_REQUIRED"));
-    expect(await flow(client, method)).toEqual({ kind: "locked", reason: "token" });
+    expect(await flow(client, method)).toEqual(given(method, { kind: "locked", reason: "token" }));
     expect([client.view().locked, client.holds("d")]).toEqual([true, false]);
   });
 
@@ -1007,7 +1042,7 @@ describe("the four flows go through the operator client's send (MB1)", () => {
     };
     clock.wall += IDLE_LIMIT_MS;
     const before = sent.length;
-    expect(await client[method](nodes[method])).toEqual({ kind: "locked", reason: "idle" });
+    expect(await client[method](nodes[method])).toEqual(given(method, { kind: "locked", reason: "idle" }));
     expect(sent.length).toBe(before);
     expect(client.holds("d")).toBe(false);
   });

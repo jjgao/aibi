@@ -61,6 +61,17 @@
  * `expected` is the node's own `draft`; the accept's handle and `expected` are the closure's, as a
  * change's; the take-over's handle goes to the closure through the same `commit` as an open's, and
  * never to the caller. A take-over or an accept whose outcome is unknown is never sent again.
+ *
+ * **What a write a screen sends answers (D464).** `rejectProposal` gives a `WriteOutcome`, whose words say
+ * what is known of the write itself and never of the client alone: `answered`, `refused`, `unknown`,
+ * `not-made`, `unsent` (`settledWrite`). It sends a proposal's node once at most in an era (`spent`): one
+ * more attempt needs a node of a later read. The other writes keep `Outcome`, and no screen reaches them
+ * until the PR that shows what they do gives them this one (D464's split of M5.5-act): `takeOver` and
+ * `discard` with M5.5-act-b2, `open` and `acceptProposal` with -b3, `change` with -b4, `publish` and
+ * `withdraw` with M5.5-act-c (`tests/gates/operator-seam.test.ts` holds the list).
+ *
+ * **The operator's name** is held as it was typed too, to be shown before a write that records it
+ * (`recordedAs`): a `Whole`, made by `text.tsx`'s `wholeName`, dropped at a lock with the token.
  */
 import { isServerNumber } from "./box";
 import { type BodyArgument, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM, type Unknown } from "./client";
@@ -69,6 +80,7 @@ import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
 import { idAt } from "./provenance";
 import type { OperationId, Route } from "./route";
+import { type Whole, wholeName } from "./text";
 
 type Schemas = components["schemas"];
 
@@ -118,6 +130,20 @@ export type Outcome =
   | { readonly kind: "unknown"; readonly reason: Unknown | "stale" }
   | { readonly kind: "invalid"; readonly what: Invalid };
 
+/** What is known of a write a screen sent (D464). `answered`: a 2xx and its decoded body, which
+ * `writes.ts` holds to the operation's own; `refused`: a 4xx, the server's own answer, with its body;
+ * `unknown`: the write may have been made (a 5xx whatever its body, any other status, a lost, late, cut
+ * or oversized answer, a lock while it was out); `not-made`: it reached the server and was refused before
+ * anything ran (`token`, its own 401; `failures`, too many refused tokens; `csrf`, its CSRF token was
+ * refused and no other was fetched); `unsent`: nothing left the page (the client locked, a node sent once
+ * already, or one the client refuses). */
+export type WriteOutcome =
+  | { readonly kind: "answered"; readonly status: number; readonly body: JsonOut }
+  | { readonly kind: "refused"; readonly status: number; readonly body: JsonOut; readonly retryAfter: number | null }
+  | { readonly kind: "unknown" }
+  | { readonly kind: "not-made"; readonly why: "token" | "failures" | "csrf" }
+  | { readonly kind: "unsent"; readonly why: "locked" | "spent" | Invalid };
+
 /** An unlock's outcome: unlocked, or why not (the CSRF answer is never given). */
 export type Unlocked =
   | { readonly kind: "unlocked" }
@@ -128,7 +154,7 @@ export type Unlocked =
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
  * carry a JSON value (`DescriptorJson`, which can hold a number taken back from a response) and
- * `accept` a proposal's id: `set` and `put` wait for M5.5-act's plan (D462), and an accept goes through
+ * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4's and -b5's plans (D462, D464), and an accept goes through
  * `acceptProposal` alone, which takes the proposal's node (D425). */
 export type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | Schemas["RemoveDescriptor"];
 
@@ -446,6 +472,8 @@ function isText(value: unknown): value is string {
 interface Held {
   readonly token: string;
   readonly operator: string;
+  /** The name as it was typed, for `recordedAs`. */
+  readonly name: Whole | null;
   csrf: string;
 }
 
@@ -454,6 +482,18 @@ interface Held {
 type Commit = (outcome: Outcome) => Outcome;
 
 const asIs: Commit = (outcome) => outcome;
+
+/** What `perform` gives for each way a request can end, each made in the step of the epoch check. */
+interface Ends<Given> {
+  /** An answer, of this epoch: the one place an operation writes to the closure. */
+  readonly answered: (sent: Exclude<Sent, { readonly kind: "unknown" }>) => Given;
+  /** No answer, or one of an earlier epoch. */
+  readonly unknown: (reason: Unknown | "stale") => Given;
+  /** Locked before anything was sent. */
+  readonly locked: (reason: LockReason) => Given;
+  /** The CSRF token was refused and no other was fetched: why. */
+  readonly unfetched: (outcome: Outcome) => Given;
+}
 
 /** A dataset's open session, as this client opened it: its handle and the draft it last saw. */
 interface Session {
@@ -493,13 +533,16 @@ export interface Curator {
    * dataset state this client read (`dataset`), the freshest it has; the request names its id and
    * the draft it shows. A 409 is the outcome, never sent again: read the state afresh. */
   readonly takeOver: (session: JsonOut) => Promise<Outcome>;
-  /** Reject an open proposal: an element of a queue's `proposals` this client read. */
-  readonly rejectProposal: (proposal: JsonOut) => Promise<Outcome>;
+  /** Reject an open proposal: an element of a queue's `proposals` this client read, once in an era. */
+  readonly rejectProposal: (proposal: JsonOut) => Promise<WriteOutcome>;
   /** Accept a proposal into this client's open session of its dataset: an element of a queue's
    * `proposals` this client read; the handle and `expected` are the client's own. */
   readonly acceptProposal: (proposal: JsonOut) => Promise<Outcome>;
   /** Read the queue as of a release: an element of a dataset state's `labels` this client read. */
   readonly queueAt: (label: JsonOut) => Promise<Outcome>;
+  /** The operator's name as it was typed at the unlock, to be shown whole before a write that records it
+   * (D464); `null` while the client is locked. */
+  readonly recordedAs: () => Whole | null;
 }
 
 /** The operator's client (module docstring). `clocks` and `timers` are the page's but in the
@@ -511,6 +554,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   // The era: an object each epoch replaces, which `send` records a 2xx answer's feeding nodes
   // under, so that a node of an earlier epoch (or of another client) is never this era's (D425).
   let era: object = Object.freeze({});
+  // The nodes a write was sent with in this era (`rejectProposal`): each once.
+  let spent = new WeakSet();
   let controller = new AbortController();
   let current: View = Object.freeze({ locked: true, reason: "start" });
   const listeners = new Set<() => void>();
@@ -529,6 +574,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   function nextEpoch(): void {
     epoch += 1;
     era = Object.freeze({});
+    spent = new WeakSet();
     controller.abort();
     controller = new AbortController();
   }
@@ -594,6 +640,43 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     return { kind: "refused", status, codes, body, retryAfter };
   }
 
+  /** What an answer says of a write a screen sent (D464), by its status: `settled` decides the locks (its
+   * own 401, its own `token_failures`), and any other status than a 2xx or a 4xx says nothing. */
+  function settledWrite(sent: Exclude<Sent, { readonly kind: "unknown" }>): WriteOutcome {
+    const outcome = settled(sent);
+    switch (outcome.kind) {
+      case "answer":
+        return { kind: "answered", status: outcome.status, body: outcome.body };
+      case "refused":
+        return outcome.status >= 400 && outcome.status <= 499
+          ? { kind: "refused", status: outcome.status, body: outcome.body, retryAfter: outcome.retryAfter }
+          : { kind: "unknown" };
+      case "locked":
+        return { kind: "not-made", why: outcome.reason === "token" ? "token" : "failures" };
+      default:
+        return { kind: "unknown" };
+    }
+  }
+
+  /** The ends of a request whose caller is given an `Outcome`: `commit` writes to the closure. */
+  function outcomes(commit: Commit): Ends<Outcome> {
+    return {
+      answered: (sent) => commit(settled(sent)),
+      unknown: (reason) => ({ kind: "unknown", reason }),
+      locked: (reason) => ({ kind: "locked", reason }),
+      unfetched: (outcome) => outcome,
+    };
+  }
+
+  /** The ends of a write a screen sent (D464). After `CSRF_REQUIRED` the first request was refused before
+   * anything ran, and the second was never sent: whatever stopped it, the write was not made. */
+  const written: Ends<WriteOutcome> = {
+    answered: settledWrite,
+    unknown: () => ({ kind: "unknown" }),
+    locked: () => ({ kind: "unsent", why: "locked" }),
+    unfetched: (outcome) => ({ kind: "not-made", why: outcome.kind === "locked" && (outcome.reason === "token" || outcome.reason === "failures") ? outcome.reason : "csrf" }),
+  };
+
   /** The CSRF token, fetched with `found`'s token and name, in epoch `at`: the token, or the
    * outcome that stopped it. `commit` is given the token in the same step as the epoch check (no
    * `await` between them), and is the one place it is written to the closure. */
@@ -628,13 +711,13 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** Send an operation's request while unlocked and not idle; on `CSRF_REQUIRED`, fetch the CSRF
    * token again and send it once more. An answer of an earlier epoch is dropped, unread. Every
-   * other answer goes through `commit` in the same step as the epoch check (no `await` between
-   * them), and `commit` is the one place an operation writes to the closure (a handle, a draft),
+   * other answer goes through `ends.answered` in the same step as the epoch check (no `await` between
+   * them), and that is the one place an operation writes to the closure (a handle, a draft),
    * so that no lock can come between the check and the write. */
-  async function perform<O extends OperationId>(route: Route<O>, commit: Commit, ...given: BodyArgument<O>): Promise<Outcome> {
+  async function perform<O extends OperationId, Given>(route: Route<O>, ends: Ends<Given>, ...given: BodyArgument<O>): Promise<Given> {
     const found = held;
     if (found === null || checkIdle()) {
-      return { kind: "locked", reason: current.reason ?? "start" };
+      return ends.locked(current.reason ?? "start");
     }
     const at = epoch;
     const tag = era;
@@ -642,25 +725,25 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     let sent = await send(route, credentialsOf(found, found.csrf), signal, tag, ...given);
     for (let attempt = 0; ; attempt += 1) {
       if (at !== epoch) {
-        return { kind: "unknown", reason: sent.kind === "unknown" ? sent.reason : "stale" };
+        return ends.unknown(sent.kind === "unknown" ? sent.reason : "stale");
       }
       if (sent.kind === "unknown") {
-        return sent;
+        return ends.unknown(sent.reason);
       }
       if (attempt > 0 || sent.kind === "unauthorized" || sent.answer.status !== 403 || !refusals(sent.answer.body).codes.includes("CSRF_REQUIRED")) {
-        return commit(settled(sent));
+        return ends.answered(sent);
       }
       if (checkIdle()) {
-        return { kind: "locked", reason: current.reason ?? "start" };
+        return ends.unfetched({ kind: "locked", reason: current.reason ?? "start" });
       }
       const fresh = await fetchCsrf(found, at, signal, (csrf) => {
         found.csrf = csrf;
       });
       if (typeof fresh !== "string") {
-        return fresh;
+        return ends.unfetched(fresh);
       }
       if (checkIdle()) {
-        return { kind: "locked", reason: current.reason ?? "start" };
+        return ends.unfetched({ kind: "locked", reason: current.reason ?? "start" });
       }
       sent = await send(route, credentialsOf(found, fresh), signal, tag, ...given);
     }
@@ -701,19 +784,19 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     }
     return perform(
       route,
-      (outcome) => {
+      outcomes((outcome) => {
         if (outcome.kind === "answer") {
           drop(dataset, session);
         }
         return dropOnConflict(dataset, session, outcome);
-      },
+      }),
       { handle: session.handle, expected: session.draft },
     );
   }
 
   async function read(make: () => Route): Promise<Outcome> {
     const route = routed(make);
-    return route === null ? { kind: "invalid", what: "dataset" } : perform(route, asIs);
+    return route === null ? { kind: "invalid", what: "dataset" } : perform(route, outcomes(asIs));
   }
 
   /** The commit of an answer that opens a session (an open, a take-over): its handle and draft to
@@ -756,7 +839,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       const signal = cancel === undefined ? controller.signal : AbortSignal.any([controller.signal, cancel]);
       const fresh = await fetchCsrf({ token, operator }, epoch, signal, (csrf) => {
-        held = { token, operator, csrf };
+        held = { token, operator, name: wholeName(name), csrf };
         lastWall = clocks.wall();
         lastMonotonic = clocks.monotonic();
         timer = timers.set(() => {
@@ -807,7 +890,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (route === null) {
         return { kind: "invalid", what: "dataset" };
       }
-      return perform(route, (outcome) => opened(dataset, outcome), {});
+      return perform(route, outcomes((outcome) => opened(dataset, outcome)), {});
     },
     async change(dataset, edits) {
       const route = routed(() => routes.change({ dataset }));
@@ -825,7 +908,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (session === undefined) {
         return { kind: "invalid", what: "session" };
       }
-      return perform(route, (outcome) => changed(dataset, session, outcome), { handle: session.handle, expected: session.draft, edits: valid });
+      return perform(route, outcomes((outcome) => changed(dataset, session, outcome)), { handle: session.handle, expected: session.draft, edits: valid });
     },
     publish: (dataset) => end(dataset, "publish"),
     discard: (dataset) => end(dataset, "discard"),
@@ -837,7 +920,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (!isText(manifest) || !DIGEST_FORM.test(manifest)) {
         return { kind: "invalid", what: "manifest" };
       }
-      return perform(route, asIs, { release: manifest });
+      return perform(route, outcomes(asIs), { release: manifest });
     },
     async takeOver(session) {
       const found = idAt(session, "TakeOver.session", era);
@@ -853,16 +936,23 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (route === null) {
         return { kind: "invalid", what: "dataset" };
       }
-      return perform(route, (outcome) => opened(dataset, outcome), { session: id, expected });
+      return perform(route, outcomes((outcome) => opened(dataset, outcome)), { session: id, expected });
     },
     async rejectProposal(proposal) {
       const found = idAt(proposal, "path:proposal", era);
       if (typeof found === "string") {
-        return { kind: "invalid", what: found };
+        return { kind: "unsent", why: found };
       }
-      const { dataset, id } = found;
+      const { dataset, id, node } = found;
       const route = routed(() => routes.reject({ dataset, proposal: id }));
-      return route === null ? { kind: "invalid", what: "dataset" } : perform(route, asIs, {});
+      if (route === null) {
+        return { kind: "unsent", why: "dataset" };
+      }
+      if (spent.has(node)) {
+        return { kind: "unsent", why: "spent" };
+      }
+      spent.add(node);
+      return perform(route, written, {});
     },
     async acceptProposal(proposal) {
       const found = idAt(proposal, "Accept.proposal", era);
@@ -878,7 +968,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (session === undefined) {
         return { kind: "invalid", what: "session" };
       }
-      return perform(route, (outcome) => changed(dataset, session, outcome), {
+      return perform(route, outcomes((outcome) => changed(dataset, session, outcome)), {
         handle: session.handle,
         expected: session.draft,
         edits: [{ op: "accept", proposal: id }],
@@ -891,8 +981,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       const { dataset, id } = found;
       const route = routed(() => routes.queue({ dataset }, { release: id }));
-      return route === null ? { kind: "invalid", what: "dataset" } : perform(route, asIs);
+      return route === null ? { kind: "invalid", what: "dataset" } : perform(route, outcomes(asIs));
     },
+    recordedAs: () => held?.name ?? null,
   };
   // Frozen, so that a member (a read-only property, which the type checker lets a caller write
   // through an alias) is never replaced (m10 of round 3): the one thing the client retains and

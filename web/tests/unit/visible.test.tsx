@@ -191,7 +191,9 @@ describe(`the visible form over every code point (list: Unicode ${UNIDATA_VERSIO
       expect(shown.container.textContent === expected, `plane ${String(start / step)}`).toBe(true);
       const spans = [...shown.container.querySelectorAll("span.escape")].map((span) => span.textContent);
       expect(spans).toEqual(points.filter((point) => LISTED[point] === 1).map(escape));
-      expect(shown.container.querySelectorAll("*").length).toBe(spans.length);
+      // Beside the escapes' spans, the groups of runs alone (D464): spans that say nothing of themselves.
+      const others = [...shown.container.querySelectorAll("*")].filter((element) => !(element.localName === "span" && element.attributes.length === 0));
+      expect(others.length).toBe(spans.length);
       shown.unmount();
     }
   });
@@ -296,6 +298,13 @@ describe("the rules", () => {
     const whole = visibleForm("x".repeat(5000), UNSAFE, ENGINE, null);
     expect(whole.truncated).toBe(false);
     expect(whole.runs).toEqual([{ escaped: false, text: "x".repeat(5000) }]);
+  });
+
+  it("drops a carriage return before a line feed, but escapes it as any other where the position is exact", () => {
+    const text = "a\r\nb\r\r\nc\rd\r";
+    const all = (exact: boolean): string => visibleForm(text, UNSAFE, ENGINE, null, exact).runs.map((run) => (run.escaped ? `<${run.text}>` : run.text)).join("");
+    expect(all(false)).toBe("a\nb<\\x0d>\nc<\\x0d>d<\\x0d>");
+    expect(all(true)).toBe("a<\\x0d>\nb<\\x0d\\x0d>\nc<\\x0d>d<\\x0d>");
   });
 
   it("is frozen", () => {

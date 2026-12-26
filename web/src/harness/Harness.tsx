@@ -16,7 +16,7 @@
  *   value, only the node), and a take-over from a copy of the session's node, which the client
  *   refuses unsent; the outcome
  *   is written to `output`'s data attributes: its kind, status, refusal codes, reason, what was
- *   invalid, whether the client holds a handle for the dataset, and the decoder's count. Never the
+ *   invalid, why a write was not made or not sent (D464), whether the client holds a handle for the dataset, and the decoder's count. Never the
  *   token, a handle or the CSRF token, which the client gives no one.
  * - The injection corpus (D428): its button renders the oracle's corpus (boxes the walk made)
  *   through each component that opens a box (`Text`, `Ref`, `Segments`, `Option`), for the policy
@@ -26,13 +26,16 @@ import { useRef, useState } from "react";
 
 import { type BoxedSegment, isServerNumber } from "../api";
 import { corpus, decodedCount, exercise } from "../api/oracle";
-import { operator, type Outcome } from "../api/operator";
+import { operator, type Outcome, type WriteOutcome } from "../api/operator";
 import { keyOf } from "../layout/key";
 import { Option } from "../layout/Option";
 import { Segments } from "../layout/Segments";
 import { Ref, Text } from "../layout/Text";
 
 export const HARNESS_MARKER = "aibi-e2e-harness-1b6f0c";
+
+/** What an operation answers: a rejection says what is known of the write (D464). */
+type Answered = Outcome | WriteOutcome;
 
 /** A decoded node of the operator client's raw answers (the operator side stays raw, D426). */
 type JsonOut = Extract<Outcome, { readonly kind: "answer" }>["body"];
@@ -56,7 +59,7 @@ function first(value: JsonOut, list: string, key: string, wanted: string): JsonO
 }
 
 /** The body of a read's outcome, the read itself when it is no answer. */
-async function read(outcome: Promise<Outcome>, then: (body: JsonOut) => Promise<Outcome>): Promise<Outcome> {
+async function read(outcome: Promise<Outcome>, then: (body: JsonOut) => Promise<Answered>): Promise<Answered> {
   const found = await outcome;
   return found.kind === "answer" ? then(found.body) : found;
 }
@@ -72,7 +75,7 @@ interface Fields {
 const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove_descriptor", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy"] as const;
 
 /** The operations the harness drives, by the name of their button. */
-const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fields) => Promise<Outcome>>> = {
+const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fields) => Promise<Answered>>> = {
   datasets: () => operator.datasets(),
   dataset: ({ dataset }) => operator.dataset(dataset),
   queue: ({ dataset }) => operator.queue(dataset),
@@ -114,7 +117,7 @@ function Corpus({ segments }: { readonly segments: readonly BoxedSegment[] }) {
 }
 
 interface Shown {
-  readonly outcome: Outcome;
+  readonly outcome: Answered;
   readonly holds: boolean;
   readonly decoded: number;
   readonly runs: number;
@@ -170,9 +173,10 @@ export default function Harness() {
         data-runs={shown?.runs ?? 0}
         data-kind={outcome?.kind ?? ""}
         data-status={outcome !== undefined && "status" in outcome ? outcome.status : ""}
-        data-codes={outcome?.kind === "refused" ? outcome.codes.join(" ") : ""}
+        data-codes={outcome !== undefined && "codes" in outcome ? outcome.codes.join(" ") : ""}
         data-reason={outcome !== undefined && "reason" in outcome ? outcome.reason : ""}
         data-what={outcome?.kind === "invalid" ? outcome.what : ""}
+        data-why={outcome !== undefined && "why" in outcome ? outcome.why : ""}
         data-holds={shown === null ? "" : shown.holds ? "yes" : "no"}
         data-decoded={shown?.decoded ?? ""}
       />

@@ -50,8 +50,9 @@ function isCut(shown: JsonShown | null): boolean {
   return shown.kind === "map" && (shown.rest || (shown.members.length > 0 && isCut(shown.members[shown.members.length - 1]?.value ?? null)));
 }
 
-/** One value of the tree; `null`, the rest. `inside` another, a list or a map says where it ends. */
-function Value({ shown, inside }: { readonly shown: JsonShown | null; readonly inside: boolean }): ReactElement {
+/** One value of the tree; `null`, the rest. `inside` another, a list or a map says where it ends; a text
+ * and a key are cut (R01) but in an `exact` value. */
+function Value({ shown, inside, exact }: { readonly shown: JsonShown | null; readonly inside: boolean; readonly exact: boolean }): ReactElement {
   if (shown === null) {
     return <Rest />;
   }
@@ -60,7 +61,7 @@ function Value({ shown, inside }: { readonly shown: JsonShown | null; readonly i
       return (
         <span className="string">
           &quot;
-          <Lined value={shown.text} />
+          <Lined value={shown.text} exact={exact} />
           &quot;
         </span>
       );
@@ -79,7 +80,7 @@ function Value({ shown, inside }: { readonly shown: JsonShown | null; readonly i
           <div role="list" className="json-list">
             {shown.items.map((item, index) => (
               <div role="listitem" key={keyOf(index)}>
-                <Value shown={item} inside />
+                <Value shown={item} inside exact={exact} />
               </div>
             ))}
             {shown.rest ? (
@@ -101,9 +102,9 @@ function Value({ shown, inside }: { readonly shown: JsonShown | null; readonly i
             {shown.members.map((member, index) => (
               <div role="listitem" key={keyOf(index)}>
                 <span className="key">
-                  <Lined value={member.key} />
+                  <Lined value={member.key} exact={exact} />
                 </span>
-                : <Value shown={member.value} inside />
+                : <Value shown={member.value} inside exact={exact} />
               </div>
             ))}
             {shown.rest ? (
@@ -123,13 +124,17 @@ function holdsMap(shown: JsonShown | null): boolean {
   return shown !== null && ((shown.kind === "map" && shown.members.length > 0) || (shown.kind === "list" && shown.items.some(holdsMap)));
 }
 
-/** A JSON value, shown. */
-export function Json({ value }: { readonly value: BoxedJson }): ReactElement {
-  const shown = jsonOf(value);
+/** A tree, shown: an `exact` one (`Whole.tsx`'s, D464) with nothing of a text of it cut or dropped. */
+export function Tree({ shown, exact }: { readonly shown: JsonShown | null; readonly exact: boolean }): ReactElement {
   return (
     <div className="json">
-      <Value shown={shown} inside={false} />
+      <Value shown={shown} inside={false} exact={exact} />
       {holdsMap(shown) ? <p className="note">{BY_NAME}</p> : null}
     </div>
   );
+}
+
+/** A JSON value, shown. */
+export function Json({ value }: { readonly value: BoxedJson }): ReactElement {
+  return <Tree shown={jsonOf(value)} exact={false} />;
 }

@@ -6,7 +6,7 @@
  * of declared types sees an extra member of an object, so it cannot be complete).
  *
  * **The roots** are the client's: every value `src/api/operator.ts`, `src/api/oracle.ts` and the
- * operator screens' seam, `src/api/reads.ts` (D462), export (the modules outside `src/api/` may import besides the index, which `api-graph.test.ts` holds
+ * operator screens' seams, `src/api/reads.ts` (D462) and `src/api/writes.ts` (D464), export (the modules outside `src/api/` may import besides the index, which `api-graph.test.ts` holds
  * with its own check, `takers.ts`) and `curator.ts`'s `createCurator`. Each root's type is walked
  * as an **output** (what the client gives); the walk reaches every function type from there:
  *
@@ -81,6 +81,19 @@ const LISTENS = `{ method addEventListener: (string, (${EVENT}) => void, ?AddEve
 /** A decoded node, `json.ts`'s `JsonOut` (named, where it recurs, by its declaration). */
 const NODE = "ReadonlyArray<@src/api/json.ts:JsonOut> | ServerNumber | false | null | string | true | { readonly [string]: @src/api/json.ts:JsonOut }";
 
+/** A boxed JSON value, `typed.ts`' `BoxedJson`, as a proposal's member prints it. */
+const VALUE = "ReadonlyArray<@src/api/typed.ts:BoxedJson> | ServerNumber | ServerText | false | null | true | { method [lib.es2015.symbol.wellknown.d.ts:toPrimitive]: () => never; method toJSON: () => never; method toLocaleString: () => never; method toString: () => never; method valueOf: () => never; readonly #entries: ReadonlyArray<readonly [ServerText, @src/api/typed.ts:BoxedJson]> }";
+
+/** An open proposal of the queue's answer, boxed (`reads.ts`' `ReadAnswer<"queue">`). */
+const PROPOSAL = `{ readonly accepted_in_draft: false | true; readonly at: ServerText; readonly descriptor: ServerText; readonly evidence?: ServerText | undefined; readonly id: ServerNumber; readonly pointer: ServerText; readonly proposer: ServerText; readonly release: ServerText; readonly remove: false | true; readonly stale: false | true; readonly value: ${VALUE} }`;
+
+/** The queue's answer, boxed. */
+const QUEUE = `{ readonly dataset: ServerText; readonly fields: ReadonlyArray<{ readonly at: ServerText; readonly by: ServerText; readonly descriptor: ServerText; readonly evidence?: ServerText | undefined; readonly kind: ServerText; readonly pointer: ServerText; readonly status: ServerText; readonly value: ${VALUE} }>; readonly label: ServerNumber; readonly notes: ReadonlyArray<{ readonly count?: ServerNumber | null | undefined; readonly kind: ServerText; readonly message: ReadonlyArray<{ readonly data: ServerText; readonly kind: "data"; readonly truncated: false | true } | { readonly kind: "text"; readonly text: ServerText }>; readonly not_estimable?: undefined | { method [lib.es2015.symbol.wellknown.d.ts:toPrimitive]: () => never; method toJSON: () => never; method toLocaleString: () => never; method toString: () => never; method valueOf: () => never; readonly #entries: ReadonlyArray<readonly [ServerText, ServerText]> }; readonly reference?: ServerText | undefined; readonly rows?: ReadonlyArray<ServerNumber> | undefined; readonly subject?: ServerText | undefined }>; readonly proposals: ReadonlyArray<${PROPOSAL}>; readonly release: ServerText; readonly truncated: ServerNumber; readonly undeclared: ReadonlyArray<{ readonly descriptor: ServerText; readonly kind: ServerText; readonly pointer: ServerText }> }`;
+
+/** The parts of a prepared write (`writes.ts`' `Group`, D464). */
+const GROUPS =
+  'ReadonlyArray<{ readonly items: ReadonlyArray<{ readonly kind: "number"; readonly role: "label" | "number"; readonly shown: ServerNumber } | { readonly kind: "whole"; readonly role: "against" | "dataset" | "descriptor" | "evidence" | "manifest" | "pointer" | "proposer" | "recorded-as" | "time" | "value"; readonly shown: { readonly #shown: { readonly kind: "json"; readonly long: false | true; readonly tree: { readonly items: ReadonlyArray<@src/api/text.tsx:JsonShown>; readonly kind: "list"; readonly rest: false | true } | { readonly kind: "false" } | { readonly kind: "map"; readonly members: ReadonlyArray<{ readonly key: ServerText; readonly value: @src/api/text.tsx:__type | null | { readonly items: ReadonlyArray<@src/api/text.tsx:JsonShown>; readonly kind: "list"; readonly rest: false | true } | { readonly kind: "false" } | { readonly kind: "null" } | { readonly kind: "number"; readonly number: ServerNumber } | { readonly kind: "text"; readonly text: ServerText } | { readonly kind: "true" } }>; readonly rest: false | true } | { readonly kind: "null" } | { readonly kind: "number"; readonly number: ServerNumber } | { readonly kind: "text"; readonly text: ServerText } | { readonly kind: "true" } } | { readonly kind: "text"; readonly long: false | true; readonly text: ServerText }; readonly #size: { readonly points: number; readonly values: null | number } } } | { readonly kind: "word"; readonly role: "contradicts" | "effect" | "evidence" | "pointer" | "removes" | "standing"; readonly shown: "contradicts" | "current" | "no-evidence" | "nothing-changes" | "rejection-final" | "removes-descriptor" | "removes-field" | "stale" | "whole-descriptor" }>; readonly role: "change" | "effect" | "evidence" | "proposal" | "where" }>';
+
 /** The pinned inputs, derived from the real client's members: each a place (`root.member(#i)`,
  * the i-th parameter) and the exact shape it takes, with why the client takes it. A pin holds at
  * its place alone: the same type at another place is refused. */
@@ -108,6 +121,11 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "readDataset(#0)": { shape: "string & { readonly [src/api/text.tsx:datasetBrand]: true }", why: "a dataset's id as the page may ask for it: idOf's brand over a string the grammar read, which no box is (D426)" },
   "readQueue(#0)": { shape: "string & { readonly [src/api/text.tsx:datasetBrand]: true }", why: "a dataset's id, as readDataset's" },
   "readQueueAt(#0)": { shape: "{ readonly label: ServerNumber; readonly manifest: ServerText; readonly status: ServerText }", why: "a release of a dataset's state, boxed: the seam reads nothing of it, and asks the link which decoded node it was made from, null for any other value (D462)" },
+  "prepareReject(#0)": { shape: QUEUE, why: "the queue's boxed answer: the write seam reads its boxed members to hold them whole, and asks the link which decoded node it was made from, null for any other value (D464)" },
+  "prepareReject(#1)": { shape: PROPOSAL, why: "a proposal of that queue, boxed: as the queue, and the link's node of it must be one of the queue's own (D464)" },
+  "sendPrepared(#0)": { shape: `{ readonly #groups: ${GROUPS}; readonly #request: { readonly node: ${NODE}; readonly operation: "reject"; readonly proposal: ${PROPOSAL}; readonly queue: ${QUEUE} }; readonly #serial: number; readonly dataset: ServerText; readonly groups: ${GROUPS}; readonly operation: "reject"; readonly proposal: ServerNumber; readonly serial: number }`, why: "a prepared write (D464): a class with private fields that no other module can make, read by its own accessors" },
+  "fates.subscribe(#0)": { shape: "() => void", why: "a component's listener (useSyncExternalStore's): the store calls it with nothing and ignores what it returns" },
+  "fates.behind(#0)": { shape: QUEUE, why: "the queue's boxed answer: compared by its identity and by its dataset's id (D464)" },
   "wordOf(#0)": { shape: "ServerText", why: "a boxed text: compared with the code's own words by memberIn, which gives one of them or null" },
   "createCurator(#0)": {
     shape: "{ readonly monotonic: () => number; readonly wall: () => number }",
@@ -330,7 +348,7 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
 }
 
 /** The client's roots: each value a root module exports, by its name, and `createCurator`. */
-export const ROOT_MODULES = ["src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts"] as const;
+export const ROOT_MODULES = ["src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts", "src/api/writes.ts"] as const;
 
 /** The walk of the client's surface over a program: the problems, and what it looked at. */
 export interface Surface {

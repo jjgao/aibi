@@ -580,8 +580,9 @@ describe("the table API_MODULES is the real graph's", () => {
     // The request half's three (D425): ids.ts, origin.ts, provenance.ts; the typed answers' three (D426):
     // typed.ts, text.tsx, generated/shapes.ts; the visible form's two (D428): visible.ts, visible-ranges.ts;
     // the numbers' two (D430): numbers.ts, format.tsx; the document seam's two (D432): document.ts,
-    // datatypes.ts; the operator seam's three (D462): reads.ts, link.ts, generated/operator-shapes.ts.
-    expect(API_MODULES.size).toBe(24);
+    // datatypes.ts; the operator seams' four (D462, D464): reads.ts, writes.ts, link.ts,
+    // generated/operator-shapes.ts.
+    expect(API_MODULES.size).toBe(25);
   });
 });
 
@@ -648,6 +649,7 @@ describe("the catalogue entry holds no operator module (gate (e), D423)", () => 
     ["the page's operator client", "src/api/operator.ts"],
     ["its factory", "src/api/curator.ts"],
     ["the operator screens' seam (D462)", "src/api/reads.ts"],
+    ["their write seam (D464)", "src/api/writes.ts"],
     ["the seam's link", "src/api/link.ts"],
     ["the seam's table", "src/api/generated/operator-shapes.ts"],
     ["the token's shell", "src/operator/Shell.tsx"],
@@ -690,7 +692,7 @@ describe("the catalogue entry holds no operator module (gate (e), D423)", () => 
         return [...seen].map((id) => path.relative(realpathSync(WEB), id));
       };
       const catalogue = closure("index.html");
-      expect(catalogue.filter((id) => ["operator.ts", "curator.ts", "reads.ts", "link.ts", "generated/operator-shapes.ts"].some((name) => id === `src/api/${name}`) || id.startsWith("src/operator/")), mode).toEqual([]);
+      expect(catalogue.filter((id) => ["operator.ts", "curator.ts", "reads.ts", "writes.ts", "link.ts", "generated/operator-shapes.ts"].some((name) => id === `src/api/${name}`) || id.startsWith("src/operator/")), mode).toEqual([]);
       expect(catalogue, mode).toContain("src/api/client.ts");
       expect(closure("operator.html"), mode).toEqual(expect.arrayContaining(["src/api/operator.ts", "src/api/curator.ts", "src/operator/Shell.tsx"]));
     }

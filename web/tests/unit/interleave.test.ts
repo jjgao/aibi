@@ -18,7 +18,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome } from "../../src/api/curator";
+import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
@@ -341,9 +341,10 @@ describe("what a caller is given (n8)", () => {
     const node = plan.prepare === undefined ? null : await plan.prepare(client);
     idle();
     const before = requests.length;
-    const outcome = (await plan.run(client, node)) as Outcome;
-    // The timer's lock starts an era: a node read before it is stale (D425).
-    expect(outcome.kind === "locked" || (outcome.kind === "invalid" && (outcome.what === "session" || outcome.what === "stale"))).toBe(true);
+    const outcome = (await plan.run(client, node)) as Outcome | WriteOutcome;
+    // The timer's lock starts an era: a node read before it is stale (D425); a rejection says so in its own
+    // words (`WriteOutcome`, D464).
+    expect((outcome.kind === "unsent" && outcome.why === "stale") || outcome.kind === "locked" || (outcome.kind === "invalid" && (outcome.what === "session" || outcome.what === "stale"))).toBe(true);
     expect(requests.length).toBe(before);
     expect(client.view()).toEqual({ locked: true, reason: "idle" });
   });

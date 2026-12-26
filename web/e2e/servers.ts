@@ -2,7 +2,7 @@
  * What `global-setup.ts` started, as the tests read it: the real `aibi-server` serving each
  * built bundle on a loopback port, and a second origin, another site's pages, on another port;
  * for the operator matrix (D423), a server of each bundle with the default `token_failures`
- * limit (`limits`), a server the matrix kills (`mortal`), and where the curator token is kept (a
+ * limit (`limits`), two servers the matrix kills (`mortal`, `falls`), and where the curator token is kept (a
  * 0600 file, never in this JSON, never printed).
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -13,6 +13,8 @@ export interface Served {
   readonly origin: string;
   readonly dir: string;
   readonly port: number;
+  /** The server's app DB, for a test that reads its audit trail (never written here). */
+  readonly db: string;
 }
 
 export interface Servers {
@@ -23,6 +25,8 @@ export interface Servers {
   readonly limits: Record<Bundle, Served>;
   /** The end-to-end build's server that the matrix kills (its process id). */
   readonly mortal: Served & { readonly pid: number };
+  /** The production build's server that a write's test kills (D464): it holds the dataset `rejects` alone. */
+  readonly falls: Served & { readonly pid: number };
   /** The other site's port; its pages are at `http://localhost:<port>` (another site than
    * `127.0.0.1`) and at `http://127.0.0.1:<port>` (the same site, another origin). */
   readonly otherPort: number;
