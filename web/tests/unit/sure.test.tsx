@@ -8,7 +8,7 @@
  * place of another that keeps its state; a reason not said, or left from the press before; the button's focus
  * lost after one; a part with no name, or another's; a box that names another item than it holds; the evidence
  * in its line; a word of what happened given to another change; a sentence left out of what a take-over or a
- * discard does, or of what is told of either once the page has locked.
+ * discard does, or of what is told of either, before a lock or once the page has locked.
  */
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ import { boxText } from "../../src/api/box";
 import { OPERATOR_VOCABULARIES } from "../../src/api/generated/operator-shapes";
 import { fates } from "../../src/api/writes";
 import { wholeJson, wholeText } from "../../src/api/text";
-import { BEHIND } from "../../src/operator/Fate";
+import { BEHIND, TOLD } from "../../src/operator/Fate";
 import { TOLD as LOCKED } from "../../src/operator/LockedFate";
 import { NO_DISCARD, NO_TAKE_OVER } from "../../src/operator/Session";
 import { ACTIONS, LABELS, SAID, Sure, TITLES, UNSENT, WORDS } from "../../src/operator/Sure";
@@ -97,6 +97,39 @@ const MUST = {
       unsent: ["A discard of a session was not sent: this page locked first."],
     },
   },
+  /**
+   * Before a lock, the three states that say what a person does next. `slow`: 45 seconds have passed (D464), the
+   * one write out stays the only one, and forgetting the token leaves nothing known. `refused` and `not-made`:
+   * nothing was done, and how to try again from a new reading, for a discard of the changes too (D465).
+   */
+  told: {
+    take_over: {
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this take-over yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the take-over then, and the session has to be taken over again after unlocking.",
+      ],
+      refused: ["The server refused this take-over, so it was not made.", "To try again, read the dataset again and take the session over from there."],
+      "not-made": [
+        "The take-over was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "To try again, read the dataset again and take the session over from there.",
+      ],
+    },
+    discard: {
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this discard yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the discard then, and the dataset has to be read again after unlocking.",
+      ],
+      refused: ["The server refused this discard, so nothing was discarded.", "To try again, read the dataset again and what the draft changes, and discard it from there."],
+      "not-made": [
+        "The discard was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "To try again, read the dataset again and what the draft changes, and discard it from there.",
+      ],
+    },
+  },
+  /** Of D465's reasons for `not-whole`, the one that is not about a part's size: fewer or more than the `total`. */
+  notAllCounted: "or not as many as the server counts",
 } as const;
 
 describe("what is said of a take-over and of a discard", () => {
@@ -117,6 +150,15 @@ describe("what is said of a take-over and of a discard", () => {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }
     }
+  });
+
+  it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
+    for (const operation of ["take_over", "discard"] as const) {
+      for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
+        expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
+      }
+    }
+    expect(NO_DISCARD["not-whole"]).toContain(MUST.notAllCounted);
   });
 
   it("an answer behind a write is said to be by the write's end, never by its being sent, and what to read again with it", () => {
