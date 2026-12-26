@@ -4,19 +4,20 @@
 the operator's name in ``Aibi-Operator``, over an ``httpx.Client`` its caller configures (the CLI's
 takes no proxy from the environment, follows no redirect and verifies TLS). Dataset and descriptor
 ids are percent-encoded into paths; handles and erasure keys travel in bodies only. Every answer is
-read with the bounded JSON parser and the output models, but a page of a draft's changes and what an
-accept would change, which hold whole values of many members: the server bounds each in bytes (D463,
-D466), and it can hold more JSON values, nested deeper, than the parser allows a document. A refusal
-is raised as ``Refused``, with the status and every refusal, and anything that is not the router's
-answer, a server that cannot be reached, or an answer that cannot be read (any ``httpx.HTTPError``,
-a body that fails to decode included), as ``Unreachable``. Requests ask for no content coding
+read as JSON without the document parser's bounds (``unbounded_json``) and by the output models: the
+server is the one configured, and an answer can hold more JSON values, nested deeper, than a
+document may, so that a bounded reading would report a release that was published as an answer that
+is not JSON (D470). A refusal is raised as ``Refused``, with the status and every refusal, and
+anything that is not the router's answer, a server that cannot be reached, or an answer that cannot
+be read (any ``httpx.HTTPError``, a body that fails to decode included), as ``Unreachable``.
+Requests ask for no content coding
 (``Accept-Encoding: identity``). Reads time out after 120 seconds; changes wait for their answer
 without a read timeout, since an import can take minutes (D225).
 """
 
 import json
 import urllib.parse
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from aibi.core.operator.auth import OPERATOR_HEADER, encode_operator
 from aibi.core.schema.curation import CurationQueue
-from aibi.core.schema.jsonio import JsonError, parse_json
+from aibi.core.schema.jsonio import JsonError
 from aibi.core.schema.operator import (
     AcceptPreview,
     Datasets,
@@ -103,18 +104,13 @@ class OperatorClient:
             "Accept-Encoding": "identity",
         }
 
-    def _read[M: BaseModel](
-        self,
-        response: httpx.Response,
-        model: type[M],
-        parse: Callable[[bytes], JsonValue] = parse_json,
-    ) -> Answer[M]:
+    def _read[M: BaseModel](self, response: httpx.Response, model: type[M]) -> Answer[M]:
         """The server's answer as ``model``, or its refusals: read at the ``CLI_CLIENT``
         boundary, where the configured server's segments are server text again (D268, D399)."""
         if 300 <= response.status_code < 400:
             raise Unreachable("the server answered with a redirect, which is not followed")
         try:
-            value = parse(response.content)
+            value = unbounded_json(response.content)
         except JsonError:
             raise Unreachable(f"the server answered {response.status_code} without JSON") from None
         if response.status_code >= 400:
@@ -207,19 +203,12 @@ class OperatorClient:
         params = {"draft": draft}
         if after is not None:
             params |= {"state": after.state, "start": str(after.start)}
-        path = self._dataset(dataset, "session", "changes")
-        response = self._send(
-            "GET", path, params=params, headers=self._headers, timeout=READ_TIMEOUT
-        )
-        return self._read(response, DraftChanges, unbounded_json)
+        return self._get(self._dataset(dataset, "session", "changes"), DraftChanges, params)
 
     def preview(self, dataset: str, draft: str, proposal: int) -> Answer[AcceptPreview]:
         """What accepting ``proposal`` into the open session's draft would change (D466)."""
         path = self._dataset(dataset, "session", "proposals", str(proposal))
-        response = self._send(
-            "GET", path, params={"draft": draft}, headers=self._headers, timeout=READ_TIMEOUT
-        )
-        return self._read(response, AcceptPreview, unbounded_json)
+        return self._get(path, AcceptPreview, {"draft": draft})
 
     # --- Uploads and imports ---
 

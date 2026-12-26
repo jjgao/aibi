@@ -459,8 +459,7 @@ class _Run:
 
     def answer[M: BaseModel](self, answer: Answer[M], summary: Callable[[M], Sequence[str]]) -> M:
         if self.args.json:
-            value = parse_json(answer.body)
-            self.say(json_text(value))
+            self.say(json_text(unbounded_json(answer.body)))
         else:
             self.say(*summary(answer.value))
         return answer.value
@@ -1027,6 +1026,8 @@ def _proposers_lines(ran: ProposersRan | None) -> list[str]:
     lines: list[str] = []
     if ran.proposals:
         lines.append("  proposals: " + ", ".join(str(number) for number in ran.proposals))
+    if ran.proposals_truncated:
+        lines.append(f"  … and {ran.proposals_truncated} more proposals")
     lines += [
         f"  skipped from {escaped(item.pack)}: {_named(item.descriptor, '(the proposer)')} "
         f"{_named(item.pointer, '')} ({escaped(', '.join(item.codes))})"
@@ -1048,11 +1049,23 @@ def _named(name: str | TextSegment | None, absent: str) -> str:
 
 
 def _imported(published: ImportPublished) -> list[str]:
-    lines = [f"Published {escaped(published.dataset)} @{published.label} ({published.manifest})"]
-    if published.changes:
-        lines.append(f"  {len(published.changes)} changes carried or made by the re-import")
-    if published.notes:
-        lines.append(f"  {len(published.notes)} notes in the import report (aibi queue)")
+    """What was published. Each count is of the whole list, what the answer leaves out included
+    (D470); no line says that the report is read whole anywhere, since no command gives it so."""
+    dataset = escaped(published.dataset)
+    lines = [f"Published {dataset} @{published.label} ({published.manifest})"]
+    unlisted = published.changes_truncated or 0
+    if changes := len(published.changes) + unlisted:
+        lines.append(f"  {changes} changes carried or made by the re-import")
+    if unlisted:
+        lines.append(f"  … and {unlisted} changes are not listed here")
+    unlisted = published.notes_truncated or 0
+    if notes := len(published.notes) + unlisted:
+        lines.append(f"  {notes} notes in the import report (aibi queue)")
+    if unlisted:
+        lines.append(
+            f"  … and {unlisted} notes are not listed here; `aibi queue {dataset} --release "
+            f"{published.label}` lists the report's notes as far as its own bound allows"
+        )
     return lines + _proposers_lines(published.proposers)
 
 
