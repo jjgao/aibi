@@ -273,6 +273,18 @@ MAX_CHANGES_BYTES = 6 * 2**20
 web client reads; a page holds one item at least, and a change larger than this alone is sent
 without its values, with its size (D463). What accepting one proposal changes has no pages, and an
 answer of more bytes than these is refused (D466)."""
+MAX_PUBLISHED_BYTES = 6 * 2**20
+"""Bytes of the whole answer of an import or a re-import, as it is sent, less than the 8 MiB the web
+client reads (D470). The shares below and ``MAX_QUEUE_ITEMS`` items of each list keep it: they leave
+512 KiB for the proposals' ids and the members beside the lists. What one share leaves over, no
+other list gets. The answers that give the proposers' part alone are smaller."""
+PUBLISHED_NOTES_BYTES = 3 * 2**20
+"""Bytes of the import report's notes in such an answer, a comma counted for each (D470)."""
+PUBLISHED_CHANGES_BYTES = 2 * 2**20
+"""Bytes of a re-import's changes in such an answer, a comma counted for each (D470)."""
+PUBLISHED_SKIPPED_BYTES = 2**19
+"""Bytes of the proposals the proposers' run skipped, a comma counted for each, in every answer that
+gives them (D470)."""
 
 REQUEST_BYTES = "request_bytes"
 """Bytes of one request body over HTTP; an upload's are bounded by ``import_bytes`` instead
@@ -541,6 +553,7 @@ __all__ = [
     "MAX_POINTERS",
     "MAX_PREDICATES",
     "MAX_PROPOSAL_BYTES",
+    "MAX_PUBLISHED_BYTES",
     "MAX_QUERY_ANSWER_BYTES",
     "MAX_QUEUE_BYTES",
     "MAX_QUEUE_ITEMS",
@@ -579,6 +592,9 @@ __all__ = [
     "PREDICATES",
     "PROPOSAL_BYTES",
     "PROPOSAL_REQUESTS",
+    "PUBLISHED_CHANGES_BYTES",
+    "PUBLISHED_NOTES_BYTES",
+    "PUBLISHED_SKIPPED_BYTES",
     "QUERY_ANSWER_BYTES",
     "QUERY_MEMORY",
     "QUERY_SECONDS",

@@ -3,6 +3,7 @@
   "positions": [
     "Accept.content",
     "OpenRequest.release",
+    "ReimportRequest.expected",
     "SessionChange.edits_content",
     "SessionChange.expected",
     "SessionChange.state",
@@ -16,6 +17,7 @@
   "from": {
     "Accept.content": null,
     "OpenRequest.release": null,
+    "ReimportRequest.expected": null,
     "SessionChange.edits_content": null,
     "SessionChange.expected": null,
     "SessionChange.state": null,
@@ -45,6 +47,7 @@
   "until": {
     "Accept.content": "a screen accepts a proposal (M5.5): the content that the preview shown gave (D466)",
     "OpenRequest.release": "a screen opens a session (M5.5): the manifest of the release shown as the latest (D466)",
+    "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
     "SessionChange.edits_content": "a screen changes a draft (M5.5): what named the edits that its preview worked out (D466)",
     "SessionChange.expected": "a screen changes a draft (M5.5): the held session's draft",
     "SessionChange.state": "a screen changes a draft (M5.5): the state that the preview shown was worked out at (D466)",

@@ -29,7 +29,9 @@ are carried forward (``carry.carry_forward``, D239), with the latest release's t
 in import mode (D241), versions set against the latest release (D243), and a note in the report for
 every change (``reimported``, D242). It is refused (``NO_CHANGE``) when its manifest equals the
 latest's but for the report and statistics, and (``RELEASE_WITHDRAWN``) when it equals a withdrawn
-one. Both hold the dataset's operation slot throughout, refused while another operation runs or a
+one. Given ``expected``, the manifest of the release that was shown as the latest, it is refused
+(``CONFLICT``) before anything of the source is read where the latest is another (D470). Both hold
+the dataset's operation slot throughout, refused while another operation runs or a
 session is open (D236), audit themselves as ``import`` and ``reimport``, and then run the curation
 proposers of the dataset's packs (D249). Every refusal is raised as ``ImportRefused``. The server
 running out of memory (a ``MemoryError``) while the importer reads is ``LIMIT_EXCEEDED`` naming
@@ -407,9 +409,11 @@ def reimport_dataset(
     *,
     registry: PackRegistry | None = None,
     pack: str | None = None,
+    expected: str | None = None,
 ) -> Published:
     """Re-import ``source`` as the dataset's next release, carrying its curation forward, as the
-    operator ``by`` (§12.3, D238–D242). Raises ``ImportRefused``."""
+    operator ``by`` (§12.3, D238–D242), over the latest release, whose manifest is ``expected``
+    where that is given (D470). Raises ``ImportRefused``."""
     _by(by)
     dataset = options.dataset
     operation = Operation()
@@ -418,6 +422,12 @@ def reimport_dataset(
         if latest is None:
             raise refused(
                 RefusalCode.UNKNOWN_RELEASE, "The dataset has no published release to re-import"
+            )
+        if expected is not None and expected != latest.manifest:
+            raise refused(
+                RefusalCode.CONFLICT,
+                "The latest published release is not the one named: it is now "
+                f"@{latest.label}. Nothing was published",
             )
         base = pin.manifest(latest.manifest)
         before = store.descriptors(latest.manifest)

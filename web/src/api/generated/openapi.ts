@@ -1754,10 +1754,17 @@ export interface components {
             readonly ids: readonly ((string | components["schemas"]["UnitKey"]) | components["schemas"]["ParameterReference"])[] | components["schemas"]["ParameterReference"];
             readonly kind: "ids" | components["schemas"]["ParameterReference"];
         };
-        /** ImportPublished */
+        /**
+         * ImportPublished
+         * @description A release an import or a re-import published. Its lists are prefixes, so that the whole
+         *     answer is at most ``MAX_PUBLISHED_BYTES``, and the count of what one leaves out is absent
+         *     where that is nothing (D470).
+         */
         readonly ImportPublished: {
             /** Changes */
             readonly changes: readonly components["schemas"]["ChangeNote"][];
+            /** Changes Truncated */
+            readonly changes_truncated?: ServerNumber;
             /** Dataset */
             readonly dataset: string;
             /** Label */
@@ -1766,6 +1773,8 @@ export interface components {
             readonly manifest: string;
             /** Notes */
             readonly notes: readonly components["schemas"]["QueueNote"][];
+            /** Notes Truncated */
+            readonly notes_truncated?: ServerNumber;
             readonly proposers?: components["schemas"]["ProposersRan"];
         };
         /**
@@ -2292,10 +2301,16 @@ export interface components {
             /** Release */
             readonly release: string;
         };
-        /** ProposersRan */
+        /**
+         * ProposersRan
+         * @description What the curation proposers did. Each list is a prefix, in the order the proposers ran, and
+         *     the count of what it leaves out is absent where that is nothing (D470).
+         */
         readonly ProposersRan: {
             /** Proposals */
             readonly proposals: readonly ServerNumber[];
+            /** Proposals Truncated */
+            readonly proposals_truncated?: ServerNumber;
             /** Skipped */
             readonly skipped: readonly components["schemas"]["SkippedProposal"][];
             /** Truncated */
@@ -2518,6 +2533,25 @@ export interface components {
         readonly Refusals: {
             /** Refusals */
             readonly refusals: readonly components["schemas"]["Refusal"][];
+        };
+        /**
+         * ReimportRequest
+         * @description A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
+         *     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
+         *     A browser's request must give it, and a client that is not a browser, such as the operator
+         *     CLI, may leave it out.
+         */
+        readonly ReimportRequest: {
+            /** Expected */
+            readonly expected?: string;
+            /** Name */
+            readonly name?: string;
+            /** Original Name */
+            readonly original_name?: string;
+            /** Pack */
+            readonly pack?: string;
+            /** Source */
+            readonly source: components["schemas"]["PathSource"] | components["schemas"]["UploadSource"] | components["schemas"]["ConnectionSource"];
         };
         /**
          * RejectProposals
@@ -7125,7 +7159,7 @@ export interface operations {
         };
         readonly requestBody: {
             readonly content: {
-                readonly "application/json": components["schemas"]["ImportRequest"];
+                readonly "application/json": components["schemas"]["ReimportRequest"];
             };
         };
         readonly responses: {

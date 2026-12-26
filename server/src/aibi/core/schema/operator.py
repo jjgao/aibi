@@ -167,6 +167,15 @@ class ImportRequest(_Request):
     pack: PackId | None = None
 
 
+class ReimportRequest(ImportRequest):
+    """A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
+    latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
+    A browser's request must give it, and a client that is not a browser, such as the operator
+    CLI, may leave it out."""
+
+    expected: Sha256 | None = None
+
+
 def _release(value: object) -> str | None:
     if isinstance(value, bool):
         return None
@@ -406,22 +415,37 @@ class SkippedProposal(Output):
 
 
 class ProposersRan(Output):
+    """What the curation proposers did. Each list is a prefix, in the order the proposers ran, and
+    the count of what it leaves out is absent where that is nothing (D470)."""
+
     proposals: list[PositiveInt]
-    """The proposals recorded, or found open already."""
+    """The proposals recorded, or found open already: at most ``MAX_QUEUE_ITEMS``."""
+    proposals_truncated: Count | None = None
+    """The proposals recorded, or found open already, that ``proposals`` leaves out."""
     skipped: list[SkippedProposal]
-    """At most ``MAX_QUEUE_ITEMS``, in the order the proposers ran."""
+    """At most ``MAX_QUEUE_ITEMS``, and ``PUBLISHED_SKIPPED_BYTES`` of their JSON."""
     truncated: Count | None = None
-    """The skipped left out past ``MAX_QUEUE_ITEMS``, when there were any."""
+    """The skipped that ``skipped`` leaves out."""
 
 
 class ImportPublished(Output):
+    """A release an import or a re-import published. Its lists are prefixes, so that the whole
+    answer is at most ``MAX_PUBLISHED_BYTES``, and the count of what one leaves out is absent
+    where that is nothing (D470)."""
+
     dataset: DatasetId
     label: PositiveInt
     manifest: Sha256
     notes: list[QueueNote]
-    """The import report's notes (D231)."""
+    """The import report's notes (D231), as the report orders them: at most ``MAX_QUEUE_ITEMS``,
+    and ``PUBLISHED_NOTES_BYTES`` of their JSON."""
+    notes_truncated: Count | None = None
+    """The notes of the report that ``notes`` leaves out."""
     changes: list[ChangeNote]
-    """What a re-import changed; empty for an import."""
+    """What a re-import changed, by descriptor and pointer; empty for an import. At most
+    ``MAX_QUEUE_ITEMS``, and ``PUBLISHED_CHANGES_BYTES`` of their JSON."""
+    changes_truncated: Count | None = None
+    """The changes that ``changes`` leaves out."""
     proposers: ProposersRan | None = None
 
 
@@ -733,6 +757,7 @@ __all__ = [
     "PruneRequest",
     "Pruned",
     "Refusals",
+    "ReimportRequest",
     "RejectProposals",
     "Rejected",
     "ReleaseRef",

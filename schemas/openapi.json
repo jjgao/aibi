@@ -5712,6 +5712,7 @@
       },
       "ImportPublished": {
         "additionalProperties": false,
+        "description": "A release an import or a re-import published. Its lists are prefixes, so that the whole\nanswer is at most ``MAX_PUBLISHED_BYTES``, and the count of what one leaves out is absent\nwhere that is nothing (D470).",
         "properties": {
           "changes": {
             "items": {
@@ -5719,6 +5720,13 @@
             },
             "title": "Changes",
             "type": "array"
+          },
+          "changes_truncated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Changes Truncated",
+            "type": "integer",
+            "x-aibi-server-number": true
           },
           "dataset": {
             "maxLength": 64,
@@ -5747,6 +5755,13 @@
             },
             "title": "Notes",
             "type": "array"
+          },
+          "notes_truncated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Notes Truncated",
+            "type": "integer",
+            "x-aibi-server-number": true
           },
           "proposers": {
             "$ref": "#/components/schemas/ProposersRan"
@@ -9363,6 +9378,7 @@
       },
       "ProposersRan": {
         "additionalProperties": false,
+        "description": "What the curation proposers did. Each list is a prefix, in the order the proposers ran, and\nthe count of what it leaves out is absent where that is nothing (D470).",
         "properties": {
           "proposals": {
             "items": {
@@ -9373,6 +9389,13 @@
             },
             "title": "Proposals",
             "type": "array"
+          },
+          "proposals_truncated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Proposals Truncated",
+            "type": "integer",
+            "x-aibi-server-number": true
           },
           "skipped": {
             "items": {
@@ -10285,6 +10308,58 @@
           "refusals"
         ],
         "title": "Refusals",
+        "type": "object"
+      },
+      "ReimportRequest": {
+        "additionalProperties": false,
+        "description": "A re-import. ``expected`` is the manifest of the release that was shown as the dataset's\nlatest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).\nA browser's request must give it, and a client that is not a browser, such as the operator\nCLI, may leave it out.",
+        "properties": {
+          "expected": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Expected",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string",
+            "x-aibi-data": true
+          },
+          "original_name": {
+            "maxLength": 4096,
+            "title": "Original Name",
+            "type": "string",
+            "x-aibi-data": true
+          },
+          "pack": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Pack",
+            "type": "string"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PathSource"
+              },
+              {
+                "$ref": "#/components/schemas/UploadSource"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectionSource"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "ReimportRequest",
         "type": "object"
       },
       "RejectProposals": {
@@ -19473,7 +19548,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ImportRequest"
+                "$ref": "#/components/schemas/ReimportRequest"
               }
             }
           },
