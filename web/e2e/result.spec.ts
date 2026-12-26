@@ -5,13 +5,14 @@
  * run, its re-run served from the result cache, an empty cohort, and the hostile values
  * (`fixtures/hostile_values`), each text shown as text. On each, what the page shows is what its DOM
  * holds (`seen`, D435's round 3): no text hidden from the rendered text, none added before or after an
- * element, and no stylesheet rule declaring a property the app's stylesheets do not declare today
- * (a value of an allowed property that hides text is not seen); its controls fail it.
+ * element, none too small, too pale or moved away, and no stylesheet rule declaring a property the app's
+ * stylesheets do not declare today (`seen.ts`, which the operator's screens share); its controls fail it.
  */
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { choose } from "./options";
+import { seenProblems } from "./seen";
 
 /** A dataset's builder. */
 async function open(page: Page, origin: string, dataset: string): Promise<Locator> {
@@ -40,70 +41,6 @@ async function build(builder: Locator, unit: string, conditions: readonly (reado
     }
     await choose(builder.locator("section.view .column select").last(), column);
   }
-}
-
-/** The properties the app's stylesheets declare today, as the browser expands them (pinned: a rule
- * that declares another fails `seen`, and a new one is added here with its reason): boxes and
- * spacing (`border-*`, `margin-*`, `padding-*`), type (`font-*`, `color`), `white-space` (and its
- * longhands: a text from data keeps its tabs and line feeds). The rest are pinned with their values, since
- * another could hide a text: the escape's isolate, left to right (`unicode-bidi: isolate`,
- * `direction: ltr`); data's mark on every line, its background and its breaking anywhere, and the
- * block of a text that holds line feeds, its own background and `display: block` (D462). */
-const ALLOWED_PREFIXES = ["border-", "margin-", "padding-", "font-"];
-const ALLOWED = ["color", "white-space", "white-space-collapse", "text-wrap-mode"];
-const PINNED: Readonly<Record<string, readonly string[]>> = {
-  "unicode-bidi": ["isolate"],
-  direction: ["ltr"],
-  "overflow-wrap": ["anywhere"],
-  "box-decoration-break": ["clone"],
-  "-webkit-box-decoration-break": ["clone"],
-  "background-color": ["rgb(230, 238, 251)", "rgb(246, 246, 246)"],
-  display: ["block"],
-};
-
-/** What a stylesheet or an attribute would hide or add, on the run's view as the browser lays it out:
- * its rendered text (`innerText`) against its DOM's (`textContent`), whitespace aside; every element's
- * `::before` and `::after` content; and every rule of the stylesheets the page has loaded, each of
- * whose properties is one the app declares today (`ALLOWED`, `PINNED`), whether or not this document
- * has an element of the rule's class. A value of an allowed property that hides text (a transparent
- * colour, a zero font size, a margin that moves it away) is not seen. */
-async function seenProblems(shown: Locator): Promise<string[]> {
-  return shown.evaluate(
-    (root, allowed) => {
-      const found: string[] = [];
-      const strip = (text: string): string => text.replace(/\s+/gu, "");
-      if (!(root instanceof HTMLElement) || strip(root.innerText) !== strip(root.textContent)) {
-        found.push("the rendered text is not the DOM's text");
-      }
-      for (const element of [root, ...root.querySelectorAll("*")]) {
-        for (const pseudo of ["::before", "::after"]) {
-          const content = getComputedStyle(element, pseudo).content;
-          if (content !== "none" && content !== "normal") {
-            found.push(`${element.tagName}${pseudo}: ${content}`);
-          }
-        }
-      }
-      // Each rule, then the rules nested in it (a style rule is itself a grouping rule in the CSSOM).
-      const rulesOf = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap((rule) => [rule, ...(rule instanceof CSSGroupingRule ? rulesOf(rule.cssRules) : [])]);
-      for (const sheet of document.styleSheets) {
-        for (const rule of rulesOf(sheet.cssRules)) {
-          if (!(rule instanceof CSSStyleRule)) {
-            continue;
-          }
-          for (const name of rule.style) {
-            const value = rule.style.getPropertyValue(name).trim();
-            const pinned = allowed.pinned[name];
-            const ok = pinned === undefined ? allowed.exact.includes(name) || allowed.prefixes.some((prefix) => name.startsWith(prefix)) : pinned.includes(value);
-            if (!ok) {
-              found.push(`${rule.selectorText} declares ${name}: ${value}`);
-            }
-          }
-        }
-      }
-      return found;
-    },
-    { prefixes: ALLOWED_PREFIXES, exact: ALLOWED, pinned: PINNED },
-  );
 }
 
 /** The run's view shows what its DOM holds (`seenProblems`). */

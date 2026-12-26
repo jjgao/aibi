@@ -6,14 +6,15 @@
  * real server's; the one answer a screen is about is made here, from the table, since the server would
  * refuse most of these texts. `screens.spec.ts` sends one such text through the server itself.
  *
- * The control is the same check with the rule taken out of the page's stylesheet, at each position.
+ * A text with no line feed stands in the page's own line, where its mark is all there is: the same is held
+ * for one, at every position, and on paper, where a browser prints no background.
+ *
+ * The control is the same check with the rule taken out of the page's stylesheet, at each position; or
+ * taken from the texts of one kind of place alone.
  */
-import type { Locator, Page } from "@playwright/test";
-
 import { expect, test } from "./fixtures";
-import { hostile, type Hostile, marks, without } from "./marks";
-import { expectOperator, unlock, unlocked } from "./operator-kit";
-import { curatorToken } from "./servers";
+import { hostile, marks, ONE_LINE, ruled, without } from "./marks";
+import { expectOperator, injected, PATHS } from "./operator-kit";
 
 /** The positions of each answer that its screen does not show: a session's two manifests, and a note's
  * statistic reference (R84). */
@@ -23,35 +24,11 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   queue: ["queue.notes[].reference"],
 };
 
-const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator/datasets/queued", queue: "/operator/datasets/queued/queue" } as const;
-
-/** Unlock the page and go to the screen of a read whose answer is `made`'s. */
-async function shown(page: Page, origin: string, read: keyof typeof PATHS, made: Hostile): Promise<Locator> {
-  const answer = async (): Promise<void> => {
-    await page.route(`${origin}${PATHS[read]}`, (route) => route.fulfill({ status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: made.body }));
-  };
-  if (read === "datasets") {
-    await answer();
-  }
-  await page.goto(`${origin}/curate`);
-  await unlock(page, curatorToken());
-  await unlocked(page);
-  if (read !== "datasets") {
-    await page.getByRole("button", { name: "Open queued", exact: true }).click();
-    const dataset = page.locator('section[aria-label="dataset"]');
-    await expect(dataset.locator(".release")).toHaveCount(1);
-    await answer();
-    await dataset.getByRole("button", { name: read === "queue" ? "Queue" : "Read again", exact: true }).click();
-  }
-  await expect(page.locator(".curation").filter({ hasText: "[0] " })).toHaveCount(1);
-  return page.locator(".curation");
-}
-
 for (const read of ["datasets", "dataset_state", "queue"] as const) {
   test(`a text that spells the page's lines is told from them at every position of ${read}, on every line`, async ({ page, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
     const made = hostile(read);
-    const screen = await shown(page, origin, read, made);
+    const screen = await injected(page, origin, read, made);
 
     const coloured = await marks(screen);
     expect(coloured.filter(({ problems }) => problems.length > 0)).toEqual([]);
@@ -64,12 +41,12 @@ for (const read of ["datasets", "dataset_state", "queue"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
     await page.emulateMedia({ forcedColors: "active" });
-    const forced = await marks(screen, true);
+    const forced = await marks(screen, { as: "forced" });
     expect(forced.filter(({ problems }) => problems.length > 0)).toEqual([]);
     expect(forced).toHaveLength(coloured.length);
 
     // The controls: without the rule, the same check fails at every position the rule is for.
-    const failing = async (problem: string, inForced = false): Promise<number> => (await marks(screen, inForced)).filter(({ problems }) => problems.some((one) => one.includes(problem))).length;
+    const failing = async (problem: string, inForced = false): Promise<number> => (await marks(screen, { as: inForced ? "forced" : "screen" })).filter(({ problems }) => problems.some((one) => one.includes(problem))).length;
     const data = coloured.filter((mark) => mark.data).length;
     expect(await without(page, ".data", true)).toBe(1);
     expect(await failing("no border on its lines", true)).toBe(data);
@@ -80,13 +57,122 @@ for (const read of ["datasets", "dataset_state", "queue"] as const) {
     expect(await without(page, ".data")).toBe(1);
     expect(await failing("the page's own background")).toBe(coloured.length);
     expect(await failing("a mark that is not on every line")).toBe(data);
+    // A token of a message keeps a line of its own.
+    expect(await failing("no line under its lines")).toBe(data - coloured.filter((mark) => mark.data && at(mark.place) === "queue.notes[].message{data}").length);
     watcher.clean();
   });
 }
 
+/** The positions whose text stands in a block whatever it holds. */
+const ALWAYS = ["queue.fields[].evidence", "queue.notes[].message{data}", "queue.notes[].message{words}", "queue.proposals[].evidence"];
+
+for (const read of ["datasets", "dataset_state", "queue"] as const) {
+  test(`a text with no line feed is told from the page's words by its mark alone at every position of ${read}, on screen and on paper`, async ({ page, origin, watcher }) => {
+    expectOperator(watcher, origin, [], Object.values(PATHS));
+    const made = hostile(read, ONE_LINE);
+    const screen = await injected(page, origin, read, made);
+    const at = (place: number): string => made.places[place] ?? "";
+    const wrong = async (as: "screen" | "forced" | "paper"): Promise<{ at: string; problems: readonly string[] }[]> =>
+      (await marks(screen, { as, lined: false })).filter(({ problems }) => problems.length > 0).map(({ place, problems }) => ({ at: at(place), problems }));
+
+    const found = await marks(screen, { lined: false });
+    expect(await wrong("screen")).toEqual([]);
+    const positions = new Set(found.map(({ place }) => at(place)));
+    expect([...new Set(made.places)].filter((place) => !positions.has(place)).sort()).toEqual(HIDDEN[read]);
+    expect([...new Set(found.filter(({ block }) => block).map(({ place }) => at(place)))].sort()).toEqual(read === "queue" ? ALWAYS : []);
+
+    // The line under each line takes no room of its own, and widens no page.
+    const height = async (): Promise<number> => (await screen.boundingBox())?.height ?? 0;
+    const tall = await height();
+    const bare = await ruled(page, [".data, .token { border-bottom: none; }"]);
+    expect(await height()).toBe(tall);
+    await bare.removed();
+    const wide = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    expect(await wrong("screen")).toEqual([]);
+    await page.setViewportSize(wide ?? { width: 1280, height: 720 });
+
+    await page.emulateMedia({ forcedColors: "active" });
+    expect(await wrong("forced")).toEqual([]);
+    await page.emulateMedia({ forcedColors: null });
+
+    // On paper no background is printed: each line of the text has a line under it, and no word of the page's.
+    await page.emulateMedia({ media: "print" });
+    const paper = await ruled(page, ["* { background-color: transparent !important; background-image: none !important; }"]);
+    expect(await wrong("paper")).toEqual([]);
+    expect((await marks(screen, { as: "paper", lined: false })).length).toBe(found.length);
+    // The controls there: without the line nothing tells the text; a line under the page's words is found.
+    const plain = await ruled(page, [".data { border-bottom: none; }"]);
+    expect((await wrong("paper")).filter(({ problems }) => problems.includes("no line under its lines"))).toHaveLength(found.filter(({ data }) => data).length);
+    await plain.removed();
+    const ruling = await ruled(page, [".curation span, .curation p { border-bottom: 1px solid black; }"]);
+    expect((await wrong("paper")).filter(({ problems }) => problems.some((one) => one.startsWith("a word of the page with a line under it"))).length).toBeGreaterThan(0);
+    await ruling.removed();
+    await paper.removed();
+    await page.emulateMedia({ media: null });
+    expect(await wrong("screen")).toEqual([]);
+
+    // The control on screen: the mark taken from the texts in a paragraph's own line alone, where no block stands.
+    const line = await ruled(page, [".curation p > .data { background-color: transparent; }"]);
+    const unmarked = await wrong("screen");
+    expect(unmarked.length).toBeGreaterThan(0);
+    expect(unmarked.filter(({ problems }) => !problems.includes("the page's own background"))).toEqual([]);
+    await line.removed();
+    expect(await wrong("screen")).toEqual([]);
+    watcher.clean();
+  });
+}
+
+test("a refusal's texts are told from the page's words too: each in a block where it holds a line feed", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [[PATHS.queue, 409]], Object.values(PATHS));
+  // A refusal as the server writes one, with every text it may have a text in: its code, its path, a
+  // message's words and data, its alternatives and its limit's name.
+  const spelled = hostile("queue");
+  const text = (place: number): string => (/"evidence":("(?:[^"\\]|\\.)*")/u.exec(spelled.body)?.[1] ?? "").replace(/^"\[\d+\]/u, `"[${String(place)}]`);
+  const body = `{"refusals":[{"code":${text(0)},"path":${text(1)},"message":[{"text":${text(2)}},{"data":${text(3)}}],"alternatives":[{"data":${text(4)}},{"text":${text(5)}}],"limit":{"name":${text(6)},"max":3}}]}`;
+  const screen = await injected(page, origin, "queue", { body, places: [] }, 409);
+  const found = await marks(screen);
+  expect(found.filter(({ problems }) => problems.length > 0)).toEqual([]);
+  expect(found.map(({ place, data, block }) => [place, data, block])).toEqual([0, 1, 2, 3, 4, 5, 6].map((place) => [place, place !== 2 && place !== 5, true]));
+  watcher.clean();
+});
+
+test("a block is a group with a name in the browser's accessibility tree, and the page's words stand in none", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  const made = hostile("queue");
+  const screen = await injected(page, origin, "queue", made);
+  const blocks = await screen.locator(".block").count();
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  const said = (value: { readonly value?: unknown } | undefined): string => (typeof value?.value === "string" ? value.value : "");
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const groups = nodes.filter((node) => !node.ignored && said(node.role) === "group");
+  const names = groups.map((node) => said(node.name));
+  expect(blocks).toBeGreaterThan(30);
+  expect(names).toHaveLength(blocks);
+  // Each note's message holds the server's words beside the data; every other block a text from the data.
+  const messages = made.places.filter((place) => place === "queue.notes[].message{words}").length;
+  expect(names.filter((name) => name === "message with text from the data")).toHaveLength(messages);
+  expect(names.filter((name) => name === "text from the data")).toHaveLength(blocks - messages);
+  // Every hostile text the tree speaks is under one, and nothing but them is.
+  const inGroup = (node: (typeof nodes)[number]): boolean => {
+    for (let at = node.parentId; at !== undefined; at = byId.get(at)?.parentId) {
+      if (said(byId.get(at)?.role) === "group") {
+        return true;
+      }
+    }
+    return false;
+  };
+  const texts = nodes.filter((node) => said(node.role) === "StaticText");
+  expect(texts.filter((node) => /^\[\d+\] /u.test(said(node.name)) && !inGroup(node))).toEqual([]);
+  expect(texts.filter((node) => !/^\[\d+\] /u.test(said(node.name)) && inGroup(node)).map((node) => said(node.name))).toEqual([]);
+  watcher.clean();
+});
+
 test("a text with no place to break and no line feed breaks anywhere, in the page's own lines too", async ({ page, origin, watcher }) => {
   expectOperator(watcher, origin, [], Object.values(PATHS));
-  const screen = await shown(page, origin, "queue", hostile("queue", "W".repeat(1500)));
+  const screen = await injected(page, origin, "queue", hostile("queue", "W".repeat(1500)));
   await expect(screen.locator(".place .data").first()).toBeVisible();
   expect(await screen.locator(".place .block").count()).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

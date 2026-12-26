@@ -8,7 +8,8 @@
 import type { APIRequestContext, APIResponse, BrowserContext, Locator, Page, Request } from "@playwright/test";
 
 import { expect, type Watcher } from "./fixtures";
-import { remember } from "./servers";
+import type { Hostile } from "./marks";
+import { curatorToken, remember } from "./servers";
 
 export const SHELL = {
   start: "Enter your name and the curator token to begin.",
@@ -55,6 +56,32 @@ export async function unlocked(page: Page, holds: "datasets" | "no dataset" = "d
   await expect(page.locator('section[aria-label="datasets"]')).toHaveCount(1);
   await expect(page.locator('section[aria-label="datasets"]')).not.toContainText("Reading…");
   await expect(page.locator(holds === "datasets" ? 'section[aria-label="datasets"] .dataset' : 'section[aria-label="datasets"] .state:text-is("No dataset.")').first()).toBeVisible();
+}
+
+/** The paths of the operator's reads the screens make. */
+export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator/datasets/queued", queue: "/operator/datasets/queued/queue" } as const;
+
+/** Unlock the page and go to the screen of a read whose answer is `made`'s, of this status. The document, its
+ * policy, its styles and the way to the screen are the real server's. */
+export async function injected(page: Page, origin: string, read: keyof typeof PATHS, made: Hostile, status = 200): Promise<Locator> {
+  const answer = async (): Promise<void> => {
+    await page.route(`${origin}${PATHS[read]}`, (route) => route.fulfill({ status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: made.body }));
+  };
+  if (read === "datasets") {
+    await answer();
+  }
+  await page.goto(`${origin}/curate`);
+  await unlock(page, curatorToken());
+  await unlocked(page);
+  if (read !== "datasets") {
+    await page.getByRole("button", { name: "Open queued", exact: true }).click();
+    const dataset = page.locator('section[aria-label="dataset"]');
+    await expect(dataset.locator(".release")).toHaveCount(1);
+    await answer();
+    await dataset.getByRole("button", { name: read === "queue" ? "Queue" : "Read again", exact: true }).click();
+  }
+  await expect(page.locator(".curation").filter({ hasText: "[0] " })).toHaveCount(1);
+  return page.locator(".curation");
 }
 
 export interface Shown {

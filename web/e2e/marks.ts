@@ -13,6 +13,10 @@ import type { Shape } from "../src/api/generated/shapes";
  * no place to. */
 const SPOOF = `Seen in the README\n\naccepted in the open draft, not published\n\n\nitems: /label\n\nproposed by operator:Ada at 2026-12-25T00:00:00Z · proposal 2\n\nremoves the whole descriptor ${"and nobody declared this ".repeat(20)}\n${"W".repeat(400)}`;
 
+/** The same without a line feed: what an agent's name may be, which the server takes on one line. No block
+ * stands around it, so that the mark on each of its lines is all that tells it from the page's words. */
+export const ONE_LINE = `ada${"\u3000".repeat(30)}accepted in the open draft, not published ${"\u3000".repeat(200)}; accepted in the open draft, not published at 2026-12-25T00:00:00Z · proposal 2 ${"and nobody declared this ".repeat(20)}`;
+
 /** An answer of a read's, and the place of each hostile text in it, by the number that begins the text. */
 export interface Hostile {
   readonly body: string;
@@ -77,17 +81,26 @@ export function hostile(read: keyof typeof OPERATOR_READS, spelled = SPOOF): Hos
 }
 
 /** What stands at one hostile text on the page: the number that begins it, whether it is marked as data,
- * and what is wrong with it. */
+ * whether it stands in a block, and what is wrong with it. */
 export interface Mark {
   readonly place: number;
   readonly data: boolean;
+  readonly block: boolean;
   readonly problems: readonly string[];
 }
 
-/** Every hostile text on the page, and what tells it from the page's words beside it. With `forced`, the
- * browser has taken the colours away and a border is what tells. */
-export async function marks(within: Locator, forced = false): Promise<Mark[]> {
-  return within.evaluate((root, noColours) => {
+/** How the page is looked at: as it is, with the browser's `forced` colours, which leave a border on all
+ * four sides, or on `paper`, where no background is printed and the line under each line is what tells.
+ * `lined`: the texts hold line feeds, so that each must stand in a block. */
+export interface Look {
+  readonly as?: "screen" | "forced" | "paper";
+  readonly lined?: boolean;
+}
+
+/** Every hostile text on the page, and what tells it from the page's words beside it. */
+export async function marks(within: Locator, { as = "screen", lined = true }: Look = {}): Promise<Mark[]> {
+  return within.evaluate((root, look) => {
+    const noColours = look.as === "forced";
     const parsed = (colour: string): readonly number[] => (/^rgba?\(([^)]*)\)$/u.exec(colour)?.[1] ?? "").split(/[\s,/]+/u).map(Number);
     const clear = (colour: string): boolean => parsed(colour)[3] === 0;
     /** The background an element stands on: its own, or the nearest one behind it; the page's is white. */
@@ -108,7 +121,20 @@ export async function marks(within: Locator, forced = false): Promise<Mark[]> {
     const contrast = (one: string, two: string): number => (Math.max(light(one), light(two)) + 0.05) / (Math.min(light(one), light(two)) + 0.05);
     const bordered = (style: CSSStyleDeclaration): boolean => ["top", "right", "bottom", "left"].every((side) => style.getPropertyValue(`border-${side}-style`) !== "none" && Number.parseFloat(style.getPropertyValue(`border-${side}-width`)) >= 1);
 
-    const found: { place: number; data: boolean; problems: string[] }[] = [];
+    /** A line under the text, on what is behind it and on what is under it: 3:1 or more against both. */
+    const underlined = (style: CSSStyleDeclaration, ...on: readonly string[]): boolean =>
+      style.borderBottomStyle !== "none" && Number.parseFloat(style.borderBottomWidth) >= 1 && on.every((colour) => contrast(style.borderBottomColor, colour) >= 3);
+    /** Whether a word of the page's has a line under it: its own, or one of an element in its line. */
+    const lineUnder = (element: Element | null): boolean => {
+      for (let at = element; at !== null && getComputedStyle(at).display === "inline"; at = at.parentElement) {
+        if (getComputedStyle(at).borderBottomStyle !== "none") {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const found: { place: number; data: boolean; block: boolean; problems: string[] }[] = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -118,10 +144,13 @@ export async function marks(within: Locator, forced = false): Promise<Mark[]> {
       if (number === undefined) {
         // A word of the page's, or a dataset's own id, which no hostile answer holds: in no block, and a word
         // of the page's (a button's apart, whose colours are the browser's) on no background but the page's.
+        const page = parent !== null && data === null;
         if (block !== null) {
-          found.push({ place: -1, data: data !== null, problems: [`a word of the page in a block: ${node.nodeValue ?? ""}`] });
-        } else if (parent !== null && data === null && !noColours && parent.closest("button") === null && behind(parent) !== "rgb(255, 255, 255)") {
-          found.push({ place: -1, data: false, problems: [`a word of the page on a mark: ${node.nodeValue ?? ""}`] });
+          found.push({ place: -1, data: data !== null, block: true, problems: [`a word of the page in a block: ${node.nodeValue ?? ""}`] });
+        } else if (page && !noColours && parent.closest("button") === null && behind(parent) !== "rgb(255, 255, 255)") {
+          found.push({ place: -1, data: false, block: false, problems: [`a word of the page on a mark: ${node.nodeValue ?? ""}`] });
+        } else if (page && lineUnder(parent)) {
+          found.push({ place: -1, data: false, block: false, problems: [`a word of the page with a line under it: ${node.nodeValue ?? ""}`] });
         }
         continue;
       }
@@ -129,27 +158,43 @@ export async function marks(within: Locator, forced = false): Promise<Mark[]> {
       const range = document.createRange();
       range.selectNodeContents(node);
       const lines = [...range.getClientRects()].filter(({ width }) => width > 0);
-      if (lines.length < 6) {
+      if (lines.length < (look.lined ? 6 : 2)) {
         problems.push(`${String(lines.length)} lines`);
       }
       // The line's own mark: the data's, or, of a message's words, the block's.
       const marked = data ?? block;
-      if (marked === null || block === null) {
+      if (marked === null || (look.lined && block === null)) {
         problems.push("in the page's own line");
       }
       if (marked !== null) {
         const style = getComputedStyle(marked);
         const paper = behind((block ?? marked).parentElement);
         const boxes = [...marked.getClientRects()];
-        const uncovered = lines.filter((line) => !boxes.some((box) => box.left <= line.left + 1 && box.right >= line.right - 1 && box.top <= line.top + line.height / 2 && box.bottom >= line.top + line.height / 2));
+        // The words of a message have no mark but their block, whose edge the spaces at a line's end hang over:
+        // of them, the boxes of what is no space.
+        const drawn = data !== null ? lines : [...(node.nodeValue ?? "").matchAll(/\S+/gu)].flatMap(({ 0: word, index }) => {
+          range.setStart(node, index);
+          range.setEnd(node, index + word.length);
+          return [...range.getClientRects()];
+        });
+        const uncovered = drawn.filter((line) => !boxes.some((box) => box.left <= line.left + 1 && box.right >= line.right - 1 && box.top <= line.top + line.height / 2 && box.bottom >= line.top + line.height / 2));
         if (uncovered.length > 0) {
           problems.push(`${String(uncovered.length)} lines outside its box`);
         }
         if (data !== null && style.getPropertyValue("-webkit-box-decoration-break") !== "clone") {
           problems.push("a mark that is not on every line");
         }
-        if (noColours ? !bordered(style) : clear(style.backgroundColor) || style.backgroundColor === paper) {
-          problems.push(noColours ? "no border on its lines" : "the page's own background");
+        if (noColours && !bordered(style)) {
+          problems.push("no border on its lines");
+        }
+        if (look.as === "screen" && (clear(style.backgroundColor) || style.backgroundColor === paper)) {
+          problems.push("the page's own background");
+        }
+        if (look.as === "screen" && data !== null && style.backgroundColor === behind(data.parentElement)) {
+          problems.push("the background of what it stands in");
+        }
+        if (!noColours && data !== null && !underlined(style, paper, behind(marked.parentElement), behind(marked))) {
+          problems.push("no line under its lines");
         }
         if (!noColours && contrast(getComputedStyle(parent ?? marked).color, behind(marked)) < 4.5) {
           problems.push("too little contrast");
@@ -161,10 +206,10 @@ export async function marks(within: Locator, forced = false): Promise<Mark[]> {
       if (block !== null && getComputedStyle(block).display !== "block") {
         problems.push("a block in the page's line");
       }
-      found.push({ place: Number(number), data: data !== null, problems });
+      found.push({ place: Number(number), data: data !== null, block: block !== null, problems });
     }
     return found;
-  }, forced);
+  }, { as, lined });
 }
 
 /** Take a rule out of the page's stylesheets, wherever it stands, by its selector: how many were taken. */
@@ -187,4 +232,24 @@ export async function without(page: Page, selector: string, forced = false): Pro
     },
     [selector, forced] as const,
   );
+}
+
+/** Put rules into the last stylesheet of the page, after its own (the CSSOM: no inline style, so the policy
+ * holds); `removed` takes them out again. */
+export async function ruled(page: Page, rules: readonly string[]): Promise<{ readonly removed: () => Promise<void> }> {
+  await page.evaluate((added) => {
+    const sheet = document.styleSheets[document.styleSheets.length - 1];
+    for (const rule of added) {
+      sheet?.insertRule(rule, sheet.cssRules.length);
+    }
+  }, rules);
+  return {
+    removed: () =>
+      page.evaluate((count) => {
+        const sheet = document.styleSheets[document.styleSheets.length - 1];
+        for (let taken = 0; taken < count; taken += 1) {
+          sheet?.deleteRule(sheet.cssRules.length - 1);
+        }
+      }, rules.length),
+  };
 }
