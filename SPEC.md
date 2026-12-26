@@ -1,6 +1,6 @@
 # aibi — Specification
 
-**Status:** Draft v0.8.138 · 2026-12-25
+**Status:** Draft v0.8.139 · 2026-12-26
 **Scope:** product goals, principles, data model, query semantics, result contract, analysis
 registry, domain packs, tool and operator surfaces, security, architecture and milestones. The
 text is normative where it says MUST, MUST NOT or SHOULD (RFC 2119); everything else is
@@ -3456,6 +3456,7 @@ that revise or refine earlier ones say so.
 
 ## Appendix B. Change log
 
+- **v0.8.139** — An erasure's redaction reaches what is written while it waits (no schema, route, analysis version or `results_version` change; `CACHE_WORDING` 14; amends D223, D236, D248, D249 and §12.3 in place): a session accepts no proposal while a redaction of the dataset waits (`DATASET_BUSY`), the release that a proposer reads stays pinned until its last proposal is recorded, and a redaction waits for every withdrawn release of its dataset, not only for those that its own erasure withdrew.
 - **v0.8.138** — The operator screens' typed seam, before the screens (M5.5-min; no analysis version, pack, schema, route, envelope or `results_version` change; amends D423, D425 and D426 in place): `src/api/reads.ts` gives the operator's reads alone, boxed, against a table of the operator's own; the client keeps a refusal's `Retry-After`; in `src/operator/` the shell alone imports the client, and every other module the seam. No screen is built.
 - **v0.8.137** — The operator screens land in three parts (no analysis version, pack, schema, route, envelope or `results_version` change; adds D462, amends §14, §15, D412, D427 and the rows R80, R81 and R83 to R86): `M5.5` becomes `M5.5-min`, `M5.5-act` and `M5.5-import`; rows R87 (a draft's edits, a take-over and a confirmation), R88 (import and re-import), R89 (a write's outcome), R96 (the datasets and their releases) and R97 (the lock) are added; R83 names the queue's own members and R84 and R85 no longer ask for references the operator's queue does not give; the operator entry goes on reading nothing from its address; five operator operations stay the CLI's; `docs/ui-scenarios.md` takes the owner's answers (a percentage toggle, a saved view preference, named presets, the unknown manage page and the sheet preview are out) and R95 says that a scenario passes by a Playwright test.
 - **v0.8.136** — M5.6's scenario list, before M5.6 (no analysis version, pack, schema, route, envelope or `results_version` change; amends D427 and row R95): `docs/ui-scenarios.md` lists biai's 40 end-to-end scenarios with a proposed disposition each, what each drops and the owner's open questions; R95's module moves from that file to `web/e2e/scenarios.ts` (absent until M5.6), and its `must` states that at M5.6 no scenario is open or merely proposed and each kept one maps to one literal test in a file that names no skip.
