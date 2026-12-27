@@ -23,7 +23,10 @@ the draft still holds what it proposes (``holding``): a later edit of the same f
 leaves it open. ``reject_proposal`` needs no session, is audited, and is refused for a proposal the
 open draft accepted and still holds; ``reject_proposals`` rejects at once every open proposal of one
 proposer, or of every proposer of a kind (``agent``), keeping those the open draft accepted and
-holds, so that an operator takes the agents' share back in one step (D277).
+holds, so that an operator takes the agents' share back in one step (D277). Both pin the draft
+around their transaction and leave what the pin's release allows to the store's housekeeping
+thread, so that no release is within a transaction, and neither its time nor its failure is the
+rejection's (D248).
 
 **Proposers.** ``run_proposers`` runs the curation proposers of the packs the dataset lists on a
 view of its latest release, after every publish and on request (D249), each through its handle's
@@ -381,7 +384,7 @@ def reject_proposal(store: Store, dataset: str, proposal: int, by: str) -> None:
             RefusalCode.INVALID_VALUE, "Rejecting a proposal is an operator's: operator:<name>"
         )
     at = store.now()
-    with store.db.transaction() as db:
+    with store.pin(background=True) as pin, store.db.transaction() as db:
         if not store.db.proposals(dataset, ids=[proposal]):
             raise StoreRefused(
                 RefusalCode.UNKNOWN_PROPOSAL,
@@ -389,9 +392,8 @@ def reject_proposal(store: Store, dataset: str, proposal: int, by: str) -> None:
             )
         session = store.db.open_session_of(dataset)
         if session is not None:
-            with store.pin() as pin:
-                pin.manifest(session.draft)
-                draft = store.descriptors(session.draft)
+            pin.manifest(session.draft)
+            draft = store.descriptors(session.draft)
             if holding(store, session, draft, ids=[proposal]):
                 raise StoreRefused(
                     RefusalCode.CONFLICT,
@@ -430,14 +432,13 @@ def reject_proposals(
             "or one kind of proposer (agent, model or importer), not both",
         )
     at = store.now()
-    with store.db.transaction() as db:
+    with store.pin(background=True) as pin, store.db.transaction() as db:
         ids = store.db.open_ids(db, dataset, kind=kind, proposer=proposer)
         kept: set[int] = set()
         session = store.db.open_session_of(dataset)
         if session is not None and ids:
-            with store.pin() as pin:
-                pin.manifest(session.draft)
-                draft = store.descriptors(session.draft)
+            pin.manifest(session.draft)
+            draft = store.descriptors(session.draft)
             kept = holding(store, session, draft, ids=ids)
         rejected = [found for found in ids if found not in kept]
         for found in rejected:

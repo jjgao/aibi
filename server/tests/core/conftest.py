@@ -14,8 +14,10 @@ import copy
 import dataclasses
 import json
 import re
+import sqlite3
 import sys
 import threading
+import traceback
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +30,7 @@ from tests.core import pins
 
 from aibi.core.schema import output
 from aibi.core.schema.output import DataSegment, Segment, TextSegment
+from aibi.core.store.store import Pin, Store
 
 CORE_TESTS = Path(__file__).parent.resolve()
 _loaded: list[str] = []
@@ -69,6 +72,39 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     if _loaded:
         terminalreporter.section("the core tests loaded packs (SPEC P8)", sep="=", red=True)
         terminalreporter.line(", ".join(_loaded))
+
+
+# --- No pin is released within a transaction (D248) ----------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def pins_released_in_a_transaction() -> Iterator[list[str]]:
+    """What a release of a pin sweeps and redacts opens transactions of its own, so a test
+    during which a thread releases a pin within a transaction of its own fails here."""
+    found: list[str] = []
+    real = Pin.release
+
+    def release(pin: Pin) -> None:
+        if _in_own_transaction(pin._store):  # pyright: ignore[reportPrivateUsage]
+            found.append("".join(traceback.format_stack(limit=6)[:-1]))
+        real(pin)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Pin, "release", release)
+        yield found
+    assert not found, "a pin was released within a transaction:\n" + "\n".join(found)
+
+
+def _in_own_transaction(store: Store) -> bool:
+    # A transaction holds the store's lock, so with the lock taken it is this thread's or none.
+    if not store.lock.acquire(blocking=False):
+        return False
+    try:
+        return store.db.connection.in_transaction
+    except sqlite3.ProgrammingError:  # the store is closed
+        return False
+    finally:
+        store.lock.release()
 
 
 # --- Text from data is never the server's (A6, D397) ---------------------------------------------

@@ -12,9 +12,15 @@ from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.limits import MAX_OPEN_PROPOSALS, MAX_PROPOSAL_BYTES
 from aibi.core.store import proposals as queue_module
+from aibi.core.store import redaction
 from aibi.core.store import sessions as sessions_module
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.proposals import curation_queue, propose_descriptor, reject_proposal
+from aibi.core.store.proposals import (
+    curation_queue,
+    propose_descriptor,
+    reject_proposal,
+    reject_proposals,
+)
 from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sessions import change, discard, open_session, publish
 from aibi.core.store.store import Store, StoreRefused
@@ -497,6 +503,85 @@ def test_a_change_runs_the_pack_checks_on_what_it_changes_and_publish_on_everyth
     draft = change(store, "lib", opened.handle, opened.draft, _set_definition("Readers"), ADA)
     publish(store, "lib", opened.handle, draft, ADA)
     assert seen == [({"members"}, WRITE_STEPS_MAX), (None, WRITE_STEPS_MAX)]
+
+
+# --- A rejection and the pin it takes (D248) ---------------------------------------------------
+
+
+def _held_and_due(store: Store) -> tuple[int, int]:
+    """An open session whose draft holds one accepted proposal, another open proposal by another
+    agent, and a redaction that nothing holds off and nothing has run yet, as between an
+    erasure's commit and its run: the next release of a pin runs it."""
+    held = propose_descriptor(store, "lib", proposal(), AGENT)
+    other = propose_descriptor(store, "lib", proposal(value="Readers"), "agent:other")
+    opened = open_session(store, "lib", ADA)
+    change(store, "lib", opened.handle, opened.draft, accept(held), ADA)
+    with store.db.transaction() as db:
+        store.request_redaction(db, "lib", Terms(["m-17"]), [])
+    assert store.waiting_redactions("lib")
+    return held, other
+
+
+def test_a_rejection_commits_before_the_redaction_its_pin_allows(
+    store: Store, imported: str
+) -> None:
+    held, other = _held_and_due(store)
+    reject_proposal(store, "lib", other, ADA)
+    assert (status(store, held), status(store, other)) == ("open", "rejected")
+    assert store.housekept(timeout=30)
+    assert store.waiting_redactions("lib") == []
+
+
+def test_a_rejection_by_proposer_commits_before_the_redaction_its_pin_allows(
+    store: Store, imported: str
+) -> None:
+    held, other = _held_and_due(store)
+    assert reject_proposals(store, "lib", ADA, kind="agent") == (1, 1)
+    assert (status(store, held), status(store, other)) == ("open", "rejected")
+    assert store.housekept(timeout=30)
+    assert store.waiting_redactions("lib") == []
+
+
+@pytest.mark.parametrize("by_proposer", [False, True])
+def test_a_redaction_that_fails_after_a_rejection_changes_neither_answer_nor_decision(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch, by_proposer: bool
+) -> None:
+    held, other = _held_and_due(store)
+    tried: list[str] = []
+
+    def failing(db: Any, dataset: str, terms: Any) -> Any:
+        tried.append(dataset)
+        raise RuntimeError("no redaction today")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(redaction, "redact", failing)
+        if by_proposer:
+            assert reject_proposals(store, "lib", ADA, kind="agent") == (1, 1)
+        else:
+            reject_proposal(store, "lib", other, ADA)
+            with pytest.raises(StoreRefused) as refused:
+                reject_proposal(store, "lib", held, ADA)
+            assert refused.value.refusal.code == "CONFLICT"
+        assert store.housekept(timeout=30)
+    assert tried
+    assert (status(store, held), status(store, other)) == ("open", "rejected")
+    audited = store.db.connection.execute(
+        "SELECT count(*) FROM audit WHERE action IN ('reject_proposal', 'reject_proposals')"
+    ).fetchone()[0]
+    assert audited == 1
+    assert store.waiting_redactions("lib")  # it waits still, to be run again
+
+
+def test_the_guard_sees_a_pin_released_within_a_transaction(
+    store: Store, imported: str, pins_released_in_a_transaction: list[str]
+) -> None:
+    with store.db.transaction(), store.pin(background=True):
+        pass
+    assert len(pins_released_in_a_transaction) == 1
+    pins_released_in_a_transaction.clear()
+    with store.pin(), store.db.transaction():
+        pass
+    assert pins_released_in_a_transaction == []
 
 
 # --- The queue under concurrent changes, and its size ------------------------------------------
