@@ -24,13 +24,13 @@ const NAME = "e2e session operator";
 const TOLD = {
   taken: "This page took over the session. Read the dataset again to go on with it.",
   takeOut: "The take-over is being sent. Nothing is known of it yet.",
-  takeUnknown: "Nothing is known of this. Read the dataset again, and take the session over again before you go on.",
+  takeUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
   takeGone: "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. Read the dataset again.",
-  takeLocked: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on.",
+  takeLocked: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you took over is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
   discarded: "The session was ended and its draft discarded. The proposals accepted in it stay open.",
-  discardUnknown: "Nothing is known of this. Read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+  discardUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
   discardGone: "The server refused this discard, so nothing was discarded: the session is no longer this page's, what its draft changes is no longer what this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
-  discardLocked: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+  discardLocked: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
   notHeld: "This page does not hold this session, so it cannot discard it.",
 } as const;
 

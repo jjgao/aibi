@@ -128,6 +128,7 @@ export const ATTRIBUTES = [
   "name",
   "onChange",
   "onClick",
+  "onClickCapture",
   "onSubmit",
   "ref",
   "rel",

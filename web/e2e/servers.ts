@@ -53,6 +53,9 @@ export interface Servers {
    * rate, which comes back at one request a second: a file that shared its server with another would find it spent. Each
    * holds the one dataset it is named after. */
   readonly cuts: Record<Bundle, Readonly<Record<Cuts, Served>>>;
+  /** Each build's server of `accept.spec.ts` alone, with its one dataset: a server works out one preview of an accept at a
+   * time (D466), and `operator.spec.ts` asks for them at the same time. */
+  readonly previews: Record<Bundle, Served>;
   /** Each build's server with one place for uploads and imports, which one test takes (D473); it holds no dataset. */
   readonly full: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they

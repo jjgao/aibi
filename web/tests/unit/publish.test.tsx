@@ -16,8 +16,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { operator } from "../../src/api/operator";
 import { SLOW_MS } from "../../src/api/writes";
-import { AGAIN, Fates, TITLES, TOLD, WORDS as FATE } from "../../src/operator/Fate";
+import { AGAIN, BEHIND, Fates, TITLES, TOLD, WORDS as FATE } from "../../src/operator/Fate";
 import { NO_PUBLISH, Publish } from "../../src/operator/Publish";
+import { NO_DISCARD } from "../../src/operator/Session";
 import { ACTIONS, SAID } from "../../src/operator/Sure";
 import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
 import { bare, HANDLE, holding as holds, press, refusal, reply, said, type Server, server, settle } from "./operator-support";
@@ -69,6 +70,7 @@ describe("a publish on the page", () => {
       digest("c"),
       SAID.publishes,
       SAID["marks-accepted"],
+      SAID["others-stale"],
       SAID["proposers-run"],
       SAID["not-undone"],
       SAID["publish-may-refuse"],
@@ -157,6 +159,20 @@ describe("a publish on the page", () => {
   });
 });
 
+describe("two lines beside one another", () => {
+  it("no reason that a publish is not offered is one that a discard is not, so that each says which it is of", () => {
+    const discards: readonly string[] = Object.values(NO_DISCARD);
+    expect(Object.values(NO_PUBLISH).filter((text) => discards.includes(text))).toEqual([]);
+    for (const why of ["spent", "locked", "node", "behind"] as const) {
+      expect([NO_PUBLISH[why].startsWith("The publish is not offered: "), NO_DISCARD[why].startsWith("The discard is not offered: ")], why).toEqual([true, true]);
+    }
+  });
+
+  it("the changes behind a write are said to be of a draft that may have been published by it, or discarded", () => {
+    expect(BEHIND.changes).toBe("These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been published or discarded. Read the dataset again before you go on with the session.");
+  });
+});
+
 describe("what became of a publish", () => {
   const cases: readonly (readonly [name: string, answer: () => Response | Promise<Response>, told: keyof typeof SAYS, manifest: boolean])[] = [
     ["done", () => reply(200, publishedJson()), "done", true],
@@ -188,6 +204,34 @@ describe("what became of a publish", () => {
       expect(notice?.textContent.includes(FATE.manifest), name).toBe(told === "unknown");
       await press(notice ?? fates.container, AGAIN.dataset);
       expect(asked, name).toEqual(["dataset"]);
+      fates.unmount();
+      shown.unmount();
+      act(() => {
+        operator.forget();
+      });
+    }
+    page.end();
+  });
+
+  it("R89: of a write of a session of which nothing is known the notice gives the session's number, and of any other, or of one that ended, none", async () => {
+    const page = server();
+    const given = answers(page);
+    for (const [name, answer, numbered] of [
+      ["unknown", () => reply(500, "{}"), true],
+      ["done", () => reply(200, publishedJson()), false],
+      ["refused", () => reply(409, refusal("CONFLICT")), false],
+    ] as const) {
+      given.publish = answer;
+      const { listing } = await holding();
+      const fates = await render(<Fates onAgain={() => undefined} />);
+      const notices = (): string => said([...fates.container.querySelectorAll(".fate")].at(-1) ?? fates.container);
+      // The take-over is done: it was the session's, and its number is not looked for.
+      expect(notices(), name).not.toContain(bare(FATE.session));
+      const shown = await render(<Publish listing={listing} />);
+      await open(shown.container);
+      await press(shown.container, ACTIONS.publish.send);
+      await settle();
+      expect(notices().includes(bare(`${FATE.session} ${String(SESSION.session)}`)), name).toBe(numbered);
       fates.unmount();
       shown.unmount();
       act(() => {

@@ -90,7 +90,7 @@ describe("what the draft changes", () => {
     const more = await render(<Changes listing={await listing(page, { total: 5_001, changes: [change(), change({ pointer: "/key" })], cells: undefined, statistics: undefined, next: { state: digest("c"), start: 2 } })} />);
     const words = said(more.container);
     expect(words).toContain(bare(`${WORDS.more} This page shows 2 of 5001 changes.`));
-    expect(words).toContain(bare("aibi changes"));
+    expect(words).toContain(bare("aibi changes orchard"));
     expect(words).not.toContain(bare(WORDS.all));
     expect(section(more, "changes").endsWith(bare(WORDS.more))).toBe(true);
     expect(section(more, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.noneHere}`));
@@ -113,7 +113,7 @@ describe("what the draft changes", () => {
       const shown = await render(<Changes listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
       const words = said(shown.container);
       expect(words, String(total)).toContain(bare(`${WORDS.differs} This page shows ${String(listed)} of ${String(total)} changes.`));
-      expect(words, String(total)).toContain(bare("aibi changes"));
+      expect(words, String(total)).toContain(bare("aibi changes orchard"));
       for (const never of [WORDS.all, WORDS.more, WORDS.none]) {
         expect(words, `${String(total)}: ${never}`).not.toContain(bare(never));
       }

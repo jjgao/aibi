@@ -21,7 +21,7 @@ const MADE = `operator:${NAME} open`;
 
 const TOLD = {
   opened: "The session is open, and this page holds it. Read the dataset again to go on with it.",
-  unknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+  unknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown, the request may still arrive and open one.",
 } as const;
 
 const { ended, trail } = sessionsOf(DATASET);

@@ -30,10 +30,10 @@ export const NO_PUBLISH = {
   "not-held": "This page does not hold this session, so it cannot publish its draft. Open the dataset, take the session over there, and read what the draft changes again.",
   withdrawn: "The draft is the same, byte for byte, as a release that was withdrawn, which is never published again. It has to be changed before it can be published, or discarded.",
   "no-change": "The draft is the same as the release it was opened from, so there is nothing to publish.",
-  spent: "A publish or a discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
-  locked: "Not offered: this page is locked.",
-  node: "Not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
-  behind: "Not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
+  spent: "The publish is not offered: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
+  locked: "The publish is not offered: this page is locked.",
+  node: "The publish is not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
+  behind: "The publish is not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
 } as const satisfies Readonly<Record<Why, string>>;
 
 /** What can be known of a listing before its button is pressed: why the draft is not published from it, or `null`. */

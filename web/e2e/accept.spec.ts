@@ -26,21 +26,28 @@ const NAME = "e2e accept operator";
 const TOLD = {
   opened: "The session is open, and this page holds it. Read the dataset again to go on with it.",
   openOut: "The opening is being sent. Nothing is known of it yet.",
-  openUnknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+  openUnknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown, the request may still arrive and open one.",
   openGone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
   openLocked:
-    "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+    "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown, the request may still arrive and open one.",
   accepted: "The draft holds the proposal now. It is marked accepted when the session is published. Read the queue again to go on.",
-  acceptUnknown: "Nothing is known of this. Read the dataset again, take the session over, and read what the draft changes.",
+  acceptUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
   acceptGone:
     "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
-  acceptLocked: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, take the session over, and read what the draft changes.",
+  acceptLocked: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
   busy: "The server works out one such answer at a time, for everyone, and had no place for this one. Nothing was changed. Read again when you want to ask once more: this page does not ask by itself.",
   refused: "So this page does not offer to accept the proposal. Nothing was changed. Read the dataset again before you go on.",
   large: "What accepting this proposal would change is more than this page shows for one confirmation",
 } as const;
 
 const { stateOf, ended, trail } = sessionsOf(DATASET);
+
+// Its own server: one works out one preview at a time, and another file's test would take the place by chance.
+test.use({
+  origin: async ({ bundle }, use) => {
+    await use(servers().previews[bundle].origin);
+  },
+});
 
 const dataset = (page: Page): Locator => page.locator('section[aria-label="dataset"]');
 const queue = (page: Page): Locator => page.locator('section[aria-label="curation queue"]');
@@ -123,7 +130,7 @@ test.afterEach(async ({ request, origin }) => {
 });
 
 test("a session is opened and two proposals are accepted into it, by the keyboard and with everything of each above its button, and the server holds what the page said", async ({ page, context, origin, bundle, watcher, request }) => {
-  const served = servers().bundles[bundle];
+  const served = servers().previews[bundle];
   const from = trail(served).length;
   const first = await propose(request, origin, { value: "Things <b>of note</b>\u202e" });
   const second = await propose(request, origin, { value: "Things of note, again", evidence: "Seen again" });
@@ -319,7 +326,7 @@ for (const write of ["open", "accept"] as const) {
   };
 
   test(`a lock while ${what} is out: nothing of it is known, the page holds no session, and the server has made it`, async ({ page, origin, bundle, watcher, request }) => {
-    const from = trail(servers().bundles[bundle]).length;
+    const from = trail(servers().previews[bundle]).length;
     const id = await propose(request, origin, { value: VALUE });
     expectOperator(watcher, origin, [], routes());
     await ready(page, origin, id);
@@ -349,7 +356,7 @@ for (const write of ["open", "accept"] as const) {
       expect(left.split(text).length - 1, text).toBe(0);
     }
     release();
-    expect(trail(servers().bundles[bundle], from).at(-1)).toBe(`operator:${NAME} ${write === "open" ? "open" : "change"}`);
+    expect(trail(servers().previews[bundle], from).at(-1)).toBe(`operator:${NAME} ${write === "open" ? "open" : "change"}`);
     await page.unroute(`${origin}${url}`);
     await unlock(page, curatorToken(), NAME);
     await unlocked(page);

@@ -190,6 +190,8 @@ export const SAID = {
   "marks-none": "No proposal is marked accepted.",
   "not-undone":
     "This cannot be undone. The release can be withdrawn afterwards, from the command line (aibi withdraw) and not from this page: readers who name no release are then served the latest one that is still published. What was read before a withdrawal stays read.",
+  "others-stale":
+    "Every other open proposal stays open. It is then listed as not made against the latest published release, unless it was made against the same contents or its proposer makes it again. One that changes or removes a descriptor which this draft removes can then only be rejected, unless that descriptor is put back first.",
   "proposers-run": "The packs' proposers run once it is published, before the server answers, and may add proposals to the queue.",
   "publish-may-refuse": "The server may still refuse this when it is sent. If it refuses, nothing is published and the draft stays as it is.",
   "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.",
@@ -269,7 +271,7 @@ export const UNSENT = {
   },
   publish: {
     busy: BUSY,
-    spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
+    spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
     locked: LOCKED,
     refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
   },
@@ -281,7 +283,7 @@ export const UNSENT = {
   },
   discard: {
     busy: BUSY,
-    spent: "Not sent: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
+    spent: "Not sent: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
     locked: LOCKED,
     refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
   },

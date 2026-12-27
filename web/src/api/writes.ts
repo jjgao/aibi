@@ -133,6 +133,7 @@ export type Word =
   | "report-same"
   | "other-may"
   | "other-same"
+  | "others-stale"
   | "others-stay"
   | "others-change"
   | "accepts"
@@ -243,7 +244,12 @@ export type About = NodeAbout | { readonly operation: "import_dataset" };
 
 /** A write that is of a node of an answer: every one but an import. */
 type NodeWrite = Exclude<WriteOperation, "import_dataset">;
-type NodeAbout = { readonly operation: "reject" | "accept"; readonly proposal: ServerNumber } | { readonly operation: "publish"; readonly draft: ServerText } | { readonly operation: Exclude<NodeWrite, "reject" | "accept" | "publish"> };
+type NodeAbout =
+  | { readonly operation: "open" }
+  | { readonly operation: "reject"; readonly proposal: ServerNumber }
+  | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly session: ServerNumber }
+  | { readonly operation: "take_over" | "discard"; readonly session: ServerNumber }
+  | { readonly operation: "publish"; readonly draft: ServerText; readonly session: ServerNumber };
 
 /** What a `Prepared` sends, and what its fate says of it: `of`, the boxed node it is of (a write is sent once
  * from one), and `node`, the decoded one the client is given. An import is of no answer: it is of its
@@ -532,7 +538,7 @@ export function prepareTakeOver(state: State): Prepared | NotOffered<"take_over"
     { role: "session", items: sessionItems(state.dataset, session) },
     { role: "consequence", items: [{ role: "effect", kind: "word", shown: "takes-over" }, item("recorded-as", name)] },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "take_over" }), dataset: state.dataset, of: session, node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "take_over", session: session.session }), dataset: state.dataset, of: session, node });
 }
 
 /** A JSON value of a side of a change. */
@@ -669,7 +675,7 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
   }
   const { session, changes, flags, accepted } = draftGroups(listing);
   const groups = boundedGroups([session, changes, flags, accepted, { role: "consequence", items: [{ role: "effect", kind: "word", shown: "ends" }, item("recorded-as", ending.name)] }]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard" }), dataset: listing.dataset, of: listing, node: ending.node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard", session: listing.session }), dataset: listing.dataset, of: listing, node: ending.node });
 }
 
 /** The tables of a list, after the word that says what an accept makes of them, or the word that there is
@@ -762,10 +768,10 @@ export function preparePublish(listing: Listing): Prepared | NotOffered<"publish
     { role: "names", items: [item("state", wholeText(listing.state))] },
     {
       role: "consequence",
-      items: [say("publishes"), say(listing.accepted.length === 0 ? "marks-none" : "marks-accepted"), say("proposers-run"), say("not-undone"), say("publish-may-refuse"), item("recorded-as", ending.name)],
+      items: [say("publishes"), say(listing.accepted.length === 0 ? "marks-none" : "marks-accepted"), say("others-stale"), say("proposers-run"), say("not-undone"), say("publish-may-refuse"), item("recorded-as", ending.name)],
     },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "publish", draft: listing.draft }), dataset: listing.dataset, of: listing, node: ending.node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "publish", draft: listing.draft, session: listing.session }), dataset: listing.dataset, of: listing, node: ending.node });
 }
 
 /** Whether an accept would write a curation entry that says `asserted` at a change. */
@@ -849,7 +855,7 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
       ],
     },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id }), dataset: preview.dataset, of: preview, node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id, session: preview.session }), dataset: preview.dataset, of: preview, node });
 }
 
 /** What the names of an import's tables are, by the format the file is read as (D225): the file's own, its sheets', or

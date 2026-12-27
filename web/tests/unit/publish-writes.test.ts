@@ -87,7 +87,7 @@ describe("what a publish shows", () => {
       ["flags", [["cells", "tab:trees"], ["statistics", "tab:plots"], ["report", "<differs>"], ["other", "<same>"]]],
       ["accepted", [["entry", [["number", { number: "41" }], ["descriptor", "col:trees.height"], ["pointer", "/label"]]]]],
       ["names", [["state", digest("c")]]],
-      ["consequence", [["effect", "<publishes>"], ["effect", "<marks-accepted>"], ["effect", "<proposers-run>"], ["effect", "<not-undone>"], ["effect", "<publish-may-refuse>"], ["recorded-as", "Ada"]]],
+      ["consequence", [["effect", "<publishes>"], ["effect", "<marks-accepted>"], ["effect", "<others-stale>"], ["effect", "<proposers-run>"], ["effect", "<not-undone>"], ["effect", "<publish-may-refuse>"], ["recorded-as", "Ada"]]],
     ]);
     // The changes and the flags are those a discard of the same listing shows, to the word.
     const discard = all(offered(prepareDiscard((await holding()).listing)).groups);

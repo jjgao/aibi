@@ -53,10 +53,10 @@ export const NO_DISCARD = {
   "not-whole": "The draft's changes are more than this page shows for one confirmation, or not as many as the server counts, or a part of them cannot be shown whole, so it does not offer to discard them.",
   more: "This page has not read all of the draft's changes, so it does not offer to discard them.",
   "not-held": "This page does not hold this session, so it cannot discard it. Open the dataset, take the session over there, and read what the draft changes again.",
-  spent: "A discard or a publish was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
-  locked: "Not offered: this page is locked.",
-  node: "Not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
-  behind: "Not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
+  spent: "The discard is not offered: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
+  locked: "The discard is not offered: this page is locked.",
+  node: "The discard is not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
+  behind: "The discard is not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
 } as const satisfies Readonly<Record<NotOffered<"discard">["why"], string>>;
 
 /** What a write of a session is called: fixed; a publish is `Publish.tsx`'s. */

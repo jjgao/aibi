@@ -113,7 +113,7 @@ describe("a session on the page", () => {
 
     // No text of these screens calls a draft published, but to say that it never is (the words of an import are of no draft, D473, D474) and where a
     // publish says what it would make of it (D479); none says that no reader sees it.
-    const PUBLISHING = [SAID.publishes, SAID["not-undone"], SAID["proposers-run"], SAID["publish-may-refuse"], SAID["publish-serves"]];
+    const PUBLISHING = [SAID.publishes, SAID["others-stale"], SAID["not-undone"], SAID["proposers-run"], SAID["publish-may-refuse"], SAID["publish-serves"]];
     const texts = [...Object.values(WORDS), ...Object.values(NO_TAKE_OVER), ...Object.values(NO_DISCARD), ...Object.values(SAID), ...Object.values(ACTIONS).flatMap((one) => Object.values(one)), ...Object.values(WAYS)];
     expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"], SAID.imports, SAID["accept-sides"], SAID["accept-serves"], SAID["count-none"], ...PUBLISHING, SAID["publish-sides"], SAID["no-limit"], ACTIONS.import_dataset.send, NO_DISCARD.spent, ACTIONS.publish.send, ACTIONS.publish.out, WAYS.publish].sort());
     // It is said who sees a draft, where one is made or changed, and by which settings who asks for one is served (D467).
@@ -308,7 +308,8 @@ describe("a session on the page", () => {
     for (const one of [shown, other]) {
       expect(holds(one.container, HANDLE)).toBe(0);
     }
-    expect(fates.live().map((fate) => Object.keys(fate).sort())).toEqual([["dataset", "id", "operation", "state"]]);
+    // The session's number, by which a notice names it (D479), and nothing else of what the server gave.
+    expect(fates.live().map((fate) => Object.keys(fate).sort())).toEqual([["dataset", "id", "operation", "session", "state"]]);
     expect(document.documentElement.outerHTML).not.toContain(HANDLE);
     expect(buttons(shown.container, WORDS.changes)).toHaveLength(1);
     shown.unmount();

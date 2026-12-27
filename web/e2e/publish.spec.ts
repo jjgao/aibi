@@ -28,9 +28,9 @@ const TOLD = {
   out: "The publish is being sent. Nothing is known of it yet.",
   gone: "The server refused this publish, so nothing was published. One of these is so: the session is no longer this page's; what its draft changes is no longer what this page showed; the release it was opened from is no longer the latest; or no session is open. This page no longer holds the session. Read the dataset again.",
   unknown:
-    "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If a new release with the manifest below is listed there, it was published. If the session is still open there, take it over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again.",
+    "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it. Read the dataset again, and look at its releases first. If a new one with the manifest below is listed there, the draft was published. If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If there is neither that release nor that session, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
   locked:
-    "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session is still open there, take it over: once the server says that it is taken over, this publish can no longer be made. If it is not, see whether a new release is listed.",
+    "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again, and look at its releases first, whether or not a session is open. A new one may be this publish's or another operator's: see whether it holds your changes. If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If there is neither a new release nor that session, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
   large: "The draft's changes are more than this page shows for one confirmation",
 } as const;
 
@@ -68,19 +68,37 @@ async function atPublish(page: Page): Promise<void> {
 async function served(request: APIRequestContext, origin: string, release: number | null = null): Promise<unknown> {
   const answer = await api(request, "POST", `${origin}/api/tools/describe_dataset`, { data: { dataset: DATASET, ...(release === null ? {} : { release }) } });
   expect(answer.status(), (await answer.text()).slice(0, 500)).toBe(200);
-  const { tables, manifest } = (await answer.json()) as { manifest?: string; tables: { id: string; label?: unknown; rows: { count: unknown } }[] };
+  const { tables, release: named } = (await answer.json()) as { release: { label: number; manifest: string }; tables: { id: string; label?: unknown; rows: { count: unknown } }[] };
   const items = tables.find(({ id }) => id === "items");
-  return { rows: items?.rows.count, label: JSON.stringify(items?.label ?? null), manifest: manifest ?? null };
+  return { rows: items?.rows.count, label: JSON.stringify(items?.label ?? null), release: named.label, manifest: named.manifest };
+}
+
+/** The open proposals of the dataset, as its queue lists them: each by its id, whether it is not of the latest release. */
+async function stale(request: APIRequestContext, origin: string): Promise<Map<number, boolean>> {
+  const found = (await (await api(request, "GET", `${origin}${BASE}/queue`, { headers: headers() })).json()) as { proposals: { id: number; stale: boolean }[] };
+  return new Map(found.proposals.map((one) => [one.id, one.stale]));
+}
+
+/** An agent's proposal of the items' label, and its id. */
+async function proposed(request: APIRequestContext, origin: string, value: string): Promise<number> {
+  const given = { dataset: DATASET, agent: "e2e", descriptor: "items", pointer: "/label", value, evidence: "Seen in the README" };
+  expect((await api(request, "POST", `${origin}/api/tools/propose_descriptor`, { data: given })).status()).toBe(200);
+  return Math.max(...(await stale(request, origin)).keys());
+}
+
+/** The names of the page's headings, from the browser's own accessibility tree. */
+async function headings(page: Page): Promise<string[]> {
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  await session.detach();
+  return nodes.filter(({ role }) => role?.value === "heading").map(({ name }) => String(name?.value));
 }
 
 const latestOf = (state: State): State["labels"][number] => state.labels.reduce((one, other) => (one.label > other.label ? one : other), { label: 0, manifest: "" });
 
 /** A proposal of a label, accepted into the session that the command line holds. */
 async function accepted(request: APIRequestContext, origin: string, value: string): Promise<number> {
-  const given = { dataset: DATASET, agent: "e2e", descriptor: "items", pointer: "/label", value, evidence: "Seen in the README" };
-  expect((await api(request, "POST", `${origin}/api/tools/propose_descriptor`, { data: given })).status()).toBe(200);
-  const found = (await (await api(request, "GET", `${origin}${BASE}/queue`, { headers: headers() })).json()) as { proposals: { id: number }[] };
-  const id = Math.max(...found.proposals.map((one) => one.id));
+  const id = await proposed(request, origin, value);
   edit({ op: "accept", proposal: id });
   return id;
 }
@@ -122,6 +140,7 @@ test("a draft is published by the keyboard alone, with everything of it above it
   edit(withheld(false));
   const value = "Things <b>of note</b>";
   const id = await accepted(request, origin, value);
+  const left = await proposed(request, origin, `Left open ${String(Date.now())}`);
   const { session } = await stateOf(request, origin);
   const before = (await served(request, origin)) as { rows: unknown };
   expect(before.rows ?? null).toBeNull();
@@ -148,7 +167,7 @@ test("a draft is published by the keyboard alone, with everything of it above it
     "Row ids after: allowed",
     "Once this is published, readers who name no release are served by what holds after. Releases that are published already go on serving what they serve now.",
   ]);
-  for (const words of [value, first.manifest, session?.draft ?? "none", `Proposal: ${String(id)}`, "This cannot be undone.", "What was read before a withdrawal stays read.", NAME]) {
+  for (const words of [value, first.manifest, session?.draft ?? "none", `Proposal: ${String(id)}`, "This cannot be undone.", "What was read before a withdrawal stays read.", "Every other open proposal stays open. It is then listed as not made against the latest published release", NAME]) {
     await expect(asked).toContainText(words);
   }
   expect(await asked.locator("b").count()).toBe(0);
@@ -168,8 +187,10 @@ test("a draft is published by the keyboard alone, with everything of it above it
   }
   expect(trail(servers().bundles[bundle], from).filter((entry) => entry === MADE)).toEqual([]);
 
+  expect((await stale(request, origin)).get(left)).toBe(false);
   await send(page).press("Enter");
   await expect(fate(page).getByRole("status")).toHaveText(TOLD.done);
+  expect(await headings(page)).toContain(`Publish of the draft of the dataset ${DATASET}`);
   await expect(fate(page).getByRole("heading")).toBeFocused();
   // At 320 pixels, where the heading wraps, it is under the box's upper edge, whole. A legend that is laid out on that
   // edge starts where the box does, and the edge is drawn halfway down it.
@@ -185,10 +206,11 @@ test("a draft is published by the keyboard alone, with everything of it above it
   expect([now.session, latest]).toMatchObject([null, { label: first.label + 1, manifest: session?.draft }]);
   await expect(fate(page)).toContainText(`Published as @${String(latest.label)}. Its manifest: ${latest.manifest}`);
   expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${NAME} take_over`, MADE]);
-  const open = (await (await api(request, "GET", `${origin}${BASE}/queue`, { headers: headers() })).json()) as { proposals: { id: number }[] };
-  expect(open.proposals.map((one) => one.id)).not.toContain(id);
+  // The other open proposal is what its confirmation said: open still, and not of the latest release.
+  const open = await stale(request, origin);
+  expect([open.has(id), open.get(left)]).toEqual([false, true]);
   // Who names no release is served the rows; who names the one from before, what they were.
-  expect(await served(request, origin)).toMatchObject({ rows: 3 });
+  expect(await served(request, origin)).toMatchObject({ rows: 3, release: latest.label, manifest: latest.manifest });
   expect(await served(request, origin, first.label)).toEqual(before);
 
   // What it is sent back to: the release is listed, and no session is open.
@@ -294,6 +316,7 @@ test("a publish whose connection is cut is told as unknown where it was made, wi
     expect(proxy.posts).toEqual([200, 409]);
     expect(trail(at, from)).toEqual([MADE]);
     await expect(fate(page)).toContainText(draft);
+    await expect(fate(page)).toContainText("The session has this number:");
     checkCredentials(await recorded.all(), origin, curatorToken());
     watcher.clean();
   } finally {
@@ -337,12 +360,43 @@ test("a lock while a publish is out: nothing of it is known, and the server has 
   }
   release();
   expect(trail(servers().bundles[bundle], from).at(-1)).toBe(MADE);
+  // Another operator opens the next session before this one reads the dataset again.
+  line.run(["session", "open", DATASET]);
   await page.unroute(`${origin}${PUBLISH}`);
   await unlock(page, curatorToken(), NAME);
   await unlocked(page);
   await button(page, `Open ${DATASET}`).click();
   await expect(page.getByText(TOLD.locked)).toBeVisible();
+  // The notice sends them to the releases, where it is, before any session; and the session that is open is another's.
   await expect(dataset(page).locator(".release").filter({ hasText: session?.draft ?? "none" })).toHaveCount(1);
+  await expect(dataset(page)).toContainText(`opened by operator:${CLI}`);
+  expect((await stateOf(request, origin)).session?.session).not.toBe(session?.session);
+  watcher.clean();
+});
+
+test("a double press sends one publish, and its second click presses nothing that has come under the pointer", async ({ page, context, origin, bundle, watcher }) => {
+  drafted();
+  const from = trail(servers().bundles[bundle]).length;
+  expectOperator(watcher, origin, [], routes());
+  listings(watcher, context);
+  await atDataset(page, origin);
+  await atPublish(page);
+  await askPublish(page).click();
+  await send(page).dblclick();
+  await expect(fate(page).getByRole("status")).toHaveText(TOLD.done);
+  expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${NAME} take_over`, MADE]);
+  await expect(changes(page)).toBeVisible();
+  // The second click of a double, put on each button in turn: none is pressed, and a first click presses it.
+  for (const name of ["Forget the token", "Dismiss this notice", "Read the dataset again"]) {
+    const box = await button(page, name).last().boundingBox();
+    await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+  }
+  await expect(changes(page)).toBeVisible();
+  await expect(fate(page)).toBeVisible();
+  await button(page, "Forget the token").click();
+  await expect(status(page)).toHaveText(SHELL.forgotten);
   watcher.clean();
 });
 
