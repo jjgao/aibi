@@ -430,6 +430,10 @@ ALLOWED: dict[tuple[str, str, int], str] = {
     ("store/sources.py", "decode", 0): (
         "a typed snapshot the server wrote, damaged: nothing here builds an output from a name"
     ),
+    ("store/sources.py", "settings_problem", 0): (
+        "one fixed byte decoded by the encoding that was asked for: Python raises LookupError or "
+        "ValueError for a name that is no text encoding's; nothing in it builds an output"
+    ),
 }
 """The handlers on the import path that catch a ``ValidationError`` without re-raising it first,
 each with why that is right."""
