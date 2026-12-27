@@ -15,8 +15,10 @@
  *   neither the upload nor anything else of the request (D473).
  * - `refused`: a 4xx with refusals the walk reads: the server's own no. Of an upload a 5xx with such refusals too
  *   (no place is free, the disk is full): nothing is imported by an upload, whatever became of it (D473).
- * - `unknown`: anything else, a 5xx whatever its body. The write may have been made: nothing says it was not. Of an
- *   import, `said` holds the refusals of such a 5xx, which are what the server has to say of it (D473).
+ *   Of an import, one 5xx: the server's own of an import that it has no place for (`NO_PLACE`), which it gives before
+ *   anything of it begins and never after (D473).
+ * - `unknown`: anything else, any other 5xx whatever its body. The write may have been made: nothing says it was not.
+ *   Of an import, `said` holds the refusals of such a 5xx, which are what the server has to say of it (D473).
  *
  * **The answer to an opening and to a take-over holds the handle**, so no walk boxes it and nothing gives any
  * of it on: its five members are read here, on the body itself. One without a well-formed handle is `unknown`:
@@ -176,6 +178,17 @@ function says(write: Written, status: number, body: JsonOut): boolean {
   return operation === "discard" || (operation === "accept" ? accepted(body, node) : sameId(member(body, "proposal"), member(node, "id")));
 }
 
+/** The one refusal at 5xx that the server gives an import before anything of it begins, and never later (D473, D266):
+ * every place for uploads and imports is taken. `tests/core/operator/test_import_refusals.py` holds it to the server. */
+export const NO_PLACE = Object.freeze({ status: 503, code: "LIMIT_EXCEEDED", limit: "concurrent_imports" } as const);
+
+/** Whether an answer is that refusal, and no other beside it. */
+function hasNoPlace(status: number, body: JsonOut): boolean {
+  const listed = member(body, "refusals");
+  const [only] = isList(listed) ? listed : [];
+  return status === NO_PLACE.status && isList(listed) && listed.length === 1 && only !== undefined && member(only, "code") === NO_PLACE.code && member(member(only, "limit"), "name") === NO_PLACE.limit;
+}
+
 /** What an answer that came in time says of a write. */
 export function verdictOf(write: Written, status: number, body: JsonOut, retryAfter: number | null): Verdict {
   if (status >= 200 && status <= 299) {
@@ -189,5 +202,8 @@ export function verdictOf(write: Written, status: number, body: JsonOut, retryAf
   if (status <= 499 || write.operation === "upload") {
     return refused;
   }
-  return write.operation === "import_dataset" ? Object.freeze({ kind: "unknown", said: refused }) : UNKNOWN;
+  if (write.operation !== "import_dataset") {
+    return UNKNOWN;
+  }
+  return hasNoPlace(status, body) ? refused : Object.freeze({ kind: "unknown", said: refused });
 }

@@ -52,11 +52,11 @@ async function shownAt<T>(value: T, make: (value: T) => React.ReactElement): Pro
 describe("no text of an operator's answer is ever more than text", () => {
   it("the list of datasets", async () => {
     const answer: ReadAnswer<"datasets"> = boxed("datasets", JSON.stringify({ datasets: [STATE] }));
-    const swept = await leafSweep(answer, (value) => <Datasets answer={value} onOpen={() => undefined} />, OWN, CLASSES, HOSTILE);
+    const swept = await leafSweep(answer, (value) => <Datasets answer={value} unlisted={null} onOpen={() => undefined} />, OWN, CLASSES, HOSTILE);
     expect(swept.problems).toEqual([]);
     expect(swept.leaves).toBe(8);
     // The session's base and draft are the only texts the list does not show.
-    expect((await shownAt(answer, (value) => <Datasets answer={value} onOpen={() => undefined} />)).sort()).toEqual(
+    expect((await shownAt(answer, (value) => <Datasets answer={value} unlisted={null} onOpen={() => undefined} />)).sort()).toEqual(
       ["dataset", "labels/0/manifest", "labels/0/status", "labels/1/manifest", "labels/1/status", "session/opened_by"].map((at) => `datasets/0/${at}`),
     );
   });
@@ -113,7 +113,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
     const state = boxed("dataset_state", JSON.stringify(STATE));
     const queue = boxed("queue", QUEUE);
     const places = [
-      ...(await placesOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)),
+      ...(await placesOf(list, (value) => <Datasets answer={value} unlisted={null} onOpen={() => undefined} />)),
       ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />)),
       ...(await placesOf(state, (value) => <Session state={value} />)),
       ...(await placesOf(queue, (value) => <Queue answer={value} asOf beside={null} onAccept={() => undefined} />)),
@@ -162,7 +162,7 @@ describe("what is shown whole and what is cut", () => {
     const state = boxed("dataset_state", JSON.stringify(STATE));
     const queue = boxed("queue", QUEUE);
     const STATE_SHOWN = ["dataset: whole", "labels/0/manifest: whole", "labels/0/status: cut", "labels/1/manifest: whole", "labels/1/status: cut", "session/opened_by: cut"];
-    expect(await lengthsOf(list, (value) => <Datasets answer={value} onOpen={() => undefined} />)).toEqual(STATE_SHOWN.map((at) => `datasets/0/${at}`));
+    expect(await lengthsOf(list, (value) => <Datasets answer={value} unlisted={null} onOpen={() => undefined} />)).toEqual(STATE_SHOWN.map((at) => `datasets/0/${at}`));
     expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />)).toEqual(STATE_SHOWN);
     expect(await lengthsOf(state, (value) => <Session state={value} />)).toEqual(["session/opened_by: cut"]);
     const shown = await lengthsOf(queue, (value) => <Queue answer={value} asOf beside={null} onAccept={() => undefined} />);

@@ -47,7 +47,7 @@ describe("what a publish made", () => {
       const shown = await released({ label: 12, ...over });
       const words = said(shown.container);
       if ("proposers" in over && over.proposers !== undefined && over.proposers.skipped.length > 0) {
-        expect(words).toBe(HEAD + bare(`${WORDS.read} ${digest("b")}. ${WORDS.proposals} 51 52 ${WORDS.skipped} onco: col:trees.x /label, ${WORDS.reasons} UNKNOWN_COLUMN`));
+        expect(words).toBe(HEAD + bare(`${WORDS.read} ${digest("b")}. ${WORDS.proposals} 51 52 ${WORDS.skipped} onco: col:trees.x /label; ${WORDS.why} UNKNOWN_COLUMN`));
       } else {
         expect(words).toBe(HEAD + bare(wanted));
       }
@@ -55,7 +55,7 @@ describe("what a publish made", () => {
     }
   });
 
-  it("a skipped proposal is data, but where the server's own words stand for a name; one without a descriptor says so", async () => {
+  it("a skipped proposal is data, but where the server's own words stand for a name; one without a descriptor says that the proposer failed", async () => {
     const hostile = "\u202eevil <b>x</b>";
     const shown = await released({
       proposers: {
@@ -64,12 +64,12 @@ describe("what a publish made", () => {
         skipped: [skipped({ descriptor: hostile, pointer: undefined }), skipped({ descriptor: { text: "a name that is not shown" }, pointer: undefined, codes: [] }), { pack: "onco", codes: ["pack.FAILED", "LIMIT_EXCEEDED"] }],
       },
     });
-    const [first, second, third] = [...shown.container.querySelectorAll(".skipped-proposal")];
+    const [first, second, third] = [...shown.container.querySelectorAll(".entry")];
     expect([first?.querySelector("b"), first?.textContent.includes("\u202e"), first?.querySelectorAll("bdi.data").length]).toEqual([null, false, 3]);
     expect(second?.textContent).toContain("a name that is not shown");
     // The server's words are not marked as data; the pack's name is.
     expect([...(second?.querySelectorAll("bdi.data") ?? [])].map((one) => one.textContent)).toEqual(["onco"]);
-    expect(bare(third?.textContent ?? "")).toBe(bare(`onco: ${WORDS.noName}, ${WORDS.reasons} pack.FAILED LIMIT_EXCEEDED`));
+    expect(bare(third?.textContent ?? "")).toBe(bare(`onco: ${WORDS.failed}; ${WORDS.why} pack.FAILED, LIMIT_EXCEEDED`));
     shown.unmount();
   });
 
@@ -78,9 +78,9 @@ describe("what a publish made", () => {
       proposers: { release: digest("b"), proposals: Array.from({ length: 45 }, (_, index) => 1_000 + index), proposals_truncated: 7, skipped: Array.from({ length: 21 }, (_, index) => skipped({ pointer: `/p${String(index)}` })), truncated: 3 },
     });
     const words = (): string => said(shown.container);
-    expect([shown.container.querySelectorAll(".skipped-proposal").length, words().includes("1019"), words().includes("1020")]).toEqual([20, true, false]);
+    expect([shown.container.querySelectorAll(".entry p").length, words().includes("1019"), words().includes("1020")]).toEqual([20, true, false]);
     expect(words().split(bare(FOLLOW)).length - 1).toBe(2);
-    expect([...shown.container.querySelectorAll(".truncated")].map((one) => bare(one.textContent))).toEqual([bare(`${WORDS.leftOut} 7`), bare(`${WORDS.leftOut} 3`)]);
+    expect([...shown.container.querySelectorAll(".rest")].map((one) => bare(one.textContent))).toEqual([bare(`${WORDS.left} 7`), bare(`${WORDS.left} 3`)]);
     await press(shown.container, "Show 20 more recorded proposals");
     await press(shown.container, "Show 20 more recorded proposals");
     expect([words().includes("1044"), words().split(bare(FOLLOW)).length - 1]).toEqual([true, 1]);

@@ -939,9 +939,14 @@ describe("who imports the operator client and its internals", () => {
     ["the module that accepts, what sends", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Accept.tsx", true],
     ["the module that accepts, the preview's read", "import { readPreview } from '../api/reads';\nexport const f = readPreview;\n", "src/operator/Accept.tsx", true],
     ["the module that accepts, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/Accept.tsx", true],
-    // No screen offers an import yet (D473): imp-new adds its form's module here and in WRITERS.
-    ...["src/operator/Datasets.tsx", "src/operator/Curation.tsx", "src/operator/Session.tsx", "src/operator/Sure.tsx", "src/operator/probe.tsx"].map(
-      (file): [string, string, string, boolean] => [`${file}, what offers an import (D473)`, "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", file, true],
+    ["the module that imports, what offers it (D474)", "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", "src/operator/Import.tsx", false],
+    ["the module that imports, what offers another write", "import { prepareOpen } from '../api/writes';\nexport const f = prepareOpen;\n", "src/operator/Import.tsx", true],
+    ["the module that imports, what sends", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Import.tsx", true],
+    ["the module that imports, what became of it", "import { fates } from '../api/writes';\nexport const f = fates;\n", "src/operator/Import.tsx", true],
+    ["the module that imports, the read seam", "import { readDatasets } from '../api/reads';\nexport const f = readDatasets;\n", "src/operator/Import.tsx", true],
+    ["the module that imports, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/Import.tsx", true],
+    ...["src/operator/Datasets.tsx", "src/operator/Fate.tsx", "src/operator/Curation.tsx", "src/operator/Session.tsx", "src/operator/Sure.tsx", "src/operator/probe.tsx"].map(
+      (file): [string, string, string, boolean] => [`${file}, what offers an import (D474)`, "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", file, true],
     ),
     ["the module that publishes, what offers it (D479)", "import { preparePublish } from '../api/writes';\nexport const f = preparePublish;\n", "src/operator/Publish.tsx", false],
     ["the module that publishes, what sends", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Publish.tsx", true],

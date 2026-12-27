@@ -144,8 +144,9 @@ export const ATTRIBUTES = [
 export const LITERAL_ATTRIBUTES = ["className", "href", "role"];
 
 /** The modules that may write `ref`, and `tabIndex` as the literal -1 (D423's uncontrolled token field; D462's focus, whose node is focused
- * and nothing else, never kept; the end-to-end harness's fields). */
-export const REF_MODULES = ["src/operator/Shell.tsx", "src/operator/Focus.tsx", "src/harness/Harness.tsx"];
+ * and nothing else, never kept; the file a person chose, which is read from its field at the press and never kept from an event (D474);
+ * the end-to-end harness's fields). */
+export const REF_MODULES = ["src/operator/Shell.tsx", "src/operator/Focus.tsx", "src/operator/Import.tsx", "src/harness/Harness.tsx"];
 
 /** The one module that may write `tabIndex` as the literal 0 (D464): a box that scrolls is a stop of the tab
  * key's, or the keyboard alone cannot read what a write would do. */
@@ -256,7 +257,7 @@ export const SITES = [
     rule: "answers",
     file: "src/operator/Released.tsx",
     code: "value.codes",
-    reason: "D479: why a pack's proposal was skipped, of a publish's answer as the seam walked it: boxed texts, shown through `Lined`, and no raw part of an answer.",
+    reason: "D474, D479: why a pack's proposal was skipped, of an import's or a publish's answer as the seam walked it: boxed texts, shown through `Lined`, and no raw part of an answer.",
   },
   {
     rule: "answers",

@@ -84,6 +84,7 @@ describe("the display lint (D429), through eslint.config.mjs", () => {
     expect([...held("answers"), ...answersInApi.fatal]).toEqual([]);
     // The seam reads them: the rule is off in src/api/.
     expect(answersInApi.cases.get("a member")).toEqual([]);
+    // Beside the harness, one member of the same name: a skipped proposal's boxed `codes` (D474, D479), of no refusal and no raw answer.
     expect(SITES.filter(({ rule }) => rule === "answers").map(({ file, code }) => `${file}: ${code}`)).toEqual(["src/operator/Released.tsx: value.codes", "src/harness/Harness.tsx: found.body", "src/harness/Harness.tsx: outcome.codes"]);
   });
 });

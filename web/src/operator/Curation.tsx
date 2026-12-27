@@ -6,7 +6,7 @@
  * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone and
  * gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no token
  * and no handle. What a write shows, sends and comes to stands in modules of its own (`Reject.tsx`, `Open.tsx`,
- * `Session.tsx`, `Accept.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467); `Fates` stands above the places, so
+ * `Session.tsx`, `Accept.tsx`, `Import.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467, D474); `Fates` stands above the places, so
  * that what became of a write is told wherever the person has gone since.
  *
  * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its queue,
@@ -42,7 +42,7 @@ import { Refusals } from "../layout/Refusal";
 import { Accept, Refused } from "./Accept";
 import { Changes, type Listing } from "./Changes";
 import { Dataset, Datasets, Session, type State } from "./Datasets";
-import { Fates } from "./Fate";
+import { Fates, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
 import { Queue, type Queued } from "./Queue";
 
@@ -231,6 +231,12 @@ function QueueOf({ answer, asOf, store, onAccept }: { readonly answer: Queued; r
   return <Queue answer={answer} asOf={asOf} beside={held.kind === "ok" ? held.value : held.kind === "pending" ? "pending" : null} onAccept={onAccept} />;
 }
 
+/** The list of datasets, which says whether an import has ended since it was asked for: so it is mounted as it is. */
+function List({ store, onOpen, onAgain }: { readonly store: Store<ReadOutcome<ReadAnswer<"datasets">>>; readonly onOpen: (dataset: DatasetId, name: ServerText) => void; readonly onAgain: () => void }): ReactElement {
+  const unlisted = useUnlisted();
+  return <Read store={store} show={(answer) => <Datasets answer={answer} unlisted={unlisted} onOpen={onOpen} />} onAgain={onAgain} />;
+}
+
 /** What the standing line says of one read (keyed as the read is, so that no earlier answer is held here). */
 function Told({ store }: { readonly store: Store<ReadOutcome<unknown>> }): ReactElement {
   return <>{TOLD[useHeld(store).kind]}</>;
@@ -333,17 +339,12 @@ export function Curation(): ReactElement {
               {WORDS.datasets}
             </Heading>
           </div>
-          <Read
+          <List
             key={keyOf(main)}
             store={place.main}
-            show={(answer) => (
-              <Datasets
-                answer={answer}
-                onOpen={(dataset, name) => {
-                  go(toDataset(dataset, name));
-                }}
-              />
-            )}
+            onOpen={(dataset, name) => {
+              go(toDataset(dataset, name));
+            }}
             onAgain={again}
           />
         </section>

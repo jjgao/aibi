@@ -81,7 +81,11 @@ export const TOLD = {
     "not-made": "A discard of a session was not made: the server refused this page's request before it did anything.",
     unsent: "A discard of a session was not sent: this page locked first.",
   },
-} as const satisfies Readonly<Record<PastFate["operation"], Readonly<Record<PastFate["state"], string>>>>;
+} as const satisfies Readonly<Record<PastFate["operation"], Readonly<Record<Exclude<PastFate["state"], "withdrawn">, string>>>>;
+
+/** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
+export const WITHDRAWN =
+  "The server refused an import sent before this page locked, so nothing was imported: there is a dataset with that id, and every release of it was withdrawn. To import the file, give another id, or import it under that one from the command line (aibi import --after-withdrawal).";
 
 /** What is said of an import whose file was sent before a lock and whose import had not left (D473): fixed. */
 export const EARLY = {
@@ -94,6 +98,14 @@ export const EARLY = {
 /** The other fixed words. */
 export const WORDS = { dismiss: "Dismiss this notice", dismissed: "The notice was dismissed." } as const;
 
+/** What is said of a write sent before a lock. */
+function toldOf({ operation, state, phase }: Pick<PastFate, "operation" | "state"> & { readonly phase: Phase | undefined }): (typeof TOLD)[PastFate["operation"]][Exclude<PastFate["state"], "withdrawn">] | (typeof EARLY)[keyof typeof EARLY] | typeof WITHDRAWN {
+  if (phase !== undefined && phase !== "importing") {
+    return EARLY[phase];
+  }
+  return state === "withdrawn" ? WITHDRAWN : TOLD[operation][state];
+}
+
 /** The writes sent before a lock that a person has not dismissed. */
 export function LockedFates(): ReactElement {
   const past = useSyncExternalStore(fates.subscribe, fates.past);
@@ -103,7 +115,7 @@ export function LockedFates(): ReactElement {
       <div role="status">
         {past.map(({ id, operation, state, phase }) => (
           <div className="fate" key={keyOf(id)}>
-            <p>{phase === undefined || phase === "importing" ? TOLD[operation][state] : EARLY[phase]}</p>
+            <p>{toldOf({ operation, state, phase })}</p>
             <p>
               <button
                 type="button"

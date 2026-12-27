@@ -52,8 +52,8 @@ const WRITES = path.join(API, "writes.ts");
 const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
-/** The modules of a write (D464, D465, D467). */
-const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Publish.tsx", "Released.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
+/** The modules of a write (D464, D465, D467, D474, D479). */
+const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Publish.tsx", "Released.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -319,7 +319,7 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "prepareOpen", ["src/api/writes.ts", "src/operator/Open.tsx"]],
     ["writes.ts", "prepareAccept", ["src/api/writes.ts", "src/operator/Accept.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
-    ["writes.ts", "prepareImport", ["src/api/writes.ts"]],
+    ["writes.ts", "prepareImport", ["src/api/writes.ts", "src/operator/Import.tsx"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "preparePublish", ["src/api/writes.ts", "src/operator/Publish.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
@@ -869,7 +869,7 @@ describe("src/api/index.ts", () => {
 
 /** The modules a module outside `src/api/` may import (the app's import rules: the index; the
  * operator entry's `operator.ts` (its shell), `reads.ts` (its screens, D462) and `writes.ts` (a write's
- * seven modules, D464, D465, D467); the harness's `oracle.ts` and `operator.ts`). */
+ * eight modules, D464, D465, D467, D474); the harness's `oracle.ts` and `operator.ts`). */
 const DOORS = ["src/api/index.ts", "src/api/operator.ts", "src/api/oracle.ts", "src/api/reads.ts", "src/api/writes.ts"];
 
 /** Each value an exported module gives, by its name (a namespace's members by theirs). */
