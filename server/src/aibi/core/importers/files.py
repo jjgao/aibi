@@ -16,7 +16,8 @@ its stored path does not keep, D234); a worksheet's is the sheet's name when the
 workbook, and the file's then the sheet's, joined by a space, when there are other files. Table and
 column ids are normalised from original names (§5.1), the table id ``dataset`` avoided; each one
 that differs from its original name is noted. On a re-import, the *k*-th occurrence of a name keeps
-the id of its *k*-th occurrence in the previous release (``ImportOptions.previous``, D238). Each
+the id of its *k*-th occurrence in the previous release (``ImportOptions.previous``, D238), whose
+order of a name's tables is settled before any id is given (``ids.settled``). Each
 table is laid out on a raw snapshot named by its id: a text file's bytes, or a sheet's or Parquet
 file's typed rows (§12.2). Workbooks and Parquet files are read in the import's one worker process
 (``worker``), under ``reader_memory``, ``reader_seconds`` and ``decoded_bytes``, never in the
@@ -48,7 +49,7 @@ from aibi.core.importers.infer import Datatype, SourceTable, Status, infer
 from aibi.core.importers.sheets import SKIPPED, Sheet, read_workbook
 from aibi.core.importers.worker import Reader, ReaderError
 from aibi.core.schema.descriptors import ParseSettings
-from aibi.core.schema.ids import normalise_names
+from aibi.core.schema.ids import Rows, normalise_names, settled
 from aibi.core.schema.limits import (
     IMPORT_CELLS,
     IMPORT_TABLES,
@@ -61,13 +62,16 @@ from aibi.core.schema.output import data, text
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, ImportResult
 from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import parquet
+from aibi.core.store.blobs import digest_of
 from aibi.core.store.build import Layout
 from aibi.core.store.sources import (
     RawSource,
+    SourceError,
     SourceValue,
     TextSource,
     TooManyCells,
     TypedSource,
+    encode,
     long_cell,
 )
 
@@ -113,6 +117,14 @@ class _Unit:
     declared: dict[int, tuple[Datatype, Status]] = field(
         default_factory=dict[int, tuple[Datatype, Status]]
     )
+
+    def read_from(self) -> Rows | None:
+        """As ``Previous.rows`` has it of a table; ``None`` where the store refuses the source."""
+        try:
+            stored = encode(self.raw)
+        except SourceError:
+            return None
+        return (self.raw.kind, digest_of(stored), *self.names)
 
 
 def _extension(name: str) -> str:
@@ -309,8 +321,13 @@ class FileImporter:
         units = reading.units
         notes = reading.notes
         previous = options.previous
-        tables_before = previous.tables if previous is not None else None
-        table_ids = normalise_names([unit.label for unit in units], "table", tables_before)
+        labels = [unit.label for unit in units]
+        tables_before = None
+        if previous is not None:
+            tables_before = settled(
+                previous.tables, labels, previous.rows, lambda index: units[index].read_from()
+            )
+        table_ids = normalise_names(labels, "table", tables_before)
         sources: dict[str, RawSource] = {}
         layouts: dict[str, Layout] = {}
         origins: dict[str, TableOrigin] = {}

@@ -13,9 +13,10 @@ tried, naming the identifier limit (``IDENTIFIER_PARTS``); the form as a whole i
 reference limit.
 """
 
+import itertools
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
@@ -348,40 +349,68 @@ def _base(name: str, kind: Literal["table", "column"], position: int | None) -> 
 
 
 def _numbered(base: str, n: int) -> str:
-    """``base`` itself for ``n`` 1, else ``base``, cut to leave room for it, and ``_<n>``."""
-    if n == 1:
-        return base
+    """``base``, cut to leave room for it, and ``_<n>``."""
     suffix = f"_{n}"
     return _cut(base, MAX_IDENTIFIER - len(suffix)) + suffix
 
 
-_SUFFIXED = re.compile(r"^(.*)_([0-9]+)$")
-_POSITIONED = re.compile(r"^[a-z]_([0-9]+)(?:_[0-9]+)?$")
+_SUFFIXED = re.compile(r"^.*_([0-9]{1,9})$")
+_POSITIONED = re.compile(r"^[tc]_([0-9]{1,9})(?:_([0-9]{1,9}))?$")
+"""A number of more digits is none of ours, whatever gave the id: counting on from it could leave
+no room for a name."""
+
+
+def _suffix(name: str, identifier: str, kind: Literal["table", "column"]) -> int:
+    """The number that ``identifier`` ends in, and 0 for the name's id without a suffix."""
+    found = _SUFFIXED.fullmatch(identifier)
+    return int(found[1]) if found and identifier != _base(name, kind, None) else 0
 
 
 def assignment_order(
     name: str, identifier: str, kind: Literal["table", "column"]
 ) -> tuple[int, int]:
     """Where ``identifier`` comes among the ids of the occurrences of the source name ``name``
-    (D238), as (position, number).
+    (D238), as (position, suffix), the suffix 0 for an id without one.
 
-    The number is 1 for the id without a collision suffix and n for one with the suffix ``_<n>``.
     The position is the one in the id of a name without an ASCII letter or digit (``t_5_2`` is
-    (5, 2)), and 0 for any other name. An id that ``normalise_names`` would not give the name, a
-    pack's own say, comes before all of them, by its final number."""
-    found = _SUFFIXED.fullmatch(identifier)
-    n = int(found[2]) if found else 0
-    position = 0
-    base = _base(name, kind, None)
-    if not base:
-        positioned = _POSITIONED.fullmatch(identifier)
-        position = int(positioned[1]) if positioned else 0
-        base = _base(name, kind, position)
-    if identifier == base:
-        return position, 1
-    if identifier == _numbered(base, n):
-        return position, n
-    return -1, n
+    (5, 2)). It is 0 for any other name, and for an id of another form, a pack's own say."""
+    if not _base(name, kind, None) and (found := _POSITIONED.fullmatch(identifier)):
+        return int(found[1]), int(found[2] or 0)
+    return 0, _suffix(name, identifier, kind)
+
+
+Rows = tuple[str, ...]
+"""What a table's rows were read from: its raw snapshot's kind and hash, and its columns' names."""
+
+
+def settled(
+    previous: Sequence[tuple[str, str]],
+    names: Sequence[str],
+    held: Mapping[str, Rows],
+    rows: Callable[[int], Rows | None],
+) -> list[tuple[str, str]]:
+    """``previous``, the (name, id) pairs of a release's tables in ``assignment_order``, with the
+    ids of a name in the order of their suffixes alone where the rows show that order (D238).
+
+    Before D238 was amended a re-import read, and so gave, the ids of a name without an ASCII
+    letter or digit in that order, and the ids do not tell such a release from another. ``held``
+    is what the release's tables were read from, by id, and ``rows`` what the table of ``names``
+    at an index is read from now. The order of the suffixes is taken where a table keeps its own
+    rows under it, and would get the id of others under ``assignment_order``."""
+    ids: dict[str, list[str]] = {}
+    for name, identifier in previous:
+        ids.setdefault(name, []).append(identifier)
+    for name, order in ids.items():
+        other = sorted(order, key=lambda found: (_suffix(name, found, "table"), found))
+        if other == order:
+            continue
+        places = [index for index, found in enumerate(names) if found == name]
+        for index, identifier, kept in zip(places, order, other, strict=False):
+            was = held.get(kept)
+            if was is not None and was != held.get(identifier) and was == rows(index):
+                ids[name] = other
+                break
+    return [(name, identifier) for name, order in ids.items() for identifier in order]
 
 
 def normalise_names(
@@ -403,7 +432,8 @@ def normalise_names(
 
     A further table of a name gets an id after those of its earlier ones in ``assignment_order``,
     also where a smaller one is free, because the next re-import has only the ids to tell their
-    order (D238). A column's order is in the manifest, so its id is the smallest free one.
+    order (D238); and with a greater suffix than theirs too, where they come in another order
+    (``settled``). A column's order is in the manifest, so its id is the smallest free one.
     """
     names = list(names)
     earlier: dict[str, list[str]] = {}
@@ -420,22 +450,30 @@ def normalise_names(
     taken: set[str] = {DATASET_DESCRIPTOR_ID} if kind == "table" else set()
     taken.update(assigned for assigned in kept if assigned is not None)
     last: dict[str, tuple[int, int]] = {}
+    suffix: dict[str, int] = {}
+    crossed: set[str] = set()
     ids: list[str] = []
     for position, (name, assigned) in enumerate(zip(names, kept, strict=True), start=1):
         if assigned is None:
             place = 0 if _base(name, kind, None) else position
-            before, number = last.get(name, (-1, 0))
-            n = 1
-            if place <= before:
-                place, n = before, number + 1
+            bare, n = True, 2
+            if name in last:
+                before, number = last[name]
+                if name in crossed:
+                    bare, n = place > suffix[name], max(n, suffix[name] + 1)
+                if place <= before:
+                    place, bare, n = before, False, max(n, number + 1)
             base = _base(name, kind, place)
-            assigned = _numbered(base, n)
-            # A suffix can give back a base of 64 characters that ends in it, which reads as 1.
-            while assigned in taken or (n > 1 and assigned == base):
-                n += 1
-                assigned = _numbered(base, n)
+            numbered = (_numbered(base, m) for m in itertools.count(n))
+            # A suffix can give back a base of 64 characters that ends in it.
+            free = (found for found in numbered if found not in taken and found != base)
+            assigned = base if bare and base not in taken else next(free)
             taken.add(assigned)
         if kind == "table":
-            last[name] = assignment_order(name, assigned, kind)
+            order = assignment_order(name, assigned, kind)
+            if name in last and order < last[name]:
+                crossed.add(name)
+            last[name] = max(order, last.get(name, order))
+            suffix[name] = _suffix(name, assigned, kind)
         ids.append(assigned)
     return ids

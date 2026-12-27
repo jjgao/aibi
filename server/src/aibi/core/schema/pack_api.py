@@ -56,6 +56,7 @@ from aibi.core.schema.guards import (
 from aibi.core.schema.ids import (
     CORE_ANALYSIS_FAMILIES,
     MAX_SAFE_INTEGER,
+    Rows,
     is_identifier,
     is_pack_code,
 )
@@ -222,6 +223,9 @@ class Previous:
     for a name without an ASCII letter or digit by the position in the id first."""
     columns: Mapping[str, tuple[tuple[str, str], ...]]
     """(source name, column id) of each table's source columns, by table id, in source order."""
+    rows: Mapping[str, Rows] = field(default_factory=dict[str, Rows])
+    """What each table was read from, by table id: its raw snapshot's kind and hash, then its source
+    columns' names, for ``ids.settled``."""
 
 
 @dataclass(frozen=True)
