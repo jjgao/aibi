@@ -52,7 +52,7 @@ jobs:
 
   core:
     name: Core tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    # tests/core in four shards of whole directories, given to pytest as paths (never --ignore,
+    # tests/core in five shards of whole directories, given to pytest as paths (never --ignore,
     # -k or a deselection: those turn D422's pin guard off, or make it ask for pins another shard
     # runs), so that each shard's session still fails when it loads a pack (P8) or a pin it
     # collected did not run (D422); tests/core/determinism, tests/core/domain and
@@ -61,9 +61,11 @@ jobs:
     # 2026-12-26: engine 18 to 20.6 minutes, analyses 7.4 to 13.7, catalog 7 to 9.5, importers
     # 6.9 to 8.6, api 3.4 to 4.8, store 2.6 to 4.6, schema 2 to 3, and the rest about 2. With
     # three shards engine, api and store ran together, 24 to 30.5 minutes, and ran over the
-    # step's 30 twice that day (D340), so engine has a shard of its own and catalog joins api and
-    # store. The step's limit is 30 and the job's 40, and the step's own limit leaves the
-    # annotations' step time to run when it is reached (D340).
+    # step's 30 twice that day (D340), so engine has a shard of its own. On 2026-12-27 catalog, 10
+    # to 13.4 minutes, api, 3.8 to 5, and store, 8.9 to 11.5, together took 23 to 29 of the step's 30
+    # and ran over it once, so catalog has a shard of its own too. The step's limit is 30 and the
+    # job's 40, and the step's own limit leaves the annotations' step time to run when it is
+    # reached (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -78,7 +80,9 @@ jobs:
           - shard: 3
             tests: tests/core/engine
           - shard: 4
-            tests: tests/core/catalog tests/core/api tests/core/store
+            tests: tests/core/catalog
+          - shard: 5
+            tests: tests/core/api tests/core/store
     defaults:
       run:
         working-directory: server
