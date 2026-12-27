@@ -329,8 +329,8 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The seven modules of a write (D464, D465, D467), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Accept.tsx", "Fate.tsx", "LockedFate.tsx", "Open.tsx", "Reject.tsx", "Session.tsx", "Sure.tsx"]);
+    // The eight modules of a write (D464, D465, D467, D474), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Accept.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Reject.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
     expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
     for (const name of screens) {

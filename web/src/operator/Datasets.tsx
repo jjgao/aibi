@@ -11,7 +11,9 @@
  * reads as published; a status it does not know is shown as data, and nothing is offered. There too, what
  * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, and
  * its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
- * queue's place shows the session alone, which its state was read beside. A button that
+ * queue's place shows the session alone, which its state was read beside. Above the list a file is imported as a
+ * new dataset (`Import.tsx`, D474), under an id that the list does not have; where an import has ended since the list
+ * was asked for (`unlisted`), the list says so and offers none. A button that
  * stands once for each dataset or release says which one, so that no two on a screen have one name.
  */
 import type { ReactElement } from "react";
@@ -19,7 +21,8 @@ import type { ReactElement } from "react";
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
-import { Behind } from "./Fate";
+import { Behind, BEHIND } from "./Fate";
+import { Import } from "./Import";
 import { Open } from "./Open";
 import { Paged } from "./Paged";
 import { SessionActs } from "./Session";
@@ -155,12 +158,32 @@ function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (da
   );
 }
 
-/** Every dataset. */
-export function Datasets({ answer, onOpen }: { readonly answer: ReadAnswer<"datasets">; readonly onOpen: (dataset: DatasetId, name: ServerText) => void }): ReactElement {
-  return answer.datasets.length === 0 ? (
-    <p className="state">{WORDS.none}</p>
-  ) : (
-    <Paged members={answer.datasets} step={100} what={<>datasets</>} each={(state) => <Listed state={state} onOpen={onOpen} />} />
+/** Every dataset; `unlisted`: an import has ended since they were asked for, or is out. */
+export function Datasets({
+  answer,
+  unlisted,
+  onOpen,
+}: {
+  readonly answer: ReadAnswer<"datasets">;
+  readonly unlisted: boolean;
+  readonly onOpen: (dataset: DatasetId, name: ServerText) => void;
+}): ReactElement {
+  return (
+    <>
+      {unlisted ? <p className="behind">{BEHIND.list}</p> : null}
+      <Import
+        offered={!unlisted}
+        listed={(id) => {
+          const found = answer.datasets.find((state) => idOf(state.dataset) === id);
+          return found === undefined ? null : found.latest === null ? "withdrawn" : "published";
+        }}
+      />
+      {answer.datasets.length === 0 ? (
+        <p className="state">{WORDS.none}</p>
+      ) : (
+        <Paged members={answer.datasets} step={100} what={<>datasets</>} each={(state) => <Listed state={state} onOpen={onOpen} />} />
+      )}
+    </>
   );
 }
 

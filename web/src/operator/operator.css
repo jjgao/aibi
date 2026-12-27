@@ -90,3 +90,22 @@
 .command {
   font-weight: bold;
 }
+
+/* The form of an import (D474): one field below the other, none wider than the page. */
+.asking .fields {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+.asking .fields label {
+  display: block;
+  margin: 1em 0;
+}
+.asking .fields input {
+  box-sizing: border-box;
+  display: block;
+  margin-top: 0.25em;
+  max-width: 100%;
+  width: 30em;
+}

@@ -41,7 +41,7 @@ describe("where the person goes", () => {
     const asked = (): string[] => page.sent.splice(0).map(({ url, method }) => `${method} ${url}`);
     const ways = (): string[] => [...shown.container.querySelectorAll(".curation button")].map((button) => button.textContent);
     const at = (): string => shown.container.querySelector("h2")?.textContent ?? "";
-    expect([at(), asked(), ways()]).toEqual(["Datasets", [`GET ${LIST}`], ["Open d", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["Datasets", [`GET ${LIST}`], ["Import a file as a new dataset…", "Open d", "Read again"]]);
     await press(shown.container, "Read again");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
     await press(shown.container, "Open d");

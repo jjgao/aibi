@@ -1,7 +1,7 @@
 /**
  * An import by the page's client against the real server (D473): the harness's `upload`, `import_uploaded` and
- * `import`, which are the client's two members and the two together, on the end-to-end build. No screen offers an
- * import yet.
+ * `import`, which are the client's two members and the two together, on the end-to-end build. The screen that
+ * offers one is `import-new.spec.ts`'s (D474).
  *
  * What the page sends of a file is held by what arrived: an upload's name is the SHA-256 of its bytes, so the name the
  * import's body carries is compared with the digest of the bytes this file made, and the release by what the server's

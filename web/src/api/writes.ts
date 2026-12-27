@@ -1,7 +1,7 @@
 /**
  * The operator screens' write seam (D464, D465, D467, D473), beside `reads.ts`: what a write would do, made to be shown
  * whole before it is sent (`prepareReject`, `prepareOpen`, `prepareTakeOver`, `prepareDiscard`, `prepareAccept`,
- * and `prepareImport`, which no screen offers yet),
+ * and `prepareImport`),
  * the one way to send it (`sendPrepared`), and what became of every write this tab sent (`fates`). Its importers
  * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Accept.tsx`),
  * the one that confirms it (`Sure.tsx`) and the two that tell its fate (`Fate.tsx`, `LockedFate.tsx`), each of its
@@ -50,7 +50,9 @@
  *
  * **What the client knows** is read through the same subscription, which tells after every write's end:
  * whether an answer was asked for before a write to its dataset ended (`fates.behind`), and whether this page
- * holds the session an answer shows (`fates.held`, D465).
+ * holds the session an answer shows (`fates.held`, D465). Of the list of datasets, which an import may have made
+ * too short, the client cannot say it, since the dataset is in no node of it: `fates.imports` counts the imports that
+ * have ended so (D474).
  */
 import type { ServerNumber, ServerText } from "./box";
 import type { Importing, ImportOutcome, NotImportable, UploadOutcome, WriteOutcome } from "./curator";
@@ -133,7 +135,12 @@ export type Word =
   | "asserts"
   | "may-refuse"
   | "no-name"
+  | "names-table"
+  | "names-sheets"
+  | "names-files"
   | "imports"
+  | "readers-see"
+  | "no-limit"
   | "file-stays"
   | "locks";
 
@@ -166,6 +173,7 @@ export type Item =
         | "content"
         | "edits-content"
         | "state"
+        | "chosen"
         | "file-name"
         | "format"
         | "release-name"
@@ -280,10 +288,11 @@ export type Prepared = PreparedWrite;
  * before a write to its dataset ended, or one is out (`behind`); this page does not hold the session a
  * listing or a preview is of, at that draft (`not-held`); the server has more pages of the listing (`more`); the
  * dataset has no published release to open a session from (`no-release`); or a session is open already
- * (`held-by`). Of an import, what the client would refuse of it (`NotImportable`, D473), or that its
- * file was sent already, under any id (`spent`). */
+ * (`held-by`). Of an import, what the client would refuse of it (`NotImportable`, D473), that its file was sent
+ * already, under any id (`spent`), or a name for the server that would not be the one its table gets (`unlike`,
+ * D474). */
 interface Whys {
-  readonly import_dataset: "not-whole" | "spent" | "locked" | NotImportable;
+  readonly import_dataset: "not-whole" | "spent" | "locked" | "unlike" | NotImportable;
   readonly open: "not-whole" | "spent" | "locked" | "node" | "behind" | "no-release" | "held-by";
   readonly accept: "not-whole" | "accepted" | "spent" | "locked" | "node" | "behind" | "not-held";
   readonly reject: "not-whole" | "accepted" | "spent" | "locked" | "node";
@@ -696,8 +705,25 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
   return groups?.every(({ items }) => within(items, taken)) !== true ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id }), dataset: preview.dataset, of: preview, node });
 }
 
-/** The import of a file as a dataset's release, with all that is sent, or why it is not offered (D473). No
- * screen offers one yet: the one that does adds, beside these, the words for what an import makes public. */
+/** What the names of an import's tables are, by the format the file is read as (D225): the file's own, its sheets', or
+ * those of the files in it. */
+const NAMES: Readonly<Partial<Record<string, Word>>> = Object.freeze({
+  csv: "names-table",
+  tsv: "names-table",
+  txt: "names-table",
+  parquet: "names-table",
+  xlsx: "names-sheets",
+  xlsm: "names-sheets",
+  ods: "names-sheets",
+  zip: "names-files",
+});
+
+/** Whether the server names the file's one table with this name, whole: it takes what follows the last slash, less its
+ * last ending, and puts the upload's own ending after it. */
+const keeps = (original: string, extension: string): boolean => original.endsWith(`.${extension}`) && original.length > extension.length + 1 && !original.includes("/");
+
+/** The import of a file as a dataset's release, with all that is sent and what it makes public, or why it is not
+ * offered (D473, D474). */
 export function prepareImport({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset"> {
   const importing: Importing = Object.freeze({ dataset, file, original, name });
   const refused = operator.refuses(importing);
@@ -711,15 +737,22 @@ export function prepareImport({ dataset, file, original, name }: Importing): Pre
   if (by === null) {
     return notOffered("locked");
   }
+  const extension = extensionOf(file.name) ?? "";
+  if (!keeps(original, extension)) {
+    return notOffered("unlike");
+  }
+  const names = NAMES[extension];
   const shown = chosenText(dataset);
   const groups = groupsOf([
     { role: "where", items: [item("dataset", wholeText(shown))] },
     {
       role: "file",
       items: [
-        item("file-name", wholeText(chosenText(original))),
-        item("format", wholeText(chosenText(extensionOf(file.name) ?? ""))),
+        item("chosen", wholeText(chosenText(file.name))),
         { role: "size", kind: "size", shown: Object.freeze({ size: file.size }) },
+        item("format", wholeText(chosenText(extension))),
+        item("file-name", wholeText(chosenText(original))),
+        names === undefined ? null : { role: "effect", kind: "word", shown: names },
         name === null ? { role: "release-name", kind: "word", shown: "no-name" } : item("release-name", wholeText(chosenText(name))),
       ],
     },
@@ -727,6 +760,8 @@ export function prepareImport({ dataset, file, original, name }: Importing): Pre
       role: "consequence",
       items: [
         { role: "effect", kind: "word", shown: "imports" },
+        { role: "effect", kind: "word", shown: "readers-see" },
+        { role: "effect", kind: "word", shown: "no-limit" },
         { role: "effect", kind: "word", shown: "file-stays" },
         { role: "effect", kind: "word", shown: "locks" },
         item("recorded-as", by),
@@ -776,13 +811,15 @@ export interface PastFate {
 
 /** What became of the writes, as the screens read it. `behind`: whether an answer was asked for before the end
  * of a write to its dataset, or one is out, so that it may show what is so no longer; `held`: whether this page
- * holds the session an answer shows, at the draft it shows (both the client's own, D465). */
+ * holds the session an answer shows, at the draft it shows (both the client's own, D465); `imports`: how many imports
+ * have ended since the page was loaded that may have made a dataset, or that met one (D474). */
 export interface Fates {
   readonly subscribe: (listener: () => void) => () => void;
   readonly live: () => readonly Fate[];
   readonly past: () => readonly PastFate[];
   readonly behind: (answer: Queue | State | Listing | Preview) => boolean;
   readonly held: (shown: OpenSession | Listing | Preview) => boolean;
+  readonly imports: () => number;
   readonly dismiss: (id: number) => void;
 }
 
@@ -794,6 +831,9 @@ let ids = 0;
 
 /** The write that is out: its fate's id, until its own end. */
 let out: number | null = null;
+
+/** The imports that have ended with a release, with one there already, or with nothing known (`fates.imports`). */
+let imports = 0;
 
 const listeners = new Set<() => void>();
 
@@ -864,6 +904,9 @@ function state(id: number, next: FateState): void {
 function end(fate: Fate, next: FateState | null): void {
   out = null;
   const { id } = fate;
+  if (fate.operation === "import_dataset" && next !== null && (next.kind === "done" || (next.kind === "refused" && next.gone) || doubtful(next.kind, phaseOf(next)))) {
+    imports += 1;
+  }
   if (live.some((one) => one.id === id)) {
     if (next === null) {
       live = Object.freeze(live.filter((one) => one.id !== id));
@@ -901,6 +944,7 @@ export const fates: Fates = Object.freeze({
   past: () => past,
   behind: (answer: Queue | State | Listing | Preview) => operator.behind(linkedOf(answer)),
   held: (shown: OpenSession | Listing | Preview) => operator.held(linkedOf(shown)),
+  imports: () => imports,
   dismiss(id: number) {
     if (id === out) {
       return;

@@ -18,7 +18,7 @@
  *     `open`, `takeOver`, `discard`, `acceptProposal`), each once, `recordedAs`, `held`, `behind`, `view` and `subscribe`. The client's
  *     other methods that write are listed with the part
  *     of the plan that gives each a screen, so that one more, or one made reachable, is reviewed here. The
- *     seven modules of a write hand on nothing of the seam: their run-time exports are components and
+ *     eight modules of a write hand on nothing of the seam: their run-time exports are components and
  *     fixed words.
  */
 import { readFileSync } from "node:fs";
@@ -233,8 +233,8 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   sendPrepared: "(given: Prepared): Promise<Sending>",
 };
 
-/** The client's writes the write seam sends (D464, D465, D467, D473): each has its screen but the import, whose two
- * requests one prepared write sends and which no screen offers yet (M5.5-import; `operator.test.ts` holds the lint row). */
+/** The client's writes the write seam sends (D464, D465, D467, D473): each has its screen; the import's two
+ * requests are one prepared write's (D474; `operator.test.ts` holds the lint row). */
 const SCREENED = ["acceptProposal", "discard", "importUploaded", "open", "rejectProposal", "takeOver", "upload"];
 
 /** The client's members the write seam may call (D464, D465). */
@@ -312,14 +312,15 @@ describe("(d) writes.ts gives six writes, and no other is reachable (D464, D465,
     expect(exportsOf(check({ [WRITES]: WRITES_TEXT.replace(from, to) }), WRITES)).not.toEqual(WRITE_EXPORTS);
   });
 
-  it("the seven modules of a write export components, hooks that give a boolean, and fixed words alone", () => {
-    expect(["Reject", "Open", "Session", "Accept", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
+  it("the eight modules of a write export components, hooks that give a boolean, and fixed words alone", () => {
+    expect(["Reject", "Open", "Session", "Accept", "Import", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
       ["NOT_OFFERED", "Reject", "WORDS"],
       ["NO_OPEN", "Open", "WORDS"],
       ["Discard", "NO_DISCARD", "NO_TAKE_OVER", "SessionActs", "WORDS"],
       ["Accept", "AcceptButton", "BESIDE", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
+      ["Import", "Imported", "MADE", "NO_IMPORT", "WORDS"],
       ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
-      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WORDS", "useBehind", "useHeld"],
+      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WORDS", "useBehind", "useHeld", "useUnlisted"],
       ["EARLY", "LockedFates", "TOLD", "WORDS"],
     ]);
   });

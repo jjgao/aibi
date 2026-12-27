@@ -5,7 +5,8 @@
  * It stands inside the shell's unlocked branch: at a lock it is unmounted with the dataset's id and the
  * number it showed (R97), and `LockedFate.tsx` says what is left to say. The screens ask it, through the same
  * subscription, whether an answer is behind a write (`Behind`, `useBehind`) and whether this page holds the
- * session one shows (`useHeld`, D465).
+ * session one shows (`useHeld`, D465), or whether an import has ended that the list of datasets may lack
+ * (`useUnlisted`, D474). A `done` import's notice holds what its answer says of the release (`Import.tsx`).
  *
  * **What is said** is what is known of the write, never of the page: a write of which nothing is known
  * is never said to be made, refused or not sent (R89). A refusal's own words are shown as every refusal's.
@@ -20,6 +21,7 @@ import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
 import { Heading, Line } from "./Focus";
+import { Imported } from "./Import";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -138,6 +140,7 @@ function againOf({ operation, state }: Fate): keyof typeof AGAIN | null {
 export const BEHIND = {
   queue: "This queue was asked for before the last write sent from this page to its dataset ended: it can list a proposal that is no longer open, or one as accepted in a draft that is gone.",
   state: "This was asked for before the last write sent from this page to this dataset ended: its session can have changed since. Read the dataset again before you go on with the session.",
+  list: "This list was asked for before the last import sent from this page ended, so it may lack that import's dataset. Read the list again to see whether the dataset is there; another file can be imported from there.",
   changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been discarded. Read the dataset again before you go on with the session.",
 } as const;
 
@@ -177,6 +180,7 @@ function Told({
         </Heading>
       </legend>
       <p role="status">{toldOf(fate)}</p>
+      {state.kind === "done" && state.published !== undefined ? <Imported published={state.published} /> : null}
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
       {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}
       {state.kind === "refused" && state.own === true ? <p>{OWN}</p> : null}
@@ -229,6 +233,15 @@ export function Fates({ onAgain }: { readonly onAgain: Again }): ReactElement {
 /** Whether an answer was asked for before a write to its dataset ended, or one is out. */
 export function useBehind(answer: Answer): boolean {
   return useSyncExternalStore(fates.subscribe, () => fates.behind(answer));
+}
+
+/** Whether the list of datasets, asked for as the caller was mounted, may lack one that an import sent from this page
+ * made: one has ended since, or is out. */
+export function useUnlisted(): boolean {
+  const ended = useSyncExternalStore(fates.subscribe, fates.imports);
+  const out = useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.operation === "import_dataset" && fate.state.kind === "out"));
+  const [asked] = useState(ended);
+  return out || ended !== asked;
 }
 
 /** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */

@@ -50,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c", "M5.5-import-new", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -1136,9 +1136,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R88",
     basis: "derived",
-    must: "Before an import is sent, a confirmation shows every member the request carries (the dataset, the file's name as the server is given it and what it names, a name or that none is given), the file's size and the format it is read as, and that it publishes a release at once. Its answer shows the label it published, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
+    must: "Before an import is sent, a confirmation shows every member the request carries (the dataset, the file's name as the server is given it and what it names, a name or that none is given), the file's size and the format it is read as, that it publishes a release at once, and what readers see of it then. Its answer shows the label it published, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§11.2", "§12.3", "D266", "D423", "D462", "D473"],
+    spec: ["§11.2", "§12.3", "D266", "D423", "D462", "D473", "D474"],
     owner: "M5.5-import-new",
     module: "src/operator/Import.tsx",
     test: "tests/unit/import.test.tsx",
@@ -1207,7 +1207,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R93",
     basis: "spec statement",
-    must: "No app module outside `src/api/` names an operator answer's `body` or `codes` (a member, a computed literal, a destructured key) but the end-to-end harness's named sites: operator answers stay off every screen until read through the seam (R86).",
+    must: "No app module outside `src/api/` names an operator answer's `body` or `codes` (a member, a computed literal, a destructured key) but the end-to-end harness's named sites and, of the same name, the boxed `codes` of a pack's proposal that an import did not record (D474): operator answers stay off every screen until read through the seam (R86).",
     screens: ["operator"],
     spec: ["D423", "D426"],
     owner: "2b-1L",

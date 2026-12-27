@@ -1,7 +1,7 @@
 /**
  * What is said of an import (D473): in its confirmation, while its file is sent, while it is made, and once it has
- * ended or the page has locked. No screen offers one yet, so the import is prepared and sent by the seam here, on the
- * whole operator entry, whose notices of a write are the ones held.
+ * ended or the page has locked. The import is prepared and sent by the seam here, on the whole operator entry, whose
+ * notices of a write are the ones held; the screen that offers one is `import.test.tsx`'s (D474).
  *
  * Mutants, each killed here: an import whose answer was lost told as not made, or its file's loss as an import of
  * which nothing is known; the words of one phase for another's, those between the two requests included; a server's
@@ -28,7 +28,13 @@ const ACTIVITY = "after ten minutes without a key, a click, the wheel or a touch
 const MUST = {
   confirm: {
     imports: ["The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it."],
-    "file-stays": ["The server keeps the file, even where the import is refused."],
+    // What is public the moment it is done, and that nothing limits it (D474).
+    "readers-see": [
+      "Readers can explore the whole of it from then on: the names of its tables and columns, its values and counts, and the ids of its rows.",
+      "They also see the file's SHA-256, by which anyone who has the same file knows it.",
+    ],
+    "no-limit": ["The import sets no limit on what readers see.", "One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn."],
+    "file-stays": ["The server keeps the file, even where the import is refused.", "No command deletes the file of a dataset that has no release."],
     // The lock's rule, before the send.
     locks: [
       "If this page locks or closes while the file is being sent, the sending stops and nothing is imported.",
@@ -169,7 +175,7 @@ const lines = (container: Element): string[] => [...container.querySelectorAll("
 
 describe("the words of an import", () => {
   it("each table says every sentence it must and no other, in this order", () => {
-    expect({ imports: SAID.imports, "file-stays": SAID["file-stays"], locks: SAID.locks }).toEqual(joined(MUST.confirm));
+    expect({ imports: SAID.imports, "readers-see": SAID["readers-see"], "no-limit": SAID["no-limit"], "file-stays": SAID["file-stays"], locks: SAID.locks }).toEqual(joined(MUST.confirm));
     expect(TOLD.import_dataset).toEqual(joined(MUST.importing));
     expect(EARLY).toEqual({ uploading: joined(MUST.uploading), uploaded: joined(MUST.uploaded), changed: joined(MUST.changed) });
     expect(OWN).toBe(MUST.own.join(" "));
@@ -203,7 +209,7 @@ describe("the words of an import", () => {
 });
 
 describe("the confirmation of an import", () => {
-  it("shows the dataset, the file's name, its format, its size, the release's name, what it does and the lock's rule, and then the button; its press sends both requests", async () => {
+  it("shows the dataset, the file chosen, its size and format, its name for the server and what that names, the release's name, what it does and the lock's rule, and then the button; its press sends both requests", async () => {
     const page = server();
     await act(async () => {
       await operator.unlock(TOKEN, "Ada");
@@ -215,8 +221,8 @@ describe("the confirmation of an import", () => {
     let from = 0;
     for (const part of [
       PARTS.where, LABELS.dataset, "orchard",
-      PARTS.file, LABELS["file-name"], FILE, LABELS.format, "csv", LABELS.size, "7 bytes", LABELS["release-name"], RELEASE,
-      PARTS.consequence, MUST.confirm.imports.join(" "), MUST.confirm["file-stays"].join(" "), MUST.confirm.locks.join(" "), LABELS["recorded-as"], "Ada",
+      PARTS.file, LABELS.chosen, FILE, LABELS.size, "7 bytes", LABELS.format, "csv", LABELS["file-name"], FILE, SAID["names-table"], LABELS["release-name"], RELEASE,
+      PARTS.consequence, MUST.confirm.imports.join(" "), MUST.confirm["readers-see"].join(" "), MUST.confirm["no-limit"].join(" "), MUST.confirm["file-stays"].join(" "), MUST.confirm.locks.join(" "), LABELS["recorded-as"], "Ada",
       ACTIONS.import_dataset.send, SURE.cancel,
     ]) {
       const at = text.indexOf(bare(part), from);
@@ -243,7 +249,7 @@ describe("the confirmation of an import", () => {
       throw new Error(made.why);
     }
     const shown = await render(<Sure prepared={made} onClose={() => undefined} />);
-    expect(said(shown.container)).toContain(bare("none given: the server names it after the file"));
+    expect(said(shown.container)).toContain(bare("none given: it is named after the file's name as the server is given it, without the ending"));
     shown.unmount();
     page.end();
   });

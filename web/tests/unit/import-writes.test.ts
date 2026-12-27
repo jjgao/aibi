@@ -139,7 +139,9 @@ async function unlock(client: Curator = operator): Promise<void> {
 }
 
 const csv = (name = "trees.csv", text = "tree\n1\n", type = "text/csv"): File => new File([text], name, { type });
-const of = (file: File, over: Partial<Importing> = {}): Importing => ({ dataset: "orchard", file, original: file.name, name: null, ...over });
+const of = (file: File, over: Partial<Importing> = {}): Importing => ({ dataset: "orchard", file, original: named(file), name: null, ...over });
+/** The name the form gives the server where the person leaves it: the file's own stem and its ending in lower case. */
+const named = (file: File): string => file.name.replace(/\.[^.]*$/u, (ending) => ending.toLowerCase());
 
 function ready(importing: Importing = of(csv())): Prepared {
   const made = prepareImport(importing);
@@ -187,19 +189,20 @@ describe("what is sent", () => {
   /** An import names its attempt, and an upload does not (D477). */
   const ATTEMPT = /^[A-Za-z0-9_-]{43}$/u;
 
-  const NAMES: readonly (readonly [string, string, string])[] = [
+  // The file's name; its format; what the server is given for it, where that is another name.
+  const NAMES: readonly (readonly [string, string, string, string?])[] = [
     ["a plain name", "trees.csv", "csv"],
-    ["capitals in the extension", "Trees.XLSX", "xlsx"],
+    ["capitals in the extension", "Trees.XLSX", "xlsx", "Trees.xlsx"],
     ["two extensions", "trees.csv.zip", "zip"],
     ["spaces, quotes and a query's letters", ' my "trees" &extension=zip#?.tsv', "tsv"],
     ["markup", "<img src=x onerror=alert(1)>.csv", "csv"],
-    ["a path", "../../etc/passwd.txt", "txt"],
+    ["a path's start", "..passwd.txt", "txt"],
     ["a bidi override and a line feed", "tr\u202Eees\n.ods", "ods"],
-    ["a CSV formula", "=HYPERLINK(\"http://x\").csv", "csv"],
+    ["a CSV formula", "=HYPERLINK(\"x\").csv", "csv"],
     ["another script", "木.parquet", "parquet"],
   ];
 
-  it.each(NAMES)("%s: the file and then its import, each whole, and nothing else", async (_what, name, extension) => {
+  it.each(NAMES.map(([what, name, extension, given = name]) => [what, name, extension, given] as const))("%s: the file and then its import, each whole, and nothing else", async (_what, name, extension, given) => {
     await unlock();
     calls = [];
     const file = csv(name, "a\r\nb\u0000", "text/html");
@@ -212,7 +215,7 @@ describe("what is sent", () => {
     const attempt = String(sent?.headers["aibi-attempt"]);
     expect(attempt).toMatch(ATTEMPT);
     expect(sent?.headers).toEqual(headersOf(JSON_TYPE, attempt));
-    expect(sent?.body).toBe(`{"source":{"upload":"${HEX}.${extension}"},"original_name":${JSON.stringify(name)},"name":"Trees of the orchard"}`);
+    expect(sent?.body).toBe(`{"source":{"upload":"${HEX}.${extension}"},"original_name":${JSON.stringify(given)},"name":"Trees of the orchard"}`);
     expect(live()).toEqual(["done"]);
   });
 
@@ -228,21 +231,49 @@ describe("what is sent", () => {
     const made = ready(of(csv("secret plans.csv"), { original: "trees.csv", name: "Trees" }));
     expect(all(made.groups)).toEqual([
       ["where", [["dataset", "orchard"]]],
-      ["file", [["file-name", "trees.csv"], ["format", "csv"], ["size", { size: 7 }], ["release-name", "Trees"]]],
-      ["consequence", [["effect", "<imports>"], ["effect", "<file-stays>"], ["effect", "<locks>"], ["recorded-as", NAME]]],
+      ["file", [["chosen", "secret plans.csv"], ["size", { size: 7 }], ["format", "csv"], ["file-name", "trees.csv"], ["effect", "<names-table>"], ["release-name", "Trees"]]],
+      ["consequence", [["effect", "<imports>"], ["effect", "<readers-see>"], ["effect", "<no-limit>"], ["effect", "<file-stays>"], ["effect", "<locks>"], ["recorded-as", NAME]]],
     ]);
     await sendPrepared(made);
     expect(posts().map((call) => (call.body instanceof File ? call.url : String(call.body))).join(" ")).not.toContain("secret");
     expect(String(posts()[1]?.body)).toBe(`{"source":{"upload":"${HEX}.csv"},"original_name":"trees.csv","name":"Trees"}`);
   });
 
-  it("the format shown is the file's own, which it is sent and read as, where the name given to the server ends otherwise", async () => {
+  it("the format shown is the file's own, which it is sent and read as, and the name given to the server ends with it", async () => {
     await unlock();
-    const made = ready(of(csv("a.ZIP"), { original: "b.csv" }));
-    expect(all(made.groups)[1]).toEqual(["file", [["file-name", "b.csv"], ["format", "zip"], ["size", { size: 7 }], ["release-name", "<no-name>"]]]);
+    const made = ready(of(csv("a.ZIP"), { original: "b.csv.zip" }));
+    expect(all(made.groups)[1]).toEqual(["file", [["chosen", "a.ZIP"], ["size", { size: 7 }], ["format", "zip"], ["file-name", "b.csv.zip"], ["effect", "<names-files>"], ["release-name", "<no-name>"]]]);
     await sendPrepared(made);
-    expect([posts()[0]?.url, String(posts()[1]?.body)]).toEqual([`${UPLOADS}zip`, `{"source":{"upload":"${HEX}.zip"},"original_name":"b.csv"}`]);
+    expect([posts()[0]?.url, String(posts()[1]?.body)]).toEqual([`${UPLOADS}zip`, `{"source":{"upload":"${HEX}.zip"},"original_name":"b.csv.zip"}`]);
   });
+
+  /** What the server names a file's one table after: `PurePosixPath(original).stem`, written here from Python's words
+   * for it, over every short name of these characters; `test_the_name_a_table_takes` holds it to the server's. */
+  it("a name is offered exactly where the table the server makes takes it whole: of every short name", async () => {
+    await unlock();
+    const LETTERS = ["a", "/", ".", " ", "csv"];
+    const names = [""];
+    for (let at = 0; at < names.length && names.length < 4000; at += 1) {
+      names.push(...LETTERS.map((letter) => `${names[at] ?? ""}${letter}`));
+    }
+    const stem = (given: string): string => {
+      const last = given.split("/").filter((part) => part !== "" && part !== ".").at(-1) ?? "";
+      const dot = last.lastIndexOf(".");
+      return dot <= 0 || dot === last.length - 1 ? last : last.slice(0, dot);
+    };
+    let taken = 0;
+    for (const typed of names) {
+      const made = prepareImport(of(csv(), { original: `${typed}.csv` }));
+      const whole = typed !== "" && stem(`${typed}.csv`) === typed;
+      expect("kind" in made ? made.why : null, JSON.stringify(typed)).toBe(whole ? null : "unlike");
+      taken += Number(whole);
+    }
+    expect([taken > 500, names.length - taken > 500]).toEqual([true, true]);
+    // With another ending, or none, it is not the name shown.
+    for (const original of ["trees", "trees.zip", "trees.CSV", "treescsv", "trees.csv.", ".csv"]) {
+      expect(prepareImport(of(csv(), { original })), original).toEqual({ kind: "not-offered", why: "unlike" });
+    }
+  }, 60_000);
 
   it("what was chosen is copied as it is shown: changed afterwards, the import is of what was shown", async () => {
     await unlock();

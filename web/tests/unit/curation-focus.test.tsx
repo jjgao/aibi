@@ -228,10 +228,10 @@ describe("the operator screens, told and not seen", () => {
       }
       await press(shown.container, AGAIN);
     }
-    // Forget; the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
+    // Forget and the import of a file (D474); the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
     // with a rejection offered at each of the twenty proposals shown (D464); what the draft changes and its
     // accepted proposals, each longer than a step, and what a dataset's session is offered (D465).
-    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 2 + 1, 4]);
+    expect(counted).toEqual([1 + 1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 2 + 1, 4]);
     await settle();
     page.end();
   });
