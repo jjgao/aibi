@@ -36,7 +36,8 @@ histogram its bins, a declared value leaves the pool of the others, a missing co
 count over the limit. ``counting`` names every descriptor that came, went or differs in any member
 but the words and the settings (``_SETTINGS_OR_WORDS``), so that no such change is silent and a
 field added later is told until it is sorted. It follows no rows: a name there says that counts may
-be served otherwise, and may be a false alarm. What a re-import stores otherwise is in ``cells``.
+be served otherwise, and may be a false alarm. A re-import can bring back what was hidden too, and
+is told of nowhere here: it publishes itself, and is refused while a session is open.
 
 **A draft that is a withdrawn release** is said to be on every page (``withdrawn``), read with the
 session: a publish of it is refused.
@@ -100,8 +101,7 @@ from typing import Literal, cast
 from pydantic import JsonValue
 
 from aibi.core.engine.data import Release, dataset_disclosure, withheld_tables
-from aibi.core.engine.graph import Step
-from aibi.core.engine.resolve import open_path
+from aibi.core.engine.resolve import bounded_steps
 from aibi.core.schema.curation import Accept
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
@@ -392,7 +392,6 @@ _DESCRIBING = frozenset({"version", "label", "definition", "provenance", "curati
 _SETTINGS_OR_WORDS: Mapping[str, frozenset[str]] = {
     "dataset": frozenset(
         {
-            "disclosure",
             "name",
             "description",
             "domain_tags",
@@ -407,9 +406,12 @@ _SETTINGS_OR_WORDS: Mapping[str, frozenset[str]] = {
     "column": frozenset({"identifier", "concepts"}),
 }
 """The fields of each kind that ``counting`` leaves out: the settings that ``DisclosureChange`` has
-a member for, and the words. Every other field, one that a later version adds among them, names its
-descriptor: what is not known to be harmless is told. A column's ``source`` is no word: a pack's
-leaf finds its columns by the name they had there (D455)."""
+a member for, and the words; of the dataset's ``disclosure``, ``_TOLD_SETTINGS`` alone. Every other
+field, one that a later version adds among them, names its descriptor: what is not known to be
+harmless is told. A column's ``source`` is no word: a pack's leaf finds its columns by the name
+they had there (D455)."""
+_TOLD_SETTINGS = frozenset({"min_cell_count", "allow_row_ids"})
+"""The members of the dataset's ``disclosure`` that ``DisclosureChange`` writes out itself."""
 _MAPPING = "/fields/maps_to"
 """The one field whose curation status is read with it: a mapping counts once an operator asserts
 it (§5.7), and a pack's leaf may ask that of it (D455)."""
@@ -436,15 +438,13 @@ def disclosure_between(
     )
 
 
-def _bounded(descriptors: Sequence[Descriptor]) -> set[str]:
+def _bounded(descriptors: Sequence[Descriptor]) -> Set[str]:
     """The relationships over which memberships are withheld under any *k*, by what the analyses
-    ask (``resolve.open_path``): it reads descriptors alone, so the release has no table."""
-    release = Release(dataset="", manifest="", descriptors=tuple(descriptors), tables={})
-    return {
-        found.id
-        for found in release.relationships
-        if not open_path(release, (Step(found.id, "down"),))
-    }
+    ask (``resolve.bounded_steps``, which is ``open_path`` of each): it reads descriptors alone, so
+    the release has no table."""
+    return bounded_steps(
+        Release(dataset="", manifest="", descriptors=tuple(descriptors), tables={})
+    )
 
 
 def _counted_otherwise(before: Sequence[Descriptor], after: Sequence[Descriptor]) -> list[str]:
@@ -469,7 +469,11 @@ def _counted(written: str) -> Json:
     """The part of a descriptor that a count may follow."""
     descriptor = cast(Json, loads(written))
     left_out = _SETTINGS_OR_WORDS.get(cast(str, descriptor["kind"]), frozenset())
-    fields = cast(Json, descriptor["fields"])
+    fields = {**cast(Json, descriptor["fields"])}
+    declared = fields.pop("disclosure", None)
+    if isinstance(declared, dict):
+        later = {name: value for name, value in declared.items() if name not in _TOLD_SETTINGS}
+        fields |= {"disclosure": later} if later else {}
     mapped = cast(dict[str, Json], descriptor.get("curation") or {}).get(_MAPPING)
     return {
         **{name: value for name, value in descriptor.items() if name not in _DESCRIBING},

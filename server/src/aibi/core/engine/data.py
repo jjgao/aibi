@@ -196,6 +196,18 @@ class Release:
             )
         )
 
+    @cached_property
+    def _joining(self) -> Mapping[str, tuple[RelationshipDescriptor, ...]]:
+        joining: dict[str, list[RelationshipDescriptor]] = {}
+        for found in self.relationships:
+            for table in {found.fields.child_table, found.fields.parent_table}:
+                joining.setdefault(table, []).append(found)
+        return {table: tuple(found) for table, found in joining.items()}
+
+    def joining(self, table: str) -> tuple[RelationshipDescriptor, ...]:
+        """The relationships whose child or parent is the table, each once, by id."""
+        return self._joining.get(table, ())
+
     def coverage(self, relationship: str) -> CoverageDescriptor | None:
         found = self.by_id.get("cov:" + relationship.removeprefix("rel:"))
         return found if isinstance(found, CoverageDescriptor) else None

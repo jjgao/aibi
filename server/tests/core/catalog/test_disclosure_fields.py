@@ -28,7 +28,8 @@ import subprocess
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from pathlib import Path
+from typing import Any, TypeAliasType, cast, get_args
 
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -47,7 +48,7 @@ from aibi.core.schema.limits import MAX_QUERY_ANSWER_BYTES, QueryLimits
 from aibi.core.schema.operator import DisclosureChange
 from aibi.core.schema.output import text
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
-from aibi.core.store import sessions
+from aibi.core.store import changes, sessions
 from aibi.core.store.changes import disclosure_between
 from aibi.core.store.store import Store
 
@@ -76,6 +77,44 @@ def fields_of_the_models() -> set[tuple[str, str]]:
         found |= {(kind, name) for name in given.model_fields}
         found |= {(ANYWHERE, name) for name in model.model_fields if name != "fields"}
     return found
+
+
+def models_in(annotation: Any) -> list[type[BaseModel]]:
+    """The models that a value of the annotation can hold, one level down."""
+    if isinstance(annotation, TypeAliasType):
+        return models_in(annotation.__value__)
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    return [found for each in get_args(annotation) for found in models_in(each)]
+
+
+def nested_in_the_models() -> tuple[dict[tuple[str, str], set[str]], dict[str, set[str]]]:
+    """The models that each member reaches at any depth, by the member; and each one's members."""
+    reached: dict[tuple[str, str], set[str]] = {}
+    members: dict[str, set[str]] = {}
+    for kind, model in KINDS.items():
+        given = model.model_fields["fields"].annotation
+        assert isinstance(given, type)
+        assert issubclass(given, BaseModel)
+        places = [((kind, name), one) for name, one in given.model_fields.items()]
+        places += [
+            ((ANYWHERE, name), one) for name, one in model.model_fields.items() if name != "fields"
+        ]
+        for place, one in places:
+            pending, seen = models_in(one.annotation), set[type[BaseModel]]()
+            while pending:
+                found = pending.pop()
+                if found not in seen:
+                    seen.add(found)
+                    members[found.__name__] = set(found.model_fields)
+                    pending += [
+                        inner
+                        for each in found.model_fields.values()
+                        for inner in models_in(each.annotation)
+                    ]
+            if seen:
+                reached.setdefault(place, set()).update(each.__name__ for each in seen)
+    return reached, members
 
 
 # --- The orchard and its pack ---------------------------------------------------------------------
@@ -251,6 +290,7 @@ def values(*listed: str, ordered: bool = False) -> Json:
     return {"values": [{"value": value} for value in listed], "ordered": ordered}
 
 
+DISCLOSURE = "/fields/disclosure"
 LINK, COVER = "rel:harvests.of", "cov:harvests.of"
 MAPPED = {"concept": "groves:mark", "transform": {"value_map": {"a": "good"}}}
 ENDED: Json = {
@@ -541,6 +581,94 @@ APART = {
 """Why no case changes a member; the function alone is asked of those a release can hold."""
 
 
+MAPPING = {"ConceptMapping", "UnitTransform", "ValueMapTransform"}
+CLAUSES = {
+    *(
+        "AllClause",
+        "AnyClause",
+        "CohortLeaf",
+        "CoveredLeaf",
+        "ExistsLeaf",
+        "IdsLeaf",
+        "KnownClause",
+    ),
+    *("NotClause", "PackLeaf", "Range", "SomeAtLeast", "Step", "UnitKey", "UnknownClause"),
+    "ValueLeaf",
+}
+REACHED = {
+    (ANYWHERE, "curation"): {"CurationStatus"},
+    (ANYWHERE, "provenance"): {"Pipeline", "Provenance"},
+    ("dataset", "data_use"): {"OntologyRef"},
+    ("dataset", "disclosure"): {"Disclosure"},
+    ("dataset", "source"): {"DatasetSource"},
+    ("table", "maps_to"): MAPPING,
+    ("table", "source"): {"ParseSettings", "TableSource"},
+    ("column", "assumed"): {"Assumed"},
+    ("column", "concepts"): {"OntologyRef"},
+    ("column", "derived"): {"Arith", "DateDiff", "UnitConvert", "ValueMap"},
+    ("column", "list_syntax"): {"ListSyntax"},
+    ("column", "maps_to"): MAPPING,
+    ("column", "permissible_values"): {"OntologyRef", "PermissibleValue", "PermissibleValues"},
+    ("column", "range"): {"DeclaredRange"},
+    ("column", "source"): {"ColumnSource"},
+    ("coverage", "parents"): {"Assignment", "DirectCoverage", "GroupedCoverage", "Groups"},
+    ("coverage", "parent_scope"): CLAUSES,
+    ("endpoint", "entry"): {"EntryColumn"},
+    ("endpoint", "event_coding"): {"EventCoding"},
+    ("endpoint", "maps_to"): MAPPING,
+}
+"""The models inside each member, at any depth."""
+SETTINGS_WITHIN = {"Disclosure": "allow_row_ids min_cell_count"}
+"""Each has a member of its own in ``DisclosureChange``."""
+WORDS_WITHIN = {
+    "CurationStatus": "at by evidence inferred status",
+    "DatasetSource": "commit kind location",
+    "OntologyRef": "code label relation system",
+    "ParseSettings": "delimiter encoding format header_row quote skip_rows",
+    "Pipeline": "name version",
+    "Provenance": "citation pipeline source",
+    "TableSource": "kind name original_name parse",
+}
+"""What a member that says nothing of what is counted holds: words too, but a mapping's status."""
+COUNTED_WITHIN = {
+    "AllClause": "all",
+    "AnyClause": "any",
+    "Arith": "args op operator",
+    "Assignment": "group_column parent_columns table",
+    "Assumed": "tokens value",
+    "CohortLeaf": "cohort kind",
+    "ColumnSource": "metadata original_name",
+    "ConceptMapping": "concept transform",
+    "CoveredLeaf": "kind lift scope table via",
+    "DateDiff": "from_ op to units",
+    "DeclaredRange": "max min",
+    "DirectCoverage": "parent_columns scope_columns table",
+    "EntryColumn": "column",
+    "EventCoding": "censored event",
+    "ExistsLeaf": "exclude_self kind lift min_count quantifier table via where",
+    "GroupedCoverage": "assignment groups",
+    "Groups": "covers_all_column group_column scope_columns table",
+    "IdsLeaf": "ids kind",
+    "KnownClause": "known",
+    "ListSyntax": "delimiter format",
+    "NotClause": "not_",
+    "PackLeaf": "kind",
+    "PermissibleValue": "concepts label value",
+    "PermissibleValues": "ordered values",
+    "Range": "gt gte lt lte",
+    "SomeAtLeast": "some",
+    "Step": "dir rel",
+    "UnitConvert": "input op units",
+    "UnitKey": "dataset key",
+    "UnitTransform": "unit_from unit_to",
+    "UnknownClause": "unknown",
+    "ValueLeaf": "column kind lift match negate op quantifier range units value values via",
+    "ValueMap": "input map op",
+    "ValueMapTransform": "value_map",
+}
+"""What a member that is counted holds: it is compared whole, so each is told with it."""
+
+
 def worded() -> Case:
     """Every word of every kind, changed at once: what shows nothing together shows nothing
     alone."""
@@ -692,6 +820,19 @@ class Answers:
     refused: dict[str, str] = field(default_factory=dict[str, str])
 
 
+def memberships_refused(store: Store, dataset: str, workers: Workers, floor: int | None) -> bool:
+    """Whether the memberships are withheld under a floor of the server's, asked by themselves."""
+    catalog = Catalog(store, workers=workers, registry=REGISTRY, floor=floor)
+    view = RUNS[MEMBERSHIPS][1]
+    document = {"aibi": "1", "dataset": dataset, "unit": "trees", "views": [view]}
+    document["cohorts"] = {name: COHORTS[name] for name in view["cohorts"]}
+    answer = call(catalog, BY_NAME["run_analysis"], json.dumps({"document": document}).encode())
+    if isinstance(answer, list):
+        assert [str(refusal.code) for refusal in answer] == ["WITHHELD_UNDER_K"]
+        return True
+    return False
+
+
 def asked(store: Store, dataset: str, workers: Workers) -> Answers:
     """Every question's answer. Those of one unit are asked in one document, and each by itself
     where that is refused, since a refusal is of the whole document."""
@@ -809,6 +950,46 @@ def test_every_field_of_the_models_is_sorted() -> None:
     assert changed | WORDS.keys() | APART.keys() == fields_of_the_models()
 
 
+def test_every_member_within_a_field_is_sorted() -> None:
+    """So is one that a model inside a field gains, at any depth, and a model that a field gains."""
+    reached, members = nested_in_the_models()
+    assert reached == REACHED
+    sorts = SETTINGS_WITHIN, WORDS_WITHIN, COUNTED_WITHIN
+    assert sum(map(len, sorts)) == len(members)
+    assert {name: set(held.split()) for sort in sorts for name, held in sort.items()} == members
+    # What only words or settings reach is no counted member's, and the other way about.
+    silent = {*WORDS, *((kind, name) for kind, name in APART if name != "absent")}
+    silent -= {("column", "source")}
+    silent |= {("dataset", "disclosure")}
+    within = {place: names for place, names in reached.items() if place in silent}
+    assert set().union(*within.values()) == {*SETTINGS_WITHIN, *WORDS_WITHIN}
+    told = set().union(*(names for place, names in reached.items() if place not in silent))
+    assert told - {"OntologyRef"} == {*COUNTED_WITHIN}, "a declared value's concepts are both"
+
+
+LATER = "a_later_field"
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_member_that_a_later_version_adds_is_told(pairs: list[Pair], kind: str) -> None:
+    """A field, a member of the envelope, and one of the dataset's settings beside the two that
+    are written out: no model has them yet, so what the function reads of a descriptor is asked."""
+    counted = changes._counted  # pyright: ignore[reportPrivateUsage]
+    [base] = [pair.descriptors[0] for pair in pairs if pair.case.name == "words"]
+    written = next(each for each in base if each.kind == kind).model_dump(mode="json")
+    fields = written["fields"]
+    later = [{**written, LATER: 1}, {**written, "fields": {**fields, LATER: 1}}]
+    if kind == "dataset":
+        settings = {"min_cell_count": K, "allow_row_ids": False}
+        for given, told in ((settings, False), ({**settings, LATER: 1}, True), ({LATER: 1}, True)):
+            other = {**written, "fields": {**fields, "disclosure": given}}
+            assert (counted(json.dumps(other)) != counted(json.dumps(written))) == told, given
+        bare = {**written, "fields": {k: v for k, v in fields.items() if k != "disclosure"}}
+        assert counted(json.dumps(bare)) == counted(json.dumps(written)), "no setting is k's own"
+    for other in later:
+        assert counted(json.dumps(other)) != counted(json.dumps(written))
+
+
 NEVER_SHOWS = {
     ("table", "maps_to"),
     ("table", "time_origin"),
@@ -826,6 +1007,16 @@ def ways(pair: Pair) -> Iterator[tuple[DisclosureChange, Answers, Answers]]:
     was, now = pair.answers
     yield disclosure_between(one, other), was, now
     yield disclosure_between(other, one), now, was
+
+
+def test_nothing_at_all_is_served_otherwise_where_words_alone_changed(pairs: list[Pair]) -> None:
+    """Not only nothing that was hidden: every number and every refusal is the same."""
+    [pair] = [pair for pair in pairs if pair.case.name == "words"]
+    before, after = pair.answers
+    assert before.facts == after.facts
+    assert before.refused == after.refused
+    assert len(before.facts) > 1500
+    assert before.refused
 
 
 def named(found: DisclosureChange) -> set[str]:
@@ -877,6 +1068,32 @@ def test_the_memberships_named_are_those_that_the_analyses_withhold_and_serve(
             assert (LINK in found.memberships.on) == (now and not was), pair.case.name
             assert (LINK in found.memberships.off) == (was and not now), pair.case.name
     assert met >= {(False, False), (True, False), (False, True)}
+
+
+def test_memberships_are_told_of_a_dataset_that_declares_no_count(tmp_path: Path) -> None:
+    """A floor of the server's withholds them all the same, and no draft says what it is."""
+    (tmp_path / "imports").mkdir()
+    store = Store(tmp_path / "data", clock=ticking_clock())
+    workers = Kept()
+    try:
+        World(tmp_path, store).publish("orchard", files())
+        bare = [edit for edit in BASE if edit["op"] == "put" or edit.get("pointer") != DISCLOSURE]
+        assert len(bare) == len(BASE) - 1
+        sides = [curated(store, "orchard", bare)]
+        refused = [[memberships_refused(store, "orchard", workers, k) for k in (None, 2, 3)]]
+        for cardinality in ("one-to-one", "many-to-one"):
+            edits = [linked(cardinality=cardinality)]
+            sides.append(curated(store, "orchard", edits))
+            refused.append(
+                [memberships_refused(store, "orchard", workers, k) for k in (None, 2, 3)]
+            )
+    finally:
+        workers.stop()
+        store.close()
+    served, withheld = [False] * 3, [False, True, True]
+    assert refused == [served, withheld, served]
+    on, off = (disclosure_between(*side).memberships for side in (sides[:2], sides[1:]))
+    assert ((on.on, on.off), (off.on, off.off)) == (([LINK], []), ([], [LINK]))
 
 
 def test_the_columns_of_a_coverage_are_identifiers_while_it_names_them(pairs: list[Pair]) -> None:
