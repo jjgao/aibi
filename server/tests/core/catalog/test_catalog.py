@@ -1,6 +1,7 @@
 """The catalogue's service functions (SPEC §8.1, §8.4, §9.4, §11.1, D273–D277, D279)."""
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, cast
@@ -1003,6 +1004,41 @@ def test_the_standing_caveat_names_units_of_numeric_columns_alone(
     assert "trees.height_m/fields/units" in named
     assert "trees.variety/fields/units" not in named
     assert "harvests.grade/fields/units" not in named
+
+
+def test_the_standing_caveat_ends_with_its_list_and_points_nowhere(
+    world: World, orchard: Orchard
+) -> None:
+    """``harvests.kg`` is an integer column: the caveat counts its missing units, and the
+    curation queue, which lists missing units only for numbers and time offsets (D250), does
+    not (D275)."""
+    world.publish("orchard", orchard())
+    found = _describe(world, dataset="orchard")
+    ids = [t.descriptor["id"] for t in found.tables]
+    ids += [c.id for t in found.tables for c in t.columns]
+    ids += [r["id"] for r in found.relationships]
+    world.curate("orchard", *({"op": "confirm", "descriptor": id} for id in ids))
+    queue = _queue(world, dataset="orchard")
+    queued = {u.descriptor + u.pointer for u in queue.queue.undeclared}
+    for found_again in (
+        _describe(world, dataset="orchard"),
+        _column(world, dataset="orchard", column="harvests.kg"),
+    ):
+        message = next(c for c in found_again.caveats if c.code == "UNCONFIRMED_SEMANTICS").message
+        assert "harvests.kg/fields/units" in _data(message)
+        assert "harvests.kg/fields/units" not in queued
+        written = "".join(s.data if isinstance(s, DataSegment) else s.text for s in message)
+        assert written.endswith(" (undeclared).")
+        assert "queue" not in written
+
+
+def test_the_standing_caveat_counts_what_it_does_not_name(world: World, orchard: Orchard) -> None:
+    world.publish("orchard", orchard())
+    found = _describe(world, dataset="orchard")
+    message = next(c for c in found.caveats if c.code == "UNCONFIRMED_SEMANTICS").message
+    written = "".join(s.data if isinstance(s, DataSegment) else s.text for s in message)
+    assert re.search(r"\), and [1-9][0-9]* more\.$", written), written
+    assert "queue" not in written
 
 
 # --- Packs -------------------------------------------------------------------------------------

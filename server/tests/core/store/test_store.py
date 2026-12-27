@@ -6,6 +6,7 @@ import contextlib
 import shutil
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -223,6 +224,107 @@ def test_a_tool_call_s_pin_released_while_the_store_is_busy_is_dropped_by_housek
         thread.join(30)
     assert store.housekept(30)
     assert store.pinned == {}
+
+
+def _no_housekeeping(monkeypatch: pytest.MonkeyPatch, times: float) -> None:
+    """Make the start of the store's housekeeping thread fail ``times`` times, as where the
+    process can have no more threads."""
+    real = threading.Thread.start
+    failed: list[int] = []
+
+    def start(thread: threading.Thread) -> None:
+        if thread.name == "aibi-store-housekeeping" and len(failed) < times:
+            failed.append(1)
+            raise RuntimeError("can't start new thread, and more that is not logged")
+        real(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+
+
+def _released_while_busy(store: Store, query: Pin) -> None:
+    """Release ``query`` while another thread has the store's lock."""
+    held, done = threading.Event(), threading.Event()
+
+    def busy() -> None:
+        with store.lock:
+            held.set()
+            done.wait(30)
+
+    thread = threading.Thread(target=busy)
+    thread.start()
+    try:
+        assert held.wait(30)
+        query.release()
+    finally:
+        done.set()
+        thread.join(30)
+
+
+def _housekept_without_hanging(store: Store) -> bool:
+    answered: list[bool] = []
+    waiting = threading.Thread(target=lambda: answered.append(store.housekept()), daemon=True)
+    waiting.start()
+    waiting.join(10)
+    assert answered, "housekept() still waits"
+    return answered[0]
+
+
+@pytest.mark.parametrize("again", ["housekept", "release", "never"])
+def test_a_housekeeping_thread_that_cannot_start_leaves_the_releases_to_the_next_try(
+    store: Store,
+    imported: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    again: str,
+) -> None:
+    """The release raises nothing, nothing waits for a thread that is not there, the pins stay
+    counted and the redaction they hold off is not reported done; the next release, and
+    ``housekept``, which an erasure asks first, start the thread again (D300). The fixture's
+    ``close`` raises nothing, with a thread to join or without."""
+    _no_housekeeping(monkeypatch, float("inf") if again == "never" else 1)
+    query = store.pin(background=True)
+    query.manifest(imported)
+    pinned = dict(store.pinned)
+    with store.db.transaction() as db:
+        request = store.request_redaction(db, "lib", Terms(["nobody"]), [imported])
+    _released_while_busy(store, query)
+    assert [r.getMessage() for r in caplog.records] == [
+        "starting housekeeping failed: RuntimeError"
+    ]
+    assert store.pinned == pinned
+    assert not store.redacted([request])
+    if again == "never":
+        assert not _housekept_without_hanging(store)
+        with store.pin(background=True):
+            pass
+        assert not _housekept_without_hanging(store)
+        assert store.pinned == pinned
+        assert not store.redacted([request])
+        return
+    if again == "release":  # by itself: nothing asks ``housekept``
+        with store.pin(background=True):
+            pass
+        until = time.monotonic() + 30
+        while not store.redacted([request]) and time.monotonic() < until:
+            time.sleep(0.01)
+    else:
+        assert _housekept_without_hanging(store)
+    assert store.pinned == {}
+    assert store.redacted([request])
+
+
+def test_what_a_release_freed_is_swept_once_a_thread_can_start(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pin is dropped at once, the lock being free; the blob that nothing live references is
+    not forgotten because the thread that sweeps could not be started (D300)."""
+    _no_housekeeping(monkeypatch, 1)
+    with store.pin(background=True) as query:
+        left = store.blobs.put(b"left by a call", query)
+    assert store.pinned == {}
+    assert store.blobs.exists(left)
+    assert _housekept_without_hanging(store)
+    assert not store.blobs.exists(left)
 
 
 def test_a_second_process_cannot_open_the_store(tmp_path: Path) -> None:

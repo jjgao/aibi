@@ -3,6 +3,7 @@ change no release until an operator accepts one in a draft, and the queue lists 
 curate, without cell values."""
 
 import threading
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -12,9 +13,15 @@ from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.limits import MAX_OPEN_PROPOSALS, MAX_PROPOSAL_BYTES
 from aibi.core.store import proposals as queue_module
+from aibi.core.store import redaction
 from aibi.core.store import sessions as sessions_module
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.proposals import curation_queue, propose_descriptor, reject_proposal
+from aibi.core.store.proposals import (
+    curation_queue,
+    propose_descriptor,
+    reject_proposal,
+    reject_proposals,
+)
 from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sessions import change, discard, open_session, publish
 from aibi.core.store.store import Store, StoreRefused
@@ -497,6 +504,121 @@ def test_a_change_runs_the_pack_checks_on_what_it_changes_and_publish_on_everyth
     draft = change(store, "lib", opened.handle, opened.draft, _set_definition("Readers"), ADA)
     publish(store, "lib", opened.handle, draft, ADA)
     assert seen == [({"members"}, WRITE_STEPS_MAX), (None, WRITE_STEPS_MAX)]
+
+
+# --- A rejection takes no pin (D248) -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Accepted:
+    """An open session whose draft holds one accepted proposal, ``held``, and another open
+    proposal by another agent, ``other``."""
+
+    held: int
+    other: int
+    handle: str
+    draft: str
+
+
+def _accepted(store: Store) -> _Accepted:
+    held = propose_descriptor(store, "lib", proposal(), AGENT)
+    other = propose_descriptor(store, "lib", proposal(value="Readers"), "agent:other")
+    opened = open_session(store, "lib", ADA)
+    draft = change(store, "lib", opened.handle, opened.draft, accept(held), ADA)
+    return _Accepted(held, other, opened.handle, draft)
+
+
+def _reject(store: Store, found: _Accepted, by_proposer: bool) -> None:
+    """Reject ``other``; by proposer, every agent's but what the draft holds."""
+    if by_proposer:
+        assert reject_proposals(store, "lib", ADA, kind="agent") == (1, 1)
+    else:
+        reject_proposal(store, "lib", found.other, ADA)
+
+
+@pytest.mark.parametrize("by_proposer", [False, True])
+def test_a_rejection_runs_no_redaction(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch, by_proposer: bool
+) -> None:
+    """A redaction that nothing holds off and nothing has run yet, as between an erasure's
+    commit and its run: a rejection neither runs it nor hands it to housekeeping."""
+    found = _accepted(store)
+    with store.db.transaction() as db:
+        store.request_redaction(db, "lib", Terms(["m-17"]), [])
+    ran: list[str] = []
+    monkeypatch.setattr(redaction, "redact", lambda db, dataset, terms: ran.append(dataset))
+    _reject(store, found, by_proposer)
+    with pytest.raises(StoreRefused) as refused:
+        reject_proposal(store, "lib", found.held, ADA)
+    assert refused.value.refusal.code == "CONFLICT"
+    assert (status(store, found.held), status(store, found.other)) == ("open", "rejected")
+    assert store.housekept(timeout=30)
+    assert ran == []
+    assert store.waiting_redactions("lib")
+
+
+@pytest.mark.parametrize("by_proposer", [False, True])
+def test_a_redaction_that_waits_for_another_s_pin_runs_when_that_pin_is_released(
+    store: Store, imported: str, by_proposer: bool
+) -> None:
+    found = _accepted(store)
+    with store.pin() as reading:
+        reading.manifest(imported)
+        with store.db.transaction() as db:
+            store.request_redaction(db, "lib", Terms(["m-17"]), [imported])
+        _reject(store, found, by_proposer)
+        assert (status(store, found.held), status(store, found.other)) == ("open", "rejected")
+        assert store.waiting_redactions("lib")
+    assert store.waiting_redactions("lib") == []
+
+
+@pytest.mark.parametrize("by_proposer", [False, True])
+def test_a_rejection_s_check_and_decision_are_one_step(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch, by_proposer: bool
+) -> None:
+    """A change that accepts the proposal, started between the rejection's reading of what the
+    draft holds and its decision, waits for the rejection and finds the proposal decided."""
+    found = _accepted(store)
+    real = queue_module.holding
+    started: list[threading.Thread] = []
+    refused: list[EditRefused] = []
+    accepted: list[str] = []
+
+    def accepting() -> None:
+        try:
+            edits = accept(found.other)
+            accepted.append(change(store, "lib", found.handle, found.draft, edits, ADA))
+        except EditRefused as error:
+            refused.append(error)
+
+    def racing(*given: Any, **named: Any) -> set[int]:
+        held = real(*given, **named)
+        if not started:
+            started.append(threading.Thread(target=accepting))
+            started[0].start()
+            started[0].join(timeout=1)
+        return held
+
+    with monkeypatch.context() as patched:
+        patched.setattr(queue_module, "holding", racing)
+        _reject(store, found, by_proposer)
+    started[0].join(timeout=30)
+    assert not started[0].is_alive()
+    assert (accepted, len(refused)) == ([], 1)
+    assert status(store, found.other) == "rejected"
+    assert store.resolve("lib", "draft").manifest == found.draft
+
+
+def test_the_guard_sees_a_pin_released_within_a_transaction(
+    store: Store, imported: str, pins_released_in_a_transaction: list[str]
+) -> None:
+    with store.db.transaction(), store.pin(background=True):
+        pass
+    assert len(pins_released_in_a_transaction) == 1
+    pins_released_in_a_transaction.clear()
+    with store.pin(), store.db.transaction():
+        pass
+    assert pins_released_in_a_transaction == []
 
 
 # --- The queue under concurrent changes, and its size ------------------------------------------

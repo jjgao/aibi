@@ -710,7 +710,10 @@ class Store:
         """Release the pins ``held`` counts for a tool call (D300): at once if the store's lock
         is free, and in the housekeeping thread otherwise, which then sweeps and runs waiting
         redactions, and the vacuum after them (``released``), so that the call never waits on
-        them. Holding a pin a little longer only keeps its blobs and holds off a redaction."""
+        them. Holding a pin a little longer only keeps its blobs and holds off a redaction. A
+        thread that cannot be started is logged, and the releases wait for the next release of a
+        tool call's pin, or the next ``housekept``, which tries again; the call is answered as
+        before."""
         freed: list[str] = []
         if self.lock.acquire(blocking=False):
             try:
@@ -721,21 +724,37 @@ class Store:
             if self._closing:
                 return
             self._releases.append((held, freed))
-            if self._housekeeper is None:
-                self._housekeeper = threading.Thread(
-                    target=self._housekeep, name="aibi-store-housekeeping", daemon=True
-                )
-                self._housekeeper.start()
+            self._start_housekeeping()
             self._housekeeping.notify_all()
+
+    def _start_housekeeping(self) -> None:
+        # Called with ``_housekeeping`` held.
+        if self._housekeeper is not None:
+            return
+        thread = threading.Thread(
+            target=self._housekeep, name="aibi-store-housekeeping", daemon=True
+        )
+        try:
+            thread.start()
+        except RuntimeError as error:  # no thread to be had
+            _log.warning("starting housekeeping failed: %s", type(error).__name__)
+        else:
+            self._housekeeper = thread
 
     def housekept(self, timeout: float | None = None) -> bool:
         """Wait until the housekeeping thread has done what released pins handed it, or the
-        store is closing; whether it had within ``timeout`` seconds."""
+        store is closing; whether it had within ``timeout`` seconds. With releases waiting and no
+        thread to do them (one could not be started), it tries once to start it, and answers
+        ``False`` at once where that fails."""
+
+        def done() -> bool:
+            return not self._housekeeping_busy and (not self._releases or self._closing)
+
         with self._housekeeping:
-            return self._housekeeping.wait_for(
-                lambda: not self._housekeeping_busy and (not self._releases or self._closing),
-                timeout,
-            )
+            if not done():
+                self._start_housekeeping()
+            self._housekeeping.wait_for(lambda: done() or self._housekeeper is None, timeout)
+            return done()
 
     def _housekeep(self) -> None:
         while True:

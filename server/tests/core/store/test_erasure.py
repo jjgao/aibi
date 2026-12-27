@@ -646,6 +646,50 @@ def test_a_redaction_is_recorded_with_the_withdrawal_it_follows(
     assert len(store.waiting_redactions("lib")) == 1
 
 
+def test_an_erasure_neither_waits_for_housekeeping_that_cannot_start_nor_says_it_redacted(
+    store: Store, library: Library, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tool call's pin on the release with the person, released while the store was busy,
+    stays counted where no thread can be had: the erasure goes on, and answers that the
+    redaction has not run (D300)."""
+    real = threading.Thread.start
+
+    def start(thread: threading.Thread) -> None:
+        if thread.name == "aibi-store-housekeeping":
+            raise RuntimeError("can't start new thread")
+        real(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    query = store.pin(background=True)
+    query.manifest(imported)
+    _without_the_member(store, library)
+    held, done = threading.Event(), threading.Event()
+
+    def busy() -> None:
+        with store.lock:
+            held.set()
+            done.wait(30)
+
+    holder = threading.Thread(target=busy)
+    holder.start()
+    try:
+        assert held.wait(30)
+        query.release()
+    finally:
+        done.set()
+        holder.join(30)
+    erased: list[Erased] = []
+    erasing = threading.Thread(
+        target=lambda: erased.append(erase(store, "lib", "members", [KEY], "operator:ada")),
+        daemon=True,
+    )
+    erasing.start()
+    erasing.join(30)
+    assert erased, "the erasure still waits"
+    assert not erased[0].redacted
+    assert store.waiting_redactions("lib")
+
+
 def test_a_proposal_already_rejected_is_redacted_too(
     store: Store, library: Library, imported: str
 ) -> None:

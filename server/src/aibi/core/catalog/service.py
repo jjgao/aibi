@@ -296,7 +296,7 @@ def _unconfirmed(reads: Sequence[tuple[str, str, str]], affects: Sequence[str]) 
         message.extend((data(descriptor + pointer), text(f" ({status})")))
     if len(reads) > LISTED:
         message.append(text(f", and {len(reads) - LISTED} more"))
-    message.append(text(". The curation queue lists every one."))
+    message.append(text("."))
     return _caveat(CaveatCode.UNCONFIRMED_SEMANTICS, message, affects)
 
 
