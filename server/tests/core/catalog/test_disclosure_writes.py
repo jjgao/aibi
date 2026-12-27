@@ -154,7 +154,11 @@ WITHIN: list[Case] = [
     within("another header row", read_as("leaves", header_row=1)),
     within("a row skipped", read_as("leaves", skip_rows=1)),
     within("another delimiter", read_as("codes", delimiter=";")),
-    within("another format", read_as("codes", format="tsv", delimiter="\t")),
+    within(
+        "another format alone",
+        read_as("codes", format="tsv", delimiter="\t"),
+        first=[read_as("codes", delimiter="\t")],
+    ),
     within(
         "a source of another kind",
         set_("beds_beds", "source", {"kind": "database", "name": "b", "original_name": "Bed"}),
