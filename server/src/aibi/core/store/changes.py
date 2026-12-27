@@ -387,8 +387,8 @@ def _notes(store: Store, manifest: Manifest) -> list[JsonValue]:
 # --- Disclosure -----------------------------------------------------------------------------------
 
 
-_DESCRIBING = frozenset({"id", "kind", "version", "label", "definition", "provenance", "curation"})
-"""The members of any descriptor that name or describe it and that nothing is counted by."""
+_DESCRIBING = frozenset({"version", "label", "definition", "provenance", "curation"})
+"""The members of any descriptor that describe it and that nothing is counted by."""
 _SETTINGS_OR_WORDS: Mapping[str, frozenset[str]] = {
     "dataset": frozenset(
         {

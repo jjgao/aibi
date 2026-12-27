@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from tests.core.catalog.world import ADA, World, ticking_clock
 from tests.core.surfaces import mask, surfaces
 
@@ -939,6 +939,33 @@ def test_a_mapping_s_status_is_told_and_no_other_s(pairs: list[Pair]) -> None:
         other = rewritten(mapped, "harvests.grade", curation={pointer: proposed})
         found = disclosure_between(other, mapped)
         assert found.counting == (["harvests.grade"] if told else [])
+    another = {**proposed, "status": "asserted", "by": "operator:another"}
+    given = rewritten(mapped, "harvests.grade", curation={"/fields/maps_to": another})
+    assert given != list(mapped)
+    assert disclosure_between(given, mapped).counting == [], "asserted by whom is not told"
+
+
+def test_a_field_that_a_session_changes_with_others_is_told_by_itself(pairs: list[Pair]) -> None:
+    """An endpoint's table, and a mapping whose status stays. A relationship's child and role and a
+    coverage's relationship are in the descriptor's id, so a change of them is another one."""
+    base = next(pair.descriptors[0] for pair in pairs if pair.case.name == "words")
+    mappings = [{**MAPPED, "transform": {"value_map": {one: "good"}}} for one in ("a", "b")]
+    of_no_values = [{"concept": f"groves:{one}"} for one in ("start", "end")]
+    for identifier, name, one, two in (
+        ("ep:felled", "table", "trees", "harvests"),
+        ("ep:felled", "maps_to", *of_no_values),
+        ("trees", "maps_to", *of_no_values),
+        ("harvests.grade", "maps_to", *mappings),
+    ):
+        given, other = (rewritten(base, identifier, **{name: value}) for value in (one, two))
+        assert disclosure_between(given, other).counting == [identifier], (identifier, name)
+    for identifier, name, value in (
+        (LINK, "child_table", "twins"),
+        (LINK, "role", "another"),
+        (COVER, "relationship", "rel:twins.of"),
+    ):
+        with pytest.raises(ValidationError):
+            rewritten(base, identifier, **{name: value})
 
 
 def test_values_that_python_calls_equal_are_told_apart(pairs: list[Pair]) -> None:
