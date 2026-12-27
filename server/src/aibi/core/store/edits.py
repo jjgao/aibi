@@ -21,7 +21,9 @@ tombstone it lifts, which is the latest import's (D240), since re-import compare
   re-import changes;
 - ``accept`` applies an open proposal as the operator's: its value or its removal, for a field
   or a whole descriptor, with the evidence ``Proposal <id>``, never the proposer's name or its
-  own rationale, which stay in the proposals table that erasure redacts (D248).
+  own rationale, which stay in the proposals table that erasure redacts (D248); an edit that
+  names what the proposal proposed when it was shown (``content_of``) applies nothing else
+  (D466).
 
 Re-adding a tombstoned field or descriptor lifts its tombstone; re-creating a descriptor by
 ``put`` turns each inference of its tombstone for a field the new descriptor leaves out into a
@@ -32,6 +34,7 @@ valid release. Every descriptor an edit touched is validated by its model, its p
 caller's.
 """
 
+import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -51,7 +54,7 @@ from aibi.core.schema.descriptors import RELEASE_KINDS, Descriptor
 from aibi.core.schema.jsonio import JsonError, canonical, escape_token, pointer
 from aibi.core.schema.loading import load_descriptor
 from aibi.core.schema.output import Segment, data, text
-from aibi.core.schema.refusals import Refusal, RefusalCode, finish_refusals
+from aibi.core.schema.refusals import Limit, Refusal, RefusalCode, finish_refusals
 from aibi.core.store.appdb import StoredProposal
 from aibi.core.store.tombstones import Tombstone, ordered
 
@@ -82,6 +85,44 @@ class Applied:
 def _refused(code: RefusalCode, where: Where, *message: Segment | str) -> EditRefused:
     segments = [text(part) if isinstance(part, str) else part for part in message]
     return EditRefused([Refusal(code=code, path=pointer(where), message=segments)])
+
+
+def content_of(proposal: StoredProposal) -> str:
+    """What names a proposal's content (D466): ``sha256:`` of the RFC 8785 bytes of its descriptor,
+    pointer, value and removal, all that an accept of it writes from.
+
+    The object is written a member at a time: a stored value may be nested as deep as JSON is read
+    (``MAX_DEPTH``), and an object around it would be one level more. Such a value has its content
+    too, and is refused for what a release cannot hold (``_Draft._validated``)."""
+    proposed: Json = {
+        "descriptor": proposal.descriptor,
+        "pointer": proposal.pointer,
+        "remove": proposal.remove,
+        "value": proposal.value,
+    }
+    written = b",".join(canonical(name) + b":" + canonical(proposed[name]) for name in proposed)
+    return _sha256(b"{" + written + b"}")
+
+
+def edits_content(edits: Sequence[Edit]) -> str:
+    """What names the edits of a change (D466): ``sha256:`` of the RFC 8785 bytes of the list of
+    them, each without the members that are left at their defaults. ``edits`` are a request's, or
+    an accept, so they are not nested deeper than a request is read."""
+    written: JsonValue = [edit.model_dump(mode="json", exclude_defaults=True) for edit in edits]
+    return _sha256(canonical(written))
+
+
+def _sha256(written: bytes) -> str:
+    return "sha256:" + hashlib.sha256(written).hexdigest()
+
+
+def unknown_proposal(where: Where, number: int) -> EditRefused:
+    """The refusal of an accept of a proposal that is not open, or that the draft holds accepted."""
+    return _refused(
+        RefusalCode.UNKNOWN_PROPOSAL,
+        where,
+        f"No open proposal of the dataset has the id {number}, or the draft accepted it",
+    )
 
 
 def _tokens(written: str) -> list[str]:
@@ -378,13 +419,18 @@ class _Draft:
         self.removed.add(identifier)
         self.touched.add((identifier, ""))
 
-    def accept(self, where: Where, proposal: StoredProposal | None, number: int) -> None:
+    def accept(
+        self, where: Where, proposal: StoredProposal | None, number: int, content: str | None
+    ) -> None:
         at = (*where, "proposal")
         if proposal is None:
+            raise unknown_proposal(at, number)
+        if content is not None and content != content_of(proposal):
             raise _refused(
-                RefusalCode.UNKNOWN_PROPOSAL,
-                at,
-                f"No open proposal of the dataset has the id {number}, or the draft accepted it",
+                RefusalCode.CONFLICT,
+                (*where, "content"),
+                "The proposal does not propose what was shown: it was rewritten since; read it "
+                "again",
             )
         if proposal.id in self.accepted:
             raise _refused(RefusalCode.CONFLICT, at, "The change accepts the proposal twice")
@@ -448,15 +494,21 @@ class _Draft:
     def _validated(
         self, identifier: str, written: Json, root: str, refusals: list[Refusal]
     ) -> Descriptor | None:
+        """The descriptor of a release, or none and why. A release holds its descriptors in a list,
+        one level of nesting that the descriptor cannot take: what the list could not hold is
+        refused here, for a proposal as for a change of a draft (D466)."""
         prefix = f"/{root}/{escape_token(identifier)}"
         try:
-            source = canonical(written)
+            source = canonical([written])[1:-1]
         except JsonError as error:
             refusals.append(
                 Refusal(
                     code=RefusalCode(error.code),
-                    path=prefix + (error.pointer or ""),
+                    path=prefix + (error.pointer or "").removeprefix("/0"),
                     message=[text(error.message)],
+                    limit=None
+                    if error.limit is None
+                    else Limit(name=error.limit[0], max=error.limit[1]),
                 )
             )
             return None
@@ -570,6 +622,7 @@ def apply(
             where,
             proposals.get(cast(Accept, edit).proposal),
             cast(Accept, edit).proposal,
+            cast(Accept, edit).content,
         ),
     }
     for index, edit in enumerate(edits):
@@ -595,8 +648,11 @@ __all__ = [
     "Applied",
     "EditRefused",
     "apply",
+    "content_of",
     "curated_pointers",
+    "edits_content",
     "holds",
     "propose",
     "remove_field",
+    "unknown_proposal",
 ]

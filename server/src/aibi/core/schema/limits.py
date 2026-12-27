@@ -233,6 +233,8 @@ QUEUE_ITEMS = "queue_items"
 """Items of one curation queue (D250)."""
 QUEUE_BYTES = "queue_bytes"
 """Bytes of the items of one curation queue, in JSON (D250)."""
+CHANGES_BYTES = "changes_bytes"
+"""Bytes of the answer that says what accepting one proposal changes, in JSON (D466)."""
 EXTENSION_STEPS = "extension_steps"
 """Steps of evaluating one extension object against its pack's schema (D247)."""
 PACK_LEAVES = "pack_leaves"
@@ -269,7 +271,8 @@ MAX_CHANGES_ITEMS = 5_000
 MAX_CHANGES_BYTES = 6 * 2**20
 """Bytes of one page of a draft's changes in JSON, its table ids included, less than the 8 MiB the
 web client reads; a page holds one item at least, and a change larger than this alone is sent
-without its values, with its size (D463)."""
+without its values, with its size (D463). What accepting one proposal changes has no pages, and an
+answer of more bytes than these is refused (D466)."""
 
 REQUEST_BYTES = "request_bytes"
 """Bytes of one request body over HTTP; an upload's are bounded by ``import_bytes`` instead
@@ -286,6 +289,11 @@ TOKEN_FAILURES = "token_failures"
 """Operator requests a client makes with a missing or wrong curator token, per minute (D259)."""
 CONCURRENT_IMPORTS = "concurrent_imports"
 """Uploads, imports, re-imports and erasures that run at once in the server (D266)."""
+CONCURRENT_PREVIEWS = "concurrent_previews"
+"""Previews of what accepting a proposal would change that are worked out at once in the server
+(D466)."""
+MAX_CONCURRENT_PREVIEWS = 1
+"""One: a preview runs the packs' schemas, seconds of a processor, for a read that holds no slot."""
 UPLOAD_IDLE_SECONDS = "upload_idle_seconds"
 """Seconds an upload, or any request's body (a JSON body, a tool call's), may send nothing before
 it is refused, freeing its place (D266, D278)."""
@@ -458,6 +466,7 @@ __all__ = [
     "ARCHIVE_MEMBERS",
     "ARCHIVE_RATIO",
     "ASSET_REQUESTS",
+    "CHANGES_BYTES",
     "CHANGE_EDITS",
     "CLAUSES",
     "CLAUSE_DEPTH",
@@ -466,6 +475,7 @@ __all__ = [
     "COHORTS",
     "COHORT_REFERENCES",
     "CONCURRENT_IMPORTS",
+    "CONCURRENT_PREVIEWS",
     "CONSTANT_CHARACTERS",
     "COX_PARAMETERS",
     "CURVE_STEPS",
@@ -500,6 +510,7 @@ __all__ = [
     "MAX_COHORTS",
     "MAX_COHORT_REFERENCES",
     "MAX_COLUMNS",
+    "MAX_CONCURRENT_PREVIEWS",
     "MAX_CURVE_STEPS",
     "MAX_DATASETS",
     "MAX_DEPTH",

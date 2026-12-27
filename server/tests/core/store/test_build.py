@@ -6,7 +6,16 @@ from typing import Any
 import pytest
 
 from aibi.core.engine import build
-from aibi.core.store.build import BuildRefused, Built, Layout, read_descriptors
+from aibi.core.store import statistics
+from aibi.core.store.build import (
+    BuildRefused,
+    Built,
+    Layout,
+    Remade,
+    change_release,
+    read_descriptors,
+    remade,
+)
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.sources import TextSource, TypedSource
 from aibi.core.store.store import Store
@@ -67,6 +76,83 @@ def test_a_change_that_does_not_affect_parsing_reuses_every_blob(
     assert built.manifest.hash != imported  # the descriptors differ
     stored = read_descriptors(store.blobs.read(built.manifest.descriptors))
     assert [d.label for d in stored if d.id == "members"] == ["Library members"]
+
+
+def _counted(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The rows of each table whose statistics are counted from its cells."""
+    rows: list[int] = []
+    real = statistics.table_statistics
+
+    def counting(n: int, *given: Any) -> Any:
+        rows.append(n)
+        return real(n, *given)
+
+    monkeypatch.setattr(statistics, "table_statistics", counting)
+    return rows
+
+
+def _with(descriptors: list[Any], id_: str, **fields: Any) -> list[Any]:
+    """The descriptors, with the fields of one changed."""
+    found: list[Any] = []
+    for descriptor in descriptors:
+        if descriptor.id == id_:
+            written = descriptor.model_dump(mode="json")
+            written["fields"] |= fields
+            entry = next(iter(written["curation"].values()))
+            written["curation"] |= {f"/fields/{name}": entry for name in fields}
+            descriptor = type(descriptor).model_validate(written)
+        found.append(descriptor)
+    return found
+
+
+def test_only_the_statistics_that_a_change_may_move_are_counted_again(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The others are the base's: counting reads every cell of a table."""
+    before = list(store.descriptors(imported))
+    counted = _counted(monkeypatch)
+    _change(store, imported, _with(before, "books", grain="A book"))
+    assert counted == []
+    manifest = store.manifest(imported)
+    assert manifest.statistics is not None
+    kept = statistics.decode(store.blobs.read(manifest.statistics))
+    _change(store, imported, _with(before, "books.title", identifier=True))
+    assert counted == [kept["books"]["n_rows"]]
+
+
+def test_a_base_without_statistics_or_without_a_report_has_them_made(
+    store: Store, imported: str
+) -> None:
+    """A release that keeps no totals and no notes: whatever is asked of either is made again, and
+    ``remade`` says so."""
+    whole = store.manifest(imported)
+    before = store.descriptors(imported)
+    assuming = _with(list(before), "books.genre", assumed={"tokens": ["cs"], "value": "other"})
+    base = _change(store, imported, assuming).manifest
+    after = _with(assuming, "books", grain="A book")
+    kept = remade(base, assuming, after)
+    assert (kept.rebuilds, kept.statistics, kept.report) == ((), (), False)
+
+    def built(given: Manifest, *descriptors: list[Any]) -> tuple[Remade, Built]:
+        with store.pin() as pin:
+            pin.manifest(base.hash)
+            made = change_release(store.blobs, given, *descriptors, holder=pin)
+        return remade(given, *descriptors), made
+
+    again, found = built(base.model_copy(update={"statistics": None}), assuming, after)
+    assert (again.rebuilds, again.statistics) == ((), ("books", "loans", "members"))
+    assert found.manifest.statistics is not None
+    # The total of the assumed cells is not in the cells: the note's goes with the statistics.
+    assert again.report
+    assert found.manifest.report != base.report
+    again, found = built(base.model_copy(update={"report": None}), assuming, after)
+    assert (again.rebuilds, again.statistics, again.report) == ((), (), True)
+    assert found.manifest.report is not None
+    # Without an assumption there is no note to make.
+    bare = whole.model_copy(update={"statistics": None, "report": None})
+    again, found = built(bare, list(before), _with(list(before), "books", grain="A book"))
+    assert (again.statistics, again.report) == (("books", "loans", "members"), False)
+    assert (found.manifest.statistics, found.manifest.report) == (whole.statistics, None)
 
 
 def test_a_units_change_rebuilds_the_derivations_that_read_them(

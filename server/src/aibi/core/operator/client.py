@@ -2,14 +2,14 @@
 
 ``OperatorClient`` sends each operation to the router with the curator token as a bearer token and
 the operator's name in ``Aibi-Operator``, over an ``httpx.Client`` its caller configures (the CLI's
-takes no proxy from the environment, follows no redirect and verifies TLS). Dataset and
-descriptor ids are percent-encoded into paths; handles and erasure keys travel in bodies only.
-Every answer is read with the bounded JSON parser and the output models, but a page of a draft's
-changes, which holds whole values of many descriptors: the server bounds it in bytes (D463), and it
-can hold more JSON values, nested deeper, than the parser allows a document. A refusal is raised as
-``Refused``, with the status and every refusal, and anything that is not the router's answer, a
-server that cannot be reached, or an answer that cannot be read (any ``httpx.HTTPError``, a body
-that fails to decode included), as ``Unreachable``. Requests ask for no content coding
+takes no proxy from the environment, follows no redirect and verifies TLS). Dataset and descriptor
+ids are percent-encoded into paths; handles and erasure keys travel in bodies only. Every answer is
+read with the bounded JSON parser and the output models, but a page of a draft's changes and what an
+accept would change, which hold whole values of many members: the server bounds each in bytes (D463,
+D466), and it can hold more JSON values, nested deeper, than the parser allows a document. A refusal
+is raised as ``Refused``, with the status and every refusal, and anything that is not the router's
+answer, a server that cannot be reached, or an answer that cannot be read (any ``httpx.HTTPError``,
+a body that fails to decode included), as ``Unreachable``. Requests ask for no content coding
 (``Accept-Encoding: identity``). Reads time out after 120 seconds; changes wait for their answer
 without a read timeout, since an import can take minutes (D225).
 """
@@ -27,6 +27,7 @@ from aibi.core.operator.auth import OPERATOR_HEADER, encode_operator
 from aibi.core.schema.curation import CurationQueue
 from aibi.core.schema.jsonio import JsonError, parse_json
 from aibi.core.schema.operator import (
+    AcceptPreview,
     Datasets,
     DatasetState,
     DescriptorShown,
@@ -212,6 +213,14 @@ class OperatorClient:
         )
         return self._read(response, DraftChanges, unbounded_json)
 
+    def preview(self, dataset: str, draft: str, proposal: int) -> Answer[AcceptPreview]:
+        """What accepting ``proposal`` into the open session's draft would change (D466)."""
+        path = self._dataset(dataset, "session", "proposals", str(proposal))
+        response = self._send(
+            "GET", path, params={"draft": draft}, headers=self._headers, timeout=READ_TIMEOUT
+        )
+        return self._read(response, AcceptPreview, unbounded_json)
+
     # --- Uploads and imports ---
 
     def upload(self, dataset: str, file: Path) -> Answer[Uploaded]:
@@ -305,26 +314,33 @@ class OperatorClient:
         return self._post(self._dataset(dataset, "session", "take-over"), {}, SessionOpened)
 
     def change(
-        self, dataset: str, handle: str, expected: str, edits: Sequence[JsonValue]
+        self,
+        dataset: str,
+        handle: str,
+        expected: str,
+        edits: Sequence[JsonValue],
+        *,
+        state: str | None = None,
     ) -> Answer[DraftChanged]:
-        body: dict[str, JsonValue] = {"handle": handle, "expected": expected, "edits": list(edits)}
+        body = self._given(handle, expected, state)
+        body["edits"] = list(edits)
         return self._post(self._dataset(dataset, "session", "change"), body, DraftChanged)
 
     @staticmethod
-    def _ending(handle: str, expected: str, state: str | None) -> dict[str, JsonValue]:
+    def _given(handle: str, expected: str, state: str | None) -> dict[str, JsonValue]:
         given: dict[str, JsonValue] = {"handle": handle, "expected": expected}
         return given if state is None else {**given, "state": state}
 
     def publish(
         self, dataset: str, handle: str, expected: str, *, state: str | None = None
     ) -> Answer[SessionPublishedOut]:
-        body = self._ending(handle, expected, state)
+        body = self._given(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "publish"), body, SessionPublishedOut)
 
     def discard(
         self, dataset: str, handle: str, expected: str, *, state: str | None = None
     ) -> Answer[SessionEnded]:
-        body = self._ending(handle, expected, state)
+        body = self._given(handle, expected, state)
         return self._post(self._dataset(dataset, "session", "discard"), body, SessionEnded)
 
 

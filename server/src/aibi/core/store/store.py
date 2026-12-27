@@ -98,7 +98,6 @@ from aibi.core.store.derivations import (
     IssuanceRecord,
     stamp,
 )
-from aibi.core.store.gate import Mode
 from aibi.core.store.manifest import Manifest, hex_of
 from aibi.core.store.sources import RawSource
 from aibi.core.store.tables import TableSource
@@ -390,7 +389,7 @@ class Store:
         descriptors: Sequence[Descriptor],
         *,
         tombstones: Iterable[Tombstone] | None = None,
-        gate_mode: Mode | None = "change",
+        gate_mode: Literal["change"] | None = "change",
     ) -> Built:
         """Build a release from ``base`` with new descriptors, through the gate in change mode;
         its blobs stay pinned, and so do the base's. The base's tombstones are kept unless

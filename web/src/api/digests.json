@@ -1,7 +1,11 @@
 {
-  "why": "A digest an operator's request takes, which its page took from a response: the draft a session was shown at, and the state the draft's changes were listed at.",
+  "why": "A digest an operator's request takes, which its page took from a response: the draft a session was shown at, the state the draft's changes were listed at, the content a proposal was shown with, what named the edits that were shown, and the release that was shown as the latest.",
   "positions": [
+    "Accept.content",
+    "OpenRequest.release",
+    "SessionChange.edits_content",
     "SessionChange.expected",
+    "SessionChange.state",
     "SessionEnd.expected",
     "SessionEnd.state",
     "TakeOver.expected",
@@ -10,7 +14,11 @@
     "query:state"
   ],
   "from": {
+    "Accept.content": null,
+    "OpenRequest.release": null,
+    "SessionChange.edits_content": null,
     "SessionChange.expected": null,
+    "SessionChange.state": null,
     "SessionEnd.expected": {
       "operation": "session_changes",
       "path": "",
@@ -35,7 +43,11 @@
     "query:state": null
   },
   "until": {
+    "Accept.content": "a screen accepts a proposal (M5.5): the content that the preview shown gave (D466)",
+    "OpenRequest.release": "a screen opens a session (M5.5): the manifest of the release shown as the latest (D466)",
+    "SessionChange.edits_content": "a screen changes a draft (M5.5): what named the edits that its preview worked out (D466)",
     "SessionChange.expected": "a screen changes a draft (M5.5): the held session's draft",
+    "SessionChange.state": "a screen changes a draft (M5.5): the state that the preview shown was worked out at (D466)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }

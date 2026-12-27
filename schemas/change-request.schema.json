@@ -2,8 +2,13 @@
   "$defs": {
     "Accept": {
       "additionalProperties": false,
-      "description": "Apply an open proposal to the draft (D248).",
+      "description": "Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of\nthe proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal\nproposes something else now, since an erasure rewrites one that names the person (D466).",
       "properties": {
+        "content": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Content",
+          "type": "string"
+        },
         "op": {
           "const": "accept",
           "title": "Op",

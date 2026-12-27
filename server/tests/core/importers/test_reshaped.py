@@ -10,6 +10,7 @@ from typing import Any, ClassVar, cast
 
 import pytest
 from pydantic import TypeAdapter
+from tests.core.store.desk import moved
 
 from aibi.core.engine.evaluate import evaluate
 from aibi.core.engine.queries import run_cohorts
@@ -23,9 +24,9 @@ from aibi.core.schema.loading import load_document
 from aibi.core.schema.pack_api import ImportResult, cell_digest
 from aibi.core.store import statistics
 from aibi.core.store.build import Layout
-from aibi.core.store.changes import draft_changes
+from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.sessions import change, open_session, publish
+from aibi.core.store.sessions import change, discard, open_session, publish, take_over
 from aibi.core.store.sources import SourceValue, TextSource, TypedSource
 from aibi.core.store.store import Store
 
@@ -680,6 +681,47 @@ def test_a_change_to_what_the_importer_owns_is_refused(
     store: Store, orchard: str, edit: dict[str, Any], code: str
 ) -> None:
     assert code in _change_codes(store, orchard, edit)
+    accepted, shown = _accept_refused(store, edit)
+    assert any(found.startswith(f"{code} /draft/") for found in accepted)
+    # Its preview refuses the same (D466), but for what the gate finds in the data.
+    in_the_data = edit.get("pointer") == "/fields/permissible_values"
+    assert shown == ([] if in_the_data else accepted)
+
+
+def _proposed(store: Store, edit: dict[str, Any]) -> int:
+    """A proposal of the edit, stored as one made under other rules would be."""
+    whole = edit["descriptor"] if edit["op"] == "put" else None
+    with store.db.transaction() as db:
+        return store.db.add_proposal(
+            db,
+            dataset="d",
+            release=store.resolve("d").manifest,
+            descriptor=edit["descriptor"] if whole is None else whole["id"],
+            pointer=edit.get("pointer", ""),
+            value=edit.get("value") if whole is None else whole,
+            proposer="agent:helper",
+            evidence=None,
+            at="2026-01-01T00:00:00Z",
+            remove=edit["op"] in ("remove", "remove_descriptor"),
+        )
+
+
+def _accept_refused(store: Store, edit: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """What an accept of a proposal of the edit is refused for, and what its preview is (D466), as
+    code and place."""
+    session = store.db.open_session_of("d")
+    assert session is not None
+    number = _proposed(store, edit)
+    handle = take_over(store, "d", ADA).handle
+    request = ChangeRequest.model_validate({"edits": [{"op": "accept", "proposal": number}]})
+    with pytest.raises(EditRefused) as accepted:
+        change(store, "d", handle, session.draft, request, ADA)
+    shown: list[str] = []
+    try:
+        accept_preview(store, "d", session.draft, number, ADA)
+    except EditRefused as refused:
+        shown = [f"{found.code} {found.path}" for found in refused.refusals]
+    return [f"{found.code} {found.path}" for found in accepted.value.refusals], shown
 
 
 def test_removing_the_relationship_into_a_reshaped_table_is_refused(
@@ -1580,7 +1622,13 @@ def test_a_change_checks_the_coverage_again_only_when_what_it_reads_changed(
     and the tables' contents) differs from what the base's check read, not for any other field
     of those descriptors."""
     seen = _declarations_checked(monkeypatch)
-    changed = _change(store, orchard, *(edit if isinstance(edit, list) else [edit]))
+    edits = edit if isinstance(edit, list) else [edit]
+    if len(edits) == 1:
+        opened = open_session(store, "d", ADA)
+        preview = accept_preview(store, "d", opened.draft, _proposed(store, edits[0]), ADA)
+        assert preview.other_may_change == (checked != set())
+        discard(store, "d", opened.handle, opened.draft, ADA)
+    changed = _change(store, orchard, *edits)
     assert seen == [checked]
     entry = store.manifest(changed).table("yields")
     before = store.manifest(orchard).table("yields")
@@ -1594,6 +1642,45 @@ def test_a_change_checks_the_coverage_again_only_when_what_it_reads_changed(
     assert listed.other == (checked != set())
     assert listed.total > 0
     assert listed.cells == ([] if entry.hash == before.hash else ["yields"])
+
+
+_CODES = {"zz": "UNKNOWN"}
+_NO_PARENTS = {"op": "remove", "descriptor": "cov:yields.tree_id", "pointer": "/fields/parents"}
+
+
+@pytest.mark.parametrize(
+    ("edit", "moves"),
+    [
+        (_setting("yields", "/label", "Harvests"), False),
+        (_setting("yields.grade", "/fields/completeness", "partial"), False),
+        (_setting("pickings.picker", "/fields/missing_codes", _CODES), False),
+        (_NO_PARENTS, True),
+        (_setting("yields.grade", "/fields/missing_codes", _CODES), True),
+        (_setting("group_seasons.season", "/fields/missing_codes", _CODES), True),
+    ],
+    ids=[
+        "a label",
+        "a column's completeness",
+        "a table that no coverage reads, built again",
+        "the coverage's parents",
+        "the reshaped table, built again",
+        "the coverage's table, built again",
+    ],
+)
+def test_a_preview_says_where_an_accept_may_check_a_reshaped_table_s_coverage_again(
+    store: Store, orchard: str, edit: dict[str, Any], moves: bool
+) -> None:
+    """The digest of what the check read is in the manifest: the one thing that an accept moves and
+    that D463's listing tells by ``other`` (D466)."""
+    number = _proposed(store, edit)
+    opened = open_session(store, "d", ADA)
+    preview = accept_preview(store, "d", opened.draft, number, ADA)
+    request = ChangeRequest.model_validate({"edits": [{"op": "accept", "proposal": number}]})
+    draft = change(store, "d", opened.handle, opened.draft, request, ADA)
+    listed, found = draft_changes(store, "d", draft), moved(store, orchard, draft)
+    assert preview.other_may_change == listed.other == found.other == moves
+    assert (preview.report_may_change, listed.report, found.report) == (False, False, False)
+    assert found.cells <= set(preview.rebuilds)
 
 
 def test_the_digest_of_what_the_check_read_is_kept_with_the_declaration(

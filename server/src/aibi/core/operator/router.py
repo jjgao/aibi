@@ -5,48 +5,53 @@ does. Request protection checks every operator request's curator token and opera
 records the attribution in its scope; the router's own dependency (``require_operator``) refuses a
 request without it, so the router fails closed wherever it is mounted.
 
-**Reads** are ``GET``: the CSRF token, the datasets, one dataset, its curation queue, one
-descriptor of a release or of the draft, what the open session's draft changes against its base
-(a page of it, for the draft named, D463), and one issuance of the derivation log with its request,
-the document as written and the parameters used, which ``explain`` never gives a client (D302).
-They change no release, label, session, proposal or audit entry; the store's housekeeping when a
-pin is released may still run, as for any read. A
-dataset's state names its open session, never the session's handle. A dataset with no label is
-``UNKNOWN_DATASET`` on every route that names one, but an upload and an import, which make it;
-the route checks this once it has read the body and taken its place, so that a body refused,
-or one place too many, is answered as on any dataset.
+**Reads** are ``GET``: the CSRF token, the datasets, one dataset, its curation queue, one descriptor
+of a release or of the draft, what the open session's draft changes against its base (a page of it,
+for the draft named, D463), what accepting an open proposal would change of the draft named (D466),
+and one issuance of the derivation log with its request, the document as written and the parameters
+used, which ``explain`` never gives a client (D302). They change no release, label, session,
+proposal or audit entry; the store's housekeeping when a pin is released may still run, as for any
+read. A dataset's state names its open session, never the session's handle. A dataset with no label
+is ``UNKNOWN_DATASET`` on every route that names one, but an upload and an import, which make it;
+the route checks this once it has read the body and taken its place, so that a body refused, or one
+place too many, is answered as on any dataset.
 
 **Changes** are ``POST``: uploads, imports and re-imports, withdrawals, erasures, running the
 curation proposers, rejecting a proposal or every open proposal of one proposer or kind of proposer
 (D277), pruning the derivation log's ``count_cohort`` issuances (D300), and opening, changing,
-publishing, discarding and taking over a session (accepting a proposal is an ``accept`` edit,
-D248). A take-over carries ``{session, expected}``, the session and the draft the operator was
-shown, which the store compares under the session's slot (D415): a browser's must (request
-protection's record says whether a browser sent it, ``classify``), and a client that is not a
-browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the ``state``
-its changes were listed at, which a CLI's may leave out (D465). Each is one synchronous request
-whose service call runs in a worker thread, which a dropped connection does not cancel. A body is a
-JSON object (``{}`` when empty), received within the deadlines of an upload (below, its length at
-most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so
-that parsing a large body never holds up the event loop, and never by the framework; a body
-refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with
-its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
+publishing, discarding and taking over a session (accepting a proposal is an ``accept`` edit, D248;
+one may name the content that was shown, and an opening the release, each compared by the store, and
+a change the edits that were shown, compared here before the slot is taken, and the session's
+``state``, compared in it, D466). A take-over carries ``{session, expected}``, the session and the
+draft the operator was shown, which the store compares under the session's slot (D415): a browser's
+must (request protection's record says whether a browser sent it, ``classify``), and a client that
+is not a browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the
+``state`` its changes were listed at, which a CLI's may leave out (D465). Each is one synchronous
+request whose service call runs in a worker thread, which a dropped connection does not cancel. A
+body is a JSON object (``{}`` when empty), received within the deadlines of an upload (below, its
+length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker
+thread, so that parsing a large body never holds up the event loop, and never by the framework; a
+body refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422
+with its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
-more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266):
-each holds a worker thread while it runs, which the reads and the other operations share. An
-import's source is an absolute path on the server, confined by a fresh ``Confinement`` of the
-upload area and the import directories (D232), an upload of the same dataset, or a named
-connection of the configuration (``INVALID_VALUE``, listing the connections, for a name it does
-not have), resolved when the import runs (``databases.resolve``, D305); its limits and its ``at``
-are the server's. An upload declares its length in one ``Content-Length``, without
-``Transfer-Encoding`` (``LENGTH_REQUIRED``, 411, otherwise), and streams its body into the
-upload area (D234), never holding it in memory; a body that sends nothing for
-``upload_idle_seconds`` is refused (``LIMIT_EXCEEDED`` naming ``upload_idle_seconds``, 408), and
-so is one that has not ended by its deadline, ``upload_idle_seconds`` and its declared length at
-``upload_min_bytes_per_second`` after it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``,
-408): either frees its place and its thread. A slow upload that keeps sending is never refused
-for its gaps alone, and a trickle cannot hold a place for longer than its deadline.
+more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
+holds a worker thread while it runs, which the reads and the other operations share. A preview of an
+accept takes the one place of its own before the store is asked anything, and gives it back when it
+is worked out, whether or not the client still waits (``LIMIT_EXCEEDED`` naming
+``concurrent_previews``, D466): one that a CLI asks for, in any dataset, keeps a browser from the
+next meanwhile. An import's source is an absolute path on the server, confined by a fresh
+``Confinement`` of the upload area and the import directories (D232), an upload of the same dataset,
+or a named connection of the configuration (``INVALID_VALUE``, listing the connections, for a name
+it does not have), resolved when the import runs (``databases.resolve``, D305); its limits and its
+``at`` are the server's. An upload declares its length in one ``Content-Length``, without
+``Transfer-Encoding`` (``LENGTH_REQUIRED``, 411, otherwise), and streams its body into the upload
+area (D234), never holding it in memory; a body that sends nothing for ``upload_idle_seconds`` is
+refused (``LIMIT_EXCEEDED`` naming ``upload_idle_seconds``, 408), and so is one that has not ended
+by its deadline, ``upload_idle_seconds`` and its declared length at ``upload_min_bytes_per_second``
+after it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``, 408): either frees its place and its
+thread. A slow upload that keeps sending is never refused for its gaps alone, and a trickle cannot
+hold a place for longer than its deadline.
 """
 
 import threading
@@ -73,16 +78,19 @@ from aibi.core.importers.errors import refused
 from aibi.core.importers.run import Published, import_dataset, reimport_dataset
 from aibi.core.importers.uploads import UploadArea
 from aibi.core.operator.auth import CSRF_KEY, OPERATOR_KEY, OPERATOR_PREFIX, valid_name
-from aibi.core.schema.curation import CurationQueue, QueueNote
+from aibi.core.schema.curation import Accept, CurationQueue, QueueNote
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.limits import (
     CONCURRENT_IMPORTS,
+    CONCURRENT_PREVIEWS,
     MAX_BODY_BYTES,
+    MAX_CONCURRENT_PREVIEWS,
     MAX_IDENTIFIER,
     ImportLimits,
 )
 from aibi.core.schema.loading import RequestResult, load_request
 from aibi.core.schema.operator import (
+    AcceptPreview,
     ChangeNote,
     ConnectionSource,
     Csrf,
@@ -99,6 +107,7 @@ from aibi.core.schema.operator import (
     IssuanceRequest,
     LabelState,
     LoggedIssuance,
+    OpenRequest,
     OpenSession,
     PathSource,
     ProposalsRejected,
@@ -120,12 +129,13 @@ from aibi.core.schema.operator import (
     WithdrawRequest,
     stored_secrets,
 )
-from aibi.core.schema.output import Output, data
+from aibi.core.schema.output import Output, data, text
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, PackRegistry
-from aibi.core.schema.refusals import Limit, RefusalCode
+from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
 from aibi.core.store import sessions
-from aibi.core.store.changes import draft_changes
+from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.derivations import utc
+from aibi.core.store.edits import EditRefused, edits_content
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import (
     ProposersRun,
@@ -210,7 +220,7 @@ REJECT_BODY = OperatorBody(Empty, "reject", "reject")
 REJECT_ALL_BODY = OperatorBody(RejectProposals, "reject_all", "reject_all")
 ISSUANCE_BODY = OperatorBody(IssuanceRequest, "issuance", "issuance")
 PRUNE_BODY = OperatorBody(PruneRequest, "prune", "prune")
-OPEN_BODY = OperatorBody(Empty, "open_", "open_session")
+OPEN_BODY = OperatorBody(OpenRequest, "open_", "open_session")
 CHANGE_BODY = OperatorBody(SessionChange, "change", "change")
 PUBLISH_BODY = OperatorBody(SessionEnd, "publish", "publish")
 DISCARD_BODY = OperatorBody(SessionEnd, "discard", "discard")
@@ -372,32 +382,46 @@ def _state(store: Store, dataset: str) -> DatasetState:
 
 
 class _Places:
-    """The places of the uploads, imports, re-imports and erasures that run at once (D266)."""
+    """The places of what runs at once: the uploads, imports, re-imports and erasures (D266), or
+    the previews of an accept (D466). ``refusal`` makes the refusal of one more."""
 
-    def __init__(self, count: int) -> None:
-        self._count = count
+    def __init__(self, count: int, refusal: Callable[[], StoreRefused]) -> None:
+        self._refusal = refusal
         self._free = threading.BoundedSemaphore(count)
 
     @contextmanager
     def taken(self) -> Generator[None]:
         if not self._free.acquire(blocking=False):
-            raise StoreRefused(
-                RefusalCode.LIMIT_EXCEEDED,
-                f"{self._count} uploads, imports, re-imports or erasures are running; try again "
-                "once one ends",
-                limit=Limit(name=CONCURRENT_IMPORTS, max=self._count),
-            )
+            raise self._refusal()
         try:
             yield
         finally:
             self._free.release()
 
 
+def _no_place(count: int) -> StoreRefused:
+    return StoreRefused(
+        RefusalCode.LIMIT_EXCEEDED,
+        f"{count} uploads, imports, re-imports or erasures are running; try again once one ends",
+        limit=Limit(name=CONCURRENT_IMPORTS, max=count),
+    )
+
+
+def _previewing() -> StoreRefused:
+    return StoreRefused(
+        RefusalCode.LIMIT_EXCEEDED,
+        "Another preview of what accepting a proposal would change is being worked out, and only "
+        "one is at a time; try again in a moment",
+        limit=Limit(name=CONCURRENT_PREVIEWS, max=MAX_CONCURRENT_PREVIEWS),
+    )
+
+
 def operator_router(services: Services) -> APIRouter:
     """The router, at ``/operator``, every route behind ``require_operator``."""
     router = APIRouter(prefix=OPERATOR_PREFIX, dependencies=[Depends(require_operator)])
     store = services.store
-    places = _Places(services.concurrent_imports)
+    places = _Places(services.concurrent_imports, partial(_no_place, services.concurrent_imports))
+    previews = _Places(MAX_CONCURRENT_PREVIEWS, _previewing)
 
     async def run_known[T](dataset: str, call: Callable[[], T]) -> T:
         def known() -> T:
@@ -478,6 +502,20 @@ def operator_router(services: Services) -> APIRouter:
     ) -> Response:
         _known(store, dataset)
         return _json(draft_changes(store, dataset, draft, state=state, start=start))
+
+    @router.get(
+        "/datasets/{dataset}/session/proposals/{proposal}",
+        response_model=AcceptPreview,
+        operation_id="accept_preview",
+        name="accept_preview",
+    )
+    def preview(
+        dataset: DatasetParameter, proposal: ProposalParameter, draft: DraftQuery, by: Operator
+    ) -> Response:
+        with previews.taken():
+            _known(store, dataset)
+            found = accept_preview(store, dataset, draft, proposal, by, registry=services.registry)
+        return _json(found)
 
     # --- Uploads and imports -------------------------------------------------------------
 
@@ -757,8 +795,27 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, OPEN_BODY)
         if isinstance(body, Response):
             return body
-        opened = await run_known(dataset, partial(sessions.open_session, store, dataset, by))
+        opening = partial(sessions.open_session, store, dataset, by, release=body.release)
+        opened = await run_known(dataset, opening)
         return _json(_opened(dataset, opened))
+
+    def changing(dataset: str, request: SessionChange, by: str) -> DraftChanged:
+        content = edits_content(request.edits)
+        if request.edits_content is not None and request.edits_content != content:
+            raise EditRefused(
+                [
+                    Refusal(
+                        code=RefusalCode.INVALID_VALUE,
+                        path="/edits_content",
+                        message=[text("The edits are not those that were shown")],
+                    )
+                ]
+            )
+        given = (store, dataset, request.handle, request.expected, request, by)
+        draft = sessions.change(*given, state=request.state, registry=services.registry)
+        # A change is made whole or not at all (D245), so every accept of its edits was.
+        accepted = sorted(edit.proposal for edit in request.edits if isinstance(edit, Accept))
+        return DraftChanged(dataset=dataset, draft=draft, accepted=accepted, edits_content=content)
 
     @router.post(
         "/datasets/{dataset}/session/change",
@@ -770,17 +827,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, CHANGE_BODY)
         if isinstance(body, Response):
             return body
-        changing = partial(
-            sessions.change,
-            store,
-            dataset,
-            body.handle,
-            body.expected,
-            body,
-            by,
-            registry=services.registry,
-        )
-        return _json(DraftChanged(dataset=dataset, draft=await run_known(dataset, changing)))
+        return _json(await run_known(dataset, partial(changing, dataset, body, by)))
 
     @router.post(
         "/datasets/{dataset}/session/publish",

@@ -32,6 +32,10 @@ table it built, carried from the base for a table a change reused while what the
 from is unchanged, and otherwise counted again from the table's blob, the base's totals of
 assumed cells kept (D450). The import report notes each column's total of assumed cells.
 
+``remade`` says from the descriptors alone which tables a change builds again and which of the
+others it counts again, and ``same_tables`` refuses what a change may do to no table; a change
+goes by both, and so does the preview of one (D466).
+
 Each blob is pinned through ``holder`` before it is written, so that a sweep leaves it alone
 until the operation commits or fails (§12.2, Deletion).
 """
@@ -39,7 +43,7 @@ until the operation commits or fails (§12.2, Deletion).
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 
 from pydantic import ConfigDict, JsonValue, TypeAdapter
 
@@ -59,7 +63,7 @@ from aibi.core.schema.refusals import Limit, Refusal, RefusalCode, finish_refusa
 from aibi.core.schema.release import check_release
 from aibi.core.store import gate, statistics, tables
 from aibi.core.store.blobs import BlobStore, Holder
-from aibi.core.store.gate import GateResult, Mode
+from aibi.core.store.gate import GateResult
 from aibi.core.store.manifest import Declared, Manifest, SourceColumn, SourceEntry, TableEntry
 from aibi.core.store.sources import RawSource, SourceError, decode, encode, parse
 from aibi.core.store.tables import ColumnReport, TableError, TypedTable
@@ -178,24 +182,71 @@ def import_release(
     return builder.finish(dataset, tuple(entries), tombstones, report, result, found)
 
 
-def change_release(
-    blobs: BlobStore,
-    base: Manifest,
-    base_descriptors: Sequence[Descriptor],
-    descriptors: Sequence[Descriptor],
-    *,
-    holder: Holder | None = None,
-    tombstones: str | None = None,
-    keep_tombstones: bool = True,
-    gate_mode: Mode | None = "change",
-) -> Built:
-    """A release made from ``base`` with new descriptors, through the gate in ``gate_mode``
-    unless it is ``None``. Raises ``BuildRefused``.
+@dataclass(frozen=True)
+class Remade:
+    """What a change makes again of the tables it is given, by id, in order."""
 
-    ``tombstones`` are the base's unless given (or dropped with ``keep_tombstones=False``).
-    """
-    index, before = _Index(descriptors), _Index(base_descriptors)
-    _refuse_if(check_release(descriptors))
+    rebuilds: tuple[str, ...]
+    """The tables built again from their raw snapshots: every cell of theirs may change, and so may
+    their statistics. A table that is not named keeps its blob."""
+    statistics: tuple[str, ...]
+    """Of the others, those whose statistics are counted again: which columns are identifiers,
+    whose values no statistic shows, may have changed, or a range or the values listed (D270)."""
+    report: bool
+    """Whether a note of the import report on a declared assumption is written, dropped or counted
+    again (``_Builder._followed``, D450): where none is, the report is the base's."""
+    other: bool
+    """Whether the coverage of a reshaped table may be checked again, whose digest its entry in the
+    manifest keeps (``Declared.checked``, D401): only then may anything else of the manifest."""
+
+
+def remade(base: Manifest, before: Sequence[Descriptor], after: Sequence[Descriptor]) -> Remade:
+    """What a change of ``base``, whose descriptors are ``before``, to ``after`` makes again. It
+    reads no cell. ``change_release`` goes by it, so that it is what a change does."""
+    old, new = _Index(before), _Index(after)
+    rebuilds: list[str] = []
+    counted: list[str] = []
+    was, now = statistics.identifiers(before), statistics.identifiers(after)
+    for entry in sorted(base.tables, key=lambda entry: entry.id):
+        table = entry.id
+        if old.fingerprint(table) != new.fingerprint(table):
+            rebuilds.append(table)
+        elif base.statistics is None or statistics.inputs(
+            old.column_fields(table), was.get(table, ()), entry.hash
+        ) != statistics.inputs(new.column_fields(table), now.get(table, ()), entry.hash):
+            counted.append(table)
+    assuming = {
+        table
+        for index in (old, new)
+        for table in index.columns
+        if any(fields.assumed is not None for fields in index.column_fields(table).values())
+    }
+    whole = base.statistics is None or base.report is None  # its totals, or its notes, are not kept
+    return Remade(
+        tuple(rebuilds),
+        tuple(counted),
+        report=bool(assuming if whole else assuming & {*rebuilds}),
+        other=_checked_again(base, after, rebuilds),
+    )
+
+
+def _checked_again(base: Manifest, after: Sequence[Descriptor], rebuilds: Sequence[str]) -> bool:
+    """Whether what the gate read to check a reshaped table's coverage may not be what it read when
+    the check last passed. A table that is built again may have other cells, so its hash is taken
+    to be another."""
+    hashes = {entry.id: "" if entry.id in rebuilds else entry.hash for entry in base.tables}
+    return any(
+        entry.reshaped.checked != gate.declaration_inputs(entry.id, entry.reshaped, after, hashes)
+        for entry in base.tables
+        if entry.reshaped is not None
+    )
+
+
+def same_tables(base: Manifest, before: Sequence[Descriptor], after: Sequence[Descriptor]) -> None:
+    """Refuse (``BuildRefused``, ``COLUMNS_CHANGED``) a change of ``base``, whose descriptors are
+    ``before``, that adds or removes a table or changes what an importer owns (``importers_own``).
+    It reads no cell."""
+    index = _Index(after)
     refusals: list[Refusal] = []
     changed = RefusalCode.COLUMNS_CHANGED
     for table in index.tables:
@@ -206,14 +257,35 @@ def change_release(
         if entry.id not in index.tables:
             message = (text("Removing the table "), data(entry.id), text(" is a re-import"))
             refusals.append(_refusal(changed, None, message))
-    refusals.extend(importers_own(base_descriptors, descriptors))
+    refusals.extend(importers_own(before, after))
     _refuse_if(refusals)
+
+
+def change_release(
+    blobs: BlobStore,
+    base: Manifest,
+    base_descriptors: Sequence[Descriptor],
+    descriptors: Sequence[Descriptor],
+    *,
+    holder: Holder | None = None,
+    tombstones: str | None = None,
+    keep_tombstones: bool = True,
+    gate_mode: Literal["change"] | None = "change",
+) -> Built:
+    """A release made from ``base`` with new descriptors, through the gate in change mode, which
+    drops none of them, unless ``gate_mode`` is ``None``. Raises ``BuildRefused``.
+
+    ``tombstones`` are the base's unless given (or dropped with ``keep_tombstones=False``).
+    """
+    _refuse_if(check_release(descriptors))
+    same_tables(base, base_descriptors, descriptors)
+    index, again = _Index(descriptors), remade(base, base_descriptors, descriptors)
     needed = gate.needed(descriptors) if gate_mode is not None else None
     builder = _Builder(blobs, index, holder, needed)
     builder.declared = {entry.id: entry.reshaped for entry in base.tables if entry.reshaped}
     reused: list[TableEntry] = []
     for entry in base.tables:
-        if index.fingerprint(entry.id) == before.fingerprint(entry.id):
+        if entry.id not in again.rebuilds:
             builder.reuse(entry)
             reused.append(entry)
             continue
@@ -237,14 +309,14 @@ def change_release(
         builder.index = _Index(result.descriptors)
     if base.statistics is not None:
         carried = statistics.decode(blobs.read(base.statistics))
-        marked = statistics.identifiers(base_descriptors)
         for entry in reused:
             if entry.id in carried:
-                columns = before.column_fields(entry.id)
-                read = statistics.inputs(columns, marked.get(entry.id, ()), entry.hash)
-                builder.carried[entry.id] = (read, carried[entry.id])
+                same = entry.id not in again.statistics
+                builder.carried[entry.id] = (same, carried[entry.id])
     kept = base.tombstones if keep_tombstones and tombstones is None else tombstones
-    return builder.finish(base.dataset, base.sources, kept, base.report, result, follow=True)
+    return builder.finish(
+        base.dataset, base.sources, kept, base.report, result, follow=again.report
+    )
 
 
 _OWNED = "is the importer's: changing it is a re-import (D401)"
@@ -567,8 +639,9 @@ class _Builder:
         distributions, which the descriptors written decide (D270)."""
         self.stated: dict[str, statistics.TableStatistics] = {}
         """The statistics of each table as written, once ``_statistics`` has run."""
-        self.carried: dict[str, tuple[bytes, statistics.TableStatistics]] = {}
-        """A reused table's statistics in the base, by what they were computed from."""
+        self.carried: dict[str, tuple[bool, statistics.TableStatistics]] = {}
+        """A reused table's statistics in the base, and whether what they are computed from is
+        unchanged, so that they are the new release's too (``remade``)."""
         self.declared: dict[str, Declared] = {}
         """What a pack's importer declared it dropped from each table it unpivoted (D401): the
         import's, or the base's, which a change keeps."""
@@ -698,9 +771,7 @@ class _Builder:
                 found[entry.id] = statistics.without_distributions(built, identifying)
                 continue
             carried = self.carried.get(entry.id)
-            if carried is not None and carried[0] == statistics.inputs(
-                columns, identifying, entry.hash
-            ):
+            if carried is not None and carried[0]:
                 found[entry.id] = carried[1]
                 continue
             typed = tables.decode_cells(entry.id, self.blobs.read(entry.hash), list(columns))
@@ -724,9 +795,10 @@ class _Builder:
         *,
         follow: bool = False,
     ) -> Built:
-        """The release's manifest and its blobs. ``follow`` says ``report`` is the base's, whose
-        ``assumed`` notes are made to follow the descriptors (``_followed``): a draft change
-        reuses the base's report in every other note."""
+        """The release's manifest and its blobs. ``follow`` says that ``report`` is the base's and
+        that its ``assumed`` notes may no longer be the descriptors' (``Remade.report``): they are
+        made to follow them (``_followed``). A draft change reuses the base's report in every other
+        note, and whole where none of those can move."""
         described = self.blobs.put(descriptors_bytes(self.index.descriptors), self.holder)
         entries: list[TableEntry] = [
             TableEntry.model_validate({**entry.model_dump(), "reshaped": self.declared[entry.id]})
@@ -763,12 +835,15 @@ __all__ = [
     "BuildRefused",
     "Built",
     "Layout",
+    "Remade",
     "change_release",
     "descriptors_bytes",
     "import_release",
     "importers_own",
     "read_descriptors",
     "read_report",
+    "remade",
     "report_bytes",
+    "same_tables",
     "sorted_notes",
 ]

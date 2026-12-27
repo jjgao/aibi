@@ -140,6 +140,11 @@ export function open_session(path: operations["open_session"]["parameters"]["pat
     return route("open_session", "POST", `/operator/datasets/${segment(path.dataset)}/session/open`, path.dataset);
 }
 
+/** `GET /operator/datasets/{dataset}/session/proposals/{proposal}` */
+export function accept_preview(path: operations["accept_preview"]["parameters"]["path"], query: NonNullable<operations["accept_preview"]["parameters"]["query"]>): Route<"accept_preview"> {
+    return route("accept_preview", "GET", `/operator/datasets/${segment(path.dataset)}/session/proposals/${segment(path.proposal)}${search([["draft", query.draft]])}`, path.dataset);
+}
+
 /** `POST /operator/datasets/{dataset}/session/publish` */
 export function publish(path: operations["publish"]["parameters"]["path"]): Route<"publish"> {
     return route("publish", "POST", `/operator/datasets/${segment(path.dataset)}/session/publish`, path.dataset);

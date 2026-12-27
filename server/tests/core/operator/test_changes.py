@@ -813,7 +813,7 @@ def test_the_help_says_what_leaving_the_state_out_permits(run_cli: Cli, action: 
 
 
 @pytest.mark.parametrize("action", ["open", "take-over", "remove"])
-def test_only_what_ends_a_session_takes_a_state(run_cli: Cli, action: str) -> None:
+def test_only_an_accept_and_what_ends_a_session_take_a_state(run_cli: Cli, action: str) -> None:
     rest = ["visits", "/label"] if action == "remove" else []
     ran = run_cli("session", action, "d", *rest, "--state", SHA)
     assert ran.code == 2

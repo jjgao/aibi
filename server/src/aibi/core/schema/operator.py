@@ -19,8 +19,9 @@ descriptors put, member names included) that holds a token's or a handle's shape
 be published in a release that every reader sees (D262, D265); a longer word that holds the shape,
 such as an ordinary long column name, is kept.
 
-**Outputs** are ``Output``s (§8.1). A dataset's state shows its open session's id, base, draft
-and opener, never its handle; a draft's changes (``DraftChanges``, D463) show the first three.
+**Outputs** are ``Output``s (§8.1). A dataset's state shows its open session's id, base, draft and
+opener, never its handle; a draft's changes (``DraftChanges``, D463) show the first three, and what
+an accept would change of it (``AcceptPreview``, D466) its id and draft.
 """
 
 from collections.abc import Iterator
@@ -49,6 +50,7 @@ from aibi.core.schema.curation import (
     ChangeRequest,
     DescriptorId,
     QueueNote,
+    QueueProposal,
     QueueText,
     QueueValue,
     ReleaseKind,
@@ -224,13 +226,27 @@ class PruneRequest(_Request):
     before: Annotated[str, StringConstraints(max_length=64)] | None = None
 
 
+class OpenRequest(_Request):
+    """The opening of a session. ``release`` is the manifest of the release that was shown as the
+    dataset's latest: given, no session is opened (``CONFLICT``) from another (D466)."""
+
+    release: Sha256 | None = None
+
+
 class SessionChange(ChangeRequest):
-    """A change to the draft (D245), with the session's handle and the draft it expects."""
+    """A change to the draft (D245), with the session's handle and the draft it expects, and what
+    names the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``
+    have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).
+    ``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,
+    the change is refused (``CONFLICT``) at another. The draft alone does not say which proposals
+    are accepted in the session, and so not which of them an accept would open again."""
 
     model_config = _HIDDEN
 
     handle: Handle = Field(repr=False)
     expected: Sha256
+    edits_content: Sha256 | None = None
+    state: Sha256 | None = None
 
 
 class SessionEnd(_Request):
@@ -440,6 +456,12 @@ class SessionOpened(Output):
 class DraftChanged(Output):
     dataset: DatasetId
     draft: Sha256
+    accepted: list[PositiveInt]
+    """The proposals this change accepted, by id, so that the answer names the write it is of; empty
+    where it accepted none (D466)."""
+    edits_content: Sha256
+    """What names the edits the server made: ``sha256:`` of the RFC 8785 bytes of their list, each
+    without the members that are left at their defaults (D466)."""
 
 
 class DraftValue(Output):
@@ -552,6 +574,58 @@ class DraftChanges(Output):
     next: DraftNext | None = None
 
 
+class AcceptPreview(Output):
+    """What accepting one open proposal into an open session's draft would change (D466), worked out
+    by what a change itself runs, and not written.
+
+    A change is refused here for what refuses it before its tables are built. The build, the
+    validation gate over the data and the packs' validators are not run: a change shown here may
+    still be refused by them."""
+
+    dataset: DatasetId
+    session: PositiveInt
+    draft: Sha256
+    state: Sha256
+    """What names the draft and the proposals accepted in the session, as ``DraftChanges`` gives it
+    (D463). ``no_longer_accepted`` and ``accepted_again`` follow from it and from the proposal: a
+    change that gives it is refused once either could be another."""
+    proposal: QueueProposal
+    """The proposal as the curation queue lists it."""
+    content: Sha256
+    """What the proposal proposes: ``sha256:`` of the RFC 8785 bytes of its ``descriptor``,
+    ``pointer``, ``value`` (``null`` for a removal) and ``remove``. An ``accept`` edit that gives it
+    is refused once the proposal proposes something else. Its evidence and its proposer are not
+    named, since an accept writes neither."""
+    edits_content: Sha256
+    """What names the change that was worked out, the one edit that accepts the proposal and gives
+    ``content``: ``DraftChanged.edits_content`` of that change is the same."""
+    changes: list[DraftChange]
+    """Every change of the draft, as ``DraftChanges`` lists them, ``before`` being the draft's and
+    ``after`` what the accept writes; none is ``too_large``. In an entry the accept would write,
+    ``by`` is whoever asked and ``at`` the time of this answer: the accept writes its own. Empty
+    where the draft holds all of it already: accepting changes nothing of the draft then."""
+    rebuilds: list[TableId]
+    """The tables whose cells are read again from their source: their values, missing cells and
+    statistics may change."""
+    statistics: list[TableId]
+    """The other tables whose statistics are counted again: these, and which columns show their
+    values in them, may change, and no cell does."""
+    report_may_change: bool
+    """Whether the import report may change, as ``DraftChanges.report`` then says: the accept writes
+    its note on a column's declared assumption, drops it or counts its cells again. The count may be
+    what it was."""
+    other_may_change: bool
+    """Whether anything else in the release's manifest may change, as ``DraftChanges.other`` then
+    says: the accept may check the coverage of a table that an importer reshaped again, and a digest
+    of what that check read is kept there (D401)."""
+    no_longer_accepted: list[PositiveInt]
+    """The proposals accepted in this session, by id, that the draft holds and would hold no longer:
+    they would be open again, and a publish would not mark them accepted (D248)."""
+    accepted_again: list[PositiveInt]
+    """The other proposals accepted in this session, by id, that the draft was edited away from and
+    would hold again: a publish would mark them accepted too."""
+
+
 class SessionPublishedOut(Output):
     dataset: DatasetId
     label: PositiveInt
@@ -625,6 +699,7 @@ __all__ = [
     "HANDLE_RE",
     "UPLOAD_EXTENSIONS",
     "UPLOAD_NAME_RE",
+    "AcceptPreview",
     "ChangeNote",
     "ConnectionSource",
     "Csrf",
@@ -650,6 +725,7 @@ __all__ = [
     "IssuanceRequest",
     "LabelState",
     "LoggedIssuance",
+    "OpenRequest",
     "OpenSession",
     "PathSource",
     "ProposalsRejected",

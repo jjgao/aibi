@@ -3,8 +3,13 @@
     "schemas": {
       "Accept": {
         "additionalProperties": false,
-        "description": "Apply an open proposal to the draft (D248).",
+        "description": "Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of\nthe proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal\nproposes something else now, since an erasure rewrites one that names the person (D466).",
         "properties": {
+          "content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Content",
+            "type": "string"
+          },
           "op": {
             "const": "accept",
             "title": "Op",
@@ -22,6 +27,128 @@
           "proposal"
         ],
         "title": "Accept",
+        "type": "object"
+      },
+      "AcceptPreview": {
+        "additionalProperties": false,
+        "description": "What accepting one open proposal into an open session's draft would change (D466), worked out\nby what a change itself runs, and not written.\n\nA change is refused here for what refuses it before its tables are built. The build, the\nvalidation gate over the data and the packs' validators are not run: a change shown here may\nstill be refused by them.",
+        "properties": {
+          "accepted_again": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+              "x-aibi-server-number": true
+            },
+            "title": "Accepted Again",
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/DraftChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Content",
+            "type": "string"
+          },
+          "dataset": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "draft": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Draft",
+            "type": "string"
+          },
+          "edits_content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Edits Content",
+            "type": "string"
+          },
+          "no_longer_accepted": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+              "x-aibi-server-number": true
+            },
+            "title": "No Longer Accepted",
+            "type": "array"
+          },
+          "other_may_change": {
+            "title": "Other May Change",
+            "type": "boolean"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/QueueProposal"
+          },
+          "rebuilds": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Rebuilds",
+            "type": "array"
+          },
+          "report_may_change": {
+            "title": "Report May Change",
+            "type": "boolean"
+          },
+          "session": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Session",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
+            "type": "string"
+          },
+          "statistics": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Statistics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataset",
+          "session",
+          "draft",
+          "state",
+          "proposal",
+          "content",
+          "edits_content",
+          "changes",
+          "rebuilds",
+          "statistics",
+          "report_may_change",
+          "other_may_change",
+          "no_longer_accepted",
+          "accepted_again"
+        ],
+        "title": "AcceptPreview",
         "type": "object"
       },
       "AllClause": {
@@ -4400,6 +4527,16 @@
       "DraftChanged": {
         "additionalProperties": false,
         "properties": {
+          "accepted": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+              "x-aibi-server-number": true
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
           "dataset": {
             "maxLength": 64,
             "not": {
@@ -4413,11 +4550,18 @@
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Draft",
             "type": "string"
+          },
+          "edits_content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Edits Content",
+            "type": "string"
           }
         },
         "required": [
           "dataset",
-          "draft"
+          "draft",
+          "accepted",
+          "edits_content"
         ],
         "title": "DraftChanged",
         "type": "object"
@@ -7832,6 +7976,19 @@
         "title": "OntologyTerm",
         "type": "object"
       },
+      "OpenRequest": {
+        "additionalProperties": false,
+        "description": "The opening of a session. ``release`` is the manifest of the release that was shown as the\ndataset's latest: given, no session is opened (``CONFLICT``) from another (D466).",
+        "properties": {
+          "release": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Release",
+            "type": "string"
+          }
+        },
+        "title": "OpenRequest",
+        "type": "object"
+      },
       "OpenSession": {
         "additionalProperties": false,
         "description": "A dataset's open curation session, without its handle.",
@@ -11066,7 +11223,7 @@
       },
       "SessionChange": {
         "additionalProperties": false,
-        "description": "A change to the draft (D245), with the session's handle and the draft it expects.",
+        "description": "A change to the draft (D245), with the session's handle and the draft it expects, and what\nnames the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``\nhave it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).\n``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,\nthe change is refused (``CONFLICT``) at another. The draft alone does not say which proposals\nare accepted in the session, and so not which of them an accept would open again.",
         "properties": {
           "edits": {
             "items": {
@@ -11096,6 +11253,11 @@
             "title": "Edits",
             "type": "array"
           },
+          "edits_content": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Edits Content",
+            "type": "string"
+          },
           "expected": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Expected",
@@ -11104,6 +11266,11 @@
           "handle": {
             "pattern": "^ses_[A-Za-z0-9_-]{43}$",
             "title": "Handle",
+            "type": "string"
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
             "type": "string"
           }
         },
@@ -20316,7 +20483,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Empty"
+                "$ref": "#/components/schemas/OpenRequest"
               }
             }
           },
@@ -20524,6 +20691,263 @@
           }
         ],
         "summary": "Open"
+      }
+    },
+    "/operator/datasets/{dataset}/session/proposals/{proposal}": {
+      "get": {
+        "operationId": "accept_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z](?:_?[a-z0-9])*_?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal",
+            "required": true,
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "draft",
+            "required": true,
+            "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The operator's name, percent-encoded (D262)",
+            "in": "header",
+            "name": "Aibi-Operator",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263)",
+            "in": "header",
+            "name": "Aibi-CSRF",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptPreview"
+                }
+              }
+            },
+            "description": "The answer"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The curator token's scheme",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Allow": {
+                "description": "The methods the path takes",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          }
+        },
+        "security": [
+          {
+            "curator": []
+          }
+        ],
+        "summary": "Accept Preview"
       }
     },
     "/operator/datasets/{dataset}/session/publish": {

@@ -49,7 +49,7 @@ open session's draft are read and pinned under the store's lock.
 
 import hashlib
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -309,17 +309,24 @@ def holding(
 
 
 def held(
-    store: Store, dataset: str, draft: Sequence[Descriptor], decided: Sequence[int]
+    store: Store,
+    dataset: str,
+    draft: Sequence[Descriptor],
+    decided: Sequence[int],
+    *,
+    about: Collection[str] | None = None,
 ) -> Iterator[StoredProposal]:
     """The open proposals among ``decided``, those a session's ``accept`` edits applied, that
-    ``draft`` still holds, by id. They are read a page at a time and each is replayed, so a caller
-    that lists them does it without the store's lock (D463)."""
-    if not decided:
+    ``draft`` still holds, by id; given ``about``, only those of these descriptors. They are read a
+    page at a time and each is replayed, so a caller that lists them does it without the store's
+    lock (D463). Whether one is held follows from its own descriptor alone (``edits.holds``), so
+    two drafts hold the same proposals of every descriptor that is the same in both."""
+    if not decided or (about is not None and not about):
         return
     by_id = {descriptor.id: descriptor for descriptor in draft}
     ids, after = list(decided), 0
     while True:
-        page = store.db.proposals(dataset, ids=ids, after=after, limit=_PAGE)
+        page = store.db.proposals(dataset, ids=ids, about=about, after=after, limit=_PAGE)
         yield from (proposal for proposal in page if holds(by_id, proposal))
         if len(page) < _PAGE:
             return
@@ -337,7 +344,7 @@ def session_state(store: Store, session: Session) -> str:
 
     The ids of the redactions are a second defence. ``holds`` reads the proposals' values, which an
     erasure's redaction rewrites whenever the last query that reads a withdrawn release ends, and
-    without the dataset's slot. No proposal is accepted while one waits (``sessions.change``), and
+    without the dataset's slot. No proposal is accepted while one waits (``sessions.cleared``), and
     no erasure starts while a session is open (``erasure``, under the store's lock), so none that
     waits is left to rewrite a proposal accepted in the session. Were either to change, the state
     would still tell: a redaction that runs leaves ``pending_redactions`` in the transaction that
@@ -592,6 +599,24 @@ def _open_proposals(store: Store, dataset: str) -> Iterator[StoredProposal]:
         after = page[-1].id
 
 
+def queued(proposal: StoredProposal, latest: str | None, *, accepted: bool) -> QueueProposal:
+    """An open proposal as the queue lists it, ``latest`` being the manifest of the dataset's
+    latest published release and ``accepted`` whether the open session's draft holds it."""
+    return QueueProposal(
+        id=proposal.id,
+        descriptor=proposal.descriptor,
+        pointer=proposal.pointer,
+        value=proposal.value,
+        remove=proposal.remove,
+        proposer=proposal.proposer,
+        evidence=proposal.evidence,
+        at=proposal.at,
+        release=proposal.release,
+        stale=proposal.release != latest,
+        accepted_in_draft=accepted,
+    )
+
+
 def _bytes(item: Output) -> int:
     return len(item.model_dump_json().encode("utf-8", "surrogatepass"))
 
@@ -687,23 +712,8 @@ def curation_queue(
     proposals = () if queue.full else _open_proposals(store, dataset)
     for position, proposal in enumerate(proposals):
         last = proposal.id
-        queue.add(
-            "proposals",
-            position,
-            QueueProposal(
-                id=proposal.id,
-                descriptor=proposal.descriptor,
-                pointer=proposal.pointer,
-                value=proposal.value,
-                remove=proposal.remove,
-                proposer=proposal.proposer,
-                evidence=proposal.evidence,
-                at=proposal.at,
-                release=proposal.release,
-                stale=proposal.release != current,
-                accepted_in_draft=proposal.id in accepted,
-            ),
-        )
+        item = queued(proposal, current, accepted=proposal.id in accepted)
+        queue.add("proposals", position, item)
         if queue.full:
             break
     if queue.full:
@@ -736,6 +746,7 @@ __all__ = [
     "held",
     "holding",
     "propose_descriptor",
+    "queued",
     "reject_proposal",
     "reject_proposals",
     "run_proposers",

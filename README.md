@@ -150,9 +150,10 @@ is imported from wherever it was downloaded. The pack proposes the study's survi
 (`ep:os` and the like, SPEC D439): run `aibi proposers <dataset>` once for a study imported before
 pack 0.3.0, accept them with `aibi session open <dataset>`,
 `aibi session accept <dataset> <proposal id>...` (the ids are listed by `aibi queue <dataset>`; read
-each proposal's evidence with `aibi --json queue <dataset>` before accepting, since the plain listing
-omits it and the evidence says that PFS and DSS are unusable until an event coding is declared, that the
-clock and entry are undeclared, and that a proposal may be stale), list what the draft changes and
+what each would change of the draft, and its evidence, with `aibi session preview <dataset> <proposal id>`
+before accepting, since the plain listing omits both and the evidence says that PFS and DSS are
+unusable until an event coding is declared, that the clock and entry are undeclared, and that a
+proposal may be stale), list what the draft changes and
 which proposals a publish accepts with `aibi changes <dataset>`, and publish what was listed with
 `aibi session publish <dataset> --state <the state it printed>`;
 `survival.km` and `survival.cox` then run through
