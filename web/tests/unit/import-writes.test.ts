@@ -4,19 +4,23 @@
  *
  * - **Sent.** Every request an import makes, whole: its URL, its headers and its body, over names a person's file can
  *   have, against what this file writes out from the document's routes. The body of an upload is the `File` itself.
- * - **Answers.** Every status 200 to 599 by seven kinds of body, at each of the two requests, against a table of this
- *   file that reads nothing of `verdict.ts`.
+ * - **Answers.** Every status 200 to 599 by nine kinds of body, at each of the two requests, against a table of this
+ *   file (`TABLE`) that reads nothing of `verdict.ts`: what the write is told as, and whether the server's refusals and
+ *   its Retry-After are shown with it.
  * - **Orders.** Every order of eight steps, six long after the import was sent, against a small model of this file:
  *   with a server whose request ends at a lock and one that answers late all the same. And a lock at every turn of
  *   the event loop's between the upload's answer and the import's.
- * - **Clocks.** Fake ones: 45 seconds of each phase, and ten minutes without activity in each.
+ * - **Clocks.** Fake ones: 45 seconds of each phase, a phase that begins within the 45 seconds of the one before, and
+ *   ten minutes without activity in each.
  *
  * Mutants, each killed here: an import sent of an upload of an earlier unlock, or twice of one; an upload's name from
  * a copy of its answer; `importing` told before the import left, or after; an import that did not leave told as unknown;
  * one that left told as not imported; the phase dropped at a lock; a file read into a text; a type the browser guessed
  * sent; the file's name in the URL; the file's own name sent for the one that was shown; a file sent again after a
  * lost answer; the names not checked before the file is sent; an answer of another dataset, extension or size read as
- * done; a release kept over a lock; an import that is an activity, or a lock put off while a file is sent; the
+ * done; an upload's 5xx with the server's reason told as no answer, or an import's as refused, or either without its
+ * reason or its Retry-After; an attempt id with an upload, or an import without one; a phase told again by the timer of
+ * the one before it; the format read from the name shown; a release kept over a lock; an import that is an activity, or a lock put off while a file is sent; the
  * dataset's busy refusal without the page's own import of which nothing is known.
  */
 import { readFileSync } from "node:fs";
@@ -171,7 +175,16 @@ function said(value: unknown): string {
 
 describe("what is sent", () => {
   /** The documented headers of a request of an unlocked page, with its body's type. */
-  const headersOf = (type: string): Record<string, string> => ({ accept: JSON_TYPE, "aibi-csrf": CSRF, "aibi-operator": "Ada%20Example", authorization: `Bearer ${TOKEN}`, "content-type": type });
+  const headersOf = (type: string, attempt?: string): Record<string, string> => ({
+    accept: JSON_TYPE,
+    ...(attempt === undefined ? {} : { "aibi-attempt": attempt }),
+    "aibi-csrf": CSRF,
+    "aibi-operator": "Ada%20Example",
+    authorization: `Bearer ${TOKEN}`,
+    "content-type": type,
+  });
+  /** An import names its attempt, and an upload does not (D477). */
+  const ATTEMPT = /^[A-Za-z0-9_-]{43}$/u;
 
   const NAMES: readonly (readonly [string, string, string])[] = [
     ["a plain name", "trees.csv", "csv"],
@@ -195,7 +208,9 @@ describe("what is sent", () => {
     expect(upload?.headers).toEqual(headersOf("application/octet-stream"));
     // The file itself, not a copy and not its text: the browser reads it, and fails where it has changed.
     expect(upload?.body).toBe(file);
-    expect(sent?.headers).toEqual(headersOf(JSON_TYPE));
+    const attempt = String(sent?.headers["aibi-attempt"]);
+    expect(attempt).toMatch(ATTEMPT);
+    expect(sent?.headers).toEqual(headersOf(JSON_TYPE, attempt));
     expect(sent?.body).toBe(`{"source":{"upload":"${HEX}.${extension}"},"original_name":${JSON.stringify(name)},"name":"Trees of the orchard"}`);
     expect(live()).toEqual(["done"]);
   });
@@ -218,6 +233,14 @@ describe("what is sent", () => {
     await sendPrepared(made);
     expect(posts().map((call) => (call.body instanceof File ? call.url : String(call.body))).join(" ")).not.toContain("secret");
     expect(String(posts()[1]?.body)).toBe(`{"source":{"upload":"${HEX}.csv"},"original_name":"trees.csv","name":"Trees"}`);
+  });
+
+  it("the format shown is the file's own, which it is sent and read as, where the name given to the server ends otherwise", async () => {
+    await unlock();
+    const made = ready(of(csv("a.ZIP"), { original: "b.csv" }));
+    expect(all(made.groups)[1]).toEqual(["file", [["file-name", "b.csv"], ["format", "zip"], ["size", { size: 7 }], ["release-name", "<no-name>"]]]);
+    await sendPrepared(made);
+    expect([posts()[0]?.url, String(posts()[1]?.body)]).toEqual([`${UPLOADS}zip`, `{"source":{"upload":"${HEX}.zip"},"original_name":"b.csv"}`]);
   });
 
   it("what was chosen is copied as it is shown: changed afterwards, the import is of what was shown", async () => {
@@ -396,18 +419,49 @@ describe("the import is of its upload's own answer and of nothing else", () => {
     calls = [];
     await sendPrepared(ready());
     expect([left(), live()]).toEqual([["upload", "import", "import"], ["done"]]);
+    // Refused once more, nothing is known of the import: another process may have had the first (D477).
     refusals = 9;
     calls = [];
     await sendPrepared(ready());
-    expect([left(), live()]).toEqual([["upload", "import", "import"], ["refused"]]);
-  });
-
-  it("a file is not sent before the page has a CSRF token: none, and nothing left", async () => {
-    await unlock();
-    csrf = () => reply(500, "{}");
+    expect([left(), live()]).toEqual([["upload", "import", "import"], ["done", "unknown importing"]]);
+    const ids = posts().map((call) => call.headers["aibi-attempt"] ?? null);
+    expect([ids[0], new Set(ids.slice(1)).size]).toEqual([null, 2]);
+    // Of an upload it is: it makes nothing.
+    onUpload = () => reply(403, refusal("CSRF_REQUIRED"));
     calls = [];
     await sendPrepared(ready());
-    expect([left(), live()]).toEqual([[], ["not-made"]]);
+    expect([left(), live()]).toEqual([["upload", "upload"], ["unknown importing", "refused"]]);
+  });
+
+  describe.each([["before the file is sent", false], ["after the server refused the one it was sent with", true]] as const)("no CSRF token, %s", (_when, first) => {
+    /** What the token's request ends with; what is told, the refusal's code and its Retry-After. */
+    const ENDS: readonly (readonly [string, () => Response | Promise<Response>, string, string | null])[] = [
+      ["a rate", () => new Response(refusal("LIMIT_EXCEEDED", { limit: { name: "operator_requests", max: 1 } }), { status: 429, headers: { "Content-Type": JSON_TYPE, "Retry-After": "7" } }), "refused", "LIMIT_EXCEEDED"],
+      ["a 500 with its reason", () => reply(500, refusal("INTERNAL_ERROR")), "refused", "INTERNAL_ERROR"],
+      ["a 500 without", () => reply(500, "{}"), "unknown uploading", null],
+      ["an answer with no token in it", () => reply(200, "{}"), "unknown uploading", null],
+      ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), "unknown uploading", null],
+      ["a refused token", () => reply(401, refusal("TOKEN_REQUIRED")), first ? "not-made" : "unsent", null],
+      ["too many refused tokens", () => reply(429, refusal("LIMIT_EXCEEDED", { limit: { name: "token_failures", max: 1 } })), first ? "not-made" : "unsent", null],
+    ];
+
+    it.each(ENDS)("%s: nothing was imported, and what stopped it is told", async (_what, end, word, code) => {
+      await unlock();
+      let asked = 0;
+      csrf = () => {
+        asked += 1;
+        return first && asked === 1 ? reply(200, JSON.stringify({ csrf: CSRF })) : end();
+      };
+      onUpload = () => reply(403, refusal("CSRF_REQUIRED"));
+      calls = [];
+      await sendPrepared(ready());
+      expect(left()).toEqual(first ? ["upload"] : []);
+      const [fate] = fates.live();
+      const state = fate?.state;
+      expect([...live(), ...past()]).toEqual([word]);
+      expect(state?.kind === "refused" ? state.refusals.map((one) => readText(one.code)) : []).toEqual(code === null ? [] : [code]);
+      expect(state?.kind === "refused" ? state.retryAfter : null).toBe(code === "LIMIT_EXCEEDED" ? 7 : null);
+    });
   });
 
   it("a token the server drew anew since the unlock does not cost the file twice: it is fetched first, and goes with both", async () => {
@@ -476,22 +530,31 @@ describe("what an answer makes of each request", () => {
     "of another dataset": request === "upload" ? uploadedJson("csv", 7, { dataset: "other" }) : published({ dataset: "other" }),
     "with a member more": request === "upload" ? uploadedJson("csv", 7, { more: 1 }) : published({ more: 1 }),
     refusals: refusal("CONFLICT"),
+    "a repeat's": refusal("ALREADY_SENT"),
+    "no refusal in it": '{"refusals":[]}',
     empty: "",
     "cut off": '{"dataset":"orch',
     null: "null",
   });
-  /** What D464 and D473 say of a status and a body, in this file's words. */
-  const oracle = (status: number, kind: string): string => {
-    if (kind === "own" && status === 200) {
-      return "done";
-    }
-    if (status === 401) {
-      return "not-made";
-    }
-    return kind === "refusals" && status >= 400 && status < 500 ? "refused" : "unknown";
-  };
+  /** What D464, D473 and D477 say of an answer, row by row: of which request, from which status to which, with which
+   * bodies; what the import is told as; and whether the server's refusals, with its Retry-After, are shown with it. The
+   * first row that fits holds. */
+  const REASONS = ["refusals", "a repeat's"];
+  const TABLE: readonly (readonly ["upload" | "import" | "either", number, number, readonly string[] | "any", string, boolean])[] = [
+    ["either", 200, 200, ["own"], "done", false],
+    // The token was refused: the page is locked, whatever stands in the body.
+    ["either", 401, 401, "any", "not-made", false],
+    // It came before: what became of the first is not said.
+    ["either", 409, 409, ["a repeat's"], "unknown", false],
+    ["either", 400, 499, REASONS, "refused", true],
+    // Nothing is imported by an upload: the server's reason stands, no place free or a disk that is full.
+    ["upload", 500, 599, REASONS, "refused", true],
+    // An import may have been made all the same, or by now: nothing is known, and the server's reason is shown.
+    ["import", 500, 599, REASONS, "unknown", true],
+    ["either", 200, 599, "any", "unknown", false],
+  ];
 
-  it.each(["upload", "import"] as const)("%s: every status 200 to 599, by seven kinds of body", async (request) => {
+  it.each(["upload", "import"] as const)("%s: every status 200 to 599, by nine kinds of body, with its Retry-After", async (request) => {
     const wrong: string[] = [];
     const counts: Record<string, number> = {};
     for (let status = 200; status <= 599; status += 1) {
@@ -500,7 +563,7 @@ describe("what an answer makes of each request", () => {
         if (bodiless && kind !== "empty") {
           continue;
         }
-        const answer = (): Response => new Response(bodiless ? null : body, { status, headers: { "Content-Type": JSON_TYPE } });
+        const answer = (): Response => new Response(bodiless ? null : body, { status, headers: { "Content-Type": JSON_TYPE, "Retry-After": "30" } });
         onUpload = request === "upload" ? answer : uploaded;
         onImport = request === "import" ? answer : () => reply(200, published());
         if (operator.view().locked) {
@@ -508,13 +571,16 @@ describe("what an answer makes of each request", () => {
         }
         calls = [];
         await sendPrepared(ready());
-        const word = oracle(status, kind);
+        const row = TABLE.find(([which, from, to, bodies]) => (which === "either" || which === request) && status >= from && status <= to && (bodies === "any" || bodies.includes(kind)));
+        const [, , , , word, shown] = row ?? ["", 0, 0, "any", "no row", false];
         const phase = request === "upload" ? "uploading" : "importing";
         // The upload was read as done: its import went, and was made.
-        const want = word === "unknown" ? `unknown ${phase}` : word;
+        const want = `${word === "unknown" ? `unknown ${phase}` : word}${shown ? ` ${kind === "refusals" ? "CONFLICT" : "ALREADY_SENT"} 30` : ""}`;
         const sent = request === "import" || word === "done" ? ["upload", "import"] : ["upload"];
-        const got = [...live(), ...past()];
-        counts[want] = (counts[want] ?? 0) + 1;
+        const state = fates.live()[0]?.state;
+        const said = state?.kind === "refused" ? state : state?.kind === "unknown" ? state.said : undefined;
+        const got = [...live(), ...past()].map((one) => (said === undefined ? one : `${one} ${said.refusals.map((refused) => readText(refused.code)).join()} ${String(said.retryAfter)}`));
+        counts[`${word}${shown ? ", shown" : ""}`] = (counts[`${word}${shown ? ", shown" : ""}`] ?? 0) + 1;
         if (JSON.stringify([got, left()]) !== JSON.stringify([[want], sent])) {
           wrong.push(`${String(status)} ${kind}: ${got.join()} after ${left().join()} for ${want}`);
         }
@@ -524,9 +590,11 @@ describe("what an answer makes of each request", () => {
       }
     }
     expect(wrong.slice(0, 8)).toEqual([]);
-    expect(counts["done"]).toBe(1);
-    expect(counts["refused"]).toBe(99);
-  }, 300_000);
+    // 100 statuses by two bodies, but 401 and the repeat's 409.
+    const refused = 99 * 2 - 1;
+    const rest = 400 * 9 - 3 * 8 - 1 - 9 - refused - 200;
+    expect(counts).toEqual({ done: 1, "not-made": 9, unknown: rest, ...(request === "upload" ? { "refused, shown": refused + 200 } : { "refused, shown": refused, "unknown, shown": 200 }) });
+  }, 600_000);
 
   it.each([
     ["another extension", uploadedJson("tsv", 7)],
@@ -722,6 +790,13 @@ describe("how far it had come", () => {
     await sendPrepared(ready());
     stop();
     expect([left(), past()]).toEqual([["upload"], ["interrupted uploaded"]]);
+    // It is in no doubt: no busy dataset is put down to it, and it goes with the next write's end at a lock.
+    await unlock();
+    onImport = () => reply(409, refusal("DATASET_BUSY"));
+    await sendPrepared(ready());
+    expect(fates.live().map(({ state }) => [state.kind, "own" in state])).toEqual([["refused", false]]);
+    operator.forget();
+    expect(past()).toEqual(["refused"]);
   });
 
   it("a lock and an unlock while a file is sent, with a server that answers all the same: its import never leaves", async () => {
@@ -983,8 +1058,29 @@ describe("the clocks", () => {
     expect(slow()).toEqual(["done"]);
   });
 
-  /** A client on clocks this test moves. */
-  function clocked(): { readonly client: Curator; readonly pass: (ms: number) => void } {
+  it("a phase that begins within the 45 seconds of the one before is told as itself when these are over, and at a lock", async () => {
+    await unlock();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let answer: (response: Response) => void = () => undefined;
+    onUpload = () => new Promise((resolve) => (answer = resolve));
+    onImport = () => new Promise(() => undefined);
+    const running = sendPrepared(ready());
+    await settle();
+    vi.advanceTimersByTime(10_000);
+    answer(reply(200, uploadedJson("csv", 7)));
+    await settle();
+    // 46 seconds since the file was sent, and 36 since its import left.
+    vi.advanceTimersByTime(SLOW_MS - 9000);
+    expect(fates.live().map((fate) => fate.state)).toEqual([{ kind: "out", slow: false, phase: "importing" }]);
+    vi.advanceTimersByTime(9000);
+    expect(fates.live().map((fate) => fate.state)).toEqual([{ kind: "out", slow: true, phase: "importing" }]);
+    operator.forget();
+    await running;
+    expect(past()).toEqual(["interrupted importing"]);
+  });
+
+  /** A client on clocks this test moves; `jump`, with no timer run, as over a suspend. */
+  function clocked(): { readonly client: Curator; readonly pass: (ms: number) => void; readonly jump: (ms: number) => void } {
     let now = 1_000_000;
     const ticks = new Map<number, () => void>();
     let ids = 0;
@@ -1003,6 +1099,9 @@ describe("the clocks", () => {
     );
     return {
       client,
+      jump: (ms) => {
+        now += ms;
+      },
       pass: (ms) => {
         now += ms;
         for (const tick of [...ticks.values()]) {
@@ -1032,6 +1131,15 @@ describe("the clocks", () => {
     await running;
     expect(ended).toEqual({ kind: "unknown" });
     client.forget();
+  });
+
+  it("the limit passed over a suspend, before any timer ran: a press sends nothing, the token's own request included", async () => {
+    const { client, jump } = clocked();
+    await unlock(client);
+    jump(IDLE_LIMIT_MS + 1);
+    calls = [];
+    expect(await client.upload(of(csv()))).toEqual({ kind: "unsent", why: "locked" });
+    expect([calls, client.view()]).toEqual([[], { locked: true, reason: "idle" }]);
   });
 
   it("the limit passed as the import would leave: it does not", async () => {

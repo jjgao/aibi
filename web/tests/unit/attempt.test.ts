@@ -14,7 +14,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createCurator, type Curator, type Outcome, type WriteOutcome } from "../../src/api/curator";
+import { createCurator, type Curator, type ImportOutcome, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
 import { hold, stateOf } from "./holds";
 
@@ -91,6 +91,10 @@ function done(request: Request): Response {
       return text(200, QUEUE);
     case "POST /operator/datasets/d/session/take-over":
       return json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: HANDLE });
+    case "POST /operator/datasets/d/uploads?extension=csv":
+      return json(200, { dataset: "d", upload: `${"0a".repeat(32)}.csv`, bytes: 4 });
+    case "POST /operator/datasets/d/import":
+      return json(200, { dataset: "d", label: 1, manifest: MANIFEST, notes: [], changes: [] });
     case "POST /operator/datasets/d/proposals/4/reject":
       return json(200, { dataset: "d", proposal: 4 });
     default:
@@ -110,7 +114,7 @@ function pick(outcome: Outcome, ...keys: (string | number)[]): JsonOut {
 interface Write {
   /** The node it sends back from, read before it runs. */
   readonly prepare: (client: Curator) => Promise<JsonOut>;
-  readonly run: (client: Curator, node: JsonOut) => Promise<Outcome | WriteOutcome>;
+  readonly run: (client: Curator, node: JsonOut) => Promise<Outcome | WriteOutcome | ImportOutcome>;
 }
 
 const state = async (client: Curator): Promise<JsonOut> => pick(await client.dataset("d"));
@@ -125,8 +129,16 @@ const WRITES: Readonly<Record<string, Write>> = {
   change: { prepare: state, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
   publish: { prepare: state, run: (client) => client.publish("d") },
   withdraw: { prepare: state, run: (client) => client.withdraw("d", MANIFEST) },
+  importUploaded: { prepare: async (client) => (await upload(client)).uploaded, run: (client, node) => client.importUploaded(node) },
 };
 const NAMES = Object.keys(WRITES);
+
+/** An upload of a file, the one write that names no attempt: a repeat of it stores the same bytes under the same name,
+ * and it imports nothing whatever its answer says (D473). */
+async function upload(client: Curator): Promise<{ readonly uploaded: JsonOut }> {
+  const outcome = await client.upload({ dataset: "d", file: new File(["a\n1\n"], "a.csv"), original: "a.csv", name: null });
+  return { uploaded: outcome.kind === "done" ? outcome.uploaded : null };
+}
 
 /** Every member that asks the server and writes nothing, and the ones that ask it nothing. */
 const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
@@ -137,7 +149,7 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   changes: async (client) => client.changes(pick(await client.dataset("d"), "session")),
   preview: async (client) => client.preview(pick(await client.queue("d"), "proposals", 0)),
 };
-const QUIET = ["behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
+const QUIET = ["refuses", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
 
 async function ready(): Promise<Curator> {
   const client = createCurator(
@@ -197,7 +209,7 @@ const WAYS = Object.keys(ANSWERS).flatMap((first): Way[] => {
 describe("a write that may have arrived more than once (D477)", () => {
   it("every member of the client writes, reads or asks nothing: none is left out here", async () => {
     const client = await ready();
-    expect([...NAMES, ...Object.keys(READS), ...QUIET].sort()).toEqual(Reflect.ownKeys(client).map(String).sort());
+    expect([...NAMES, "upload", ...Object.keys(READS), ...QUIET].sort()).toEqual(Reflect.ownKeys(client).map(String).sort());
     for (const [name, read] of Object.entries(READS)) {
       requests = [];
       expect((await read(client)).kind, name).toBe("answer");
@@ -251,6 +263,22 @@ describe("a write that may have arrived more than once (D477)", () => {
     expect([...told].sort()).toEqual(["change", "publish", "withdraw"].includes(name) ? ["done", "locked", "refused", "unknown"] : ["done", "not-made", "refused", "unknown"]);
     // No id was used twice: not for a resend, and not by two pages.
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("upload, which imports nothing, goes with no attempt id, and is told as its last answer says", async () => {
+    for (const second of ["CONFLICT", "a 500", "done"]) {
+      answer = done;
+      const client = await ready();
+      requests = [];
+      let sent = 0;
+      answer = (request) => {
+        sent += request.method === "GET" ? 0 : 1;
+        return request.method === "GET" ? done(request) : sent === 1 ? refusal(403, "CSRF_REQUIRED") : (ANSWERS[second]?.give(request) ?? lost());
+      };
+      const outcome = await client.upload({ dataset: "d", file: new File(["a\n1\n"], "a.csv"), original: "a.csv", name: null });
+      expect(outcome.kind, second).toBe(second === "done" ? "done" : "refused");
+      expect(requests.filter(({ method }) => method !== "GET").map(({ attempt }) => attempt), second).toEqual([null, null]);
+    }
   });
 
   it("ALREADY_SENT is known by its code and its status alone: at another status it is that status's", async () => {

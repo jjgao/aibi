@@ -12,8 +12,12 @@ import net from "node:net";
 
 /** Where the next `POST` to a path is cut, once: before it reaches the server (`idle`, as a connection closed
  * while it was unused), or once the server has answered it, whose answer is not given on; `drained`, once the
- * operator's rate of this address is used up too. */
-export type Cut = "idle" | "answered" | "drained";
+ * operator's rate of this address is used up too; `running`, a moment after it was given on whole, while the server
+ * is at it: the server keeps its connection and answers it, to nobody. */
+export type Cut = "idle" | "answered" | "drained" | "running";
+
+/** How long a `running` one is left with the server: long enough to have arrived, and less than an import takes. */
+const RUNNING_MS = 150;
 
 export class CutProxy {
   /** The statuses the server gave to each `POST` that reached this proxy, in order; `null`, it was never given on. */
@@ -67,6 +71,7 @@ export class CutProxy {
     // The `POST` that waits for its status, by its place in `posts`; and whether its answer is cut, and how.
     let waits: number | null = null;
     let cutting: Cut | null = null;
+    let left = false;
     const up = (): net.Socket => {
       const made = this.kept(net.connect(this.port, "127.0.0.1"));
       made.on("data", (chunk: Buffer) => {
@@ -74,6 +79,9 @@ export class CutProxy {
         if (waits !== null && status !== undefined) {
           this.posts[waits] = Number(status);
           waits = null;
+        }
+        if (left) {
+          return;
         }
         if (cutting === null) {
           client.write(chunk);
@@ -97,7 +105,12 @@ export class CutProxy {
             client.resetAndDestroy();
             return;
           }
-          cutting = how;
+          if (how === "running") {
+            left = true;
+            setTimeout(() => client.resetAndDestroy(), RUNNING_MS);
+          } else {
+            cutting = how;
+          }
         }
       }
       if (upstream === null || upstream.destroyed || upstream.readableEnded) {
@@ -105,7 +118,11 @@ export class CutProxy {
       }
       upstream.write(head === null ? chunk : Buffer.from(chunk.toString("latin1").replaceAll(this.origin.slice("http://".length), `127.0.0.1:${String(this.port)}`), "latin1"));
     });
-    client.on("close", () => { upstream?.destroy(); });
+    client.on("close", () => {
+      if (!left) {
+        upstream?.destroy();
+      }
+    });
   }
 
   /** Ask the server until it refuses for the operator's rate. */

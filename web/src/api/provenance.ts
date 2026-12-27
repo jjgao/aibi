@@ -95,7 +95,7 @@ export const DIGEST_FORM = Object.freeze(/^sha256:[0-9a-f]{64}$/u);
 
 /** The one feed of an upload's name (D473): `source.upload` of an import, from the root of the answer to the upload
  * itself. It is no digest, so it has a grammar and a table of its own, both held to the document
- * (`classes.test.ts`): every request position of an upload's name is here, and so is the one answer that gives one. */
+ * (`request-half.test.ts`): every request position of an upload's name is here, and so is the one answer that gives one. */
 export const UPLOAD_FEEDS = Object.freeze({
   "UploadSource.upload": Object.freeze({ operation: "upload", path: "", read: "upload" }),
 } as const satisfies Readonly<Record<string, Feed>>);

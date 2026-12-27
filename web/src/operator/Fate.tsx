@@ -33,7 +33,7 @@ export const TOLD = {
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
     refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
     gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on.",
-    "not-made": "Nothing was imported: this page got no CSRF token that the server takes, so the import was not made. A file that reached the server stays there. To try again, choose the file again.",
+    "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
     unknown:
       "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
   },
@@ -93,7 +93,7 @@ export const EARLY = {
   uploading: {
     out: "The file is being sent to the server. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported.",
     slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
-    unknown: "Nothing was imported: no answer came to the sending of the file. The file may be on the server. To try again, choose the file again: one that changed after it was chosen cannot be sent.",
+    unknown: "Nothing was imported: no answer that this page can use came, so the import of the file was not sent. The file may be on the server. To try again, choose the file again: one that changed after it was chosen cannot be sent.",
   },
   uploaded: {
     out: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
@@ -173,6 +173,7 @@ function Told({
       </legend>
       <p role="status">{toldOf(fate)}</p>
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
+      {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}
       {state.kind === "refused" && state.own === true ? <p>{OWN}</p> : null}
       {state.kind === "out" ? null : (
         <p>

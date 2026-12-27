@@ -37,7 +37,7 @@
  * uploaded, both out as one. Its fate has a `phase`: `uploading`; `uploaded`, the upload's answer is in and the
  * import has not left; `importing`, set in the step that hands the import to `fetch`. Nothing is imported before the
  * last, so what is told of an import that was lost or locked away in the first two is that nothing was imported, and
- * in the last that nothing is known. The phase is kept over a lock. Nothing is sent again by itself: each press
+ * in the last that nothing is known. The phase is kept over a lock. This page sends nothing again by itself: each press
  * uploads its file anew. A `done` import holds the release its answer gave, which goes at a lock with every other box.
  *
  * **Where that is kept.** In this module, not in a component, so that no navigation, new reading or lock
@@ -61,7 +61,7 @@ import { extensionOf, latestOf, nodesAt } from "./provenance";
 import { type OpenSession, type ReadAnswer, wordOf } from "./reads";
 import { chosenText, idOf, isWhole, kindOf, sizeOf, type Whole, wholeJson, wholeText } from "./text";
 import type { BoxedJson, BoxedRefusals } from "./typed";
-import type { Published, WriteOperation } from "./verdict";
+import type { Published, RefusedWrite, WriteOperation } from "./verdict";
 
 export type { Published, WriteOperation } from "./verdict";
 
@@ -740,13 +740,14 @@ export type Phase = "uploading" | "uploaded" | "importing";
 
 /** What became of a write (module docstring). An import's `phase` stands where nothing is known of the write yet or any
  * more; `published` is what a `done` import made, and `own` says of a `refused` one that the dataset was busy, and
- * that an import this page sent, of which nothing is known, may be why. */
+ * that an import this page sent, of which nothing is known, may be why. `said` holds the refusals of an answer to an
+ * import that does not say what became of it (`verdict.ts`). */
 export type FateState =
   | { readonly kind: "out"; readonly slow: boolean; readonly phase?: Phase }
   | { readonly kind: "done"; readonly published?: Published }
   | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null; readonly gone: boolean; readonly own?: true }
   | { readonly kind: "not-made" }
-  | { readonly kind: "unknown"; readonly phase?: Phase };
+  | { readonly kind: "unknown"; readonly phase?: Phase; readonly said?: RefusedWrite };
 
 /** A write this tab sent, while the page is unlocked: what it was, and what became of it. */
 export type Fate = About & {
@@ -945,7 +946,7 @@ function fateOf({ about: { operation }, dataset }: Writing, outcome: WriteOutcom
       return { ...outcome, gone: refusedFor(outcome.refusals, GONE[operation]), ...(own ? { own } : {}) };
     }
     case "unknown":
-      return { kind: "unknown", ...(phase === undefined ? {} : { phase }) };
+      return { kind: "unknown", ...(phase === undefined ? {} : { phase }), ...(outcome.said === undefined ? {} : { said: outcome.said }) };
     case "done":
       return "published" in outcome ? { kind: "done", published: outcome.published } : { kind: "done" };
     case "not-made":

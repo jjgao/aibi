@@ -4,15 +4,18 @@
  * whole operator entry, whose notices of a write are the ones held.
  *
  * Mutants, each killed here: an import whose answer was lost told as not made, or its file's loss as an import of
- * which nothing is known; the words of one phase for another's; a sentence left out; a lock's words without the other
+ * which nothing is known; the words of one phase for another's, those between the two requests included; a server's
+ * reason left out, or said to refuse an import of which nothing is known; a sentence left out; a lock's words without the other
  * operator's release; the dataset, the file's name or the release's name in what is told after a lock; a read offered
  * of a dataset that was never made; an own import not named beside a busy dataset, or named where none is in doubt.
  */
 import { act } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { fates, type Prepared, prepareImport, sendPrepared, SLOW_MS } from "../../src/api/writes";
 import { operator } from "../../src/api/operator";
+import { REFUSED, UNSETTLED } from "../../src/layout/Refusal";
 import { AGAIN, EARLY, OWN, TITLES, TOLD, WORDS } from "../../src/operator/Fate";
 import { EARLY as LOCKED_EARLY, TOLD as LOCKED } from "../../src/operator/LockedFate";
 import { ACTIONS, LABELS, SAID, Sure, TITLES as PARTS, UNSENT, WORDS as SURE } from "../../src/operator/Sure";
@@ -41,7 +44,7 @@ const MUST = {
       "If this page locks or closes before that, the sending stops and nothing is imported.",
       `It locks ${ACTIVITY}`,
     ],
-    unknown: ["Nothing was imported: no answer came to the sending of the file.", "The file may be on the server.", "To try again, choose the file again: one that changed after it was chosen cannot be sent."],
+    unknown: ["Nothing was imported: no answer that this page can use came, so the import of the file was not sent.", "The file may be on the server.", "To try again, choose the file again: one that changed after it was chosen cannot be sent."],
   },
   uploaded: {
     out: ["The file is on the server.", "Its import has not been sent yet, and nothing is imported."],
@@ -67,7 +70,7 @@ const MUST = {
       "Read the dataset before you go on.",
     ],
     "not-made": [
-      "Nothing was imported: this page got no CSRF token that the server takes, so the import was not made.",
+      "Nothing was imported: the server refused this page's request before it did anything.",
       "A file that reached the server stays there.",
       "To try again, choose the file again.",
     ],
@@ -80,6 +83,8 @@ const MUST = {
       "A new release there may also be another operator's.",
     ],
   },
+  // An answer that settles nothing, shown with what the server says in it.
+  unsettled: ["The server answered, and its answer does not say what became of the request:"],
   own: ["What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish."],
   locked: {
     interrupted: [
@@ -154,6 +159,7 @@ describe("the words of an import", () => {
     expect(TOLD.import_dataset).toEqual(joined(MUST.importing));
     expect({ uploading: EARLY.uploading, uploaded: EARLY.uploaded }).toEqual({ uploading: joined(MUST.uploading), uploaded: joined(MUST.uploaded) });
     expect(OWN).toBe(MUST.own.join(" "));
+    expect(UNSETTLED).toBe(MUST.unsettled.join(" "));
     expect(LOCKED.import_dataset).toEqual(joined(MUST.locked));
     expect(LOCKED_EARLY).toEqual(joined(MUST.lockedEarly));
   });
@@ -234,10 +240,12 @@ describe("what became of an import", () => {
     // What answers, what is told before a lock and after one, and whether the dataset is there to be read again.
     ["the file is being sent", never, never, MUST.uploading.out, MUST.lockedEarly.uploading, false],
     ["the sending was lost", lost, never, MUST.uploading.unknown, MUST.lockedEarly.uploading, false],
+    ["the server had no place for the file", () => reply(503, refusal("LIMIT_EXCEEDED")), never, MUST.importing.refused, MUST.locked.refused, false],
     ["the server failed at the file", () => reply(500, "{}"), never, MUST.uploading.unknown, MUST.lockedEarly.uploading, false],
     ["the file was refused", () => reply(413, refusal("LIMIT_EXCEEDED")), never, MUST.importing.refused, MUST.locked.refused, false],
     ["the import is being made", () => reply(200, uploadedJson()), never, MUST.importing.out, MUST.locked.interrupted, false],
     ["the import's answer was lost", () => reply(200, uploadedJson()), lost, MUST.importing.unknown, MUST.locked.unknown, true],
+    ["the import came twice", () => reply(200, uploadedJson()), () => reply(409, refusal("ALREADY_SENT")), MUST.importing.unknown, MUST.locked.unknown, true],
     ["the server failed at the import", () => reply(200, uploadedJson()), () => reply(500, refusal("INTERNAL_ERROR")), MUST.importing.unknown, MUST.locked.unknown, true],
     ["the import's answer is of another dataset", () => reply(200, uploadedJson()), () => reply(200, publishedJson("grove")), MUST.importing.unknown, MUST.locked.unknown, true],
     ["the import was refused", () => reply(200, uploadedJson()), () => reply(422, refusal("CONFLICT")), MUST.importing.refused, MUST.locked.refused, false],
@@ -268,8 +276,71 @@ describe("what became of an import", () => {
     const shown = await opened();
     page.csrf = () => reply(500, "{}");
     await sends(prepared());
-    expect(lines(shown.container)).toEqual([MUST.importing["not-made"].join(" ")]);
+    expect(lines(shown.container)).toEqual([MUST.uploading.unknown.join(" ")]);
     expect(page.sent.filter((request) => request.method === "POST")).toEqual([]);
+    page.end();
+  });
+
+  it("a server with no place free: its reason and when to try again are shown, at the file as a refusal and at the import as an answer that settles nothing", async () => {
+    const page = server();
+    const shown = await opened();
+    const full: Given = () => new Response(refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }), { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "30" } });
+    const reason = ["LIMIT_EXCEEDED", "concurrent_imports", "Try again after 30 seconds"];
+    const has = (texts: readonly string[]): boolean[] => texts.map((text) => said(shown.container).includes(bare(text)));
+    serving(page, full, never);
+    await sends(prepared());
+    expect(lines(shown.container)).toEqual([MUST.importing.refused.join(" ")]);
+    expect(has([...reason, REFUSED, UNSETTLED])).toEqual([true, true, true, true, false]);
+    serving(page, () => reply(200, uploadedJson()), full);
+    await sends(prepared());
+    // Nothing is known of this one, so it is never said to be refused; the notice of the first one is gone.
+    expect(lines(shown.container)).toEqual([MUST.importing.refused.join(" "), MUST.importing.unknown.join(" ")]);
+    const second = shown.container.querySelectorAll(".fate")[1];
+    const text = bare(second?.textContent ?? "");
+    expect([...reason, UNSETTLED, REFUSED].map((one) => text.includes(bare(one)))).toEqual([true, true, true, true, false]);
+    // A lock leaves nothing of what the server said.
+    await act(async () => {
+      operator.forget();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(has(["concurrent_imports", UNSETTLED])).toEqual([false, false]);
+    page.end();
+  });
+
+  it("the words between the two requests are the ones of a file that arrived, and of nothing imported", async () => {
+    const page = server();
+    const shown = await opened();
+    serving(page, () => reply(200, uploadedJson()), never);
+    const seen = new Set<string>();
+    const stop = fates.subscribe(() => {
+      // Drawn at once: the step after this one comes with no turn between.
+      flushSync(() => undefined);
+      const [fate] = fates.live();
+      if (fate?.state.kind === "out") {
+        seen.add(`${String(fate.state.phase)}: ${lines(shown.container).join()}`);
+      }
+    });
+    await sends(prepared());
+    stop();
+    expect([...seen]).toEqual((["uploading", "uploaded", "importing"] as const).map((phase) => `${phase}: ${MUST[phase].out.join(" ")}`));
+    page.end();
+  });
+
+  it("a lock between the two is told as a file that is on the server, and as nothing imported", async () => {
+    const page = server();
+    const shown = await opened();
+    serving(page, () => reply(200, uploadedJson()), never);
+    const stop = fates.subscribe(() => {
+      const [fate] = fates.live();
+      if (fate?.state.kind === "out" && fate.state.phase === "uploaded") {
+        operator.forget();
+      }
+    });
+    await sends(prepared());
+    stop();
+    await settle();
+    expect(lines(shown.container)).toEqual([MUST.lockedEarly.uploaded.join(" ")]);
     page.end();
   });
 

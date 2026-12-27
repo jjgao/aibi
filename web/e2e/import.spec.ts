@@ -8,15 +8,20 @@
  * own command line reads of it. A lock and a killed server come while each request is out: the file's under a network
  * so slow that it takes many seconds, so that it is still being sent; the import's while the server reads the file.
  * A file on the disk is changed, and removed, between choosing and sending it: the browser fails the request.
+ *
+ * What the page sends is counted here by the browser's requests, of which the page makes each once; what the browser
+ * sends again by itself (D477) no page sees, and it is counted at a proxy that cuts the connection (`cut-proxy.ts`).
  */
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 
+import { CutProxy } from "./cut-proxy";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, noSecrets, record, run, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, IMPORT_BYTES, type Served, servers } from "./servers";
@@ -53,7 +58,7 @@ function trail(served: Pick<Served, "db">, dataset: string): string[] {
   }
 }
 
-/** The POSTs a page has sent, by path and query, as they leave. */
+/** The POSTs a page has sent, by path and query, as they leave; not what the browser sends again by itself. */
 function posts(page: Page): string[] {
   const sent: string[] = [];
   page.on("request", (request) => {
@@ -149,7 +154,7 @@ test.describe("an import by the client", () => {
     watcher.clean();
   });
 
-  test("a file changed, or removed, after it was chosen: the browser fails the request, nothing of it is imported and nothing is sent again", async ({ page, origin, watcher, request }) => {
+  test("a file changed, or removed, after it was chosen: the browser fails the request, nothing of it is imported and the page sends nothing again", async ({ page, origin, watcher, request }) => {
     const dataset = "changed_file";
     const { upload, made } = routes(dataset);
     const scratch = mkdtempSync(path.join(os.tmpdir(), "aibi-e2e-file-"));
@@ -267,7 +272,76 @@ test.describe("an import by the client", () => {
     watcher.clean();
   });
 
-  test("a file over the server's limit is not imported, and nothing is sent again", async ({ page, watcher }) => {
+  test("a server that has no place free for the file: the page is told that it refused, at once, and no import follows", async ({ page, origin, watcher, request }) => {
+    const dataset = "no_place";
+    const { upload } = routes(dataset);
+    const { port } = servers().bundles.e2e;
+    // Two uploads of another client's that never end hold both places.
+    const holding = [0, 1].map(() => {
+      const held = http.request({ host: "127.0.0.1", port, method: "POST", path: "/operator/datasets/holds_places/uploads?extension=csv", headers: { ...headers(), "Content-Type": "application/octet-stream", "Content-Length": 10 } });
+      held.on("error", () => undefined);
+      held.write("a");
+      return held;
+    });
+    try {
+      expectOperator(watcher, origin, [[`${upload}?extension=csv`, 503]], []);
+      await page.goto(`${origin}/curate`);
+      await unlock(page, curatorToken());
+      await unlocked(page);
+      const sent = posts(page);
+      await choose(page, csv("trees.csv"));
+      expect(await run(page, "import", { dataset })).toMatchObject({ kind: "refused", status: "503" });
+      expect(sent).toEqual([`${upload}?extension=csv`]);
+      expect(await labels(request, origin, dataset)).toBe(null);
+      watcher.clean();
+    } finally {
+      for (const held of holding) {
+        held.destroy();
+      }
+    }
+  });
+
+  /** Of one import through the proxy: which request is cut and how, what the server gave to each that arrived, what the page is told, and the rows of the file. */
+  const CUTS = [
+    ["the import's answer", "made", "answered", [200, 200, 409], "unknown", 3],
+    ["the import while the server is at it", "made", "running", [200, 200, 409], "unknown", 100_000],
+    ["the import before it arrived", "made", "idle", [200, null, 200], "done", 3],
+    ["the file's answer", "upload", "answered", [200, 200, 200], "done", 3],
+  ] as const;
+
+  for (const [index, [what, cut, how, answers, told, rows]] of CUTS.entries()) {
+    test(`a connection that cuts off ${what}: the browser sends that again by itself, one release is published, and it is told as ${told}`, async ({ page, watcher, request, context }) => {
+      test.setTimeout(90_000);
+      const served = servers().bundles.e2e;
+      const dataset = `cut_${String(index)}`;
+      const { upload, made } = routes(dataset);
+      const proxy = await CutProxy.to(served.port, headers());
+      try {
+        const { origin } = proxy;
+        watcher.expect(`${origin}/favicon.ico`, 404);
+        expectOperator(watcher, origin, told === "unknown" ? [[made, 409]] : [], [`${upload}?extension=csv`, made]);
+        const recorded = record(context);
+        await page.goto(`${origin}/curate`);
+        await unlock(page, curatorToken());
+        await unlocked(page);
+        const sent = posts(page);
+        await choose(page, csv("trees.csv", rows));
+        proxy.cut(cut === "made" ? made : `${upload}?extension=csv`, how);
+        expect(await run(page, "import", { dataset })).toMatchObject({ kind: told });
+        // The first of a cut import can still be the server's: it ends by itself.
+        await expect.poll(() => proxy.posts, { timeout: 40_000 }).toEqual(answers);
+        expect(sent).toEqual([`${upload}?extension=csv`, made]);
+        expect(trail(served, dataset).filter((action) => action === "import" || action === "publish")).toHaveLength(1);
+        expect(await labels(request, served.origin, dataset)).toBe(1);
+        checkCredentials(await recorded.all(), origin, curatorToken());
+        watcher.clean();
+      } finally {
+        await proxy.end();
+      }
+    });
+  }
+
+  test("a file over the server's limit is not imported, and the page sends nothing again", async ({ page, watcher }) => {
     const { origin } = servers().importing.uploading;
     const dataset = "too_large";
     const { upload } = routes(dataset);
@@ -285,7 +359,7 @@ test.describe("an import by the client", () => {
     watcher.clean();
   });
 
-  test("a server killed while the file is being sent: nothing is known of the upload, no import is sent, and nothing again", async ({ page, context, watcher }) => {
+  test("a server killed while the file is being sent: nothing is known of the upload, no import is sent, and the page sends nothing again", async ({ page, context, watcher }) => {
     const { origin, pid, db } = servers().importing.uploading;
     const dataset = "killed_upload";
     const { upload } = routes(dataset);
@@ -305,7 +379,7 @@ test.describe("an import by the client", () => {
     watcher.clean();
   });
 
-  test("a server killed while the import is made: nothing is known of it, and nothing is sent again", async ({ page, watcher }) => {
+  test("a server killed while the import is made: nothing is known of it, and the page sends nothing again", async ({ page, watcher }) => {
     const { origin, pid, db } = servers().importing.importing;
     const dataset = "killed_import";
     const { upload, made } = routes(dataset);

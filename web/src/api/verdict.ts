@@ -12,8 +12,10 @@
  *   An upload's names the dataset, a name of the extension it was sent with, and as many bytes as the file has
  *   (`isCountOf`, a boolean too). **Of an import only the dataset, the shape and a manifest's form can be held:** its answer names
  *   neither the upload nor anything else of the request (D473).
- * - `refused`: a 4xx with refusals the walk reads: the server's own no.
- * - `unknown`: anything else, a 5xx whatever its body. The write may have been made: nothing says it was not.
+ * - `refused`: a 4xx with refusals the walk reads: the server's own no. Of an upload a 5xx with such refusals too
+ *   (no place is free, the disk is full): nothing is imported by an upload, whatever became of it (D473).
+ * - `unknown`: anything else, a 5xx whatever its body. The write may have been made: nothing says it was not. Of an
+ *   import, `said` holds the refusals of such a 5xx, which are what the server has to say of it (D473).
  *
  * **The answer to an opening and to a take-over holds the handle**, so no walk boxes it and nothing gives any
  * of it on: its five members are read here, on the body itself. One without a well-formed handle is `unknown`:
@@ -49,10 +51,15 @@ export type Written =
 export type Published = Boxed<components["schemas"]["ImportPublished"]>;
 
 /** What an answer says of it. */
-export type Verdict =
-  | { readonly kind: "done" }
-  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null }
-  | { readonly kind: "unknown" };
+export type Verdict = { readonly kind: "done" } | RefusedWrite | { readonly kind: "unknown"; readonly said?: RefusedWrite };
+
+/** An answer's refusals, as the walk reads them. */
+export interface RefusedWrite {
+  readonly kind: "refused";
+  readonly status: number;
+  readonly refusals: BoxedRefusals;
+  readonly retryAfter: number | null;
+}
 
 /** What the client keeps of a session it was given: the handle, the session's number, boxed, and the draft. */
 export interface Hold {
@@ -156,6 +163,13 @@ export function verdictOf(write: Written, status: number, body: JsonOut, retryAf
   if (status >= 200 && status <= 299) {
     return says(write, status, body) ? DONE : UNKNOWN;
   }
-  const refusals = status >= 400 && status <= 499 ? refusalsOf(status, body) : null;
-  return refusals === null ? UNKNOWN : Object.freeze({ kind: "refused", status, refusals, retryAfter });
+  const refusals = refusalsOf(status, body);
+  if (refusals === null) {
+    return UNKNOWN;
+  }
+  const refused: RefusedWrite = Object.freeze({ kind: "refused", status, refusals, retryAfter });
+  if (status <= 499 || write.operation === "upload") {
+    return refused;
+  }
+  return write.operation === "import_dataset" ? Object.freeze({ kind: "unknown", said: refused }) : UNKNOWN;
 }
