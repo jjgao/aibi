@@ -342,6 +342,7 @@ export const EXEMPT: readonly (readonly [module: string, word: string, reason: s
   ["src/api/text.tsx", "json", "a kind of a whole value's (R101), which no result shows"],
   ["src/api/format.tsx", "values:", "a whole value's size (R101), which no result shows"],
   ["src/api/format.tsx", "characters:", "a whole value's size (R101), which no result shows"],
+  ["src/api/format.tsx", "bytes", "a chosen file's size (D473), which no result shows"],
   ...(["text", "number", "list", "map", "null"] as const).map((kind) => ["src/api/text.tsx", kind, "a kind of jsonOf's (R98), which no result shows"] as const),
   ["src/layout/Caveat.tsx", "caveat info", "a class name (SEVERITY_CLASS)"],
   ["src/layout/Caveat.tsx", "caveat warn", "a class name (SEVERITY_CLASS)"],

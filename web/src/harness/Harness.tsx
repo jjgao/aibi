@@ -14,7 +14,9 @@
  *   the dataset's state, a rejection the first of the queue's `proposals` whose `descriptor` is the field's, an
  *   acceptance the preview read from that proposal (D467), a named release's queue the dataset
  *   state's `labels` element whose `manifest` is the field's (the harness never sees a number's
- *   value, only the node), and a take-over from a copy of the session's node, which the client
+ *   value, only the node), an import the file its file input holds, sent to the dataset's uploads and then imported
+ *   from that answer's node (D473; `upload` and `import_uploaded` are its two halves, the second from the node the
+ *   first kept, so that a lock can be put between them), and a take-over from a copy of the session's node, which the client
  *   refuses unsent; the outcome
  *   is written to `output`'s data attributes: its kind, status, refusal codes, reason, what was
  *   invalid, why a write was not made or not sent (D464), whether the client holds the session of the dataset state
@@ -28,7 +30,7 @@ import { useRef, useState } from "react";
 
 import { type BoxedSegment, isServerNumber } from "../api";
 import { corpus, decodedCount, exercise } from "../api/oracle";
-import { operator, type Outcome, type WriteOutcome } from "../api/operator";
+import { type ImportOutcome, operator, type Outcome, type UploadOutcome, type WriteOutcome } from "../api/operator";
 import { keyOf } from "../layout/key";
 import { Option } from "../layout/Option";
 import { Segments } from "../layout/Segments";
@@ -37,7 +39,7 @@ import { Ref, Text } from "../layout/Text";
 export const HARNESS_MARKER = "aibi-e2e-harness-1b6f0c";
 
 /** What an operation answers: a write a screen sends says what is known of it (D464, D465). */
-type Answered = Outcome | WriteOutcome | { readonly kind: "held"; readonly holds: boolean };
+type Answered = Outcome | WriteOutcome | UploadOutcome | ImportOutcome | { readonly kind: "held"; readonly holds: boolean };
 
 /** A decoded node of the operator client's raw answers (the operator side stays raw, D426). */
 type JsonOut = Extract<Outcome, { readonly kind: "answer" }>["body"];
@@ -71,10 +73,21 @@ interface Fields {
   readonly dataset: string;
   readonly manifest: string;
   readonly descriptor: string;
+  readonly file: File | null;
+}
+
+/** The answer's node of the last upload that was done. */
+let uploaded: JsonOut = null;
+
+/** Send the file to the dataset's uploads; no file is an empty one. */
+async function upload({ dataset, file }: Fields): Promise<UploadOutcome> {
+  const outcome = await (file === null ? Promise.resolve({ kind: "unsent", why: "empty" } as const) : operator.upload({ dataset, file, original: file.name, name: null }));
+  uploaded = outcome.kind === "done" ? outcome.uploaded : uploaded;
+  return outcome;
 }
 
 /** The names of the operations the harness drives: its buttons' keys and labels, literals (D429). */
-const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove_descriptor", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy", "held"] as const;
+const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove_descriptor", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy", "held", "upload", "import_uploaded", "import"] as const;
 
 /** The operations the harness drives, by the name of their button. */
 const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fields) => Promise<Answered>>> = {
@@ -93,6 +106,12 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   accept: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => read(operator.preview(first(queue, "proposals", "descriptor", descriptor)), (preview) => operator.acceptProposal(preview))),
   queue_at: ({ dataset, manifest }) => read(operator.dataset(dataset), (state) => operator.queueAt(first(state, "labels", "manifest", manifest))),
   held: ({ dataset }) => read(operator.dataset(dataset), (state) => Promise.resolve({ kind: "held", holds: operator.held(member(state, "session")) })),
+  upload,
+  import_uploaded: () => operator.importUploaded(uploaded),
+  import: async (fields) => {
+    const outcome = await upload(fields);
+    return outcome.kind === "done" ? operator.importUploaded(outcome.uploaded) : outcome;
+  },
   // A copy of the session's node (its own members, boxes and all): no node the client decoded, so
   // refused before anything is sent (D425's run-time oracle for a forged input).
   take_over_copy: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.takeOver(Object.fromEntries(Object.entries(member(state, "session") ?? {})))),
@@ -135,6 +154,7 @@ export default function Harness() {
   const dataset = useRef<HTMLInputElement>(null);
   const manifest = useRef<HTMLInputElement>(null);
   const descriptor = useRef<HTMLInputElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   const outcome = shown?.outcome;
   return (
     <p data-harness="">
@@ -158,13 +178,15 @@ export default function Harness() {
       <input ref={dataset} aria-label="dataset" type="text" autoComplete="off" />
       <input ref={manifest} aria-label="manifest" type="text" autoComplete="off" />
       <input ref={descriptor} aria-label="descriptor" type="text" autoComplete="off" />
+      <input ref={file} aria-label="file" type="file" />
       {OPERATION_NAMES.map((name) => (
         <button
           key={name}
           type="button"
           aria-label={name}
           onClick={() => {
-            const fields = { dataset: dataset.current?.value ?? "", manifest: manifest.current?.value ?? "", descriptor: descriptor.current?.value ?? "" };
+            const [chosen = null] = file.current?.files ?? [];
+            const fields = { dataset: dataset.current?.value ?? "", manifest: manifest.current?.value ?? "", descriptor: descriptor.current?.value ?? "", file: chosen };
             void OPERATIONS[name](fields).then((found) => {
               runs.current += 1;
               setShown({ outcome: found, holds: found.kind === "held" ? found.holds : null, decoded: decodedCount(), runs: runs.current });

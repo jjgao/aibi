@@ -10,7 +10,7 @@ export type Const = string | number | boolean | null | readonly Const[] | { read
 /** A node of the table (`scripts/generate-shapes.mjs` says what each holds). */
 export type Shape =
   | { readonly t: "ref"; readonly n: string }
-  | { readonly t: "json" | "any" | "never" | "str" | "num" | "bool" | "null" | "seg" }
+  | { readonly t: "json" | "any" | "never" | "str" | "num" | "bool" | "null" | "seg" | "own" }
   | { readonly t: "enum"; readonly v: readonly string[] }
   | { readonly t: "const"; readonly v: Const }
   | { readonly t: "or" | "all"; readonly o: readonly Shape[] }

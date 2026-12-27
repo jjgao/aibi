@@ -27,7 +27,7 @@ const ANSWERS = (JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixt
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 /** Bodies that hold what the server's own do not: every optional member, the other arm of each `or`, and
- * what the writes a screen sends answer (D464, D465, D467; the answers of a take-over and of an opening are walked by no table). */
+ * what the writes a screen sends answer (D464, D465, D467, D473; the answers of a take-over and of an opening are walked by no table). */
 const FULL: readonly (readonly [string, unknown])[] = [
   ["Datasets", { datasets: [{ dataset: "d", latest: null, labels: [], session: null }] }],
   ["DatasetState", { dataset: "d", latest: null, labels: [{ label: 1, manifest: DIGEST, status: "withdrawn" }], session: null }],
@@ -103,6 +103,20 @@ const FULL: readonly (readonly [string, unknown])[] = [
   ["DraftChanged", { dataset: "d", draft: DIGEST, accepted: [1], edits_content: DIGEST }],
   ["Rejected", { dataset: "d", proposal: 1 }],
   ["SessionEnded", { dataset: "d", outcome: "discarded" }],
+  ["Uploaded", { dataset: "d", upload: `${"0a".repeat(32)}.csv`, bytes: 1 }],
+  [
+    "ImportPublished",
+    {
+      dataset: "d",
+      label: 1,
+      manifest: DIGEST,
+      notes: [{ kind: "renamed", message: [{ text: "t" }, { data: "d" }], count: 3 }],
+      notes_truncated: 1,
+      changes: [{ descriptor: "t", pointer: "/a", happened: "proposed" }],
+      changes_truncated: 1,
+      proposers: { release: DIGEST, proposals: [1], proposals_truncated: 1, skipped: [{ pack: "p", descriptor: "t", pointer: "/a", codes: ["C"] }, { pack: "p", descriptor: { text: "own" }, pointer: { text: "own" }, codes: [] }], truncated: 1 },
+    },
+  ],
 ];
 
 const BODIES: readonly (readonly [component: string, body: unknown])[] = [
@@ -205,7 +219,7 @@ const disagree = (shapes: Table): boolean => {
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(15);
+    expect(BODIES).toHaveLength(17);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

@@ -23,7 +23,7 @@ import * as routes from "../../src/api/generated/routes";
 import { isRequestIdText, requestId } from "../../src/api/ids";
 import type { JsonOut } from "../../src/api/json";
 import { type Origin, originOf, stamp, UNSTAMPABLE } from "../../src/api/origin";
-import { askedAt, digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS } from "../../src/api/provenance";
+import { askedAt, digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS, uploadAt } from "../../src/api/provenance";
 import { kindOf } from "../../src/api/text";
 import { hold, holds } from "./holds";
 
@@ -1075,6 +1075,20 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
     expect(pick(pick(root, "next"), "state")).toBe(pick(root, "state"));
     expect([digestAt(root, "SessionEnd.expected", era), digestAt(root, "SessionEnd.state", era)]).toMatchObject([{ dataset: "d", digest: pick(root, "draft") }, { dataset: "d", digest: pick(root, "state") }]);
     expect(pick(root, "draft")).not.toBe(pick(root, "state"));
+  });
+
+  it("an upload's name is read from its own answer's node, in its era, and only in its form (D473)", () => {
+    const era = {};
+    const read = (upload: unknown, at: object = era): unknown => {
+      const root = decode(JSON.stringify({ dataset: "d", upload, bytes: 1 }), recorder("upload", { dataset: "d", era, turn: 3 }) ?? undefined);
+      const found = uploadAt(root, at);
+      return typeof found === "string" ? found : found.upload;
+    };
+    const hex = "0123456789abcdef".repeat(4);
+    expect(read(`${hex}.csv`)).toBe(`${hex}.csv`);
+    expect(read(`${hex}.csv`, {})).toBe("stale");
+    const spoilt = [`${hex}.exe`, hex, `${hex}.CSV`, `${hex.toUpperCase()}.csv`, `${hex.slice(1)}.csv`, `../${hex}.csv`, `${hex}.csv\n`, `${hex}.csv/..`, "", null, 7, [`${hex}.csv`]];
+    expect(spoilt.map((upload) => read(upload))).toEqual(spoilt.map(() => "member"));
   });
 
   it("each dataset of the list is stamped with its own name and nothing else of it, and one that names none is not (D465)", () => {

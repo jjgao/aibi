@@ -556,6 +556,12 @@ export function wholeName(name: string): Whole | null {
   return wholeText(boxText(name));
 }
 
+/** A text that a person typed or chose on this page, a dataset's id or a file's name, boxed as a server's is, so
+ * that it is shown whole and in its visible form like any other text from data (D473). `writes.ts`'s alone. */
+export function chosenText(text: string): ServerText {
+  return boxText(text);
+}
+
 /** What a whole value holds: `src/layout/Whole.tsx`'s, which shows all of it (a lint row). */
 export function shownWhole(whole: Whole): WholeShown {
   return readWhole(whole).shown;

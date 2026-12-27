@@ -22,6 +22,7 @@ function frozen<T>(value: T): T {
 export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "AcceptPreview": {"t":"rec","p":{"accepted_again":{"t":"arr","i":{"t":"num"}},"changes":{"t":"arr","i":{"t":"ref","n":"DraftChange"}},"content":{"t":"str"},"dataset":{"t":"str"},"disclosure":{"t":"ref","n":"DisclosureChange"},"draft":{"t":"str"},"edits_content":{"t":"str"},"no_longer_accepted":{"t":"arr","i":{"t":"num"}},"other_may_change":{"t":"bool"},"proposal":{"t":"ref","n":"QueueProposal"},"rebuilds":{"t":"arr","i":{"t":"str"}},"report_may_change":{"t":"bool"},"session":{"t":"num"},"state":{"t":"str"},"statistics":{"t":"arr","i":{"t":"str"}}},"r":["dataset","session","draft","state","proposal","content","edits_content","changes","rebuilds","statistics","report_may_change","other_may_change","disclosure","no_longer_accepted","accepted_again"]},
   "CellCountChange": {"t":"rec","p":{"after":{"t":"or","o":[{"t":"num"},{"t":"null"}]},"before":{"t":"or","o":[{"t":"num"},{"t":"null"}]}},"r":["before","after"]},
+  "ChangeNote": {"t":"rec","p":{"descriptor":{"t":"str"},"happened":{"t":"enum","v":["proposed","removed","returned","added","gone","dropped","kept"]},"pointer":{"t":"str"}},"r":["descriptor","pointer","happened"]},
   "CurationQueue": {"t":"rec","p":{"dataset":{"t":"str"},"fields":{"t":"arr","i":{"t":"ref","n":"QueueField"}},"label":{"t":"num"},"notes":{"t":"arr","i":{"t":"ref","n":"QueueNote"}},"proposals":{"t":"arr","i":{"t":"ref","n":"QueueProposal"}},"release":{"t":"str"},"truncated":{"t":"num"},"undeclared":{"t":"arr","i":{"t":"ref","n":"QueueUndeclared"}}},"r":["dataset","release","label","fields","undeclared","proposals","notes","truncated"]},
   "DatasetState": {"t":"rec","p":{"dataset":{"t":"str"},"labels":{"t":"arr","i":{"t":"ref","n":"LabelState"}},"latest":{"t":"or","o":[{"t":"num"},{"t":"null"}]},"session":{"t":"or","o":[{"t":"ref","n":"OpenSession"},{"t":"null"}]}},"r":["dataset","latest","labels","session"]},
   "Datasets": {"t":"rec","p":{"datasets":{"t":"arr","i":{"t":"ref","n":"DatasetState"}}},"r":["datasets"]},
@@ -36,11 +37,13 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "DraftTombstone": {"t":"rec","p":{"inferred":{"t":"ref","n":"DraftValue"},"version":{"t":"num"}},"r":["inferred","version"]},
   "DraftValue": {"t":"rec","p":{"value":{"t":"ref","n":"OutputJson"}},"r":["value"]},
   "IdentifiersChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
+  "ImportPublished": {"t":"rec","p":{"changes":{"t":"arr","i":{"t":"ref","n":"ChangeNote"}},"changes_truncated":{"t":"num"},"dataset":{"t":"str"},"label":{"t":"num"},"manifest":{"t":"str"},"notes":{"t":"arr","i":{"t":"ref","n":"QueueNote"}},"notes_truncated":{"t":"num"},"proposers":{"t":"ref","n":"ProposersRan"}},"r":["dataset","label","manifest","notes","changes"]},
   "LabelState": {"t":"rec","p":{"label":{"t":"num"},"manifest":{"t":"str"},"status":{"t":"enum","v":["published","withdrawn"]}},"r":["label","manifest","status"]},
   "MembershipsChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
   "NotEstimableReason": {"t":"enum","v":["no_units","no_events","zero_denominator","zero_variance","not_reached","beyond_follow_up","separation","not_converged","degenerate_table","overlapping_cohorts","confounded_with_dataset","suppressed"]},
   "OpenSession": {"t":"rec","p":{"base":{"t":"str"},"draft":{"t":"str"},"opened_by":{"t":"str"},"session":{"t":"num"}},"r":["session","base","draft","opened_by"]},
   "OutputJson": {"t":"json"},
+  "ProposersRan": {"t":"rec","p":{"proposals":{"t":"arr","i":{"t":"num"}},"proposals_truncated":{"t":"num"},"release":{"t":"or","o":[{"t":"str"},{"t":"null"}]},"skipped":{"t":"arr","i":{"t":"ref","n":"SkippedProposal"}},"truncated":{"t":"num"}},"r":["release","proposals","skipped"]},
   "QueueField": {"t":"rec","p":{"at":{"t":"str"},"by":{"t":"str"},"descriptor":{"t":"str"},"evidence":{"t":"str"},"kind":{"t":"enum","v":["dataset","table","column","relationship","coverage","endpoint"]},"pointer":{"t":"str"},"status":{"t":"enum","v":["imported_default","proposed"]},"value":{"t":"ref","n":"OutputJson"}},"r":["descriptor","kind","pointer","status","by","at","value"]},
   "QueueNote": {"t":"all","o":[{"t":"rec","p":{"count":{"t":"or","o":[{"t":"num"},{"t":"null"}]},"kind":{"t":"enum","v":["skipped_source","renamed","not_proposed","dropped","unparsed","gap","reimported","reshaped","assumed"]},"message":{"t":"arr","i":{"t":"seg"}},"not_estimable":{"t":"map","v":{"t":"never"},"pp":[["^(?:/(?:[^~/]|~[01])*)+$",{"t":"ref","n":"NotEstimableReason"}]],"k":{"t":"str"}},"reference":{"t":"str"},"rows":{"t":"arr","i":{"t":"num"}},"subject":{"t":"str"}},"r":["kind","message"]},{"t":"rec","p":{"not_estimable":{"t":"map","v":{"t":"any"},"k":{"t":"enum","v":["/count"]}}},"r":[],"open":true}]},
   "QueueProposal": {"t":"rec","p":{"accepted_in_draft":{"t":"bool"},"at":{"t":"str"},"descriptor":{"t":"str"},"evidence":{"t":"str"},"id":{"t":"num"},"pointer":{"t":"str"},"proposer":{"t":"str"},"release":{"t":"str"},"remove":{"t":"bool"},"stale":{"t":"bool"},"value":{"t":"ref","n":"OutputJson"}},"r":["id","descriptor","pointer","value","remove","proposer","at","release","stale","accepted_in_draft"]},
@@ -48,6 +51,8 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "Rejected": {"t":"rec","p":{"dataset":{"t":"str"},"proposal":{"t":"num"}},"r":["dataset","proposal"]},
   "RowIdsChange": {"t":"rec","p":{"after":{"t":"bool"},"before":{"t":"bool"}},"r":["before","after"]},
   "SessionEnded": {"t":"rec","p":{"dataset":{"t":"str"},"outcome":{"t":"const","v":"discarded"}},"r":["dataset","outcome"]},
+  "SkippedProposal": {"t":"rec","p":{"codes":{"t":"arr","i":{"t":"str"}},"descriptor":{"t":"or","o":[{"t":"str"},{"t":"own"}]},"pack":{"t":"str"},"pointer":{"t":"or","o":[{"t":"str"},{"t":"own"}]}},"r":["pack","codes"]},
+  "Uploaded": {"t":"rec","p":{"bytes":{"t":"num"},"dataset":{"t":"str"},"upload":{"t":"str"}},"r":["dataset","upload","bytes"]},
   "WithheldChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
 });
 
@@ -55,10 +60,11 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
 export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges","accept_preview":"AcceptPreview"} as const);
 
 /** The one answer of each write that says it was done: its status, and its body's component. */
-export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"reject":{"status":200,"component":"Rejected"}} as const);
+export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"}} as const);
 
 /** The closed words of the answers (their enums and consts), by place (a component, or its member's path). */
 export const OPERATOR_VOCABULARIES = frozen({
+  "ChangeNote.happened": ["proposed","removed","returned","added","gone","dropped","kept"],
   "DraftChange.happened": ["added","removed","changed","curation","tombstone"],
   "DraftChange.kind": ["dataset","table","column","relationship","coverage","endpoint"],
   "DraftEntry.status": ["asserted","proposed","imported","imported_default","undeclared"],

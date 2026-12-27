@@ -561,6 +561,7 @@ export function conformance(checker: ts.TypeChecker, table: Readonly<Record<stri
       case "map":
         return ["map"];
       case "seg":
+      case "own":
         return ["segment"];
       case "json":
         return [...JSON_KINDS];

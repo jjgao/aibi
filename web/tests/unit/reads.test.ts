@@ -557,7 +557,7 @@ describe("the operator's closed words (D462)", () => {
         given_ += found === null ? 0 : 1;
       }
     }
-    expect(names).toHaveLength(11);
+    expect(names).toHaveLength(12);
     expect(given_).toBe(names.reduce((sum, name) => sum + OPERATOR_VOCABULARIES[name].length, 0));
   });
 });

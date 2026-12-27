@@ -9,7 +9,7 @@
  */
 import { createCurator } from "./curator";
 
-export type { Edit, LockReason, Outcome, Unlocked, View, WriteOutcome } from "./curator";
+export type { Edit, ImportOutcome, LockReason, Outcome, Unlocked, UploadOutcome, View, WriteOutcome } from "./curator";
 export { IDLE_LIMIT_MS, NAME_LIMIT } from "./curator";
 
 /** The page's operator client. */

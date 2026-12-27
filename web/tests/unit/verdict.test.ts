@@ -15,7 +15,7 @@
  * number: its base and its draft are both the release it was sent with. An accept is as a discard, but that its
  * done keeps the hold, at the draft it gives, whichever that is; it names the one proposal, and the edits.
  *
- * Mutants: any 2xx taken as done; a member not compared, or compared as a number's value (`3.0` for `3`); a
+ * Mutants: any 2xx taken as done; a 5xx's reason given with it; a member not compared, or compared as a number's value (`3.0` for `3`); a
  * 5xx with refusals taken as refused; a refusal unread taken as refused; a hold made of an answer that is not
  * done, or kept over one that is unknown; one refusal's code read and not the others; an opening's base or its
  * draft alone compared; an accept's list longer than the one proposal; the draft a hold had before its accept.
@@ -193,6 +193,10 @@ describe("what an answer says of a write, and what is held after it", () => {
         const held = await holds(client, "orchard");
         const verdict = status === 200 && own === operation ? "done" : status >= 400 && status < 500 && codes !== undefined ? "refused" : "unknown";
         expect(outcome.kind, what).toBe(verdict);
+        if (outcome.kind === "unknown") {
+          // Nothing more is given of it, a server's reason at 5xx neither: that is an import's alone (D473).
+          expect(outcome, what).toEqual({ kind: "unknown" });
+        }
         expect(sent, what).toHaveLength(1);
         if (outcome.kind === "refused") {
           expect([outcome.status, outcome.refusals.length], what).toEqual([status, codes?.length]);

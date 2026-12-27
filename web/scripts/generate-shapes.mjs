@@ -17,7 +17,8 @@
  * matches a key) and its keys (`propertyNames`); a list's items and `prefixItems`; `enum` and
  * `const` (strings compared, numbers never read: the box, D419); `anyOf`, `oneOf` and a type list
  * as alternatives; `allOf` as a conjunction whose first member gives the shape and whose others are
- * checks; the segments (`TextSegment | DataSegment`) as one node with their exact key sets; and the
+ * checks; the segments (`TextSegment | DataSegment`) as one node with their exact key sets; a name that is
+ * data or the core's own words (a string marked `x-aibi-data`, or a `TextSegment`: D403, D473) as the two; and the
  * `x-aibi-json` components (`OutputJson`) as any JSON value; an empty closed object (exactly `properties:
  * {}` and `additionalProperties: false`: `NoViewValues`) as a map of no entries (the `empty` builder,
  * D434), as the types' generator renders it (`Record<string, never>`). The values models the
@@ -89,7 +90,7 @@ export const OPERATOR_READS = new Map([
   ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
 ]);
 
-/** The operator's writes the web sends and whose answer it walks (D464, D465, D467), each a `POST` at its
+/** The operator's writes the web sends and whose answer it walks (D464, D465, D467, D473), each a `POST` at its
  * operator path. One more is one more screen's, with the words of its effect (`src/api/writes.ts`). An opening
  * and a take-over are sent too and are not here: their answer holds a handle, so `src/api/verdict.ts` reads it
  * by itself and nothing of it is boxed.
@@ -97,7 +98,9 @@ export const OPERATOR_READS = new Map([
 export const OPERATOR_WRITES = new Map([
   ["change", "/operator/datasets/{dataset}/session/change"],
   ["discard", "/operator/datasets/{dataset}/session/discard"],
+  ["import_dataset", "/operator/datasets/{dataset}/import"],
   ["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"],
+  ["upload", "/operator/datasets/{dataset}/uploads"],
 ]);
 
 /** The JSON types, the closed set an opaque (`x-aibi-json`) value may take: the arms beside the mark list each once. */
@@ -150,6 +153,7 @@ export const CONSUMES = {
   allOf: ["allOf"],
   ref: ["$ref"],
   segments: ["anyOf", "oneOf"],
+  named: ["anyOf"],
   alternatives: ["anyOf", "oneOf", "type"],
   const: ["const", "type"],
   enum: ["enum", "type"],
@@ -227,7 +231,7 @@ function isEmptyClosed(schema) {
 
 /** @typedef {Record<string, unknown>} JsonObject */
 /**
- * @typedef {{ t: "ref", n: string } | { t: "json" | "any" | "never" | "str" | "num" | "bool" | "null" | "seg" }
+ * @typedef {{ t: "ref", n: string } | { t: "json" | "any" | "never" | "str" | "num" | "bool" | "null" | "seg" | "own" }
  *   | { t: "enum", v: string[] } | { t: "const", v: unknown } | { t: "or" | "all", o: Shape[] }
  *   | { t: "arr", i: Shape, pi?: Shape[] } | { t: "rec", p: Record<string, Shape>, r: string[], open?: true }
  *   | { t: "map", v: Shape, pp?: [string, Shape][], k?: Shape, r?: string[] }} Shape
@@ -509,6 +513,20 @@ export function builderOf(document, observer) {
         }
         segments(components);
         return { t: "seg" };
+      }
+      if (refs.length === 2 && refs[0] === null && refs[1] === "#/components/schemas/TextSegment" && Array.isArray(schema["anyOf"])) {
+        // A name a pack gave, which is data, or the core's own words in its place (D403): the string arm says that
+        // it is data, so that the two are told apart by their kind alone and neither is shown as the other (D473).
+        census(schema, at, "named");
+        const marked = object(arms[0], at)["x-aibi-data"];
+        const [given, own] = arms.map((arm) => (observer === undefined ? object(arm, at) : observer.visit(object(arm, at))));
+        if (given === undefined || own === undefined || given["type"] !== "string" || marked !== true || own["$ref"] !== refs[1]) {
+          throw new ShapeError(`${at}: beside TextSegment, a name is a string marked x-aibi-data`);
+        }
+        census(given, at, "string");
+        census(own, at, "ref");
+        segments(components);
+        return { t: "or", o: [{ t: "str" }, { t: "own" }] };
       }
       census(schema, at, "alternatives");
       /** @type {Shape} */
@@ -849,7 +867,7 @@ export type Const = string | number | boolean | null | readonly Const[] | { read
 /** A node of the table (\`scripts/generate-shapes.mjs\` says what each holds). */
 export type Shape =
   | { readonly t: "ref"; readonly n: string }
-  | { readonly t: "json" | "any" | "never" | "str" | "num" | "bool" | "null" | "seg" }
+  | { readonly t: "json" | "any" | "never" | "str" | "num" | "bool" | "null" | "seg" | "own" }
   | { readonly t: "enum"; readonly v: readonly string[] }
   | { readonly t: "const"; readonly v: Const }
   | { readonly t: "or" | "all"; readonly o: readonly Shape[] }

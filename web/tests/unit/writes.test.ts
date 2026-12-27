@@ -158,8 +158,8 @@ describe("what a rejection shows", () => {
     if (item.kind === "word") {
       return `<${item.shown}>`;
     }
-    if (item.kind === "items") {
-      throw new Error("a rejection lists nothing");
+    if (item.kind === "items" || item.kind === "size") {
+      throw new Error("a rejection lists nothing and sends no file");
     }
     const whole = shownWhole(item.shown);
     return whole.kind === "text" ? readText(whole.text) : `json ${JSON.stringify(plain(whole.tree))}`;

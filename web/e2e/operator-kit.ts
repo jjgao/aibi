@@ -221,7 +221,11 @@ export function checkCredentials(records: readonly Recorded[], origin: string, t
       handlesOutOfPlace += 1;
     }
   }
-  const writes = records.filter(({ url, method }) => method !== "GET" && new URL(url).pathname.startsWith("/operator/"));
+  // Every write names an attempt of its own, but an upload, whose repeat stores the same bytes under the same name.
+  const posts = records.filter(({ url, method }) => method !== "GET" && new URL(url).pathname.startsWith("/operator/"));
+  const uploads = posts.filter(({ url }) => new URL(url).pathname.endsWith("/uploads"));
+  expect(uploads.filter(({ headers }) => "aibi-attempt" in headers).length, "uploads with an attempt id").toBe(0);
+  const writes = posts.filter((one) => !uploads.includes(one));
   const attempts = writes.flatMap(({ headers }) => headers["aibi-attempt"] ?? []).filter((id) => /^[A-Za-z0-9_-]{43}$/u.test(id));
   expect([attempts.length, new Set(attempts).size], "writes with an attempt id, and ids").toEqual([writes.length, writes.length]);
   expect(elsewhere, "requests with a credential sent anywhere but this origin's /operator/").toBe(0);

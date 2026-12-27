@@ -53,6 +53,9 @@
       "required",
       "type"
     ],
+    "named": [
+      "anyOf"
+    ],
     "null": [
       "type"
     ],

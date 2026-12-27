@@ -223,6 +223,8 @@ function make(shape: Shape, depth: number, minimal: boolean, plan: Plan, hint: H
       return shape.v[0] ?? UNMADE;
     case "const":
       return shape.v;
+    case "own":
+      return { text: "s-raw-text" };
     case "seg":
       return plan.prefer % 2 === 0 ? { text: "s-raw-text" } : { data: "s-raw-data", truncated: true };
     case "or": {
@@ -354,6 +356,7 @@ export function typesOf(shape: Shape, depth = 0): ReadonlySet<JsonType> {
     case "const":
       return new Set([jsonTypeOf(shape.v)]);
     case "seg":
+    case "own":
     case "rec":
     case "map":
       return new Set<JsonType>(["object"]);
@@ -403,6 +406,8 @@ export function variants(shape: Shape, value: unknown, at: string, depth: number
       return [...own, [at, "an enum value changed", "~not-a-member"]];
     case "const":
       return [...own, ...(typeof shape.v === "string" ? [[at, "a const changed", `${shape.v}~`] as const] : typeof shape.v === "boolean" ? [[at, "a const flipped", !shape.v] as const] : [])];
+    case "own":
+      return [...own, [at, "own words of a non-string", { text: 1 }], [at, "own words with an extra key", { text: "x", extra: 1 }], [at, "data where own words stand", { data: "x" }], [at, "own words with no key", {}]];
     case "seg": {
       if (object === null) {
         return own;
@@ -561,6 +566,11 @@ export function constraintsOf(shape: Shape, at: string, types: boolean, depth: n
       }
       if (typeof shape.v === "boolean") {
         out.add(`${at} :: a const flipped`);
+      }
+      return;
+    case "own":
+      for (const what of ["own words of a non-string", "own words with an extra key", "data where own words stand", "own words with no key"]) {
+        out.add(`${at} :: ${what}`);
       }
       return;
     case "seg":

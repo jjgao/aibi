@@ -6,12 +6,23 @@
  */
 import { type ReactElement, useState, useSyncExternalStore } from "react";
 
-import { fates, type PastFate } from "../api/writes";
+import { fates, type PastFate, type Phase } from "../api/writes";
 import { keyOf } from "../layout/key";
 import { Line } from "./Focus";
 
 /** What is said of a write once the page has locked, by its operation and its state: fixed. */
 export const TOLD = {
+  import_dataset: {
+    interrupted:
+      "An import was out when the page locked. It may still be running, and its release may appear later. Read the datasets before importing again; a new release there may also be another operator's. That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
+    unknown:
+      "Nothing is known of an import sent before this page locked. It may still be running, and its release may appear later. Read the datasets before importing again; a new release there may also be another operator's. That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
+    done: "An import sent before this page locked was made: its release is published, and readers see it.",
+    refused: "The server refused an import sent before this page locked, so nothing was imported. A file that reached the server stays there.",
+    gone: "The server refused an import sent before this page locked, so nothing was imported: a release of the dataset was published already.",
+    "not-made": "Nothing was imported: this page's request was refused before the server did anything. A file that reached the server stays there.",
+    unsent: "An import was not sent: this page locked first. Nothing was imported.",
+  },
   open: {
     interrupted:
       "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
@@ -61,6 +72,14 @@ export const TOLD = {
   },
 } as const satisfies Readonly<Record<PastFate["operation"], Readonly<Record<PastFate["state"], string>>>>;
 
+/** What is said of an import whose file was sent before a lock and whose import had not left (D473): fixed. */
+export const EARLY = {
+  uploading: "The file of an import was being sent before this page locked, and its import was not. Nothing was imported. The file may be on the server. To import it, choose it again after unlocking.",
+  uploaded: "The file of an import was sent before this page locked, and its import was not. Nothing was imported. The file is on the server. To import it, choose it again after unlocking.",
+  changed:
+    "The file of an import sent before this page locked changed while it was being sent, or could not be read any more, so its import was not sent. Nothing was imported. What reached the server stays there. To import the file, choose it again after unlocking.",
+} as const satisfies Readonly<Record<Exclude<Phase, "importing">, string>>;
+
 /** The other fixed words. */
 export const WORDS = { dismiss: "Dismiss this notice", dismissed: "The notice was dismissed." } as const;
 
@@ -71,9 +90,9 @@ export function LockedFates(): ReactElement {
   return (
     <>
       <div role="status">
-        {past.map(({ id, operation, state }) => (
+        {past.map(({ id, operation, state, phase }) => (
           <div className="fate" key={keyOf(id)}>
-            <p>{TOLD[operation][state]}</p>
+            <p>{phase === undefined || phase === "importing" ? TOLD[operation][state] : EARLY[phase]}</p>
             <p>
               <button
                 type="button"

@@ -41,6 +41,8 @@ function said(item: Item): Said {
       return [item.role, { number: textOf(item.shown) }];
     case "word":
       return [item.role, `<${item.shown}>`];
+    case "size":
+      return [item.role, { size: item.shown.size }];
     case "items":
       return [item.role, item.shown.map(said)];
     case "whole": {

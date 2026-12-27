@@ -5,7 +5,7 @@ SPEC §15 makes M5's exit "the in-scope subset of biai's e2e scenarios, listed i
 at commit `0f7be63`. **Listed is not passing.** Display row R95 holds the proof at M5.6 (SPEC D427,
 Appendix C); until then a disposition is a proposal, unless its `decided by` says otherwise.
 
-Row R88 (M5.5-import, D462) covers the browser's import screens.
+Rows R88 and R88a (M5.5-import, D462, D473) cover the browser's import screens.
 
 ## How to read the table
 
@@ -57,25 +57,25 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S19 | data-exploration.spec.ts: clear filters | adapted | §15 | proposed | remove each condition | a single "Clear All"; CLICK; CHIPS; AUTO | M5.3-min | | |
 | S20 | data-exploration.spec.ts: tab switching | adapted | §15 | proposed | every table on one dataset page; a column's page and back | TABS; the empty-dashboard message; AUTO | M5.2-min | | |
 | S21 | database-connection.spec.ts: list databases and connect to ClickHouse | adapted | §11.2, §13.1, D305, R60 | proposed | the CLI imports from a configured connection; the catalogue lists the dataset; its page shows `source` | listing a server's databases; ClickHouse as a source; the card's "Connected" and "Host:" | M5.2-min, M5.2-rest | R60 | |
-| S22 | dataset-management.spec.ts: create and list dataset | adapted | §15, §12.3 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | an import creates the dataset; the catalogue lists it | a create form; an empty dataset; an "Explore Data" link | M5.5-import | R88 | |
-| S23 | dataset-management.spec.ts: upload CSV to dataset | adapted | §15, §11.2, §13.1 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | upload and import on the operator screens | adding a table to an existing dataset; a delimiter choice beside the file | M5.5-import | R88 | |
+| S22 | dataset-management.spec.ts: create and list dataset | adapted | §15, §12.3 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | an import creates the dataset; the catalogue lists it | a create form; an empty dataset; an "Explore Data" link | M5.5-import-new | R88 | |
+| S23 | dataset-management.spec.ts: upload CSV to dataset | adapted | §15, §11.2, §13.1 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | upload and import on the operator screens | adding a table to an existing dataset; a delimiter choice beside the file | M5.5-import-new | R88 | |
 | S24 | dataset-management.spec.ts: delete dataset | adapted | §15, §12.3, D273, R80 | proposed | withdraw every release, each confirmed (one withdrawal leaves an older release listed) | one click and a browser dialog; a redirect to the list | M5.5-act-c | R80, R102 | |
 | S25 | directory-import.spec.ts: import dataset from local path | adapted | §11.2 | proposed | the CLI imports; the dataset page shows the tables (biai's test, too, imports by API) | TABS | M5.2-min | | |
 | S26 | filter-presets.spec.ts: save filter preset | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no named preset is kept by the server; a cohort is shared by its address (S28) | none | | | |
 | S27 | filter-presets.spec.ts: load filter preset | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no named preset is kept by the server; a cohort is shared by its address (S28) | none | | | |
 | S28 | filter-presets.spec.ts: URL sharing | adapted | A2, R09 | proposed | the document in the address | CLICK; CHIPS; AUTO | M5.3-rest | R09 | |
-| S29 | navigation.spec.ts: home page shows dataset list | adapted | §15 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | the catalogue; datasets are created from the operator entry (`/curate`) | a create button on the home page; the names "BIAI" and "Datasets" in the navbar | M5.2-min, M5.5-import | | |
+| S29 | navigation.spec.ts: home page shows dataset list | adapted | §15 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | the catalogue; datasets are created from the operator entry (`/curate`) | a create button on the home page; the names "BIAI" and "Datasets" in the navbar | M5.2-min, M5.5-import-new | | |
 | S30 | navigation.spec.ts: invalid dataset ID shows error | same | §15, §8.6 | proposed | the server's refusal on the page | the words "Error 404" or "Dataset not found" | M5.2-min | | |
 | S31 | navigation.spec.ts: invalid manage page shows not found | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | the operator entry goes on reading nothing from its address (D412, D462), so no address names an unknown page | none | | | |
 | S32 | navigation.spec.ts: navigate from dataset list to explorer and back | adapted | §15 | proposed | the catalogue to the dataset; the browser's Back | an "Explore Data" link; a "Datasets" navbar link; a create button on return; TABS | M5.2-min | | |
 | S33 | settings.spec.ts: percentage labels toggle persists | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no such setting: a proportion always shows its numerator and denominator (R12) | none | | | |
 | S34 | settings.spec.ts: view preference (chart/table) toggles and persists | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no such setting | none | | | |
 | S35 | spreadsheet-import.spec.ts: sheet preview | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no preview: each non-empty sheet becomes a table at import | none | | | |
-| S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5-import | R88 | |
+| S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5-import-new | R88 | |
 | S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5-act-b4, M5.5-act-c | R87c, R102 | |
 | S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5-act-b4, M5.5-act-c | R87c, R102 | |
 | S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5-act-b5, M5.5-act-c | R87d, R102 | |
-| S40 | table-management.spec.ts: delete table | adapted | D239, D245 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5-import | R88 | |
+| S40 | table-management.spec.ts: delete table | adapted | D239, D245 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5-import-again | R88a | |
 
 ## The owner's answers
 

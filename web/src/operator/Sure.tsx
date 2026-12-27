@@ -13,7 +13,7 @@
  */
 import { type ReactElement, useRef, useState } from "react";
 
-import { Num } from "../api";
+import { FileSize, Num } from "../api";
 import { type Group, type Item, type Prepared, type Sending, sendPrepared, type Word } from "../api/writes";
 import { keyOf } from "../layout/key";
 import { Whole } from "../layout/Whole";
@@ -36,6 +36,7 @@ export const TITLES = {
   disclosure: "What is hidden, before and after",
   others: "The other proposals accepted in this session",
   names: "What the request names",
+  file: "The file",
   consequence: "What this does",
 } as const satisfies Readonly<Record<Group["role"], string>>;
 
@@ -78,6 +79,10 @@ export const LABELS = {
   state: "The session's draft and the proposals accepted in it, as the request names them:",
   content: "What the proposal proposes, as the request names it:",
   "edits-content": "This accept, as the request names it:",
+  "file-name": "Its name, as the server is given it:",
+  format: "Read as:",
+  size: "Size:",
+  "release-name": "Name of the dataset:",
   report: "The import report's notes:",
   other: "Anything else of the release:",
   entry: "",
@@ -164,6 +169,11 @@ export const SAID = {
   "accepts-nothing": "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.",
   asserts: "Each value written is recorded as asserted, under the name below, at the time the server writes it: the time shown for it above is that of this reading.",
   "may-refuse": "The server checks the data, and runs the packs' checks, when this is sent, and may still refuse it. If it refuses, the draft stays as it is.",
+  "no-name": "none given: the server names it after the file",
+  imports: "The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it.",
+  "file-stays": "The server keeps the file, even where the import is refused.",
+  locks:
+    "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
   "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.",
   "accept-serves":
     "Once this is accepted, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.",
@@ -194,6 +204,7 @@ export const SAID = {
 
 /** The button of each write, and what is said while it is out: fixed. */
 export const ACTIONS = {
+  import_dataset: { send: "Send the file and import it", out: "The import is being sent. What becomes of it is told at the top of these screens." },
   open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
   accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
@@ -206,6 +217,12 @@ const LOCKED = "Not sent: this page is locked.";
 
 /** Why a write did not leave the page, by its operation: fixed. */
 export const UNSENT = {
+  import_dataset: {
+    busy: BUSY,
+    spent: "Not sent: this import was sent already. What became of it is told at the top of these screens. To send the file again, choose it again.",
+    locked: LOCKED,
+    refused: "Not sent: the file, its name or the dataset's id is not one this page can send, or the page was locked after this was shown. Choose the file again.",
+  },
   open: {
     busy: BUSY,
     spent: "Not sent: an opening was sent from this reading of the dataset already. Read the dataset again; if no session is open then, one can be opened from there.",
@@ -284,6 +301,8 @@ function Shown({ item }: { readonly item: Item }): ReactElement {
       ) : (
         <Num value={item.shown} />
       );
+    case "size":
+      return <FileSize of={item.shown} />;
     case "word":
       return <>{SAID[item.shown]}</>;
     case "items":

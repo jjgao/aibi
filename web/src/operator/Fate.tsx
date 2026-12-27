@@ -15,7 +15,7 @@
 import { type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
-import { type Fate, type FateState, fates } from "../api/writes";
+import { type Fate, type FateState, fates, type Phase } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
@@ -27,6 +27,16 @@ type Showing = Parameters<typeof fates.held>[0];
 
 /** What is said of a write, by what it is and what became of it: fixed. */
 export const TOLD = {
+  import_dataset: {
+    out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
+    refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
+    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on.",
+    "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
+    unknown:
+      "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
+  },
   open: {
     out: "The opening is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this opening yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the opening then, and the dataset has to be read again after unlocking.",
@@ -78,6 +88,28 @@ export const TOLD = {
   },
 } as const satisfies Readonly<Record<Fate["operation"], Readonly<Record<FateState["kind"] | "slow" | "gone", string>>>>;
 
+/** What is said of an import whose file was sent and whose import had not left, which made nothing (D473), and of one
+ * whose file changed while it was sent, which is told once it has ended: fixed. */
+export const EARLY = {
+  uploading: {
+    out: "The file is being sent to the server. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported.",
+    slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    unknown: "Nothing was imported: no answer that this page can use came, so the import of the file was not sent. The file may be on the server. A file that changed after it was chosen can be why. To try again, choose the file again.",
+  },
+  uploaded: {
+    out: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
+    slow: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
+    unknown: "Nothing was imported: the file is on the server, and its import was not sent. To try again, choose the file again.",
+  },
+  changed: {
+    unknown:
+      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent. What reached the server stays there, and it can be a mixture of the file before and after the change. To try again, choose the file again.",
+  },
+} as const satisfies Readonly<Record<Exclude<Phase, "importing" | "changed">, Readonly<Record<"out" | "slow" | "unknown", string>>> & Record<"changed", Readonly<Record<"unknown", string>>>>;
+
+/** What is said besides of an import refused since the dataset was busy, where an import of this page's may be why. */
+export const OWN = "What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
+
 /** The other fixed words. */
 export const WORDS = {
   of: "of the dataset",
@@ -86,15 +118,18 @@ export const WORDS = {
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
 
 /** Which of the two: the queue a proposal was rejected or accepted from, and the dataset otherwise, as after an
  * accept of which nothing is known or which was refused for what this page showed, since the session may be to
- * be taken over. */
-function againOf({ operation, state }: Fate): keyof typeof AGAIN {
+ * be taken over; none after an import that made nothing, whose dataset may not be there. */
+function againOf({ operation, state }: Fate): keyof typeof AGAIN | null {
+  if (operation === "import_dataset") {
+    return state.kind === "done" || (state.kind === "refused" && state.gone) || (state.kind === "unknown" && state.phase === "importing") ? "dataset" : null;
+  }
   const lost = state.kind === "unknown" || (state.kind === "refused" && state.gone);
   return operation === "reject" || (operation === "accept" && !lost) ? "queue" : "dataset";
 }
@@ -106,9 +141,12 @@ export const BEHIND = {
   changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been discarded. Read the dataset again before you go on with the session.",
 } as const;
 
+type Early = (typeof EARLY)["uploading" | "uploaded"];
+
 /** What is said of a fate. */
-function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] {
-  const told = TOLD[operation];
+function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] {
+  const early = "phase" in state && state.phase !== "importing" ? state.phase : null;
+  const told = early === null ? TOLD[operation] : { ...TOLD[operation], ...EARLY[early] };
   if (state.kind === "out") {
     return state.slow ? told.slow : told.out;
   }
@@ -130,6 +168,7 @@ function Told({
 }): ReactElement {
   const { state, dataset } = fate;
   const id = idOf(dataset);
+  const again = againOf(fate);
   return (
     <fieldset className="fate">
       <legend>
@@ -139,17 +178,19 @@ function Told({
       </legend>
       <p role="status">{toldOf(fate)}</p>
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
+      {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}
+      {state.kind === "refused" && state.own === true ? <p>{OWN}</p> : null}
       {state.kind === "out" ? null : (
         <p>
-          {id === null ? null : (
+          {id === null || again === null ? null : (
             <>
               <button
                 type="button"
                 onClick={() => {
-                  onAgain(againOf(fate), id, dataset);
+                  onAgain(again, id, dataset);
                 }}
               >
-                {AGAIN[againOf(fate)]}
+                {AGAIN[again]}
               </button>{" "}
             </>
           )}
