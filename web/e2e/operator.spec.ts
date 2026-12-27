@@ -152,7 +152,7 @@ test.describe("the operator client, driven by the harness", () => {
     expect(await run(page, "dataset", { dataset: "flow" })).toMatchObject({ kind: "answer", status: "200" });
     expect(await held(page)).toBe("no");
     expect(await run(page, "queue")).toMatchObject({ kind: "answer", status: "200" });
-    expect(await run(page, "open")).toMatchObject({ kind: "answer", status: "200" });
+    expect(await run(page, "open")).toMatchObject({ kind: "done" });
     expect(await held(page)).toBe("yes");
     expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "answer", status: "200" });
     expect(await held(page)).toBe("yes");
@@ -162,8 +162,9 @@ test.describe("the operator client, driven by the harness", () => {
     const records = await recorded.all();
     checkCredentials(records, origin, token);
     const operations = records.filter((request) => new URL(request.url).pathname.startsWith("/operator/")).map((request) => `${request.method} ${new URL(request.url).pathname}`);
-    // The first read of the datasets is the screens' own, the second the harness's; `held` reads the state.
-    expect(operations).toEqual(["GET /operator/csrf", "GET /operator/datasets", "GET /operator/datasets", `GET ${base}`, `GET ${base}`, `GET ${base}/queue`, `POST ${base}/session/open`, `GET ${base}`, `POST ${base}/session/change`, `GET ${base}`, `POST ${base}/session/publish`]);
+    // The first read of the datasets is the screens' own, the second the harness's; `held` reads the state, and so
+    // does an opening, for the release it names (D467).
+    expect(operations).toEqual(["GET /operator/csrf", "GET /operator/datasets", "GET /operator/datasets", `GET ${base}`, `GET ${base}`, `GET ${base}/queue`, `GET ${base}`, `POST ${base}/session/open`, `GET ${base}`, `POST ${base}/session/change`, `GET ${base}`, `POST ${base}/session/publish`]);
     const handles = new Set(records.flatMap((request) => [...(request.body ?? "").matchAll(/ses_[A-Za-z0-9_-]{43}/gu)].map((found) => found[0])));
     expect(handles.size).toBe(1);
     const change = records.find((request) => request.url.endsWith("/session/change"));
@@ -194,26 +195,32 @@ test.describe("the operator client, driven by the harness", () => {
     watcher.clean();
   });
 
-  test("two tabs, without take-over: the second cannot open the session the first holds, and the first goes on", async ({ page, context, origin, watcher }) => {
+  test("two tabs, without take-over: the second cannot open the session the first holds, and the first goes on", async ({ page, context, origin, watcher, request }) => {
     const token = curatorToken();
     const recorded = record(context);
     const base = "/operator/datasets/tabs";
     expectOperator(watcher, origin, [[`${base}/session/open`, 409]], [base, `${base}/session/change`, `${base}/session/discard`]);
     listings(watcher, context);
+    const before = await (await api(request, "GET", `${origin}${base}`, { headers: { Authorization: `Bearer ${token}`, "Aibi-Operator": "e2e" } })).text();
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    expect(await run(page, "open", { dataset: "tabs" })).toMatchObject({ kind: "answer" });
+    expect(await run(page, "open", { dataset: "tabs" })).toMatchObject({ kind: "done" });
     expect(await held(page)).toBe("yes");
     const second = await context.newPage();
     await second.goto(`${origin}/curate`);
     await unlock(second, token);
     await expect(status(second)).toHaveText(UNLOCKED);
-    expect(await run(second, "open", { dataset: "tabs" })).toMatchObject({ kind: "refused", status: "409", codes: "DATASET_BUSY" });
+    // From a state that shows the session nothing is sent (D467); from one read before it was opened the server
+    // refuses.
+    expect(await run(second, "open", { dataset: "tabs" })).toMatchObject({ kind: "unsent", why: "session" });
+    await second.route(`${origin}${base}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: before }));
+    expect(await run(second, "open")).toMatchObject({ kind: "refused", status: "409" });
+    await second.unroute(`${origin}${base}`);
     expect(await held(second)).toBe("no");
-    const before = (await recorded.all()).length;
+    const sent = (await recorded.all()).length;
     expect(await run(second, "confirm", { descriptor: "items" })).toMatchObject({ kind: "invalid", what: "session" });
-    expect((await recorded.all()).length).toBe(before);
+    expect((await recorded.all()).length).toBe(sent);
     expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "answer", status: "200" });
     expect(await held(page)).toBe("yes");
     expect(await run(page, "discard")).toMatchObject({ kind: "done" });
@@ -231,7 +238,7 @@ test.describe("the operator client, driven by the harness", () => {
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    expect(await run(page, "open", { dataset: "takeover" })).toMatchObject({ kind: "answer" });
+    expect(await run(page, "open", { dataset: "takeover" })).toMatchObject({ kind: "done" });
     expect(await held(page)).toBe("yes");
     expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "answer", status: "200" });
     expect(await held(page)).toBe("yes");
@@ -280,9 +287,9 @@ test.describe("the operator client, driven by the harness", () => {
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
     expect(await run(page, "reject", { dataset: "proposals", descriptor: "items" })).toMatchObject({ kind: "done" });
-    expect(await run(page, "open")).toMatchObject({ kind: "answer" });
+    expect(await run(page, "open")).toMatchObject({ kind: "done" });
     expect(await held(page)).toBe("yes");
-    expect(await run(page, "accept")).toMatchObject({ kind: "answer", status: "200" });
+    expect(await run(page, "accept")).toMatchObject({ kind: "done" });
     expect(await held(page)).toBe("yes");
     expect(await run(page, "queue_at", { manifest: label.manifest })).toMatchObject({ kind: "answer", status: "200" });
     expect(await run(page, "discard")).toMatchObject({ kind: "done" });
@@ -292,8 +299,11 @@ test.describe("the operator client, driven by the harness", () => {
     const mine = records.filter((found) => new URL(found.url).pathname.startsWith(`${base}/`) || new URL(found.url).pathname === base);
     const rejects = mine.filter((found) => found.url.endsWith("/reject"));
     expect(rejects.map((found) => [found.method, new URL(found.url).pathname, found.body])).toEqual([["POST", `${base}/proposals/${String(rejected)}/reject`, "{}"]]);
-    const changes = mine.filter((found) => found.url.endsWith("/session/change")).map((found) => JSON.parse(found.body ?? "null") as { handle: string; expected: string; edits: unknown });
-    expect(changes.map((found) => [Object.keys(found), found.edits])).toEqual([[["handle", "expected", "edits"], [{ op: "accept", proposal: accepted }]]]);
+    const changes = mine.filter((found) => found.url.endsWith("/session/change")).map((found) => JSON.parse(found.body ?? "null") as { handle: string; expected: string; state: string; edits_content: string; edits: { op: string; proposal: number; content: string }[] });
+    // Every guard the server takes, each a digest that the preview gave (D467).
+    const [change] = changes;
+    expect([changes.length, Object.keys(change ?? {}), change?.edits.map((edit) => [Object.keys(edit), edit.op, edit.proposal])]).toEqual([1, ["handle", "expected", "state", "edits_content", "edits"], [[["op", "proposal", "content"], "accept", accepted]]]);
+    expect([change?.expected, change?.state, change?.edits_content, change?.edits[0]?.content].every((digest) => /^sha256:[0-9a-f]{64}$/u.test(digest ?? ""))).toBe(true);
     const queued = mine.filter((found) => found.method === "GET" && new URL(found.url).search !== "" && new URL(found.url).pathname.endsWith("/queue")).map((found) => new URL(found.url).pathname + new URL(found.url).search);
     expect(queued).toEqual([`${base}/queue?release=${String(label.label)}`]);
     const after = (await (await api(request, "GET", `${origin}${base}/queue`, { headers })).json()) as { proposals: { id: number }[] };
@@ -309,7 +319,7 @@ test.describe("the operator client, driven by the harness", () => {
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    expect(await run(page, "open", { dataset: "conflict" })).toMatchObject({ kind: "answer" });
+    expect(await run(page, "open", { dataset: "conflict" })).toMatchObject({ kind: "done" });
     expect(await held(page)).toBe("yes");
     const cli = { Authorization: `Bearer ${token}`, "Aibi-Operator": "cli" };
     const taken = await api(request, "POST", `${origin}${base}/session/take-over`, { headers: cli, data: {} });
@@ -414,13 +424,13 @@ test.describe("the operator client, driven by the harness", () => {
   test("an aborted request is an unknown outcome, never sent again", async ({ page, context, origin, watcher }) => {
     const recorded = record(context);
     const open = "/operator/datasets/library/session/open";
-    expectOperator(watcher, origin, [], [open, "/operator/datasets"]);
+    expectOperator(watcher, origin, [], [open, "/operator/datasets", "/operator/datasets/library"]);
     await page.goto(`${origin}/curate`);
     await unlock(page, curatorToken());
     await unlocked(page);
     await page.route(`${origin}${open}`, (route) => route.abort());
     await page.route(`${origin}/operator/datasets`, (route) => route.abort("connectionreset"));
-    expect(await run(page, "open", { dataset: "library" })).toMatchObject({ kind: "unknown", reason: "network" });
+    expect(await run(page, "open", { dataset: "library" })).toMatchObject({ kind: "unknown" });
     expect(await run(page, "datasets")).toMatchObject({ kind: "unknown", reason: "network" });
     const sent = await recorded.all();
     expect(sent.filter((request) => request.url.endsWith(open)).length).toBe(1);

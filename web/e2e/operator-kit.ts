@@ -152,11 +152,11 @@ export async function held(page: Page): Promise<string> {
   return found.holds;
 }
 
-/** Expect the browser to abandon a listing of a draft's changes, as it may any operator answer
+/** Expect the browser to abandon a listing of a draft's changes or a preview, as it may any operator answer
  * (`expectOperator`): each names the draft it is of, which no test knows before. */
 export function listings(watcher: Watcher, context: BrowserContext): void {
   context.on("request", (request) => {
-    if (/^\/operator\/datasets\/[a-z0-9_]+\/session\/changes$/u.test(new URL(request.url()).pathname)) {
+    if (/^\/operator\/datasets\/[a-z0-9_]+\/session\/(?:changes|proposals\/[0-9]+)$/u.test(new URL(request.url()).pathname)) {
       watcher.expect(request.url(), "failed");
     }
   });
