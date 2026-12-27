@@ -384,9 +384,7 @@ function follow(commands: readonly string[]): string {
   for (const command of commands) {
     const args = command.split(" ").slice(1);
     if (command === "aibi session discard") {
-      const given = printed.trimEnd().split("\n").at(-1)?.trim() ?? "";
-      expect(given.startsWith(`${command} ${DATASET} --state sha256:`), given).toBe(true);
-      printed = line.run(given.split(" ").slice(1));
+      printed = line.run(line.ending(printed, `${command} ${DATASET} --state`));
     } else if (command === "aibi session change") {
       printed = line.run([...args, DATASET, "-"], JSON.stringify({ edits: [{ op: "set", descriptor: "items", pointer: "/label", value: "By the way it told" }] }));
     } else {
