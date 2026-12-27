@@ -187,7 +187,7 @@ describe("what an accept shows", () => {
         "disclosure",
         [
           ["effect", "<accept-sides>"],
-          ["effect", "<count-lower>"], ["count-before", { number: "5" }], ["count-after", { number: "2" }],
+          ["effect", "<count-moves>"], ["count-before", { number: "5" }], ["count-after", { number: "2" }],
           ["effect", "<row-ids-on>"], ["row-ids-before", "<not-allowed>"], ["row-ids-after", "<allowed>"],
           ["effect", "<withheld-off>"], ["table", "plots"],
           ["effect", "<identifiers-off>"], ["column", "trees.b"],

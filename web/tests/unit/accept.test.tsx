@@ -207,11 +207,11 @@ describe("the place of an accept", () => {
       "The coverage of a table that an importer reshaped may be checked again, and a digest of what that check reads, which the draft keeps, may change.",
       "What is hidden, before and after",
       "The accept publishes nothing.",
-      "These tables are withheld before, wherever a min_cell_count or the server's own floor applies, and not after. What is hidden of them may be shown:",
+      "These tables are set to be withheld (withhold_under_k) before, and not after. What that hides of them may be shown:",
       "Table: trees",
       "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown.",
       "Descriptor: trees.height",
-      "These tables are withheld after,",
+      "These tables are set to be withheld (withhold_under_k) after, and not before. Fewer answers may show or use their rows; this does not hide them from every answer:",
       "Table: fruits",
       "min_cell_count before: 5",
       "min_cell_count after: 5",
@@ -256,7 +256,7 @@ describe("the place of an accept", () => {
     const page = server();
     const { shown } = await atAccept(page, { preview: () => reply(200, JSON.stringify(previewOf({ changes: [] }))) });
     const text = said(shown.container);
-    for (const part of ["The draft holds this already: no descriptor of it changes.", "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.", "The cells of no table are read again.", "The statistics of no other table are counted again.", "The import report does not change.", "Nothing else of the draft changes.", "Neither setting changes, and nothing is named here that could show what is hidden before.", "The draft holds the ones it holds now, and no other."]) {
+    for (const part of ["The draft holds this already: no descriptor of it changes.", "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.", "The cells of no table are read again.", "The statistics of no other table are counted again.", "The import report does not change.", "Nothing else of the draft changes.", "Neither setting changes, and nothing is named beside them that could show what is hidden before.", "The draft holds the ones it holds now, and no other."]) {
       expect(text, part).toContain(bare(part));
     }
     expect(text).not.toContain(bare("recorded as asserted"));

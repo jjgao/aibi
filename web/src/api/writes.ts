@@ -131,9 +131,8 @@ export type Word =
 type HidingWord =
   | "accept-sides"
   | "accept-serves"
-  | "count-lower"
+  | "count-moves"
   | "count-off"
-  | "count-higher"
   | "count-on"
   | "count-none"
   | "row-ids-on"
@@ -616,11 +615,11 @@ const tablesOf = (tables: readonly ServerText[], some: Word, none: Word): readon
 ];
 
 /** What a write changes of what is hidden (D468), `before` and `after` being the two sides that `sides` says, and
- * `serves` who is served by which: what may show more first, then what shows less, then the settings that stay. A
+ * `serves` who is served by which: what may show more first, then what may show less, then the settings that stay. A
  * count that moves is among the first, whichever way it goes: a higher one pools the small counts otherwise, so
- * what a lower one hides may be shown. An id is named with what D468 says of its member and no more, and only where
- * no setting moves and nothing is named is it said that nothing named could show what is hidden. The part is of any
- * answer that has a `disclosure`. */
+ * what a lower one hides may be shown. No sentence promises that something is hidden from every answer (D467), and
+ * only where no setting moves and nothing is named is it said that nothing named could show what is hidden. The part
+ * is of any answer that has a `disclosure`. */
 function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, identifiers, memberships, counting }: Hiding, { sides, serves }: Readonly<Record<"sides" | "serves", HidingWord>>): readonly (Item | null)[] {
   const moved = movedOf(count);
   if (moved === null) {

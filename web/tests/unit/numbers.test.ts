@@ -112,12 +112,12 @@ describe("the grammar and the glyphs", () => {
     expect(["2.0", "2e0", "-2", "0.2e1"].filter((total) => listsAll(page(2, total)))).toEqual([]);
   });
 
-  it("which way the smallest count shown goes, of every pair of them, and nothing where one is no plain whole number (D467)", () => {
+  it("what becomes of the declared min_cell_count, of every pair of them, and nothing where one is no plain whole number (D467)", () => {
     const counts = [null, 2, 3, 9, 10, 11, 99, 100, 9007199254740991];
     const box = (count: number | null): ReturnType<typeof decoded> | null => (count === null ? null : decoded(String(count)));
     for (const before of counts) {
       for (const after of counts) {
-        const wanted = before === after ? (before === null ? "none" : "same") : before === null ? "on" : after === null ? "off" : after < before ? "lower" : "higher";
+        const wanted = before === after ? (before === null ? "none" : "same") : before === null ? "on" : after === null ? "off" : "moves";
         expect(movedOf({ before: box(before), after: box(after) }), `${String(before)} to ${String(after)}`).toBe(wanted);
       }
     }

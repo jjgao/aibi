@@ -416,7 +416,7 @@ test("an accept that ends the withholding of a table says so before its button, 
   const hidden = confirmation(page).getByRole("region", { name: "What is hidden, before and after" });
   await expect(hidden.locator(".item")).toHaveText([
     /^\s*Before is the draft as it is now, and after is the draft with this accepted\. The accept publishes nothing\.$/u,
-    /^\s*These tables are withheld before, .* and not after\. What is hidden of them may be shown:$/u,
+    /^\s*These tables are set to be withheld \(withhold_under_k\) before, and not after\. What that hides of them may be shown:$/u,
     "Table: items",
     "min_cell_count before: 2",
     "min_cell_count after: 2",

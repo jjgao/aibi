@@ -1,46 +1,43 @@
-"""What an accept's confirmation says of what is hidden, held to what the server serves (SPEC D467,
-D468).
+"""What is said of a change of disclosure, held to what the server serves (SPEC D467, D468).
 
-The confirmation has a fixed sentence for each move of a setting, each list of names and who is
-served. ``web/tests/fixtures/disclosure-words.json`` has them: the web's test holds what the page
-renders to that file, and this one holds the file to the server. ``CLAIMS`` takes each sentence
-apart into what it claims, and the parts together are the sentence, so that no word of it changes
-without its claim. The command line's lines make the same claims in their own words
-(``cli._DISCLOSED``), and are held by the same checks.
+An accept's confirmation in the web and the operator's command line have one list of fixed sentences
+for the moves of a setting and the lists of names, ``web/tests/fixtures/disclosure-words.json``. The
+page's test holds the page to it and ``test_changes.py`` the command line; this file holds the
+sentences.
 
-Each **stage** is a real store: an orchard with small cells, a release, a session whose draft is
-changed, and a proposal that is accepted, under a floor of the server's or none. The draft before
-the accept and after it is asked the same questions (``QUESTIONS``) of ``describe_dataset``,
-``describe_column``, ``count_cohort``, ``run_analysis`` (each disclosed analysis, and one that a
-count refuses) and ``list_analyses``. An answer is taken apart into the numbers it shows, each at
-its place; what is suppressed, pooled or refused is not there.
+**No sentence promises that something is hidden** from every answer. A setting hides from some, and
+two lists of what it leaves were each found short, so the class is closed by what a sentence may
+say:
 
-A claim has two sides, either or both. ``always`` must hold at every stage where the sentence is
-said: "the catalogue shows no distribution". ``once`` must hold at one of them at least, since the
-sentence says that something **may** be: "may be shown", "may still count". And
-``test_what_is_shown_that_was_hidden_is_said`` holds what is left out: where a number is shown
-after and was not before, one of the sentences that are said there says that it may be.
+1. ``test_what_is_newly_shown_is_said``: where an accept brings a number into any answer, a sentence
+   that is said there says that something may be shown. The oracle reads answers alone.
+2. ``CLAIMS``: all that a sentence says *may* be so, each with a **stage** where it is.
+3. ``test_no_sentence_promises_that_something_is_hidden``: no sentence has another word that rules
+   something out (``ABSOLUTE``), but in the phrases of ``ALLOWED``, each with its reason.
 
-The oracle's own reading of the rule is ``k_of`` (§8.4, D275): the largest of the floor, what the
-side declares and what the latest release does. When a word is said is ``SAID``, which the web's
-own test holds for the page over every combination.
+A stage is a real store: an orchard with small cells, a release, a session whose draft is changed,
+and a proposal that is accepted, under a floor of the server's or none. The draft before the accept
+and after it is asked the same ``QUESTIONS`` of ``describe_dataset``, ``describe_column``,
+``count_cohort``, ``run_analysis`` and ``list_analyses``, and an answer is taken apart into the
+numbers it shows, each at its place; what is suppressed, pooled or refused is not there.
 
-Mutants: every sentence of round 4's review as it stood (an ``on`` list that hides all; a higher
-count, or a first one, that only hides; row ids that open nothing of the identifier columns), each
-claim turned round, and the server's rules left out one by one.
+Mutants: the false sentences of the three readings, each in the file, in the page and in the command
+line; each claim left out of its sentence; a list or a move that no longer says what may be shown.
 """
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 import pytest
 from tests.core.catalog.test_disclosure_fields import (
     BASE,
     COHORTS,
-    LINK,
+    DIRECT,
     MEMBERSHIPS,
     REGISTRY,
     RUNS,
@@ -48,9 +45,12 @@ from tests.core.catalog.test_disclosure_fields import (
     VARIETY,
     Json,
     Kept,
+    covered,
     curated,
+    dist,
     files,
     graded,
+    put,
     set_,
     values,
 )
@@ -58,8 +58,8 @@ from tests.core.catalog.world import ADA, World, ticking_clock
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.catalog.tools import BY_NAME, call
-from aibi.core.operator import cli
 from aibi.core.schema.curation import ChangeRequest, ProposalInput
+from aibi.core.schema.limits import MAX_COHORTS
 from aibi.core.schema.operator import DisclosureChange
 from aibi.core.store import sessions
 from aibi.core.store.changes import accept_preview
@@ -68,47 +68,51 @@ from aibi.core.store.store import Store
 
 FIXTURE = Path(__file__).parents[4] / "web" / "tests" / "fixtures" / "disclosure-words.json"
 WORDS: dict[str, str] = json.loads(FIXTURE.read_text(encoding="utf-8"))
-SAID_BY_THE_CLI: Mapping[str, str] = cli._DISCLOSED  # pyright: ignore[reportPrivateUsage]
 
 # --- The questions --------------------------------------------------------------------------------
-
-VARIETIES, SEASON, HEIGHTS = "column trees.variety", "column harvests.season", "column trees.height"
 
 
 def at_least(height: int) -> Json:
     return {"kind": "value", "column": "trees.height", "range": {"gte": height}}
 
 
-QUESTIONS: dict[str, tuple[str, Any]] = {
-    "tables": ("describe_dataset", None),
-    VARIETIES: ("describe_column", "trees.variety"),
-    SEASON: ("describe_column", "harvests.season"),
-    HEIGHTS: ("describe_column", "trees.height"),
-    "available": ("list_analyses", None),
-    "apples": ("count_cohort", ("trees", VARIETY["apple"])),
-    "plums": ("count_cohort", ("trees", VARIETY["plum"])),
-    "of three trees": ("count_cohort", ("trees", at_least(12))),
-    "of no tree": ("count_cohort", ("trees", at_least(99))),
-    "of keys": ("count_cohort", ("trees", "keys")),
-    "trees of grade a": ("count_cohort", ("trees", graded("a"))),
-    "trees of grade c": ("count_cohort", ("trees", graded("c"))),
-    "covered": ("count_cohort", ("trees", {"kind": "covered", "table": "harvests"})),
-    "harvests": ("count_cohort", ("harvests", None)),
+COLUMNS = "trees.variety", "trees.height", "harvests.season"
+KEYS = "keys"
+"""Stands for the keys of five trees, which are written with the dataset's name."""
+COUNTS: dict[str, tuple[str, Any]] = {
+    "apples": ("trees", VARIETY["apple"]),
+    "plums": ("trees", VARIETY["plum"]),
+    "of three trees": ("trees", at_least(12)),
+    "of keys": ("trees", KEYS),
+    "trees of grade a": ("trees", graded("a")),
+    "trees of grade c": ("trees", graded("c")),
+    "covered in x1": (
+        "trees",
+        {"kind": "covered", "table": "harvests", "scope": {"season": ["x1"]}},
+    ),
+    "harvests": ("harvests", {"all": []}),
+}
+VIEWS: dict[str, tuple[str, Json]] = {
     **{
-        name: ("run_analysis", RUNS[name])
+        name: RUNS[name]
         for name in (
             MEMBERSHIPS,
             "varieties",
-            "grades of harvests",
-            "heights in bins",
             "existence",
             "columns",
             "members",
         )
     },
+    "sorts": dist("trees.sort"),
 }
-IDENTIFYING = "varieties", "apples", "plums", "existence", "columns"
-"""The questions that show or test the varieties, which some stages make an identifier column."""
+QUESTIONS = {"tables", "available", *COLUMNS, *COUNTS, *VIEWS}
+
+READ: Any = {
+    **dict.fromkeys(("disclosure", "tables", "statistics", "counts"), True),
+    "applicable": {"__all__": {"analysis", "status"}},
+    "results": {"__all__": {"values"}},
+}
+"""The members of the answers that are read."""
 
 Place = tuple[str, ...]
 Shown = dict[Place, float]
@@ -117,60 +121,48 @@ Shown = dict[Place, float]
 @dataclass(frozen=True)
 class Served:
     """What the tools answer of one draft or release: the numbers shown, by the question and the
-    place in its answer; the code of each refusal, or why a column has no distribution; and the
-    count that applied, as each answer states it."""
+    place in its answer, and the count that applied, as the answers state it."""
 
     shown: Shown
-    refused: dict[str, str]
     counts: frozenset[int | None]
 
     def has(self, question: str) -> bool:
+        assert question in QUESTIONS
         return any(place[0] == question for place in self.shown)
 
-    def of(self, question: str) -> Shown:
-        return {place: value for place, value in self.shown.items() if place[0] == question}
 
-
-def category(values_: Sequence[Json]) -> str:
-    return " ".join(str(value["data"]) for value in values_)
+def listed(found: Json, name: str) -> list[Any]:
+    """The items of a list, which a suppressed answer leaves out."""
+    return found.get(name) or []
 
 
 def column_numbers(found: Json) -> Iterator[tuple[Place, Any]]:
     """What one column of an analysis shows. A pool of categories is what hides them."""
-    for one in found.get("categories", ()):
+    for one in listed(found, "categories"):
         if not one.get("other_values") and len(one["values"]) == 1:
-            yield ("category", category(one["values"])), one["proportion"]["numerator"]
-    for one in found.get("histogram", {}).get("bins", ()):
-        yield ("bin", str(one["low"]), str(one["high"])), one["count"]
+            yield ("category", str(one["values"][0]["data"])), one["proportion"].get("numerator")
+    for one in listed(found.get("histogram") or {}, "bins"):
+        yield ("bin", str(one["low"]), str(one["high"])), one.get("count")
     for name in ("mean", "min", "max"):
         if name in found:
             yield ("value", name), found[name]
 
 
-def numbers(tool: str, found: Json) -> Iterator[tuple[Place, Any]]:
-    """The numbers of an answer at their places, ``None`` where one is suppressed."""
-    if tool == "describe_dataset":
-        for table in found["tables"]:
-            yield (table["id"],), table["rows"]["count"]
-    elif tool == "describe_column":
-        spread = found["statistics"]["distribution"]
-        for one in spread.get("categories", ()):
-            yield ("category", one["value"]["data"]), one["count"]
-        for one in spread.get("bins", ()):
-            yield ("bin", str(one.get("low")), str(one.get("high"))), one["count"]
-    elif tool == "list_analyses":
-        for one in found["applicable"]:
-            yield (one["analysis"],), None if one["status"] == "unavailable" else 1
-    elif tool == "count_cohort":
-        yield (), found["counts"][0]["count"]["population"]["n_true"]
-    else:
-        result = found["results"][0]["values"]
-        yield ("keys",), len(result["positions"][0].get("keys", ())) or None
-        for number, position in enumerate(result.get("positions", ())):
-            for one in position.get("columns", ()):
-                yield from ((((str(number), *at)), n) for at, n in column_numbers(one))
-            for order, one in enumerate(position.get("predicates", ())):
-                yield (str(number), str(order)), one["proportion"]["numerator"]
+def view_numbers(result: Json) -> Iterator[tuple[Place, Any]]:
+    for number, position in enumerate(listed(result, "positions")):
+        yield ("keys",), len(listed(position, "keys")) or None
+        for one in listed(position, "columns"):
+            yield from (((str(number), *at), n) for at, n in column_numbers(one))
+        for order, one in enumerate(listed(position, "predicates")):
+            yield (str(number), str(order)), one["proportion"].get("numerator")
+
+
+def described(found: Json) -> Iterator[tuple[Place, Any]]:
+    spread = found["statistics"]["distribution"]
+    for one in listed(spread, "categories"):
+        yield ("category", one["value"]["data"]), one.get("count")
+    for one in listed(spread, "bins"):
+        yield ("bin", str(one.get("low")), str(one.get("high"))), one.get("count")
 
 
 def served(
@@ -183,36 +175,80 @@ def served(
     catalog = Catalog(store, workers=workers, registry=REGISTRY, floor=floor)
     of = dataset if release is None else f"{dataset}@{release}"
     pinned = {"dataset": dataset, **({} if release is None else {"release": release})}
-    found, refused, counts = Shown(), dict[str, str](), set[int | None]()
-    for question, (tool, given) in QUESTIONS.items():
-        body: Json = dict(pinned)
-        if tool == "describe_column":
-            body["column"] = given
-        elif tool == "count_cohort":
-            unit, clause = given
-            if clause == "keys":
-                clause = {"kind": "ids", "ids": [f"{dataset}:tree{n}" for n in range(1, 6)]}
-            cohort = {"all": [] if clause is None else [clause]}
-            body = {"aibi": "1", "dataset": of, "unit": unit, "cohorts": {"one": cohort}}
-        elif tool == "run_analysis":
-            unit, view = given
-            cohorts = {name: COHORTS[name] for name in view["cohorts"]}
-            body = {"aibi": "1", "dataset": of, "unit": unit, "cohorts": cohorts, "views": [view]}
-        if "aibi" in body:
-            body = {"document": body}
+    found, counts = Shown(), set[int | None]()
+
+    def ask(tool: str, body: Json) -> Any:
+        """The answer, or the paths of what it refuses."""
         answer = call(catalog, BY_NAME[tool], json.dumps(body).encode())
         if isinstance(answer, list):
-            refused[question] = str(answer[0].code)
-            continue
-        read = json.loads(answer.model_dump_json())
+            return [str(refusal.path) for refusal in answer]
+        # What is not read here takes most of the time to write.
+        read = json.loads(answer.model_dump_json(exclude_none=True, include=READ))
         if "disclosure" in read:
-            counts.add(read["disclosure"]["min_cell_count"])
-        if tool == "describe_column" and read["statistics"]["distribution"]["kind"] == "none":
-            refused[question] = read["statistics"]["distribution"]["reason"]
-        for place, value in numbers(tool, read):
+            counts.add(read["disclosure"].get("min_cell_count"))
+        return read
+
+    def keep(question: str, numbers: Iterator[tuple[Place, Any]]) -> None:
+        for place, value in numbers:
             if value is not None:
                 found[(question, *place)] = value
-    return Served(found, refused, frozenset(counts))
+
+    def together(tool: str, unit: str, names: list[str]) -> None:
+        """The questions of one unit in one document, and again without those that are refused."""
+        while names:
+            document: Json = {"aibi": "1", "dataset": of, "unit": unit}
+            if tool == "count_cohort":
+                keys = {"kind": "ids", "ids": [f"{dataset}:tree{n}" for n in range(1, 6)]}
+                asked = {name: COUNTS[name][1] for name in names}
+                document["cohorts"] = {
+                    f"c{n}": {"all": [keys if clause == KEYS else clause]}
+                    for n, clause in enumerate(asked.values())
+                }
+                uses = [{f"/cohorts/c{n}/"} for n in range(len(names))]
+            else:
+                views = [VIEWS[name][1] for name in names]
+                document["views"] = views
+                document["cohorts"] = {one: COHORTS[one] for v in views for one in v["cohorts"]}
+                uses = [
+                    {f"/views/{n}/", *(f"/cohorts/{one}/" for one in v["cohorts"])}
+                    for n, v in enumerate(views)
+                ]
+            answer = ask(tool, {"document": document})
+            if isinstance(answer, list):
+                refused = [f"{path}/".replace("/document/", "/") for path in answer]
+                left = [
+                    name
+                    for name, paths in zip(names, uses, strict=True)
+                    if not any(at.startswith(path) for at in refused for path in paths)
+                ]
+                # A refusal of the unit is of every question.
+                names = [] if any(at.startswith("/unit/") for at in refused) else left
+                assert len(left) < len(uses) or not names, answer
+                continue
+            for n, name in enumerate(names):
+                if tool == "count_cohort":
+                    keep(
+                        name, iter([((), answer["counts"][n]["count"]["population"].get("n_true"))])
+                    )
+                else:
+                    keep(name, view_numbers(answer["results"][n]["values"]))
+            return
+
+    tables = ask("describe_dataset", dict(pinned))["tables"]
+    keep("tables", (((table["id"],), table["rows"].get("count")) for table in tables))
+    applicable = ask("list_analyses", dict(pinned))["applicable"]
+    keep(
+        "available",
+        (((one["analysis"],), one["status"] != "unavailable" or None) for one in applicable),
+    )
+    for column in COLUMNS:
+        keep(column, described(ask("describe_column", {**pinned, "column": column})))
+    for tool, questions in (("count_cohort", COUNTS), ("run_analysis", VIEWS)):
+        for unit in dict.fromkeys(unit for unit, _ in questions.values()):
+            names = [name for name, (its, _) in questions.items() if its == unit]
+            for some in batched(names, MAX_COHORTS):
+                together(tool, unit, list(some))
+    return Served(found, frozenset(counts))
 
 
 # --- The stages -----------------------------------------------------------------------------------
@@ -235,8 +271,8 @@ def declared(k: int | None = None, *, rows: bool = True) -> Json:
     return set_("dataset", "disclosure", {"min_cell_count": k, "allow_row_ids": rows})
 
 
-def flagged(table: str, on: bool = True) -> Json:
-    return set_(table, "withhold_under_k", on)
+def flagged(on: bool = True) -> Json:
+    return set_("harvests", "withhold_under_k", on)
 
 
 def naming(on: bool = True) -> Json:
@@ -246,52 +282,43 @@ def naming(on: bool = True) -> Json:
 ONE_A_TREE = set_("harvests", "primary_key", ["tree_id"])
 """With it a tree has one harvest at most, which bounds the memberships (D383)."""
 MANY_A_TREE = set_("harvests", "primary_key", ["harvest_id"])
-RANGED = set_("trees.height", "range", {"min": 0, "max": 20})
 THREE = set_("trees.variety", "permissible_values", values("apple", "pear", "plum"))
-TWO = set_("trees.variety", "permissible_values", values("apple", "pear"))
 ASSUMED = set_("trees.variety", "assumed", {"value": "plum", "tokens": ["quince"]})
 """With it three trees are plums, and two without."""
+SORT = put("column", "trees.sort", datatype="category", permissible_values=values("apple", "pear"))
+SORT["descriptor"]["fields"]["derived"] = {
+    "op": "value_map",
+    "input": "variety",
+    "map": {"apple": "apple", "pear": "pear", "plum": "pear", "quince": "pear"},
+}
+"""A column made of the varieties."""
+SCOPED = covered(parents={**DIRECT, "scope_columns": {"season": "season"}})
+"""The harvests' coverage, by the seasons of the audits."""
+NAMED = naming(), set_("harvests.season", "identifier", True)
 
 SETTINGS = [
     Setting("4 to 3", (declared(4),), declared(3)),
-    Setting("4 to 3 under a floor", (declared(4),), declared(3), floor=5),
-    Setting("4 to 3 under the release's", (), declared(3), latest=4, published=True),
-    Setting("3 to none", (declared(3), flagged("harvests")), declared(), published=True),
-    Setting("3 to none, bounded", (declared(3), ONE_A_TREE), declared()),
-    Setting("3 to none under a floor", (declared(3), flagged("harvests")), declared(), floor=3),
-    Setting("3 to none under the release's", (), declared(), latest=3),
+    Setting("3 to 2", (declared(3),), declared(2)),
     Setting("2 to 3", (declared(2),), declared(3)),
-    Setting("3 to 4", (declared(3),), declared(4), published=True),
     Setting("none to 3", (), declared(3), published=True),
     Setting("none to 3 under a floor", (), declared(3), floor=2),
     Setting("none to 3 under the release's", (declared(),), declared(3), latest=2),
-    Setting("row ids", (declared(3, rows=False), naming()), declared(3)),
-    Setting("row ids and no count", (declared(3, rows=False), naming()), declared()),
-    Setting("row ids under a floor", (declared(3, rows=False), naming()), declared(), floor=2),
-    Setting("no row ids", (declared(3), naming()), declared(3, rows=False)),
-    Setting("no row ids, first count", (naming(),), declared(3, rows=False)),
-    Setting("harvests withheld", (declared(3),), flagged("harvests")),
-    Setting("harvests withheld, no count", (), flagged("harvests")),
-    Setting("harvests withheld under a floor", (), flagged("harvests"), floor=3),
-    Setting("trees withheld", (declared(3),), flagged("trees")),
-    Setting("harvests no longer", (declared(3), flagged("harvests")), flagged("harvests", False)),
-    Setting("harvests no longer, no count", (flagged("harvests"),), flagged("harvests", False)),
-    Setting("an identifier", (declared(3),), naming()),
+    Setting("3 to none", (declared(3), flagged(), ONE_A_TREE), declared()),
+    Setting("3 to none under the release's", (declared(3),), declared(), latest=2),
+    Setting("row ids", (declared(3, rows=False), *NAMED), declared(3)),
+    Setting("row ids and no count", (declared(3, rows=False), *NAMED), declared()),
+    Setting("no row ids", NAMED, declared(3, rows=False)),
+    Setting("harvests withheld", (declared(3),), flagged()),
+    Setting("harvests no longer", (declared(3), flagged()), flagged(False)),
     Setting("an identifier, no count", (), naming()),
-    Setting("an identifier, no row ids", (declared(3, rows=False),), naming()),
+    Setting("an identifier under a floor", (), naming(), floor=2),
     Setting("no identifier", (declared(3), naming()), naming(False)),
-    Setting("no identifier, no row ids", (declared(3, rows=False), naming()), naming(False)),
     Setting("bounded", (declared(3),), ONE_A_TREE),
-    Setting("bounded, no count", (), ONE_A_TREE),
-    Setting("bounded under a floor", (), ONE_A_TREE, floor=3),
     Setting("bounded no longer", (declared(3), ONE_A_TREE), MANY_A_TREE),
-    Setting("bounded no longer, no count", (ONE_A_TREE,), MANY_A_TREE),
-    Setting("a range", (declared(3),), RANGED),
-    Setting("a value", (declared(3),), TWO),
+    Setting("a range", (declared(3),), set_("trees.height", "range", {"min": 0, "max": 20})),
     Setting("an assumption", (declared(3),), ASSUMED),
     Setting("a role", (declared(3),), set_("twins", "role", "coverage")),
     Setting("a label", (declared(3),), set_("trees", "/label", "Another label")),
-    Setting("a label, no count", (), set_("trees", "/label", "Another label")),
 ]
 
 
@@ -305,8 +332,8 @@ class Stage:
     labels: tuple[Any, Any]
     """The dataset's releases before the accept and after it."""
     readers: tuple[Served, ...] = ()
-    """What a reader who names no release is served before the accept, after it and once the session
-    is published; and then of the first release."""
+    """What a reader who names no release is served after the accept and once the session is
+    published; and then what is served of the release from before."""
 
     @property
     def name(self) -> str:
@@ -315,10 +342,8 @@ class Stage:
     def k(self, side: Literal["before", "after"]) -> int | None:
         """The count that applies to the draft (§8.4, D275)."""
         own = getattr(self.told.min_cell_count, side)
-        return max(
-            (one for one in (self.setting.floor, self.setting.latest, own) if one is not None),
-            default=None,
-        )
+        given = [k for k in (self.setting.floor, self.setting.latest, own) if k is not None]
+        return max(given, default=None)
 
     @property
     def more(self) -> set[Place]:
@@ -331,17 +356,29 @@ class Stage:
 
 
 Known = dict[tuple[int | None, int | None, str], Served]
+"""What was asked of a draft already, by the floor, the latest release's count and what the draft's
+descriptors say: the rows are the same everywhere, and the times and names of who wrote a descriptor
+are in no answer that is read here."""
 
 
 def staged(store: Store, dataset: str, workers: Kept, setting: Setting, known: Known) -> Stage:
-    def ask(release: int | Literal["draft"] | None = None) -> Served:
-        return served(store, dataset, workers, setting.floor, release)
-
     opened = sessions.open_session(store, dataset, ADA)
     given = (store, dataset, opened.handle)
     draft = opened.draft
     latest = store.latest(dataset)
     assert latest is not None
+
+    def ask(release: int | Literal["draft"] | None = None) -> Served:
+        if release != "draft":
+            return served(store, dataset, workers, setting.floor, release)
+        content = [
+            each.model_dump_json(exclude={"curation", "version", "provenance"})
+            for each in store.descriptors(store.resolve(dataset, release).manifest)
+        ]
+        key = setting.floor, setting.latest, json.dumps(content)
+        if key not in known:
+            known[key] = served(store, dataset, workers, setting.floor, release)
+        return known[key]
 
     def change(draft: str, *edits: Json) -> str:
         request = ChangeRequest.model_validate({"edits": list(edits)})
@@ -351,19 +388,12 @@ def staged(store: Store, dataset: str, workers: Kept, setting: Setting, known: K
     try:
         if setting.draft:
             draft = change(draft, *setting.draft)
-        # The same edits of the same release: another session's draft differs in its times alone.
-        start = (setting.floor, setting.latest, json.dumps(setting.draft))
-        before = known[start] = known.get(start) or ask("draft")
-        readers = [ask()] if setting.published else []
+        before = ask("draft")
+        readers: list[Served] = []
         labels = store.labels(dataset)
         proposed = {name: value for name, value in setting.accept.items() if name != "op"}
-        number = propose_descriptor(
-            store,
-            dataset,
-            ProposalInput.model_validate(proposed),
-            "agent:helper",
-            registry=REGISTRY,
-        )
+        wanted = ProposalInput.model_validate(proposed)
+        number = propose_descriptor(store, dataset, wanted, "agent:helper", registry=REGISTRY)
         told = accept_preview(store, dataset, draft, number, ADA, registry=REGISTRY).disclosure
         draft = change(draft, {"op": "accept", "proposal": number})
         after, now = ask("draft"), store.labels(dataset)
@@ -384,528 +414,287 @@ def stages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[Stage]]:
     (root / "imports").mkdir()
     store = Store(root / "data", clock=ticking_clock())
     world, workers = World(root, store), Kept()
-    kept: dict[int | None, str] = {}
     known: Known = {}
+    kept: dict[int | None, str] = {}
     found: list[Stage] = []
     try:
-        for number, setting in enumerate(SETTINGS):
-            # A stage that publishes has a dataset of its own; the others leave theirs as it was.
-            dataset = None if setting.published else kept.get(setting.latest)
-            if dataset is None:
-                dataset = f"orchard{number:02d}"
+        # The stage that publishes is the last of its dataset.
+        for setting in sorted(SETTINGS, key=lambda one: one.published):
+            if setting.latest not in kept:
+                dataset = kept[setting.latest] = f"orchard{len(kept)}"
                 world.publish(dataset, files())
-                curated(store, dataset, [*BASE, *SEASONS, THREE, declared(setting.latest)])
-                if not setting.published:
-                    kept[setting.latest] = dataset
-            found.append(staged(store, dataset, workers, setting, known))
+                unset = flagged(False), naming(False)
+                first = [*BASE, *SEASONS, THREE, SORT, SCOPED, *unset, declared(setting.latest)]
+                curated(store, dataset, first)
+            found.append(staged(store, kept[setting.latest], workers, setting, known))
         yield found
     finally:
         workers.stop()
         store.close()
 
 
-# --- The claims -----------------------------------------------------------------------------------
-
-Check = Callable[[Stage], bool]
-
-
-@dataclass(frozen=True)
-class Claim:
-    text: str
-    """Of the page's sentence."""
-    always: Check | None = None
-    once: Sequence[Check] = ()
-
-
-def counted(place: Place) -> bool:
-    return QUESTIONS[place[0]][0] == "count_cohort"
-
-
-def of_kind(kind: str) -> Callable[[Place], bool]:
-    return lambda place: kind in place[1:]
-
-
-def some(places: str, holds: Callable[[Place], bool]) -> Check:
-    return lambda stage: any(holds(place) for place in getattr(stage, places))
-
-
-def from_(question: str) -> Callable[[Place], bool]:
-    return lambda place: place[0] == question
-
-
-def moves(before: bool, after: bool) -> Check:
-    """Whether a count is declared before, and after."""
-    return lambda stage: (
-        (
-            stage.told.min_cell_count.before is not None,
-            stage.told.min_cell_count.after is not None,
-        )
-        == (before, after)
-    )
-
-
-def smallest(stage: Stage) -> bool:
-    """No count from 1 to under the one that applies is shown, on either side; and 0 is."""
-    sides = (stage.k("before"), stage.before), (stage.k("after"), stage.after)
-    return all(
-        found.shown[("of no tree",)] == 0
-        and not any(
-            0 < value < (k or 1)
-            for place, value in found.shown.items()
-            if place[0] != "available" and "value" not in place
-        )
-        for k, found in sides
-    )
-
-
-def floored(stage: Stage) -> bool:
-    """What the floor hides stays hidden: where it is the count on both sides nothing differs."""
-    floor, was = stage.setting.floor, stage.told.min_cell_count.before
-    return floor is None or was is None or floor < was or not (stage.more or stage.less)
-
-
-def everything(stage: Stage) -> bool:
-    """Nothing is hidden for a small count where none applies: no number is missing, no table is
-    withheld and no question refused for a count."""
-    if stage.k("after") is not None:
-        return True
-    return hides_nothing(stage.after)
-
-
-def hides_nothing(found: Served) -> bool:
-    rows = {place for place in found.shown if place[0] == "tables"}
-    counted_ = {name for name, (tool, _) in QUESTIONS.items() if tool == "count_cohort"}
-    return (
-        len(rows) == 6
-        and all(found.has(name) or found.refused.get(name) == ROW_IDS for name in counted_)
-        and not {"WITHHELD_UNDER_K", "INVALID_UNIT"} & {*found.refused.values()}
-    )
-
-
-ROW_IDS = "ROW_IDS_NOT_ALLOWED"
-
-
-def shut(found: Served) -> bool:
-    asked = *IDENTIFYING, "of keys", "members"
-    return all(found.refused.get(question) == ROW_IDS for question in asked)
-
-
-def marked(found: Served) -> bool:
-    """Whether the catalogue calls the varieties an identifier column's."""
-    return found.refused.get(VARIETIES) == "identifier"
-
-
-def listed_only_without_a_count(stage: Stage) -> bool:
-    return stage.after.has("members") == (stage.k("after") is None)
-
-
-def withheld(found: Served, table: str) -> bool:
-    """Nothing in the catalogue of the table or its columns, and it is no unit."""
-    column, unit = {
-        "harvests": (SEASON, "harvests"),
-        "trees": (VARIETIES, "apples"),
-    }[table]
-    return (
-        ("tables", table) not in found.shown
-        and not found.has(column)
-        and found.refused.get(unit) == "INVALID_UNIT"
-    )
-
-
-def where_a_count_applies(side: Literal["on", "off"], what: str) -> Check:
-    """Withheld on the side that is said, exactly where a count applies there."""
-
-    def holds(stage: Stage) -> bool:
-        ids = getattr(getattr(stage.told, what), side)
-        mine, other = (stage.after, stage.before) if side == "on" else (stage.before, stage.after)
-        k = stage.k("after" if side == "on" else "before")
-        if what == "withheld":
-            return all(withheld(mine, one) == (k is not None) for one in ids) and not any(
-                withheld(other, one) for one in ids
-            )
-        assert ids == [LINK]
-        return (mine.refused.get(MEMBERSHIPS) == "WITHHELD_UNDER_K") == (k is not None) and (
-            MEMBERSHIPS not in other.refused
-        )
-
-    return holds
-
-
-def without_a_count(stage: Stage) -> bool:
-    return stage.k("before") is not None or stage.k("after") is not None or not stage.more
-
-
-def by_the_released(stage: Stage) -> bool:
-    """The answers of the draft state the count that applies, the latest release's at least."""
-    return stage.before.counts == {stage.k("before")} and stage.after.counts == {stage.k("after")}
-
-
-def only_once_published(stage: Stage) -> bool:
-    if not stage.readers:
-        return True
-    was, still, then, _ = stage.readers
-    # A release that is published is under its own count, no longer that of the one before.
-    own = stage.told.min_cell_count.after == stage.k("after")
-    return was == still and (not own or then == stage.after)
-
-
-POOLED = (
-    "Counts and values that are shown before may be hidden, and some that are hidden may be shown, "
-    "since small counts are pooled otherwise."
-)
-POOLS = Claim(
-    POOLED,
-    once=[
-        some("less", counted),
-        some("less", of_kind("category")),
-        some("more", of_kind("category")),
-    ],
-)
-CLAIMS: dict[str, list[Claim]] = {
-    "accept-sides": [
-        Claim(
-            "Before is the draft as it is now, and after is the draft with this accepted.",
-            always=by_the_released,
-        ),
-        Claim("The accept publishes nothing.", always=lambda s: s.labels[0] == s.labels[1]),
-    ],
-    "accept-serves": [
-        Claim(
-            "Once this is accepted, whoever asks for the draft is served by what holds after, but "
-            "under no smaller min_cell_count than the latest published release's.",
-            always=by_the_released,
-            once=[
-                lambda s: bool(s.more),
-                lambda s: s.setting.latest == s.k("after") != s.told.min_cell_count.after,
-            ],
-        ),
-        Claim(
-            "Readers who do not ask for it are served by it only if the session is published.",
-            always=only_once_published,
-            once=[lambda s: bool(s.readers) and s.readers[1] != s.readers[2] == s.after],
-        ),
-        Claim(
-            "Releases that are published already go on serving what they serve now.",
-            always=lambda s: not s.readers or s.readers[3] == s.readers[0],
-            once=[lambda s: bool(s.readers) and s.readers[2] != s.readers[3]],
-        ),
-    ],
-    "count-lower": [
-        Claim(
-            "The smallest count that is shown, besides 0 (min_cell_count), is lower after.",
-            always=smallest,
-            once=[lambda s: cast(int, s.k("after")) < cast(int, s.k("before"))],
-        ),
-        Claim(
-            "Counts and values that are hidden before may be shown, but for what the server's own "
-            "floor hides.",
-            always=floored,
-            once=[some("more", counted), some("more", of_kind("category"))],
-        ),
-    ],
-    "count-off": [
-        Claim(
-            "No smallest count that is shown (min_cell_count) is declared after, and one is "
-            "before.",
-            always=moves(True, False),
-        ),
-        Claim(
-            "Whatever that one hides may be shown,",
-            always=everything,
-            once=[
-                some("more", from_("trees of grade c")),
-                some("more", from_(MEMBERSHIPS)),
-                some("more", from_("members")),
-                some("more", of_kind("value")),
-            ],
-        ),
-        Claim(
-            "withheld tables among it,",
-            once=[lambda s: withheld(s.before, "harvests") and s.after.has(SEASON)],
-        ),
-        Claim(
-            "but for what the server's own floor hides.",
-            always=floored,
-            once=[lambda s: withheld(s.after, "harvests")],
-        ),
-    ],
-    "count-higher": [
-        Claim(
-            "The smallest count that is shown, besides 0 (min_cell_count), is higher after.",
-            always=smallest,
-            once=[lambda s: cast(int, s.k("after")) > cast(int, s.k("before"))],
-        ),
-        POOLS,
-    ],
-    "count-on": [
-        Claim(
-            "A smallest count that is shown, besides 0 (min_cell_count), is declared after, and "
-            "none is before.",
-            always=lambda s: moves(False, True)(s) and smallest(s),
-        ),
-        POOLS,
-    ],
-    "count-none": [
-        Claim("No min_cell_count is declared before or after.", always=moves(False, False)),
-        Claim(
-            "Without one, a published release hides nothing for a small count,",
-            always=everything,
-            once=[lambda s: s.k("after") is None],
-        ),
-        Claim(
-            "unless the server has a floor of its own.",
-            once=[lambda s: s.setting.floor is not None and not hides_nothing(s.after)],
-        ),
-    ],
-    "row-ids-on": [
-        Claim(
-            "Row ids are allowed after, and not before (allow_row_ids).",
-            always=lambda s: shut(s.before),
-        ),
-        Claim(
-            "Units may be picked by their keys, and the values of identifier columns shown and "
-            "tested.",
-            always=lambda s: ROW_IDS not in s.after.refused.values(),
-            once=[some("more", from_(one)) for one in ("of keys", "varieties", "apples")],
-        ),
-        Claim(
-            "Units are listed only where neither a min_cell_count nor the server's own floor "
-            "applies.",
-            always=listed_only_without_a_count,
-            once=[some("more", from_("members")), lambda s: not s.after.has("members")],
-        ),
-    ],
-    "row-ids-off": [
-        Claim(
-            "Row ids are not allowed after, and are before (allow_row_ids).",
-            always=lambda s: ROW_IDS not in s.before.refused.values(),
-        ),
-        Claim(
-            "Units may be neither picked by their keys nor listed, and no question may show or "
-            "test the values of identifier columns.",
-            always=lambda s: shut(s.after) and not s.after.has(VARIETIES),
-            once=[some("less", from_(one)) for one in ("of keys", "varieties", "members")],
-        ),
-    ],
-    "withheld-off": [
-        Claim(
-            "These tables are withheld before, wherever a min_cell_count or the server's own floor "
-            "applies, and not after.",
-            always=where_a_count_applies("off", "withheld"),
-        ),
-        Claim(
-            "What is hidden of them may be shown:",
-            always=without_a_count,
-            once=[some("more", from_(one)) for one in ("tables", SEASON, "grades of harvests")],
-        ),
-    ],
-    "withheld-on": [
-        Claim(
-            "These tables are withheld after, wherever a min_cell_count or the server's own floor "
-            "applies, and not before.",
-            always=where_a_count_applies("on", "withheld"),
-        ),
-        Claim(
-            "The catalogue shows no statistics of them, and their rows cannot be the units,",
-            always=where_a_count_applies("on", "withheld"),
-            once=[some("less", from_(one)) for one in ("tables", SEASON, "grades of harvests")],
-        ),
-        Claim(
-            "but other answers may still count these rows:",
-            once=[
-                lambda s: withheld(s.after, "harvests") and s.after.has("trees of grade a"),
-                lambda s: withheld(s.after, "harvests") and s.after.has(MEMBERSHIPS),
-            ],
-        ),
-    ],
-    "identifiers-off": [
-        Claim(
-            "These columns are identifiers before, and not after.",
-            always=lambda s: (
-                "trees.variety" not in s.told.identifiers.off
-                or (marked(s.before) and not marked(s.after))
-            ),
-        ),
-        Claim(
-            "The values of each one that is still there may be shown:",
-            once=[some("more", from_(VARIETIES)), some("more", from_("varieties"))],
-        ),
-    ],
-    "identifiers-on": [
-        Claim(
-            "These columns are identifiers after, and not before.",
-            always=lambda s: (
-                "trees.variety" not in s.told.identifiers.on
-                or (marked(s.after) and not marked(s.before))
-            ),
-        ),
-        Claim(
-            "The catalogue shows no distribution of their values,",
-            always=lambda s: (
-                "trees.variety" not in s.told.identifiers.on or not s.after.has(VARIETIES)
-            ),
-            once=[some("less", from_(VARIETIES))],
-        ),
-        Claim(
-            "but an analysis may,",
-            once=[
-                lambda s: (
-                    not s.after.has(VARIETIES)
-                    and s.after.of("varieties").get(("varieties", "0", "category", "apple")) == 7
-                )
-            ],
-        ),
-        Claim(
-            "unless row ids are not allowed:",
-            always=lambda s: s.told.allow_row_ids.after or shut(s.after),
-            once=[lambda s: not s.told.allow_row_ids.after],
-        ),
-    ],
-    "memberships-off": [
-        Claim(
-            "Over these relationships, the distribution of units over the categories of their rows "
-            "is refused before, wherever a min_cell_count or the server's own floor applies, and "
-            "not after.",
-            always=where_a_count_applies("off", "memberships"),
-        ),
-        Claim(
-            "It may be shown over each one that is still there:",
-            always=without_a_count,
-            once=[some("more", from_(MEMBERSHIPS))],
-        ),
-    ],
-    "memberships-on": [
-        Claim(
-            "Over these relationships, the distribution of units over the categories of their rows "
-            "is refused after, wherever a min_cell_count or the server's own floor applies, and "
-            "not before.",
-            always=where_a_count_applies("on", "memberships"),
-            once=[some("less", from_(MEMBERSHIPS))],
-        ),
-        Claim(
-            "Units with a row of a given category may still be counted:",
-            once=[lambda s: MEMBERSHIPS in s.after.refused and s.after.has("trees of grade a")],
-        ),
-    ],
-    "counted-otherwise": [
-        Claim(
-            "These may be counted otherwise after, so a count, a bin or a category that is hidden "
-            "before may be shown.",
-            always=lambda s: s.setting.accept["descriptor"] in s.told.counting,
-            once=[
-                some("more", counted),
-                some("more", of_kind("bin")),
-                some("more", of_kind("category")),
-            ],
-        ),
-        Claim(
-            "Each is named whatever its rows hold: this does not say that one is shown:",
-            once=[lambda s: not s.more],
-        ),
-    ],
-    "hides-same": [
-        Claim(
-            "Neither setting changes, and nothing is named here that could show what is hidden "
-            "before.",
-            always=lambda s: s.before == s.after,
-            once=[lambda s: s.k("before") is not None],
-        ),
-    ],
-}
+# --- What is said ---------------------------------------------------------------------------------
 
 
 def said(told: DisclosureChange) -> list[str]:
-    """The words that are said of a change, in no order."""
+    """The sentences that are said of a change, in no order; the page's own oracle and the command
+    line's test hold each of the two to print them, over every combination of the members."""
     k, rows = told.min_cell_count, told.allow_row_ids
-    lists = [
+    words = [
         f"{what}-{side}"
         for what in ("withheld", "identifiers", "memberships")
         for side in ("on", "off")
         if getattr(getattr(told, what), side)
     ]
     if told.counting:
-        lists.append("counted-otherwise")
-    if k.before == k.after and rows.before == rows.after and not lists:
-        return ["accept-sides", "hides-same"]
-    count = {
-        (True, True): "count-higher" if (k.after or 0) > (k.before or 0) else "count-lower",
-        (True, False): "count-off",
-        (False, True): "count-on",
-        (False, False): "count-none",
-    }[k.before is not None, k.after is not None]
-    settings = [count] if k.before != k.after or count == "count-none" else []
+        words.append("counted-otherwise")
+    if k.before != k.after:
+        off, on = k.after is None, k.before is None
+        words.append("count-off" if off else "count-on" if on else "count-moves")
     if rows.before != rows.after:
-        settings.append("row-ids-on" if rows.after else "row-ids-off")
-    return ["accept-sides", "accept-serves", *settings, *lists]
+        words.append("row-ids-on" if rows.after else "row-ids-off")
+    if not words:
+        return ["hides-same"]
+    return [*words, *(["count-none"] if k.before is k.after is None else [])]
 
 
-MORE = {
-    "count-lower",
-    "count-off",
-    "count-higher",
-    "count-on",
-    "row-ids-on",
-    "withheld-off",
-    "identifiers-off",
-    "memberships-off",
-    "counted-otherwise",
-}
-"""The words that say that something hidden may be shown: those the page has first."""
+MAY_BE_SHOWN = re.compile(r"\bmay be shown\b(?! \(min_cell_count\))")
+"""A sentence's claim, and not its name for the count, which is the smallest that may be shown."""
 
 
-def test_the_claims_are_the_sentences() -> None:
-    assert {word: " ".join(claim.text for claim in claims) for word, claims in CLAIMS.items()} == (
-        WORDS
-    )
-    for word, claims in CLAIMS.items():
-        assert all(claim.always or claim.once for claim in claims), word
-        assert (word in MORE) == ("may be shown" in WORDS[word] or word == "row-ids-on"), word
-
-
-@pytest.mark.parametrize("word", CLAIMS)
-def test_each_sentence_is_true_wherever_it_is_said(stages: list[Stage], word: str) -> None:
-    where = [stage for stage in stages if word in said(stage.told)]
-    assert where, "no stage says it"
-    for claim in CLAIMS[word]:
-        if claim.always is not None:
-            assert [stage.name for stage in where if not claim.always(stage)] == [], claim.text
-        for number, check in enumerate(claim.once):
-            assert any(check(stage) for stage in where), (claim.text, number)
-
-
-def test_what_is_shown_that_was_hidden_is_said(stages: list[Stage]) -> None:
+def test_what_is_newly_shown_is_said(stages: list[Stage]) -> None:
     met: set[str] = set()
     for stage in stages:
         if stage.more:
-            words = MORE & {*said(stage.told)}
+            words = {word for word in said(stage.told) if MAY_BE_SHOWN.search(WORDS[word])}
             assert words, (stage.name, sorted(stage.more)[:4])
             met |= words
-    assert met == MORE
+    assert met == {word for word, sentence in WORDS.items() if MAY_BE_SHOWN.search(sentence)}
 
 
-CLI_WORDS = {
-    "count-lower": "count-lower",
-    "count-off": "count-lower",
-    "count-higher": "count-higher",
-    "count-on": "count-higher",
-    "accept-serves": "serves",
+Check = Callable[[Stage], bool]
+
+
+def shows(question: str, *place: str) -> Check:
+    """An answer to the question, or this of it, is newly shown."""
+    return lambda stage: any(at[0] == question and {*place} <= {*at[1:]} for at in stage.more)
+
+
+def loses(question: str) -> Check:
+    return lambda stage: any(at[0] == question for at in stage.less)
+
+
+def still(changed: str, *questions: str) -> Check:
+    """``changed`` is answered no longer, and others made of the same rows or values are."""
+    return lambda stage: (
+        loses(changed)(stage)
+        and all(stage.before.has(one) and stage.after.has(one) for one in questions)
+    )
+
+
+def at(name: str, check: Check) -> Check:
+    assert name in {setting.name for setting in SETTINGS}
+    return lambda stage: stage.name == name and check(stage)
+
+
+FLOOR, RELEASE = "none to 3 under a floor", "none to 3 under the release's"
+OFF, OFF_RELEASE = "3 to none", "3 to none under the release's"
+VARIETIES, HEIGHTS, SEASON = COLUMNS
+CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
+    "count-moves": {
+        "some numbers that are hidden before may be shown": [
+            at("4 to 3", shows("of three trees")),
+            at("2 to 3", shows(VARIETIES, "category")),
+        ],
+        "some that are shown may be hidden": [
+            at("2 to 3", loses("plums")),
+            at("3 to 2", loses(VARIETIES)),
+        ],
+    },
+    "count-on": {
+        "Some numbers that are shown before may be hidden": [at("none to 3", loses("plums"))],
+        "Where the server's floor or the latest release's count hid some already, some of those "
+        "may be shown": [
+            at(FLOOR, shows(VARIETIES, "category")),
+            at(RELEASE, shows(VARIETIES, "category")),
+        ],
+    },
+    "count-off": {
+        "Whatever that one alone hid may be shown": [
+            at(OFF, shows("trees of grade c")),
+            at(OFF, shows("members", "keys")),
+            at(OFF_RELEASE, shows("plums")),
+        ],
+        "withheld tables and refused memberships among it": [
+            at(OFF, shows("harvests")),
+            at(OFF, shows(MEMBERSHIPS)),
+        ],
+        "Where the server's floor or the latest release's count applies, some numbers that are "
+        "shown may be hidden": [at(OFF_RELEASE, loses(VARIETIES))],
+    },
+    "count-none": {
+        "unless the server has a floor of its own": [
+            at(
+                "an identifier under a floor",
+                lambda stage: not stage.after.has("trees of grade c"),
+            ),
+        ],
+    },
+    "row-ids-on": {
+        "Units' keys and the values of identifier columns may be shown": [
+            at("row ids and no count", shows("members", "keys")),
+            at("row ids", shows("varieties", "category")),
+        ],
+        "and used to pick units": [
+            at("row ids", shows("of keys")),
+            at("row ids", shows("apples")),
+        ],
+    },
+    "row-ids-off": {
+        "Fewer answers may show or use units' keys and the values of identifier columns": [
+            loses("members"),
+            loses("of keys"),
+            # By a column that is made of an identifier's values, and by a coverage's scope.
+            still("varieties", "sorts"),
+            still("apples", "covered in x1"),
+        ],
+    },
+    "withheld-off": {
+        "What that hides of them may be shown": [
+            shows("tables", "harvests"),
+            shows("harvests"),
+            shows(SEASON),
+        ],
+    },
+    "withheld-on": {
+        "Fewer answers may show or use their rows": [
+            loses("tables"),
+            loses("harvests"),
+            loses(SEASON),
+        ],
+        "this does not hide them from every answer": [
+            still("harvests", "trees of grade a", MEMBERSHIPS)
+        ],
+    },
+    "identifiers-off": {
+        "The values of each one that is still there may be shown": [shows(VARIETIES)],
+    },
+    "identifiers-on": {
+        "Fewer answers may show their values": [loses(VARIETIES)],
+        "this does not hide them from every answer": [still(VARIETIES, "varieties", "sorts")],
+    },
+    "memberships-off": {
+        "It may be shown over each one that is still there": [shows(MEMBERSHIPS)],
+    },
+    "memberships-on": {
+        "may be refused after": [loses(MEMBERSHIPS)],
+        "Fewer answers may show it": [loses(MEMBERSHIPS)],
+        "this does not hide it from every answer": [still(MEMBERSHIPS, "trees of grade a")],
+    },
+    "counted-otherwise": {
+        "a count, a bin or a category that is hidden before may be shown": [
+            shows("plums"),
+            shows(HEIGHTS, "bin"),
+            shows("varieties", "category"),
+        ],
+        "this does not say that one is shown": [lambda stage: not stage.more],
+    },
 }
-"""Whose claims a line of the command line makes, where its word is not the page's."""
+"""What each sentence says may be so, with checks that each hold at a stage where it is said."""
 
 
-def test_the_command_line_says_the_same_things_at_each_stage(stages: list[Stage]) -> None:
+@pytest.mark.parametrize("word", CLAIMS)
+def test_what_is_said_to_be_so_somewhere_is(stages: list[Stage], word: str) -> None:
+    where = [stage for stage in stages if word in said(stage.told)]
+    for phrase, checks in CLAIMS[word].items():
+        assert WORDS[word].count(phrase) == 1, phrase
+        for number, check in enumerate(checks):
+            assert any(check(stage) for stage in where), (phrase, number)
+
+
+ABSOLUTE = re.compile(
+    r"\b(no|not|never|cannot|can|could|none|nothing|nobody|neither|nor|only|without|whole|wholly|"
+    r"refuse[ds]?|withh[eo]ld\w*|hides?|hid|hidden|every|all|any|always|may|must|will|stays?|"
+    r"keeps?|gone)\b",
+    re.IGNORECASE,
+)
+"""The words that rule something out, or say that something may be so."""
+
+SMALLEST = "smallest count besides 0 that may be shown (min_cell_count)"
+ALLOWED: dict[str, dict[str, str]] = {
+    "accept-sides": {"The accept publishes nothing": "of publishing, as tested"},
+    "accept-serves": {
+        "under no smaller min_cell_count than the latest published release's": "D275, as tested",
+        "Readers who do not ask for it": "who, not what",
+        "only if the session is published": "of publishing, as tested",
+    },
+    "count-moves": {
+        SMALLEST: "what the setting is",
+        "Small counts may be pooled otherwise": "why the claims are so",
+    },
+    "count-on": {
+        SMALLEST: "what the setting is",
+        "none before": "a setting",
+        "since small counts may be pooled otherwise": "why the claim is so",
+    },
+    "count-off": {f"declares no {SMALLEST}": "a setting"},
+    "count-none": {
+        "No min_cell_count is declared": "a setting",
+        "Without one, a published release hides nothing for a small count": "as tested",
+    },
+    "row-ids-on": {"and not before": "a setting"},
+    "row-ids-off": {"Row ids are not allowed after": "a setting"},
+    "withheld-off": {
+        "set to be withheld (withhold_under_k) before, and not after": "a setting",
+    },
+    "withheld-on": {
+        "set to be withheld (withhold_under_k) after, and not before": "a setting",
+    },
+    "identifiers-off": {"and not after": "a setting"},
+    "identifiers-on": {"and not before": "a setting"},
+    "memberships-off": {"may be refused before, and not after": "of the rule that binds them"},
+    "memberships-on": {"and not before": "of the rule that binds them"},
+    "counted-otherwise": {"These may be counted otherwise after": "why the claim is so"},
+    "hides-same": {
+        "Neither setting changes": "a setting",
+        "nothing is named beside them that could show what is hidden before": "as tested",
+    },
+}
+"""The other phrases of a sentence that have such a word, each with why it promises no hiding."""
+
+
+def test_no_sentence_promises_that_something_is_hidden() -> None:
+    """What a sentence rules out is a setting, a publish or a thing that is tested, and all
+    else that it says may be so is a claim with a stage."""
+    assert {*ALLOWED} == {*WORDS}
+    for word, sentence in WORDS.items():
+        for phrase in (*CLAIMS.get(word, ()), *ALLOWED[word]):
+            assert sentence.count(phrase) == 1, (word, phrase)
+            sentence = sentence.replace(phrase, "")
+        assert not ABSOLUTE.search(sentence), (word, sentence)
+
+
+def test_who_is_served_what_is_as_it_is_said(stages: list[Stage]) -> None:
+    """What the phrases of ``ALLOWED`` that are tested say."""
     met: set[str] = set()
     for stage in stages:
-        lines = cli._disclosure(stage.told)  # pyright: ignore[reportPrivateUsage]
-        expected = {
-            CLI_WORDS.get(word, word) for word in said(stage.told) if word != "accept-sides"
-        }
-        spoken = {
-            word
-            for word, words in SAID_BY_THE_CLI.items()
-            if any(line.removeprefix("  ").startswith(words) for line in lines)
-        }
-        assert spoken == expected, stage.name
-        assert len(lines) == 2 + len(spoken), stage.name
-        met |= spoken
-    assert met == {*SAID_BY_THE_CLI}
+        assert stage.labels[0] == stage.labels[1], stage.name
+        assert stage.before.counts == {stage.k("before")}, stage.name
+        assert stage.after.counts == {stage.k("after")}, stage.name
+        if stage.k("after") is None:
+            # A small count, a withheld table and a bounded relationship are all served.
+            assert stage.after.has("trees of grade c"), stage.name
+            assert stage.after.has("harvests"), stage.name
+            assert stage.after.has(MEMBERSHIPS), stage.name
+            met.add("no count")
+        if said(stage.told) == ["hides-same"]:
+            assert stage.before == stage.after
+            met.add("the same")
+        if stage.readers:
+            accepted, published, first = stage.readers
+            assert accepted == first != published == stage.after
+            met.add("published")
+        if stage.setting.latest is not None and stage.told.min_cell_count.after is None:
+            assert stage.k("after") == stage.setting.latest
+            met.add("the release's count")
+    assert met == {"no count", "the same", "published", "the release's count"}

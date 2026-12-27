@@ -2037,11 +2037,10 @@ export interface components {
         };
         /**
          * MembershipsChange
-         * @description The relationships of one side alone whose memberships are withheld under any
-         *     ``min_cell_count``, by id: the distribution of units over the categories of their rows is
-         *     refused over one whose descriptors may bound the rows each unit reaches, by a key, a
-         *     cardinality, a record filter, a datatype or a derivation (§8.4, D383). How many units have a
-         *     row of one category may still be counted.
+         * @description The relationships of one side alone whose descriptors may bound the rows each unit reaches,
+         *     by a key, a cardinality, a record filter, a datatype or a derivation, by id: under a
+         *     smallest count the distribution of units over the categories of their rows may be refused (§8.4,
+         *     D383).
          */
         readonly MembershipsChange: {
             /** Off */

@@ -5,9 +5,9 @@
  *
  * The oracle is written by hand from D468's row, member by member: which sentence is said of it, and which of what
  * may show more, what shows less and what stays it is of. The sentences are those of
- * `tests/fixtures/disclosure-words.json`, which `server/tests/core/catalog/test_disclosure_words.py` holds to what
- * the server serves before and after an accept of each kind: a sentence changed here alone fails here, and one
- * changed there fails without its claim. The oracle reads neither the page's tables of words nor the seam; it
+ * `tests/fixtures/disclosure-words.json`, the command line's too, which `server/tests/core/catalog/test_disclosure_words.py`
+ * holds to what the server serves before and after an accept, and to promise no hiding: a sentence changed here alone
+ * fails here, and one changed there fails without its claim. The oracle reads neither the page's tables of words nor the seam; it
  * shares with them the shape of the answer alone. Each combination's part is compared whole, so a sentence that
  * stands where it is not true fails, as does one that is missing or out of its order.
  *
@@ -62,7 +62,7 @@ async function lines(disclosure: unknown, look: (part: Element) => void = () => 
 type Way = "more" | "less" | "stays";
 type Said = readonly [way: Way, lines: readonly string[]];
 
-/** The sentences, by the server's own test of what each claims. */
+/** The sentences, as the server's own test holds them. */
 const HELD = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/disclosure-words.json"), "utf8")) as Readonly<Record<string, string>>;
 const used = new Set<string>();
 /** The sentence of a name, which the file has. */
@@ -84,19 +84,19 @@ const NOTHING = held("hides-same");
 const NO_COUNT = held("count-none");
 
 /** Each move of `min_cell_count`, and what is said of it. Every one may show more: a lower one what it hides no longer, and a
- * higher one, or a first one beside a floor, what it pools otherwise. */
+ * higher one, or a first one beside a floor, what it pools otherwise. Up and down are said alike, beside both counts. */
 const COUNTS: readonly (readonly [before: number | null, after: number | null, way: Way, sentence: string | null])[] = [
   [5, 5, "stays", null],
   [null, null, "stays", null],
-  [10, 9, "more", held("count-lower")],
+  [10, 9, "more", held("count-moves")],
   // Without a count no table and no membership is withheld, which `withheld` and `memberships` do not say (D468).
   [5, null, "more", held("count-off")],
-  [9, 10, "more", held("count-higher")],
+  [9, 10, "more", held("count-moves")],
   [null, 5, "more", held("count-on")],
 ];
 
-/** §8.4: without row ids, no `ids` leaf, no list of members and no value of an identifier column; with them, a list only where no
- * count applies. */
+/** §8.4: with row ids, `ids` leaves, lists of members and the values of identifier columns, but where a count applies; without them,
+ * some of these from fewer answers. */
 const ROWS: readonly (readonly [before: boolean, after: boolean, way: Way, sentence: string | null])[] = [
   [true, true, "stays", null],
   [false, false, "stays", null],

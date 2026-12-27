@@ -14,6 +14,8 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import BaseModel
+from tests.core.catalog.test_disclosure_words import WORDS
+from tests.core.catalog.test_disclosure_words import said as said_of
 from tests.core.store.set_aside import set_aside
 
 from aibi.core.operator import cli, router
@@ -231,7 +233,7 @@ def test_the_cli_says_what_the_flags_say(server: Server, sites: Path, run_cli: C
         "  0 changes against the base",
         "  min_cell_count is none, as before",
         "  allow_row_ids is true, as before",
-        NOTHING_NAMED,
+        "  " + WORDS["hides-same"],
     ]
     edit = set_("visits.count", "/fields/missing_codes", {"5": "UNKNOWN"})
     assert server.change("d", opened, edit).status_code == 200
@@ -683,30 +685,36 @@ def disclosures() -> Iterator[DisclosureChange]:
         )
 
 
-HIDDEN_BEFORE = (
-    "  counts and values that the min_cell_count before hides may be served after, but for what "
-    "the server's own floor hides"
+ORDER = (
+    *("count-moves", "count-off", "count-on", "row-ids-on"),
+    *("withheld-off", "identifiers-off", "memberships-off", "counted-otherwise"),
+    *("row-ids-off", "withheld-on", "identifiers-on", "memberships-on"),
+    *("count-none", "hides-same"),
 )
-NOTHING_NAMED = (
-    "  no setting is changed, and nothing that is counted: nothing is named that could serve what "
-    "was hidden before"
-)
-POOLED_OTHERWISE = (
-    "  counts and values served before may be hidden after, and some that are hidden before may be "
-    "served, since small counts are pooled otherwise"
-)
-NO_COUNT = (
-    "  no min_cell_count is declared before or after: without one, a published release hides "
-    "nothing for a small count, unless the server has a floor of its own"
-)
-COUNTED = (
-    "  counted otherwise, so that counts and values hidden before may be served after: sites.name"
-)
-PUBLISHED_ALREADY = "  releases that are published already serve what they served"
+"""The page's order (D467): what may show more, what may show less, and what is so of neither."""
+GO_ON = "Releases that are published already go on serving what they serve now."
+
+
+def printed(change: DisclosureChange) -> list[str]:
+    """The lines of a change after those of its two settings: the sentences that are said of it,
+    each list's with its ids, and what releases go on serving, but where nothing changes."""
+    ids: dict[str, list[str]] = {"counted-otherwise": change.counting}
+    for name in ("withheld", "identifiers", "memberships"):
+        sides = getattr(change, name)
+        ids |= {f"{name}-on": sides.on, f"{name}-off": sides.off}
+    told = {*said_of(change)}
+    assert told <= {*ORDER}
+    lines = [
+        " ".join(["", "", WORDS[word], *([", ".join(ids[word])] if word in ids else [])])
+        for word in ORDER
+        if word in told
+    ]
+    return lines if told == {"hides-same"} else [*lines, f"  {GO_ON}"]
 
 
 def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
-    """Every combination of its members, printed by a listing and by a preview alike."""
+    """Every combination of its members, printed by a listing and by a preview alike, in the
+    sentences that ``test_disclosure_words.py`` holds."""
     every = list(disclosures())
     texts = {"\n".join(cli._disclosure(each)) for each in every}  # pyright: ignore[reportPrivateUsage]
     assert len(texts) == len(every) == 9 * 4 * 4 * 4 * 4 * 2
@@ -715,25 +723,16 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         page = A_PAGE.model_copy(update={"disclosure": each})
         listed = cli._changes([page])  # pyright: ignore[reportPrivateUsage]
         assert "\n".join(lines) in "\n".join(listed)
-        k = each.min_cell_count
-        # What a lower count serves is said where it is lower, off being the lowest.
-        lower = k.before is not None and (k.after or 0) < k.before
-        assert lines.count(HIDDEN_BEFORE) == lower
-        # A higher one, or a first one, can serve what was hidden too.
-        assert lines.count(POOLED_OTHERWISE) == (not lower and k.before != k.after)
-        # Whatever changes, and not a list alone, what is published already does not.
-        same = k.before == k.after and each.allow_row_ids.before == each.allow_row_ids.after
-        lists = each.withheld, each.identifiers, each.memberships
-        still = same and not each.counting and not any(one.on or one.off for one in lists)
-        assert (lines[-1] == PUBLISHED_ALREADY) == (not still)
-        assert lines.count(PUBLISHED_ALREADY) <= 1
-        # That nothing named can show more is said where nothing is named, and nowhere else.
-        assert (lines[-1] == NOTHING_NAMED) == still
-        assert lines.count(NOTHING_NAMED) == still
-        # A count that no side declares hides nothing but by the server's floor.
-        assert lines.count(NO_COUNT) == (not still and k.before is k.after is None)
-        counted = [line for line in lines if "counted otherwise" in line]
-        assert counted == [COUNTED] * len(each.counting)
+        assert lines[2:] == printed(each)
+
+
+def test_the_command_line_and_the_page_have_one_list_of_sentences() -> None:
+    """All but the two that say what an accept is between and who it serves; of the second, the
+    command line has the last sentence, which is as true of a listing."""
+    own = dict(cli._DISCLOSED)  # pyright: ignore[reportPrivateUsage]
+    assert own.pop("published-keep") == GO_ON
+    assert WORDS["accept-serves"].endswith(f". {GO_ON}")
+    assert own == {word: WORDS[word] for word in WORDS if not word.startswith("accept-")}
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:

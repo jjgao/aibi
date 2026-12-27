@@ -117,7 +117,7 @@ describe("a session on the page", () => {
     const unseen = texts.filter((text) => /reader|hidden|hides|nobody|no one/iu.test(text));
     expect(unseen.filter((text) => /draft/iu.test(text))).toEqual([SAID.readers, SAID["accept-serves"]]);
     // What else is said to be hidden is a count or a value of before or after an accept, and no draft.
-    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID["count-lower"], SAID["count-off"], SAID["count-higher"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["hides-same"]].sort());
+    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID["count-moves"], SAID["count-off"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["hides-same"]].sort());
     page.end();
   });
 

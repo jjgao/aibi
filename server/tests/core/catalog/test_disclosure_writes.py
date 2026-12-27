@@ -559,7 +559,7 @@ def test_the_command_line_says_that_nothing_is_named_only_where_nothing_was_made
         name
         for name, by_route in written.items()
         for lines in [cli._disclosure(by_route[""].page.disclosure)]  # pyright: ignore
-        if any("nothing is named that could serve" in line for line in lines)
+        if lines[-1].strip() == cli._DISCLOSED["hides-same"]  # pyright: ignore
     }
     # The last declares an identifier that a key makes one already.
     words = {"words", "where the files were", "where a table is from"}

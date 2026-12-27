@@ -30,7 +30,7 @@ import sys
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, TypeAliasType, cast, get_args
+from typing import Any, TypeAliasType, cast, get_args
 
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -905,18 +905,10 @@ def memberships_refused(store: Store, dataset: str, workers: Workers, floor: int
     return False
 
 
-def asked(
-    store: Store,
-    dataset: str,
-    workers: Workers,
-    *,
-    release: Literal["draft"] | None = None,
-    floor: int | None = None,
-) -> Answers:
-    """Every question's answer, of the latest release or of the draft. Those of one unit are asked
-    in one document, and each by itself where that is refused, since a refusal is of the whole
-    document."""
-    catalog = Catalog(store, workers=workers, registry=REGISTRY, floor=floor)
+def asked(store: Store, dataset: str, workers: Workers) -> Answers:
+    """Every question's answer. Those of one unit are asked in one document, and each by itself
+    where that is refused, since a refusal is of the whole document."""
+    catalog = Catalog(store, workers=workers, registry=REGISTRY)
     found = Answers()
 
     def ask(tool: str, names: Sequence[str], body: Json) -> Any:
@@ -951,8 +943,7 @@ def asked(
 
     def base(names: Sequence[str], questions: Mapping[str, tuple[str, Any]]) -> Json:
         packs = {"packs": {"groves": ">=1"}} if "good" in names else {}
-        of = dataset if release is None else f"{dataset}@{release}"
-        return {"aibi": "1", "dataset": of, "unit": questions[names[0]][0], **packs}
+        return {"aibi": "1", "dataset": dataset, "unit": questions[names[0]][0], **packs}
 
     for questions, answered in ((RUNS, run), (COUNTS, count)):
         together: dict[str, list[str]] = {}
@@ -962,7 +953,7 @@ def asked(
             if not answered(names) and len(names) > 1:
                 for name in names:
                     answered([name])
-    for name, served in surfaces(store, REGISTRY, dataset, floor, release).items():
+    for name, served in surfaces(store, REGISTRY, dataset, None).items():
         if not name.endswith("_page"):
             found.facts |= facts(json.loads(served), ("surface", name))
     return found

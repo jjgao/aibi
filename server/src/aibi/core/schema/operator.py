@@ -597,11 +597,10 @@ class WithheldChange(Output):
     """The tables that declare ``withhold_under_k`` on one side alone, by id."""
 
     on: list[TableId]
-    """Those that declare it after alone: wherever a ``min_cell_count`` applies, the catalogue has
-    no statistics of them and they are no unit. Units of other tables may still be counted by their
-    rows."""
+    """Those that declare it after alone. Fewer answers may show or use their rows; it does not hide
+    them from every answer."""
     off: list[TableId]
-    """Those that declared it before alone: served there as any table's."""
+    """Those that declared it before alone: what that hides of them may be shown."""
 
 
 class IdentifiersChange(Output):
@@ -609,25 +608,25 @@ class IdentifiersChange(Output):
     a key, a relationship or a coverage (§5.4)."""
 
     on: list[ColumnRef]
-    """Those of after alone: the catalogue serves no distribution of their values. An analysis may,
-    unless row ids are not allowed."""
+    """Those of after alone. Fewer answers may show their values; it does not hide them from every
+    answer."""
     off: list[ColumnRef]
     """Those of before alone, a column that is gone among them: the values of one that is still
-    there may be served."""
+    there may be shown."""
 
 
 class MembershipsChange(Output):
-    """The relationships of one side alone whose memberships are withheld under any
-    ``min_cell_count``, by id: the distribution of units over the categories of their rows is
-    refused over one whose descriptors may bound the rows each unit reaches, by a key, a
-    cardinality, a record filter, a datatype or a derivation (§8.4, D383). How many units have a
-    row of one category may still be counted."""
+    """The relationships of one side alone whose descriptors may bound the rows each unit reaches,
+    by a key, a cardinality, a record filter, a datatype or a derivation, by id: under a
+    smallest count the distribution of units over the categories of their rows may be refused (§8.4,
+    D383)."""
 
     on: list[RelationshipId]
-    """Those of after alone, a relationship that is new among them."""
+    """Those of after alone, a relationship that is new among them. Fewer answers may show the
+    memberships over it; it does not hide them from every answer."""
     off: list[RelationshipId]
     """Those of before alone, one that is gone among them: the memberships over one that is still
-    there are served."""
+    there may be shown."""
 
 
 class DisclosureChange(Output):

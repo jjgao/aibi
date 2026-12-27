@@ -928,44 +928,54 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
 
 
 _DISCLOSED = {
-    "count-lower": "counts and values that the min_cell_count before hides may be served after, "
-    "but for what the server's own floor hides",
-    "count-higher": "counts and values served before may be hidden after, and some that are hidden "
-    "before may be served, since small counts are pooled otherwise",
-    "count-none": "no min_cell_count is declared before or after: without one, a published release "
-    "hides nothing for a small count, unless the server has a floor of its own",
-    "row-ids-on": "units may be picked by their keys after, and the values of identifier columns "
-    "served and tested; units are listed only where neither a min_cell_count nor the server's own "
-    "floor applies",
-    "row-ids-off": "units may be neither picked by their keys nor listed after, and no question "
-    "may serve or test the values of identifier columns",
-    "withheld-on": "withheld under any min_cell_count after, not before; the catalogue serves no "
-    "statistics of them, and their rows cannot be the units, but other answers may still count "
-    "these rows",
-    "withheld-off": "withheld under any min_cell_count before, not after; what is hidden of them "
-    "may be served",
-    "identifiers-on": "identifiers after, not before; the catalogue serves no distribution of "
-    "their values, but an analysis may, unless row ids are not allowed",
-    "identifiers-off": "identifiers before, not after, whose values may be served",
-    "memberships-on": "relationships over which the distribution of units over the categories of "
-    "their rows is refused under any min_cell_count after, not before; units with a row of "
-    "a given category may still be counted",
-    "memberships-off": "relationships over which the distribution of units over the categories of "
-    "their rows is refused under any min_cell_count before, not after; it may be served",
-    "counted-otherwise": "counted otherwise, so that counts and values hidden before may be served "
-    "after",
-    "hides-same": "no setting is changed, and nothing that is counted: nothing is named that could "
-    "serve what was hidden before",
-    "serves": "releases that are published already serve what they served",
+    "count-moves": "The dataset's own smallest count besides 0 that may be shown (min_cell_count) "
+    "changes. Small counts may be pooled otherwise, so some numbers that are hidden before may "
+    "be shown, and some that are shown may be hidden.",
+    "count-on": "The dataset declares a smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and none before. Some numbers that are shown before may be hidden. "
+    "Where the server's floor or the latest release's count hid some already, some of those may "
+    "be shown, since small counts may be pooled otherwise.",
+    "count-off": "The dataset declares no smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld "
+    "tables and refused memberships among it. Where the server's floor or the latest release's "
+    "count applies, some numbers that are shown may be hidden.",
+    "count-none": "No min_cell_count is declared before or after. Without one, a published "
+    "release hides nothing for a small count, unless the server has a floor of its own.",
+    "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the "
+    "values of identifier columns may be shown, and used to pick units.",
+    "row-ids-off": "Row ids are not allowed after, and are before (allow_row_ids). Fewer answers "
+    "may show or use units' keys and the values of identifier columns.",
+    "withheld-off": "These tables are set to be withheld (withhold_under_k) before, and not "
+    "after. What that hides of them may be shown:",
+    "withheld-on": "These tables are set to be withheld (withhold_under_k) after, and not before. "
+    "Fewer answers may show or use their rows; this does not hide them from every answer:",
+    "identifiers-off": "These columns are identifiers before, and not after. The values of each "
+    "one that is still there may be shown:",
+    "identifiers-on": "These columns are identifiers after, and not before. Fewer answers may "
+    "show their values; this does not hide them from every answer:",
+    "memberships-off": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows may be refused before, and not after. It may be shown over each one "
+    "that is still there:",
+    "memberships-on": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows may be refused after, and not before. Fewer answers may show it; this "
+    "does not hide it from every answer:",
+    "counted-otherwise": "These may be counted otherwise after, so a count, a bin or a category "
+    "that is hidden before may be shown. Each is named whatever its rows hold: this does not "
+    "say that one is shown:",
+    "hides-same": "Neither setting changes, and nothing is named beside them that could show what "
+    "is hidden before.",
+    "published-keep": "Releases that are published already go on serving what they serve now.",
 }
-"""What a change of disclosure is said to serve and to hide, by the move or the list it is said of.
-Each is held to what the tools serve before and after (``test_disclosure_words.py``)."""
+"""What is said of a change of disclosure, by the move or the list it is said of: the page's
+sentences, word for word (D467; ``web/tests/fixtures/disclosure-words.json``). None promises that
+something is hidden from every answer."""
 
 
 def _disclosure(found: DisclosureChange) -> list[str]:
-    """What changes of disclosure (D468). A setting that stays is said to, so that none is left
-    out. The answer has no floor of the server's, which alone hides a small count where the dataset
-    declares no ``min_cell_count``, so the text says what holds without one."""
+    """What changes of disclosure (D468), in the page's order: what may show more, what may show
+    less. A setting that stays is said to, so that none is left out. The answer has no floor of the
+    server's, which alone hides a small count where the dataset declares no ``min_cell_count``, so
+    the text says what holds without one."""
     k, rows = found.min_cell_count, found.allow_row_ids
     was, now = ("none" if count is None else str(count) for count in (k.before, k.after))
     lines = [
@@ -978,29 +988,30 @@ def _disclosure(found: DisclosureChange) -> list[str]:
         "after",
     ]
     said: list[str] = []
-    if was != now:
-        lower = k.before is not None and (k.after is None or k.after < k.before)
-        said.append("count-lower" if lower else "count-higher")
-    if rows.before != rows.after:
-        said.append("row-ids-on" if rows.after else "row-ids-off")
-    lines += [f"  {_DISCLOSED[word]}" for word in said]
-    for word, ids in (
-        ("withheld-on", found.withheld.on),
-        ("withheld-off", found.withheld.off),
-        ("identifiers-on", found.identifiers.on),
-        ("identifiers-off", found.identifiers.off),
-        ("memberships-on", found.memberships.on),
-        ("memberships-off", found.memberships.off),
-        ("counted-otherwise", found.counting),
-    ):
+
+    def named(word: str, ids: Sequence[str]) -> None:
         if ids:
-            said.append(word)
-            lines.append(f"  {_DISCLOSED[word]}: {', '.join(map(escaped, ids))}")
+            said.append(f"  {_DISCLOSED[word]} {', '.join(map(escaped, ids))}")
+
+    if was != now:
+        word = "off" if k.after is None else "on" if k.before is None else "moves"
+        said.append(f"  {_DISCLOSED[f'count-{word}']}")
+    if rows.after and not rows.before:
+        said.append(f"  {_DISCLOSED['row-ids-on']}")
+    named("withheld-off", found.withheld.off)
+    named("identifiers-off", found.identifiers.off)
+    named("memberships-off", found.memberships.off)
+    named("counted-otherwise", found.counting)
+    if rows.before and not rows.after:
+        said.append(f"  {_DISCLOSED['row-ids-off']}")
+    named("withheld-on", found.withheld.on)
+    named("identifiers-on", found.identifiers.on)
+    named("memberships-on", found.memberships.on)
     if not said:
         return [*lines, f"  {_DISCLOSED['hides-same']}"]
     if k.before is None and k.after is None:
-        lines.append(f"  {_DISCLOSED['count-none']}")
-    return [*lines, f"  {_DISCLOSED['serves']}"]
+        said.append(f"  {_DISCLOSED['count-none']}")
+    return [*lines, *said, f"  {_DISCLOSED['published-keep']}"]
 
 
 _WHOLE = "(the descriptor)"
