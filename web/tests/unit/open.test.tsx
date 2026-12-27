@@ -113,8 +113,11 @@ describe("an opening on the page", () => {
     };
     const state = await readState();
     expect(await told({ ...state })).toBe(NO_OPEN.node);
-    given.state = () => reply(200, closed({ latest: 9 }));
-    expect(await told(await readState())).toBe(NO_OPEN["no-release"]);
+    // Its latest is not listed; or it is, and is not published, which no server says.
+    for (const over of [{ latest: 9 }, { latest: 2, labels: [{ label: 2, manifest: digest("a"), status: "withdrawn" }] }]) {
+      given.state = () => reply(200, closed(over));
+      expect(await told(await readState())).toBe(NO_OPEN["no-release"]);
+    }
     given.state = () => reply(200, stateJson());
     expect(await told(await readState())).toBe(NO_OPEN["held-by"]);
     // Refused before it was made: the state is not behind, and was sent from once.

@@ -305,6 +305,34 @@ async function asked(page: Page, origin: string, over: Readonly<Record<string, u
   return page.locator("main");
 }
 
+test("two runs of blanks of other lengths never look alike, past the edge of the page too (D467)", async ({ page, origin, watcher }) => {
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  const runs = [" ".repeat(2), " ".repeat(3), " ".repeat(80), " ".repeat(120), " ".repeat(300), " ".repeat(600), "\t".repeat(200), "\t".repeat(300)];
+  const alike = async (put: (run: string) => string): Promise<string[]> => {
+    const found: string[] = [];
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const seen = new Map<string, number>();
+      for (const [at, run] of runs.entries()) {
+        const screen = await asked(page, origin, { value: put(run), evidence: "short" });
+        // The confirmation, not the text's own box, which goes on past the edge where nothing is seen.
+        const picture = (await screen.locator(".asking").screenshot()).toString("base64");
+        const other = seen.get(picture);
+        if (other !== undefined) {
+          found.push(`${String(width)}: ${String(other)} and ${String(at)}`);
+        }
+        seen.set(picture, at);
+        await page.unrouteAll();
+      }
+    }
+    return found;
+  };
+  // Inside a text, and at its end, where nothing drawn stands after the run.
+  expect(await alike((run) => `NA${run}x`)).toEqual([]);
+  expect(await alike((run) => `NA${run}`)).toEqual([]);
+  watcher.clean();
+});
+
 test("a declaration that is held both ways and is taken out fails, each alone: the operator's sheets (D464)", async ({ page, origin, watcher }) => {
   expectOperator(watcher, origin, [], Object.values(PATHS));
   await injected(page, origin, "datasets", hostile("datasets", "x"));

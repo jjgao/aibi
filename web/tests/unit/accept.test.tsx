@@ -342,6 +342,7 @@ describe("the place of an accept", () => {
       ["busy", () => reply(409, refusal("DATASET_BUSY")), TOLD.accept.refused, "queue", true],
       ["another draft", () => reply(409, refusal("CONFLICT")), TOLD.accept.gone, "dataset", false],
       ["no session", () => reply(409, refusal("NO_SESSION")), TOLD.accept.gone, "dataset", false],
+      ["no such proposal open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), TOLD.accept.gone, "dataset", true],
       ["lost", () => Promise.reject(new TypeError("lost")), TOLD.accept.unknown, "dataset", false],
       ["a failure", () => reply(500, "{}"), TOLD.accept.unknown, "dataset", false],
     ];

@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
 import { readPreview } from "../../src/api/reads";
+import { link, linkedOf } from "../../src/api/link";
 import { CHANGES_MAX, fates, type Group, POINTS_MAX, prepareAccept, prepareOpen, prepareTakeOver, sendPrepared, VALUES_MAX } from "../../src/api/writes";
 import { all, another, leaves, leavesSaid, put, shaped, why, without } from "./groups-support";
 import { HANDLE, refusal, reply, type Server, server } from "./operator-support";
@@ -363,6 +364,10 @@ describe("why an accept is not offered", () => {
     const other = await readThePreview();
     expect(why(prepareAccept(one))).toBe("offered");
     expect([why(prepareAccept({ ...one })), why(prepareAccept(new Proxy(one, {}))), why(prepareAccept({ ...one, proposal: other.proposal })), why(prepareAccept({ ...one, proposal: { ...one.proposal } }))]).toEqual(["node", "node", "node", "node"]);
+    // One that is linked to the preview's own node and shows the other's proposal: no reading makes it.
+    const mixed = { ...one, proposal: other.proposal };
+    link(mixed, linkedOf(one));
+    expect(why(prepareAccept(mixed))).toBe("node");
     expect(why(await acceptOf(previewOf({ proposal: proposalOf({ accepted_in_draft: true }) })))).toBe("accepted");
   });
 

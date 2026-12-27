@@ -105,7 +105,7 @@ test.describe("the visible form under the policy (D428)", () => {
     // The escapes' styling is the emitted stylesheet's, loaded under style-src 'self' (D411).
     const escape = corpus.locator(".escape").first();
     expect(await escape.evaluate((element) => [getComputedStyle(element).unicodeBidi, getComputedStyle(element).direction])).toEqual(["isolate", "ltr"]);
-    expect(await corpus.locator("bdi.data").first().evaluate((element) => getComputedStyle(element).whiteSpace)).toBe("pre-wrap");
+    expect(await corpus.locator("bdi.data").first().evaluate((element) => getComputedStyle(element).whiteSpace)).toBe("break-spaces");
     // Nothing the data spelled became an element; no raw override, isolate or lone surrogate is in the text.
     expect(await corpus.locator("img, script, b").count()).toBe(0);
     const tags = await corpus.evaluate((root) => [...new Set([...root.querySelectorAll("*")].map((element) => element.tagName.toLowerCase()))].sort());
