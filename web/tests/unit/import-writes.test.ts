@@ -20,7 +20,8 @@
  * lost answer; the names not checked before the file is sent; an answer of another dataset, extension or size read as
  * done; an upload's 5xx with the server's reason told as no answer, or an import's as refused, or either without its
  * reason or its Retry-After; an attempt id with an upload, or an import without one; a phase told again by the timer of
- * the one before it; the format read from the name shown; a release kept over a lock; an import that is an activity, or a lock put off while a file is sent; the
+ * the one before it; the format read from the name shown; a file not read again once it arrived, or read before it
+ * did, or an import sent of one that changed; an unknown rejection taken for an import; a release kept over a lock; an import that is an activity, or a lock put off while a file is sent; the
  * dataset's busy refusal without the page's own import of which nothing is known.
  */
 import { readFileSync } from "node:fs";
@@ -288,6 +289,8 @@ describe("what is sent", () => {
     ["a name of 4,097 code points", { original: "\u{1F333}".repeat(4097) }, "original"],
     ["a name with half a surrogate pair", { original: "a\uD83C.csv" }, "original"],
     ["a name in a token's shape", { original: `${TOKEN}.csv` }, "original"],
+    ["a name with a noncharacter", { original: "a\uFFFFb.csv" }, "original"],
+    ["a name that holds the token in a longer word", { original: `x${TOKEN}y.csv` }, "original"],
     ["a release's name that is empty", { name: "" }, "label"],
     ["a release's name of 4,097 code points", { name: "a".repeat(4097) }, "label"],
     ["a release's name in a handle's shape", { name: `ses_${"hAnd-_x".repeat(6)}Y` }, "label"],
@@ -300,6 +303,41 @@ describe("what is sent", () => {
     expect(prepareImport(importing)).toEqual({ kind: "not-offered", why });
     expect(await operator.upload(importing)).toEqual({ kind: "unsent", why });
     expect(calls).toEqual([]);
+  });
+
+  it("of all code points, a name may hold any but the surrogates and the 66 noncharacters: what the server's `is_text` takes", async () => {
+    await unlock();
+    const refused: number[] = [];
+    for (let point = 0; point <= 0x10ffff; point += 1) {
+      const text = `a${String.fromCodePoint(point)}b`;
+      if (operator.refuses(of(csv(), { original: text })) !== null) {
+        refused.push(point);
+        expect(operator.refuses(of(csv(), { name: text })), point.toString(16)).toBe("label");
+      }
+    }
+    const noncharacters = [...Array.from({ length: 32 }, (_, index) => 0xfdd0 + index), ...Array.from({ length: 17 }, (_, plane) => [plane * 0x10000 + 0xfffe, plane * 0x10000 + 0xffff]).flat()];
+    expect(noncharacters).toHaveLength(66);
+    const surrogates = Array.from({ length: 0x800 }, (_, index) => 0xd800 + index);
+    expect(refused).toEqual([...surrogates, ...noncharacters].sort((one, two) => one - two));
+  }, 60_000);
+
+  it("the token held is found in a name anywhere, as written or percent-encoded up to three times; another token's shape in a longer word is a name like any other", async () => {
+    const encoded = (text: string, times: number): string => (times === 0 ? text : encoded(encodeURIComponent(text).replaceAll("_", "%5F"), times - 1));
+    const verdictOf = (text: string): (string | null)[] => [operator.refuses(of(csv(), { original: text })), operator.refuses(of(csv(), { name: text }))];
+    await unlock();
+    const other = `${TOKEN.slice(0, -1)}${TOKEN.endsWith("A") ? "B" : "A"}`;
+    for (const times of [0, 1, 2, 3]) {
+      for (const [before, after] of [["x", "y"], ["x_", ""], ["", "-y"], ["a ", " b"]] as const) {
+        const what = `${before}*${after} ${String(times)}`;
+        expect(verdictOf(encoded(`${before}${TOKEN}${after}`, times)), what).toEqual(["original", "label"]);
+        const alone = before === "a ";
+        expect(verdictOf(encoded(`${before}${other}${after}`, times)), what).toEqual(alone ? ["original", "label"] : [null, null]);
+      }
+    }
+    expect(verdictOf(encoded(`x${TOKEN}y`, 4))).toEqual([null, null]);
+    // A locked page holds none to look for, and offers none.
+    operator.forget();
+    expect(verdictOf(`x${TOKEN}y`)).toEqual([null, null]);
   });
 
   it("a name of 4,096 code points, of any sort, is taken", async () => {
@@ -648,6 +686,74 @@ describe("what an answer makes of each request", () => {
     expect([live(), left()]).toEqual([["unknown uploading"], ["upload"]]);
   });
 
+  /** A file whose bytes the browser reads as long as `reads` says so; what was asked of it, with what had left then. */
+  function spoilt(reads: () => boolean | Promise<boolean>): { readonly file: File; readonly asked: string[] } {
+    const file = csv();
+    const asked: string[] = [];
+    file.slice = (...range) => {
+      asked.push(`${range.join()} after ${left().join()}`);
+      return Object.assign(new Blob(["t"]), {
+        arrayBuffer: async () => {
+          if (!(await reads())) {
+            throw new DOMException("The requested file could not be read", "NotReadableError");
+          }
+          return new ArrayBuffer(1);
+        },
+      });
+    };
+    return { file, asked };
+  }
+
+  it("a file the browser no longer reads once it has arrived may have been read as two versions: no import of it leaves, and it is told as a file that changed", async () => {
+    await unlock();
+    for (const [reads, words, sent] of [[true, "done", ["upload", "import"]], [false, "unknown changed", ["upload"]]] as const) {
+      calls = [];
+      const { file, asked } = spoilt(() => reads);
+      await sendPrepared(ready(of(file)));
+      // One byte, once, after the answer.
+      expect([asked, live(), left()]).toEqual([["0,1 after upload"], [words], sent]);
+      for (const { id } of fates.live()) {
+        fates.dismiss(id);
+      }
+    }
+    // Nothing is in doubt of it: no busy dataset is put down to it, and a lock keeps the phase alone.
+    await sendPrepared(ready(of(spoilt(() => false).file)));
+    onImport = () => reply(409, refusal("DATASET_BUSY"));
+    await sendPrepared(ready());
+    expect(fates.live().map(({ state }) => [state.kind, "own" in state])).toEqual([["refused", false]]);
+    await sendPrepared(ready(of(spoilt(() => false).file)));
+    operator.forget();
+    expect(past()).toEqual(["unknown changed"]);
+  });
+
+  it("a file is not asked for again where its upload is not done", async () => {
+    await unlock();
+    for (const answer of [() => reply(413, refusal("LIMIT_EXCEEDED")), () => reply(500, "{}"), () => reply(200, "{}")]) {
+      onUpload = answer;
+      const { file, asked } = spoilt(() => false);
+      await sendPrepared(ready(of(file)));
+      expect(asked).toEqual([]);
+    }
+  });
+
+  it.each([["reads", true], ["does not read", false], ["never says", null]] as const)("a lock while the browser reads it again, which then %s: no import leaves, in a new unlock either, and the write has ended", async (_what, reads) => {
+    await unlock();
+    let answer: (reads: boolean) => void = () => undefined;
+    const { file } = spoilt(() => new Promise((resolve) => (answer = resolve)));
+    const running = sendPrepared(ready(of(file)));
+    await settle();
+    expect([live(), left()]).toEqual([["out uploading"], ["upload"]]);
+    operator.forget();
+    await unlock();
+    if (reads !== null) {
+      answer(reads);
+    }
+    await running;
+    expect([left(), live(), past()]).toEqual([["upload"], [], ["interrupted uploading"]]);
+    await sendPrepared(ready());
+    expect(live()).toEqual(["done"]);
+  });
+
   it("a file over the server's limit is the server's to refuse, and its import does not leave", async () => {
     onUpload = () => reply(413, refusal("LIMIT_EXCEEDED", { limit: { name: "import_bytes", max: 3 } }));
     await unlock();
@@ -699,6 +805,27 @@ describe("what an answer makes of each request", () => {
       onImport = BUSY;
       await sendPrepared(ready());
       expect(state().at(-1)).toEqual([false, own]);
+    });
+
+    it("busy, after a rejection of which nothing is known, before a lock and after one: no import of this page's is why", async () => {
+      await unlock();
+      const D = idOf(boxText("orchard"));
+      const queue = D === null ? null : await readQueue(D);
+      const [first] = queue?.kind === "ok" ? queue.value.proposals : [];
+      const made = queue?.kind === "ok" && first !== undefined ? prepareReject(queue.value, first) : null;
+      if (made === null || !("groups" in made)) {
+        throw new Error("no rejection");
+      }
+      onReject = () => Promise.reject(new TypeError("Failed to fetch"));
+      await sendPrepared(made);
+      onImport = BUSY;
+      await sendPrepared(ready());
+      expect([live()[0], state().at(-1)]).toEqual(["reject unknown", [false, false]]);
+      operator.forget();
+      expect(past()[0]).toBe("reject unknown");
+      await unlock();
+      await sendPrepared(ready());
+      expect(state()).toEqual([[false, false]]);
     });
 
     it("busy, after a lock that passed over an import, of whichever dataset: its fate names none", async () => {

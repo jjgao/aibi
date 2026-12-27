@@ -88,19 +88,24 @@ export const TOLD = {
   },
 } as const satisfies Readonly<Record<Fate["operation"], Readonly<Record<FateState["kind"] | "slow" | "gone", string>>>>;
 
-/** What is said of an import whose file was sent and whose import had not left, which made nothing (D473): fixed. */
+/** What is said of an import whose file was sent and whose import had not left, which made nothing (D473), and of one
+ * whose file changed while it was sent, which is told once it has ended: fixed. */
 export const EARLY = {
   uploading: {
     out: "The file is being sent to the server. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported.",
     slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
-    unknown: "Nothing was imported: no answer that this page can use came, so the import of the file was not sent. The file may be on the server. To try again, choose the file again: one that changed after it was chosen cannot be sent.",
+    unknown: "Nothing was imported: no answer that this page can use came, so the import of the file was not sent. The file may be on the server. A file that changed after it was chosen can be why. To try again, choose the file again.",
   },
   uploaded: {
     out: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
     slow: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
     unknown: "Nothing was imported: the file is on the server, and its import was not sent. To try again, choose the file again.",
   },
-} as const satisfies Readonly<Record<Exclude<Phase, "importing">, Readonly<Record<"out" | "slow" | "unknown", string>>>>;
+  changed: {
+    unknown:
+      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent. What reached the server stays there, and it can be a mixture of the file before and after the change. To try again, choose the file again.",
+  },
+} as const satisfies Readonly<Record<Exclude<Phase, "importing" | "changed">, Readonly<Record<"out" | "slow" | "unknown", string>>> & Record<"changed", Readonly<Record<"unknown", string>>>>;
 
 /** What is said besides of an import refused since the dataset was busy, where an import of this page's may be why. */
 export const OWN = "What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
@@ -136,10 +141,10 @@ export const BEHIND = {
   changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been discarded. Read the dataset again before you go on with the session.",
 } as const;
 
-type Early = (typeof EARLY)[keyof typeof EARLY];
+type Early = (typeof EARLY)["uploading" | "uploaded"];
 
 /** What is said of a fate. */
-function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] {
+function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] {
   const early = "phase" in state && state.phase !== "importing" ? state.phase : null;
   const told = early === null ? TOLD[operation] : { ...TOLD[operation], ...EARLY[early] };
   if (state.kind === "out") {

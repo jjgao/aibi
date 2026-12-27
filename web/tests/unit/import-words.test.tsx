@@ -44,12 +44,20 @@ const MUST = {
       "If this page locks or closes before that, the sending stops and nothing is imported.",
       `It locks ${ACTIVITY}`,
     ],
-    unknown: ["Nothing was imported: no answer that this page can use came, so the import of the file was not sent.", "The file may be on the server.", "To try again, choose the file again: one that changed after it was chosen cannot be sent."],
+    unknown: ["Nothing was imported: no answer that this page can use came, so the import of the file was not sent.", "The file may be on the server.", "A file that changed after it was chosen can be why.", "To try again, choose the file again."],
   },
   uploaded: {
     out: ["The file is on the server.", "Its import has not been sent yet, and nothing is imported."],
     slow: ["The file is on the server.", "Its import has not been sent yet, and nothing is imported."],
     unknown: ["Nothing was imported: the file is on the server, and its import was not sent.", "To try again, choose the file again."],
+  },
+  // It is told once it has ended, and never while it is out.
+  changed: {
+    unknown: [
+      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent.",
+      "What reached the server stays there, and it can be a mixture of the file before and after the change.",
+      "To try again, choose the file again.",
+    ],
   },
   importing: {
     out: [
@@ -113,6 +121,12 @@ const MUST = {
       "To import it, choose it again after unlocking.",
     ],
     uploaded: ["The file of an import was sent before this page locked, and its import was not.", "Nothing was imported.", "The file is on the server.", "To import it, choose it again after unlocking."],
+    changed: [
+      "The file of an import sent before this page locked changed while it was being sent, or could not be read any more, so its import was not sent.",
+      "Nothing was imported.",
+      "What reached the server stays there.",
+      "To import the file, choose it again after unlocking.",
+    ],
   },
 } as const;
 
@@ -157,7 +171,7 @@ describe("the words of an import", () => {
   it("each table says every sentence it must and no other, in this order", () => {
     expect({ imports: SAID.imports, "file-stays": SAID["file-stays"], locks: SAID.locks }).toEqual(joined(MUST.confirm));
     expect(TOLD.import_dataset).toEqual(joined(MUST.importing));
-    expect({ uploading: EARLY.uploading, uploaded: EARLY.uploaded }).toEqual({ uploading: joined(MUST.uploading), uploaded: joined(MUST.uploaded) });
+    expect(EARLY).toEqual({ uploading: joined(MUST.uploading), uploaded: joined(MUST.uploaded), changed: joined(MUST.changed) });
     expect(OWN).toBe(MUST.own.join(" "));
     expect(UNSETTLED).toBe(MUST.unsettled.join(" "));
     expect(LOCKED.import_dataset).toEqual(joined(MUST.locked));
@@ -271,6 +285,28 @@ describe("what became of an import", () => {
     page.end();
   });
 
+  it("a file that changed while it was sent is told as such, before a lock and after one, with nothing to read again", async () => {
+    const page = server();
+    const shown = await opened();
+    serving(page, () => reply(200, uploadedJson()), never);
+    const file = new File(["tree\n1\n"], FILE);
+    file.slice = () => Object.assign(new Blob(["t"]), { arrayBuffer: () => Promise.reject(new DOMException("unreadable", "NotReadableError")) });
+    const made = prepareImport({ dataset: "orchard", file, original: FILE, name: RELEASE });
+    if ("kind" in made) {
+      throw new Error(made.why);
+    }
+    await sends(made);
+    expect(lines(shown.container)).toEqual([MUST.changed.unknown.join(" ")]);
+    expect(buttons(shown.container, AGAIN.dataset)).toHaveLength(0);
+    await act(async () => {
+      operator.forget();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(lines(shown.container)).toEqual([MUST.lockedEarly.changed.join(" ")]);
+    page.end();
+  });
+
   it("a page that got no CSRF token sent nothing, and says that nothing was imported", async () => {
     const page = server();
     const shown = await opened();
@@ -291,11 +327,15 @@ describe("what became of an import", () => {
     await sends(prepared());
     expect(lines(shown.container)).toEqual([MUST.importing.refused.join(" ")]);
     expect(has([...reason, REFUSED, UNSETTLED])).toEqual([true, true, true, true, false]);
+    // What a screen reader calls each block of a server's words.
+    const named = (): (string | null)[] => [...shown.container.querySelectorAll(".fate section.refused")].map((one) => one.getAttribute("aria-label"));
+    expect(named()).toEqual(["refused"]);
     serving(page, () => reply(200, uploadedJson()), full);
     await sends(prepared());
     // Nothing is known of this one, so it is never said to be refused; the notice of the first one is gone.
     expect(lines(shown.container)).toEqual([MUST.importing.refused.join(" "), MUST.importing.unknown.join(" ")]);
     const second = shown.container.querySelectorAll(".fate")[1];
+    expect(named()).toEqual(["refused", "answered"]);
     const text = bare(second?.textContent ?? "");
     expect([...reason, UNSETTLED, REFUSED].map((one) => text.includes(bare(one)))).toEqual([true, true, true, true, false]);
     // A lock leaves nothing of what the server said.

@@ -35,9 +35,10 @@
  *
  * **An import (D473)** is one write to the person and two requests: its file's upload and the import of what was
  * uploaded, both out as one. Its fate has a `phase`: `uploading`; `uploaded`, the upload's answer is in and the
- * import has not left; `importing`, set in the step that hands the import to `fetch`. Nothing is imported before the
- * last, so what is told of an import that was lost or locked away in the first two is that nothing was imported, and
- * in the last that nothing is known. The phase is kept over a lock. This page sends nothing again by itself: each press
+ * import has not left; `importing`, set in the step that hands the import to `fetch`; and `changed`, of one that ended
+ * since the browser no longer read the file it had sent, whose import did not leave. Nothing is imported before
+ * `importing`, so what is told of an import that was lost or locked away in another phase is that nothing was imported,
+ * and in that one that nothing is known. The phase is kept over a lock. This page sends nothing again by itself: each press
  * uploads its file anew. A `done` import holds the release its answer gave, which goes at a lock with every other box.
  *
  * **Where that is kept.** In this module, not in a component, so that no navigation, new reading or lock
@@ -735,8 +736,9 @@ export function prepareImport({ dataset, file, original, name }: Importing): Pre
 /** How long without an answer a write is said to be `slow`: as long as a read waits (`load.ts`). */
 export const SLOW_MS = 45_000;
 
-/** How far an import has come (module docstring): its import leaves with `importing` and not before. */
-export type Phase = "uploading" | "uploaded" | "importing";
+/** How far an import has come (module docstring): its import leaves with `importing` and not before, and never where
+ * the file `changed` while it was sent. */
+export type Phase = "uploading" | "uploaded" | "changed" | "importing";
 
 /** What became of a write (module docstring). An import's `phase` stands where nothing is known of the write yet or any
  * more; `published` is what a `done` import made, and `own` says of a `refused` one that the dataset was busy, and
@@ -936,8 +938,11 @@ function doubted(dataset: ServerText): boolean {
   );
 }
 
+/** What a write ended with; a file that changed is an import's phase. */
+type Ended = WriteOutcome | Exclude<UploadOutcome, { readonly kind: "changed" }> | ImportOutcome;
+
 /** What the client's outcome makes of a write's fate; `null`, nothing was sent. `phase`: how far an import had come. */
-function fateOf({ about: { operation }, dataset }: Writing, outcome: WriteOutcome | UploadOutcome | ImportOutcome, phase?: Phase): FateState | null {
+function fateOf({ about: { operation }, dataset }: Writing, outcome: Ended, phase?: Phase): FateState | null {
   switch (outcome.kind) {
     case "unsent":
       return null;
@@ -973,8 +978,11 @@ function flow(operation: NodeWrite, node: JsonOut): Promise<WriteOutcome> {
 /** What an import's two requests came to: the outcome that ended it and how far it had come then. `reach` is told of
  * each step as it is taken: `importing` in the step in which the client was given the import, so that no lock comes
  * between the two. */
-async function imported(importing: Importing, reach: (phase: Phase) => void): Promise<{ readonly outcome: UploadOutcome | ImportOutcome; readonly phase: Phase }> {
+async function imported(importing: Importing, reach: (phase: Phase) => void): Promise<{ readonly outcome: Ended; readonly phase: Phase }> {
   const uploaded = await operator.upload(importing);
+  if (uploaded.kind === "changed") {
+    return { outcome: { kind: "unknown" }, phase: "changed" };
+  }
   if (uploaded.kind !== "done") {
     return { outcome: uploaded, phase: "uploading" };
   }
@@ -1017,7 +1025,7 @@ export async function sendPrepared(given: Prepared): Promise<Sending> {
     state(fate.id, { kind: "out", slow: false, phase: next });
     tell();
   };
-  let outcome: WriteOutcome | UploadOutcome | ImportOutcome;
+  let outcome: Ended;
   try {
     const sending = request.importing === undefined ? flow(request.about.operation, request.node) : imported(request.importing, reach);
     // Told once the client has it, so that who asks then whether an answer is behind is told that it is.

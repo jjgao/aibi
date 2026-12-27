@@ -546,6 +546,12 @@ const WRITERS = [
   { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate", "Phase"] },
 ];
 
+/** `FileSize` (D473) shows any count the page made, so the confirmation of an import alone may name it.
+ * @type {Restriction[]} */
+const SIZE_SYNTAX = [
+  { selector: ":matches(Identifier, JSXIdentifier)[name='FileSize'], Literal[value='FileSize']", message: "FileSize, the size of a file a person chose, is src/operator/Sure.tsx's alone: any other count of the page's own would pass for a number of the server's (D430, D473)." },
+];
+
 /** The internals of `src/api/`: each module's names that its owner alone imports, within
  * `src/api/` (outside it, every import is of the index, or of the modules the operator entry and
  * the harness name). */
@@ -880,9 +886,9 @@ const displayPlugin = { rules: { ...display.rules, ...flow.rules } };
 
 /** The syntax rules of a file of `src/` outside `src/api/`, given its storage rules (and whether
  * it may not import the visible form's context, every file but the layout's, and may not read the
- * address, every file but the router module).
- * @param {Restriction[]} storage @param {{ form?: boolean, address?: boolean, show?: boolean }} [lifted] @returns {Restriction[]} */
-const appSyntax = (storage, { form = true, address = true, show = true } = {}) => [
+ * address, every file but the router module, nor show a file's size, every file but the confirmation).
+ * @param {Restriction[]} storage @param {{ form?: boolean, address?: boolean, show?: boolean, size?: boolean }} [lifted] @returns {Restriction[]} */
+const appSyntax = (storage, { form = true, address = true, show = true, size = true } = {}) => [
   ...SINK_SYNTAX,
   ...storage,
   ...IO_SYNTAX,
@@ -896,6 +902,7 @@ const appSyntax = (storage, { form = true, address = true, show = true } = {}) =
   ...(form ? FORM_SYNTAX : []),
   ...(show ? SHOW_SYNTAX : []),
   ...(address ? ADDRESS_SYNTAX : []),
+  ...(size ? SIZE_SYNTAX : []),
   ...ROUTER_IMPORT_SYNTAX,
 ];
 
@@ -996,6 +1003,10 @@ export default defineConfig(
       ],
     },
   }))),
+  {
+    files: ["src/operator/Sure.tsx"],
+    rules: { "no-restricted-syntax": ["error", ...appSyntax(STORAGE_SYNTAX, { size: false }), ...OPERATOR_SYNTAX] },
+  },
   {
     // The shell alone imports the page's operator client (`src/api/operator.ts`, D423), to unlock and
     // to forget; the index does not re-export it (its listeners would follow it into the catalogue).

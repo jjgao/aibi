@@ -76,6 +76,8 @@ export const TOLD = {
 export const EARLY = {
   uploading: "The file of an import was being sent before this page locked, and its import was not. Nothing was imported. The file may be on the server. To import it, choose it again after unlocking.",
   uploaded: "The file of an import was sent before this page locked, and its import was not. Nothing was imported. The file is on the server. To import it, choose it again after unlocking.",
+  changed:
+    "The file of an import sent before this page locked changed while it was being sent, or could not be read any more, so its import was not sent. Nothing was imported. What reached the server stays there. To import the file, choose it again after unlocking.",
 } as const satisfies Readonly<Record<Exclude<Phase, "importing">, string>>;
 
 /** The other fixed words. */

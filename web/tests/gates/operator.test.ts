@@ -989,6 +989,23 @@ describe("who imports the operator client and its internals", () => {
     const found = await ids(code, file);
     expect(found.includes("@typescript-eslint/no-restricted-imports")).toBe(refused);
   });
+
+  /** The size of a file is the confirmation's alone (D473): it would show any count of the page's own. */
+  it.each([
+    ["src/operator/Sure.tsx", false],
+    ...["src/operator/Fate.tsx", "src/operator/probe.tsx", "src/operator/url.ts", "src/catalogue/probe.tsx", "src/layout/probe.tsx", "src/router/address.tsx", "src/harness/probe.tsx", "src/probe.tsx"].map((file): [string, boolean] => [file, true]),
+  ] as [string, boolean][])("%s, a file's size, by any spelling: refused %s", async (file, refused) => {
+    for (const code of [
+      "import { FileSize } from '../api';\nexport const f = FileSize;\n",
+      "import { FileSize as Num } from '../api';\nexport const f = Num;\n",
+      "import { 'FileSize' as Num } from '../api';\nexport const f = Num;\n",
+      "import * as api from '../api';\nexport const f = api.FileSize;\n",
+      "import * as api from '../api';\nexport const f = api['FileSize'];\n",
+      ...(file.endsWith(".tsx") ? ["import * as api from '../api';\nexport const F = () => <api.FileSize of={new Set()} />;\n"] : []),
+    ]) {
+      expect((await ids(code, file)).includes("no-restricted-syntax"), code).toBe(refused);
+    }
+  });
 });
 
 describe("a change's edits carry no number, at compile time", () => {

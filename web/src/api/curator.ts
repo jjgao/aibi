@@ -202,8 +202,9 @@ export interface Importing {
 }
 
 /** What is known of an upload: a write's outcome, and once it is done the root node of its answer, which
- * `importUploaded` takes. Whatever it is, nothing was imported. */
-export type UploadOutcome = Exclude<WriteOutcome, { readonly kind: "done" }> | { readonly kind: "done"; readonly uploaded: JsonOut };
+ * `importUploaded` takes; `changed`: the server has as many bytes, and the browser no longer reads the file it was
+ * given (`stillReads`), so that they may be of two versions of it. Whatever it is, nothing was imported. */
+export type UploadOutcome = Exclude<WriteOutcome, { readonly kind: "done" }> | { readonly kind: "changed" } | { readonly kind: "done"; readonly uploaded: JsonOut };
 
 /** What is known of an import: a write's outcome, and once it is done the release it published, boxed. */
 export type ImportOutcome = Exclude<WriteOutcome, { readonly kind: "done" }> | { readonly kind: "done"; readonly published: Published };
@@ -339,12 +340,12 @@ export function unquote(text: string): string {
   return out + decoder.decode(unquotedBytes(ascii));
 }
 
-/** Whether a text holds a token's or a handle's shape standing alone, as written or
- * percent-decoded up to three times (the server's `holds_secret`). */
-function holdsSecret(text: string): boolean {
+/** Whether a text is one that `found` finds, as written or percent-decoded up to three times (the server's
+ * `_decodings`). */
+function decodedHolds(text: string, found: (value: string) => boolean): boolean {
   let value = text;
   for (let step = 0; step <= SECRET_DECODINGS; step += 1) {
-    if (SECRET_ALONE.test(value)) {
+    if (found(value)) {
       return true;
     }
     const decoded = unquote(value);
@@ -356,16 +357,26 @@ function holdsSecret(text: string): boolean {
   return false;
 }
 
-/** Whether a name an import carries is one the server takes: 1 to 4,096 code points, no lone surrogate, and no
- * secret's shape. Anything else, a line feed or a bidi control, it takes as it is. */
-function validImportName(name: string): boolean {
+/** Whether a text holds a token's or a handle's shape standing alone (the server's `holds_secret`). */
+const holdsSecret = (text: string): boolean => decodedHolds(text, (value) => SECRET_ALONE.test(value));
+
+/** Whether a name an import carries is one the server takes: 1 to 4,096 code points, no lone surrogate and no
+ * noncharacter (its `is_text`), no secret's shape, and not the token held, inside a longer word either (its
+ * `holds_token_of`). Anything else, a line feed or a bidi control, it takes as it is. */
+function validImportName(name: string, token: string | null): boolean {
   const { length } = Array.from(name);
-  return length >= 1 && length <= IMPORT_NAME_LIMIT && !/\p{Surrogate}/u.test(name) && !holdsSecret(name);
+  return (
+    length >= 1 &&
+    length <= IMPORT_NAME_LIMIT &&
+    !/[\p{Surrogate}\p{Noncharacter_Code_Point}]/u.test(name) &&
+    !holdsSecret(name) &&
+    (token === null || !decodedHolds(name, (value) => value.includes(token)))
+  );
 }
 
 /** What of an import the client refuses before it sends anything, or `null`: a gigabyte is not sent for a name that
- * the server refuses afterwards. */
-function refusedOf({ dataset, file, original, name }: Importing): NotImportable | null {
+ * the server refuses afterwards. `token` is the one held, if any. */
+function refusedOf({ dataset, file, original, name }: Importing, token: string | null): NotImportable | null {
   if (idOfAddress(dataset) === null) {
     return "dataset";
   }
@@ -375,10 +386,24 @@ function refusedOf({ dataset, file, original, name }: Importing): NotImportable 
   if (file.size === 0) {
     return "empty";
   }
-  if (!validImportName(original)) {
+  if (!validImportName(original, token)) {
     return "original";
   }
-  return name === null || validImportName(name) ? null : "label";
+  return name === null || validImportName(name, token) ? null : "label";
+}
+
+/** Whether the browser still reads the file as it was chosen, asked by a byte of it; `false` too once `signal` has
+ * ended the wait. The browser compares the file's time with the one it had when it was chosen each time it opens it,
+ * and not while it reads it, so that a file overwritten in place while it was sent has been read as a mixture of its
+ * two versions, of the size it had, and is told apart only by opening it once more. */
+async function stillReads(file: File, signal: AbortSignal): Promise<boolean> {
+  const ended = new Promise<boolean>((resolve) => {
+    signal.addEventListener("abort", () => {
+      resolve(false);
+    });
+  });
+  const read = file.slice(0, 1).arrayBuffer();
+  return !signal.aborted && Promise.race([ended, read.then(() => true, () => false)]);
 }
 
 /** Whether a name is one the server accepts (`valid_name`): 1 to 200 code points, none
@@ -1265,9 +1290,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         edits: [{ op: "accept", proposal: found.id, content: content.digest }],
       });
     },
-    refuses: refusedOf,
+    refuses: (importing) => refusedOf(importing, held?.token ?? null),
     async upload(importing) {
-      const refused = refusedOf(importing);
+      const refused = refusedOf(importing, held?.token ?? null);
       if (refused !== null) {
         return { kind: "unsent", why: refused };
       }
@@ -1286,7 +1311,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       spent.add(importing);
       const at = epoch;
-      const fresh = await fetchCsrf(found, at, controller.signal, (csrf) => {
+      const { signal } = controller;
+      const fresh = await fetchCsrf(found, at, signal, (csrf) => {
         found.csrf = csrf;
       });
       if (at !== epoch) {
@@ -1308,7 +1334,11 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (outcome.kind !== "done") {
         return outcome;
       }
-      return kept.node === null ? { kind: "unknown" } : { kind: "done", uploaded: kept.node };
+      const reads = await stillReads(file, signal);
+      if (at !== epoch || kept.node === null) {
+        return { kind: "unknown" };
+      }
+      return reads ? { kind: "done", uploaded: kept.node } : { kind: "changed" };
     },
     async importUploaded(uploaded) {
       const found = uploadAt(uploaded, era);

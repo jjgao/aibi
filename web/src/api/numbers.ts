@@ -39,9 +39,10 @@
  * of it: no other page, and the server's `total` is how many changes the page lists. It takes the listing whole,
  * by its type, and gives a boolean of a number that is shown and a list that is shown beside it.
  *
- * **`document.ts`'s alone** (`API_INTERNALS`): `isCountOf` (whether a server number is the whole count
- * the page made: `optionsOf` asks it once, of `columns_total` and the number of columns the answer
- * lists, and gives only the boolean `partial`, D432). It would be a bisection oracle were it exported;
+ * **`document.ts`'s and `verdict.ts`'s alone** (`API_INTERNALS`): `isCountOf` (whether a server number is the whole
+ * count the page made: `optionsOf` asks it once, of `columns_total` and the number of columns the answer
+ * lists, and gives only the boolean `partial`, D432; `verdictOf`, of the bytes of an upload and the size of the file
+ * that was sent, which decides whether the upload is done, D473). It would be a bisection oracle were it exported;
  * it is no export of the index.
  */
 import { type BoxedMap, entriesOf, type ServerNumber, type ServerText, textOf } from "./box";
@@ -146,7 +147,7 @@ export function isZero(number: ServerNumber): boolean {
   return ZERO.test(readable(number));
 }
 
-/** Whether a server number is exactly the whole count the page made (`document.ts`'s alone, D432):
+/** Whether a server number is exactly the whole count the page made (`document.ts`'s and `verdict.ts`'s, D432, D473):
  * its text is the count's decimal text, with no sign, fraction or exponent; any other text (`3.0`,
  * `3e0`) is no match, fail closed. A boolean of one server number and one count the page made,
  * never of two server numbers. */
