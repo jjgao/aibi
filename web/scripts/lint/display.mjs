@@ -254,6 +254,12 @@ export const SITES = [
   },
   {
     rule: "answers",
+    file: "src/operator/Released.tsx",
+    code: "value.codes",
+    reason: "D479: why a pack's proposal was skipped, of a publish's answer as the seam walked it: boxed texts, shown through `Lined`, and no raw part of an answer.",
+  },
+  {
+    rule: "answers",
     file: "src/harness/Harness.tsx",
     code: "found.body",
     reason: "The end-to-end harness passes an answer's decoded node, whole, to the next operation (D425's request half); it shows nothing of it.",

@@ -13,7 +13,7 @@ import pytest
 from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.store import sessions as sessions_module
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.proposals import propose_descriptor
+from aibi.core.store.proposals import propose_descriptor, session_state
 from aibi.core.store.sessions import (
     HANDLE_PREFIX,
     Opened,
@@ -120,6 +120,38 @@ def test_a_change_inside_the_take_overs_window_is_seen(
     assert refused(take_over, store, "lib", "operator:grace", **shown) == "CONFLICT"
     assert landed
     change(store, "lib", opened.handle, landed[0], relabel(label="z"), ADA)
+
+
+def test_a_take_over_stops_a_publish_that_has_not_begun_and_none_that_has(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the web's notice of a publish of which nothing is known says (D479): once a session is
+    taken over, a publish sent before it is refused whenever it arrives; while one runs, the
+    take-over is refused as busy, and the publish goes through."""
+    opened = open_session(store, "lib", ADA)
+    draft = change(store, "lib", opened.handle, opened.draft, relabel(), ADA)
+    taken = take_over(store, "lib", "operator:grace", session=opened.session, expected=draft)
+    late = "lib", opened.handle, draft, ADA
+    session = store.db.open_session_of("lib")
+    assert session is not None
+    state = session_state(store, session)
+    assert refused(publish, store, *late, state=state) == "CONFLICT"
+    assert len(store.labels("lib")) == 1
+
+    original = Store.commit_label
+    met: list[str] = []
+
+    def commit_label(self: Store, *args: Any, **kwargs: Any) -> int:
+        met.append(refused(take_over, store, "lib", ADA))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "commit_label", commit_label)
+    publish(store, "lib", taken.handle, draft, "operator:grace", state=state)
+    assert met == ["DATASET_BUSY"]
+    latest = store.latest("lib")
+    assert latest is not None
+    assert (latest.label, latest.manifest) == (2, draft)
+    assert refused(take_over, store, "lib", ADA) == "NO_SESSION"
 
 
 def test_a_take_over_of_a_session_since_replaced_is_refused(store: Store, imported: str) -> None:

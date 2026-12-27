@@ -46,11 +46,11 @@ const FIXTURES = path.join(WEB, "..", "fixtures");
  * and, for the result screen (D435), the hostile values (`fixtures/hostile_values`), each without
  * its README; for the operator screens (D462), a dataset that is given proposals one whose only
  * release is withdrawn, one whose proposals are rejected (D464), one whose sessions are taken over and
- * discarded (D465), and one whose sessions are opened and given proposals (D467). */
-export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects", "sessions", "accepts"] as const;
+ * discarded (D465), one whose sessions are opened and given proposals (D467), and one whose drafts are published (D479). */
+export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects", "sessions", "accepts", "publishes"] as const;
 
 /** The dataset that each server a test kills holds. */
-const FALLS: Readonly<Record<Falls, string>> = { reject: "rejects", take_over: "sessions", discard: "sessions", open: "accepts", accept: "accepts" };
+const FALLS: Readonly<Record<Falls, string>> = { reject: "rejects", take_over: "sessions", discard: "sessions", open: "accepts", accept: "accepts", publish: "publishes" };
 
 /** The datasets copied from a directory of `fixtures/` of the same name. */
 const COPIED: ReadonlySet<string> = new Set(["library", "orchard", "hostile", "hostile_values"]);
@@ -244,11 +244,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       await importDatasets(bundles[bundle].origin, path.join(scratch, bundle, "imports"), token);
       limits[bundle] = (await start(`${bundle}-limits`, bundle, "limits")).served;
       cuts[bundle] = (await start(`${bundle}-cuts`, bundle, "slow")).served;
-      await importDatasets(cuts[bundle].origin, path.join(scratch, `${bundle}-cuts`, "imports"), token, ["accepts"]);
+      await importDatasets(cuts[bundle].origin, path.join(scratch, `${bundle}-cuts`, "imports"), token, ["accepts", "publishes"]);
     }
     const mortal = await start("mortal", "e2e", "raised");
     const falls = {} as Record<Falls, Served & { readonly pid: number }>;
-    for (const write of ["reject", "take_over", "discard", "open", "accept"] as const) {
+    for (const write of ["reject", "take_over", "discard", "open", "accept", "publish"] as const) {
       const name = `falls-${write}`;
       const fallen = await start(name, "prod", "raised");
       await importDatasets(fallen.served.origin, path.join(scratch, name, "imports"), token, [FALLS[write]]);

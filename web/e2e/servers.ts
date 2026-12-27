@@ -24,7 +24,7 @@ export type FallsImporting = "uploading" | "importing";
 export const IMPORT_BYTES = 32 * 1024 * 1024;
 
 /** A write whose server a test kills under it. */
-export type Falls = "reject" | "take_over" | "discard" | "open" | "accept";
+export type Falls = "reject" | "take_over" | "discard" | "open" | "accept" | "publish";
 
 export interface Servers {
   /** Each build's server: its origin (`http://127.0.0.1:<port>`) and its bundle directory. */
@@ -34,11 +34,11 @@ export interface Servers {
   readonly limits: Record<Bundle, Served>;
   /** The end-to-end build's server that the matrix kills (its process id). */
   readonly mortal: Served & { readonly pid: number };
-  /** The production build's servers that the tests of the writes kill (D464, D465, D467), one for each write,
+  /** The production build's servers that the tests of the writes kill (D464, D465, D467, D479), one for each write,
    * each with one dataset: `rejects` for the first, `sessions` for a take-over and a discard, `accepts` for an
-   * opening and an accept. */
+   * opening and an accept, `publishes` for a publish. */
   readonly falls: Readonly<Record<Falls, Served & { readonly pid: number }>>;
-  /** Each build's server that one test reaches through a proxy (D477), with the dataset `accepts`: its
+  /** Each build's server that tests reach through a proxy (D477), with the datasets `accepts` and `publishes`: its
    * operator's rate can be used up and stays so for a second. */
   readonly cuts: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they

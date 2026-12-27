@@ -62,6 +62,23 @@ export const listingOf = (over: Over = {}): Over => ({
   ...over,
 });
 
+/** A listing with every member the table gives one, but `next` and `too_large`, which no write is offered with. */
+export const FULL_LISTING = listingOf({
+  changes: [
+    change({
+      before: { value: { a: ["x", 1, true, null] }, entry: curated({ status: "imported", by: "importer:aibi", inferred: { value: "guess" } }) },
+      after: { value: "Fruit trees", entry: curated({ inferred: { value: 2 } }) },
+      tombstone_before: { version: 4, inferred: { value: "gone" } },
+      tombstone_after: { version: 5, inferred: { value: ["kept", "out"] } },
+    }),
+  ],
+  cells: ["tab:trees"],
+  statistics: ["tab:plots"],
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["tab:plots.c"] },
+  report: true,
+  accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
+});
+
 /** An open proposal, as the queue lists it. */
 export const proposalOf = (over: Over = {}): Over => ({
   id: 41,
@@ -106,6 +123,9 @@ export const newJson = (over: Over = {}): string => JSON.stringify({ dataset: "o
 
 /** What the server answers a take-over, handle and all. */
 export const openedJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", session: SESSION.session, base: SESSION.base, draft: SESSION.draft, handle: HANDLE, ...over });
+/** What the server answers a publish of the listing's draft, the packs' proposers run (D468). */
+export const publishedJson = (over: Over = {}): string =>
+  JSON.stringify({ dataset: "orchard", session: SESSION.session, label: 3, manifest: SESSION.draft, proposers: { release: SESSION.draft, proposals: [], skipped: [] }, ...over });
 export const ENDED = '{"dataset":"orchard","outcome":"discarded"}';
 
 type Given = Response | Promise<Response>;
@@ -116,6 +136,7 @@ export interface Answers {
   listing: () => Given;
   takeOver: () => Given;
   discard: () => Given;
+  publish: () => Given;
   open: () => Given;
   queue: () => Given;
   preview: () => Given;
@@ -129,6 +150,7 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     listing: () => reply(200, JSON.stringify(listingOf())),
     takeOver: () => reply(200, openedJson()),
     discard: () => reply(200, ENDED),
+    publish: () => reply(200, publishedJson()),
     open: () => reply(200, newJson()),
     queue: () => reply(200, JSON.stringify(queueOf())),
     preview: () => reply(200, JSON.stringify(previewOf())),
@@ -151,6 +173,9 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     }
     if (at === "/operator/datasets/orchard/session/discard") {
       return made.discard();
+    }
+    if (at === "/operator/datasets/orchard/session/publish") {
+      return made.publish();
     }
     if (at === "/operator/datasets/orchard/session/open") {
       return made.open();

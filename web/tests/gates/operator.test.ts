@@ -943,6 +943,9 @@ describe("who imports the operator client and its internals", () => {
     ...["src/operator/Datasets.tsx", "src/operator/Curation.tsx", "src/operator/Session.tsx", "src/operator/Sure.tsx", "src/operator/probe.tsx"].map(
       (file): [string, string, string, boolean] => [`${file}, what offers an import (D473)`, "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", file, true],
     ),
+    ["the module that publishes, what offers it (D479)", "import { preparePublish } from '../api/writes';\nexport const f = preparePublish;\n", "src/operator/Publish.tsx", false],
+    ["the module that publishes, what sends", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Publish.tsx", true],
+    ["the session's module, what offers a publish", "import { preparePublish } from '../api/writes';\nexport const f = preparePublish;\n", "src/operator/Session.tsx", true],
     ["the queue, what offers an accept (D467)", "import { prepareAccept } from '../api/writes';\nexport const f = prepareAccept;\n", "src/operator/Queue.tsx", true],
     ["the confirmation, what sends (D464)", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Sure.tsx", false],
     ["the confirmation, what sends, by .ts", "import { sendPrepared } from '../api/writes.ts';\nexport const f = sendPrepared;\n", "src/operator/Sure.tsx", false],

@@ -1,5 +1,5 @@
 /**
- * What the specs of a curation session's writes share (D465, D467): the real command line, with a state of its
+ * What the specs of a curation session's writes share (D465, D467, D479): the real command line, with a state of its
  * own, against a test's server; a dataset's state and the audit trail of its sessions, as the server has them;
  * and the end of whatever session a test left.
  */
@@ -53,7 +53,7 @@ export class CommandLine {
 export const headers = (): Record<string, string> => ({ Authorization: `Bearer ${curatorToken()}`, "Aibi-Operator": "e2e" });
 
 export interface State {
-  readonly labels: readonly { readonly label: number }[];
+  readonly labels: readonly { readonly label: number; readonly manifest: string }[];
   readonly session: { readonly session: number; readonly base: string; readonly draft: string; readonly opened_by: string } | null;
 }
 
@@ -95,10 +95,34 @@ export function sessionsOf(dataset: string): {
   return { stateOf, ended, trail };
 }
 
-/** The commands of the way to the command line that the page shows here, each as a person gives it: the
- * dataset, and what the command before it printed for it. */
+/** The commands of the way to the command line that the page shows here, each as a person gives it, but what the
+ * command before it printed for it, and the dataset where the page leaves that out (`Ways.tsx`). */
 export async function commandsOf(place: Locator): Promise<string[]> {
   const words = await place.locator(".way .command").allTextContents();
   expect(words.length).toBeGreaterThan(0);
-  return words;
+  return words.map((one) => one.replace(/\s+/gu, " ").trim());
+}
+
+/** Run a way's commands, in order, as its sentence tells: each with the dataset, which the page gives with it but in the way
+ * to change a draft, whose edits come from standard input; and the one that ends the session as the listing before it
+ * prints it. */
+export function follow(line: CommandLine, commands: readonly string[], dataset: string): string {
+  let printed = "";
+  const bare = commands.includes("aibi session change");
+  for (const command of commands) {
+    const args = [...command.split(" ").slice(1), ...(bare ? [dataset] : [])];
+    if (command === "aibi session change") {
+      printed = line.run([...args, "-"], JSON.stringify({ edits: [{ op: "set", descriptor: "items", pointer: "/label", value: "By the way it told" }] }));
+      continue;
+    }
+    expect(command.endsWith(` ${dataset}`), command).toBe(!bare);
+    if (/^aibi session (?:publish|discard) /u.test(command)) {
+      const given = printed.split("\n").map((one) => one.trim()).filter((one) => one.startsWith(command));
+      expect(given.map((one) => one.replace(/sha256:[0-9a-f]{64}$/u, "…"))).toEqual([`${command} --state …`]);
+      printed = line.run((given[0] ?? "").split(" ").slice(1));
+    } else {
+      printed = line.run(args);
+    }
+  }
+  return printed;
 }

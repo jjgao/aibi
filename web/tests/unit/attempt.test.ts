@@ -77,7 +77,7 @@ function done(request: Request): Response {
     case `GET /operator/datasets/d/session/proposals/4?draft=${encodeURIComponent(DRAFT)}`:
       return text(200, PREVIEW);
     case "POST /operator/datasets/d/session/publish":
-      return json(200, { dataset: "d", label: 2 });
+      return json(200, { dataset: "d", session: 7, label: 2, manifest: DRAFT, proposers: { release: null, proposals: [], skipped: [] } });
     case "POST /operator/datasets/d/session/discard":
       return json(200, { dataset: "d", outcome: "discarded" });
     case "POST /operator/datasets/d/withdraw":
@@ -127,7 +127,7 @@ const WRITES: Readonly<Record<string, Write>> = {
   acceptProposal: { prepare: async (client) => pick(await client.preview(pick(await client.queue("d"), "proposals", 0))), run: (client, node) => client.acceptProposal(node) },
   rejectProposal: { prepare: async (client) => pick(await client.queue("d"), "proposals", 0), run: (client, node) => client.rejectProposal(node) },
   change: { prepare: state, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
-  publish: { prepare: state, run: (client) => client.publish("d") },
+  publish: { prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))), run: (client, node) => client.publish(node) },
   withdraw: { prepare: state, run: (client) => client.withdraw("d", MANIFEST) },
   importUploaded: { prepare: async (client) => (await upload(client)).uploaded, run: (client, node) => client.importUploaded(node) },
 };
@@ -260,7 +260,7 @@ describe("a write that may have arrived more than once (D477)", () => {
       }
       expect(requests.filter(({ method }) => method === "GET").every(({ attempt }) => attempt === null), way).toBe(true);
     }
-    expect([...told].sort()).toEqual(["change", "publish", "withdraw"].includes(name) ? ["done", "locked", "refused", "unknown"] : ["done", "not-made", "refused", "unknown"]);
+    expect([...told].sort()).toEqual(["change", "withdraw"].includes(name) ? ["done", "locked", "refused", "unknown"] : ["done", "not-made", "refused", "unknown"]);
     // No id was used twice: not for a resend, and not by two pages.
     expect(new Set(ids).size).toBe(ids.length);
   });

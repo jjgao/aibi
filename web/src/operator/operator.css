@@ -74,6 +74,18 @@
   padding: 0 1em;
   min-width: 0;
 }
+/* Its heading stands inside the box, on lines of its own (D479): on the border, where a legend stands by itself, one
+ * that wraps cuts the box's upper edge away. */
+.asking > legend,
+.fate > legend {
+  box-sizing: border-box;
+  float: left;
+  width: 100%;
+}
+.asking > legend + *,
+.fate > legend + * {
+  clear: both;
+}
 .asking .item {
   margin: 0.5em 0;
 }

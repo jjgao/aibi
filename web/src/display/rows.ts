@@ -50,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c", "M5.5-import-new", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-act-c1", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c2", "M5.5-import-new", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -926,7 +926,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over, accept, edit, rejection, import and re-import goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87e, R88, R88a, R102).",
+    must: "Each withdraw, discard, publish, take-over, accept, edit, rejection, import and re-import goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87e, R88, R88a, R102, R102a).",
     screens: ["operator"],
     spec: ["D412", "D423", "D462", "D464", "D467", "D473", "§11.2", "§14"],
     owner: "M5.5-act-b1",
@@ -1106,19 +1106,39 @@ export const ROWS: readonly Row[] = [
   {
     id: "R102",
     basis: "spec statement",
-    must: "A publish's confirmation shows every change the draft holds against its base, an earlier holder's included, and that readers get it; its answer shows the label it published and the proposals it skipped, as data. A withdrawal's shows every label of the manifest and the release readers get next, or that there is none.",
+    must: "A publish's confirmation shows the dataset, the session, its base and draft; what the draft changes of what is hidden, against the latest release, in the words of the one list (D467); every change the draft holds against its base, an earlier holder's included, and what is stored otherwise; the proposals it marks accepted; the state that the request names; and that it publishes at once as the next label, who is served it, that the packs' proposers run then, and that it cannot be undone but by a withdrawal, after which what was read stays read. It says that the server gives the label, and names none. It is not offered for a draft whose changes one confirmation cannot show whole, for one that is its base or a withdrawn release, for a session this page does not hold, nor again from the same reading, and the page says which, with the way at the command line where that can do it.",
+    screens: ["operator"],
+    spec: ["§11.2", "§12.3", "A6", "D412", "D462", "D464", "D465", "D468", "D479"],
+    owner: "M5.5-act-c1",
+    module: "src/operator/Publish.tsx",
+    test: "tests/unit/publish.test.tsx",
+  },
+  {
+    id: "R102b",
+    basis: "spec statement",
+    must: "What a publish made is shown as its answer says it: the label and the manifest it published, the release the packs' proposers read, the proposals they recorded or found open, and those that were skipped, as data, with how many the server left out of each. Where the answer has nothing of the proposers it is said not to be known, and never that they recorded none (D249).",
+    screens: ["operator"],
+    spec: ["§11.2", "§12.3", "A6", "D249", "D468", "D479"],
+    owner: "M5.5-act-c1",
+    module: "src/operator/Released.tsx",
+    test: "tests/unit/released.test.tsx",
+  },
+  {
+    id: "R102a",
+    basis: "spec statement",
+    must: "A withdrawal's confirmation shows every label of the manifest and the release readers get next, or that there is none.",
     screens: ["operator"],
     spec: ["§11.2", "§12.3", "A6", "D412", "D462", "D464"],
-    owner: "M5.5-act-c",
+    owner: "M5.5-act-c2",
     module: "src/operator/Releases.tsx",
     test: "tests/unit/releases.test.tsx",
   },
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included (but a file's sending refused at 5xx, which imports nothing), is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue, for an opening, a take-over, an accept or a discard the dataset, and for an import the datasets; an import of which nothing is known and whose request had not left, its file sent or not, is told as nothing imported; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included (but a file's sending refused at 5xx, which imports nothing), is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue, for an opening, a take-over, an accept, a discard or a publish the dataset, and for an import the datasets; an import of which nothing is known and whose request had not left, its file sent or not, is told as nothing imported; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal, session or, for a publish, manifest; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
-    spec: ["D423", "D462", "D464", "D467", "D473", "D477", "A6"],
+    spec: ["D423", "D462", "D464", "D467", "D473", "D477", "D479", "A6"],
     owner: "M5.5-act-b1",
     module: "src/operator/Fate.tsx",
     test: "tests/unit/fate.test.tsx",
@@ -1249,7 +1269,7 @@ export const EXEMPT: readonly Exemption[] = [
   { module: "src/catalogue/Failure.tsx", reason: "The root error element: fixed words, never the error's message." },
   {
     module: "src/operator/Operator.tsx",
-    reason: "The operator entry's screen: fixed words, what became of the writes sent before a lock (R100), the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R101, R102); held by `tests/unit/operator.test.tsx`.",
+    reason: "The operator entry's screen: fixed words, what became of the writes sent before a lock (R100), the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R101, R102 to R102b); held by `tests/unit/operator.test.tsx`.",
   },
   {
     module: "src/operator/Shell.tsx",

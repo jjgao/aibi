@@ -12,7 +12,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, listings, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, follow, headers, sessionsOf } from "./session-kit";
 
 const DATASET = "sessions";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -377,25 +377,6 @@ test("a take-over of a draft that moved on is refused, and says so", async ({ pa
   watcher.clean();
 });
 
-/** Run a way's commands, in order, as its sentence tells: each `aibi` command given the dataset, `session
- * change` its edits from standard input, and the discard as the listing before it ends with it. */
-function follow(commands: readonly string[]): string {
-  let printed = "";
-  for (const command of commands) {
-    const args = command.split(" ").slice(1);
-    if (command === "aibi session discard") {
-      const given = printed.trimEnd().split("\n").at(-1)?.trim() ?? "";
-      expect(given.startsWith(`${command} ${DATASET} --state sha256:`), given).toBe(true);
-      printed = line.run(given.split(" ").slice(1));
-    } else if (command === "aibi session change") {
-      printed = line.run([...args, DATASET, "-"], JSON.stringify({ edits: [{ op: "set", descriptor: "items", pointer: "/label", value: "By the way it told" }] }));
-    } else {
-      printed = line.run([...args, DATASET]);
-    }
-  }
-  return printed;
-}
-
 for (const start of ["the command line opened it, and the page took it over", "the command line never held it"] as const) {
   const mine = start.startsWith("the command line opened");
 
@@ -418,7 +399,7 @@ for (const start of ["the command line opened it, and the page took it over", "t
     listings(watcher, context);
     await atDataset(page, origin);
     await takenOver(page);
-    follow(await commandsOf(dataset(page)));
+    follow(line, await commandsOf(dataset(page)), DATASET);
     await dataset(page).getByRole("button", { name: "Read again", exact: true }).click();
     // The page's hold ended, as the sentence says: the session is the command line's, at another draft.
     await expect(askTake(page)).toBeVisible();
@@ -433,8 +414,8 @@ for (const start of ["the command line opened it, and the page took it over", "t
     const elsewhere = changes(page).locator('section[aria-label="discard"]');
     await expect(elsewhere.getByText("Imports into this dataset and withdrawals of its releases wait until the session ends.")).toBeVisible();
     const commands = await commandsOf(elsewhere);
-    expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session discard"]);
-    follow(commands);
+    expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session discard"].map((command) => `${command} ${DATASET}`));
+    follow(line, commands, DATASET);
     expect((await stateOf(request, origin)).session).toBeNull();
     watcher.clean();
   });

@@ -174,6 +174,14 @@ export const SAID = {
   "file-stays": "The server keeps the file, even where the import is refused.",
   locks:
     "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+  publishes:
+    "The draft becomes the dataset's next release at once, under the next label, which the server gives. Readers who name no release are served it from then on. The release the session was opened from stays published for whoever names it. The session ends.",
+  "marks-accepted": "The proposals accepted in it, all of them listed above, are marked accepted. None of them can be opened again.",
+  "marks-none": "No proposal is marked accepted.",
+  "not-undone":
+    "This cannot be undone. The release can be withdrawn afterwards, from the command line (aibi withdraw) and not from this page: readers who name no release are then served the latest one that is still published. What was read before a withdrawal stays read.",
+  "proposers-run": "The packs' proposers run once it is published, before the server answers, and may add proposals to the queue.",
+  "publish-may-refuse": "The server may still refuse this when it is sent. If it refuses, nothing is published and the draft stays as it is.",
   "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.",
   "accept-serves":
     "Once this is accepted, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.",
@@ -183,6 +191,13 @@ export const SAID = {
     "The dataset declares a smallest count besides 0 that may be shown (min_cell_count) after, and none before. Some numbers that are shown before may be hidden. Where the server's floor or the latest release's count hid some already, some of those may be shown, since small counts may be pooled otherwise.",
   "count-off":
     "The dataset declares no smallest count besides 0 that may be shown (min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld tables and refused memberships among it. Where the server's floor or the latest release's count applies, some numbers that are shown may be hidden.",
+  "publish-sides": "Before is the latest published release, which the session was opened from. After is the draft, as the next release.",
+  "publish-serves":
+    "Once this is published, readers who name no release are served by what holds after. Releases that are published already go on serving what they serve now.",
+  "publish-count-on":
+    "The dataset declares a smallest count besides 0 that may be shown (min_cell_count) after, and none before. Some numbers that are shown before may be hidden. Where the server's floor hid some already, some of those may be shown, since small counts may be pooled otherwise.",
+  "publish-count-off":
+    "The dataset declares no smallest count besides 0 that may be shown (min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld tables and refused memberships among it. Where the server's floor applies, some numbers that are shown may be hidden.",
   "count-none": "No min_cell_count is declared before or after. Without one, a published release hides nothing for a small count, unless the server has a floor of its own.",
   "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the values of identifier columns may be shown, and used to pick units.",
   "row-ids-off":
@@ -207,6 +222,7 @@ export const ACTIONS = {
   import_dataset: { send: "Send the file and import it", out: "The import is being sent. What becomes of it is told at the top of these screens." },
   open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
   accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
+  publish: { send: "Publish this draft as a release", out: "The publish is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
   discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
   reject: { send: "Reject this proposal", out: "The rejection is being sent. What becomes of it is told at the top of these screens." },
@@ -241,6 +257,12 @@ export const UNSENT = {
     locked: LOCKED,
     refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
   },
+  publish: {
+    busy: BUSY,
+    spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
+    locked: LOCKED,
+    refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
+  },
   take_over: {
     busy: BUSY,
     spent: "Not sent: a take-over was sent from this reading of the dataset already. Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
@@ -249,7 +271,7 @@ export const UNSENT = {
   },
   discard: {
     busy: BUSY,
-    spent: "Not sent: a discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
+    spent: "Not sent: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
     locked: LOCKED,
     refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
   },

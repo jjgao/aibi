@@ -43,6 +43,17 @@ export const TOLD = {
     "not-made": "An accept of a proposal was not made: the server refused this page's request before it did anything.",
     unsent: "An accept of a proposal was not sent: this page locked first.",
   },
+  publish: {
+    interrupted:
+      "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session is still open there, take it over: once the server says that it is taken over, this publish can no longer be made. If it is not, see whether a new release is listed.",
+    unknown:
+      "Nothing is known of a publish of a draft sent before this page locked: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session is still open there, take it over: once the server says that it is taken over, this publish can no longer be made. If it is not, see whether a new release is listed.",
+    done: "A publish sent before this page locked was made: the draft was published as a release, and the session has ended.",
+    refused: "The server refused a publish of a draft sent before this page locked, so nothing was published and the draft was left as it was.",
+    gone: "The server refused a publish of a draft sent before this page locked, so nothing was published: the session, what its draft changed or the latest release was no longer what this page showed, or no session was open.",
+    "not-made": "Nothing was published: the server refused this page's request before it did anything.",
+    unsent: "A publish of a draft was not sent: this page locked first.",
+  },
   reject: {
     interrupted: "A rejection was being sent when this page locked. Nothing is known of it: after unlocking, read the queue again.",
     unknown: "Nothing is known of a rejection sent before this page locked: after unlocking, read the queue again.",

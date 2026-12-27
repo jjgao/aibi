@@ -9,6 +9,8 @@
  *
  * **What is said** is what is known of the write, never of the page: a write of which nothing is known
  * is never said to be made, refused or not sent (R89). A refusal's own words are shown as every refusal's.
+ * Of a publish the notice names the manifest that its release has if it is made, by which a person can tell from the
+ * dataset whether it was, and once it is done what the server says it published (`Released.tsx`, D479).
  * A fate is a group named by its heading, which is its legend. The heading takes the focus as the write
  * goes out, and its one line (`role="status"`, the same node throughout) says each change after it.
  */
@@ -20,6 +22,7 @@ import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
 import { Heading, Line } from "./Focus";
+import { Released } from "./Released";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -55,6 +58,17 @@ export const TOLD = {
     gone: "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
     "not-made": "The accept was not made: the server refused this page's request before it did anything. To try again, read the queue again and accept the proposal from there.",
     unknown: "Nothing is known of this. Read the dataset again, take the session over, and read what the draft changes.",
+  },
+  publish: {
+    out: "The publish is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this publish yet. The release may be published already: the server answers only once the packs' proposers have run. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the publish then, and the dataset has to be read again after unlocking.",
+    done: "The draft was published as a release, and the session has ended. Readers who name no release are served the dataset's latest one.",
+    refused: "The server refused this publish, so nothing was published and the draft is as it was. This page still holds the session. To try again, read the dataset again and what the draft changes, and publish it from there.",
+    gone: "The server refused this publish, so nothing was published. One of these is so: the session is no longer this page's; what its draft changes is no longer what this page showed; the release it was opened from is no longer the latest; or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made":
+      "Nothing was published: the server refused this page's request before it did anything. To try again, read the dataset again and what the draft changes, and publish it from there.",
+    unknown:
+      "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If a new release with the manifest below is listed there, it was published. If the session is still open there, take it over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again.",
   },
   reject: {
     out: "The rejection is being sent. Nothing is known of it yet.",
@@ -115,10 +129,11 @@ export const WORDS = {
   of: "of the dataset",
   dismiss: "Dismiss this notice",
   dismissed: "The notice was dismissed.",
+  manifest: "The release has this manifest, if it is published:",
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -177,6 +192,12 @@ function Told({
         </Heading>
       </legend>
       <p role="status">{toldOf(fate)}</p>
+      {"draft" in fate && (state.kind === "out" || state.kind === "unknown") ? (
+        <p>
+          {WORDS.manifest} <Lined value={fate.draft} whole />
+        </p>
+      ) : null}
+      {state.kind === "done" && state.released !== undefined ? <Released release={state.released} /> : null}
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
       {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}
       {state.kind === "refused" && state.own === true ? <p>{OWN}</p> : null}

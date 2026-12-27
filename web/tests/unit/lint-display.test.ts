@@ -84,6 +84,6 @@ describe("the display lint (D429), through eslint.config.mjs", () => {
     expect([...held("answers"), ...answersInApi.fatal]).toEqual([]);
     // The seam reads them: the rule is off in src/api/.
     expect(answersInApi.cases.get("a member")).toEqual([]);
-    expect(SITES.filter(({ rule }) => rule === "answers").map(({ file, code }) => `${file}: ${code}`)).toEqual(["src/harness/Harness.tsx: found.body", "src/harness/Harness.tsx: outcome.codes"]);
+    expect(SITES.filter(({ rule }) => rule === "answers").map(({ file, code }) => `${file}: ${code}`)).toEqual(["src/operator/Released.tsx: value.codes", "src/harness/Harness.tsx: found.body", "src/harness/Harness.tsx: outcome.codes"]);
   });
 });
