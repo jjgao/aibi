@@ -1,25 +1,30 @@
 /**
- * The hold of a session and the clock (D465), against a model: what the client holds, which readings are of
+ * The hold of a session and the clock (D465, D467), against a model: what the client holds, which readings are of
  * before a write, and what it sends, over every order of what can happen to them.
  *
  * **The model** is written here from the rule and reads neither the client nor `provenance.ts`. A reading is
- * of its era and of the instant it was asked for. A hold is one session at one draft, given by a take-over that
- * was done; `STEPS` is everything that can happen: a take-over and a discard with each way one can end, a state
- * and a listing read at once, or asked for now and answered later, a state that shows another draft, another
- * session or none, a change of the draft by a write of this page, a lock and an unlock.
+ * of its era and of the instant it was asked for. A hold is one session at one draft, given by a take-over or an
+ * opening that was done, and moved on by an accept that was; `STEPS` is everything that can happen: each of
+ * those and a discard with each way one can end, a state, a listing and a preview of an accept read at once, or
+ * a state asked for now and answered later, a state that shows another draft, another session or none, a change
+ * of the draft by a write of this page, a lock and an unlock.
  *
- * **Every order, to length 6, from three starts** (nothing held; another's session shown and nothing held; a
- * session held with a fresh listing). Two orders that bring the model to one state are one: each state the
- * model reaches is reached once in the client, by a shortest order, and every step is taken from it, the
- * outcome, the requests (the handle and the digests in each), `held` and `behind` of every node being those of
- * the model. Where the client's own state is finer than the model's, that merging could hide a difference, so
- * 600 random orders of length 12 are run whole besides.
+ * **Every order of `TAKING`, to length 6, from three starts** (nothing held; another's session shown and
+ * nothing held; a session held with a fresh listing), **and of `OPENING`, to length 6, from two** (nothing
+ * held; a session held with a fresh preview): the two share the model, and the random orders are of all the
+ * steps. Two orders that bring the model to one state are one: each state the model reaches is reached once in
+ * the client, by a shortest order, and every step is taken from it, the outcome, the requests (the handle and
+ * the digests in each), `held` and `behind` of every node being those of the model. Where the client's own
+ * state is finer than the model's, that merging could hide a difference, so 600 random orders of length 12 are
+ * run whole besides.
  *
  * Mutants: a hold kept at a lock, at a discard done or unknown, at an unknown take-over, or at a lost session's
  * refusal; one dropped at another refusal, at a write not made, or by a state read; `held` that compares the
  * session or the draft alone; a clock that ticks when a request leaves, at a read, or not at an unknown; a
  * reading stamped as it is answered and not as it is asked for; `behind` for a reading of an earlier era; a
- * node sent twice; a take-over, or a discard, sent from a reading of before a write.
+ * node sent twice; a take-over, a discard, an opening or an accept sent from a reading of before a write; an
+ * opening beside an open session; an accept from a preview at another draft; a hold left at its draft by an
+ * accept, or moved by one refused or unknown; a preview asked for with nothing held.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,8 +43,11 @@ interface Shown {
 }
 
 const MINE: Shown = { session: 3, draft: digest("b") };
-/** What a state can show: the session, it at another draft, another session at the same draft, none. */
-const SHOWN = { same: MINE, "other draft": { session: 3, draft: digest("d") }, "other session": { session: 4, draft: digest("b") }, none: null } as const satisfies Readonly<Record<string, Shown | null>>;
+/** What an opening gives: a session of its own, whose draft is its release. */
+const OPENED: Shown = { session: 9, draft: BASE };
+/** What a state can show: the session, it at another draft, another session at the same draft, none, the one this
+ * page opened, and the session at the draft an accept made. */
+const SHOWN = { same: MINE, "other draft": { session: 3, draft: digest("d") }, "other session": { session: 4, draft: digest("b") }, none: null, opened: OPENED, accepted: { session: 3, draft: digest("f") } } as const satisfies Readonly<Record<string, Shown | null>>;
 
 // ---------------------------------------------------------------------------------------------
 // The model.
@@ -62,11 +70,12 @@ interface Model {
   readonly given: number;
   readonly state: Reading | null;
   readonly listing: Reading | null;
+  readonly preview: Reading | null;
   /** A state asked for and not answered yet. */
   readonly late: Reading | null;
 }
 
-const START: Model = { locked: false, era: 1, now: 0, hold: null, given: 0, state: null, listing: null, late: null };
+const START: Model = { locked: false, era: 1, now: 0, hold: null, given: 0, state: null, listing: null, preview: null, late: null };
 
 const isBehind = (model: Model, reading: Reading): boolean => !model.locked && reading.era === model.era && reading.asked < model.now;
 const isHeld = (model: Model, reading: Reading): boolean =>
@@ -77,15 +86,23 @@ const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET
 type End = keyof typeof ENDS;
 
 type Step =
-  | { readonly step: "take-over" | "discard"; readonly end: End }
+  | { readonly step: "take-over" | "discard" | "open" | "accept"; readonly end: End }
   | { readonly step: "state"; readonly shows: keyof typeof SHOWN }
-  | { readonly step: "ask" | "arrive" | "listing" | "change" | "lock" | "unlock" };
+  | { readonly step: "ask" | "arrive" | "listing" | "preview" | "change" | "lock" | "unlock" };
 
-const STEPS: readonly Step[] = [
-  ...(["take-over", "discard"] as const).flatMap((step) => (Object.keys(ENDS) as End[]).map((end) => ({ step, end }))),
-  ...(Object.keys(SHOWN) as (keyof typeof SHOWN)[]).map((shows) => ({ step: "state" as const, shows })),
+const ending = (...steps: readonly Extract<Step, { readonly end: End }>["step"][]): readonly Step[] => steps.flatMap((step) => (Object.keys(ENDS) as End[]).map((end) => ({ step, end })));
+const TAKING: readonly Step[] = [
+  ...ending("take-over", "discard"),
+  ...(["same", "other draft", "other session", "none"] as const).map((shows) => ({ step: "state" as const, shows })),
   ...(["ask", "arrive", "listing", "change", "lock", "unlock"] as const).map((step) => ({ step })),
 ];
+const OPENING: readonly Step[] = [
+  ...ending("open", "accept"),
+  { step: "take-over", end: "done" },
+  ...(["same", "none", "opened"] as const).map((shows) => ({ step: "state" as const, shows })),
+  ...(["preview", "change", "lock", "unlock"] as const).map((step) => ({ step })),
+];
+const STEPS: readonly Step[] = [...new Map([...TAKING, ...OPENING, { step: "state", shows: "accepted" } as const].map((step) => [JSON.stringify(step), step])).values()];
 
 interface Sent {
   readonly to: string;
@@ -120,10 +137,37 @@ function told(model: Model, step: Step): Told {
     case "change":
       // Of this page's own hold: it moves its draft on, and nothing is asked of a node.
       return model.locked || model.hold === null ? none : { model: { ...model, now: model.now + 1, hold: { ...model.hold, draft: digest("d") } }, outcome: "answer", sent: [{ to: "change", body: { handle: model.hold.handle, expected: model.hold.draft } }] };
+    case "preview":
+      // Of a proposal of a queue read now: asked in the session held, at its draft, whatever any state shows.
+      return model.locked ? none : model.hold === null ? quiet({}, "invalid session") : quiet({ preview: fresh({ session: model.hold.session, draft: model.hold.draft }) });
+    case "open": {
+      const reading = model.state;
+      if (reading === null) {
+        return none;
+      }
+      if (reading.era !== model.era || model.locked) {
+        return quiet({}, "unsent stale");
+      }
+      if (reading.sent && reading.shows === null) {
+        return quiet({}, "unsent spent");
+      }
+      if (reading.shows !== null) {
+        return quiet({}, "unsent session");
+      }
+      if (isBehind(model, reading)) {
+        return quiet({}, "unsent behind");
+      }
+      const { end } = step;
+      const given = model.given + (end === "done" ? 1 : 0);
+      const hold = end === "done" ? { ...OPENED, handle: given } : ENDS[end] === "unknown" ? null : model.hold;
+      return { model: { ...model, now: model.now + (end === "not-made" ? 0 : 1), given, hold, state: { ...reading, sent: true } }, outcome: ENDS[end], sent: [{ to: "open", body: { release: BASE } }] };
+    }
     case "take-over":
+    case "accept":
     case "discard": {
       const taking = step.step === "take-over";
-      const reading = taking ? model.state : model.listing;
+      const accepting = step.step === "accept";
+      const reading = taking ? model.state : accepting ? model.preview : model.listing;
       if (reading?.shows == null) {
         return none;
       }
@@ -144,10 +188,11 @@ function told(model: Model, step: Step): Told {
       const spent = { ...reading, sent: true };
       const given = model.given + (taking && end === "done" ? 1 : 0);
       const lost = end === "CONFLICT" || end === "NO_SESSION";
-      const hold = taking ? (end === "done" ? { ...reading.shows, handle: given } : ENDS[end] === "unknown" ? null : model.hold) : end === "done" || ENDS[end] === "unknown" || lost ? null : model.hold;
-      const body = taking ? { session: reading.shows.session, expected: reading.shows.draft } : { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("c") };
+      const ended = (end === "done" && !accepting) || ENDS[end] === "unknown" || lost;
+      const hold = taking ? (end === "done" ? { ...reading.shows, handle: given } : ENDS[end] === "unknown" ? null : model.hold) : ended || model.hold === null ? null : { ...model.hold, draft: end === "done" ? digest("f") : model.hold.draft };
+      const body = accepting ? { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("8"), edits_content: digest("e"), edits: [{ op: "accept", proposal: 41, content: digest("9") }] } : taking ? { session: reading.shows.session, expected: reading.shows.draft } : { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("c") };
       // A write refused for its CSRF token is sent no second time where the page has no other.
-      return { model: { ...model, now, given, hold, ...(taking ? { state: spent } : { listing: spent }) }, outcome: ENDS[end], sent: [{ to: step.step, body }] };
+      return { model: { ...model, now, given, hold, ...(taking ? { state: spent } : accepting ? { preview: spent } : { listing: spent }) }, outcome: ENDS[end], sent: [{ to: accepting ? "change" : step.step, body }] };
     }
   }
 }
@@ -155,7 +200,7 @@ function told(model: Model, step: Step): Told {
 /** A state of the model, whatever its count of eras, instants and handles. */
 function keyOf(model: Model): string {
   const of = (reading: Reading | null): unknown => (reading === null ? null : [reading.shows, reading.era === model.era, isBehind(model, reading), reading.sent, isHeld(model, reading)]);
-  return JSON.stringify([model.locked, model.hold === null ? null : [model.hold.session, model.hold.draft], of(model.state), of(model.listing), of(model.late)]);
+  return JSON.stringify([model.locked, model.hold === null ? null : [model.hold.session, model.hold.draft], of(model.state), of(model.listing), of(model.preview), of(model.late)]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -173,12 +218,18 @@ afterEach(() => {
 
 const reply = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const refused = (code: string): unknown => ({ refusals: [{ code, path: null, message: [{ text: "m" }], alternatives: [] }] });
-const stateBody = (shows: Shown | null): unknown => ({ dataset: "orchard", latest: 1, labels: [], session: shows === null ? null : { ...shows, base: BASE, opened_by: "operator:Ida" } });
+const stateBody = (shows: Shown | null): unknown => ({ dataset: "orchard", latest: 1, labels: [{ label: 1, manifest: BASE, status: "published" }], session: shows === null ? null : { ...shows, base: BASE, opened_by: "operator:Ida" } });
+const PROPOSAL = { id: 41, descriptor: "t", pointer: "/label", value: "T", remove: false, proposer: "p", at: "t", release: BASE, stale: false, accepted_in_draft: false };
+const QUEUE = { dataset: "orchard", release: BASE, label: 1, fields: [], undeclared: [], proposals: [PROPOSAL], notes: [], truncated: 0 };
 
 class Run {
   readonly client: Curator = createCurator();
   private state: JsonOut = null;
+  private root: JsonOut = null;
   private listing: JsonOut = null;
+  private preview: JsonOut = null;
+  /** The session the client was given last, and its draft now: what the server would work a preview out at. */
+  private mine: Shown | null = null;
   private shown: Shown | null = null;
   private late: Promise<{ readonly kind: string; readonly body?: JsonOut }> | null = null;
   private release: (response: Response) => void = () => undefined;
@@ -187,13 +238,15 @@ class Run {
 
   private answer(over: Readonly<Record<string, () => Response | Promise<Response>>>): void {
     server = (url, body) => {
-      const to = url.endsWith("/take-over") ? "take-over" : url.endsWith("/discard") ? "discard" : url.endsWith("/change") ? "change" : null;
+      const to = url.endsWith("/take-over") ? "take-over" : url.endsWith("/discard") ? "discard" : url.endsWith("/change") ? "change" : url.endsWith("/open") ? "open" : null;
       if (to !== null && body !== null) {
         const given = JSON.parse(body) as Record<string, unknown>;
-        delete given["edits"];
+        if ("edits" in given && !("edits_content" in given)) {
+          delete given["edits"];
+        }
         this.sent.push({ to, body: typeof given["handle"] === "string" ? { ...given, handle: Number(given["handle"].slice(4)) } : given });
       }
-      const name = to ?? (url.endsWith("/csrf") ? "csrf" : url.includes("/session/changes") ? "listing" : "state");
+      const name = to ?? (url.endsWith("/csrf") ? "csrf" : url.includes("/session/changes") ? "listing" : url.includes("/session/proposals/") ? "preview" : url.endsWith("/queue") ? "queue" : "state");
       return over[name]?.() ?? (name === "csrf" ? reply(200, { csrf: CSRF }) : reply(500, {}));
     };
   }
@@ -217,6 +270,11 @@ class Run {
     return { outcome, sent: this.sent };
   }
 
+  private keeps(root: Record<string, JsonOut>): void {
+    this.root = root;
+    this.state = root["session"] ?? null;
+  }
+
   private async taken(step: Step): Promise<string> {
     switch (step.step) {
       case "lock":
@@ -228,7 +286,7 @@ class Run {
       case "state":
         this.answer({ state: () => reply(200, stateBody(SHOWN[step.shows])) });
         this.shown = SHOWN[step.shows];
-        this.state = Run.read(await this.client.dataset("orchard"))["session"] ?? null;
+        this.keeps(Run.read(await this.client.dataset("orchard")));
         return "ok";
       case "ask":
         this.answer({ state: () => new Promise<Response>((resolve) => { this.release = resolve; }) });
@@ -237,7 +295,7 @@ class Run {
       case "arrive": {
         this.release(reply(200, stateBody(MINE)));
         this.shown = MINE;
-        this.state = Run.read(await (this.late ?? Promise.reject(new Error("none asked"))))["session"] ?? null;
+        this.keeps(Run.read(await (this.late ?? Promise.reject(new Error("none asked")))));
         this.late = null;
         return "ok";
       }
@@ -249,15 +307,41 @@ class Run {
       }
       case "change":
         this.answer({ change: () => reply(200, { dataset: "orchard", session: 3, draft: digest("d") }) });
+        this.mine = this.mine === null ? null : { ...this.mine, draft: digest("d") };
         return (await this.client.change("orchard", [{ op: "remove_descriptor", descriptor: "t" }])).kind;
+      case "preview": {
+        this.answer({
+          queue: () => reply(200, QUEUE),
+          preview: () => reply(200, { dataset: "orchard", ...this.mine, proposal: PROPOSAL, state: digest("8"), content: digest("9"), edits_content: digest("e"), changes: [], rebuilds: [], statistics: [], report_may_change: false, other_may_change: false, no_longer_accepted: [], accepted_again: [] }),
+        });
+        const queue = Run.read(await this.client.queue("orchard"));
+        const outcome = await this.client.preview((queue["proposals"] as JsonOut[])[0] ?? null);
+        if (outcome.kind === "invalid") {
+          return `invalid ${outcome.what}`;
+        }
+        this.preview = Run.read(outcome);
+        return "ok";
+      }
       case "take-over":
+      case "open":
+      case "accept":
       case "discard": {
         const { end } = step;
-        const done = (): Response =>
-          step.step === "discard" ? reply(200, { dataset: "orchard", outcome: "discarded" }) : reply(200, { dataset: "orchard", ...this.shown, base: BASE, handle: handleOf((this.given += 1)) });
+        const done = (): Response => {
+          if (step.step === "discard") {
+            return reply(200, { dataset: "orchard", outcome: "discarded" });
+          }
+          if (step.step === "accept") {
+            this.mine = this.mine === null ? null : { ...this.mine, draft: digest("f") };
+            return reply(200, { dataset: "orchard", draft: digest("f"), accepted: [41], edits_content: digest("e") });
+          }
+          this.mine = step.step === "open" ? OPENED : this.shown;
+          return reply(200, { dataset: "orchard", ...this.mine, base: BASE, handle: handleOf((this.given += 1)) });
+        };
         const given = (): Response | Promise<Response> => (end === "done" ? done() : end === "unanswered" ? Promise.reject(new TypeError("lost")) : end === "unknown" ? reply(503, {}) : end === "not-made" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
-        this.answer({ "take-over": given, discard: given, ...(end === "not-made" ? { csrf: () => reply(500, {}) } : {}) });
-        const found = await (step.step === "discard" ? this.client.discard(this.listing) : this.client.takeOver(this.state));
+        this.answer({ "take-over": given, discard: given, open: given, ...(step.step === "accept" ? { change: given } : {}), ...(end === "not-made" ? { csrf: () => reply(500, {}) } : {}) });
+        const { client } = this;
+        const found = await { discard: () => client.discard(this.listing), "take-over": () => client.takeOver(this.state), open: () => client.open(this.root), accept: () => client.acceptProposal(this.preview) }[step.step]();
         return found.kind === "unsent" ? `unsent ${found.why}` : found.kind;
       }
     }
@@ -266,13 +350,13 @@ class Run {
   /** What the client says of each reading. */
   says(): unknown {
     const of = (node: JsonOut): unknown => (node === null ? null : [this.client.held(node), this.client.behind(node)]);
-    return [of(this.state), of(this.listing)];
+    return [of(this.state), of(this.listing), of(this.preview)];
   }
 }
 
 const saysOf = (model: Model): unknown => {
   const of = (reading: Reading | null): unknown => (reading === null || reading.shows === null ? null : [isHeld(model, reading), isBehind(model, reading)]);
-  return [of(model.state), of(model.listing)];
+  return [of(model.state), of(model.listing), of(model.preview)];
 };
 
 const named = (steps: readonly Step[]): string => steps.map((step) => Object.values(step).join(" ")).join(", ");
@@ -297,6 +381,13 @@ const STARTS: Readonly<Record<string, readonly Step[]>> = {
   "another's session shown": [{ step: "state", shows: "same" }],
   "held, with a fresh listing": [{ step: "state", shows: "same" }, { step: "take-over", end: "done" }, { step: "state", shows: "same" }, { step: "listing" }],
 };
+const HOLDING: readonly Step[] = [{ step: "state", shows: "same" }, { step: "take-over", end: "done" }, { step: "preview" }];
+const ORDERS: readonly (readonly [name: string, start: readonly Step[], steps: readonly Step[], outcomes: readonly string[]])[] = [
+  ...Object.entries(STARTS).map(([name, start]) => [`a take-over and a discard, from ${name}`, start, TAKING, ["answer", "done", "not-made", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
+  ...([["nothing held", []], ["a session held, with a fresh preview", HOLDING]] as const).map(
+    ([name, start]) => [`an opening and an accept, from ${name}`, start, OPENING, ["answer", "done", "invalid session", "not-made", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent session", "unsent spent", "unsent stale"]] as const,
+  ),
+];
 
 /** A client brought through steps, and its model. */
 async function through(steps: readonly Step[]): Promise<{ readonly run: Run; readonly model: Model }> {
@@ -314,7 +405,7 @@ async function through(steps: readonly Step[]): Promise<{ readonly run: Run; rea
 }
 
 describe("the hold and the clock", () => {
-  it.each(Object.entries(STARTS))("every order to length 6, from: %s", async (_name, start) => {
+  it.each(ORDERS)("every order to length 6: %s", async (_name, start, alphabet, wanted) => {
     const first = (await through(start)).model;
     const seen = new Set([keyOf(first)]);
     let edge: readonly (readonly Step[])[] = [start];
@@ -323,7 +414,7 @@ describe("the hold and the clock", () => {
     for (let length = 1; length <= 6; length += 1) {
       const next: (readonly Step[])[] = [];
       for (const path of edge) {
-        for (const step of STEPS) {
+        for (const step of alphabet) {
           const { run, model } = await through(path);
           const after = await both(run, model, step, () => named(path));
           if (after === null) {
@@ -342,7 +433,7 @@ describe("the hold and the clock", () => {
     // The model was not a small one, and every outcome was met.
     expect(seen.size).toBeGreaterThan(300);
     expect(steps).toBeGreaterThan(3_000);
-    expect([...outcomes].sort()).toEqual(["answer", "done", "not-made", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]);
+    expect([...outcomes].sort()).toEqual(wanted);
   }, 600_000);
 
   it("600 random orders of length 12, whole", async () => {
@@ -352,7 +443,7 @@ describe("the hold and the clock", () => {
       return seed % below;
     };
     for (let round = 0; round < 600; round += 1) {
-      const start = Object.values(STARTS)[round % 3] ?? [];
+      const start = [...Object.values(STARTS), HOLDING][round % 4] ?? [];
       const { run, model: first } = await through(start);
       let model = first;
       const path = [...start];
@@ -423,7 +514,7 @@ describe("while a write is out", () => {
     expect([mine, other].map((node) => [client.held(node), client.behind(node)])).toEqual([[true, true], [true, true]]);
   });
 
-  it("a take-over lost only after a lock drops nothing of the session given since, and no other is sent until its end", async () => {
+  it("a take-over lost only after a lock: nothing that gives a session is sent until its end, and one sent then is not dropped by it", async () => {
     const client = createCurator();
     let lose: (error: Error) => void = () => undefined;
     let first = true;
@@ -435,9 +526,11 @@ describe("while a write is out", () => {
           lose = reject;
         });
       }
-      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/session/open") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(2) }) : reply(200, stateBody(MINE));
+      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/take-over") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(2) }) : reply(200, stateBody(shows));
     };
-    const read = async (): Promise<JsonOut> => ((await client.dataset("orchard")) as { body: Record<string, JsonOut> }).body["session"] ?? null;
+    let shows: Shown | null = MINE;
+    const root = async (): Promise<JsonOut> => ((await client.dataset("orchard")) as { body: JsonOut }).body;
+    const read = async (): Promise<JsonOut> => ((await root()) as Record<string, JsonOut>)["session"] ?? null;
     await client.unlock(TOKEN, "Ada");
     const out = client.takeOver(await read());
     await vi.waitFor(() => {
@@ -447,19 +540,75 @@ describe("while a write is out", () => {
     await client.unlock(TOKEN, "Ada");
     // It is out still, whatever the lock was: a state read now is of before its end.
     expect(await client.takeOver(await read())).toEqual({ kind: "unsent", why: "behind" });
-    expect((await client.open("orchard")).kind).toBe("answer");
+    shows = null;
+    expect(await client.open(await root())).toEqual({ kind: "unsent", why: "behind" });
+    shows = MINE;
     lose(new TypeError("lost"));
     expect(await out).toEqual({ kind: "unknown" });
+    expect(await client.takeOver(await read())).toEqual({ kind: "done" });
     expect(client.held(await read())).toBe(true);
   });
 
-  it("a session given by an open is held as one taken over is", async () => {
+  it("one preview is asked for at a time: another is not sent until its answer, its loss or a lock; the one given up at a lock ends nothing of the next", async () => {
+    const { run } = await through(HOLDING);
+    const { client } = run;
+    const waiting: { readonly resolve: (response: Response) => void; readonly reject: (error: Error) => void }[] = [];
+    let asked = 0;
+    const answer = (): Response => reply(200, { dataset: "orchard", ...MINE, proposal: PROPOSAL, state: digest("8"), content: digest("9"), edits_content: digest("e"), changes: [], rebuilds: [], statistics: [], report_may_change: false, other_may_change: false, no_longer_accepted: [], accepted_again: [] });
+    server = (url) => {
+      if (url.includes("/session/proposals/")) {
+        asked += 1;
+        return new Promise<Response>((resolve, reject) => {
+          waiting.push({ resolve, reject });
+        });
+      }
+      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/take-over") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(7) }) : url.endsWith("/queue") ? reply(200, QUEUE) : reply(200, stateBody(MINE));
+    };
+    const proposal = async (): Promise<JsonOut> => ((await client.queue("orchard")) as unknown as { body: { proposals: JsonOut[] } }).body.proposals[0] ?? null;
+    const first = await proposal();
+    const busy = { kind: "invalid", what: "busy" };
+    for (const end of ["answer", "lost"] as const) {
+      const out = client.preview(first);
+      expect([await client.preview(first), asked]).toEqual([busy, end === "answer" ? 1 : 2]);
+      const at = waiting.at(-1);
+      if (end === "answer") {
+        at?.resolve(answer());
+      } else {
+        at?.reject(new TypeError("lost"));
+      }
+      expect((await out).kind).toBe(end === "answer" ? "answer" : "unknown");
+    }
+    // A lock gives the place up, though the page's request has not ended: the next era's preview is sent, and that
+    // one's end, when it comes, does not free the place under it.
+    const given = client.preview(first);
+    const behind = waiting.at(-1);
+    const inner = server;
+    client.forget();
+    await run.unlock();
+    server = inner;
+    expect(await client.takeOver(((await client.dataset("orchard")) as unknown as { body: Record<string, JsonOut> }).body["session"] ?? null)).toEqual({ kind: "done" });
+    const second = await proposal();
+    const out = client.preview(second);
+    expect(asked).toBe(4);
+    behind?.resolve(answer());
+    expect((await given).kind).not.toBe("answer");
+    expect([await client.preview(second), asked]).toEqual([busy, 4]);
+    waiting.at(-1)?.resolve(answer());
+    expect((await out).kind).toBe("answer");
+  });
+
+  it("a session given by an opening is held at its release, and every reading of before it is behind", async () => {
     const client = createCurator();
-    server = (url) => (url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/session/open") ? reply(200, { dataset: "orchard", ...MINE, base: BASE, handle: handleOf(1) }) : reply(200, stateBody(MINE)));
+    let shows: Shown | null = null;
+    server = (url) => (url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/session/open") ? reply(200, { dataset: "orchard", ...OPENED, base: BASE, handle: handleOf(1) }) : reply(200, stateBody(shows)));
     await client.unlock(TOKEN, "Ada");
-    const before = ((await client.dataset("orchard")) as { body: Record<string, JsonOut> }).body["session"] ?? null;
-    expect([client.held(before), client.behind(before)]).toEqual([false, false]);
-    await client.open("orchard");
-    expect([client.held(before), client.behind(before)]).toEqual([true, true]);
+    const root = async (): Promise<JsonOut> => ((await client.dataset("orchard")) as { body: JsonOut }).body;
+    const before = await root();
+    expect(client.behind(before)).toBe(false);
+    expect(await client.open(before)).toEqual({ kind: "done" });
+    shows = OPENED;
+    const after = await root();
+    const session = (after as Record<string, JsonOut>)["session"] ?? null;
+    expect([client.behind(before), client.behind(after), client.held(session), client.behind(session)]).toEqual([true, false, true, false]);
   });
 });

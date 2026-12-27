@@ -112,7 +112,9 @@ class RemoveDescriptor(_Request):
 class Accept(_Request):
     """Apply an open proposal to the draft (D248). ``content`` is what ``AcceptPreview`` says of
     the proposal that was shown: given, the edit is refused (``CONFLICT``) where the proposal
-    proposes something else now, since an erasure rewrites one that names the person (D466)."""
+    proposes something else now, since an erasure rewrites one that names the person (D466). A
+    browser's must give it (D467), and a client that is not a browser, such as the operator CLI, may
+    leave it out."""
 
     op: Literal["accept"]
     proposal: PositiveInt

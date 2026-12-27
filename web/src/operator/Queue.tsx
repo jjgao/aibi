@@ -11,8 +11,9 @@
  * is said there, once every entry before it is shown.
  *
  * An open proposal can be rejected from here (`Reject.tsx`, D464): this module hands it the queue and the
- * proposal, and imports nothing that writes. `Behind` says of a queue that it was asked for before a write to
- * its dataset ended.
+ * proposal, and imports nothing that writes. Where this page holds the dataset's session one can be accepted
+ * too (`Accept.tsx`, D467), at a place of its own (`onAccept`); `beside` is the state the queue was read with.
+ * `Behind` says of a queue that it was asked for before a write to its dataset ended.
  */
 import type { ReactElement } from "react";
 
@@ -20,6 +21,7 @@ import { isZero, Num } from "../api";
 import { type ReadAnswer, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
+import { AcceptButton, BESIDE, type Beside, Offer } from "./Accept";
 import { Behind } from "./Fate";
 import { Note } from "./Notes";
 import { Paged } from "./Paged";
@@ -94,11 +96,12 @@ function Undeclared({ value }: { readonly value: Queued["undeclared"][number] })
   );
 }
 
-/** One open proposal, and its rejection. */
-function Open({ queue, value }: { readonly queue: Queued; readonly value: Queued["proposals"][number] }): ReactElement {
+/** One open proposal, its accept and its rejection. */
+function Open({ queue, value, onAccept }: { readonly queue: Queued; readonly value: Queued["proposals"][number]; readonly onAccept: (proposal: Queued["proposals"][number]) => void }): ReactElement {
   return (
     <>
       <Proposal value={value} />
+      <AcceptButton queue={queue} proposal={value} onAccept={onAccept} />
       <Reject queue={queue} proposal={value} />
     </>
   );
@@ -116,7 +119,7 @@ function Empty({ sure }: { readonly sure: boolean }): ReactElement {
 }
 
 /** The curation queue; `asOf` for one read as of a chosen release. */
-export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf: boolean }): ReactElement {
+export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Queued; readonly asOf: boolean; readonly beside: Beside; readonly onAccept: (proposal: Queued["proposals"][number]) => void }): ReactElement {
   // Whether each section is complete, from the last one back.
   const whole = isZero(answer.truncated);
   const proposals = whole || answer.notes.length > 0;
@@ -159,10 +162,13 @@ export function Queue({ answer, asOf }: { readonly answer: Queued; readonly asOf
       <section aria-label="open proposals">
         <h3>{WORDS.proposals}</h3>
         <p>{WORDS.changes}</p>
+        <Offer queue={answer} beside={beside} />
         {answer.proposals.length === 0 ? (
           <Empty sure={proposals} />
         ) : (
-          <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} />} end={breaks(proposals)} />
+          <BESIDE value={beside}>
+            <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} onAccept={onAccept} />} end={breaks(proposals)} />
+          </BESIDE>
         )}
       </section>
       <section aria-label="import report">

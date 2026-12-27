@@ -51,6 +51,11 @@ export const QUEUE = fixture("/operator/datasets/d/queue");
 export const CHANGES = fixture(`/operator/datasets/d/session/changes?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
 export const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
+/** What accepting the queue's first proposal into the session's draft would change, as the server answers it (D466). */
+export const PREVIEW = fixture(`/operator/datasets/d/session/proposals/2?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
+/** The session the state shows open, for a test that brings the page to hold it (`holds.ts`). */
+export const OPEN = (JSON.parse(STATE) as { session: { session: number; base: string; draft: string } }).session;
+
 /** A read's answer, boxed as the seam boxes it (its links apart). */
 export function boxed<O extends ReadOperation>(operation: O, json: string): ReadAnswer<O> {
   const found = walkWith({ shapes: OPERATOR_SHAPES }, OPERATOR_READS[operation], decode(json));
@@ -240,9 +245,9 @@ export function buttons(container: Element, words: string): HTMLButtonElement[] 
   return [...container.querySelectorAll("button")].filter((button) => button.textContent === words);
 }
 
-/** The words of the buttons that ask for a place's reads again, as they stand on the page: a queue's
- * session first, then the place's own read. */
-export const rereads = (container: Element): string[] => ["Read the session again", "Read again"].filter((words) => buttons(container, words).length > 0);
+/** The words of the button that asks for a place's reads again, where it stands on the page: one, for a queue
+ * and the dataset's session beside it alike (D467). */
+export const rereads = (container: Element): string[] => ["Read again"].filter((words) => buttons(container, words).length > 0);
 
 /** Press the one button with these words (or the `nth` of several), and let what it asks arrive. */
 export async function press(container: Element, words: string, nth?: number): Promise<void> {

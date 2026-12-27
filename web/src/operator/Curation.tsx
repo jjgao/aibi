@@ -3,22 +3,23 @@
  * two of each place, and what a read's outcome shows. The shell mounts it while the operator's client is
  * unlocked and unmounts it on a lock, with everything it read.
  *
- * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone
- * and gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no
- * token and no handle. What a write shows, sends and comes to stands in modules of its own
- * (`Reject.tsx`, `Session.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465); `Fates` stands above the places, so that
- * what became of a write is told wherever the person has gone since.
+ * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone and
+ * gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no token
+ * and no handle. What a write shows, sends and comes to stands in modules of its own (`Reject.tsx`, `Open.tsx`,
+ * `Session.tsx`, `Accept.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467); `Fates` stands above the places, so
+ * that what became of a write is told wherever the person has gone since.
  *
- * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its
- * queue, its queue as of a release, or what its open session's draft changes (the release's or the session's
- * own node, which the seam takes and nothing else).
- * Its heading names it before any answer comes, by the nodes the place was opened with: the dataset's id
- * and the release's or the session's number, as the server gave them. One counter keys every read, so that each open,
- * switch and re-read is a mount of its own that starts from nothing: an earlier answer never stands in
- * for one that has not come (React may keep the read before it until the next press; a lock drops all of
- * them, `operator-gc.test.ts`). Nothing reads again by itself. A queue's place reads the dataset's state as
- * well, for its open session; each of the two shows its own outcome where it stands, and is asked again
- * alone.
+ * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its queue,
+ * its queue as of a release, what its open session's draft changes, or what accepting a proposal into it would
+ * change (the release's, the session's or the proposal's own node, which the seam takes and nothing else). Its
+ * heading names it before any answer comes, by the nodes the place was opened with: the dataset's id and the
+ * release's, the session's or the proposal's number, as the server gave them. One counter keys every read, so
+ * that each open, switch and re-read is a mount of its own that starts from nothing: an earlier answer never
+ * stands in for one that has not come (React may keep the read before it until the next press; a lock drops all
+ * of them, `operator-gc.test.ts`). Nothing reads again by itself. A queue's place reads the dataset's state as
+ * well, for its open session, which says whether a proposal can be accepted from it (D467); each of the two
+ * shows its own outcome where it stands, and one press asks for both again, so that neither is older than the
+ * last write while the other is not.
  *
  * **What a person who does not see the page is told.** One line stands at every place (`role="status"`,
  * the same node throughout) and says in fixed words what has become of the place's reads. The focus goes
@@ -33,11 +34,12 @@ import "./operator.css";
 import { type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, Num, type ServerText } from "../api";
-import { type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, type ReadOutcome, readQueue, readQueueAt, type ReleaseLabel } from "../api/reads";
+import { type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, type ReadOutcome, readPreview, readQueue, readQueueAt, type ReleaseLabel } from "../api/reads";
 import { type Loaded, loader, type Store } from "../catalogue/load";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
+import { Accept, Refused } from "./Accept";
 import { Changes, type Listing } from "./Changes";
 import { Dataset, Datasets, Session, type State } from "./Datasets";
 import { Fates } from "./Fate";
@@ -71,11 +73,12 @@ export const UNSENT_WORDS = {
   manifest: "Not sent: the release's manifest is not in its form.",
   edits: "Not sent: the edits are not ones this page sends.",
   session: "Not sent: this page holds no curation session on the dataset.",
-  node: "Not sent: the release or the session was not taken from the dataset's own state. Open the dataset again and choose it there.",
-  origin: "Not sent: the release or the session was taken from another answer than the dataset's state. Open the dataset again and choose it there.",
-  stale: "Not sent: the release or the session was read before the last lock. Open the dataset again and choose it there.",
-  member: "Not sent: the release has no number, or the session no draft, to ask for.",
-  id: "Not sent: the release's number is not one the page can ask for.",
+  busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
+  node: "Not sent: the release, the session or the proposal was not taken from an answer that this page read. Open the dataset again and choose it there.",
+  origin: "Not sent: the release, the session or the proposal was taken from another answer than the one it is chosen in. Open the dataset again and choose it there.",
+  stale: "Not sent: the release, the session or the proposal was read before the last lock. Open the dataset again and choose it there.",
+  member: "Not sent: the release or the proposal has no number, or the session no draft, to ask for.",
+  id: "Not sent: the release's or the proposal's number is not one the page can ask for.",
 } as const satisfies Readonly<Record<Unsent, string>>;
 
 /** The other fixed words of a read, and of the places. */
@@ -86,7 +89,6 @@ export const WORDS = {
   failed: "This page failed to make the read. Nothing is known of it.",
   unreadable: "The server answered, but this page cannot read the answer, so nothing of it is shown.",
   again: "Read again",
-  sessionAgain: "Read the session again",
   datasets: "Datasets",
   dataset: "Dataset",
   queue: "Curation queue of",
@@ -95,12 +97,15 @@ export const WORDS = {
   changes: "What the draft changes in session",
   changesOf: "of",
   back: "All datasets",
+  accept: "Accept proposal",
+  acceptOf: "of",
+  toQueue: "Back to the queue",
   toDataset: "This dataset",
   beside: "Read separately from this queue; it may have changed in between:",
 } as const;
 
 /** What the standing line calls each place's own read: fixed. */
-const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes" } as const;
+const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", accept: "What accepting the proposal would change" } as const;
 
 /** What the standing line says of a read, by what the read holds: fixed. */
 export const TOLD = {
@@ -118,25 +123,27 @@ export const TOLD = {
 /** What a place's read holds: the queue of calls' own states, and the seam's outcomes. */
 export type Held<T> = Exclude<Loaded<never>, { readonly kind: "done" }> | ReadOutcome<T>;
 
-/** What one read shows, whatever became of it. */
+/** What one read shows, whatever became of it; `onAgain` asks for it again, `null` where the read beside it does,
+ * and `beside` is what the page says beside a refusal's own words. */
 export function Result<T>({
   held,
   show,
   onAgain,
-  words,
+  beside = null,
 }: {
   readonly held: Held<T>;
   readonly show: (value: T) => ReactElement;
-  readonly onAgain: () => void;
-  readonly words: typeof WORDS.again | typeof WORDS.sessionAgain;
+  readonly onAgain: (() => void) | null;
+  readonly beside?: ((status: number) => ReactElement) | null;
 }): ReactElement | null {
-  const again = (
-    <p>
-      <button type="button" onClick={onAgain}>
-        {words}
-      </button>
-    </p>
-  );
+  const again =
+    onAgain === null ? null : (
+      <p>
+        <button type="button" onClick={onAgain}>
+          {WORDS.again}
+        </button>
+      </p>
+    );
   switch (held.kind) {
     case "pending":
       return <p className="state">{WORDS.pending}</p>;
@@ -151,6 +158,7 @@ export function Result<T>({
       return (
         <>
           <Refusals refused={held} />
+          {beside?.(held.status)}
           {again}
         </>
       );
@@ -205,14 +213,21 @@ function Read<T>({
   store,
   show,
   onAgain,
-  words = WORDS.again,
+  beside = null,
 }: {
   readonly store: Store<ReadOutcome<T>>;
   readonly show: (value: T) => ReactElement;
-  readonly onAgain: () => void;
-  readonly words?: typeof WORDS.again | typeof WORDS.sessionAgain;
+  readonly onAgain: (() => void) | null;
+  readonly beside?: ((status: number) => ReactElement) | null;
 }): ReactElement {
-  return <Result held={useHeld(store)} show={show} onAgain={onAgain} words={words} />;
+  return <Result held={useHeld(store)} show={show} onAgain={onAgain} beside={beside} />;
+}
+
+/** A queue, with the dataset's state read beside it: what is known of it decides whether a proposal can be
+ * accepted. */
+function QueueOf({ answer, asOf, store, onAccept }: { readonly answer: Queued; readonly asOf: boolean; readonly store: Store<ReadOutcome<State>>; readonly onAccept: (proposal: OpenProposal) => void }): ReactElement {
+  const held = useHeld(store);
+  return <Queue answer={answer} asOf={asOf} beside={held.kind === "ok" ? held.value : held.kind === "pending" ? "pending" : null} onAccept={onAccept} />;
 }
 
 /** What the standing line says of one read (keyed as the read is, so that no earlier answer is held here). */
@@ -233,7 +248,8 @@ type Place =
       readonly main: Store<ReadOutcome<Queued>>;
       readonly beside: Store<ReadOutcome<State>>;
     }
-  | { readonly at: "draft"; readonly dataset: DatasetId; readonly name: ServerText; readonly session: OpenSession; readonly main: Store<ReadOutcome<Listing>> };
+  | { readonly at: "draft"; readonly dataset: DatasetId; readonly name: ServerText; readonly session: OpenSession; readonly main: Store<ReadOutcome<Listing>> }
+  | { readonly at: "accept"; readonly dataset: DatasetId; readonly name: ServerText; readonly proposal: OpenProposal; readonly main: Store<ReadOutcome<ReadAnswer<"accept_preview">>> };
 
 const toList = (): Place => ({ at: "list", main: loader(readDatasets) });
 const toDataset = (dataset: DatasetId, name: ServerText): Place => ({ at: "dataset", dataset, name, main: loader(() => readDataset(dataset)) });
@@ -247,47 +263,41 @@ const toQueue = (dataset: DatasetId, name: ServerText, release: ReleaseLabel | n
 });
 
 const toDraft = (dataset: DatasetId, name: ServerText, session: OpenSession): Place => ({ at: "draft", dataset, name, session, main: loader(() => readChanges(session)) });
+const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
 
-/** The place, its read made anew. */
-function mainAnew(place: Place): Place {
+/** The place, its reads made anew. */
+function anew(place: Place): Place {
   switch (place.at) {
     case "list":
       return toList();
     case "dataset":
       return toDataset(place.dataset, place.name);
     case "queue":
-      return { ...toQueue(place.dataset, place.name, place.release), beside: place.beside };
+      return toQueue(place.dataset, place.name, place.release);
     case "draft":
       return toDraft(place.dataset, place.name, place.session);
+    case "accept":
+      return toAccept(place.dataset, place.name, place.proposal);
   }
 }
 
-/** The place, its session's read made anew. */
-function besideAnew(place: Place): Place {
-  return place.at === "queue" ? { ...place, beside: loader(() => readDataset(place.dataset)) } : place;
-}
-
-/** The place, the keys of its reads (`main`'s, `beside`'s and the last one given out), and whose heading
- * takes the focus as it is mounted: none at first, since nobody pressed anything here. */
+/** The place, the keys of its reads (`main`'s and `beside`'s, the last one given out), and whether its heading
+ * takes the focus as it is mounted: not at first, since nobody pressed anything here. */
 interface Reading {
   readonly place: Place;
   readonly main: number;
   readonly beside: number;
-  readonly last: number;
-  readonly taken: "main" | "beside" | null;
+  readonly taken: boolean;
 }
 
 /** The screens. */
 export function Curation(): ReactElement {
-  const [{ place, main, beside, taken }, setReading] = useState((): Reading => ({ place: toList(), main: 0, beside: 1, last: 1, taken: null }));
+  const [{ place, main, beside, taken }, setReading] = useState((): Reading => ({ place: toList(), main: 0, beside: 1, taken: false }));
   const go = (to: Place): void => {
-    setReading(({ last }) => ({ place: to, main: last + 1, beside: last + 2, last: last + 2, taken: "main" }));
+    setReading(({ beside: last }) => ({ place: to, main: last + 1, beside: last + 2, taken: true }));
   };
-  const mainAgain = (): void => {
-    setReading((before) => ({ ...before, place: mainAnew(before.place), main: before.last + 1, last: before.last + 1, taken: "main" }));
-  };
-  const besideAgain = (): void => {
-    setReading((before) => ({ ...before, place: besideAnew(before.place), beside: before.last + 1, last: before.last + 1, taken: "beside" }));
+  const again = (): void => {
+    go(anew(place));
   };
   const all = (
     <button
@@ -318,7 +328,7 @@ export function Curation(): ReactElement {
       {place.at === "list" ? (
         <section className="curation" aria-label="datasets">
           <div className="head">
-            <Heading key={keyOf(main)} level={2} taken={taken === "main"}>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
               {WORDS.datasets}
             </Heading>
           </div>
@@ -333,14 +343,14 @@ export function Curation(): ReactElement {
                 }}
               />
             )}
-            onAgain={mainAgain}
+            onAgain={again}
           />
         </section>
       ) : place.at === "dataset" ? (
         <section className="curation" aria-label="dataset">
           <div className="head">
             <p>{all}</p>
-            <Heading key={keyOf(main)} level={2} taken={taken === "main"}>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
               {WORDS.dataset} <Lined value={place.name} whole />
             </Heading>
           </div>
@@ -361,7 +371,7 @@ export function Curation(): ReactElement {
                 }}
               />
             )}
-            onAgain={mainAgain}
+            onAgain={again}
           />
         </section>
       ) : place.at === "draft" ? (
@@ -378,11 +388,52 @@ export function Curation(): ReactElement {
                 {WORDS.toDataset}
               </button>
             </p>
-            <Heading key={keyOf(main)} level={2} taken={taken === "main"}>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
               {WORDS.changes} <Num value={place.session.session} /> {WORDS.changesOf} <Lined value={place.name} whole />
             </Heading>
           </div>
-          <Read key={keyOf(main)} store={place.main} show={(listing) => <Changes listing={listing} />} onAgain={mainAgain} />
+          <Read key={keyOf(main)} store={place.main} show={(listing) => <Changes listing={listing} />} onAgain={again} />
+        </section>
+      ) : place.at === "accept" ? (
+        <section className="curation" aria-label="what accepting a proposal would change">
+          <div className="head">
+            <p>
+              {all}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              >
+                {WORDS.toDataset}
+              </button>{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(toQueue(place.dataset, place.name, null));
+                }}
+              >
+                {WORDS.toQueue}
+              </button>
+            </p>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
+              {WORDS.accept} <Num value={place.proposal.id} /> {WORDS.acceptOf} <Lined value={place.name} whole />
+            </Heading>
+          </div>
+          <Read
+            key={keyOf(main)}
+            store={place.main}
+            show={(preview) => (
+              <Accept
+                preview={preview}
+                onCancel={() => {
+                  go(toQueue(place.dataset, place.name, null));
+                }}
+              />
+            )}
+            onAgain={again}
+            beside={(status) => <Refused busy={status === 503} />}
+          />
         </section>
       ) : (
         <section className="curation" aria-label="curation queue">
@@ -398,7 +449,7 @@ export function Curation(): ReactElement {
                 {WORDS.toDataset}
               </button>
             </p>
-            <Heading key={keyOf(main)} level={2} taken={taken === "main"}>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
               {WORDS.queue} <Lined value={place.name} whole />
               {place.release === null ? null : (
                 <>
@@ -410,14 +461,26 @@ export function Curation(): ReactElement {
           </div>
           <div className="beside">
             <div className="head">
-              <Heading key={keyOf(beside)} level={3} taken={taken === "beside"}>
-                {WORDS.session}
-              </Heading>
+              <h3>{WORDS.session}</h3>
             </div>
             <p>{WORDS.beside}</p>
-            <Read key={keyOf(beside)} store={place.beside} show={(state) => <Session state={state} />} onAgain={besideAgain} words={WORDS.sessionAgain} />
+            <Read key={keyOf(beside)} store={place.beside} show={(state) => <Session state={state} />} onAgain={null} />
           </div>
-          <Read key={keyOf(main)} store={place.main} show={(answer) => <Queue answer={answer} asOf={place.release !== null} />} onAgain={mainAgain} />
+          <Read
+            key={keyOf(main)}
+            store={place.main}
+            show={(answer) => (
+              <QueueOf
+                answer={answer}
+                asOf={place.release !== null}
+                store={place.beside}
+                onAccept={(proposal) => {
+                  go(toAccept(place.dataset, place.name, proposal));
+                }}
+              />
+            )}
+            onAgain={again}
+          />
         </section>
       )}
     </>

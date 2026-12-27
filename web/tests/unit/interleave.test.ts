@@ -13,14 +13,14 @@
  * check (an `await` between them) fails here.
  *
  * Also (n8): a 2xx answer's body given to a caller is the decoded root itself (identity: a later
- * provenance tag keyed on it holds), but `open`'s, given without its handle; and the idle lock
- * before each operation sends nothing.
+ * provenance tag keyed on it holds), and an opening's is not given at all; and the idle lock before each
+ * operation sends nothing.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import { holds } from "./holds";
+import { hold, holds, stateOf } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -31,7 +31,10 @@ const MANIFEST = `sha256:${"c".repeat(64)}`;
 const STATE = `{"dataset":"d","latest":2,"labels":[{"label":2,"manifest":"${MANIFEST}","status":"published"}],"session":{"session":7,"base":"${MANIFEST}","draft":"${DRAFT}","opened_by":"operator:Ada"}}`;
 const QUEUE = `{"dataset":"d","release":"${MANIFEST}","label":2,"fields":[],"undeclared":[],"proposals":[{"id":4,"descriptor":"t","pointer":"/label","value":"T","remove":false,"proposer":"agent:x","at":"2026-01-01T00:00:00Z","release":"${MANIFEST}","stale":false,"accepted_in_draft":false}],"notes":[],"truncated":0}`;
 
-/** What the session's draft changes: nothing yet, of the draft `open` gives. */
+/** What accepting the queue's one proposal would change: nothing. */
+const PREVIEW = `{"dataset":"d","session":7,"draft":"${DRAFT}","proposal":{"id":4,"descriptor":"t","pointer":"/label","value":"T","remove":false,"proposer":"agent:x","at":"2026-01-01T00:00:00Z","release":"${MANIFEST}","stale":false,"accepted_in_draft":false},"state":"${MANIFEST}","content":"${DRAFT_2}","edits_content":"${MANIFEST}","changes":[],"rebuilds":[],"statistics":[],"report_may_change":false,"other_may_change":false,"no_longer_accepted":[],"accepted_again":[]}`;
+
+/** What the session's draft changes: nothing yet. */
 const LISTING = `{"dataset":"d","session":7,"base":"${MANIFEST}","draft":"${DRAFT}","state":"${DRAFT_2}","start":0,"total":0,"accepted_total":0,"changes":[],"accepted":[],"cells":[],"statistics":[],"report":false,"other":false}`;
 
 function text(status: number, body: string): Response {
@@ -81,9 +84,11 @@ function server(request: Request): Response {
     case "GET /operator/csrf":
       return json(200, { csrf: CSRF });
     case "POST /operator/datasets/d/session/open":
-      return json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: HANDLE });
+      return json(200, { dataset: "d", session: 7, base: MANIFEST, draft: MANIFEST, handle: HANDLE });
     case "POST /operator/datasets/d/session/change":
-      return json(200, { dataset: "d", draft: DRAFT_2 });
+      return json(200, { dataset: "d", session: 7, draft: DRAFT_2, changes: [], accepted: [4], edits_content: MANIFEST });
+    case `GET /operator/datasets/d/session/proposals/4?draft=${encodeURIComponent(DRAFT)}`:
+      return text(200, PREVIEW);
     case "POST /operator/datasets/d/session/publish":
       return json(200, { dataset: "d", label: 2 });
     case "POST /operator/datasets/d/session/discard":
@@ -181,7 +186,7 @@ interface Plan {
 
 const OPERATIONS: Readonly<Record<Operation, Plan>> = {
   unlock: { key: "GET /operator/csrf", session: false, run: (client) => client.unlock(TOKEN, "Ada") },
-  open: { key: "POST /operator/datasets/d/session/open", session: false, run: (client) => client.open("d") },
+  open: { key: "POST /operator/datasets/d/session/open", session: false, prepare: (client) => stateOf(client, "d", MANIFEST), run: (client, node) => client.open(node) },
   change: { key: "POST /operator/datasets/d/session/change", session: true, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
   publish: { key: "POST /operator/datasets/d/session/publish", session: true, run: (client) => client.publish("d") },
   discard: {
@@ -206,7 +211,7 @@ const OPERATIONS: Readonly<Record<Operation, Plan>> = {
   acceptProposal: {
     key: "POST /operator/datasets/d/session/change",
     session: true,
-    prepare: async (client) => pick(await client.queue("d"), "proposals", 0),
+    prepare: async (client) => pick(await client.preview(pick(await client.queue("d"), "proposals", 0))),
     run: (client, node) => client.acceptProposal(node),
   },
   queueAt: {
@@ -216,6 +221,9 @@ const OPERATIONS: Readonly<Record<Operation, Plan>> = {
     run: (client, node) => client.queueAt(node),
   },
 };
+
+/** The session a case's client holds. */
+const holdOne = (client: Curator): Promise<void> => hold(client, "d", { session: 7, base: MANIFEST, draft: DRAFT }, HANDLE);
 
 const LOCKS: readonly Lock[] = ["forget", "pagehide", "idle", "401"];
 
@@ -237,7 +245,7 @@ async function trial(operation: Operation, lock: Lock, timing: number | "before"
     await client.unlock(TOKEN, "Ada");
   }
   if (plan.session) {
-    await client.open("d");
+    await holdOne(client);
   }
   const node = plan.prepare === undefined ? null : await plan.prepare(client);
   let other: Promise<unknown> = Promise.resolve();
@@ -309,13 +317,13 @@ describe("a lock against a late answer, at every timing", () => {
     answer = server;
     const { client } = rig();
     await client.unlock(TOKEN, "Ada");
-    expect((await client.open("d")).kind).toBe("answer");
+    expect((await client.open(await stateOf(client, "d", MANIFEST))).kind).toBe("done");
     expect([client.view().locked, await holds(client, "d")]).toEqual([false, true]);
   });
 });
 
 describe("what a caller is given (n8)", () => {
-  it("a 2xx body is the decoded root itself; open's is that root without its handle", async () => {
+  it("a 2xx body is the decoded root itself; an opening's is not given", async () => {
     vi.resetModules();
     const parse = vi.spyOn(JSON, "parse");
     try {
@@ -334,10 +342,7 @@ describe("what a caller is given (n8)", () => {
         expect(outcome.kind, name).toBe("answer");
         expect(outcome.kind === "answer" && outcome.body === roots().at(-1), name).toBe(true);
       }
-      const opened = await client.open("d");
-      const root = roots().at(-1);
-      expect(opened.kind === "answer" && opened.body !== root && Object.isFrozen(opened.body)).toBe(true);
-      expect(opened.kind === "answer" ? Object.keys(opened.body ?? {}) : []).toEqual(["dataset", "session", "base", "draft"]);
+      expect(await client.open(await stateOf(client, "d", MANIFEST))).toEqual({ kind: "done" });
       const changed = await client.change("d", [{ op: "confirm", descriptor: "t" }]);
       expect(changed.kind === "answer" && changed.body === roots().at(-1)).toBe(true);
     } finally {
@@ -351,7 +356,7 @@ describe("what a caller is given (n8)", () => {
     await client.unlock(TOKEN, "Ada");
     const plan = OPERATIONS[operation as Operation];
     if (plan.session) {
-      await client.open("d");
+      await holdOne(client);
     }
     const node = plan.prepare === undefined ? null : await plan.prepare(client);
     idle();
@@ -369,10 +374,11 @@ describe("what a caller is given (n8)", () => {
     let wall = 1_800_000_000_000;
     const client = createCurator({ wall: () => wall, monotonic: () => 0 }, { set: () => 0, clear: () => undefined });
     await client.unlock(TOKEN, "Ada");
+    const state = await stateOf(client, "d", MANIFEST);
     wall += IDLE_LIMIT_MS;
     const before = requests.length;
-    const run = { datasets: () => client.datasets(), dataset: () => client.dataset("d"), queue: () => client.queue("d"), open: () => client.open("d"), withdraw: () => client.withdraw("d", MANIFEST) }[operation];
-    expect(await run()).toEqual({ kind: "locked", reason: "idle" });
+    const run = { datasets: () => client.datasets(), dataset: () => client.dataset("d"), queue: () => client.queue("d"), open: () => client.open(state), withdraw: () => client.withdraw("d", MANIFEST) }[operation];
+    expect(await run()).toEqual(operation === "open" ? { kind: "unsent", why: "locked" } : { kind: "locked", reason: "idle" });
     expect(requests.length).toBe(before);
   });
 });

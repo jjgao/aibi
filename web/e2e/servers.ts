@@ -18,7 +18,7 @@ export interface Served {
 }
 
 /** A write whose server a test kills under it. */
-export type Falls = "reject" | "take_over" | "discard";
+export type Falls = "reject" | "take_over" | "discard" | "open" | "accept";
 
 export interface Servers {
   /** Each build's server: its origin (`http://127.0.0.1:<port>`) and its bundle directory. */
@@ -28,8 +28,9 @@ export interface Servers {
   readonly limits: Record<Bundle, Served>;
   /** The end-to-end build's server that the matrix kills (its process id). */
   readonly mortal: Served & { readonly pid: number };
-  /** The production build's servers that the tests of the writes kill (D464, D465), one for each write: the
-   * first holds the dataset `rejects` alone, the others `sessions`. */
+  /** The production build's servers that the tests of the writes kill (D464, D465, D467), one for each write,
+   * each with one dataset: `rejects` for the first, `sessions` for a take-over and a discard, `accepts` for an
+   * opening and an accept. */
   readonly falls: Readonly<Record<Falls, Served & { readonly pid: number }>>;
   /** The other site's port; its pages are at `http://localhost:<port>` (another site than
    * `127.0.0.1`) and at `http://127.0.0.1:<port>` (the same site, another origin). */

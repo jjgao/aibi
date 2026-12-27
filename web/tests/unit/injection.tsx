@@ -7,7 +7,8 @@
  * unsafe code point in any text node, and the code points D312 leaves raw ("raw by D312": the
  * default-ignorable code points that are neither a control nor `Cf`, assigned and unassigned, the
  * space separators but U+0020, U+2800) rendered raw, so that a change to D312 shows up as a change
- * here. Each screen PR runs `injectionProblems` over its positions, as part of its D427 rows.
+ * here (but in a write's confirmation, whose exact form escapes them: D467, `layout.test.tsx`). Each
+ * screen PR runs `injectionProblems` over its positions, as part of its D427 rows.
  *
  * `leafSweep` covers a component's positions by construction (m8 of #121 round 1): it walks the data
  * a component is given, finds every `ServerText` in it, and replaces each in turn by every row of

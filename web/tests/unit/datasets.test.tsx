@@ -32,8 +32,8 @@ type State = (typeof STATES)[number];
 const latestWords = (state: State): string => (state.latest === null ? "No published release." : `Latest published release: @${String(state.latest)}`);
 const sessionWords = (state: State): string =>
   state.session === null ? "No open session." : "Open session 5, opened by operator:Ada Lovelace. Imports into this dataset and withdrawals of its releases wait until the session ends.";
-/** What a dataset's own state offers of its session, one this page does not hold (D465): nothing where none is open. */
-const actsWords = (state: State): string => (state.session === null ? "" : `What the draft changes Take over the session of the dataset ${state.dataset}…`);
+/** What a dataset's own state offers of its session, one this page does not hold (D465), or, where none is open, one from its latest release (D467). */
+const actsWords = (state: State): string => (state.session === null ? (state.latest === null ? "" : `Open a curation session on the dataset ${state.dataset}…`) : `What the draft changes Take over the session of the dataset ${state.dataset}…`);
 const releaseWords = (state: State, offers: boolean): string =>
   state.labels.length === 0
     ? "No release."

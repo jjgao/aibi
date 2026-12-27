@@ -20,7 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Curator, LockReason, Outcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import type { OpenSession, ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
+import type { OpenProposal, OpenSession, ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
+import { hold, type Shown } from "./holds";
 import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
@@ -51,10 +52,13 @@ const QUEUE = fixture("/operator/datasets/d/queue");
 const DATASETS = fixture("/operator/datasets");
 const DRAFT = (JSON.parse(STATE) as { session: { draft: string } }).session.draft;
 const CHANGES = fixture(`/operator/datasets/d/session/changes?draft=${DRAFT}`);
+const PREVIEW = fixture(`/operator/datasets/d/session/proposals/2?draft=${DRAFT}`);
 const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
+const HANDLE = `ses_${"h".repeat(43)}`;
+
 /** Each operation's own 200 body. */
-const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES };
+const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW };
 
 // ---------------------------------------------------------------------------------------------
 // The page: its modules, loaded afresh for each test (the client is a module's one).
@@ -125,7 +129,7 @@ async function given(outcome: (loaded: { readonly decode: (text: string) => Json
   vi.resetModules();
   const held: Outcome[] = [];
   const read = (): Promise<Outcome> => (held[0] === undefined ? Promise.reject(new Error("no outcome")) : Promise.resolve(held[0]));
-  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read } }));
+  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read } }));
   const loaded = await load();
   held.push(outcome({ decode: (body) => loaded.decoder.decode(body) }));
   return loaded;
@@ -148,7 +152,7 @@ function ok<T>(outcome: ReadOutcome<T>): T {
   return outcome.value;
 }
 
-/** The five reads, by name: each with its operation and a call of it from a fresh page. */
+/** The six reads, by name: each with its operation and a call of it from a fresh page. */
 const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readonly url: string; readonly call: (loaded: Page) => Promise<ReadOutcome<unknown>> }>> = {
   readDatasets: { operation: "datasets", url: "/operator/datasets", call: ({ reads }) => reads.readDatasets() },
   readDataset: { operation: "dataset_state", url: "/operator/datasets/d", call: async (loaded) => loaded.reads.readDataset(await idOf(loaded)) },
@@ -171,6 +175,20 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       sent = [];
       const session = state.kind === "ok" && "session" in state.value ? state.value.session : undefined;
       return loaded.reads.readChanges(session as OpenSession);
+    },
+  },
+  readPreview: {
+    operation: "accept_preview",
+    url: `/operator/datasets/d/session/proposals/2?draft=${encodeURIComponent(DRAFT)}`,
+    call: async (loaded) => {
+      const queue = await loaded.reads.readQueue(await idOf(loaded));
+      // It is asked in the session the page holds, at its draft.
+      if ("operator" in loaded) {
+        await hold(loaded.operator as Curator, "d", (JSON.parse(STATE) as { session: Shown }).session, HANDLE);
+      }
+      sent = [];
+      const proposal = queue.kind === "ok" && "proposals" in queue.value ? queue.value.proposals[0] : undefined;
+      return loaded.reads.readPreview(proposal as OpenProposal);
     },
   },
 };
@@ -250,7 +268,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
   type What = Extract<Outcome, { readonly kind: "invalid" }>["what"];
   const LOCKS: Readonly<Record<LockReason, true>> = { start: true, forgotten: true, idle: true, token: true, failures: true, page: true, restored: true };
   const REASONS: Readonly<Record<Reason, true>> = { network: true, aborted: true, interrupted: true, tooLarge: true, notJson: true, notUtf8: true, undecodable: true, failed: true, stale: true };
-  const WHATS: Readonly<Record<What, true>> = { token: true, name: true, dataset: true, manifest: true, edits: true, session: true, node: true, origin: true, stale: true, member: true, id: true };
+  const WHATS: Readonly<Record<What, true>> = { token: true, name: true, dataset: true, manifest: true, edits: true, session: true, node: true, origin: true, stale: true, member: true, id: true, busy: true };
   /** How each kind of the client's outcomes but an answer and a refusal comes to a screen. */
   const KINDS: Readonly<Record<Exclude<Outcome["kind"], "answer" | "refused">, readonly (readonly [Outcome, ReadOutcome<never>])[]>> = {
     locked: (Object.keys(LOCKS) as LockReason[]).map((reason) => [{ kind: "locked", reason }, { kind: "locked", reason }]),
@@ -305,7 +323,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
       }
     }
     expect(wrong).toEqual([]);
-    expect(judged).toBe(11 * 24);
+    expect(judged).toBe(12 * 24);
   });
 
   it.each([
@@ -369,6 +387,8 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     "dataset_state ": "origin",
     "queue ": "origin",
     "session_changes ": "origin",
+    "accept_preview ": "origin",
+    "accept_preview proposal": "origin",
   };
 
   it.each([
@@ -377,6 +397,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     ["readQueue", 0, 3],
     ["readQueueAt", 0, 3],
     ["readChanges", 0, 2],
+    ["readPreview", 0, 2],
   ])("every object of %s's answer: %i sent, %i of another origin, every other no node", async (name, ok_, origin) => {
     const loaded = await page();
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
@@ -505,7 +526,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
 });
 
 describe("nothing the seam exports writes (D462)", () => {
-  it("its run-time exports are five reads and the words' door, and every read, called, sends GETs alone", async () => {
+  it("its run-time exports are six reads and the words' door, and every read, called, sends GETs alone", async () => {
     const loaded = await page();
     expect(Object.keys(loaded.reads).sort()).toEqual([...NAMES, "wordOf"].sort());
     const urls = new Set<string>();

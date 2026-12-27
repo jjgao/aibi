@@ -12,6 +12,26 @@ import { Line } from "./Focus";
 
 /** What is said of a write once the page has locked, by its operation and its state: fixed. */
 export const TOLD = {
+  open: {
+    interrupted:
+      "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+    unknown:
+      "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+    done: "An opening sent before this page locked was made: the session is open. The lock ended this page's hold: to go on with the session, take it over.",
+    refused: "The server refused an opening of a session sent before this page locked, so none was opened.",
+    gone: "The server refused an opening of a session sent before this page locked, so none was opened: the latest release was no longer the one this page showed.",
+    "not-made": "No session was opened: the server refused this page's request before it did anything.",
+    unsent: "An opening of a session was not sent: this page locked first.",
+  },
+  accept: {
+    interrupted: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, take the session over, and read what the draft changes.",
+    unknown: "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again, take the session over, and read what the draft changes.",
+    done: "An accept of a proposal sent before this page locked was made: the draft holds it. The lock ended this page's hold: to go on with the session, take it over.",
+    refused: "The server refused an accept of a proposal sent before this page locked, so it was not made and the draft was left as it was.",
+    gone: "The server refused an accept of a proposal sent before this page locked, so it was not made: the session, its draft or the proposal was no longer as this page showed it, or no session was open.",
+    "not-made": "An accept of a proposal was not made: the server refused this page's request before it did anything.",
+    unsent: "An accept of a proposal was not sent: this page locked first.",
+  },
   reject: {
     interrupted: "A rejection was being sent when this page locked. Nothing is known of it: after unlocking, read the queue again.",
     unknown: "Nothing is known of a rejection sent before this page locked: after unlocking, read the queue again.",

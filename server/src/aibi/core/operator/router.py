@@ -26,15 +26,17 @@ a change the edits that were shown, compared here before the slot is taken, and 
 draft the operator was shown, which the store compares under the session's slot (D415): a browser's
 must (request protection's record says whether a browser sent it, ``classify``), and a client that
 is not a browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the
-``state`` its changes were listed at, which a CLI's may leave out (D465), and a browser's re-import
-the manifest of the release it was shown as the latest (``expected``), which the importer compares
-under the dataset's slot, before anything of the source is read (D470). Each is one synchronous
-request whose service call runs in a worker thread, which a dropped connection does not cancel. A
-body is a JSON object (``{}`` when empty), received within the deadlines of an upload (below, its
-length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker
-thread, so that parsing a large body never holds up the event loop, and never by the framework; a
-body refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422
-with its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
+``state`` its changes were listed at (D465), its opening of a session the ``release`` it was shown
+as the latest, its accept the ``content`` it was shown and the ``state`` it was shown at (D467), and
+its re-import the manifest of the release it was shown as the latest (``expected``, D470), each of
+which a CLI's may leave out; the importer compares the last under the dataset's slot, before
+anything of the source is read. Each is one synchronous request whose service call runs in a worker
+thread, which a dropped connection does not cancel. A body is a JSON object (``{}`` when empty),
+received within the deadlines of an upload (below, its length at most ``max_body_bytes`` when it
+declares none) and read by ``load_request`` in a worker thread, so that parsing a large body never
+holds up the event loop, and never by the framework; a body refused, or one whose stored text holds
+a secret's shape (``stored_secrets``), is answered 422 with its refusals. The service functions
+raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
@@ -276,6 +278,22 @@ def _by_a_browser(request: Request) -> bool:
     """Whether a browser sent it, as request protection's record says; so taken without one."""
     found = classified(request.scope)
     return found is None or found.browser
+
+
+def _unnamed(path: str) -> Refusal:
+    """The refusal of a browser's accept that does not name the content it was shown, or the
+    session's state it was shown at (D467)."""
+    return Refusal(
+        code=RefusalCode.INVALID_VALUE,
+        path=path,
+        message=[
+            text(
+                "A browser's accept names the content of the proposal it was shown, and the "
+                "session's state it was shown at (GET "
+                "/operator/datasets/<dataset>/session/proposals/<proposal>)"
+            )
+        ],
+    )
 
 
 def _json(output: Output) -> Response:
@@ -850,6 +868,12 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, OPEN_BODY)
         if isinstance(body, Response):
             return body
+        if body.release is None and _by_a_browser(request):
+            raise StoreRefused(
+                RefusalCode.INVALID_VALUE,
+                "A browser's opening of a session names the release it was shown as the latest "
+                "(GET /operator/datasets/<dataset>)",
+            )
         opening = partial(sessions.open_session, store, dataset, by, release=body.release)
         opened = await run_known(dataset, opening)
         return _json(_opened(dataset, opened))
@@ -882,6 +906,11 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, CHANGE_BODY)
         if isinstance(body, Response):
             return body
+        accepts = [(at, edit) for at, edit in enumerate(body.edits) if isinstance(edit, Accept)]
+        unnamed = [f"/edits/{at}/content" for at, edit in accepts if edit.content is None]
+        unnamed += ["/state"] if accepts and body.state is None else []
+        if unnamed and _by_a_browser(request):
+            raise EditRefused([_unnamed(path) for path in unnamed])
         return _json(await run_known(dataset, partial(changing, dataset, body, by)))
 
     @router.post(

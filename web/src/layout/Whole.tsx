@@ -1,7 +1,7 @@
 /**
  * A text or a JSON value shown whole (D464): what a write would assert, replace or remove, before the
  * person confirms it. The one exception to R01's cut, R98's bounds and D312's: nothing of it is cut or
- * dropped (the form `exact`: what D312 keeps raw stays raw, D464) and nothing is said to be left out,
+ * dropped (the form `exact`, which escapes what may not be drawn too, D467; a line says so where it has) and nothing is said to be left out,
  * because `wholeText` and `wholeJson` (`src/api/text.tsx`) give no `Whole` of a value over their bounds,
  * and such a write is not offered.
  *
@@ -22,6 +22,12 @@ import { Tree } from "./Json";
 /** The words around a box that scrolls: fixed. */
 export const WORDS = { long: "Long:", all: "All of it is in this box, which scrolls." } as const;
 
+/** The line above a value with a character that is shown as an escape (D467): fixed. */
+export const ESCAPED = {
+  text: "This text has characters that may not be drawn, or may look like others. They are shown as escapes here.",
+  json: "This value has characters that may not be drawn, or may look like others. They are shown as escapes here.",
+} as const;
+
 /** The names of a box, by what stands in it: fixed. */
 export const BOXES = {
   value: "the whole value, in a box that scrolls",
@@ -40,8 +46,10 @@ export function Whole({ value, box, apart = false }: { readonly value: Held; rea
     ) : (
       <Lined value={shown.text} exact />
     );
+  const note = shown.escaped ? <p className="note">{ESCAPED[shown.kind]}</p> : null;
   return shown.long ? (
     <div className="whole">
+      {note}
       <p className="size">
         {WORDS.long} <WholeSize whole={value} />. {WORDS.all}
       </p>
@@ -50,6 +58,9 @@ export function Whole({ value, box, apart = false }: { readonly value: Held; rea
       </div>
     </div>
   ) : (
-    all
+    <>
+      {note}
+      {all}
+    </>
   );
 }

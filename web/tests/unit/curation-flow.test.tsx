@@ -16,6 +16,7 @@ import { operator } from "../../src/api/operator";
 import { readDatasets } from "../../src/api/reads";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
+import { acceptedJson, answers, digest, previewOf, proposalOf, queueOf, stateJson } from "./session-support";
 import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
@@ -49,20 +50,18 @@ describe("where the person goes", () => {
     expect(asked()).toEqual([`GET ${DATASET}`]);
     await press(shown.container, "Queue");
     expect([at(), asked().sort()]).toEqual(["Curation queue of d", [`GET ${DATASET}`, `GET ${QUEUE}`]]);
-    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Read the session again", "Reject proposal 2…", "Read again"]);
+    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Reject proposal 2…", "Read again"]);
     expect(bare(shown.words())).not.toContain(bare("This queue is as of a release you chose."));
-    // Each of the two reads is asked again alone.
-    await press(shown.container, "Read the session again");
-    expect(asked()).toEqual([`GET ${DATASET}`]);
+    // One press asks for both again (D467).
     await press(shown.container, "Read again");
-    expect(asked()).toEqual([`GET ${QUEUE}`]);
+    expect(asked().sort()).toEqual([`GET ${DATASET}`, `GET ${QUEUE}`]);
     await press(shown.container, "This dataset");
     expect([at(), asked()]).toEqual(["Dataset d", [`GET ${DATASET}`]]);
     await press(shown.container, "Queue as of release @2");
     expect([at(), asked().sort()]).toEqual(["Curation queue of d, as of release @2", [`GET ${DATASET}`, `GET ${AT}`]]);
     expect(bare(shown.words())).toContain(bare("This queue is as of a release you chose."));
     await press(shown.container, "Read again");
-    expect(asked()).toEqual([`GET ${AT}`]);
+    expect(asked().sort()).toEqual([`GET ${DATASET}`, `GET ${AT}`]);
     await press(shown.container, "This dataset");
     expect([at(), asked()]).toEqual(["Dataset d", [`GET ${DATASET}`]]);
     await press(shown.container, "What the draft changes");
@@ -234,13 +233,13 @@ describe("where the person goes", () => {
       });
       expect(count(shown.words(), "No answer came within 45 seconds. Nothing is known of this read.")).toBe(2);
       expect(page.sent).toHaveLength(2);
-      // Both places of the tab's queue are taken: another read is not sent.
+      // Both places of the tab's queue are taken: no other read is sent.
       await act(async () => {
         buttons(shown.container, "Read again")[0]?.click();
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(page.sent).toHaveLength(2);
-      expect(count(shown.words(), PENDING)).toBe(1);
+      expect(count(shown.words(), PENDING)).toBe(2);
     } finally {
       vi.useRealTimers();
     }
@@ -255,6 +254,45 @@ describe("where the person goes", () => {
     expect(page.sent.map(({ url }) => url).filter((url) => url === QUEUE)).toHaveLength(1);
     expect(bare(again.words())).toContain(SHOWN);
     expect(bare(again.words())).toContain(SESSION);
+    page.end();
+  });
+
+  it("from no session to two proposals accepted: each press, what it asks, and that a place asked for shows its confirmation at once, one press from sending it (D467)", async () => {
+    const page = server();
+    const sent = (): string[] => page.sent.splice(0).map(({ url, method }) => `${method} ${decodeURIComponent(url).replace("/operator/datasets/orchard", "")}`);
+    const shown = await opened();
+    const given = answers(page);
+    given.queue = () => reply(200, JSON.stringify(queueOf(proposalOf(), proposalOf({ id: 42 }))));
+    given.state = () => reply(200, stateJson({ session: null }));
+    const go = async (words: string): Promise<string[]> => {
+      const [button] = [...shown.container.querySelectorAll("button")].filter((one) => bare(one.textContent) === bare(words));
+      await press(shown.container, button?.textContent ?? `no ${words}`);
+      return sent();
+    };
+    await go("Read again");
+    expect(await go("Open orchard")).toEqual(["GET "]);
+    expect(await go("Open a curation session on the dataset orchard…")).toEqual([]);
+    expect(await go("Open the session")).toEqual(["POST /session/open"]);
+    let draft = digest("a");
+    given.state = () => reply(200, stateJson({ session: { session: 4, base: digest("a"), draft, opened_by: "operator:Ada" } }));
+    expect(await go("Read the dataset again")).toEqual(["GET "]);
+    expect(bare(shown.words())).toContain(bare("This page holds this session."));
+    expect(bare(shown.words())).toContain(bare("To accept a proposal into its draft, go to the queue of the latest release."));
+    expect((await go("Queue")).sort()).toEqual(["GET ", "GET /queue"]);
+    for (const [id, next] of [
+      [41, digest("f")],
+      [42, digest("7")],
+    ] as const) {
+      const at = draft;
+      given.preview = () => reply(200, JSON.stringify(previewOf({ session: 4, draft: at, proposal: proposalOf({ id }) })));
+      given.change = () => reply(200, acceptedJson({ draft: next, accepted: [id] }));
+      expect(await go(`Accept proposal ${String(id)}…`)).toEqual([`GET /session/proposals/${String(id)}?draft=${at}`]);
+      expect(shown.container.querySelector(".curation h2")?.textContent.replace(/\s+/gu, " ")).toContain("Accept proposal");
+      expect(document.activeElement).toBe(shown.container.querySelector(".curation h2"));
+      expect(await go("Accept this proposal into the draft")).toEqual(["POST /session/change"]);
+      draft = next;
+      expect((await go("Read the queue again")).sort()).toEqual(["GET ", "GET /queue"]);
+    }
     page.end();
   });
 

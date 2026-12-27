@@ -1,20 +1,20 @@
 /**
- * The operator screens' write seam (D464, D465), beside `reads.ts`: what a write would do, made to be shown
- * whole before it is sent (`prepareReject`, `prepareTakeOver`, `prepareDiscard`), the one way to send it
- * (`sendPrepared`), and what became of every
- * write this tab sent (`fates`). Its importers are named: the modules that offer a write
- * (`src/operator/Reject.tsx`, `Session.tsx`), the one that confirms it (`Sure.tsx`) and the two that tell its
- * fate (`Fate.tsx`, `LockedFate.tsx`), each of its own names alone (a lint row, the import-graph test). It gives
- * no client, no raw part of an answer and no number's or text's own characters.
+ * The operator screens' write seam (D464, D465, D467), beside `reads.ts`: what a write would do, made to be shown
+ * whole before it is sent (`prepareReject`, `prepareOpen`, `prepareTakeOver`, `prepareDiscard`, `prepareAccept`),
+ * the one way to send it (`sendPrepared`), and what became of every write this tab sent (`fates`). Its importers
+ * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Accept.tsx`),
+ * the one that confirms it (`Sure.tsx`) and the two that tell its fate (`Fate.tsx`, `LockedFate.tsx`), each of its
+ * own names alone (a lint row, the import-graph test). It gives no client, no raw part of an answer and no
+ * number's or text's own characters.
  *
  * **What a write shows.** A `Prepared` holds, in private fields, its request and its `groups`: every part of
  * what the write would do, the text and the values each a `Whole` (`text.tsx`), so that nothing of it is
  * cut. It is made here alone, from the nodes a read's walk made: a queue and a proposal of it, a dataset's
- * state and its session, or a listing of a draft's changes
+ * state and its session or its latest release, a listing of a draft's changes, or a preview of an accept
  * (`linkedOf`: a copy of one, or a proposal of another answer, is `node`). Where a part cannot be shown
- * whole, or all of a discard's are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`, `POINTS_MAX`),
- * there is no `Prepared` but `not-offered`, with why. What this holds, exactly: no write is sent but
- * one whose groups were given to the component that can send it; `tests/unit/sure.test.tsx` holds that
+ * whole, or all of a discard's or an accept's are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`,
+ * `POINTS_MAX`), there is no `Prepared` but `not-offered`, with why. What this holds, exactly: no write is sent
+ * but one whose groups were given to the component that can send it; `tests/unit/sure.test.tsx` holds that
  * component to show every item of every group before its button.
  *
  * **Sending.** One write at a time in the tab (`busy`, until the write's own end), a `Prepared` once and what
@@ -48,7 +48,7 @@ import type { JsonOut } from "./json";
 import { linkedOf } from "./link";
 import { listsAll } from "./numbers";
 import { operator } from "./operator";
-import { nodesAt } from "./provenance";
+import { latestOf, nodesAt } from "./provenance";
 import { type OpenSession, type ReadAnswer, wordOf } from "./reads";
 import { isWhole, kindOf, sizeOf, type Whole, wholeJson, wholeText } from "./text";
 import type { BoxedJson, BoxedRefusals } from "./typed";
@@ -60,14 +60,16 @@ type Queue = ReadAnswer<"queue">;
 type Proposal = Queue["proposals"][number];
 type State = ReadAnswer<"dataset_state">;
 type Listing = ReadAnswer<"session_changes">;
+type Preview = ReadAnswer<"accept_preview">;
 type Change = Listing["changes"][number];
 type Side = NonNullable<Change["before"]>;
 
-/** The bounds of what the confirmation of a discard shows (D465), over all its groups together: the changes
- * and the proposals accepted, the values of its JSON values (each list and map counted), and the code points
- * of its texts. Measured: at each bound Chromium shows the slowest confirmation tried within four seconds; at
- * twice the points, right-to-left letters and escapes by turns took it over six. The other writes show one
- * thing each, which `text.tsx` bounds. */
+/** The bounds of what the confirmation of a discard or an accept shows (D465, D467), over all its groups
+ * together: the changes and the proposals accepted (of an accept, the tables and the other proposals it names
+ * too), the values of its JSON values (each list and map counted), and the code points of its texts. Measured: at
+ * each bound Chromium shows the slowest confirmation tried within four seconds; at twice the points,
+ * right-to-left letters and escapes by turns took it over six. The other writes show one thing each, which
+ * `text.tsx` bounds. */
 export const CHANGES_MAX = 1_000;
 export const VALUES_MAX = 32_768;
 export const POINTS_MAX = 65_536;
@@ -98,10 +100,32 @@ export type Word =
   | "differs"
   | "same"
   | "takes-over"
-  | "ends";
+  | "ends"
+  | "opens"
+  | "readers"
+  | "removes-some"
+  | "curation-replaced"
+  | "curation-given"
+  | "holds-it"
+  | "evidence-not-written"
+  | "rebuilds"
+  | "no-rebuilds"
+  | "counts-again"
+  | "no-counts"
+  | "report-may"
+  | "report-same"
+  | "other-may"
+  | "other-same"
+  | "others-stay"
+  | "others-change"
+  | "accepts"
+  | "accepts-nothing"
+  | "asserts"
+  | "may-refuse";
 
-/** The two releases a change of a draft stands between, and what is said of a member in each. */
-type SideName = "base" | "draft";
+/** What a change of a draft stands between, and what is said of a member in each: the release its session was
+ * opened from and the draft, or the draft as it is now and as it would be once a proposal is accepted. */
+type SideName = "base" | "draft" | "now" | "after";
 type SideRole = `${SideName}-${"value" | "status" | "by" | "time" | "evidence" | "inferred" | "tombstone" | "tombstone-version"}`;
 
 /** One thing to be shown: a text or a value whole, a number of the server's, or a fixed word. */
@@ -124,11 +148,15 @@ export type Item =
         | "kind"
         | "cells"
         | "statistics"
+        | "table"
+        | "content"
+        | "edits-content"
+        | "state"
         | SideRole;
       readonly kind: "whole";
       readonly shown: Whole;
     }
-  | { readonly role: "label" | "number" | "session" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
+  | { readonly role: "label" | "latest" | "number" | "session" | "reopened" | "held-again" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
   | {
       readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect" | "happened" | "cells" | "statistics" | "report" | "other" | "entry" | SideRole;
       readonly kind: "word";
@@ -139,19 +167,20 @@ export type Item =
 
 /** The items of one part of a write, in the order they are read. */
 export interface Group {
-  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "consequence";
+  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "tables" | "others" | "names" | "consequence";
   readonly items: readonly Item[];
 }
 
-/** What a write is, and what of the server's its fate names beside the dataset: a rejection, its proposal. */
-export type About = { readonly operation: "reject"; readonly proposal: ServerNumber } | { readonly operation: Exclude<WriteOperation, "reject"> };
+/** What a write is, and what of the server's its fate names beside the dataset: a rejection's or an accept's
+ * proposal. */
+export type About = { readonly operation: "reject" | "accept"; readonly proposal: ServerNumber } | { readonly operation: Exclude<WriteOperation, "reject" | "accept"> };
 
 /** What a `Prepared` sends, and what its fate says of it: `of`, the boxed node it is of (a write is sent once
  * from one), and `node`, the decoded one the client is given. */
 interface Writing {
   readonly about: About;
   readonly dataset: ServerText;
-  readonly of: Proposal | OpenSession | Listing;
+  readonly of: Proposal | State | OpenSession | Listing | Preview;
   readonly node: JsonOut;
 }
 
@@ -193,15 +222,15 @@ class PreparedWrite {
     return this.#request.about.operation;
   }
 
-  /** The dataset and, of a rejection, the proposal it is of, for the confirmation's heading: the request's own,
-   * whatever is on the page beside it. */
+  /** The dataset and, of a rejection or an accept, the proposal it is of, for the confirmation's heading: the
+   * request's own, whatever is on the page beside it. */
   get dataset(): ServerText {
     return this.#request.dataset;
   }
 
   get proposal(): ServerNumber | null {
     const { about } = this.#request;
-    return about.operation === "reject" ? about.proposal : null;
+    return "proposal" in about ? about.proposal : null;
   }
 
   /** All of what must be shown. */
@@ -221,14 +250,18 @@ Object.freeze(PreparedWrite);
 
 export type Prepared = PreparedWrite;
 
-/** Why each write is not offered: a part of it cannot be shown whole, or all of a discard
- * is more than one confirmation shows, or not as many changes as the server counts (`not-whole`); the proposal is accepted
- * in the open draft, where the server refuses to reject it (`accepted`); one was sent from this
+/** Why each write is not offered: a part of it cannot be shown whole, or all of a discard or an accept is more
+ * than one confirmation shows, or a listing has not as many changes as the server counts (`not-whole`); the
+ * proposal is accepted in the open draft, where the server refuses both (`accepted`); one was sent from this
  * reading already (`spent`); the page holds no operator's name to record (`locked`); what it is of is not one
  * the walk made, or a proposal not one of the queue it was given with (`node`); the answer was asked for
  * before a write to its dataset ended, or one is out (`behind`); this page does not hold the session a
- * listing is of, at that draft (`not-held`); or the server has more pages of the listing (`more`). */
+ * listing or a preview is of, at that draft (`not-held`); the server has more pages of the listing (`more`); the
+ * dataset has no published release to open a session from (`no-release`); or a session is open already
+ * (`held-by`). */
 interface Whys {
+  readonly open: "not-whole" | "spent" | "locked" | "node" | "behind" | "no-release" | "held-by";
+  readonly accept: "not-whole" | "accepted" | "spent" | "locked" | "node" | "behind" | "not-held";
   readonly reject: "not-whole" | "accepted" | "spent" | "locked" | "node";
   readonly take_over: "not-whole" | "spent" | "locked" | "node" | "behind";
   readonly discard: "not-whole" | "spent" | "locked" | "node" | "behind" | "not-held" | "more";
@@ -242,7 +275,7 @@ export interface NotOffered<O extends WriteOperation = WriteOperation> {
 
 const notOffered = <Why extends Whys[WriteOperation]>(why: Why): { readonly kind: "not-offered"; readonly why: Why } => Object.freeze({ kind: "not-offered", why });
 
-/** What a write was sent from, by its boxed nodes: a proposal, a session, a listing. */
+/** What a write was sent from, by its boxed nodes: a proposal, a state, a session, a listing, a preview. */
 const SENT = new WeakSet();
 
 /** An item of a text or a value to be shown whole, or `null` where it cannot be. */
@@ -308,6 +341,20 @@ function changeOf(proposal: Proposal): readonly (Item | null)[] {
   ];
 }
 
+/** What a proposal is, but what it proposes. */
+function proposalItems(proposal: Proposal): readonly (Item | null)[] {
+  return [
+    { role: "number", kind: "number", shown: proposal.id },
+    item("proposer", wholeText(proposal.proposer)),
+    item("time", wholeText(proposal.at)),
+    item("against", wholeText(proposal.release)),
+    { role: "standing", kind: "word", shown: proposal.stale ? "stale" : "current" },
+  ];
+}
+
+/** The evidence a proposal gives, or that it gives none. */
+const evidenceItem = (proposal: Proposal): Item | null => (proposal.evidence === undefined ? { role: "evidence", kind: "word", shown: "no-evidence" } : item("evidence", wholeText(proposal.evidence)));
+
 /** The rejection of an open proposal of a queue, with all it shows, or why it is not offered. Both are the
  * queue seam's own nodes (`readQueue`, `readQueueAt`): the queue names the dataset and the release. */
 export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotOffered<"reject"> {
@@ -330,21 +377,9 @@ export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotO
       role: "where",
       items: [item("dataset", wholeText(queue.dataset)), { role: "label", kind: "number", shown: queue.label }, item("manifest", wholeText(queue.release))],
     },
-    {
-      role: "proposal",
-      items: [
-        { role: "number", kind: "number", shown: proposal.id },
-        item("proposer", wholeText(proposal.proposer)),
-        item("time", wholeText(proposal.at)),
-        item("against", wholeText(proposal.release)),
-        { role: "standing", kind: "word", shown: proposal.stale ? "stale" : "current" },
-      ],
-    },
+    { role: "proposal", items: proposalItems(proposal) },
     { role: "change", items: changeOf(proposal) },
-    {
-      role: "evidence",
-      items: [proposal.evidence === undefined ? { role: "evidence", kind: "word", shown: "no-evidence" } : item("evidence", wholeText(proposal.evidence))],
-    },
+    { role: "evidence", items: [evidenceItem(proposal)] },
     {
       role: "effect",
       items: [{ role: "effect", kind: "word", shown: "rejection-final" }, { role: "effect", kind: "word", shown: "nothing-changes" }, item("recorded-as", name)],
@@ -353,15 +388,51 @@ export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotO
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "reject", proposal: proposal.id }), dataset: queue.dataset, of: proposal, node });
 }
 
-/** A session, as every write to it says which it is. */
-function sessionItems(dataset: ServerText, { session, base, draft }: Pick<OpenSession, "session" | "base" | "draft">, openedBy: ServerText | null): readonly (Item | null)[] {
+/** A session, as every write to it says which it is, with what the answer the write is of says of it besides:
+ * whose it is, and the release it was opened from. */
+function sessionItems(dataset: ServerText, { session, base, draft, opened_by }: Pick<OpenSession, "session" | "draft"> & { readonly base?: ServerText; readonly opened_by?: ServerText }): readonly (Item | null)[] {
   return [
     item("dataset", wholeText(dataset)),
     { role: "session", kind: "number", shown: session },
-    ...(openedBy === null ? [] : [item("opened-by", wholeText(openedBy))]),
-    item("base", wholeText(base)),
+    ...(opened_by === undefined ? [] : [item("opened-by", wholeText(opened_by))]),
+    ...(base === undefined ? [] : [item("base", wholeText(base))]),
     item("draft", wholeText(draft)),
   ];
+}
+
+/** The opening of a session on a dataset, from the dataset's own state (`readDataset`), with all it shows, or
+ * why it is not offered (D467): it is of the state's latest published release, which the request names. */
+export function prepareOpen(state: State): Prepared | NotOffered<"open"> {
+  const node = linkedOf(state);
+  if (node === null) {
+    return notOffered("node");
+  }
+  if (SENT.has(state)) {
+    return notOffered("spent");
+  }
+  if (state.session !== null) {
+    return notOffered("held-by");
+  }
+  if (fates.behind(state)) {
+    return notOffered("behind");
+  }
+  const latest = latestOf(node);
+  const release = state.labels.find((label) => latest !== null && linkedOf(label) === latest);
+  if (release === undefined) {
+    return notOffered("no-release");
+  }
+  const name = operator.recordedAs();
+  if (name === null) {
+    return notOffered("locked");
+  }
+  const groups = groupsOf([
+    { role: "release", items: [item("dataset", wholeText(state.dataset)), { role: "latest", kind: "number", shown: release.label }, item("manifest", wholeText(release.manifest))] },
+    {
+      role: "consequence",
+      items: [{ role: "effect", kind: "word", shown: "opens" }, { role: "effect", kind: "word", shown: "readers" }, item("recorded-as", name)],
+    },
+  ]);
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "open" }), dataset: state.dataset, of: state, node });
 }
 
 /** The take-over of the open session of a dataset, from the dataset's own state (`readDataset`), with all it
@@ -383,7 +454,7 @@ export function prepareTakeOver(state: State): Prepared | NotOffered<"take_over"
     return notOffered("locked");
   }
   const groups = groupsOf([
-    { role: "session", items: sessionItems(state.dataset, session, session.opened_by) },
+    { role: "session", items: sessionItems(state.dataset, session) },
     { role: "consequence", items: [{ role: "effect", kind: "word", shown: "takes-over" }, item("recorded-as", name)] },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "take_over" }), dataset: state.dataset, of: session, node });
@@ -419,10 +490,20 @@ function tombstoneItems(name: SideName, tombstone: Change["tombstone_before"]): 
 /** The field a change or an accepted proposal is of, or that it is of the descriptor itself. */
 const pointerItem = (pointer: ServerText): Item | null => (isWhole(pointer) ? { role: "pointer", kind: "word", shown: "the-descriptor" } : item("pointer", wholeText(pointer)));
 
-/** One change of a draft, all of it, or `null` where the server did not send all of it (`too_large`) or a part
- * of it cannot be shown whole. */
-function draftChange(change: Change): Item | null {
+/** What happens to a member, in a word: of what an accept would write where the value stays, whether it
+ * replaces a curation entry or gives one where there is none. */
+function happenedOf(change: Change, to: SideName): Word | null {
   const happened = wordOf(change.happened, "DraftChange.happened");
+  if (happened !== "curation" || to !== "after" || change.after?.entry === undefined) {
+    return happened;
+  }
+  return change.before?.entry === undefined ? "curation-given" : "curation-replaced";
+}
+
+/** One change of a draft, all of it, `from` one side `to` the other, or `null` where the server did not send all
+ * of it (`too_large`) or a part of it cannot be shown whole. */
+function draftChange(change: Change, from: SideName, to: SideName): Item | null {
+  const happened = happenedOf(change, to);
   if (change.too_large !== undefined || happened === null) {
     return null;
   }
@@ -432,9 +513,9 @@ function draftChange(change: Change): Item | null {
     pointerItem(change.pointer),
     { role: "happened", kind: "word", shown: happened },
     // At the descriptor itself the server gives neither side: its members follow, each a change of its own.
-    ...(isWhole(change.pointer) && change.before === undefined && change.after === undefined ? [] : [...sideItems("base", change.before), ...sideItems("draft", change.after)]),
-    ...tombstoneItems("base", change.tombstone_before),
-    ...tombstoneItems("draft", change.tombstone_after),
+    ...(isWhole(change.pointer) && change.before === undefined && change.after === undefined ? [] : [...sideItems(from, change.before), ...sideItems(to, change.after)]),
+    ...tombstoneItems(from, change.tombstone_before),
+    ...tombstoneItems(to, change.tombstone_after),
   ]);
 }
 
@@ -478,8 +559,8 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
     return notOffered("not-whole");
   }
   const groups = groupsOf([
-    { role: "session", items: sessionItems(listing.dataset, listing, null) },
-    { role: "changes", items: listed(changes.map(draftChange)) },
+    { role: "session", items: sessionItems(listing.dataset, listing) },
+    { role: "changes", items: listed(changes.map((change) => draftChange(change, "base", "draft"))) },
     {
       role: "flags",
       items: [
@@ -497,6 +578,97 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
   ]);
   const taken: Taken = { values: 0, points: 0 };
   return groups?.every(({ items }) => within(items, taken)) !== true ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard" }), dataset: listing.dataset, of: listing, node });
+}
+
+/** The tables of a list, after the word that says what an accept makes of them, or the word that there is
+ * none. */
+const tablesOf = (tables: readonly ServerText[], some: Word, none: Word): readonly (Item | null)[] => [
+  { role: "effect", kind: "word", shown: tables.length === 0 ? none : some },
+  ...tables.map((table) => item("table", wholeText(table))),
+];
+
+/** Whether an accept would write a curation entry that says `asserted` at a change. */
+function asserts(change: Change): boolean {
+  const entry = change.after?.entry;
+  return entry !== undefined && wordOf(change.happened, "DraftChange.happened") !== "tombstone" && wordOf(entry.status, "DraftEntry.status") === "asserted";
+}
+
+/** What an accept would change of the draft: the removals first, and said, since what goes is what a list of
+ * what comes hides (D467); or that the draft holds all of it already. */
+function acceptingItems(changes: readonly Change[]): readonly (Item | null)[] {
+  if (changes.length === 0) {
+    return [{ role: "effect", kind: "word", shown: "holds-it" }];
+  }
+  const removed = changes.filter((change) => wordOf(change.happened, "DraftChange.happened") === "removed");
+  const others = changes.filter((change) => !removed.includes(change));
+  const shown = [...removed, ...others].map((change) => draftChange(change, "now", "after"));
+  return removed.length === 0 ? shown : [{ role: "effect", kind: "word", shown: "removes-some" }, ...shown];
+}
+
+/** The accept of a proposal into the session this page holds, from what it would change (`readPreview`), with
+ * all it shows, or why it is not offered (D467). */
+export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept"> {
+  const node = linkedOf(preview);
+  const { proposal, changes, rebuilds, statistics, no_longer_accepted: reopened, accepted_again: heldAgain } = preview;
+  if (node === null || !nodesAt(node, "proposal").some((one) => one === linkedOf(proposal))) {
+    return notOffered("node");
+  }
+  if (proposal.accepted_in_draft) {
+    return notOffered("accepted");
+  }
+  if (SENT.has(preview)) {
+    return notOffered("spent");
+  }
+  const name = operator.recordedAs();
+  if (name === null) {
+    return notOffered("locked");
+  }
+  if (!fates.held(preview)) {
+    return notOffered("not-held");
+  }
+  if (fates.behind(preview)) {
+    return notOffered("behind");
+  }
+  if (changes.length + rebuilds.length + statistics.length + reopened.length + heldAgain.length > CHANGES_MAX) {
+    return notOffered("not-whole");
+  }
+  const groups = groupsOf([
+    { role: "session", items: sessionItems(preview.dataset, { session: preview.session, draft: preview.draft }) },
+    { role: "proposal", items: proposalItems(proposal) },
+    { role: "change", items: changeOf(proposal) },
+    { role: "evidence", items: [evidenceItem(proposal), { role: "effect", kind: "word", shown: "evidence-not-written" }] },
+    { role: "accepting", items: acceptingItems(changes) },
+    {
+      role: "tables",
+      items: [
+        ...tablesOf(rebuilds, "rebuilds", "no-rebuilds"),
+        ...tablesOf(statistics, "counts-again", "no-counts"),
+        { role: "effect", kind: "word", shown: preview.report_may_change ? "report-may" : "report-same" },
+        { role: "effect", kind: "word", shown: preview.other_may_change ? "other-may" : "other-same" },
+      ],
+    },
+    {
+      role: "others",
+      items: [
+        { role: "effect", kind: "word", shown: reopened.length + heldAgain.length === 0 ? "others-stay" : "others-change" },
+        ...reopened.map((id) => ({ role: "reopened", kind: "number", shown: id }) as const),
+        ...heldAgain.map((id) => ({ role: "held-again", kind: "number", shown: id }) as const),
+      ],
+    },
+    { role: "names", items: [item("state", wholeText(preview.state)), item("content", wholeText(preview.content)), item("edits-content", wholeText(preview.edits_content))] },
+    {
+      role: "consequence",
+      items: [
+        { role: "effect", kind: "word", shown: changes.length === 0 ? "accepts-nothing" : "accepts" },
+        { role: "effect", kind: "word", shown: "readers" },
+        ...(changes.some(asserts) ? [{ role: "effect", kind: "word", shown: "asserts" } as const] : []),
+        { role: "effect", kind: "word", shown: "may-refuse" },
+        item("recorded-as", name),
+      ],
+    },
+  ]);
+  const taken: Taken = { values: 0, points: 0 };
+  return groups?.every(({ items }) => within(items, taken)) !== true ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id }), dataset: preview.dataset, of: preview, node });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -536,8 +708,8 @@ export interface Fates {
   readonly subscribe: (listener: () => void) => () => void;
   readonly live: () => readonly Fate[];
   readonly past: () => readonly PastFate[];
-  readonly behind: (answer: Queue | State | Listing) => boolean;
-  readonly held: (shown: OpenSession | Listing) => boolean;
+  readonly behind: (answer: Queue | State | Listing | Preview) => boolean;
+  readonly held: (shown: OpenSession | Listing | Preview) => boolean;
   readonly dismiss: (id: number) => void;
 }
 
@@ -630,8 +802,8 @@ export const fates: Fates = Object.freeze({
   },
   live: () => live,
   past: () => past,
-  behind: (answer: Queue | State | Listing) => operator.behind(linkedOf(answer)),
-  held: (shown: OpenSession | Listing) => operator.held(linkedOf(shown)),
+  behind: (answer: Queue | State | Listing | Preview) => operator.behind(linkedOf(answer)),
+  held: (shown: OpenSession | Listing | Preview) => operator.held(linkedOf(shown)),
   dismiss(id: number) {
     if (id === out) {
       return;
@@ -652,9 +824,12 @@ export type Sending = { readonly kind: "sent" } | { readonly kind: "unsent"; rea
 const unsent = (why: Extract<Sending, { readonly kind: "unsent" }>["why"]): Sending => Object.freeze({ kind: "unsent", why });
 
 /** The refusals of each write that say that what it was of, as it was shown, is not so any more: no such
- * proposal open; the session, its draft or its changes no longer the ones shown, or no session open. */
+ * proposal open; the session, its draft or its changes, what the proposal proposes or the latest release no
+ * longer the ones shown, or no session open. */
 const GONE = {
   reject: ["UNKNOWN_PROPOSAL"],
+  open: ["CONFLICT"],
+  accept: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
   take_over: ["CONFLICT", "NO_SESSION"],
   discard: ["CONFLICT", "NO_SESSION"],
 } as const satisfies Readonly<Record<WriteOperation, readonly string[]>>;
@@ -676,6 +851,10 @@ function flow({ about, node }: Writing): Promise<WriteOutcome> {
   switch (about.operation) {
     case "reject":
       return operator.rejectProposal(node);
+    case "open":
+      return operator.open(node);
+    case "accept":
+      return operator.acceptProposal(node);
     case "take_over":
       return operator.takeOver(node);
     case "discard":

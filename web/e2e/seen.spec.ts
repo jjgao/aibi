@@ -165,7 +165,8 @@ const COVERING_WRITES: Readonly<Record<"asking" | "fate", readonly string[]>> = 
 async function held(page: Page, which: keyof typeof HIDING_WRITES, parts: readonly string[]): Promise<void> {
   const screen = page.locator("main");
   for (const part of parts) {
-    expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
+    // Waits: an accept's confirmation stands only once the server has answered what it would change.
+    await expect(screen.locator(part), part).not.toHaveCount(0);
   }
   expect(await seenProblems(screen, ENTRY)).toEqual([]);
   const missed: string[] = [];
@@ -233,6 +234,67 @@ test("the confirmations of a take-over and of a discard, and what became of them
   watcher.clean();
 });
 
+test("the confirmations of an opening and of an accept, and what became of them, show every word their DOM holds (D467)", async ({ page, context, origin, watcher }) => {
+  const session = `${PATHS.dataset_state}/session`;
+  expectOperator(watcher, origin, [[`${session}/change`, 409]], [...Object.values(PATHS), `${session}/open`]);
+  context.on("request", (sent) => {
+    if (sent.url().includes("/session/proposals/")) {
+      watcher.expect(sent.url(), "failed");
+    }
+  });
+  const digest = `sha256:${"0".repeat(64)}`;
+  const shown = { session: 1, base: digest, draft: digest };
+  const parsed = (made: Hostile): Readonly<Record<string, unknown>> => JSON.parse(made.body) as Readonly<Record<string, unknown>>;
+  const state = parsed(hostile("dataset_state", LONG));
+  const labels = [{ label: 1, manifest: digest, status: "published" }];
+  await injected(page, origin, "dataset_state", { body: JSON.stringify({ ...state, dataset: "queued", labels: [{ label: 2, manifest: `[0] ${LONG}`, status: "withdrawn" }, ...labels], latest: 1, session: null }), places: [] });
+  await page.route(`${origin}${session}/open`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dataset: "queued", ...shown, handle: `ses_${"A".repeat(43)}` }) }));
+  await page.route(`${origin}${session}/change`, (route) => route.fulfill(REFUSED));
+  const queued = parsed(hostile("queue", LONG.slice(0, 40))) as { readonly proposals: readonly Readonly<Record<string, unknown>>[] };
+  const proposals = queued.proposals.map((proposal) => ({ ...proposal, accepted_in_draft: false }));
+  await page.route(`${origin}${PATHS.queue}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...queued, dataset: "queued", proposals }) }));
+  // Every member that an answer can have, each text hostile but for what the accept sends back and the closed words.
+  const preview = parsed(hostile("accept_preview", LONG.slice(0, 40))) as { readonly changes: readonly Readonly<Record<string, unknown>>[]; readonly proposal: object };
+  await page.route(/\/session\/proposals\/1\?draft=/u, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...preview,
+        dataset: "queued",
+        session: 1,
+        draft: digest,
+        state: digest,
+        content: digest,
+        edits_content: digest,
+        // One text long enough for a box that scrolls.
+        proposal: { ...preview.proposal, id: 1, accepted_in_draft: false, evidence: LONG },
+        changes: preview.changes.map((change) => ({ ...change, too_large: undefined })),
+        report_may_change: true,
+        other_may_change: true,
+        no_longer_accepted: [2],
+        accepted_again: [3],
+      }),
+    }),
+  );
+  await page.getByRole("button", { name: "Open a curation session on the dataset queued…", exact: true }).click();
+  await expect(page.locator(".asking .item").first()).toBeVisible();
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  await page.route(`${origin}${PATHS.dataset_state}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...state, dataset: "queued", labels, latest: 1, session: { ...shown, opened_by: LONG } }) }));
+  await page.getByRole("button", { name: "Open the session", exact: true }).click();
+  await expect(page.locator(".fate").getByRole("button")).toHaveCount(2);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
+  await expect(page.locator(".held")).toBeVisible();
+  await page.getByRole("button", { name: "Queue", exact: true }).click();
+  await page.getByRole("button", { name: "Accept proposal 1…", exact: true }).click();
+  await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await page.getByRole("button", { name: "Accept this proposal into the draft", exact: true }).click();
+  await expect(page.locator(".fate", { hasText: "refused this accept" }).getByRole("button")).toHaveCount(2);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  watcher.clean();
+});
+
 /** The page asked to reject the first proposal of a queue of texts that are not hostile, but for what is given. */
 async function asked(page: Page, origin: string, over: Readonly<Record<string, unknown>>): Promise<Locator> {
   const made = hostile("queue", "x");
@@ -242,6 +304,36 @@ async function asked(page: Page, origin: string, over: Readonly<Record<string, u
   await page.getByRole("button", { name: "Reject proposal 1…", exact: true }).click();
   return page.locator("main");
 }
+
+test("two runs of blanks of other lengths never look alike, past the edge of the page too (D467)", async ({ page, origin, watcher }) => {
+  // Thirty-two readings of a queue, each of which unlocks the page.
+  test.setTimeout(120_000);
+  expectOperator(watcher, origin, [], Object.values(PATHS));
+  const runs = [" ".repeat(2), " ".repeat(3), " ".repeat(80), " ".repeat(120), " ".repeat(300), " ".repeat(600), "\t".repeat(200), "\t".repeat(300)];
+  const alike = async (put: (run: string) => string): Promise<string[]> => {
+    const found: string[] = [];
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const seen = new Map<string, number>();
+      for (const [at, run] of runs.entries()) {
+        const screen = await asked(page, origin, { value: put(run), evidence: "short" });
+        // The confirmation, not the text's own box, which goes on past the edge where nothing is seen.
+        const picture = (await screen.locator(".asking").screenshot()).toString("base64");
+        const other = seen.get(picture);
+        if (other !== undefined) {
+          found.push(`${String(width)}: ${String(other)} and ${String(at)}`);
+        }
+        seen.set(picture, at);
+        await page.unrouteAll();
+      }
+    }
+    return found;
+  };
+  // Inside a text, and at its end, where nothing drawn stands after the run.
+  expect(await alike((run) => `NA${run}x`)).toEqual([]);
+  expect(await alike((run) => `NA${run}`)).toEqual([]);
+  watcher.clean();
+});
 
 test("a declaration that is held both ways and is taken out fails, each alone: the operator's sheets (D464)", async ({ page, origin, watcher }) => {
   expectOperator(watcher, origin, [], Object.values(PATHS));
@@ -338,9 +430,6 @@ for (const [name, value] of Object.entries(LINES)) {
         const blocks = [...data.querySelectorAll(".lines")];
         const marks = blocks.map((one) => (getComputedStyle(one).display === "block" && one.firstElementChild !== null ? marked(one.firstElementChild) : "none"));
         const grouped = laid();
-        // The height of a line: the first block's, over the lines it has.
-        const [first] = blocks;
-        const line = first === undefined ? 0 : first.getBoundingClientRect().height / Math.max(1, (first.textContent.match(/\n/gu) ?? []).length);
         // The same text in one block: its runs as they are, with nothing around so many lines of them.
         const one = document.createElement("bdi");
         one.className = "data";
@@ -352,16 +441,14 @@ for (const [name, value] of Object.entries(LINES)) {
         const whole = laid();
         const mark = marked(one);
         one.replaceWith(data);
-        return { blocks: blocks.length, marks: [...new Set(marks)], mark, grouped, whole, line };
+        return { blocks: blocks.length, marks: [...new Set(marks)], mark, grouped, whole };
       });
       expect(found.blocks).toBeGreaterThan(1);
       expect(found.marks).toEqual([found.mark]);
       expect(found.mark.split("; ").slice(0, 4).filter((side) => side.includes("solid"))).toHaveLength(forcedColors === "active" ? 4 : 1);
       expect(found.grouped.lines).toEqual(found.whole.lines);
-      // The one difference, of D464's limit: in forced colours one block shows an empty line, in its border, for a
-      // line feed that ends the text; the blocks show nothing for it, as both do in the page's own colours.
-      const empty = forcedColors === "active" && value.endsWith("\n") ? found.line : 0;
-      expect(found.whole.height - found.grouped.height).toBeCloseTo(empty, 1);
+      // Of a text that ends with a line feed too, which is escaped here (D467), so that no line follows it.
+      expect(found.whole.height - found.grouped.height).toBeCloseTo(0, 1);
       expect(found.whole.height).toBeGreaterThan(5000);
     }
     watcher.clean();

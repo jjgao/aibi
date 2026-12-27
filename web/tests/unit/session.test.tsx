@@ -84,10 +84,10 @@ describe("a session on the page", () => {
     const now = await readState();
     const held = await acts(now);
     expect(names(held.container)).toEqual([bare(WORDS.changes)]);
-    expect(said(held.container)).toBe(bare(`${WORDS.changes}${WORDS.held}`) + way("change"));
+    expect(said(held.container)).toBe(bare(`${WORDS.changes}${WORDS.held}${WORDS.queue}`) + way("change"));
     held.unmount();
     const discard = await render(<Discard listing={await readListing(now)} />);
-    expect([said(discard.container), names(discard.container)]).toEqual([bare(WORDS.heldListing) + DISCARD, [DISCARD]]);
+    expect([said(discard.container), names(discard.container)]).toEqual([bare(WORDS.held) + DISCARD, [DISCARD]]);
     await open(discard.container, DISCARD);
     const all = said(discard.container);
     for (const part of [
@@ -120,8 +120,9 @@ describe("a session on the page", () => {
 
     // No text of these screens calls a draft published, but to say that it never is; none says that no reader sees it.
     const texts = [...Object.values(WORDS), ...Object.values(NO_TAKE_OVER), ...Object.values(NO_DISCARD), ...Object.values(SAID), ...Object.values(ACTIONS).flatMap((one) => Object.values(one)), ...Object.values(WAYS)];
-    expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends].sort());
-    expect(texts.filter((text) => /reader|hidden|nobody|no one/iu.test(text))).toEqual([]);
+    expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"]].sort());
+    // It is said who sees a draft, once, where one is made or changed (D467).
+    expect(texts.filter((text) => /reader|hidden|nobody|no one/iu.test(text))).toEqual([SAID.readers]);
     page.end();
   });
 
@@ -175,12 +176,12 @@ describe("a session on the page", () => {
     };
     const { state, listing } = await holding();
     given.listing = () => reply(200, JSON.stringify(listingOf({ next: { state: digest("c"), start: 1 } })));
-    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD.more + WAITS) + way("discard"));
+    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.held + NO_DISCARD.more + WAITS) + way("discard"));
     given.listing = () => reply(200, JSON.stringify(listingOf({ changes: [{ descriptor: "t", pointer: "/x", happened: "changed", too_large: 7_000_000 }] })));
-    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD["not-whole"] + WAITS) + way("discard"));
+    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.held + NO_DISCARD["not-whole"] + WAITS) + way("discard"));
     // As many changes as it lists, or the server counts others.
     given.listing = () => reply(200, JSON.stringify(listingOf({ total: 2 })));
-    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.heldListing + NO_DISCARD["not-whole"] + WAITS) + way("discard"));
+    expect(await shownOf(await readListing(state))).toBe(bare(WORDS.held + NO_DISCARD["not-whole"] + WAITS) + way("discard"));
     // Over the bound of a confirmation, which is known once it is prepared: the button stands.
     given.listing = () => reply(200, JSON.stringify(listingOf({ cells: Array.from({ length: 3 }, () => "c".repeat(60_000)) })));
     const over = await render(<Discard listing={await readListing(state)} />);
@@ -242,7 +243,7 @@ describe("a session on the page", () => {
     expect(bare(taking.container.querySelector("legend h3")?.textContent ?? "")).toBe(bare("Take over the session of the dataset orchard?"));
     expect([taking.container.querySelector("legend")?.parentElement?.tagName, said(taking.container).includes("meadow")]).toEqual(["FIELDSET", false]);
     await press(taking.container, "Cancel");
-    expect(bare(document.activeElement?.textContent ?? "")).toBe(bare("Take over the session of the dataset meadow…"));
+    expect([document.activeElement?.tagName, bare(document.activeElement?.textContent ?? "")]).toEqual(["BUTTON", bare("Take over the session of the dataset meadow…")]);
     taking.unmount();
     expect([state.session === null, listing.next]).toEqual([false, undefined]);
 
@@ -252,7 +253,7 @@ describe("a session on the page", () => {
     await open(discarding.container, DISCARD);
     expect(document.activeElement).toBe(discarding.container.querySelector("legend h3"));
     await press(discarding.container, "Cancel");
-    expect([bare(document.activeElement?.textContent ?? ""), names(discarding.container)]).toEqual([DISCARD, [DISCARD]]);
+    expect([document.activeElement?.tagName, bare(document.activeElement?.textContent ?? ""), names(discarding.container)]).toEqual(["BUTTON", DISCARD, [DISCARD]]);
     expect(posts(page).filter((one) => one === "discard")).toEqual([]);
     discarding.unmount();
     page.end();
@@ -265,8 +266,8 @@ describe("a session on the page", () => {
     const asked: unknown[] = [];
     const told = async (operation: "take_over" | "discard"): Promise<void> => {
       const shown = await render(<Fates onAgain={(what) => asked.push([operation, what])} />);
-      expect(names(shown.container)).toEqual([bare(AGAIN[operation]), bare(FATE.dismiss)]);
-      await press(shown.container, AGAIN[operation]);
+      expect(names(shown.container)).toEqual([bare(AGAIN.dataset), bare(FATE.dismiss)]);
+      await press(shown.container, AGAIN.dataset);
       shown.unmount();
     };
     const { listing } = await holding();

@@ -138,6 +138,7 @@ const LAYOUT_EXPORTS = [
   "src/layout/Text.tsx: Ref",
   "src/layout/Text.tsx: Text",
   "src/layout/Whole.tsx: BOXES",
+  "src/layout/Whole.tsx: ESCAPED",
   "src/layout/Whole.tsx: WORDS",
   "src/layout/Whole.tsx: Whole",
   "src/layout/form.ts: FORM",

@@ -356,7 +356,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/api/curator.ts", "the flows read an id through idAt and a digest through digestAt, by a position's name, ask askedAt which dataset and turn a node was asked for in, and sameId whether a node is of the session held (D425, D465)"],
         ["src/api/reads.ts", "the operator screens' seam finds the feeding nodes of an answer (pathsOf, nodesAt) to link each boxed one to its node (D462)"],
         ["src/api/verdict.ts", "asks sameId whether a write's answer names what was sent (D464, D465)"],
-        ["src/api/writes.ts", "the write seam finds the proposals of a queue and the session of a dataset's state (nodesAt), to take only one of the answer it is given (D464, D465)"],
+        ["src/api/writes.ts", "the write seam finds the proposals of a queue, the session of a dataset's state and the proposal of a preview (nodesAt), to take only one of the answer it is given, and a state's latest release (latestOf; D464, D465, D467)"],
       ]),
     },
   ],
@@ -374,8 +374,8 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
       importers: new Map([
         ["src/operator/Shell.tsx", "the token's shell unlocks, shows and forgets the page's operator client (D423)"],
         ["src/harness/Harness.tsx", "the end-to-end harness drives the page's operator client for the matrix"],
-        ["src/api/reads.ts", "the operator screens' seam calls the client's five reads and nothing else of it (D462, D465)"],
-        ["src/api/writes.ts", "the write seam calls rejectProposal, takeOver and discard, asks recordedAs, held and behind, and hears of a lock (view, subscribe; D464, D465)"],
+        ["src/api/reads.ts", "the operator screens' seam calls the client's six reads and nothing else of it (D462, D465, D467)"],
+        ["src/api/writes.ts", "the write seam calls rejectProposal, open, takeOver, discard and acceptProposal, asks recordedAs, held and behind, and hears of a lock (view, subscribe; D464, D465)"],
       ]),
     },
   ],
@@ -383,13 +383,13 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     "src/api/reads.ts",
     {
       importers: new Map([
-        ["src/operator/Curation.tsx", "the screens' one reader: the datasets, a dataset's state, its queue, the queue as of a release and what a session's draft changes (D462, D465)"],
+        ["src/operator/Curation.tsx", "the screens' one reader: the datasets, a dataset's state, its queue, the queue as of a release, what a session's draft changes and what an accept would change (D462, D465, D467)"],
         ["src/operator/Datasets.tsx", "reads a release's status through wordOf (D462)"],
         ["src/operator/Queue.tsx", "reads a field's status through wordOf (D462)"],
         ["src/operator/Proposals.tsx", "reads a descriptor's kind through wordOf (D462)"],
         ["src/operator/Notes.tsx", "reads a note's kind through wordOf (D462)"],
         ["src/operator/Changes.tsx", "reads what happened to a member of a draft through wordOf (D465)"],
-        ["src/api/writes.ts", "reads what happened to a member of a draft through wordOf (D465)"],
+        ["src/api/writes.ts", "reads what happened to a member of a draft, and the status an accept would write, through wordOf (D465, D467)"],
       ]),
     },
   ],
@@ -398,6 +398,8 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
     {
       importers: new Map([
         ["src/operator/Reject.tsx", "prepares the rejection of a proposal of the queue on the page (prepareReject alone, D464)"],
+        ["src/operator/Open.tsx", "prepares the opening of a session from the state on the page (prepareOpen alone, D467)"],
+        ["src/operator/Accept.tsx", "prepares the accept of a proposal from the preview on the page (prepareAccept alone, D467)"],
         ["src/operator/Session.tsx", "prepares the take-over of a session of the state on the page and its discard from the listing on the page (prepareTakeOver, prepareDiscard; D465)"],
         ["src/operator/Sure.tsx", "sends a prepared write once all of it is shown and confirmed (sendPrepared alone, D464)"],
         ["src/operator/Fate.tsx", "tells what became of the writes sent since the unlock (fates alone, D464)"],

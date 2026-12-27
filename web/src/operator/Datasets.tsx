@@ -10,7 +10,8 @@
  * "Queue as of release @N" hands the release's own node back, for a release whose status the page
  * reads as published; a status it does not know is shown as data, and nothing is offered. There too, what
  * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, and
- * its take-over. The queue's place shows the session alone, which its state was read beside. A button that
+ * its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
+ * queue's place shows the session alone, which its state was read beside. A button that
  * stands once for each dataset or release says which one, so that no two on a screen have one name.
  */
 import type { ReactElement } from "react";
@@ -19,6 +20,7 @@ import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Behind } from "./Fate";
+import { Open } from "./Open";
 import { Paged } from "./Paged";
 import { SessionActs } from "./Session";
 import { WAITS } from "./Ways";
@@ -191,7 +193,11 @@ export function Dataset({
         )}
       </p>
       <Session state={state} />
-      {session === null ? null : (
+      {session === null ? (
+        state.latest === null ? null : (
+          <Open state={state} />
+        )
+      ) : (
         <SessionActs
           state={state}
           session={session}

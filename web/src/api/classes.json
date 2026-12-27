@@ -17,8 +17,8 @@
     ],
     "from": {
       "Accept.proposal": {
-        "operation": "queue",
-        "path": "proposals[]",
+        "operation": "accept_preview",
+        "path": "proposal",
         "read": "id"
       },
       "DescribeColumn.release": null,

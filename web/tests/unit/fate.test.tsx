@@ -87,7 +87,7 @@ describe("what became of a write", () => {
       // Gone elsewhere, and read again: it still stands.
       await press(shown.container, "All datasets");
       expect(line(shown)?.textContent, name).toBe(told);
-      await press(shown.container, AGAIN.reject);
+      await press(shown.container, AGAIN.queue);
       expect(line(shown)?.textContent, name).toBe(told);
       expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? ""), name).toBe(bare("Curation queue of orchard"));
       await press(shown.container, WORDS.dismiss);
@@ -132,7 +132,7 @@ describe("what became of a write", () => {
     expect(behind()).toEqual([]);
     await reject(shown);
     expect(behind()).toEqual([BEHIND.state, BEHIND.queue]);
-    await press(shown.container, AGAIN.reject);
+    await press(shown.container, AGAIN.queue);
     expect(behind()).toEqual([]);
     page.end();
   });

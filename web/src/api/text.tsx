@@ -41,7 +41,7 @@
  *   its props `{text}`, typed `unknown` to the caller), and its text is read as it renders. The
  *   position it renders in chooses the form through the layout's `FORM` context (`src/layout/form.ts`:
  *   `cut`, the default; `whole`, not cut, for pointers, references, data tokens and the server's
- *   words; `exact`, what a write's confirmation shows, not cut and with no carriage return dropped, D464;
+ *   words; `exact`, what a write's confirmation shows, not cut and with every character that may not be drawn escaped, D464 and D467;
  *   `flat`, an `<option>`'s text, the escapes as literal text with no span); the layout's
  *   `Text`, `Ref`, `Exact` and `Segments` add the `<bdi>`, the data mark and the server's cut mark, and
  *   `Option` adds none of them (an option holds text alone: its id, then ` — ` and its name, D441).
@@ -65,7 +65,7 @@
  * - **`Whole`** (D464): a text or a JSON value that is shown whole or not at all: what a write would
  *   assert, replace or remove. `wholeText` and `wholeJson` (`writes.ts`'s alone) measure first and give
  *   `null` over a bound (`WHOLE_NODES`, `WHOLE_LEVELS`, `WHOLE_POINTS`: whatever value the server takes in
- *   a proposal is within them), and `wholeName` (`curator.ts`'s alone) makes one of the operator's own name.
+ *   a proposal is within them; and `WHOLE_TABS`, which one of tabs alone can pass), and `wholeName` (`curator.ts`'s alone) makes one of the operator's own name.
  *   It is the one exception to R01's, R98's and D312's cuts. `shownWhole` gives the layout the tree with
  *   no rest in it, and `sizeOf` its size to `format.tsx`.
  * - **`idOfAddress(raw)`** (D428): the one door for a dataset id from the address (a hash route's
@@ -84,7 +84,7 @@ import { FORM } from "../layout/form";
 import { BoxedMap, boxText, entriesOf, isServerNumber, readText, type ServerNumber, ServerText } from "./box";
 import { FALLBACKS, GRAMMARS, VOCABULARIES } from "./generated/shapes";
 import type { BoxedJson } from "./typed";
-import { ENGINE, type Run, visibleForm } from "./visible";
+import { ENGINE, escapesExactly, type Run, visibleForm } from "./visible";
 import { CUT, UNSAFE } from "./visible-ranges";
 
 /** The name of a generated vocabulary. */
@@ -437,16 +437,21 @@ export interface Size {
   readonly points: number;
 }
 
-/** What a `Whole` holds, as the layout reads it: a text or a JSON value, and whether it is `long`: over a
+/** What a `Whole` holds, as the layout reads it: a text or a JSON value; whether it is `long`: over a
  * bound at which the form beside others (R01, R98) would have cut it, or of more than `WHOLE_FEEDS` line
- * feeds. */
+ * feeds; and whether it is `escaped`: a character of it, or of a key, is shown as an escape. */
 export type WholeShown =
-  | { readonly kind: "text"; readonly text: ServerText; readonly long: boolean }
-  | { readonly kind: "json"; readonly tree: JsonShown; readonly long: boolean };
+  | { readonly kind: "text"; readonly text: ServerText; readonly long: boolean; readonly escaped: boolean }
+  | { readonly kind: "json"; readonly tree: JsonShown; readonly long: boolean; readonly escaped: boolean };
 
 /** The most line feeds a text or a value shown whole may have, its texts' and keys' together, and stand
  * outside a box: a text of line feeds alone is as high as it has them, however few its characters are. */
 export const WHOLE_FEEDS = 40;
+
+/** The most tabs that may stand in a row in a text or a key shown whole (D467): what a browser spends on such a
+ * run grows with its square (Chromium, 320 px: 10,000 a quarter of a second, 60,000 six), and with anything
+ * between them it does not. */
+const WHOLE_TABS = 1_000;
 
 /** The words of a refused construction of a whole value: fixed. */
 export const FORGED_WHOLE = "A whole value is made by its measure alone (D464).";
@@ -494,15 +499,22 @@ interface Measure {
   points: number;
   levels: number;
   feeds: number;
+  escaped: boolean;
 }
 
-/** Count a text's code points and its line feeds: whether the whole is still within its bound. */
+const TOO_MANY_TABS = "\t".repeat(WHOLE_TABS + 1);
+
+/** Count a text's code points and its line feeds: whether the whole is still within its bounds. */
 function pointed(text: ServerText, measure: Measure): boolean {
   const raw = readText(text);
   // Two code units a code point at most: a longer text is over without counting it.
   measure.points += raw.length > 2 * WHOLE_POINTS ? raw.length : Array.from(raw).length;
   measure.feeds += raw.split("\n").length - 1;
-  return measure.points <= WHOLE_POINTS;
+  if (measure.points > WHOLE_POINTS || raw.includes(TOO_MANY_TABS)) {
+    return false;
+  }
+  measure.escaped ||= escapesExactly(raw);
+  return true;
 }
 
 /** Count a value `inside` so many lists and maps, with all it holds: whether the whole is within its bounds. */
@@ -526,16 +538,16 @@ function measured(value: BoxedJson, inside: number, measure: Measure): boolean {
 
 /** A JSON value to show whole, or `null` where it is over a bound. `writes.ts`'s alone. */
 export function wholeJson(value: BoxedJson): Whole | null {
-  const measure: Measure = { values: 0, points: 0, levels: 0, feeds: 0 };
+  const measure: Measure = { values: 0, points: 0, levels: 0, feeds: 0, escaped: false };
   const tree = measured(value, 0, measure) ? shownOf(value, 1, { nodes: 0, points: 0, ended: false }, ALL) : null;
   const long = measure.values > JSON_NODES || measure.points > JSON_POINTS || measure.levels > JSON_LEVELS || measure.feeds > WHOLE_FEEDS;
-  return tree === null ? null : makeWhole({ kind: "json", tree, long }, { values: measure.values, points: measure.points });
+  return tree === null ? null : makeWhole({ kind: "json", tree, long, escaped: measure.escaped }, { values: measure.values, points: measure.points });
 }
 
 /** A text to show whole, or `null` where it is over the bound. `writes.ts`'s alone. */
 export function wholeText(text: ServerText): Whole | null {
-  const measure: Measure = { values: 1, points: 0, levels: 1, feeds: 0 };
-  return pointed(text, measure) ? makeWhole({ kind: "text", text, long: measure.points > CUT || measure.feeds > WHOLE_FEEDS }, { values: null, points: measure.points }) : null;
+  const measure: Measure = { values: 1, points: 0, levels: 1, feeds: 0, escaped: false };
+  return pointed(text, measure) ? makeWhole({ kind: "text", text, long: measure.points > CUT || measure.feeds > WHOLE_FEEDS, escaped: measure.escaped }, { values: null, points: measure.points }) : null;
 }
 
 /** The operator's own name to show whole: the one text of a `Whole` that no answer carried.

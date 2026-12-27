@@ -86,14 +86,16 @@ export const OPERATOR_READS = new Map([
   ["dataset_state", "/operator/datasets/{dataset}"],
   ["queue", "/operator/datasets/{dataset}/queue"],
   ["session_changes", "/operator/datasets/{dataset}/session/changes"],
+  ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
 ]);
 
-/** The operator's writes the web sends and whose answer it walks (D464, D465), each a `POST` at its operator
- * path. One more is one more screen's, with the words of its effect (`src/api/writes.ts`). A take-over is
- * sent too and is not here: its answer holds a handle, so `src/api/verdict.ts` reads it by itself and
- * nothing of it is boxed.
+/** The operator's writes the web sends and whose answer it walks (D464, D465, D467), each a `POST` at its
+ * operator path. One more is one more screen's, with the words of its effect (`src/api/writes.ts`). An opening
+ * and a take-over are sent too and are not here: their answer holds a handle, so `src/api/verdict.ts` reads it
+ * by itself and nothing of it is boxed.
  * @type {ReadonlyMap<string, string>} */
 export const OPERATOR_WRITES = new Map([
+  ["change", "/operator/datasets/{dataset}/session/change"],
   ["discard", "/operator/datasets/{dataset}/session/discard"],
   ["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"],
 ]);

@@ -55,7 +55,7 @@ const ANYWHERE: Readonly<Record<string, readonly string[]>> = {
 /** The mark of a text from data: its tabs, spaces and line feeds kept, wrapped anywhere, on a background and
  * over a line that every line of it has. */
 const MARK: Declared = {
-  "white-space-collapse": "preserve",
+  "white-space-collapse": "break-spaces",
   "text-wrap-mode": "wrap",
   "overflow-wrap": "anywhere",
   "background-color": "rgb(230, 238, 251)",

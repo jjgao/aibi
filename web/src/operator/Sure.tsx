@@ -30,6 +30,11 @@ export const TITLES = {
   changes: "What its draft changes",
   flags: "What else of the draft differs from the release it was opened from",
   accepted: "The proposals accepted in it",
+  release: "The release it is opened from",
+  accepting: "What accepting it changes in the draft",
+  tables: "What else of the draft it changes",
+  others: "The other proposals accepted in this session",
+  names: "What the request names",
   consequence: "What this does",
 } as const satisfies Readonly<Record<Group["role"], string>>;
 
@@ -59,6 +64,13 @@ export const LABELS = {
   happened: "What happened:",
   cells: "Tables whose cells differ:",
   statistics: "Tables whose statistics differ:",
+  table: "Table:",
+  latest: "The latest published release:",
+  reopened: "Held by the draft now, and no longer afterwards: proposal",
+  "held-again": "Not held by the draft now, and held again afterwards: proposal",
+  state: "The session's draft and the proposals accepted in it, as the request names them:",
+  content: "What the proposal proposes, as the request names it:",
+  "edits-content": "This accept, as the request names it:",
   report: "The import report's notes:",
   other: "Anything else of the release:",
   entry: "",
@@ -78,6 +90,22 @@ export const LABELS = {
   "draft-inferred": "In the draft, inferred by the importer:",
   "draft-tombstone": "In the draft, a tombstone keeps out:",
   "draft-tombstone-version": "In the draft, the tombstone is of the descriptor's version:",
+  "now-value": "In the draft now:",
+  "now-status": "In the draft now, its status:",
+  "now-by": "In the draft now, set by:",
+  "now-time": "In the draft now, set at:",
+  "now-evidence": "In the draft now, its evidence:",
+  "now-inferred": "In the draft now, inferred by the importer:",
+  "now-tombstone": "In the draft now, a tombstone keeps out:",
+  "now-tombstone-version": "In the draft now, the tombstone is of the descriptor's version:",
+  "after-value": "After accepting:",
+  "after-status": "After accepting, its status:",
+  "after-by": "After accepting, set by:",
+  "after-time": "After accepting, set at:",
+  "after-evidence": "After accepting, its evidence:",
+  "after-inferred": "After accepting, inferred by the importer:",
+  "after-tombstone": "After accepting, a tombstone keeps out:",
+  "after-tombstone-version": "After accepting, the tombstone is of the descriptor's version:",
 } as const satisfies Readonly<Record<Item["role"], string>>;
 
 /** The fixed words an item can be. */
@@ -106,10 +134,35 @@ export const SAID = {
   "takes-over":
     "Whoever holds the session now can no longer change, publish or discard it. The draft stays as it is. If this page locks, is closed or is reloaded, it loses its hold and the session stays open.",
   ends: "The session ends. The draft is never published, and its contents are deleted. The audit trail keeps that it was changed, and where. This cannot be undone. The proposals accepted in it stay open, and nothing else that is not listed here is lost.",
+  opens:
+    "A curation session is opened, and this page holds it. Its draft starts as a copy of this release, which does not change. Until the session ends, imports, re-imports, withdrawals and erasures of this dataset are refused. If this page locks, is closed or is reloaded, it loses its hold and the session stays open: it has to be taken over to go on.",
+  readers: "Readers see the draft only if they ask for it (as @draft, or by its hash), from now until the session ends.",
+  "removes-some": "This takes something out of the draft. What it takes out is listed first.",
+  "curation-replaced": "its value stays; who stated it, when and on what evidence is replaced",
+  "curation-given": "its value stays; it has no curation entry now, and is given one",
+  "holds-it": "The draft holds this already: no descriptor of it changes.",
+  "evidence-not-written": "The accept writes neither the proposal's evidence nor its proposer into the draft.",
+  rebuilds: "The cells of these tables are read again from their source. Their values, missing cells and statistics may change:",
+  "no-rebuilds": "The cells of no table are read again.",
+  "counts-again": "The statistics of these tables are counted again, and which columns show their values may change:",
+  "no-counts": "The statistics of no other table are counted again.",
+  "report-may": "The import report may change: a note on a column's declared assumption is written, dropped or counted again.",
+  "report-same": "The import report does not change.",
+  "other-may": "The coverage of a table that an importer reshaped may be checked again, and a digest of what that check reads, which the draft keeps, may change.",
+  "other-same": "Nothing else of the draft changes.",
+  "others-stay": "The draft holds the ones it holds now, and no other.",
+  "others-change": "Which of them the draft holds changes. A publish marks accepted the ones the draft holds then; one that it does not hold is open again.",
+  accepts:
+    "This is written into the session's draft, and nowhere else: the published release does not change. The proposal is marked accepted when the session is published, if the draft still holds it; if the session is discarded, the proposal stays open.",
+  "accepts-nothing": "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.",
+  asserts: "Each value written is recorded as asserted, under the name below, at the time the server writes it: the time shown for it above is that of this reading.",
+  "may-refuse": "The server checks the data, and runs the packs' checks, when this is sent, and may still refuse it. If it refuses, the draft stays as it is.",
 } as const satisfies Readonly<Record<Word, string>>;
 
 /** The button of each write, and what is said while it is out: fixed. */
 export const ACTIONS = {
+  open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
+  accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
   discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
   reject: { send: "Reject this proposal", out: "The rejection is being sent. What becomes of it is told at the top of these screens." },
@@ -120,6 +173,18 @@ const LOCKED = "Not sent: this page is locked.";
 
 /** Why a write did not leave the page, by its operation: fixed. */
 export const UNSENT = {
+  open: {
+    busy: BUSY,
+    spent: "Not sent: an opening was sent from this reading of the dataset already. Read the dataset again; if no session is open then, one can be opened from there.",
+    locked: LOCKED,
+    refused: "Not sent: the release is not one this page can send back, or a write to the dataset has ended since it was asked for. Read the dataset again, and open a session from there.",
+  },
+  accept: {
+    busy: BUSY,
+    spent: "Not sent: the accept was sent from this reading already. Read the queue again; if the proposal is still listed and not accepted, it can be accepted from there.",
+    locked: LOCKED,
+    refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since this was asked for. Read the queue again, and accept the proposal from there.",
+  },
   reject: {
     busy: BUSY,
     spent: "Not sent: a rejection of this proposal was sent from this reading of the queue already. Read the queue again; if the proposal is still listed, it can be rejected from there.",
@@ -149,6 +214,8 @@ function boxOf(role: Item["role"]): "value" | "evidence" | "text" {
     case "evidence":
     case "base-evidence":
     case "draft-evidence":
+    case "now-evidence":
+    case "after-evidence":
       return "evidence";
     case "value":
     case "base-value":
@@ -157,6 +224,12 @@ function boxOf(role: Item["role"]): "value" | "evidence" | "text" {
     case "draft-value":
     case "draft-inferred":
     case "draft-tombstone":
+    case "now-value":
+    case "now-inferred":
+    case "now-tombstone":
+    case "after-value":
+    case "after-inferred":
+    case "after-tombstone":
       return "value";
     default:
       return "text";
@@ -171,7 +244,7 @@ function Shown({ item }: { readonly item: Item }): ReactElement {
       return <Whole value={item.shown} box={box} apart={box === "evidence"} />;
     }
     case "number":
-      return item.role === "label" ? (
+      return item.role === "label" || item.role === "latest" ? (
         <>
           @<Num value={item.shown} />
         </>

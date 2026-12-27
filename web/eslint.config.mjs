@@ -529,13 +529,16 @@ const NUMBER_SYNTAX = [
 ];
 
 const SEAM =
-  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the five modules' that offer, confirm and tell a write (D464, D465).";
+  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the seven modules' that offer, confirm and tell a write (D464, D465, D467).";
 
 /** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
- * offers a rejection, one a take-over and a discard, one confirms and sends, two tell what became of it.
+ * offers a rejection, one an opening, one a take-over and a discard, one an accept, one confirms and sends, two
+ * tell what became of it.
  * @type {readonly { readonly file: string, readonly names: string[] }[]} */
 const WRITERS = [
   { file: "src/operator/Reject.tsx", names: ["prepareReject", "NotOffered", "Prepared"] },
+  { file: "src/operator/Open.tsx", names: ["prepareOpen", "NotOffered", "Prepared"] },
+  { file: "src/operator/Accept.tsx", names: ["prepareAccept", "NotOffered", "Prepared"] },
   { file: "src/operator/Session.tsx", names: ["prepareDiscard", "prepareTakeOver", "NotOffered", "Prepared"] },
   { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
   { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState"] },
@@ -570,8 +573,14 @@ const API_INTERNALS = [
   { module: "origin", names: ["stamp"], owners: ["src/api/provenance.ts"], message: "stamp is provenance.ts's alone: a node is stamped as it is decoded (D425)." },
   { module: "origin", names: ["originOf"], owners: ["src/api/provenance.ts"], message: "originOf is provenance.ts's alone, for idAt, digestAt and askedAt: a node's provenance is read where what it feeds is (D425, D465)." },
   { module: "provenance", names: ["recorder"], owners: ["src/api/client.ts"], message: "recorder is client.ts's alone: send records a 2xx answer's feeding nodes (D425)." },
-  { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's four flows' alone (D425)." },
+  { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's flows' alone (D425)." },
   { module: "provenance", names: ["digestAt", "askedAt"], owners: ["src/api/curator.ts"], message: "digestAt, a request's digest from a node of an answer, and askedAt, the dataset and the turn a node was asked for in, are curator.ts's alone (D425, D465)." },
+  {
+    module: "provenance",
+    names: ["latestOf"],
+    owners: ["src/api/curator.ts", "src/api/writes.ts"],
+    message: "latestOf, the node of a dataset's latest release in its state, is curator.ts's (the release an opening names) and writes.ts's (the release it shows) alone (D467).",
+  },
   {
     module: "provenance",
     names: ["sameId"],
@@ -659,9 +668,9 @@ const API_INTERNALS = [
   },
   {
     module: "visible",
-    names: ["visibleForm", "ENGINE"],
+    names: ["visibleForm", "escapesExactly", "ENGINE"],
     owners: ["src/api/text.tsx"],
-    message: "visibleForm, the visible form of a raw text, is showText's alone: the one door from a server text to the DOM (D428).",
+    message: "visibleForm, the visible form of a raw text, is showText's alone, and escapesExactly, whether a text shown whole has an escape, is its measure's: the one door from a server text to the DOM (D428, D467).",
   },
   {
     module: "operator",

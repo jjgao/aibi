@@ -23,8 +23,8 @@ import { FORGED_WHOLE, GROUP, type JsonShown, shownWhole, sizeOf, WHOLE_FEEDS, w
 import { walkWith } from "../../src/api/typed";
 import { Json } from "../../src/layout/Json";
 import { Ref, Text } from "../../src/layout/Text";
-import { Whole } from "../../src/layout/Whole";
-import { HOSTILE, isUnsafe } from "./injection";
+import { ESCAPED, Whole } from "../../src/layout/Whole";
+import { CORPUS } from "./injection";
 import { render } from "./render";
 
 /** The server's own limits. */
@@ -58,13 +58,17 @@ function made(value: unknown): Held {
   return found;
 }
 
-/** The visible form of a text, written again here: each unsafe code point escaped, a carriage return wherever
- * it stands, nothing cut. */
+/** Whether the exact form escapes a code point wherever it stands (D467), by Unicode's own properties: neither
+ * the lists nor the expressions of `visible.ts`. */
+const undrawn = (code: number): boolean => code !== 0x9 && code !== 0xa && code !== 0x20 && /^(?:\p{C}|\p{Z}|\p{Default_Ignorable_Code_Point}|\u2800|\u{1107f}|\u{13441}|\u{13442}|\u{16fe4}|\u{1d159}|\ufffc)$/u.test(String.fromCodePoint(code));
+
+/** The exact form of a text, written again here: each code point that may not be drawn escaped, a line feed
+ * where it is the last, nothing cut and nothing dropped. */
 function visible(text: string): string {
   return Array.from(text)
-    .map((point) => {
+    .map((point, index, points) => {
       const code = point.codePointAt(0) ?? 0;
-      if (!isUnsafe(code)) {
+      if (!undrawn(code) && !(point === "\n" && index === points.length - 1)) {
         return point;
       }
       const hex = code.toString(16);
@@ -159,7 +163,7 @@ function random(seed: number): () => number {
 
 function value(next: () => number, depth: number): unknown {
   const pick = Math.floor(next() * (depth === 0 ? 5 : 8));
-  const text = (): string => (next() < 0.2 ? (HOSTILE[Math.floor(next() * HOSTILE.length)]?.text ?? "") : "abc \n".repeat(Math.floor(next() * 3)) + String(Math.floor(next() * 1000)));
+  const text = (): string => (next() < 0.2 ? (CORPUS[Math.floor(next() * CORPUS.length)]?.text ?? "") : "abc \n".repeat(Math.floor(next() * 3)) + String(Math.floor(next() * 1000)));
   switch (pick) {
     case 0:
       return null;
@@ -179,18 +183,28 @@ function value(next: () => number, depth: number): unknown {
 }
 
 describe("all of a value is on the page", () => {
-  it("R101: random values, hostile texts and keys among them, are read back from the page whole, each long one in its box", async () => {
-    expect.hasAssertions();
-    const next = random(464);
+  /** Random values of a seed, each read back from the page; how many values they hold together. */
+  async function readBack(seed: number, rounds: number): Promise<number> {
+    const next = random(seed);
     let values = 0;
-    for (let round = 0; round < 400; round += 1) {
+    for (let round = 0; round < rounds; round += 1) {
       const one = value(next, 5);
       const shown = await said(one);
       expect(shown.said).toEqual(saying(one));
       values += sizeOf(made(one)).values ?? 0;
     }
-    expect(values).toBeGreaterThan(1000);
+    return values;
+  }
+
+  // A row's own test takes no time limit of its own (D427), so it reads back a fifth of them.
+  it("R101: random values, hostile texts and keys among them, are read back from the page whole, each long one in its box", async () => {
+    expect.hasAssertions();
+    expect(await readBack(464, 80)).toBeGreaterThan(200);
   });
+
+  it("more of them", async () => {
+    expect(await readBack(467, 320)).toBeGreaterThan(800);
+  }, 60_000);
 
   it("what the form beside others cuts: 1,000 values, 40 levels, a text and a key of 5,000 code points", async () => {
     for (const one of [Array.from({ length: 1000 }, (_, index) => index), JSON.parse(nested(40, '"deep"')) as unknown, { a: "x".repeat(5000), ["k".repeat(5000)]: ["last"] }, Array.from({ length: 300 }, () => "0123456789")]) {
@@ -205,7 +219,7 @@ describe("all of a value is on the page", () => {
   }, 60_000);
 
   it("a text: whole, in its line, in a block where it holds a line feed or stands apart, each hostile one escaped, a carriage return before a line feed too", async () => {
-    for (const { text } of [...HOSTILE, { text: "a\r\nb" }, { text: "" }, { text: "x".repeat(10_000) }]) {
+    for (const { text } of [...CORPUS, { text: "a\r\nb" }, { text: "a\n" }, { text: "" }, { text: "x".repeat(10_000) }]) {
       const held = wholeText(boxText(text));
       expect(held).not.toBe(null);
       if (held !== null) {
@@ -218,6 +232,41 @@ describe("all of a value is on the page", () => {
         expect(apart.container.querySelectorAll(".block, .scrolls").length).toBe(1);
       }
     }
+  }, 60_000);
+});
+
+describe("a line above a value says that some of it is shown as escapes, and only where some is (D467)", () => {
+  const said_ = async (value: Held): Promise<string[]> => {
+    const shown = await render(<Whole value={value} box="value" />);
+    const notes = [...shown.container.querySelectorAll("p.note")].map((note) => note.textContent).filter((text) => text.includes("may not be drawn"));
+    shown.unmount();
+    return notes;
+  };
+
+  it("the words, which say no more than that they may look like others", () => {
+    expect(ESCAPED).toEqual({
+      text: "This text has characters that may not be drawn, or may look like others. They are shown as escapes here.",
+      json: "This value has characters that may not be drawn, or may look like others. They are shown as escapes here.",
+    });
+  });
+
+  it("a text: every one of the corpus, by what is escaped in it", async () => {
+    for (const { text } of [...CORPUS, { text: "" }, { text: "plain, caf\u00e9 e\u0301" }, { text: "a\n" }, { text: "a\nb" }, { text: "a\u00a0b" }]) {
+      const held = wholeText(boxText(text)) ?? made(null);
+      expect(await said_(held)).toEqual(visible(text) === text ? [] : [ESCAPED.text]);
+    }
+  }, 60_000);
+
+  it.each([
+    ["a text in it", { a: ["x", "a\u00a0b"] }, true],
+    ["a key in it", { "a\u200d": 1 }, true],
+    ["a text that ends in a line feed", ["a\n"], true],
+    ["the first of many texts", ["\u3164", "b", "c"], true],
+    ["nothing", { a: ["x", 1, null, true] }, false],
+    ["nothing, long", Array.from({ length: 300 }, () => "a b"), false],
+    ["one of a long value", [...Array.from({ length: 300 }, () => "a b"), "\ufe0f"], true],
+  ])("a value: %s", async (_case, value, some) => {
+    expect(await said_(made(value))).toEqual(some ? [ESCAPED.json] : []);
   });
 });
 
@@ -264,7 +313,7 @@ describe("the lines of a text stand in blocks of 256 (a browser's time over a bl
     }
     const { container } = await render(<Whole value={held} box="text" />);
     expect(container.querySelectorAll(".lines")).toHaveLength(3);
-    expect([...container.querySelectorAll(".lines .escape")].map((escape) => escape.textContent)).toEqual(Array.from({ length: feeds }, () => ["\\x7f", "\\x0d"]).flat());
+    expect([...container.querySelectorAll(".lines .escape")].map((escape) => escape.textContent)).toEqual(Array.from({ length: feeds }, (_, index) => ["\\x7f", index === feeds - 1 ? "\\x0d\\x0a" : "\\x0d"]).flat());
   });
 
   it("a form beside others has none", async () => {
@@ -340,6 +389,29 @@ describe("the bounds", () => {
     expect(wholeText(boxText("a".repeat(65_537)))).toBe(null);
     expect(wholeText(boxText("a".repeat(1_000_000)))).toBe(null);
     expect(wholeText(boxText("\u{1f600}".repeat(65_537)))).toBe(null);
+  });
+
+  it("1,000 tabs in a row, wherever they stand, and no more; tabs apart, line feeds and spaces have the text's bound alone (D467)", () => {
+    const run = (count: number): string => "\t".repeat(count);
+    for (const [at, put] of [
+      ["alone", (tabs: string) => tabs],
+      ["at the start", (tabs: string) => `${tabs}x`],
+      ["at the end", (tabs: string) => `x${tabs}`],
+      ["after a shorter run", (tabs: string) => `${run(500)}x${tabs}\n${run(500)}`],
+    ] as const) {
+      expect([wholeText(boxText(put(run(1000)))) === null, wholeText(boxText(put(run(1001)))) === null], at).toEqual([false, true]);
+      for (const [where, json] of [
+        ["a value", (text: string) => JSON.stringify([1, { a: text }])],
+        ["a key", (text: string) => JSON.stringify([1, { [text]: 1 }])],
+      ] as const) {
+        expect([wholeJson(box(json(put(run(1000))))) === null, wholeJson(box(json(put(run(1001))))) === null], `${at}, ${where}`).toEqual([false, true]);
+      }
+    }
+    // Two texts side by side are two runs.
+    expect(wholeJson(box(JSON.stringify([run(1000), run(1000)])))).not.toBe(null);
+    for (const text of [`${run(1000)}x`.repeat(60), "\n".repeat(60_000), " ".repeat(60_000)]) {
+      expect(wholeText(boxText(text))).not.toBe(null);
+    }
   });
 });
 
@@ -457,13 +529,13 @@ describe("a whole value is made by its measure alone", () => {
     expect(own).not.toBe(null);
     if (own !== null) {
       const { container } = await render(<Whole value={own} box="text" />);
-      expect(container.textContent).toBe(name);
+      expect(container.querySelector("bdi.data")?.textContent).toBe(visible(name));
     }
     const held = wholeName("Ada\u202e \u{1f600}");
     expect(held).not.toBe(null);
     if (held !== null) {
       const { container } = await render(<Whole value={held} box="text" />);
-      expect(container.textContent).toBe("Ada\\u202e \u{1f600}");
+      expect(container.querySelector("bdi.data")?.textContent).toBe("Ada\\u202e \u{1f600}");
     }
   });
 });

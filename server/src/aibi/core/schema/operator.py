@@ -237,7 +237,9 @@ class PruneRequest(_Request):
 
 class OpenRequest(_Request):
     """The opening of a session. ``release`` is the manifest of the release that was shown as the
-    dataset's latest: given, no session is opened (``CONFLICT``) from another (D466)."""
+    dataset's latest: given, no session is opened (``CONFLICT``) from another (D466). A browser's
+    must give it (D467), and a client that is not a browser, such as the operator CLI, may leave it
+    out."""
 
     release: Sha256 | None = None
 
@@ -248,7 +250,8 @@ class SessionChange(ChangeRequest):
     have it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).
     ``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,
     the change is refused (``CONFLICT``) at another. The draft alone does not say which proposals
-    are accepted in the session, and so not which of them an accept would open again."""
+    are accepted in the session, and so not which of them an accept would open again. A browser's
+    change that accepts a proposal must give it (D467)."""
 
     model_config = _HIDDEN
 
