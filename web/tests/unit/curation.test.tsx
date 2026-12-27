@@ -76,6 +76,7 @@ describe("the operator screens", () => {
       undecodable: "Nothing is known of this read: what came back is JSON this page cannot decode.",
       failed: "Nothing is known of this read: this page failed at reading what came back.",
       stale: "Nothing is known of this read: its answer came after the token was forgotten or locked.",
+      repeated: "Nothing is known of this read: the server says that it was sent before, and does not answer it again.",
     };
     const reopen = "Open the dataset again and choose it there.";
     const unsent: Readonly<Record<Unsent, string>> = {

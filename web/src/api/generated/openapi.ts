@@ -2529,7 +2529,7 @@ export interface components {
          * @description Stable refusal codes of the core. Pack codes are namespaced and not listed here.
          * @enum {string}
          */
-        readonly RefusalCode: "INVALID_JSON" | "DUPLICATE_KEY" | "NON_FINITE_NUMBER" | "INTEGER_OUT_OF_RANGE" | "NULL_NOT_ALLOWED" | "MISSING_MEMBER" | "UNKNOWN_MEMBER" | "WRONG_TYPE" | "INVALID_VALUE" | "UNKNOWN_KIND" | "CONFLICTING_MEMBERS" | "UNKNOWN_PARAMETER" | "INVALID_PARAMETER_REFERENCE" | "UNKNOWN_COHORT" | "COHORT_CYCLE" | "COHORT_MISMATCH" | "LEAF_NOT_ALLOWED" | "DATASET_MISSING" | "DUPLICATE_ENTRY" | "REFERENCE_NOT_IN_VIEW" | "CONCEPT_REQUIRED" | "CROSS_DATASET_ONLY" | "UNKNOWN_DATASET" | "LIMIT_EXCEEDED" | "UNKNOWN_DESCRIPTOR" | "UNKNOWN_TABLE" | "UNKNOWN_COLUMN" | "UNKNOWN_RELATIONSHIP" | "INVALID_UNIT" | "INVALID_PATH" | "NO_PATH" | "AMBIGUOUS_PATH" | "QUANTIFIER_MISMATCH" | "EXCLUDE_SELF_NOT_ALLOWED" | "UNDECLARED_DATATYPE" | "INVALID_CONSTANT" | "NOT_PERMISSIBLE" | "UNITS_UNCONVERTIBLE" | "RANGE_NOT_ALLOWED" | "MEMBER_NOT_APPLICABLE" | "SCOPE_COLUMN_MENTION" | "FILTER_COLUMN_MENTION" | "UNKNOWN_SCOPE_COLUMN" | "ROW_IDS_NOT_ALLOWED" | "WITHHELD_UNDER_K" | "INVALID_KEY" | "MIXED_RELEASES" | "NOT_SUPPORTED" | "PACK_UNAVAILABLE" | "PACK_FAILED" | "UNKNOWN_ANALYSIS" | "COHORTS_OVERLAP" | "AGGREGATE_REQUIRED" | "AGGREGATE_NOT_ALLOWED" | "OPEN_SCOPE" | "UNPARSEABLE_SOURCE" | "COLUMNS_CHANGED" | "UNKNOWN_RELEASE" | "RELEASE_WITHDRAWN" | "ERASURE_BLOCKED" | "KEY_NULL" | "KEY_NOT_UNIQUE" | "CARDINALITY_VIOLATED" | "DANGLING_REFERENCE" | "COVERAGE_NULL" | "COVERAGE_UNKNOWN" | "OUTSIDE_RECORD_FILTER" | "NOT_APPLICABLE_IN_FILTER" | "PATH_NOT_CONFINED" | "ARCHIVE_REFUSED" | "UNSUPPORTED_FORMAT" | "EMPTY_SOURCE" | "DATASET_BUSY" | "DATASET_EXISTS" | "CONFLICT" | "NO_SESSION" | "NO_CHANGE" | "UNKNOWN_PROPOSAL" | "INVALID_EXTENSION" | "HOST_NOT_ALLOWED" | "ORIGIN_NOT_ALLOWED" | "TOKEN_REQUIRED" | "OPERATOR_REQUIRED" | "CSRF_REQUIRED" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "LENGTH_REQUIRED" | "INTERNAL_ERROR";
+        readonly RefusalCode: "INVALID_JSON" | "DUPLICATE_KEY" | "NON_FINITE_NUMBER" | "INTEGER_OUT_OF_RANGE" | "NULL_NOT_ALLOWED" | "MISSING_MEMBER" | "UNKNOWN_MEMBER" | "WRONG_TYPE" | "INVALID_VALUE" | "UNKNOWN_KIND" | "CONFLICTING_MEMBERS" | "UNKNOWN_PARAMETER" | "INVALID_PARAMETER_REFERENCE" | "UNKNOWN_COHORT" | "COHORT_CYCLE" | "COHORT_MISMATCH" | "LEAF_NOT_ALLOWED" | "DATASET_MISSING" | "DUPLICATE_ENTRY" | "REFERENCE_NOT_IN_VIEW" | "CONCEPT_REQUIRED" | "CROSS_DATASET_ONLY" | "UNKNOWN_DATASET" | "LIMIT_EXCEEDED" | "UNKNOWN_DESCRIPTOR" | "UNKNOWN_TABLE" | "UNKNOWN_COLUMN" | "UNKNOWN_RELATIONSHIP" | "INVALID_UNIT" | "INVALID_PATH" | "NO_PATH" | "AMBIGUOUS_PATH" | "QUANTIFIER_MISMATCH" | "EXCLUDE_SELF_NOT_ALLOWED" | "UNDECLARED_DATATYPE" | "INVALID_CONSTANT" | "NOT_PERMISSIBLE" | "UNITS_UNCONVERTIBLE" | "RANGE_NOT_ALLOWED" | "MEMBER_NOT_APPLICABLE" | "SCOPE_COLUMN_MENTION" | "FILTER_COLUMN_MENTION" | "UNKNOWN_SCOPE_COLUMN" | "ROW_IDS_NOT_ALLOWED" | "WITHHELD_UNDER_K" | "INVALID_KEY" | "MIXED_RELEASES" | "NOT_SUPPORTED" | "PACK_UNAVAILABLE" | "PACK_FAILED" | "UNKNOWN_ANALYSIS" | "COHORTS_OVERLAP" | "AGGREGATE_REQUIRED" | "AGGREGATE_NOT_ALLOWED" | "OPEN_SCOPE" | "UNPARSEABLE_SOURCE" | "COLUMNS_CHANGED" | "UNKNOWN_RELEASE" | "RELEASE_WITHDRAWN" | "ERASURE_BLOCKED" | "KEY_NULL" | "KEY_NOT_UNIQUE" | "CARDINALITY_VIOLATED" | "DANGLING_REFERENCE" | "COVERAGE_NULL" | "COVERAGE_UNKNOWN" | "OUTSIDE_RECORD_FILTER" | "NOT_APPLICABLE_IN_FILTER" | "PATH_NOT_CONFINED" | "ARCHIVE_REFUSED" | "UNSUPPORTED_FORMAT" | "EMPTY_SOURCE" | "DATASET_BUSY" | "DATASET_EXISTS" | "CONFLICT" | "NO_SESSION" | "NO_CHANGE" | "UNKNOWN_PROPOSAL" | "INVALID_EXTENSION" | "HOST_NOT_ALLOWED" | "ORIGIN_NOT_ALLOWED" | "TOKEN_REQUIRED" | "OPERATOR_REQUIRED" | "CSRF_REQUIRED" | "ALREADY_SENT" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "LENGTH_REQUIRED" | "INTERNAL_ERROR";
         /**
          * Refusals
          * @description Every error response over HTTP (§8.6, D265).
@@ -6113,6 +6113,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6287,6 +6289,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6461,6 +6465,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6635,6 +6641,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6810,6 +6818,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7156,6 +7166,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7330,6 +7342,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7678,6 +7692,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7852,6 +7868,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8199,6 +8217,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8373,6 +8393,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8723,6 +8745,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8897,6 +8921,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path?: never;
             readonly cookie?: never;
@@ -9069,6 +9095,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path?: never;
             readonly cookie?: never;

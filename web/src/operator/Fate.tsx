@@ -33,7 +33,7 @@ export const TOLD = {
     done: "The session is open, and this page holds it. Read the dataset again to go on with it.",
     refused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there.",
     gone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
-    "not-made": "No session was opened: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the dataset again and open a session from there.",
+    "not-made": "No session was opened: the server refused this page's request before it did anything. To try again, read the dataset again and open a session from there.",
     unknown:
       "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
   },
@@ -43,7 +43,7 @@ export const TOLD = {
     done: "The draft holds the proposal now. It is marked accepted when the session is published. Read the queue again to go on.",
     refused: "The server refused this accept, so it was not made and the draft is as it was. This page still holds the session. To try again, read the queue again and accept the proposal from there.",
     gone: "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
-    "not-made": "The accept was not made: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the queue again and accept the proposal from there.",
+    "not-made": "The accept was not made: the server refused this page's request before it did anything. To try again, read the queue again and accept the proposal from there.",
     unknown: "Nothing is known of this. Read the dataset again, take the session over, and read what the draft changes.",
   },
   reject: {
@@ -53,7 +53,7 @@ export const TOLD = {
     refused: "The server refused this rejection, so it was not made. To try again, read the queue again and reject the proposal from there.",
     gone: "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why.",
     "not-made":
-      "The rejection was not made: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the queue again and reject the proposal from there.",
+      "The rejection was not made: the server refused this page's request before it did anything. To try again, read the queue again and reject the proposal from there.",
     unknown: "Nothing is known of this rejection. Read the queue again; if the proposal is still listed, a late answer can still follow.",
   },
   take_over: {
@@ -63,7 +63,7 @@ export const TOLD = {
     refused: "The server refused this take-over, so it was not made. To try again, read the dataset again and take the session over from there.",
     gone: "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. Read the dataset again.",
     "not-made":
-      "The take-over was not made: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the dataset again and take the session over from there.",
+      "The take-over was not made: the server refused this page's request before it did anything. To try again, read the dataset again and take the session over from there.",
     unknown: "Nothing is known of this. Read the dataset again, and take the session over again before you go on.",
   },
   discard: {
@@ -73,7 +73,7 @@ export const TOLD = {
     refused: "The server refused this discard, so nothing was discarded. To try again, read the dataset again and what the draft changes, and discard it from there.",
     gone: "The server refused this discard, so nothing was discarded: the session is no longer this page's, what its draft changes is no longer what this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
     "not-made":
-      "The discard was not made: the server refused the CSRF token this page sent with it, and the page got no other. To try again, read the dataset again and what the draft changes, and discard it from there.",
+      "The discard was not made: the server refused this page's request before it did anything. To try again, read the dataset again and what the draft changes, and discard it from there.",
     unknown: "Nothing is known of this. Read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
   },
 } as const satisfies Readonly<Record<Fate["operation"], Readonly<Record<FateState["kind"] | "slow" | "gone", string>>>>;

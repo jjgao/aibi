@@ -15,6 +15,7 @@ import asyncio
 import enum
 import json
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -567,6 +568,7 @@ def test_every_operation_declares_every_refusal_status_and_its_headers(
 def test_operator_headers_and_the_bearer_scheme(document: dict[str, Any]) -> None:
     assert openapi.OPERATOR_NAME.lower() == auth.OPERATOR_HEADER
     assert openapi.CSRF_NAME.lower() == auth.CSRF_HEADER
+    assert openapi.ATTEMPT_NAME.lower() == auth.ATTEMPT_HEADER
     assert document["components"]["securitySchemes"]["curator"]["scheme"] == "bearer"
     assert document["components"]["securitySchemes"]["curator"]["type"] == "http"
     for method, path, operation in operations(document):
@@ -581,6 +583,12 @@ def test_operator_headers_and_the_bearer_scheme(document: dict[str, Any]) -> Non
             csrf = headers.pop("Aibi-CSRF", None)
             assert (csrf is None) == (method == "get" and path == CSRF_PATH), (method, path)
             assert csrf is None or csrf["required"] is False
+            attempt = headers.pop("Aibi-Attempt", None)
+            write = method != "get" and operation["operationId"] != UPLOAD_OPERATION
+            assert (attempt is not None) == write, (method, path)
+            if attempt is not None:
+                assert attempt["required"] is False
+                assert attempt["schema"] == {"type": "string", "pattern": auth.ATTEMPT_RE.pattern}
         else:
             assert "security" not in operation
         assert headers == {}, (method, path)
@@ -705,7 +713,7 @@ def test_the_operations_are_those_of_the_server_over_a_store(
         mine = [
             (p["name"], p["in"], p["required"])
             for p in operation.get("parameters", [])
-            if p["name"] not in ("Aibi-Operator", "Aibi-CSRF")
+            if p["name"] not in OPERATOR_HEADERS
         ]
         assert mine == [(p["name"], p["in"], p["required"]) for p in given.get("parameters", [])]
         if "requestBody" in given:
@@ -739,9 +747,11 @@ def codes(response: Any) -> list[str]:
 
 def sent(client: TestClient, method: str, path: str, upload: bool, headers: dict[str, str]) -> Any:
     """A request a browser could send to an operation: a JSON body ``{}``, or an upload's
-    bytes."""
+    bytes, with an attempt id of its own to an operator's (D477)."""
     if method == "get":
         return client.get(path, headers=headers)
+    if "Aibi-Operator" in headers:
+        headers = {"Aibi-Attempt": secrets.token_urlsafe(32), **headers}
     if upload:
         kind = {"Content-Type": "application/octet-stream"}
         return client.post(path, params={"extension": "csv"}, content=b"x", headers=headers | kind)
@@ -1139,11 +1149,11 @@ def r4_of(schema: dict[str, Any]) -> dict[str, Any]:
     return rest
 
 
-OPERATOR_HEADERS = ("Aibi-Operator", "Aibi-CSRF")
+OPERATOR_HEADERS = ("Aibi-Operator", "Aibi-CSRF", "Aibi-Attempt")
 
 
 def fastapi_parameters(operation: dict[str, Any]) -> list[dict[str, Any]]:
-    """An operation's parameters but the operator's two headers, which FastAPI does not have."""
+    """An operation's parameters but the operator's three headers, which FastAPI does not have."""
     found: list[dict[str, Any]] = operation.get("parameters", [])
     return [given for given in found if given["name"] not in OPERATOR_HEADERS]
 
@@ -1151,7 +1161,7 @@ def fastapi_parameters(operation: dict[str, Any]) -> list[dict[str, Any]]:
 def parameter_problems(document: dict[str, Any], generated: dict[str, Any]) -> list[str]:
     """Every parameter of ``document`` against FastAPI's own for the same method, path, name and
     place: the schema differs by R4's rewrite and then R1's and R2's alone (``judge``), and the
-    operator's two headers are the only parameters FastAPI does not have."""
+    operator's three headers are the only parameters FastAPI does not have."""
     theirs = {
         (method, path, given["name"], given["in"]): given["schema"]
         for path, methods in generated["paths"].items()

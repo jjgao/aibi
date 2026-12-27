@@ -178,6 +178,9 @@ class RefusalCode(StrEnum):
     """An operator request that does not name its operator in one valid header (D262)."""
     CSRF_REQUIRED = "CSRF_REQUIRED"
     """A browser's operator request without the CSRF token (D263)."""
+    ALREADY_SENT = "ALREADY_SENT"
+    """An operator's write whose attempt id came before: the browser, or something between, sent
+    it again. It was not run, and what became of the first is not said (D477)."""
     NOT_FOUND = "NOT_FOUND"
     """No route, or nothing at the route, has that path."""
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"

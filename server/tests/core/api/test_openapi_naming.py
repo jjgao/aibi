@@ -1374,6 +1374,7 @@ ALLOWED: dict[str, dict[tuple[str, str, str], tuple[int, str]]] = {
         ("_operation", "subscript", "operation['requestBody']"): (2, LITERAL),
         ("_operation", "subscript", "operation['responses']"): (1, LITERAL),
         ("_operation", "subscript", "operation['security']"): (1, LITERAL),
+        ("_operator_parameters", "call", "attempted"): (1, "protection's own rule: a check"),
         ("_referenced", "subscript", "result"): (2, SELF_KEYS),
         ("_responses", "**", "refused"): (1, "the literal headers key, refused has none"),
         ("_responses", "call", "dict"): (2, "a copy of one response"),

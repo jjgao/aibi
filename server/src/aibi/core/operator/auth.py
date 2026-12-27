@@ -28,6 +28,9 @@ otherwise publish the curator token as a release's ``by``. The server attributes
 **CSRF tokens** are base64url of HMAC-SHA256, keyed by 32 bytes the server draws at start, over
 the configured token hash: a new start or a new curator token changes them.
 
+**Attempt ids** (``ATTEMPT_HEADER``, D477) are 43 base64url characters that a page draws for each
+write it sends. One is no secret and says nothing; request protection refuses a second use.
+
 Nothing here writes a token, a hash or a key into a message or a ``repr``.
 """
 
@@ -66,6 +69,9 @@ path once, and a proxy or a log may once more."""
 TOKEN_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 OPERATOR_HEADER = "aibi-operator"
 CSRF_HEADER = "aibi-csrf"
+ATTEMPT_HEADER = "aibi-attempt"
+ATTEMPT_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
+"""An ``Aibi-Attempt`` value's form (D477), which the OpenAPI document gives as its pattern."""
 AUTHORIZATION = 'Bearer realm="aibi-operator"'
 """The ``WWW-Authenticate`` challenge of a request without the token."""
 OPERATOR_KEY = "aibi.operator"

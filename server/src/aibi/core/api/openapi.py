@@ -30,8 +30,9 @@ What the document says beside the builders is computed, never listed:
   on 401, ``Allow`` on 405 and ``Retry-After`` on 429 and 503) are declared, each optional (a
   proposal's 429 has none);
 - every operator operation takes ``Aibi-Operator`` (D262's pattern, ``auth.ENCODED_NAME``) and,
-  but ``GET /operator/csrf`` (``protection.CSRF_PATH``), ``Aibi-CSRF`` (D263), and the curator
-  token as a bearer scheme;
+  but ``GET /operator/csrf`` (``protection.CSRF_PATH``), ``Aibi-CSRF`` (D263), a write but an
+  upload ``Aibi-Attempt`` (D477's pattern, ``auth.ATTEMPT_RE``), and the curator token as a bearer
+  scheme;
 - a component a response reaches is a response's, any other a request's, and none is both;
   components nothing reaches are dropped but the document after substitution (``Substituted*``:
   ``export.document_schema``'s definitions and root, renamed so, which no route takes);
@@ -81,11 +82,11 @@ from aibi.core.api.openapi_normalise import (
     parameter,
     untyped,
 )
-from aibi.core.api.protection import CSRF_PATH, Policy
+from aibi.core.api.protection import CSRF_PATH, Policy, attempted
 from aibi.core.api.tools import TOOLS_PREFIX
 from aibi.core.importers.uploads import UploadArea
 from aibi.core.mcp.calls import Calls
-from aibi.core.operator.auth import ENCODED_NAME, OPERATOR_PREFIX
+from aibi.core.operator.auth import ATTEMPT_RE, ENCODED_NAME, OPERATOR_PREFIX
 from aibi.core.operator.router import OPERATOR_BODIES, UPLOAD_OPERATION, Services
 from aibi.core.schema import export
 from aibi.core.schema.catalog import TOOL_MODELS
@@ -106,6 +107,7 @@ SUBSTITUTED = "Substituted"
 SCHEME = "curator"
 OPERATOR_NAME = "Aibi-Operator"
 CSRF_NAME = "Aibi-CSRF"
+ATTEMPT_NAME = "Aibi-Attempt"
 REFUSALS = "Refusals"
 COMPONENTS = "#/components/schemas/"
 _DEFINITIONS = "#/$defs/"
@@ -471,6 +473,20 @@ def _operator_parameters(method: str, path: str) -> list[JsonObject]:
                 "schema": {"type": "string"},
             }
         )
+    if attempted(method.upper(), path):
+        found.append(
+            {
+                "name": ATTEMPT_NAME,
+                "in": "header",
+                "required": False,
+                "description": (
+                    "Required on a browser's request, one with an Origin or a Sec-Fetch-* "
+                    "header: 43 random base64url characters, new for each request. A second "
+                    "request with the same is ALREADY_SENT and is not run (D477)"
+                ),
+                "schema": {"type": "string", "pattern": ATTEMPT_RE.pattern},
+            }
+        )
     return found
 
 
@@ -638,6 +654,7 @@ if __name__ == "__main__":  # pragma: no cover
 
 
 __all__ = [
+    "ATTEMPT_NAME",
     "COMPONENTS",
     "CSRF_NAME",
     "DOCUMENT",
