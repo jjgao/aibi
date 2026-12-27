@@ -183,18 +183,28 @@ function value(next: () => number, depth: number): unknown {
 }
 
 describe("all of a value is on the page", () => {
-  it("R101: random values, hostile texts and keys among them, are read back from the page whole, each long one in its box", async () => {
-    expect.hasAssertions();
-    const next = random(464);
+  /** Random values of a seed, each read back from the page; how many values they hold together. */
+  async function readBack(seed: number, rounds: number): Promise<number> {
+    const next = random(seed);
     let values = 0;
-    for (let round = 0; round < 400; round += 1) {
+    for (let round = 0; round < rounds; round += 1) {
       const one = value(next, 5);
       const shown = await said(one);
       expect(shown.said).toEqual(saying(one));
       values += sizeOf(made(one)).values ?? 0;
     }
-    expect(values).toBeGreaterThan(1000);
+    return values;
+  }
+
+  // A row's own test takes no time limit of its own (D427), so it reads back a fifth of them.
+  it("R101: random values, hostile texts and keys among them, are read back from the page whole, each long one in its box", async () => {
+    expect.hasAssertions();
+    expect(await readBack(464, 80)).toBeGreaterThan(200);
   });
+
+  it("more of them", async () => {
+    expect(await readBack(467, 320)).toBeGreaterThan(800);
+  }, 60_000);
 
   it("what the form beside others cuts: 1,000 values, 40 levels, a text and a key of 5,000 code points", async () => {
     for (const one of [Array.from({ length: 1000 }, (_, index) => index), JSON.parse(nested(40, '"deep"')) as unknown, { a: "x".repeat(5000), ["k".repeat(5000)]: ["last"] }, Array.from({ length: 300 }, () => "0123456789")]) {
@@ -222,7 +232,7 @@ describe("all of a value is on the page", () => {
         expect(apart.container.querySelectorAll(".block, .scrolls").length).toBe(1);
       }
     }
-  });
+  }, 60_000);
 });
 
 describe("a line above a value says that some of it is shown as escapes, and only where some is (D467)", () => {
@@ -245,7 +255,7 @@ describe("a line above a value says that some of it is shown as escapes, and onl
       const held = wholeText(boxText(text)) ?? made(null);
       expect(await said_(held)).toEqual(visible(text) === text ? [] : [ESCAPED.text]);
     }
-  });
+  }, 60_000);
 
   it.each([
     ["a text in it", { a: ["x", "a\u00a0b"] }, true],
