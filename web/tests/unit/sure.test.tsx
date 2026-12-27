@@ -166,6 +166,37 @@ const MUST = {
    * nothing was done, and how to try again from a new reading, for a discard of the changes too (D465).
    */
   told: {
+    open: {
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this opening yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the opening then, and the dataset has to be read again after unlocking.",
+      ],
+      refused: [
+        "The server refused this opening, so no session was opened.",
+        "To try again, read the dataset again and open a session from there.",
+      ],
+      "not-made": [
+        "No session was opened: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "To try again, read the dataset again and open a session from there.",
+      ],
+    },
+    accept: {
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this accept yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the accept then, and the session has to be taken over after unlocking.",
+      ],
+      refused: [
+        "The server refused this accept, so it was not made and the draft is as it was.",
+        "This page still holds the session.",
+        "To try again, read the queue again and accept the proposal from there.",
+      ],
+      "not-made": [
+        "The accept was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "To try again, read the queue again and accept the proposal from there.",
+      ],
+    },
     take_over: {
       slow: [
         "No answer has come in 45 seconds, and nothing is known of this take-over yet.",
@@ -216,7 +247,7 @@ describe("what is said of each write of a session", () => {
   });
 
   it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
-    for (const operation of ["take_over", "discard"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept"] as const) {
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
         expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }
