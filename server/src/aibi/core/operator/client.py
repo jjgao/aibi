@@ -9,10 +9,11 @@ server is the one configured, and an answer can hold more JSON values, nested de
 document may, so that a bounded reading would report a release that was published as an answer that
 is not JSON (D470). What else that parser refuses is taken too (``unbounded_json`` says what): the
 router writes none of it, and an answer goes into a model and onto the terminal, escaped, never into
-a document or a digest. A refusal is raised as ``Refused``, with the status and every refusal, and
-anything that is not the router's answer, a server that cannot be reached, or an answer that cannot
-be read (any ``httpx.HTTPError``, a body that fails to decode included), as ``Unreachable``.
-Requests ask for no content coding
+a document or a digest; what the CLI keeps of one or sends back (a handle, a draft, an upload's
+name, a page's ``next``) has first been held to its model's form. A refusal is raised as
+``Refused``, with the status and every refusal, and anything that is not the router's answer, a
+server that cannot be reached, or an answer that cannot be read (any ``httpx.HTTPError``, a body
+that fails to decode included), as ``Unreachable``. Requests ask for no content coding
 (``Accept-Encoding: identity``). Reads time out after 120 seconds; changes wait for their answer
 without a read timeout, since an import can take minutes (D225).
 """
