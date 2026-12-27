@@ -17,14 +17,14 @@ from aibi.core.engine.queries import run_cohorts
 from aibi.core.engine.resolve import resolve
 from aibi.core.engine.worker import Workers
 from aibi.core.importers.errors import ImportRefused
-from aibi.core.schema.curation import ChangeRequest
+from aibi.core.schema.curation import ChangeRequest, DraftEdit
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.limits import ImportLimits, QueryLimits
 from aibi.core.schema.loading import load_document
 from aibi.core.schema.pack_api import ImportResult, cell_digest
 from aibi.core.store import statistics
 from aibi.core.store.build import Layout
-from aibi.core.store.changes import accept_preview, draft_changes
+from aibi.core.store.changes import accept_preview, draft_changes, edits_preview
 from aibi.core.store.edits import EditRefused
 from aibi.core.store.sessions import change, discard, open_session, publish, take_over
 from aibi.core.store.sources import SourceValue, TextSource, TypedSource
@@ -1623,6 +1623,11 @@ def test_a_change_checks_the_coverage_again_only_when_what_it_reads_changed(
     of those descriptors."""
     seen = _declarations_checked(monkeypatch)
     edits = edit if isinstance(edit, list) else [edit]
+    opened = open_session(store, "d", ADA)
+    given = ChangeRequest.model_validate({"edits": edits}).edits
+    shown = edits_preview(store, "d", opened.draft, cast(list[DraftEdit], given), ADA)
+    assert shown.other_may_change == (checked != set())
+    discard(store, "d", opened.handle, opened.draft, ADA)
     if len(edits) == 1:
         opened = open_session(store, "d", ADA)
         preview = accept_preview(store, "d", opened.draft, _proposed(store, edits[0]), ADA)

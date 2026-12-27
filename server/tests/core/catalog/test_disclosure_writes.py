@@ -5,9 +5,10 @@ listing and a preview then say of disclosure (SPEC D468).
 that no session can write. This file holds both halves of that by trying.
 
 **The routes** (``ROUTES``): a field set or removed; a put of the whole descriptor; an accepted
-proposal of the field, and of the whole descriptor. Each case of the other file (``EVERY``), and of
-``WITHIN``, which has the members inside a field that no case there changes, is written by each
-route that can: all make the same descriptors, so what is said is the same.
+proposal of the field, and of the whole descriptor, each previewed first (D466, D471). Each case of
+the other file (``EVERY``), and of ``WITHIN``, which has the members inside a field that no case
+there changes, is written by each route that can: all make the same descriptors, so what is said is
+the same.
 
 **The domain** is held to the models: over the cases, every member of every kind is seen to change
 in what the store then holds, and every member of every model inside a field, at any depth, but for
@@ -61,9 +62,20 @@ from tests.core.store.desk import moved
 from aibi.core.operator import cli
 from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.descriptors import Descriptor
-from aibi.core.schema.operator import AcceptPreview, DisclosureChange, DraftChanges
+from aibi.core.schema.operator import (
+    AcceptPreview,
+    DisclosureChange,
+    DraftChanges,
+    EditsPreview,
+    EditsPreviewRequest,
+)
 from aibi.core.store import sessions
-from aibi.core.store.changes import accept_preview, disclosure_between, draft_changes
+from aibi.core.store.changes import (
+    accept_preview,
+    disclosure_between,
+    draft_changes,
+    edits_preview,
+)
 from aibi.core.store.edits import EditRefused
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.proposals import propose_descriptor
@@ -358,7 +370,7 @@ class Written:
     built: set[str]
     """The tables whose cells or statistics are stored otherwise, read from the manifests."""
     page: DraftChanges
-    preview: AcceptPreview | None = None
+    preview: AcceptPreview | EditsPreview
 
 
 def attempt(
@@ -379,9 +391,23 @@ def attempt(
                 preview = accept_preview(store, dataset, draft, number, ADA, registry=REGISTRY)
                 edits = [{"op": "accept", "proposal": number}]
             request = ChangeRequest.model_validate({"edits": list(edits)})
-            draft = sessions.change(
-                store, dataset, opened.handle, draft, request, ADA, registry=REGISTRY
-            )
+            refused = None
+            if preview is None:
+                asked = {"draft": draft, "edits": list(edits)}
+                shown = EditsPreviewRequest.model_validate(asked).edits
+                try:
+                    preview = edits_preview(store, dataset, draft, shown, ADA, registry=REGISTRY)
+                except (EditRefused, StoreRefused) as error:
+                    refused = refusal(error)
+            try:
+                draft = sessions.change(
+                    store, dataset, opened.handle, draft, request, ADA, registry=REGISTRY
+                )
+            except (EditRefused, StoreRefused) as error:
+                if refused is not None and refused != refusal(error):
+                    pytest.fail(f"the preview refuses otherwise: {refused}")
+                raise
+            assert preview is not None, refused
             found = moved(store, opened.base, draft)
             return Written(
                 tuple(store.descriptors(opened.base)),
@@ -526,11 +552,10 @@ def test_a_table_that_is_made_again_is_never_without_a_word_of_it(
             assert made.page.disclosure == found
             back = disclosure_between(made.after, made.before)
             assert made.built <= told(back), (name, route)
-            if made.preview is not None:
-                again = {*made.preview.rebuilds, *made.preview.statistics}
-                assert made.built <= again
-                assert again <= told(made.preview.disclosure), (name, route)
-                assert made.preview.disclosure == made.page.disclosure
+            again = {*made.preview.rebuilds, *made.preview.statistics}
+            assert made.built <= again
+            assert again <= told(made.preview.disclosure), (name, route)
+            assert made.preview.disclosure == made.page.disclosure
 
 
 def test_a_member_inside_a_field_is_told_of_though_nothing_is_made_again(
@@ -766,9 +791,8 @@ def test_the_tables_counted_for_the_first_time_are_told_of(
         assert set(made.page.statistics or ()) == tables
         assert made.page.disclosure is not None
         assert made.page.disclosure.counting == sorted(tables)
-        if made.preview is not None:
-            assert set(made.preview.statistics) == tables
-            assert made.preview.disclosure == made.page.disclosure
+        assert set(made.preview.statistics) == tables
+        assert made.preview.disclosure == made.page.disclosure
     # A table is named once: one that something names already, or a column of it, is not again.
     height = set_("trees.height", "units", "m")
     made = attempt(bench.store, dataset, [height])

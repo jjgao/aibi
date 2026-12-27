@@ -3,7 +3,7 @@
  * own, against a test's server; a dataset's state and the audit trail of its sessions, as the server has them;
  * and the end of whatever session a test left.
  */
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -43,6 +43,17 @@ export class CommandLine {
     const { status, said } = this.tried(args, input);
     expect(status, `aibi ${args.join(" ")}: ${said.slice(0, 500)}`).toBe(0);
     return said;
+  }
+
+  /** The command that a listing ends with, for `run`: its last line's words as a shell reads them. It names who asks
+   * which server, for whoever pastes it elsewhere (D471); then it is `command`, up to the option whose value is a digest. */
+  ending(said: string, command: string): string[] {
+    const last = said.trimEnd().split("\n").at(-1)?.trim() ?? "";
+    const words = execFileSync("/bin/sh", ["-c", `set -- ${last}\nprintf '%s\\0' "$@"`], { encoding: "utf8" }).split("\0");
+    const start = ["aibi", "--server", this.origin, "--operator", CLI, ...command.split(" ").slice(1)];
+    expect(words.slice(0, start.length), last).toEqual(start);
+    expect(words[start.length], last).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    return words.slice(1, -1);
   }
 
   end(): void {

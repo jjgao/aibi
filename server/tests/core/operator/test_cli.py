@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
+from tests.core.operator.harness import AIBI
 
 from aibi.core.api.serve import uvicorn_config
 from aibi.core.operator import cli
@@ -128,7 +129,7 @@ def test_a_second_round_trip_with_uploads_proposals_and_a_take_over(
     stale = run("session", "set", "d", "plots", "/label", "--text", "Plots")
     assert stale.code == 1
     assert "refused: CONFLICT" in stale.err
-    assert "aibi session take-over d" in stale.err
+    assert f"{AIBI} session take-over d" in stale.err
     assert "Published d @2" in done(grace("session", "publish", "d")).out
     assert [p.id for p in server.store.db.proposals("d", status="accepted")] == [1]
 

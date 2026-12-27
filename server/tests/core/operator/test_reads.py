@@ -21,6 +21,8 @@ ROUTES = [
     ("GET", "/operator/datasets/{dataset}/queue"),
     ("GET", "/operator/datasets/{dataset}/replaces"),
     ("GET", "/operator/datasets/{dataset}/session/changes"),
+    ("GET", "/operator/datasets/{dataset}/session/descriptors"),
+    ("GET", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"),
     ("GET", "/operator/datasets/{dataset}/session/proposals/{proposal}"),
     ("POST", "/operator/datasets/{dataset}/erase"),
     ("POST", "/operator/datasets/{dataset}/import"),
@@ -31,6 +33,7 @@ ROUTES = [
     ("POST", "/operator/datasets/{dataset}/session/change"),
     ("POST", "/operator/datasets/{dataset}/session/discard"),
     ("POST", "/operator/datasets/{dataset}/session/open"),
+    ("POST", "/operator/datasets/{dataset}/session/preview"),
     ("POST", "/operator/datasets/{dataset}/session/publish"),
     ("POST", "/operator/datasets/{dataset}/session/take-over"),
     ("POST", "/operator/datasets/{dataset}/uploads"),
@@ -113,6 +116,17 @@ def _reads(curated: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
         ),
         ("/operator/datasets/d/session/changes", {"draft": curated["latest"]}),
         ("/operator/datasets/e/session/changes", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/descriptors", {"draft": curated["draft"]}),
+        (
+            "/operator/datasets/d/session/descriptors",
+            {"draft": curated["draft"], "after": "sites"},
+        ),
+        ("/operator/datasets/d/session/descriptors", {"draft": curated["latest"]}),
+        ("/operator/datasets/e/session/descriptors", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/descriptors/sites", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/descriptors/nothing", {"draft": curated["draft"]}),
+        ("/operator/datasets/d/session/descriptors/sites", {"draft": curated["latest"]}),
+        ("/operator/datasets/e/session/descriptors/sites", {"draft": curated["draft"]}),
         ("/operator/datasets/d/session/proposals/2", {"draft": curated["draft"]}),
         ("/operator/datasets/d/session/proposals/1", {"draft": curated["draft"]}),
         ("/operator/datasets/d/session/proposals/2", {"draft": curated["latest"]}),
@@ -140,6 +154,27 @@ def test_every_get_leaves_the_app_db_and_the_blobs_unchanged(
     before = _state(server)
     answered = {server.get(path, params=params).status_code for path, params in reads}
     assert answered == {200, 404, 409}
+    assert _state(server) == before
+
+
+def test_the_post_that_previews_edits_leaves_them_unchanged_too(
+    server: Server, curated: dict[str, Any]
+) -> None:
+    """The read that is a ``POST``, since its edits are no part of a URL (D471)."""
+    label = {"op": "set", "descriptor": "sites", "pointer": "/label", "value": "Places"}
+    nothing = {"op": "remove", "descriptor": "sites", "pointer": "/definition"}
+    before = _state(server)
+    answered: list[int] = []
+    for dataset, draft, edits in (
+        ("d", curated["draft"], [label]),
+        ("d", curated["draft"], [label, {**label, "descriptor": "visits"}]),
+        ("d", curated["draft"], [nothing]),
+        ("d", curated["latest"], [label]),
+        ("e", curated["draft"], [label]),
+    ):
+        path = f"/operator/datasets/{dataset}/session/preview"
+        answered.append(server.post(path, {"draft": draft, "edits": edits}).status_code)
+    assert answered == [200, 200, 422, 409, 404]
     assert _state(server) == before
 
 
