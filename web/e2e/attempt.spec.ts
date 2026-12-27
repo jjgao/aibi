@@ -30,7 +30,7 @@ const fate = (page: Page): Locator => page.getByRole("group", { name: /^Opening 
 
 test("an opening the browser sends twice by itself is told as unknown where the first was made, and as done where it never arrived", async ({ page, context, bundle, watcher, request }) => {
   test.setTimeout(90_000);
-  const served = servers().cuts[bundle];
+  const served = servers().cuts[bundle].accepts;
   const proxy = await CutProxy.to(served.port, headers());
   try {
     const { origin } = proxy;

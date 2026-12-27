@@ -239,7 +239,7 @@ for (const [moved, how] of [
 
 test("a publish whose connection is cut is told as unknown where it was made, with the manifest that finds it, and as done where it never arrived; it is made once; and one that arrives after a take-over is refused", async ({ page, context, bundle, watcher, request }) => {
   test.setTimeout(120_000);
-  const at = servers().cuts[bundle];
+  const at = servers().cuts[bundle].publishes;
   const proxy = await CutProxy.to(at.port, headers());
   line.end();
   line = new CommandLine(at.origin);

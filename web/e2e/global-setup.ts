@@ -9,7 +9,7 @@
  * the hostile headers and a hostile file name for the catalogue and dataset screens, D431 and
  * D440), imported
  * through the operator router; a server of each bundle keeps the default `token_failures` limit
- * (`limits`), one has an operator's rate that a test uses up (`cuts`, D477), and one more end-to-end server is
+ * (`limits`), two of each have an operator's rate that a test uses up (`cuts`, D477), and one more end-to-end server is
  * there to be killed (`mortal`), as is one of the production build under each write (`falls`, D464, D465,
  * D467), and of the end-to-end one under each request of an
  * import (`importing`, D473). Each server is
@@ -30,7 +30,7 @@ import path from "node:path";
 
 import { otherOrigin } from "./other-origin";
 import { guardRun } from "./run-guard.mjs";
-import { type Bundle, type Falls, type FallsImporting, IMPORT_BYTES, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
+import { type Bundle, type Cuts, type Falls, type FallsImporting, IMPORT_BYTES, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
 
 const WEB = path.join(import.meta.dirname, "..");
 const SERVER = path.join(WEB, "..", "server");
@@ -238,13 +238,18 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     };
     const bundles = {} as Record<Bundle, { origin: string; dir: string; port: number; db: string }>;
     const limits = {} as Record<Bundle, { origin: string; dir: string; port: number; db: string }>;
-    const cuts = {} as Record<Bundle, Served>;
+    const cuts = {} as Record<Bundle, Record<Cuts, Served>>;
     for (const bundle of ["prod", "e2e"] as const) {
       bundles[bundle] = (await start(bundle, bundle, "raised")).served;
       await importDatasets(bundles[bundle].origin, path.join(scratch, bundle, "imports"), token);
       limits[bundle] = (await start(`${bundle}-limits`, bundle, "limits")).served;
-      cuts[bundle] = (await start(`${bundle}-cuts`, bundle, "slow")).served;
-      await importDatasets(cuts[bundle].origin, path.join(scratch, `${bundle}-cuts`, "imports"), token, ["accepts", "publishes"]);
+      const through = {} as Record<Cuts, Served>;
+      for (const dataset of ["accepts", "publishes"] as const) {
+        const name = `${bundle}-cuts-${dataset}`;
+        through[dataset] = (await start(name, bundle, "slow")).served;
+        await importDatasets(through[dataset].origin, path.join(scratch, name, "imports"), token, [dataset]);
+      }
+      cuts[bundle] = through;
     }
     const mortal = await start("mortal", "e2e", "raised");
     const falls = {} as Record<Falls, Served & { readonly pid: number }>;

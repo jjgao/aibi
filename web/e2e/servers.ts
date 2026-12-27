@@ -2,7 +2,7 @@
  * What `global-setup.ts` started, as the tests read it: the real `aibi-server` serving each
  * built bundle on a loopback port, and a second origin, another site's pages, on another port;
  * for the operator matrix (D423), a server of each bundle with the default `token_failures`
- * limit (`limits`) and one reached through a proxy (`cuts`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
+ * limit (`limits`) and those reached through a proxy (`cuts`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
  * 0600 file, never in this JSON, never printed).
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -16,6 +16,9 @@ export interface Served {
   /** The server's app DB, for a test that reads its audit trail (never written here). */
   readonly db: string;
 }
+
+/** The datasets of the servers that tests reach through a proxy: `attempt.spec.ts` and `publish.spec.ts`. */
+export type Cuts = "accepts" | "publishes";
 
 /** How far an import has come when a test kills its server (D473). */
 export type FallsImporting = "uploading" | "importing";
@@ -38,9 +41,10 @@ export interface Servers {
    * each with one dataset: `rejects` for the first, `sessions` for a take-over and a discard, `accepts` for an
    * opening and an accept, `publishes` for a publish. */
   readonly falls: Readonly<Record<Falls, Served & { readonly pid: number }>>;
-  /** Each build's server that tests reach through a proxy (D477), with the datasets `accepts` and `publishes`: its
-   * operator's rate can be used up and stays so for a second. */
-  readonly cuts: Record<Bundle, Served>;
+  /** Each build's servers that tests reach through a proxy (D477), one for each spec file that uses up the operator's
+   * rate, which comes back at one request a second: a file that shared its server with another would find it spent. Each
+   * holds the one dataset it is named after. */
+  readonly cuts: Record<Bundle, Readonly<Record<Cuts, Served>>>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they
    * hold no dataset, and take no file over `IMPORT_BYTES`. */
   readonly importing: Readonly<Record<FallsImporting, Served & { readonly pid: number }>>;
