@@ -162,7 +162,7 @@ function says(write: Written, status: number, body: JsonOut): boolean {
 
 /** The one refusal at 5xx that the server gives an import before anything of it begins, and never later (D473, D266):
  * every place for uploads and imports is taken. `tests/core/operator/test_import_refusals.py` holds it to the server. */
-export const NO_PLACE = { status: 503, code: "LIMIT_EXCEEDED", limit: "concurrent_imports" } as const;
+export const NO_PLACE = Object.freeze({ status: 503, code: "LIMIT_EXCEEDED", limit: "concurrent_imports" } as const);
 
 /** Whether an answer is that refusal, and no other beside it. */
 function hasNoPlace(status: number, body: JsonOut): boolean {
