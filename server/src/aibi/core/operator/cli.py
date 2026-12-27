@@ -927,6 +927,41 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
     ]
 
 
+_DISCLOSED = {
+    "count-lower": "counts and values that the min_cell_count before hides may be served after, "
+    "but for what the server's own floor hides",
+    "count-higher": "counts and values served before may be hidden after, and some that are hidden "
+    "before may be served, since small counts are pooled otherwise",
+    "count-none": "no min_cell_count is declared before or after: without one, a published release "
+    "hides nothing for a small count, unless the server has a floor of its own",
+    "row-ids-on": "units may be picked by their keys after, and the values of identifier columns "
+    "served and tested; units are listed only where neither a min_cell_count nor the server's own "
+    "floor applies",
+    "row-ids-off": "units may be neither picked by their keys nor listed after, and no question "
+    "may serve or test the values of identifier columns",
+    "withheld-on": "withheld under any min_cell_count after, not before; the catalogue serves no "
+    "statistics of them, and their rows cannot be the units, but other answers may still count "
+    "these rows",
+    "withheld-off": "withheld under any min_cell_count before, not after; what is hidden of them "
+    "may be served",
+    "identifiers-on": "identifiers after, not before; the catalogue serves no distribution of "
+    "their values, but an analysis may, unless row ids are not allowed",
+    "identifiers-off": "identifiers before, not after, whose values may be served",
+    "memberships-on": "relationships over which the distribution of units over the categories of "
+    "their rows is refused under any min_cell_count after, not before; units with a row of "
+    "a given category may still be counted",
+    "memberships-off": "relationships over which the distribution of units over the categories of "
+    "their rows is refused under any min_cell_count before, not after; it may be served",
+    "counted-otherwise": "counted otherwise, so that counts and values hidden before may be served "
+    "after",
+    "hides-same": "no setting is changed, and nothing that is counted: nothing is named that could "
+    "serve what was hidden before",
+    "serves": "releases that are published already serve what they served",
+}
+"""What a change of disclosure is said to serve and to hide, by the move or the list it is said of.
+Each is held to what the tools serve before and after (``test_disclosure_words.py``)."""
+
+
 def _disclosure(found: DisclosureChange) -> list[str]:
     """What changes of disclosure (D468). A setting that stays is said to, so that none is left
     out. The answer has no floor of the server's, which alone hides a small count where the dataset
@@ -942,49 +977,30 @@ def _disclosure(found: DisclosureChange) -> list[str]:
         else f"  allow_row_ids is {json_text(rows.before)} before and {json_text(rows.after)} "
         "after",
     ]
-    if k.before is not None and (k.after is None or k.after < k.before):
-        lines.append(
-            "  counts and values that the min_cell_count before hides are served after, but for "
-            "what the server's own floor hides"
-        )
-    for what, ids in (
-        ("withheld whole under any min_cell_count after, not before", found.withheld.on),
-        ("withheld whole under any min_cell_count before, not after", found.withheld.off),
-        ("identifiers after, not before, whose values have no distribution", found.identifiers.on),
-        ("identifiers before, not after, whose values may be served", found.identifiers.off),
-        (
-            "relationships over which memberships are withheld under any min_cell_count after, "
-            "not before",
-            found.memberships.on,
-        ),
-        (
-            "relationships over which memberships are withheld under any min_cell_count before, "
-            "not after",
-            found.memberships.off,
-        ),
-        (
-            "counted otherwise, so that counts and values hidden before may be served after"
-            if k.before is not None
-            else "counted otherwise, so that what the server's own floor hides before may be "
-            "served after",
-            found.counting,
-        ),
+    said: list[str] = []
+    if was != now:
+        lower = k.before is not None and (k.after is None or k.after < k.before)
+        said.append("count-lower" if lower else "count-higher")
+    if rows.before != rows.after:
+        said.append("row-ids-on" if rows.after else "row-ids-off")
+    lines += [f"  {_DISCLOSED[word]}" for word in said]
+    for word, ids in (
+        ("withheld-on", found.withheld.on),
+        ("withheld-off", found.withheld.off),
+        ("identifiers-on", found.identifiers.on),
+        ("identifiers-off", found.identifiers.off),
+        ("memberships-on", found.memberships.on),
+        ("memberships-off", found.memberships.off),
+        ("counted-otherwise", found.counting),
     ):
         if ids:
-            lines.append(f"  {what}: {', '.join(map(escaped, ids))}")
-    if len(lines) == 2 and was == now and rows.before == rows.after:
-        lines.append(
-            "  no setting is changed, and nothing that is counted: nothing is named that could "
-            "serve what was hidden before"
-        )
-    else:
-        if k.before is None and k.after is None:
-            lines.append(
-                "  no min_cell_count applies before or after, unless the server has a floor of its "
-                "own: without one, nothing was hidden for a small count"
-            )
-        lines.append("  releases that are published already serve what they served")
-    return lines
+            said.append(word)
+            lines.append(f"  {_DISCLOSED[word]}: {', '.join(map(escaped, ids))}")
+    if not said:
+        return [*lines, f"  {_DISCLOSED['hides-same']}"]
+    if k.before is None and k.after is None:
+        lines.append(f"  {_DISCLOSED['count-none']}")
+    return [*lines, f"  {_DISCLOSED['serves']}"]
 
 
 _WHOLE = "(the descriptor)"

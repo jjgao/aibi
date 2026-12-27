@@ -13,7 +13,7 @@ two members of a group differently.
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from aibi.core.schema.descriptors import ColumnDescriptor
 from aibi.core.schema.pack_api import PackRegistry
@@ -32,12 +32,12 @@ def surfaces(
     registry: PackRegistry | None,
     dataset: str,
     k: int | None,
-    release: int | None = None,
+    release: int | Literal["draft"] | None = None,
 ) -> dict[str, str]:
     """Every whole served surface of the dataset under the floor ``k``, masked of its name, its
     hashes and its times: of its latest published release, or of the label ``release``, which
     every tool that takes a release is given (the catalogue's search and its page serve the
-    latest alone)."""
+    latest alone), or of the open session's ``draft``, which has no queue."""
     pinned: dict[str, Any] = {} if release is None else {"release": release}
     from aibi.core.api.page import catalogue_page, dataset_page
     from aibi.core.catalog.service import Catalog
@@ -73,8 +73,9 @@ def surfaces(
             out["column " + descriptor.id] = catalog.describe_column(column).model_dump(mode="json")
         resource = f"aibi://dataset/{dataset}@{label}/{descriptor.id}"
         out["resource " + descriptor.id] = catalog.read_resource(resource)
-    queue = catalog.curation_queue(QueueRequest.model_validate({"dataset": dataset, **pinned}))
-    out["curation_queue"] = json.loads(queue.model_dump_json())
+    if release != "draft":
+        queue = catalog.curation_queue(QueueRequest.model_validate({"dataset": dataset, **pinned}))
+        out["curation_queue"] = json.loads(queue.model_dump_json())
     listed = catalog.list_analyses(ListAnalyses.model_validate({"dataset": dataset, **pinned}))
     out["list_analyses"] = listed.model_dump(mode="json")
     return {key: mask(json.dumps(value, sort_keys=True), dataset) for key, value in out.items()}

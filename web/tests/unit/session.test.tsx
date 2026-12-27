@@ -122,10 +122,10 @@ describe("a session on the page", () => {
     const texts = [...Object.values(WORDS), ...Object.values(NO_TAKE_OVER), ...Object.values(NO_DISCARD), ...Object.values(SAID), ...Object.values(ACTIONS).flatMap((one) => Object.values(one)), ...Object.values(WAYS)];
     expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"], SAID["accept-sides"], SAID["accept-serves"], SAID["count-none"]].sort());
     // It is said who sees a draft, where one is made or changed, and by which settings who asks for one is served (D467).
-    const unseen = texts.filter((text) => /reader|hidden|nobody|no one/iu.test(text));
+    const unseen = texts.filter((text) => /reader|hidden|hides|nobody|no one/iu.test(text));
     expect(unseen.filter((text) => /draft/iu.test(text))).toEqual([SAID.readers, SAID["accept-serves"]]);
     // What else is said to be hidden is a count or a value of before or after an accept, and no draft.
-    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID["count-lower"], SAID["count-off"], SAID["count-higher"], SAID["count-on"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["hides-same"]].sort());
+    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID["count-lower"], SAID["count-off"], SAID["count-higher"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["hides-same"]].sort());
     page.end();
   });
 

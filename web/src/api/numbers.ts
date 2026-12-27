@@ -40,7 +40,7 @@
  * by its type, and gives a boolean of a number that is shown and a list that is shown beside it.
  *
  * **`writes.ts`'s alone** (`API_INTERNALS`): `movedOf` (which way the smallest count that is shown goes between the
- * two sides of one answer's `disclosure`, D467: what may show more is told before what shows less). It takes the
+ * two sides of one answer's `disclosure`, D467: which sentence is said of it). It takes the
  * pair whole, both of whose numbers the confirmation shows beside what it says of them, and gives a word; it
  * would be a comparator of two numbers were it exported, so it is no export of the index.
  *

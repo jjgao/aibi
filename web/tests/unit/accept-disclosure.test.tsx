@@ -3,16 +3,22 @@
  * words of the part that `Sure.tsx` renders, held to an oracle over every combination of the six members, each
  * of the settings' moves and each list empty, on one side, on the other or on both (3,072).
  *
- * The oracle is written by hand from D468's row, member by member: what it means, what it does not say, and which
- * of what may show more, what shows less and what stays it is of. It reads neither the tables of words nor the
- * seam; it shares with them the shape of the answer alone. Each combination's part is compared whole, so a
- * sentence that stands where it is not true fails, as does one that is missing or out of its order.
+ * The oracle is written by hand from D468's row, member by member: which sentence is said of it, and which of what
+ * may show more, what shows less and what stays it is of. The sentences are those of
+ * `tests/fixtures/disclosure-words.json`, which `server/tests/core/catalog/test_disclosure_words.py` holds to what
+ * the server serves before and after an accept of each kind: a sentence changed here alone fails here, and one
+ * changed there fails without its claim. The oracle reads neither the page's tables of words nor the seam; it
+ * shares with them the shape of the answer alone. Each combination's part is compared whole, so a sentence that
+ * stands where it is not true fails, as does one that is missing or out of its order.
  *
  * Mutants: a list left out, taken for its other side, or named with another's words; a setting's move turned
  * round, or said without both its values; what shows less said first; "nothing is named" beside a name or a
  * setting that moves; that nothing is hidden for a small count said where one side declares a count; who is
  * served left out; an id cut, unmarked, or shown as it was written.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prepareAccept } from "../../src/api/writes";
@@ -56,60 +62,57 @@ async function lines(disclosure: unknown, look: (part: Element) => void = () => 
 type Way = "more" | "less" | "stays";
 type Said = readonly [way: Way, lines: readonly string[]];
 
-const SIDES = "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.";
-/** A draft is served to who asks for it (§12.3), under the published release's count too (D275); releases keep what they serve (D468). */
-const SERVES =
-  "Once this is accepted, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.";
-/** D468: where nothing is named and no setting moves, and never beside a name. */
-const NOTHING = "Neither setting changes, and nothing is named here that could show what is hidden before.";
-/** D468: no count is declared on either side, and the deployment's floor is in no answer. */
-const NO_COUNT = "No min_cell_count is declared before or after. Without one, a published release hides nothing for a small count, unless the server has a floor of its own.";
+/** The sentences, by the server's own test of what each claims. */
+const HELD = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/disclosure-words.json"), "utf8")) as Readonly<Record<string, string>>;
+const used = new Set<string>();
+/** The sentence of a name, which the file has. */
+function held(name: string): string {
+  const sentence = HELD[name];
+  if (sentence === undefined) {
+    throw new Error(`the file has no ${name}`);
+  }
+  used.add(name);
+  return sentence;
+}
 
-/** Each move of `min_cell_count`, and what is said of it. A lower one shows more, but for the server's own floor. */
+const SIDES = held("accept-sides");
+/** A draft is served to who asks for it (§12.3), under the published release's count too (D275); releases keep what they serve (D468). */
+const SERVES = held("accept-serves");
+/** D468: where nothing is named and no setting moves, and never beside a name. */
+const NOTHING = held("hides-same");
+/** D468: no count is declared on either side, and the deployment's floor is in no answer. */
+const NO_COUNT = held("count-none");
+
+/** Each move of `min_cell_count`, and what is said of it. Every one may show more: a lower one what it hides no longer, and a
+ * higher one, or a first one beside a floor, what it pools otherwise. */
 const COUNTS: readonly (readonly [before: number | null, after: number | null, way: Way, sentence: string | null])[] = [
   [5, 5, "stays", null],
   [null, null, "stays", null],
-  [10, 9, "more", "The smallest count that is shown, besides 0 (min_cell_count), is lower after. Counts and values that are hidden before may be shown, but for what the server's own floor hides."],
-  [
-    5,
-    null,
-    "more",
-    // Without a count no table and no membership is withheld, which `withheld` and `memberships` do not say (D468).
-    "No smallest count that is shown (min_cell_count) is declared after, and one is before. Whatever is hidden under it may be shown, the tables that are withheld whole and the memberships that are refused among it, but for what the server's own floor hides.",
-  ],
-  [9, 10, "less", "The smallest count that is shown, besides 0 (min_cell_count), is higher after. Counts and values that are shown before may be hidden."],
-  [null, 5, "less", "A smallest count that is shown, besides 0 (min_cell_count), is declared after, and none is before. Counts and values that are shown before may be hidden."],
+  [10, 9, "more", held("count-lower")],
+  // Without a count no table and no membership is withheld, which `withheld` and `memberships` do not say (D468).
+  [5, null, "more", held("count-off")],
+  [9, 10, "more", held("count-higher")],
+  [null, 5, "more", held("count-on")],
 ];
 
-/** §8.4: without row ids, no `ids` leaf and no list of members; with them, a list only where no count applies. */
+/** §8.4: without row ids, no `ids` leaf, no list of members and no value of an identifier column; with them, a list only where no
+ * count applies. */
 const ROWS: readonly (readonly [before: boolean, after: boolean, way: Way, sentence: string | null])[] = [
   [true, true, "stays", null],
   [false, false, "stays", null],
-  [false, true, "more", "Row ids are allowed after, and not before (allow_row_ids): units may be picked by their keys, and listed where neither a min_cell_count nor the server's own floor applies."],
-  [true, false, "less", "Row ids are not allowed after, and are before (allow_row_ids): units may be neither picked by their keys nor listed."],
+  [false, true, "more", held("row-ids-on")],
+  [true, false, "less", held("row-ids-off")],
 ];
 
-/** Each list of ids: the member and its side, what the ids are of, and what D468 says of them. */
+/** Each list of ids: the member and its side, what the ids are of, and what is said of them. */
 const LISTS = {
-  withheld: {
-    label: "Table:",
-    off: "These tables are withheld whole before, wherever a min_cell_count or the server's own floor applies, and not after. What is hidden of them may be shown:",
-    on: "These tables are withheld whole after, wherever a min_cell_count or the server's own floor applies, and not before:",
-  },
-  identifiers: {
-    label: "Column:",
-    // A column that is gone is in `off` too, and serves nothing.
-    off: "These columns are identifiers before, and not after. The values of each one that is still there may be shown:",
-    on: "These columns are identifiers after, and not before. No distribution of their values is shown:",
-  },
-  memberships: {
-    label: "Relationship:",
-    off: "Over these relationships, how many units have a row of each category is refused before, wherever a min_cell_count or the server's own floor applies, and not after. It may be shown over each one that is still there:",
-    on: "Over these relationships, how many units have a row of each category is refused after, wherever a min_cell_count or the server's own floor applies, and not before:",
-  },
+  withheld: { label: "Table:", off: held("withheld-off"), on: held("withheld-on") },
+  // A column or a relationship that is gone is in `off` too, and serves nothing.
+  identifiers: { label: "Column:", off: held("identifiers-off"), on: held("identifiers-on") },
+  memberships: { label: "Relationship:", off: held("memberships-off"), on: held("memberships-on") },
 } as const;
 /** `counting` says that a count may be served otherwise, never that one is. */
-const COUNTING = "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown. Each is named whatever its rows hold: this does not say that one is shown:";
+const COUNTING = held("counted-otherwise");
 
 type Side = { readonly on: readonly string[]; readonly off: readonly string[] };
 const sidesOf = (member: string): readonly Side[] => [
@@ -157,6 +160,8 @@ describe("what an accept says of what is hidden before and after it", () => {
         }
       }
     }
+    // Every sentence of the file is one of the page's.
+    expect([...used].sort()).toEqual(Object.keys(HELD).sort());
     // Two counts that stay, two rules of row ids that stay, and nothing named: the rest names or moves something.
     expect([combinations, quiet]).toEqual([3072, 4]);
     for (const sentence of [SIDES, SERVES, NOTHING, NO_COUNT, COUNTING, ...COUNTS.flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ on, off }) => [on, off])]) {

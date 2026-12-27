@@ -684,18 +684,24 @@ def disclosures() -> Iterator[DisclosureChange]:
 
 
 HIDDEN_BEFORE = (
-    "  counts and values that the min_cell_count before hides are served after, but for what the "
-    "server's own floor hides"
+    "  counts and values that the min_cell_count before hides may be served after, but for what "
+    "the server's own floor hides"
 )
 NOTHING_NAMED = (
     "  no setting is changed, and nothing that is counted: nothing is named that could serve what "
     "was hidden before"
 )
-NO_COUNT = (
-    "  no min_cell_count applies before or after, unless the server has a floor of its own: "
-    "without one, nothing was hidden for a small count"
+POOLED_OTHERWISE = (
+    "  counts and values served before may be hidden after, and some that are hidden before may be "
+    "served, since small counts are pooled otherwise"
 )
-COUNTED = "  counted otherwise, so that {} may be served after: sites.name"
+NO_COUNT = (
+    "  no min_cell_count is declared before or after: without one, a published release hides "
+    "nothing for a small count, unless the server has a floor of its own"
+)
+COUNTED = (
+    "  counted otherwise, so that counts and values hidden before may be served after: sites.name"
+)
 PUBLISHED_ALREADY = "  releases that are published already serve what they served"
 
 
@@ -712,7 +718,9 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         k = each.min_cell_count
         # What a lower count serves is said where it is lower, off being the lowest.
         lower = k.before is not None and (k.after or 0) < k.before
-        assert [line for line in lines if "are served after" in line] == [HIDDEN_BEFORE] * lower
+        assert lines.count(HIDDEN_BEFORE) == lower
+        # A higher one, or a first one, can serve what was hidden too.
+        assert lines.count(POOLED_OTHERWISE) == (not lower and k.before != k.after)
         # Whatever changes, and not a list alone, what is published already does not.
         same = k.before == k.after and each.allow_row_ids.before == each.allow_row_ids.after
         lists = each.withheld, each.identifiers, each.memberships
@@ -724,13 +732,8 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         assert lines.count(NOTHING_NAMED) == still
         # A count that no side declares hides nothing but by the server's floor.
         assert lines.count(NO_COUNT) == (not still and k.before is k.after is None)
-        hidden = (
-            "what the server's own floor hides before"
-            if k.before is None
-            else "counts and values hidden before"
-        )
         counted = [line for line in lines if "counted otherwise" in line]
-        assert counted == [COUNTED.format(hidden)] * len(each.counting)
+        assert counted == [COUNTED] * len(each.counting)
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:

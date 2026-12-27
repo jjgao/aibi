@@ -615,9 +615,11 @@ const tablesOf = (tables: readonly ServerText[], some: Word, none: Word): readon
 ];
 
 /** What a write changes of what is hidden (D468), `before` and `after` being the two sides that `sides` says, and
- * `serves` who is served by which: what may show more first, then what shows less, then the settings that stay. An
- * id is named with what D468 says of its member and no more, and only where no setting moves and nothing is named is
- * it said that nothing named could show what is hidden. The part is of any answer that has a `disclosure`. */
+ * `serves` who is served by which: what may show more first, then what shows less, then the settings that stay. A
+ * count that moves is among the first, whichever way it goes: a higher one pools the small counts otherwise, so
+ * what a lower one hides may be shown. An id is named with what D468 says of its member and no more, and only where
+ * no setting moves and nothing is named is it said that nothing named could show what is hidden. The part is of any
+ * answer that has a `disclosure`. */
 function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, identifiers, memberships, counting }: Hiding, { sides, serves }: Readonly<Record<"sides" | "serves", HidingWord>>): readonly (Item | null)[] {
   const moved = movedOf(count);
   if (moved === null) {
@@ -629,7 +631,7 @@ function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, ide
   const allowed = (["before", "after"] as const).map((side): Item => ({ role: `row-ids-${side}`, kind: "word", shown: rows[side] ? "allowed" : "not-allowed" }));
   const named = (word: HidingWord, role: "table" | "column" | "relationship" | "descriptor", ids: readonly ServerText[]): readonly (Item | null)[] => (ids.length === 0 ? [] : [say(word), ...ids.map((id) => item(role, wholeText(id)))]);
   const more = [
-    ...(moved === "lower" || moved === "off" ? [say(`count-${moved}`), ...counts] : []),
+    ...(moved === "same" || moved === "none" ? [] : [say(`count-${moved}`), ...counts]),
     ...(rows.after && !rows.before ? [say("row-ids-on"), ...allowed] : []),
     ...named("withheld-off", "table", withheld.off),
     ...named("identifiers-off", "column", identifiers.off),
@@ -637,7 +639,6 @@ function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, ide
     ...named("counted-otherwise", "descriptor", counting),
   ];
   const less = [
-    ...(moved === "higher" || moved === "on" ? [say(`count-${moved}`), ...counts] : []),
     ...(rows.before && !rows.after ? [say("row-ids-off"), ...allowed] : []),
     ...named("withheld-on", "table", withheld.on),
     ...named("identifiers-on", "column", identifiers.on),

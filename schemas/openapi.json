@@ -6519,7 +6519,7 @@
       },
       "MembershipsChange": {
         "additionalProperties": false,
-        "description": "The relationships of one side alone whose memberships are withheld under any\n``min_cell_count``, by id: how many units have a row of each category is refused over one whose\ndescriptors may bound the rows each unit reaches, by a key, a cardinality, a record filter, a\ndatatype or a derivation (§8.4, D383).",
+        "description": "The relationships of one side alone whose memberships are withheld under any\n``min_cell_count``, by id: the distribution of units over the categories of their rows is\nrefused over one whose descriptors may bound the rows each unit reaches, by a key, a\ncardinality, a record filter, a datatype or a derivation (§8.4, D383). How many units have a\nrow of one category may still be counted.",
         "properties": {
           "off": {
             "items": {
