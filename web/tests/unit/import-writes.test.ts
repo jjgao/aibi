@@ -4,7 +4,7 @@
  *
  * - **Sent.** Every request an import makes, whole: its URL, its headers and its body, over names a person's file can
  *   have, against what this file writes out from the document's routes. The body of an upload is the `File` itself.
- * - **Answers.** Every status 200 to 599 by nine kinds of body, at each of the two requests, against a table of this
+ * - **Answers.** Every status 200 to 599 by fourteen kinds of body, at each of the two requests, against a table of this
  *   file (`TABLE`) that reads nothing of `verdict.ts`: what the write is told as, and whether the server's refusals and
  *   its Retry-After are shown with it.
  * - **Orders.** Every order of eight steps, six long after the import was sent, against a small model of this file:
@@ -19,7 +19,8 @@
  * sent; the file's name in the URL; the file's own name sent for the one that was shown; a file sent again after a
  * lost answer; the names not checked before the file is sent; an answer of another dataset, extension or size read as
  * done; an upload's 5xx with the server's reason told as no answer, or an import's as refused, or either without its
- * reason or its Retry-After; an attempt id with an upload, or an import without one; a phase told again by the timer of
+ * reason or its Retry-After; the server's want of a place for an import told as nothing known, or told so of it at another
+ * status, under another code or limit, or beside another refusal; a dataset whose releases were withdrawn not told as such; an attempt id with an upload, or an import without one; a phase told again by the timer of
  * the one before it; the format read from the name shown; a file not read again once it arrived, or read before it
  * did, or an import sent of one that changed; an unknown rejection taken for an import; a release kept over a lock; an import that is an activity, or a lock put off while a file is sent; the
  * dataset's busy refusal without the page's own import of which nothing is known.
@@ -668,6 +669,11 @@ describe("what an answer makes of each request", () => {
     "with a member more": request === "upload" ? uploadedJson("csv", 7, { more: 1 }) : published({ more: 1 }),
     refusals: refusal("CONFLICT"),
     "a repeat's": refusal("ALREADY_SENT"),
+    "no place": refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }),
+    "no place, and more": refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }).replace("]}", `,${refusal("CONFLICT").slice('{"refusals":['.length)}`),
+    "another limit": refusal("LIMIT_EXCEEDED", { limit: { name: "tool_seconds", max: 2 } }),
+    "a limit without its name": refusal("LIMIT_EXCEEDED"),
+    "another code with that limit": refusal("CONFLICT", { limit: { name: "concurrent_imports", max: 2 } }),
     "no refusal in it": '{"refusals":[]}',
     empty: "",
     "cut off": '{"dataset":"orch',
@@ -676,7 +682,16 @@ describe("what an answer makes of each request", () => {
   /** What D464, D473 and D477 say of an answer, row by row: of which request, from which status to which, with which
    * bodies; what the import is told as; and whether the server's refusals, with its Retry-After, are shown with it. The
    * first row that fits holds. */
-  const REASONS = ["refusals", "a repeat's"];
+  const CODES: Readonly<Record<string, string>> = {
+    refusals: "CONFLICT",
+    "a repeat's": "ALREADY_SENT",
+    "no place": "LIMIT_EXCEEDED",
+    "no place, and more": "LIMIT_EXCEEDED,CONFLICT",
+    "another limit": "LIMIT_EXCEEDED",
+    "a limit without its name": "LIMIT_EXCEEDED",
+    "another code with that limit": "CONFLICT",
+  };
+  const REASONS = Object.keys(CODES);
   const TABLE: readonly (readonly ["upload" | "import" | "either", number, number, readonly string[] | "any", string, boolean])[] = [
     ["either", 200, 200, ["own"], "done", false],
     // The token was refused: the page is locked, whatever stands in the body.
@@ -686,12 +701,14 @@ describe("what an answer makes of each request", () => {
     ["either", 400, 499, REASONS, "refused", true],
     // Nothing is imported by an upload: the server's reason stands, no place free or a disk that is full.
     ["upload", 500, 599, REASONS, "refused", true],
+    // The server had no place for the import, which it says before anything of it begins, and at no other time.
+    ["import", 503, 503, ["no place"], "refused", true],
     // An import may have been made all the same, or by now: nothing is known, and the server's reason is shown.
     ["import", 500, 599, REASONS, "unknown", true],
     ["either", 200, 599, "any", "unknown", false],
   ];
 
-  it.each(["upload", "import"] as const)("%s: every status 200 to 599, by nine kinds of body, with its Retry-After", async (request) => {
+  it.each(["upload", "import"] as const)("%s: every status 200 to 599, by fourteen kinds of body, with its Retry-After", async (request) => {
     const wrong: string[] = [];
     const counts: Record<string, number> = {};
     for (let status = 200; status <= 599; status += 1) {
@@ -712,7 +729,7 @@ describe("what an answer makes of each request", () => {
         const [, , , , word, shown] = row ?? ["", 0, 0, "any", "no row", false];
         const phase = request === "upload" ? "uploading" : "importing";
         // The upload was read as done: its import went, and was made.
-        const want = `${word === "unknown" ? `unknown ${phase}` : word}${shown ? ` ${kind === "refusals" ? "CONFLICT" : "ALREADY_SENT"} 30` : ""}`;
+        const want = `${word === "unknown" ? `unknown ${phase}` : word}${shown ? ` ${CODES[kind] ?? "no code"} 30` : ""}`;
         const sent = request === "import" || word === "done" ? ["upload", "import"] : ["upload"];
         const state = fates.live()[0]?.state;
         const said = state?.kind === "refused" ? state : state?.kind === "unknown" ? state.said : undefined;
@@ -727,10 +744,10 @@ describe("what an answer makes of each request", () => {
       }
     }
     expect(wrong.slice(0, 8)).toEqual([]);
-    // 100 statuses by two bodies, but 401 and the repeat's 409.
-    const refused = 99 * 2 - 1;
-    const rest = 400 * 9 - 3 * 8 - 1 - 9 - refused - 200;
-    expect(counts).toEqual({ done: 1, "not-made": 9, unknown: rest, ...(request === "upload" ? { "refused, shown": refused + 200 } : { "refused, shown": refused, "unknown, shown": 200 }) });
+    // 100 statuses by seven bodies, but 401 and the repeat's 409.
+    const refused = 99 * 7 - 1;
+    const rest = 400 * 14 - 3 * 13 - 1 - 14 - refused - 700;
+    expect(counts).toEqual({ done: 1, "not-made": 14, unknown: rest, ...(request === "upload" ? { "refused, shown": refused + 700 } : { "refused, shown": refused + 1, "unknown, shown": 699 }) });
   }, 600_000);
 
   it.each([
@@ -890,6 +907,37 @@ describe("what an answer makes of each request", () => {
       onImport = BUSY;
       await sendPrepared(ready());
       expect(state()).toEqual([[false, false]]);
+    });
+
+    it("a dataset whose every release was withdrawn is `gone` and `withdrawn`, before a lock and after one; and of another write that code is neither", async () => {
+      await unlock();
+      const withdrawn = (): unknown[] => fates.live().map((fate) => (fate.state.kind === "refused" ? [fate.state.gone, fate.state.withdrawn ?? false] : fate.state.kind));
+      const LOST = (): Response => reply(409, refusal("PROTECTION_LOST"));
+      onImport = LOST;
+      await sendPrepared(ready());
+      expect(withdrawn()).toEqual([[true, true]]);
+      onImport = () => reply(409, refusal("DATASET_EXISTS"));
+      await sendPrepared(ready());
+      expect(withdrawn()).toEqual([[true, false]]);
+      operator.forget();
+      expect(past()).toEqual(["gone"]);
+      fates.dismiss(fates.past()[0]?.id ?? 0);
+      await unlock();
+      onImport = LOST;
+      await sendPrepared(ready());
+      operator.forget();
+      expect(past()).toEqual(["withdrawn"]);
+      await unlock();
+      const D = idOf(boxText("orchard"));
+      const queue = D === null ? null : await readQueue(D);
+      const [first] = queue?.kind === "ok" ? queue.value.proposals : [];
+      const made = queue?.kind === "ok" && first !== undefined ? prepareReject(queue.value, first) : null;
+      if (made === null || !("groups" in made)) {
+        throw new Error("no rejection");
+      }
+      onReject = LOST;
+      await sendPrepared(made);
+      expect(withdrawn().at(-1)).toEqual([false, false]);
     });
 
     it("a release there is not put down to an import that may still be running", async () => {

@@ -105,7 +105,10 @@ def test_a_name_with_no_slash_and_the_uploads_ending_is_the_tables_whole_name(
     body = {"source": {"upload": found}, "original_name": f"{name}.csv"}
     published = server.post("/operator/datasets/d/import", body)
     assert published.status_code == 200, published.text
-    fields = {d.id: d.fields for d in server.store.descriptors(published.json()["manifest"])}
+    described = server.store.descriptors(published.json()["manifest"])
+    # The one table's label is the name: it is what readers are shown.
+    assert [d.label for d in described if d.kind == "table"] == [name]
+    fields = {d.id: d.fields for d in described}
     assert fields["dataset"].name == name
     sources = [getattr(one, "source", None) for one in fields.values()]
     files = [one for one in sources if getattr(one, "kind", None) == "file"]

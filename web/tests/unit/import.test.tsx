@@ -9,7 +9,9 @@
  * slash or an empty name let through; the words of one format for another's; a sentence of what readers see left out; the file taken
  * from the event and not from the field; an id of the list offered, or the wrong one compared; an import offered from
  * a list asked for before another ended, for each way one ends; the fields left open under the confirmation; the focus
- * left behind; a note, a skipped proposal or a count left out of the answer; the answer kept over a lock.
+ * left behind; a note, a skipped proposal or a count left out of the answer; the answer kept over a lock; a name that was typed
+ * replaced by a file's, or one filled in kept for another file; a dataset whose releases were withdrawn told as one that is
+ * published, or its list as whole; an import that is out told as one that has ended; a skipped proposal's long text cut.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -19,7 +21,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../src/api/generated/openapi";
 import { operator } from "../../src/api/operator";
 import { NO_IMPORT, WORDS } from "../../src/operator/Import";
-import { AGAIN, BEHIND, TOLD } from "../../src/operator/Fate";
+import { AGAIN, BEHIND, TOLD, WITHDRAWN } from "../../src/operator/Fate";
+import { WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
 import { ACTIONS } from "../../src/operator/Sure";
 import { bare, buttons, holding, never, opened, press, refusal, rereads, reply, said, type Server, server, settle, TOKEN } from "./operator-support";
 
@@ -147,12 +150,12 @@ const NAMES = {
   table: "The dataset gets one table, which takes this name. Readers see it.",
   sheets: "Each sheet that is not empty becomes a table named after the sheet, hidden sheets, rows and columns included. Readers see the names of all its sheets. This page has not read the file and cannot list them.",
   files:
-    "Each file in it that the server reads becomes a table named after that file, or one for each sheet of a workbook, hidden sheets, rows and columns included. Readers see the names of all of them, of files left out too. This page has not read the file and cannot list them.",
+    "Each file in it that the server reads becomes a table named after that file, or one for each sheet of a workbook, hidden sheets, rows and columns included. Readers see the names of all of these files and sheets. They also see the name of each file that is left out, a hidden one too, with the folders it is in. This page has not read the file and cannot list them.",
 } as const;
 
 const PUBLIC = [
   "The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it.",
-  "Readers can explore the whole of it from then on: the names of its tables and columns, its values and counts, and the ids of its rows.",
+  "Take all of it as seen by readers from then on: the dataset's id and its name, the names of its tables and columns, its values and counts, and the ids of its rows.",
   "They also see the file's SHA-256, by which anyone who has the same file knows it.",
   "The import sets no limit on what readers see. One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn.",
   "The server keeps the file, even where the import is refused. No command deletes the file of a dataset that has no release.",
@@ -284,6 +287,38 @@ describe("the import of a file as a new dataset", () => {
     shown.server.end();
   });
 
+  it("an id that the list has: what it says is the way there is, a new release or one after a withdrawal from the command line, and another id", () => {
+    expect([NO_IMPORT.published, NO_IMPORT.withdrawn]).toEqual([
+      "Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.",
+      "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).",
+    ]);
+  });
+
+  it("the file's name is filled in from the file, goes with it, and stays where the person typed it", async () => {
+    const shown = await page();
+    const { container } = shown;
+    await press(container, ENTRY);
+    const own = (): string => field(container, 2).value;
+    const steps: readonly (readonly [string, () => Promise<void>, string])[] = [
+      ["a file", () => choose(container, csv("A.csv")), "A"],
+      ["another", () => choose(container, csv("B.csv")), "B"],
+      ["none", () => choose(container, null), ""],
+      ["a third", () => choose(container, csv("C.csv")), "C"],
+      ["typed", () => type(container, 2, "trees"), "trees"],
+      ["a file after it", () => choose(container, csv("D.csv")), "trees"],
+      ["none after it", () => choose(container, null), "trees"],
+      ["a file after none", () => choose(container, csv("E.csv")), "trees"],
+      ["emptied", () => type(container, 2, ""), ""],
+      ["a file for the emptied field", () => choose(container, csv("F.csv")), "F"],
+      ["and another", () => choose(container, csv("G.csv")), "G"],
+    ];
+    for (const [what, step, want] of steps) {
+      await step();
+      expect(own(), what).toBe(want);
+    }
+    shown.server.end();
+  });
+
   it("a reason goes with the press that gave it", async () => {
     const shown = await page();
     await filled(shown.container, { dataset: "orchard" });
@@ -355,6 +390,8 @@ describe("the import of a file as a new dataset", () => {
   const ENDS: readonly (readonly [string, (page: Page) => void, boolean, string])[] = [
     ["made", () => undefined, true, TOLD.import_dataset.done],
     ["one was there", (one) => (one.made = () => reply(409, refusal("DATASET_EXISTS"))), true, TOLD.import_dataset.gone],
+    ["its releases withdrawn", (one) => (one.made = () => reply(409, refusal("PROTECTION_LOST"))), true, WITHDRAWN],
+    ["no place for it", (one) => (one.made = () => reply(503, refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }))), false, TOLD.import_dataset.refused],
     ["lost", (one) => (one.made = () => Promise.reject(new TypeError("Failed to fetch"))), true, TOLD.import_dataset.unknown],
     ["failed", (one) => (one.made = () => reply(500, refusal("INTERNAL_ERROR"))), true, TOLD.import_dataset.unknown],
     ["refused", (one) => (one.made = () => reply(422, refusal("UNPARSEABLE_SOURCE"))), false, TOLD.import_dataset.refused],
@@ -396,7 +433,9 @@ describe("the import of a file as a new dataset", () => {
     await filled(container);
     await press(container, ACTIONS.import_dataset.send);
     await press(container, "Read again");
-    expect([behind(container), buttons(container, ENTRY).length]).toEqual([[BEHIND.list], 0]);
+    // Its end is what to wait for, and no reading of the list before that offers another.
+    expect(BEHIND.sending).toBe("An import sent from this page has not ended yet, so this list may lack its dataset. Its notice above says what is known of it. Once it has ended, read the list again; another file can be imported from there.");
+    expect([behind(container), buttons(container, ENTRY).length]).toEqual([[BEHIND.sending], 0]);
     await act(async () => {
       answer(reply(200, publishedJson("grove")));
       await Promise.resolve();
@@ -410,9 +449,10 @@ describe("the import of a file as a new dataset", () => {
   });
 
   it("an id that got a dataset after the list was read is the server's to refuse, and the page says so with the server's words", async () => {
-    // One whose releases were all withdrawn is held against the real server (`e2e/import-new.spec.ts`, D472).
-    for (const [status, body, told, words] of [
-      [409, refusal("DATASET_EXISTS"), TOLD.import_dataset.gone, "The server's words."],
+    // Both are held against the real server too (`e2e/import-new.spec.ts`, D472).
+    for (const [status, body, told, words, later] of [
+      [409, refusal("DATASET_EXISTS"), TOLD.import_dataset.gone, "The server's words.", "a release of the dataset was published already"],
+      [409, refusal("PROTECTION_LOST"), WITHDRAWN, "The server's words.", LOCKED_WITHDRAWN],
     ] as const) {
       const shown = await page([]);
       shown.made = () => reply(status, body);
@@ -420,7 +460,13 @@ describe("the import of a file as a new dataset", () => {
       await press(shown.container, ACTIONS.import_dataset.send);
       expect(shown.posts).toHaveLength(2);
       const fate = said(shown.container.querySelector(".fate") ?? document.body);
-      inOrder(fate, [told, words]);
+      inOrder(fate, [told, words, AGAIN.dataset]);
+      await act(async () => {
+        operator.forget();
+        await Promise.resolve();
+      });
+      await settle();
+      expect(said(shown.container)).toContain(bare(later));
       shown.server.end();
     }
   });
@@ -498,6 +544,18 @@ describe("what the answer of an import says", () => {
     await press(shown.container, "Show 20 more notes of the import report");
     await press(shown.container, "Show 20 more notes of the import report");
     expect(notes()).toBe(45);
+    shown.server.end();
+  });
+
+  it("a long text of a proposal that was not recorded is whole in the page, whichever of its members it is", async () => {
+    // Longer than a text is shown at first, by a mark at its end.
+    const long = (what: string): string => `${"m".repeat(3000)}.${what}-end`;
+    const shown = await page();
+    shown.made = () => reply(200, publishedJson("grove", { proposers: { release: MANIFEST, proposals: [], skipped: [{ pack: long("pack"), descriptor: long("descriptor"), pointer: long("pointer"), codes: [long("code")] }] } }));
+    await filled(shown.container);
+    await press(shown.container, ACTIONS.import_dataset.send);
+    const text = shown.container.querySelector(".imported")?.textContent ?? "";
+    expect(["pack", "descriptor", "pointer", "code"].filter((what) => !text.includes(long(what)))).toEqual([]);
     shown.server.end();
   });
 

@@ -45,8 +45,8 @@ export const WORDS = {
 /** Why an import is not offered: fixed. */
 export const NO_IMPORT = {
   "no-file": "Choose a file first.",
-  published: "Not offered: the list has a dataset with this id already. Give another id.",
-  withdrawn: "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. Give another id, or import it again from the command line.",
+  published: "Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.",
+  withdrawn: "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).",
   dataset: "Not offered: this is not the form of a dataset's id. It is 1 to 64 small letters, digits and _, a letter first, with no two _ together.",
   extension: "Not offered: the server reads no file whose name ends so. It reads .csv, .tsv, .txt, .xlsx, .xlsm, .ods, .parquet and .zip.",
   empty: "Not offered: the file is empty.",
@@ -94,6 +94,7 @@ function Form({ listed, onClose }: { readonly listed: (id: string) => "published
   const chosen = useRef<HTMLInputElement>(null);
   const [dataset, setDataset] = useState<Typed>(UNTYPED);
   const [original, setOriginal] = useState<Typed>(UNTYPED);
+  const [filled, setFilled] = useState<Typed>(UNTYPED);
   const [name, setName] = useState<Typed>(UNTYPED);
   const [asked, setAsked] = useState<Prepared | null>(null);
   const [why, setWhy] = useState<Why | null>(null);
@@ -123,7 +124,12 @@ function Form({ listed, onClose }: { readonly listed: (id: string) => "published
               type="file"
               onChange={(event) => {
                 const [file] = event.currentTarget.files ?? [];
-                setOriginal(file === undefined ? UNTYPED : nameOf(file));
+                const own = file === undefined ? UNTYPED : nameOf(file);
+                // A name the person typed stays, whatever file is chosen after it; the one filled in goes with its file.
+                if (original === filled || original === UNTYPED) {
+                  setOriginal(own);
+                }
+                setFilled(own);
               }}
             />
           </label>

@@ -2,7 +2,7 @@
  * What `global-setup.ts` started, as the tests read it: the real `aibi-server` serving each
  * built bundle on a loopback port, and a second origin, another site's pages, on another port;
  * for the operator matrix (D423), a server of each bundle with the default `token_failures`
- * limit (`limits`) and one reached through a proxy (`cuts`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
+ * limit (`limits`), one reached through a proxy (`cuts`) and one with a single place for imports (`full`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
  * 0600 file, never in this JSON, never printed).
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -23,6 +23,14 @@ export type FallsImporting = "uploading" | "importing";
 /** The most bytes the servers of `importing` take of a file: a file over it is a small one. */
 export const IMPORT_BYTES = 32 * 1024 * 1024;
 
+/** How many uploads and imports each server takes at once, the most the server lets one be configured with (its
+ * default is two): a test that gets no place where another test's took them would fail by chance (D474). */
+export const PLACES = 20;
+
+/** The most places one worker's test has taken at one time: an import the page gave up, one it sends, one that the browser
+ * sends again and one that the test makes itself. */
+export const PLACES_OF_ONE = 4;
+
 /** A write whose server a test kills under it. */
 export type Falls = "reject" | "take_over" | "discard" | "open" | "accept";
 
@@ -41,6 +49,8 @@ export interface Servers {
   /** Each build's server that one test reaches through a proxy (D477), with the dataset `accepts`: its
    * operator's rate can be used up and stays so for a second. */
   readonly cuts: Record<Bundle, Served>;
+  /** Each build's server with one place for uploads and imports, which one test takes (D473); it holds no dataset. */
+  readonly full: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they
    * hold no dataset, and take no file over `IMPORT_BYTES`. */
   readonly importing: Readonly<Record<FallsImporting, Served & { readonly pid: number }>>;

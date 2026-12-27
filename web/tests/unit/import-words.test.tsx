@@ -16,8 +16,8 @@ import { describe, expect, it, vi } from "vitest";
 import { fates, type Prepared, prepareImport, sendPrepared, SLOW_MS } from "../../src/api/writes";
 import { operator } from "../../src/api/operator";
 import { REFUSED, UNSETTLED } from "../../src/layout/Refusal";
-import { AGAIN, EARLY, OWN, TITLES, TOLD, WORDS } from "../../src/operator/Fate";
-import { EARLY as LOCKED_EARLY, TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { AGAIN, EARLY, OWN, TITLES, TOLD, WITHDRAWN, WORDS } from "../../src/operator/Fate";
+import { EARLY as LOCKED_EARLY, TOLD as LOCKED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
 import { ACTIONS, LABELS, SAID, Sure, TITLES as PARTS, UNSENT, WORDS as SURE } from "../../src/operator/Sure";
 import { bare, buttons, holding, never, opened, press, refusal, reply, said, type Server, server, settle, TOKEN } from "./operator-support";
 import { render } from "./render";
@@ -30,7 +30,7 @@ const MUST = {
     imports: ["The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it."],
     // What is public the moment it is done, and that nothing limits it (D474).
     "readers-see": [
-      "Readers can explore the whole of it from then on: the names of its tables and columns, its values and counts, and the ids of its rows.",
+      "Take all of it as seen by readers from then on: the dataset's id and its name, the names of its tables and columns, its values and counts, and the ids of its rows.",
       "They also see the file's SHA-256, by which anyone who has the same file knows it.",
     ],
     "no-limit": ["The import sets no limit on what readers see.", "One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn."],
@@ -82,6 +82,8 @@ const MUST = {
     gone: [
       "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours.",
       "Read the dataset before you go on.",
+      // The way that there is: an operator who meant a new release has it nowhere on these screens (D474).
+      "This page imports no new release of a dataset; the command line does (aibi reimport).",
     ],
     "not-made": [
       "Nothing was imported: the server refused this page's request before it did anything.",
@@ -97,6 +99,17 @@ const MUST = {
       "A new release there may also be another operator's.",
     ],
   },
+  // D472's: the id is taken by a dataset that readers see nothing of, so the list is what to read, and there is one more way.
+  withdrawn: [
+    "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn.",
+    "A file that reached the server stays there.",
+    "Read the list of datasets again before you go on.",
+    "To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).",
+  ],
+  lockedWithdrawn: [
+    "The server refused an import sent before this page locked, so nothing was imported: there is a dataset with that id, and every release of it was withdrawn.",
+    "To import the file, give another id, or import it under that one from the command line (aibi import --after-withdrawal).",
+  ],
   // An answer that settles nothing, shown with what the server says in it.
   unsettled: ["The server answered, and its answer does not say what became of the request:"],
   own: ["What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish."],
@@ -178,6 +191,7 @@ describe("the words of an import", () => {
     expect({ imports: SAID.imports, "readers-see": SAID["readers-see"], "no-limit": SAID["no-limit"], "file-stays": SAID["file-stays"], locks: SAID.locks }).toEqual(joined(MUST.confirm));
     expect(TOLD.import_dataset).toEqual(joined(MUST.importing));
     expect(EARLY).toEqual({ uploading: joined(MUST.uploading), uploaded: joined(MUST.uploaded), changed: joined(MUST.changed) });
+    expect([WITHDRAWN, LOCKED_WITHDRAWN]).toEqual([MUST.withdrawn.join(" "), MUST.lockedWithdrawn.join(" ")]);
     expect(OWN).toBe(MUST.own.join(" "));
     expect(UNSETTLED).toBe(MUST.unsettled.join(" "));
     expect(LOCKED.import_dataset).toEqual(joined(MUST.locked));
@@ -189,7 +203,7 @@ describe("the words of an import", () => {
     const early = [...Object.values(EARLY).flatMap((words) => Object.values(words)), ...Object.values(LOCKED_EARLY)];
     const { out, slow, done, unknown, ...none } = TOLD.import_dataset;
     const { interrupted, unknown: lockedUnknown, done: lockedDone, ...lockedNone } = LOCKED.import_dataset;
-    for (const text of [...early, ...Object.values(none), ...Object.values(lockedNone)]) {
+    for (const text of [...early, ...Object.values(none), ...Object.values(lockedNone), WITHDRAWN, LOCKED_WITHDRAWN]) {
       expect(text).toMatch(nothing);
     }
     for (const text of [out, slow, done, unknown, interrupted, lockedUnknown, lockedDone]) {
@@ -267,6 +281,9 @@ describe("what became of an import", () => {
     ["the import's answer was lost", () => reply(200, uploadedJson()), lost, MUST.importing.unknown, MUST.locked.unknown, true],
     ["the import came twice", () => reply(200, uploadedJson()), () => reply(409, refusal("ALREADY_SENT")), MUST.importing.unknown, MUST.locked.unknown, true],
     ["the server failed at the import", () => reply(200, uploadedJson()), () => reply(500, refusal("INTERNAL_ERROR")), MUST.importing.unknown, MUST.locked.unknown, true],
+    ["the server had no place for the import", () => reply(200, uploadedJson()), () => reply(503, refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } })), MUST.importing.refused, MUST.locked.refused, false],
+    ["the server gave another limit at the import", () => reply(200, uploadedJson()), () => reply(503, refusal("LIMIT_EXCEEDED", { limit: { name: "tool_seconds", max: 2 } })), MUST.importing.unknown, MUST.locked.unknown, true],
+    ["every release of the dataset was withdrawn", () => reply(200, uploadedJson()), () => reply(409, refusal("PROTECTION_LOST")), MUST.withdrawn, MUST.lockedWithdrawn, true],
     ["the import's answer is of another dataset", () => reply(200, uploadedJson()), () => reply(200, publishedJson("grove")), MUST.importing.unknown, MUST.locked.unknown, true],
     ["the import was refused", () => reply(200, uploadedJson()), () => reply(422, refusal("CONFLICT")), MUST.importing.refused, MUST.locked.refused, false],
     ["a release was there", () => reply(200, uploadedJson()), () => reply(409, refusal("DATASET_EXISTS")), MUST.importing.gone, MUST.locked.gone, true],
@@ -323,7 +340,7 @@ describe("what became of an import", () => {
     page.end();
   });
 
-  it("a server with no place free: its reason and when to try again are shown, at the file as a refusal and at the import as an answer that settles nothing", async () => {
+  it("a server with no place free: its reason and when to try again are shown, at the file and at the import as a refusal; a failure at the import, as an answer that settles nothing", async () => {
     const page = server();
     const shown = await opened();
     const full: Given = () => new Response(refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }), { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "30" } });
@@ -338,19 +355,23 @@ describe("what became of an import", () => {
     expect(named()).toEqual(["refused"]);
     serving(page, () => reply(200, uploadedJson()), full);
     await sends(prepared());
-    // Nothing is known of this one, so it is never said to be refused; the notice of the first one is gone.
+    expect([lines(shown.container), named(), has([...reason, REFUSED, UNSETTLED])]).toEqual([[MUST.importing.refused.join(" ")], ["refused"], [true, true, true, true, false]]);
+    const failed: Given = () => new Response(refusal("INTERNAL_ERROR"), { status: 500, headers: { "Content-Type": "application/json", "Retry-After": "30" } });
+    serving(page, () => reply(200, uploadedJson()), failed);
+    await sends(prepared());
+    // Nothing is known of this one, so it is never said to be refused.
     expect(lines(shown.container)).toEqual([MUST.importing.refused.join(" "), MUST.importing.unknown.join(" ")]);
     const second = shown.container.querySelectorAll(".fate")[1];
     expect(named()).toEqual(["refused", "answered"]);
     const text = bare(second?.textContent ?? "");
-    expect([...reason, UNSETTLED, REFUSED].map((one) => text.includes(bare(one)))).toEqual([true, true, true, true, false]);
+    expect(["INTERNAL_ERROR", "Try again after 30 seconds", UNSETTLED, REFUSED].map((one) => text.includes(bare(one)))).toEqual([true, true, true, false]);
     // A lock leaves nothing of what the server said.
     await act(async () => {
       operator.forget();
       await Promise.resolve();
     });
     await settle();
-    expect(has(["concurrent_imports", UNSETTLED])).toEqual([false, false]);
+    expect(has(["concurrent_imports", "INTERNAL_ERROR", UNSETTLED])).toEqual([false, false, false]);
     page.end();
   });
 

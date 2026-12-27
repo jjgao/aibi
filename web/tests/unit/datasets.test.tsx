@@ -46,7 +46,7 @@ describe("the datasets", () => {
     const page = await render(
       <Datasets
         answer={boxed("datasets", JSON.stringify({ datasets: STATES }))}
-        unlisted={false}
+        unlisted={null}
         onOpen={(dataset) => {
           opened.push(dataset);
         }}
@@ -115,7 +115,7 @@ describe("the datasets", () => {
 
   it("offers no Open for an id this page cannot ask for, and says why", async () => {
     const answer = boxed("datasets", JSON.stringify({ datasets: [{ ...STATES[0], dataset: "../d?x" }] }));
-    const page = await render(<Datasets answer={answer} unlisted={false} onOpen={() => undefined} />);
+    const page = await render(<Datasets answer={answer} unlisted={null} onOpen={() => undefined} />);
     expect(said(page.container)).toContain(bare("../d?x No published release. This dataset's id is not one this page can ask for, so it cannot be opened here."));
     expect([...page.container.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["Import a file as a new dataset…"]);
     page.unmount();
@@ -130,7 +130,7 @@ describe("the datasets", () => {
     await press(page.container, "Show 100 more releases of many");
     expect(page.container.querySelectorAll(".release")).toHaveLength(150);
     page.unmount();
-    const listed = await render(<Datasets answer={boxed("datasets", JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => ({ ...STATES[0], dataset: `d${String(index)}` })) }))} unlisted={false} onOpen={() => undefined} />);
+    const listed = await render(<Datasets answer={boxed("datasets", JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => ({ ...STATES[0], dataset: `d${String(index)}` })) }))} unlisted={null} onOpen={() => undefined} />);
     expect(listed.container.querySelectorAll(".dataset")).toHaveLength(100);
     await press(listed.container, "Show 100 more datasets");
     expect(listed.container.querySelectorAll(".dataset")).toHaveLength(101);
@@ -138,10 +138,10 @@ describe("the datasets", () => {
   });
 
   it("says that there is no dataset, and shows the server's own list", async () => {
-    const none = await render(<Datasets answer={boxed("datasets", '{"datasets":[]}')} unlisted={false} onOpen={() => undefined} />);
+    const none = await render(<Datasets answer={boxed("datasets", '{"datasets":[]}')} unlisted={null} onOpen={() => undefined} />);
     expect(none.words()).toBe("Import a file as a new dataset … No dataset.");
     none.unmount();
-    const page = await render(<Datasets answer={boxed("datasets", DATASETS)} unlisted={false} onOpen={() => undefined} />);
+    const page = await render(<Datasets answer={boxed("datasets", DATASETS)} unlisted={null} onOpen={() => undefined} />);
     expect(said(page.container)).toContain(bare("d Latest published release: @2 Open d"));
     expect(said(page.container)).toContain(bare("opened by operator:Ada Lovelace"));
     page.unmount();

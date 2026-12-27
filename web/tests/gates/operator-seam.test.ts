@@ -312,7 +312,7 @@ describe("(d) writes.ts gives six writes, and no other is reachable (D464, D465,
     expect(exportsOf(check({ [WRITES]: WRITES_TEXT.replace(from, to) }), WRITES)).not.toEqual(WRITE_EXPORTS);
   });
 
-  it("the eight modules of a write export components, hooks that give a boolean, and fixed words alone", () => {
+  it("the eight modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
     expect(["Reject", "Open", "Session", "Accept", "Import", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
       ["NOT_OFFERED", "Reject", "WORDS"],
       ["NO_OPEN", "Open", "WORDS"],
@@ -320,8 +320,8 @@ describe("(d) writes.ts gives six writes, and no other is reachable (D464, D465,
       ["Accept", "AcceptButton", "BESIDE", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
       ["Import", "Imported", "MADE", "NO_IMPORT", "WORDS"],
       ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
-      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WORDS", "useBehind", "useHeld", "useUnlisted"],
-      ["EARLY", "LockedFates", "TOLD", "WORDS"],
+      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useUnlisted"],
+      ["EARLY", "LockedFates", "TOLD", "WITHDRAWN", "WORDS"],
     ]);
   });
 });

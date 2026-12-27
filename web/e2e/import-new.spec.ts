@@ -5,11 +5,13 @@
  * what the public tools and the catalogue then give anyone, a hidden sheet, row and column and the names of what the
  * import leaves out included; that the whole of it is above its button and within the page at 320 pixels; that it is
  * done by the keyboard; and that an import whose answer a cut connection loses is told as one of which nothing is
- * known, from a list that says it may lack it, and is there once when the list is read again.
+ * known, from a list that says it may lack it, and is there once when the list is read again; and that a server with no
+ * place free, at the file or at the import, is told as one that refused, with nothing imported (D473).
  *
  * The one step no keyboard here can make is the browser's own dialog for the file, which Playwright answers.
  */
 import { createHash } from "node:crypto";
+import http from "node:http";
 
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
@@ -97,7 +99,7 @@ test("a CSV is imported by the keyboard, all that is sent and made public above 
 
   await expect(asking(page).getByRole("heading").first()).toBeFocused();
   const digest = createHash("sha256").update(buffer).digest("hex");
-  for (const words of [dataset, "Ada's private plot 7.CSV", `${String(buffer.length)} bytes`, "Trees of 2026.csv", "The dataset gets one table, which takes this name. Readers see it.", "The grove", NAME, "published at once: readers see it", "the ids of its rows", "SHA-256", "The import sets no limit on what readers see."]) {
+  for (const words of [dataset, "Ada's private plot 7.CSV", `${String(buffer.length)} bytes`, "Trees of 2026.csv", "The dataset gets one table, which takes this name. Readers see it.", "The grove", NAME, "published at once: readers see it", "the dataset's id and its name", "the ids of its rows", "SHA-256", "The import sets no limit on what readers see."]) {
     await expect(asking(page)).toContainText(words);
   }
   const wide = page.viewportSize() ?? { width: 1280, height: 720 };
@@ -180,18 +182,26 @@ test("a workbook: each sheet that is not empty is a table that readers see, a hi
   watcher.clean();
 });
 
-test("an archive: each file that is read is a table, and readers see the names of those left out", async ({ page, origin, watcher, request }) => {
+test("an archive: each file that is read is a table, and readers see the names of those left out, hidden ones too, with their folders", async ({ page, origin, watcher, request }) => {
   const dataset = stamped("archive");
   expectOperator(watcher, origin, [], paths(dataset, "zip"));
   await atList(page, origin);
-  const buffer = zipOf({ "trees.csv": "tree_id\noak\nelm\n", "notes for Bo.docx": "x", "sheets.xlsx": workbookOf({ Harvests: { rows: [["harvest_id"], ["h1"], ["h2"]], hidden: true } }) });
+  const left = ["Clinic 7/For Bo/notes.docx", "Payroll/.DS_Store", "__MACOSX/Plots 2026/._trees.csv"];
+  const buffer = zipOf({ "Plots 2026/trees.csv": "tree_id\noak\nelm\n", ...Object.fromEntries(left.map((name) => [name, "the inside of one left out"])), "sheets.xlsx": workbookOf({ Harvests: { rows: [["harvest_id"], ["h1"], ["h2"]], hidden: true } }) });
   await asked(page, { name: "All of it.zip", buffer }, dataset);
-  await expect(asking(page)).toContainText("Readers see the names of all of them, of files left out too.");
+  await expect(asking(page)).toContainText("Readers see the names of all of these files and sheets. They also see the name of each file that is left out, a hidden one too, with the folders it is in.");
   await button(page, SEND).click();
   await expect(fate(page)).toContainText(DONE);
-  await expect(fate(page)).toContainText("notes for Bo.docx");
-  expect(tablesOf(await open(request, origin, "describe_dataset", { dataset })).sort()).toEqual(["sheets Harvests", "trees"]);
-  expect(await open(request, origin, "curation_queue", { dataset })).toContain("notes for Bo.docx");
+  for (const name of left) {
+    await expect(fate(page)).toContainText(name);
+  }
+  const described = await open(request, origin, "describe_dataset", { dataset });
+  expect(tablesOf(described).sort()).toEqual(["sheets Harvests", "trees"]);
+  // Which places a name of the file can be read in is held for every format and place by the server's own test
+  // (`tests/core/operator/test_import_is_public.py`).
+  const queue = await open(request, origin, "curation_queue", { dataset });
+  expect(left.filter((name) => !queue.includes(name))).toEqual([]);
+  expect(`${described}${queue}`).not.toContain("the inside of one");
   watcher.clean();
 });
 
@@ -218,7 +228,7 @@ test("a dataset made since the list was read: the server refuses the import, the
   await field(page, "file").setInputFiles({ name: "trees.csv", mimeType: "text/csv", buffer: Buffer.from("tree_id\noak\n") });
   await field(page, "dataset").fill(dataset);
   await button(page, "Show what will be sent…").click();
-  await expect(form(page).getByRole("alert")).toHaveText("Not offered: the list has a dataset with this id already. Give another id.");
+  await expect(form(page).getByRole("alert")).toHaveText("Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.");
   expect(await open(request, origin, "describe_dataset", { dataset })).toContain("theirs");
   watcher.clean();
 });
@@ -244,19 +254,103 @@ test("a dataset whose every release was withdrawn since the list was read: the s
   const { refusals } = (await refused.json()) as { refusals: { code: string; path: string; message: { text?: string }[] }[] };
   expect(refusals.map(({ code, path }) => [code, path])).toEqual([["PROTECTION_LOST", "/after_withdrawal"]]);
   await button(page, SEND).click();
-  await expect(fate(page)).toContainText("The server refused this import");
+  await expect(fate(page)).toContainText("there is a dataset with this id, and every release of it was withdrawn.");
+  await expect(fate(page)).toContainText("give another id, or import it under this one from the command line (aibi import --after-withdrawal).");
   await expect(fate(page)).toContainText(refusals[0]?.message[0]?.text?.trim() ?? "no words");
   await expect(fate(page)).not.toContainText(DONE);
   const state = (await (await api(request, "GET", other, { headers: headers() })).json()) as { labels: { status: string }[] };
   expect(state.labels.map(({ status }) => status)).toEqual(["withdrawn"]);
-  // Refused, this import made nothing that the list lacks; read again, the list has the id.
+  // The list was read before that dataset was made: it says so, and offers no import until it is read again.
+  await expect(list(page)).toContainText(LACKS);
+  await expect(button(page, ENTRY)).toHaveCount(0);
   await list(page).getByRole("button", { name: "Read again", exact: true }).click();
   await expect(button(page, `Open ${dataset}`)).toBeVisible();
+  await expect(list(page)).not.toContainText(LACKS);
   await button(page, ENTRY).click();
   await field(page, "file").setInputFiles({ name: "trees.csv", mimeType: "text/csv", buffer: Buffer.from("tree_id\noak\n") });
   await field(page, "dataset").fill(dataset);
   await button(page, "Show what will be sent…").click();
-  await expect(form(page).getByRole("alert")).toContainText("every release of it was withdrawn. Give another id, or import it again from the command line.");
+  await expect(form(page).getByRole("alert")).toContainText("every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).");
+  watcher.clean();
+});
+
+/** Take the one place of a server for uploads and imports, with an upload that never ends. The server asks for the body
+ * of one (`100 Continue`) once it has its place, and not before; `free` gives the place back. */
+async function taken(port: number): Promise<{ readonly free: () => Promise<void> }> {
+  const held = http.request({ host: "127.0.0.1", port, method: "POST", path: "/operator/datasets/holds_the_place/uploads?extension=csv", headers: { ...headers(), "Content-Type": "application/octet-stream", "Content-Length": 10, Expect: "100-continue" } });
+  await new Promise<void>((resolve, reject) => {
+    held.once("continue", resolve);
+    held.once("response", (answer) => { reject(new Error(`no place to take: ${String(answer.statusCode)}`)); });
+    held.once("error", reject);
+    held.flushHeaders();
+  });
+  return {
+    free: async () => {
+      // Its end, a file of ten bytes, is answered once the place is free.
+      const answered = new Promise<number | undefined>((resolve, reject) => {
+        held.removeAllListeners("response");
+        held.once("response", (answer) => { answer.resume(); resolve(answer.statusCode); });
+        held.once("error", reject);
+      });
+      held.end("id\n1\n2\n3\n4");
+      expect(await answered).toBe(200);
+    },
+  };
+}
+
+test("a server with no place free, at the file and at the import: the page says that it refused, with its reason, nothing is imported, and the same file is imported once there is one", async ({ page, watcher, request, bundle }) => {
+  const { origin, port } = servers().full[bundle];
+  const dataset = stamped("no_place");
+  const [state = "", upload = "", made = ""] = paths(dataset, "csv");
+  const file = { name: "trees.csv", buffer: Buffer.from("tree_id\noak\nelm\n") };
+  watcher.expect(`${origin}/favicon.ico`, 404);
+  expectOperator(watcher, origin, [[upload, 503], [made, 503]], [state]);
+  await page.goto(`${origin}/curate`);
+  await unlock(page, curatorToken(), NAME);
+  await unlocked(page, "no dataset");
+  const sent: string[] = [];
+  page.on("request", (one) => {
+    if (one.method() === "POST") {
+      sent.push(one.url().slice(origin.length));
+    }
+  });
+  const refused = async (): Promise<void> => {
+    for (const words of ["The server refused this import, so nothing was imported.", "LIMIT_EXCEEDED", "concurrent_imports", "1 uploads, imports, re-imports or erasures are running"]) {
+      await expect(fate(page)).toContainText(words);
+    }
+    await expect(fate(page)).not.toContainText("Nothing is known of this import.");
+    // Nothing was made, so the list is whole, and offers another.
+    await expect(list(page)).not.toContainText(LACKS);
+    await expect(button(page, ENTRY)).toBeVisible();
+    expect((await api(request, "GET", `${origin}${state}`, { headers: headers() })).status()).toBe(404);
+    await fate(page).getByRole("button", { name: "Dismiss this notice" }).click();
+  };
+
+  await asked(page, file, dataset);
+  const first = await taken(port);
+  await button(page, SEND).click();
+  await refused();
+  expect(sent).toEqual([upload]);
+  await first.free();
+
+  // The place is taken after the file arrived, while the page's import is on its way.
+  let second: Awaited<ReturnType<typeof taken>> | null = null;
+  await page.route(`${origin}${made}`, async (route) => {
+    second ??= await taken(port);
+    await route.continue();
+  });
+  sent.length = 0;
+  await asked(page, file, dataset);
+  await button(page, SEND).click();
+  await refused();
+  expect(sent).toEqual([upload, made]);
+  await page.unroute(`${origin}${made}`);
+  await (second as Awaited<ReturnType<typeof taken>> | null)?.free();
+
+  await asked(page, file, dataset);
+  await button(page, SEND).click();
+  await expect(fate(page)).toContainText(DONE);
+  expect((await api(request, "GET", `${origin}${state}`, { headers: headers() })).status()).toBe(200);
   watcher.clean();
 });
 

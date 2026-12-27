@@ -13,7 +13,7 @@
  * its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
  * queue's place shows the session alone, which its state was read beside. Above the list a file is imported as a
  * new dataset (`Import.tsx`, D474), under an id that the list does not have; where an import has ended since the list
- * was asked for (`unlisted`), the list says so and offers none. A button that
+ * was asked for, or is out (`unlisted`), the list says which and offers none. A button that
  * stands once for each dataset or release says which one, so that no two on a screen have one name.
  */
 import type { ReactElement } from "react";
@@ -21,7 +21,7 @@ import type { ReactElement } from "react";
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
-import { Behind, BEHIND } from "./Fate";
+import { Behind, BEHIND, type useUnlisted } from "./Fate";
 import { Import } from "./Import";
 import { Open } from "./Open";
 import { Paged } from "./Paged";
@@ -158,21 +158,21 @@ function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (da
   );
 }
 
-/** Every dataset; `unlisted`: an import has ended since they were asked for, or is out. */
+/** Every dataset; `unlisted`: an import is out, or has ended since they were asked for. */
 export function Datasets({
   answer,
   unlisted,
   onOpen,
 }: {
   readonly answer: ReadAnswer<"datasets">;
-  readonly unlisted: boolean;
+  readonly unlisted: ReturnType<typeof useUnlisted>;
   readonly onOpen: (dataset: DatasetId, name: ServerText) => void;
 }): ReactElement {
   return (
     <>
-      {unlisted ? <p className="behind">{BEHIND.list}</p> : null}
+      {unlisted === null ? null : <p className="behind">{BEHIND[unlisted]}</p>}
       <Import
-        offered={!unlisted}
+        offered={unlisted === null}
         listed={(id) => {
           const found = answer.datasets.find((state) => idOf(state.dataset) === id);
           return found === undefined ? null : found.latest === null ? "withdrawn" : "published";

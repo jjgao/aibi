@@ -26,8 +26,10 @@
  * - `out`: sent, no answer yet; `slow` once 45 seconds have passed;
  * - `done`: the write's own status and answer, each of whose members that names the write is what was shown
  *   and sent (`verdict.ts`, which alone judges an answer: this module tells what it says);
- * - `refused`: a 4xx with refusals the walk reads: the server's own no; `gone` where one says that what was
- *   shown is not so any more (`GONE`: no such proposal open, another session or draft, or none);
+ * - `refused`: a 4xx with refusals the walk reads: the server's own no (`verdict.ts` has the one 5xx that is one too);
+ *   `gone` where one says that what was shown is not so any more (`GONE`: no such proposal open, another session or
+ *   draft, or none; of an import, a dataset under the id that no list showed), and `withdrawn` of an import where that
+ *   dataset's every release was withdrawn (D472, D474);
  * - `not-made`: refused before anything ran, for its token. Its own 401 and too many refused tokens lock the
  *   page, so that it is told after the lock;
  * - `unknown`: anything else, and a write that may have arrived twice (D477). It may have been made: nothing
@@ -850,12 +852,13 @@ export type Phase = "uploading" | "uploaded" | "changed" | "importing";
 
 /** What became of a write (module docstring). An import's `phase` stands where nothing is known of the write yet or any
  * more; `published` is what a `done` import made, and `own` says of a `refused` one that the dataset was busy, and
- * that an import this page sent, of which nothing is known, may be why. `said` holds the refusals of an answer to an
+ * that an import this page sent, of which nothing is known, may be why; `withdrawn`, of a `gone` one, that every release
+ * of the dataset was withdrawn. `said` holds the refusals of an answer to an
  * import that does not say what became of it (`verdict.ts`). */
 export type FateState =
   | { readonly kind: "out"; readonly slow: boolean; readonly phase?: Phase }
   | { readonly kind: "done"; readonly published?: Published }
-  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null; readonly gone: boolean; readonly own?: true }
+  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null; readonly gone: boolean; readonly withdrawn?: true; readonly own?: true }
   | { readonly kind: "not-made" }
   | { readonly kind: "unknown"; readonly phase?: Phase; readonly said?: RefusedWrite };
 
@@ -867,12 +870,12 @@ export type Fate = About & {
 };
 
 /** A write sent before a lock: its operation and its state in one word, and nothing the server gave.
- * `gone`: refused, since what was shown was not so any more; `interrupted`: it was out at the lock, and
+ * `gone`: refused, since what was shown was not so any more, and `withdrawn`, an import for D472's reason; `interrupted`: it was out at the lock, and
  * nothing is known of it; `unsent`: the lock came first. An import's `phase` says how far it had come (D473). */
 export interface PastFate {
   readonly id: number;
   readonly operation: WriteOperation;
-  readonly state: "done" | "refused" | "gone" | "not-made" | "unknown" | "interrupted" | "unsent";
+  readonly state: "done" | "refused" | "gone" | "withdrawn" | "not-made" | "unknown" | "interrupted" | "unsent";
   readonly phase?: Phase;
 }
 
@@ -899,7 +902,8 @@ let ids = 0;
 /** The write that is out: its fate's id, until its own end. */
 let out: number | null = null;
 
-/** The imports that have ended with a release, with one there already, or with nothing known (`fates.imports`). */
+/** The imports that have ended with a release, with a dataset there already, its releases withdrawn or not, or with
+ * nothing known (`fates.imports`). */
 let imports = 0;
 
 const listeners = new Set<() => void>();
@@ -931,6 +935,9 @@ function kept<One>(all: readonly One[], isDoubtful: (one: One) => boolean): read
 function pastOf(state: FateState): PastFate["state"] {
   if (state.kind === "out") {
     return "interrupted";
+  }
+  if (state.kind === "refused" && state.withdrawn === true) {
+    return "withdrawn";
   }
   return state.kind === "refused" && state.gone ? "gone" : state.kind;
 }
@@ -1033,9 +1040,9 @@ const unsent = (why: Extract<Sending, { readonly kind: "unsent" }>["why"]): Send
 
 /** The refusals of each write that say that what it was of, as it was shown, is not so any more: no such
  * proposal open; the session, its draft or its changes, what the proposal proposes or the latest release no
- * longer the ones shown, or no session open; a dataset that has a release where an import would have made its first. */
+ * longer the ones shown, or no session open; a dataset that has a release, or had some, where an import would have made its first. */
 const GONE = {
-  import_dataset: ["DATASET_EXISTS"],
+  import_dataset: ["DATASET_EXISTS", "PROTECTION_LOST"],
   reject: ["UNKNOWN_PROPOSAL"],
   open: ["CONFLICT"],
   accept: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
@@ -1065,7 +1072,9 @@ function fateOf({ about: { operation }, dataset }: Writing, outcome: Ended, phas
       return null;
     case "refused": {
       const own = operation === "import_dataset" && refusedFor(outcome.refusals, ["DATASET_BUSY"]) && doubted(dataset);
-      return { ...outcome, gone: refusedFor(outcome.refusals, GONE[operation]), ...(own ? { own } : {}) };
+      // An import loses nothing but what withdrawn releases declared: this code of one says no more (D472).
+      const withdrawn = operation === "import_dataset" && refusedFor(outcome.refusals, ["PROTECTION_LOST"]);
+      return { ...outcome, gone: refusedFor(outcome.refusals, GONE[operation]), ...(withdrawn ? { withdrawn } : {}), ...(own ? { own } : {}) };
     }
     case "unknown":
       return { kind: "unknown", ...(phase === undefined ? {} : { phase }), ...(outcome.said === undefined ? {} : { said: outcome.said }) };

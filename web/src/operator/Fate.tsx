@@ -34,7 +34,7 @@ export const TOLD = {
     slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
     refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
-    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on.",
+    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does (aibi reimport).",
     "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
     unknown:
       "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
@@ -109,6 +109,10 @@ export const EARLY = {
   },
 } as const satisfies Readonly<Record<Exclude<Phase, "importing" | "changed">, Readonly<Record<"out" | "slow" | "unknown", string>>> & Record<"changed", Readonly<Record<"unknown", string>>>>;
 
+/** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
+export const WITHDRAWN =
+  "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server stays there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
+
 /** What is said besides of an import refused since the dataset was busy, where an import of this page's may be why. */
 export const OWN = "What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
 
@@ -141,17 +145,21 @@ export const BEHIND = {
   queue: "This queue was asked for before the last write sent from this page to its dataset ended: it can list a proposal that is no longer open, or one as accepted in a draft that is gone.",
   state: "This was asked for before the last write sent from this page to this dataset ended: its session can have changed since. Read the dataset again before you go on with the session.",
   list: "This list was asked for before the last import sent from this page ended, so it may lack that import's dataset. Read the list again to see whether the dataset is there; another file can be imported from there.",
+  sending: "An import sent from this page has not ended yet, so this list may lack its dataset. Its notice above says what is known of it. Once it has ended, read the list again; another file can be imported from there.",
   changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been discarded. Read the dataset again before you go on with the session.",
 } as const;
 
 type Early = (typeof EARLY)["uploading" | "uploaded"];
 
 /** What is said of a fate. */
-function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] {
+function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] | typeof WITHDRAWN {
   const early = "phase" in state && state.phase !== "importing" ? state.phase : null;
   const told = early === null ? TOLD[operation] : { ...TOLD[operation], ...EARLY[early] };
   if (state.kind === "out") {
     return state.slow ? told.slow : told.out;
+  }
+  if (state.kind === "refused" && state.withdrawn === true) {
+    return WITHDRAWN;
   }
   return state.kind === "refused" && state.gone ? told.gone : told[state.kind];
 }
@@ -236,12 +244,12 @@ export function useBehind(answer: Answer): boolean {
 }
 
 /** Whether the list of datasets, asked for as the caller was mounted, may lack one that an import sent from this page
- * made: one has ended since, or is out. */
-export function useUnlisted(): boolean {
+ * made or met: one is out (`sending`), or has ended since (`list`); `null` where neither is so. */
+export function useUnlisted(): "sending" | "list" | null {
   const ended = useSyncExternalStore(fates.subscribe, fates.imports);
   const out = useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.operation === "import_dataset" && fate.state.kind === "out"));
   const [asked] = useState(ended);
-  return out || ended !== asked;
+  return out ? "sending" : ended !== asked ? "list" : null;
 }
 
 /** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */

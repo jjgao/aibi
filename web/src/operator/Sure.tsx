@@ -175,10 +175,10 @@ export const SAID = {
   "names-sheets":
     "Each sheet that is not empty becomes a table named after the sheet, hidden sheets, rows and columns included. Readers see the names of all its sheets. This page has not read the file and cannot list them.",
   "names-files":
-    "Each file in it that the server reads becomes a table named after that file, or one for each sheet of a workbook, hidden sheets, rows and columns included. Readers see the names of all of them, of files left out too. This page has not read the file and cannot list them.",
+    "Each file in it that the server reads becomes a table named after that file, or one for each sheet of a workbook, hidden sheets, rows and columns included. Readers see the names of all of these files and sheets. They also see the name of each file that is left out, a hidden one too, with the folders it is in. This page has not read the file and cannot list them.",
   imports: "The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it.",
   "readers-see":
-    "Readers can explore the whole of it from then on: the names of its tables and columns, its values and counts, and the ids of its rows. They also see the file's SHA-256, by which anyone who has the same file knows it.",
+    "Take all of it as seen by readers from then on: the dataset's id and its name, the names of its tables and columns, its values and counts, and the ids of its rows. They also see the file's SHA-256, by which anyone who has the same file knows it.",
   "no-limit":
     "The import sets no limit on what readers see. One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn.",
   "file-stays": "The server keeps the file, even where the import is refused. No command deletes the file of a dataset that has no release.",
