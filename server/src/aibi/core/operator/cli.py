@@ -929,7 +929,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
 
 def _disclosure(found: DisclosureChange) -> list[str]:
     """What changes of disclosure (D468). A setting that stays is said to, so that none is left
-    out."""
+    out. The answer has no floor of the server's, which alone hides a small count where the dataset
+    declares no ``min_cell_count``, so the text says what holds without one."""
     k, rows = found.min_cell_count, found.allow_row_ids
     was, now = ("none" if count is None else str(count) for count in (k.before, k.after))
     lines = [
@@ -962,13 +963,26 @@ def _disclosure(found: DisclosureChange) -> list[str]:
             found.memberships.off,
         ),
         (
-            "counted otherwise, so that counts and values hidden before may be served after",
+            "counted otherwise, so that counts and values hidden before may be served after"
+            if k.before is not None
+            else "counted otherwise, so that what the server's own floor hides before may be "
+            "served after",
             found.counting,
         ),
     ):
         if ids:
             lines.append(f"  {what}: {', '.join(map(escaped, ids))}")
-    if len(lines) > 2 or was != now or rows.before != rows.after:
+    if len(lines) == 2 and was == now and rows.before == rows.after:
+        lines.append(
+            "  no setting is changed, and nothing that is counted: nothing is named that could "
+            "serve what was hidden before"
+        )
+    else:
+        if k.before is None and k.after is None:
+            lines.append(
+                "  no min_cell_count applies before or after, unless the server has a floor of its "
+                "own: without one, nothing was hidden for a small count"
+            )
         lines.append("  releases that are published already serve what they served")
     return lines
 

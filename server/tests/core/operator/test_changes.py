@@ -231,6 +231,7 @@ def test_the_cli_says_what_the_flags_say(server: Server, sites: Path, run_cli: C
         "  0 changes against the base",
         "  min_cell_count is none, as before",
         "  allow_row_ids is true, as before",
+        NOTHING_NAMED,
     ]
     edit = set_("visits.count", "/fields/missing_codes", {"5": "UNKNOWN"})
     assert server.change("d", opened, edit).status_code == 200
@@ -686,6 +687,15 @@ HIDDEN_BEFORE = (
     "  counts and values that the min_cell_count before hides are served after, but for what the "
     "server's own floor hides"
 )
+NOTHING_NAMED = (
+    "  no setting is changed, and nothing that is counted: nothing is named that could serve what "
+    "was hidden before"
+)
+NO_COUNT = (
+    "  no min_cell_count applies before or after, unless the server has a floor of its own: "
+    "without one, nothing was hidden for a small count"
+)
+COUNTED = "  counted otherwise, so that {} may be served after: sites.name"
 PUBLISHED_ALREADY = "  releases that are published already serve what they served"
 
 
@@ -709,6 +719,18 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         still = same and not each.counting and not any(one.on or one.off for one in lists)
         assert (lines[-1] == PUBLISHED_ALREADY) == (not still)
         assert lines.count(PUBLISHED_ALREADY) <= 1
+        # That nothing named can show more is said where nothing is named, and nowhere else.
+        assert (lines[-1] == NOTHING_NAMED) == still
+        assert lines.count(NOTHING_NAMED) == still
+        # A count that no side declares hides nothing but by the server's floor.
+        assert lines.count(NO_COUNT) == (not still and k.before is k.after is None)
+        hidden = (
+            "what the server's own floor hides before"
+            if k.before is None
+            else "counts and values hidden before"
+        )
+        counted = [line for line in lines if "counted otherwise" in line]
+        assert counted == [COUNTED.format(hidden)] * len(each.counting)
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:
