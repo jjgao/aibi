@@ -94,6 +94,27 @@ def test_an_upload_imported_by_reference_names_its_tables_by_its_original_name(
     assert dataset.fields.name == "Field Plots"
 
 
+@pytest.mark.parametrize(
+    "name", ["trees", "a.b", "trees.csv", "trees.xlsx", ".", "..", " ", "a\\b", "\u202esv", ".csv"]
+)
+def test_a_name_with_no_slash_and_the_uploads_ending_is_the_tables_whole_name(
+    server: Server, name: str
+) -> None:
+    """The browser shows this name before it is sent, and says that the table takes it (D474)."""
+    found = _upload(server, "d", b"plot_id,area\np1,3\np2,5\n").json()["upload"]
+    body = {"source": {"upload": found}, "original_name": f"{name}.csv"}
+    published = server.post("/operator/datasets/d/import", body)
+    assert published.status_code == 200, published.text
+    described = server.store.descriptors(published.json()["manifest"])
+    # The one table's label is the name: it is what readers are shown.
+    assert [d.label for d in described if d.kind == "table"] == [name]
+    fields = {d.id: d.fields for d in described}
+    assert fields["dataset"].name == name
+    sources = [getattr(one, "source", None) for one in fields.values()]
+    files = [one for one in sources if getattr(one, "kind", None) == "file"]
+    assert [getattr(one, "original_name", None) for one in files] == [f"{name}.csv"]
+
+
 def test_an_upload_of_another_dataset_is_not_found(server: Server) -> None:
     found = _upload(server, "d", b"a\n1\n").json()["upload"]
     response = server.post("/operator/datasets/e/import", {"source": {"upload": found}})

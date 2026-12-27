@@ -1,7 +1,7 @@
 /**
  * An import by the page's client against the real server (D473): the harness's `upload`, `import_uploaded` and
- * `import`, which are the client's two members and the two together, on the end-to-end build. No screen offers an
- * import yet.
+ * `import`, which are the client's two members and the two together, on the end-to-end build. The screen that
+ * offers one is `import-new.spec.ts`'s (D474).
  *
  * What the page sends of a file is held by what arrived: an upload's name is the SHA-256 of its bytes, so the name the
  * import's body carries is compared with the digest of the bytes this file made, and the release by what the server's
@@ -12,10 +12,10 @@
  *
  * What the page sends is counted here by the browser's requests, of which the page makes each once; what the browser
  * sends again by itself (D477) no page sees, and it is counted at a proxy that cuts the connection (`cut-proxy.ts`).
+ * A server with no place free is met on the screen, at each of the two requests (`import-new.spec.ts`).
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, ftruncateSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -408,35 +408,6 @@ test.describe("an import by the client", () => {
     await expect.poll(() => labels(request, origin, dataset), { timeout: 25_000 }).toBe(1);
     expect(sent).toEqual([`${upload}?extension=csv`, made]);
     watcher.clean();
-  });
-
-  test("a server that has no place free for the file: the page is told that it refused, at once, and no import follows", async ({ page, origin, watcher, request }) => {
-    const dataset = "no_place";
-    const { upload } = routes(dataset);
-    const { port } = servers().bundles.e2e;
-    // Two uploads of another client's that never end hold both places.
-    const holding = [0, 1].map(() => {
-      const held = http.request({ host: "127.0.0.1", port, method: "POST", path: "/operator/datasets/holds_places/uploads?extension=csv", headers: { ...headers(), "Content-Type": "application/octet-stream", "Content-Length": 10 } });
-      held.on("error", () => undefined);
-      held.write("a");
-      return held;
-    });
-    try {
-      expectOperator(watcher, origin, [[`${upload}?extension=csv`, 503]], []);
-      await page.goto(`${origin}/curate`);
-      await unlock(page, curatorToken());
-      await unlocked(page);
-      const sent = posts(page);
-      await choose(page, csv("trees.csv"));
-      expect(await run(page, "import", { dataset })).toMatchObject({ kind: "refused", status: "503" });
-      expect(sent).toEqual([`${upload}?extension=csv`]);
-      expect(await labels(request, origin, dataset)).toBe(null);
-      watcher.clean();
-    } finally {
-      for (const held of holding) {
-        held.destroy();
-      }
-    }
   });
 
   /** Of one import through the proxy: which request is cut and how, what the server gave to each that arrived, what the page is told, and the rows of the file. */

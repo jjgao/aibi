@@ -79,6 +79,7 @@ export const LABELS = {
   state: "The session's draft and the proposals accepted in it, as the request names them:",
   content: "What the proposal proposes, as the request names it:",
   "edits-content": "This accept, as the request names it:",
+  chosen: "The file you chose:",
   "file-name": "Its name, as the server is given it:",
   format: "Read as:",
   size: "Size:",
@@ -169,9 +170,18 @@ export const SAID = {
   "accepts-nothing": "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.",
   asserts: "Each value written is recorded as asserted, under the name below, at the time the server writes it: the time shown for it above is that of this reading.",
   "may-refuse": "The server checks the data, and runs the packs' checks, when this is sent, and may still refuse it. If it refuses, the draft stays as it is.",
-  "no-name": "none given: the server names it after the file",
+  "no-name": "none given: it is named after the file's name as the server is given it, without the ending",
+  "names-table": "The dataset gets one table, which takes this name. Readers see it.",
+  "names-sheets":
+    "Each sheet that is not empty becomes a table named after the sheet, hidden sheets, rows and columns included. Readers see the names of all its sheets. This page has not read the file and cannot list them.",
+  "names-files":
+    "Each file in it that the server reads becomes a table named after that file, or one for each sheet of a workbook, hidden sheets, rows and columns included. Readers see the names of all of these files and sheets. They also see the name of each file that is left out, a hidden one too, with the folders it is in. This page has not read the file and cannot list them.",
   imports: "The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it.",
-  "file-stays": "The server keeps the file, even where the import is refused.",
+  "readers-see":
+    "Take all of it as seen by readers from then on: the dataset's id and its name, the names of its tables and columns, its values and counts, and the ids of its rows. They also see the file's SHA-256, by which anyone who has the same file knows it.",
+  "no-limit":
+    "The import sets no limit on what readers see. One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn.",
+  "file-stays": "The server keeps the file, even where the import is refused. No command deletes the file of a dataset that has no release.",
   locks:
     "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
   "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.",
@@ -204,7 +214,7 @@ export const SAID = {
 
 /** The button of each write, and what is said while it is out: fixed. */
 export const ACTIONS = {
-  import_dataset: { send: "Send the file and import it", out: "The import is being sent. What becomes of it is told at the top of these screens." },
+  import_dataset: { send: "Send the file, import it and publish it", out: "The import is being sent. What becomes of it is told at the top of these screens." },
   open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
   accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },

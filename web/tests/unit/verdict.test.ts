@@ -18,7 +18,8 @@
  * Mutants: any 2xx taken as done; a 5xx's reason given with it; a member not compared, or compared as a number's value (`3.0` for `3`); a
  * 5xx with refusals taken as refused; a refusal unread taken as refused; a hold made of an answer that is not
  * done, or kept over one that is unknown; one refusal's code read and not the others; an opening's base or its
- * draft alone compared; an accept's list longer than the one proposal; the draft a hold had before its accept.
+ * draft alone compared; an accept's list longer than the one proposal; the draft a hold had before its accept; the
+ * refusal of an import that has no place read as another write's (D473: it is certain of an import alone).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -113,6 +114,9 @@ function cases(): Case[] {
   for (const codes of [["CONFLICT"], ["NO_SESSION"], ["DATASET_BUSY"], ["LIMIT_EXCEEDED"], ["DATASET_BUSY", "CONFLICT"], ["NO_SESSION", "INVALID_VALUE"], ["UNKNOWN_DATASET"], ["NO_SUCH_CODE"], ["pack.CONFLICT"]]) {
     found.push(json(`refused ${codes.join(" and ")}`, refusal(...codes), { refused: codes }));
   }
+  // The one refusal that is certain at 503, of an import: of these writes it says no more than another (D473).
+  const noPlace = { refusals: [{ code: "LIMIT_EXCEEDED", path: null, message: [{ text: "m" }], alternatives: [], limit: { name: "concurrent_imports", max: 2 } }] };
+  found.push(json("refused for want of an import's place", noPlace, { refused: ["LIMIT_EXCEEDED"] }));
   found.push(json("a refusal without its message", { refusals: [{ code: "CONFLICT", path: null, alternatives: [] }] }), json("no refusal", { refusals: [] }));
   found.push(json("null", null), json("a text", "discarded"), json("an empty object", {}), { name: "no JSON", text: "<html>" });
   return found;
@@ -176,7 +180,7 @@ describe("what an answer says of a write, and what is held after it", () => {
     expect(new Set(CASES.map(({ name }) => name)).size).toBe(CASES.length);
     // Eighteen members: each without it, and with other values; a dataset's name 3, a number 3, an outcome 3, a digest
     // 6, a handle 5, a list 7; then the lists above.
-    expect(CASES.length).toBe(18 + 3 * 5 + 3 * 3 + 3 + 6 * 6 + 5 * 2 + 7 + 5 * 4 + 9 + 2 + 4);
+    expect(CASES.length).toBe(18 + 3 * 5 + 3 * 3 + 3 + 6 * 6 + 5 * 2 + 7 + 5 * 4 + 9 + 1 + 2 + 4);
   });
 
   it.each(OPERATIONS)("%s: every status with every body", async (operation) => {
@@ -211,7 +215,7 @@ describe("what an answer says of a write, and what is held after it", () => {
     }
     // Its own; and a discard's spelt another way, an opening's and an accept's of another number or draft, and an
     // answer with a handle that has a member more.
-    expect([done, refused]).toEqual([{ take_over: 2, discard: 2, reject: 1, open: 3, accept: 2 }[operation], 6 * 9]);
+    expect([done, refused]).toEqual([{ take_over: 2, discard: 2, reject: 1, open: 3, accept: 2 }[operation], 6 * 10]);
   }, 120_000);
 
   it("an accept's done leaves the hold at the draft it gives, and the next write names that one", async () => {

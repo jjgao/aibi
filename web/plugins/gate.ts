@@ -401,6 +401,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/operator/Open.tsx", "prepares the opening of a session from the state on the page (prepareOpen alone, D467)"],
         ["src/operator/Accept.tsx", "prepares the accept of a proposal from the preview on the page (prepareAccept alone, D467)"],
         ["src/operator/Session.tsx", "prepares the take-over of a session of the state on the page and its discard from the listing on the page (prepareTakeOver, prepareDiscard; D465)"],
+        ["src/operator/Import.tsx", "offers the import of a file and says what its answer gives, never sending it (D474)"],
         ["src/operator/Sure.tsx", "sends a prepared write once all of it is shown and confirmed (sendPrepared alone, D464)"],
         ["src/operator/Fate.tsx", "tells what became of the writes sent since the unlock (fates alone, D464)"],
         ["src/operator/LockedFate.tsx", "tells what became of the writes sent before a lock (fates alone, D464)"],
