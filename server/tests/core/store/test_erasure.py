@@ -580,7 +580,10 @@ def test_a_redaction_that_fails_as_the_proposers_end_does_not_fail_the_publish(
             store, "lib", opened.handle, draft, "operator:ada", registry=_shelf(propose)
         )
         assert store.housekept(60)
-    assert (published.label, published.proposers) == (2, ProposersRun((), (), release=published.manifest))
+    assert (published.label, published.proposers) == (
+        2,
+        ProposersRun((), (), release=published.manifest),
+    )
     assert len(store.waiting_redactions("lib")) == 1
     with store.pin():
         pass
