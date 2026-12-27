@@ -16,7 +16,7 @@ import { Link } from "../../src/layout/Link";
 import { NO_OPTION, NoOption, Option } from "../../src/layout/Option";
 import { Segments } from "../../src/layout/Segments";
 import { Exact, Ref, Text } from "../../src/layout/Text";
-import { injectionProblems } from "./injection";
+import { HOSTILE, injectionProblems, RAW } from "./injection";
 import { render } from "./render";
 
 const data = (text: string, truncated = false): BoxedSegment => ({ kind: "data", data: boxText(text), truncated });
@@ -26,7 +26,6 @@ describe("the injection harness over every position that opens a box", () => {
   it.each([
     ["Text", (box: ReturnType<typeof boxText>) => <Text value={box} />, []],
     ["Ref", (box: ReturnType<typeof boxText>) => <Ref value={box} />, []],
-    ["Exact", (box: ReturnType<typeof boxText>) => <Exact value={box} />, []],
     ["a data token of Segments", (box: ReturnType<typeof boxText>) => <Segments value={[{ kind: "data", data: box, truncated: true }]} />, []],
     ["a text segment of Segments", (box: ReturnType<typeof boxText>) => <Segments value={[{ kind: "text", text: box }]} />, []],
     [
@@ -58,6 +57,25 @@ describe("the injection harness over every position that opens a box", () => {
     ],
   ] as const)("%s: text alone, no element the text spelled, no raw unsafe code point, what D312 leaves raw raw", async (_name, position, own) => {
     expect(await injectionProblems(position, own)).toEqual([]);
+  });
+
+  it("Exact: text alone too, and what D312 leaves raw is an escape there, each code point its own (D467)", async () => {
+    const exact = (box: ReturnType<typeof boxText>): ReactElement => <Exact value={box} />;
+    expect(await injectionProblems(exact, [], HOSTILE)).toEqual([]);
+    // A text of many runs stands in groups, each a span with no class.
+    expect(await injectionProblems(exact, [], RAW.map((row) => ({ ...row, raw: false })), [""])).toEqual([]);
+    const spelled = (character: string): string => {
+      const hex = (character.codePointAt(0) ?? 0).toString(16);
+      return hex.length <= 2 ? `\\x${hex.padStart(2, "0")}` : hex.length <= 4 ? `\\u${hex.padStart(4, "0")}` : `\\U${hex.padStart(8, "0")}`;
+    };
+    expect(RAW.length).toBeGreaterThan(0);
+    for (const row of RAW) {
+      const shown = await render(exact(boxText(row.text)));
+      const characters = Array.from(row.text);
+      expect(shown.container.textContent, row.name).toBe(characters.map((character) => (character === " " ? " " : spelled(character))).join(""));
+      expect(shown.container.querySelectorAll(".escape").length, row.name).toBe(characters.filter((character) => character !== " ").length);
+      shown.unmount();
+    }
   });
 
   it("would see a position that renders a box's text raw (the harness's own control)", async () => {
