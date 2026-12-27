@@ -69,7 +69,7 @@ def test_every_refusal_at_5xx_is_classed() -> None:
 def test_the_client_reads_the_one_that_comes_before_an_import_begins() -> None:
     [(status, limit)] = [at for at, when in AT_5XX.items() if when.startswith("an import's")]
     found = re.search(
-        r'NO_PLACE = \{ status: (\d+), code: "(\w+)", limit: "(\w+)" \} as const',
+        r'NO_PLACE = Object\.freeze\(\{ status: (\d+), code: "(\w+)", limit: "(\w+)" \} as const\)',
         WEB.read_text(encoding="utf-8"),
     )
     assert found is not None
