@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { box, boxMap, boxText, type BoxedMap, entriesOf, readText, type ServerNumber } from "../../src/api/box";
 import { decode } from "../../src/api/decode";
 import { VOCABULARIES } from "../../src/api/generated/shapes";
-import { countGlyphs, GLYPHS, glyphsOf, isCountOf, isPositive, isZero, largestOf, LISTED, listsAll, NOT_A_COUNT, NUMBER_TEXT, remainingOf, UNREAD } from "../../src/api/numbers";
+import { countGlyphs, GLYPHS, glyphsOf, isCountOf, isPositive, isZero, largestOf, LISTED, listsAll, movedOf, NOT_A_COUNT, NUMBER_TEXT, remainingOf, UNREAD } from "../../src/api/numbers";
 import { isNumberText, NOT_NUMBERS, NUMBER_TEXTS, signOf } from "./answers";
 
 function decoded(text: string): ServerNumber {
@@ -110,6 +110,22 @@ describe("the grammar and the glyphs", () => {
     }
     // A total that is written as no count is none: nothing is said to be all.
     expect(["2.0", "2e0", "-2", "0.2e1"].filter((total) => listsAll(page(2, total)))).toEqual([]);
+  });
+
+  it("what becomes of the declared min_cell_count, of every pair of them, and nothing where one is no plain whole number (D467)", () => {
+    const counts = [null, 2, 3, 9, 10, 11, 99, 100, 9007199254740991];
+    const box = (count: number | null): ReturnType<typeof decoded> | null => (count === null ? null : decoded(String(count)));
+    for (const before of counts) {
+      for (const after of counts) {
+        const wanted = before === after ? (before === null ? "none" : "same") : before === null ? "on" : after === null ? "off" : "moves";
+        expect(movedOf({ before: box(before), after: box(after) }), `${String(before)} to ${String(after)}`).toBe(wanted);
+      }
+    }
+    for (const text of ["5.0", "5e0", "-5", "0.5e1"]) {
+      for (const other of [null, 5]) {
+        expect([movedOf({ before: decoded(text), after: box(other) }), movedOf({ before: box(other), after: decoded(text) })], text).toEqual([null, null]);
+      }
+    }
   });
 
   it("counts the members past LISTED, and none at or below it", () => {

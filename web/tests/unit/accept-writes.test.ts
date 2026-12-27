@@ -9,7 +9,7 @@
  * - **Nothing cut, nothing added.** Over random previews with hostile text at every string, the texts and the
  *   numbers shown are those of the JSON, each as often as it stands there.
  *
- * Mutants: a side, an entry, a tombstone, a flag or a list left out, or shown as another's; what an accept takes
+ * Mutants: a side, an entry, a tombstone, a flag, a list or a member of `disclosure` left out, or shown as another's; what an accept takes
  * out listed where it stands, or not said; a value whose entry alone is replaced said to be given one; a proposal
  * whose change the draft holds said to be published; a bound over one group and not over all, or one too many;
  * a preview the page does not hold the session of, at another draft, copied, of an earlier unlock, or from before
@@ -25,7 +25,7 @@ import { link, linkedOf } from "../../src/api/link";
 import { CHANGES_MAX, fates, type Group, POINTS_MAX, prepareAccept, prepareOpen, prepareTakeOver, sendPrepared, VALUES_MAX } from "../../src/api/writes";
 import { all, another, leaves, leavesSaid, put, shaped, why, without } from "./groups-support";
 import { HANDLE, refusal, reply, type Server, server } from "./operator-support";
-import { acceptedJson, answers, type Answers, change, curated, digest, holding, listingOf, newJson, offered, type Preview, previewOf, proposalOf, queueOf, readListing, readState, readThePreview, readTheQueue, SESSION, stateJson, takeOver } from "./session-support";
+import { acceptedJson, answers, type Answers, change, curated, digest, disclosureOf, holding, listingOf, newJson, offered, type Preview, previewOf, proposalOf, queueOf, readListing, readState, readThePreview, readTheQueue, SESSION, stateJson, takeOver } from "./session-support";
 
 let page: Server;
 let given: Answers;
@@ -76,6 +76,7 @@ const FULL = previewOf({
   statistics: ["tab:plots"],
   report_may_change: true,
   other_may_change: true,
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["trees"], off: ["plots"] }, identifiers: { on: ["trees.a"], off: ["trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["plots.c"] },
   no_longer_accepted: [7],
   accepted_again: [8],
 });
@@ -141,8 +142,9 @@ describe("what an accept shows", () => {
     }
   }, 60_000);
 
-  it("the session, the proposal, its value, its evidence, what the draft becomes, the tables, the other proposals, what names it, and the effect, in this order and whole", async () => {
+  it("the session, the proposal, its value, its evidence, what the draft becomes, the tables, what is hidden, the other proposals, what names it, and the effect, in this order and whole", async () => {
     const body = previewOf({
+      disclosure: FULL["disclosure"],
       changes: [change({ happened: "curation", after: { value: "Trees", entry: curated() } }), change({ pointer: "/definition", happened: "removed", before: { value: "Old" }, after: undefined })],
       rebuilds: ["tab:trees", "tab:plots"],
       report_may_change: true,
@@ -181,6 +183,22 @@ describe("what an accept shows", () => {
         ],
       ],
       ["tables", [["effect", "<rebuilds>"], ["table", "tab:trees"], ["table", "tab:plots"], ["effect", "<no-counts>"], ["effect", "<report-may>"], ["effect", "<other-same>"]]],
+      [
+        "disclosure",
+        [
+          ["effect", "<accept-sides>"],
+          ["effect", "<count-moves>"], ["count-before", { number: "5" }], ["count-after", { number: "2" }],
+          ["effect", "<row-ids-on>"], ["row-ids-before", "<not-allowed>"], ["row-ids-after", "<allowed>"],
+          ["effect", "<withheld-off>"], ["table", "plots"],
+          ["effect", "<identifiers-off>"], ["column", "trees.b"],
+          ["effect", "<memberships-off>"], ["relationship", "rel:trees.b"],
+          ["effect", "<counted-otherwise>"], ["descriptor", "plots.c"],
+          ["effect", "<withheld-on>"], ["table", "trees"],
+          ["effect", "<identifiers-on>"], ["column", "trees.a"],
+          ["effect", "<memberships-on>"], ["relationship", "rel:trees.a"],
+          ["effect", "<accept-serves>"],
+        ],
+      ],
       ["others", [["effect", "<others-change>"], ["reopened", { number: "7" }], ["held-again", { number: "8" }], ["held-again", { number: "9" }]]],
       ["names", [["state", digest("c")], ["content", digest("d")], ["edits-content", digest("e")]]],
       ["consequence", [["effect", "<accepts>"], ["effect", "<readers>"], ["effect", "<asserts>"], ["effect", "<may-refuse>"], ["recorded-as", "Ada"]]],
@@ -262,6 +280,7 @@ describe("what an accept shows", () => {
     const entry = (): object => ({ status: "asserted", by: text(), at: text(), evidence: maybe(text), inferred: maybe(() => ({ value: json(1) })) });
     const side = (): object => ({ value: json(0), entry: maybe(entry) });
     const tombstone = (): object => ({ version: 1 + next(9), inferred: { value: json(1) } });
+    const texts = (): string[] => Array.from({ length: next(3) }, text);
     const numbers = (): number[] => Array.from({ length: next(3) }, () => 1 + next(99));
     const wanted = (body: Json): string[] => {
       const found: string[] = [];
@@ -282,7 +301,7 @@ describe("what an accept shows", () => {
         }
       };
       /** Words of the page's own stand for these. */
-      const words = ["report_may_change", "other_may_change", "changes.happened", "proposal.remove", "proposal.stale", "proposal.accepted_in_draft"];
+      const words = ["report_may_change", "other_may_change", "disclosure.allow_row_ids.before", "disclosure.allow_row_ids.after", "changes.happened", "proposal.remove", "proposal.stale", "proposal.accepted_in_draft"];
       const record = (one: unknown, at: string): void => {
         if (Array.isArray(one)) {
           one.forEach((member) => {
@@ -297,7 +316,7 @@ describe("what an accept shows", () => {
               record(member, path);
             }
           });
-        } else if (one !== undefined && !(one === "" && at.endsWith("pointer"))) {
+        } else if (one !== undefined && !(one === "" && at.endsWith("pointer")) && !(one === null && at.startsWith("disclosure.min_cell_count."))) {
           value(one);
         }
       };
@@ -312,6 +331,14 @@ describe("what an accept shows", () => {
         statistics: Array.from({ length: next(3) }, text),
         report_may_change: next(2) === 0,
         other_may_change: next(2) === 0,
+        disclosure: {
+          min_cell_count: { before: maybe(() => 2 + next(12)) ?? null, after: maybe(() => 2 + next(12)) ?? null },
+          allow_row_ids: { before: next(2) === 0, after: next(2) === 0 },
+          withheld: { on: texts(), off: texts() },
+          identifiers: { on: texts(), off: texts() },
+          memberships: { on: texts(), off: texts() },
+          counting: texts(),
+        },
         no_longer_accepted: numbers(),
         accepted_again: numbers(),
       });
@@ -321,8 +348,12 @@ describe("what an accept shows", () => {
   }, 60_000);
 });
 
+/** The lists of ids that a preview's `disclosure` has, each by its path there, and one with what is given for each. */
+const ID_LISTS: readonly string[] = ["withheld.on", "withheld.off", "identifiers.on", "identifiers.off", "memberships.on", "memberships.off", "counting"];
+const hidden = (ids: (name: string) => readonly unknown[]): unknown => ID_LISTS.reduce<unknown>((made, name) => put(made, name.split("."), { to: ids(name) }), disclosureOf());
+
 describe("the bounds of one accept", () => {
-  it("the changes, the tables and the proposals together, at the bound and one over, whichever is the last", async () => {
+  it("the changes, the tables, what is named of what is hidden and the proposals together, at the bound and one over, whichever is the last", async () => {
     const small = { descriptor: "t", pointer: "/x", happened: "removed" };
     const lists: Readonly<Record<string, () => unknown>> = {
       changes: () => small,
@@ -330,9 +361,16 @@ describe("the bounds of one accept", () => {
       statistics: () => "t",
       no_longer_accepted: () => 1,
       accepted_again: () => 1,
+      ...Object.fromEntries(ID_LISTS.map((name) => [name, () => "t"])),
     };
     const names = Object.keys(lists);
-    const body = (extra: string | null): Json => previewOf(Object.fromEntries(names.map((name) => [name, Array.from({ length: CHANGES_MAX / 5 + (name === extra ? 1 : 0) }, () => lists[name]?.())])));
+    expect(names).toHaveLength(12);
+    // As many in each list, and what is left over in the first: the bound itself.
+    const each = Math.floor(CHANGES_MAX / names.length);
+    const body = (extra: string | null): Json => {
+      const made = Object.fromEntries(names.map((name, index) => [name, Array.from({ length: each + (index === 0 ? CHANGES_MAX - each * names.length : 0) + (name === extra ? 1 : 0) }, () => lists[name]?.())]));
+      return previewOf({ ...Object.fromEntries(Object.entries(made).filter(([name]) => !ID_LISTS.includes(name))), disclosure: hidden((name) => made[name] ?? []) });
+    };
     expect(why(await acceptOf(body(null)))).toBe("offered");
     for (const name of names) {
       expect(why(await acceptOf(body(name))), name).toBe("not-whole");
@@ -352,6 +390,27 @@ describe("the bounds of one accept", () => {
     const body = (extra: number): Json => previewOf({ proposal: proposalOf({ evidence: half }), changes: [change({ before: { value: half }, after: { value: "c".repeat(POINTS_MAX - shown - 40_000 + extra) } })] });
     expect([why(await acceptOf(body(0))), why(await acceptOf(body(1)))]).toEqual(["offered", "not-whole"]);
   }, 60_000);
+
+  it("code points of an id that is named of what is hidden, of each list of them, at the bound and one over", async () => {
+    const fixed = ["orchard", SESSION.draft, "agent:helper", "2026-12-01T08:00:00Z", SESSION.base, "tab:trees", "/label", "Fruit trees", digest("c"), digest("d"), digest("e"), "Ada"];
+    const shown = fixed.reduce((sum, text) => sum + Array.from(text).length, 0);
+    const half = "\u{1f333}".repeat(20_000);
+    for (const name of ID_LISTS) {
+      const body = (extra: number): Json => previewOf({ proposal: proposalOf({ evidence: half }), changes: [], disclosure: hidden((one) => (one === name ? ["c".repeat(20_000), "d".repeat(POINTS_MAX - shown - 40_000 + extra)] : [])) });
+      expect([why(await acceptOf(body(0))), why(await acceptOf(body(1)))], name).toEqual(["offered", "not-whole"]);
+    }
+  }, 60_000);
+
+  it("a min_cell_count written as no plain whole number, on either side: nothing says which way it goes, and no accept is offered", async () => {
+    await preview();
+    for (const [side, other] of [["before", "after"], ["after", "before"]] as const) {
+      const body = JSON.stringify(previewOf({ disclosure: disclosureOf({ min_cell_count: { [side]: 77, [other]: 5 } }) }));
+      for (const [text, wanted] of [["77", "offered"], ["77.0", "not-whole"], ["7.7e1", "not-whole"]] as const) {
+        given.preview = () => reply(200, body.replace(":77", `:${text}`));
+        expect(why(prepareAccept(await readThePreview())), `${side} ${text}`).toBe(wanted);
+      }
+    }
+  });
 
   it("a change the server gives without its values is not one that can be shown, whatever stands beside it", async () => {
     expect(why(await acceptOf(previewOf({ changes: [change(), { descriptor: "t", pointer: "/x", kind: "table", happened: "changed", too_large: 7_000_000 }] })))).toBe("not-whole");

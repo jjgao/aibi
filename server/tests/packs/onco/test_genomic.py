@@ -887,6 +887,52 @@ def _coverage_of(written: dict[str, Any], table: str) -> dict[str, Any]:
     return written[key]
 
 
+def test_the_leaf_reads_nothing_that_a_change_of_disclosure_leaves_out(
+    genomic: ModuleType, released: dict[str, Any]
+) -> None:
+    """A listing names no descriptor of which only the words changed, or a status that is not a
+    mapping's (D468): the leaf compiles the same whatever those say, so no count of it moves."""
+    from aibi.core.store.changes import disclosure_between
+
+    def reworded(written: dict[str, Any]) -> None:
+        for descriptor in written.values():
+            descriptor |= {"label": "X", "definition": "Y", "provenance": {"source": "Z"}}
+            for name, entry in descriptor["curation"].items():
+                if name != "/fields/maps_to":
+                    entry |= {"status": "proposed", "by": "agent:a"}
+            entry = {"status": "proposed", "by": "agent:a", "at": "2026-01-01T00:00:00Z"}
+            descriptor["curation"]["/definition"] = entry
+            fields = descriptor["fields"]
+            if descriptor["kind"] == "table":
+                fields |= {"grain": "Another"}
+            elif descriptor["kind"] == "dataset":
+                source = {"kind": "pack", "location": "another"}
+                fields |= {"name": "Another", "description": "Another", "source": source}
+            for name in fields:
+                descriptor["curation"].setdefault(f"/fields/{name}", entry)
+
+    def resourced(written: dict[str, Any]) -> None:
+        written[gene]["fields"]["source"] = {"original_name": "another"}
+
+    gene = "mutations.hugo_symbol"
+    terms = ["MUT", "TRUNC", "FUSION", "HOMDEL", "AMP", "GAIN HETLOSS", "MUT AMP HOMDEL FUSION"]
+    compiled: set[str] = set()
+    for release in released.values():
+        plain, view = _view(release, lambda _: None), _view(release, reworded)
+        sides = [tuple(each.descriptors.values()) for each in (plain, view)]
+        assert sides[0] != sides[1]
+        moved = _view(release, resourced)
+        assert _compiled(genomic, moved, "TP53: MUT") == "onco.GENOMIC_NO_TABLE"
+        sides.append(tuple(moved.descriptors.values()))
+        assert disclosure_between(sides[0], sides[2]).counting == [gene]
+        assert disclosure_between(sides[0], sides[1]).counting == []
+        for term in terms:
+            found = _compiled(genomic, plain, f"TP53: {term}")
+            assert _compiled(genomic, view, f"TP53: {term}") == found, term
+            compiled.add(json.dumps(found))
+    assert len(compiled) > len(terms)
+
+
 def test_what_an_operator_may_change_under_the_leaf(
     genomic: ModuleType, released: dict[str, Any]
 ) -> None:

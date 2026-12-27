@@ -25,18 +25,18 @@ a change the edits that were shown, compared here before the slot is taken, and 
 ``state``, compared in it, D466). A take-over carries ``{session, expected}``, the session and the
 draft the operator was shown, which the store compares under the session's slot (D415): a browser's
 must (request protection's record says whether a browser sent it, ``classify``), and a client that
-is not a browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the
-``state`` its changes were listed at (D465), its opening of a session the ``release`` it was shown
-as the latest, its accept the ``content`` it was shown and the ``state`` it was shown at (D467), and
-its re-import the manifest of the release it was shown as the latest (``expected``, D470), each of
-which a CLI's may leave out; the importer compares the last under the dataset's slot, before
-anything of the source is read. Each is one synchronous request whose service call runs in a worker
-thread, which a dropped connection does not cancel. A body is a JSON object (``{}`` when empty),
-received within the deadlines of an upload (below, its length at most ``max_body_bytes`` when it
-declares none) and read by ``load_request`` in a worker thread, so that parsing a large body never
-holds up the event loop, and never by the framework; a body refused, or one whose stored text holds
-a secret's shape (``stored_secrets``), is answered 422 with its refusals. The service functions
-raise the core's refusals, which ``api.errors`` answers.
+is not a browser, such as the CLI, may send ``{}``. A browser's publish and its discard must
+likewise carry the ``state`` the draft's changes were listed at (D465, D468), its opening of a
+session the ``release`` it was shown as the latest, its accept the ``content`` it was shown and the
+``state`` it was shown at (D467), and its re-import the manifest of the release it was shown as the
+latest (``expected``, D470), each of which a CLI's may leave out; the importer compares the last
+under the dataset's slot, before anything of the source is read. Each is one synchronous request
+whose service call runs in a worker thread, which a dropped connection does not cancel. A body is a
+JSON object (``{}`` when empty), received within the deadlines of an upload (below, its length at
+most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so
+that parsing a large body never holds up the event loop, and never by the framework; a body refused,
+or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with its
+refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
@@ -160,7 +160,7 @@ from aibi.core.store.proposals import (
     run_proposers,
 )
 from aibi.core.store.sessions import Opened
-from aibi.core.store.store import Store, StoreRefused
+from aibi.core.store.store import Store, StoreRefused, latest_of
 
 DATASET_PATTERN = r"^[a-z](?:_?[a-z0-9])*_?$"
 """A dataset id in a path: an identifier, which never holds ``__`` (§5.1)."""
@@ -296,6 +296,17 @@ def _unnamed(path: str) -> Refusal:
     )
 
 
+def _listed_to_a_browser(request: Request, ending: SessionEnd) -> None:
+    """Refuse a browser's publish or discard that does not give the ``state`` the draft's changes
+    were listed at, before the store is asked anything (D465, D468)."""
+    if ending.state is None and _by_a_browser(request):
+        raise StoreRefused(
+            RefusalCode.INVALID_VALUE,
+            "A browser's publish or discard names the state the draft's changes were listed at "
+            "(GET /operator/datasets/<dataset>/session/changes)",
+        )
+
+
 def _json(output: Output) -> Response:
     return Response(output.model_dump_json(), media_type="application/json")
 
@@ -377,6 +388,7 @@ def _ran(run: ProposersRun | None) -> ProposersRan | None:
     proposals = run.proposals[:MAX_QUEUE_ITEMS]
     skipped, left_out = _prefix(run.skipped, _skipped, PUBLISHED_SKIPPED_BYTES)
     return ProposersRan(
+        release=run.release,
         proposals=list(proposals),
         proposals_truncated=(len(run.proposals) - len(proposals)) or None,
         skipped=skipped,
@@ -421,10 +433,13 @@ def _deadlines(services: Services, length: int) -> Deadlines:
 
 
 def _state(store: Store, dataset: str) -> DatasetState:
-    _known(store, dataset)
-    labels = store.labels(dataset)
-    latest = store.latest(dataset)
-    session = store.db.open_session_of(dataset)
+    """A dataset's labels and its open session, read as one moment under the store's lock, and
+    ``latest`` from those same labels, so that no answer mixes two (D468)."""
+    with store.lock:
+        _known(store, dataset)
+        labels = store.labels(dataset)
+        session = store.db.open_session_of(dataset)
+    latest = latest_of(labels)
     return DatasetState(
         dataset=dataset,
         latest=None if latest is None else latest.label,
@@ -743,7 +758,7 @@ def operator_router(services: Services) -> APIRouter:
         if store.latest(dataset) is None:
             raise StoreRefused(RefusalCode.UNKNOWN_RELEASE, "The dataset has no published release")
         if services.registry is None:
-            return ProposersRan(proposals=[], skipped=[])
+            return ProposersRan(release=None, proposals=[], skipped=[])
         ran = _ran(run_proposers(store, dataset, services.registry))
         assert ran is not None
         return ran
@@ -923,6 +938,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, PUBLISH_BODY)
         if isinstance(body, Response):
             return body
+        _listed_to_a_browser(request, body)
         publishing = partial(
             sessions.publish,
             store,
@@ -935,7 +951,11 @@ def operator_router(services: Services) -> APIRouter:
         )
         published = await run_known(dataset, publishing)
         out = SessionPublishedOut(
-            dataset=dataset, label=published.label, proposers=_ran(published.proposers)
+            dataset=dataset,
+            session=published.session,
+            label=published.label,
+            manifest=published.manifest,
+            proposers=_ran(published.proposers),
         )
         return _json(out)
 
@@ -949,12 +969,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, DISCARD_BODY)
         if isinstance(body, Response):
             return body
-        if body.state is None and _by_a_browser(request):
-            raise StoreRefused(
-                RefusalCode.INVALID_VALUE,
-                "A browser's discard names the state its changes were listed at (GET "
-                "/operator/datasets/<dataset>/session/changes)",
-            )
+        _listed_to_a_browser(request, body)
         discarding = partial(
             sessions.discard,
             store,

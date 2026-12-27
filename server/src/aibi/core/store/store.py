@@ -552,9 +552,8 @@ class Store:
         return self.db.labels(dataset)
 
     def latest(self, dataset: str) -> Label | None:
-        """The latest published release: the highest label whose manifest is not withdrawn."""
-        published = [label for label in self.labels(dataset) if not label.withdrawn]
-        return published[-1] if published else None
+        """The latest published release (``latest_of``)."""
+        return latest_of(self.labels(dataset))
 
     def resolve(self, dataset: str, pin: int | str | None = None) -> Resolution:
         """What ``dataset``, ``dataset@<n>``, ``dataset@sha256:<hex>`` or ``dataset@draft``
@@ -920,6 +919,13 @@ class Store:
         return any(blob in self.pinned and blob not in live for blob in referenced)
 
 
+def latest_of(labels: Iterable[Label]) -> Label | None:
+    """The latest published release among a dataset's labels: the highest whose manifest is not
+    withdrawn (§12.3); ``None`` where there is none."""
+    published = [label for label in labels if not label.withdrawn]
+    return max(published, key=lambda label: label.label) if published else None
+
+
 def _lock(path: Path) -> int:
     """An open file on which this process holds an exclusive ``flock``."""
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -942,4 +948,5 @@ __all__ = [
     "Store",
     "StoreLockedError",
     "StoreRefused",
+    "latest_of",
 ]

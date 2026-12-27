@@ -34,7 +34,7 @@ const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
 
 const SESSION = { session: 3, base: digest("a"), draft: digest("b"), opened_by: "operator:Ida Berg" };
 const STATE = JSON.stringify({ dataset: "orchard", latest: 2, labels: [], session: SESSION });
-const LISTING = JSON.stringify({ dataset: "orchard", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, accepted: [] });
+const LISTING = JSON.stringify({ dataset: "orchard", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] });
 const QUEUE = JSON.stringify({ dataset: "orchard", release: digest("a"), label: 2, fields: [], undeclared: [], proposals: [{ id: 41, descriptor: "t", pointer: "/label", value: "T", remove: false, proposer: "agent:x", at: "t", release: digest("a"), stale: false, accepted_in_draft: false }], notes: [], truncated: 0 });
 
 const CLOSED = JSON.stringify({ dataset: "orchard", latest: 2, labels: [{ label: 1, manifest: digest("9"), status: "published" }, { label: 2, manifest: digest("a"), status: "published" }], session: null });

@@ -218,7 +218,7 @@ async function withSession(): Promise<Rig> {
 async function listing(client: Curator, draft = DRAFT): Promise<JsonOut> {
   routesTo["GET /operator/datasets/d"] = () => json(200, { dataset: "d", latest: 1, labels: [], session: { session: 7, base: MANIFEST, draft, opened_by: "operator:Ada" } });
   routesTo[`GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(draft)}`] = () =>
-    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false });
+    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false, withdrawn: false });
   const state = await client.dataset("d");
   const session = state.kind === "answer" && typeof state.body === "object" && state.body !== null && "session" in state.body ? ((state.body as { readonly session: JsonOut }).session) : null;
   const found = await client.changes(session);

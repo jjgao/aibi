@@ -40,6 +40,9 @@ export const change = (over: Over = {}): Over => ({
   ...over,
 });
 
+/** What changes of disclosure, a part of a preview and of every first page (D468): nothing, but for what is given. */
+export const disclosureOf = (over: Over = {}): Over => ({ min_cell_count: { before: null, after: null }, allow_row_ids: { before: true, after: true }, withheld: { on: [], off: [] }, identifiers: { on: [], off: [] }, memberships: { on: [], off: [] }, counting: [], ...over });
+
 /** A listing of the draft's changes, all of it on one page. */
 export const listingOf = (over: Over = {}): Over => ({
   dataset: "orchard",
@@ -52,7 +55,9 @@ export const listingOf = (over: Over = {}): Over => ({
   cells: [],
   statistics: [],
   report: false,
+  disclosure: disclosureOf(),
   other: false,
+  withdrawn: false,
   accepted: [],
   ...over,
 });
@@ -89,6 +94,7 @@ export const previewOf = (over: Over = {}): Over => ({
   statistics: [],
   report_may_change: false,
   other_may_change: false,
+  disclosure: disclosureOf(),
   no_longer_accepted: [],
   accepted_again: [],
   ...over,

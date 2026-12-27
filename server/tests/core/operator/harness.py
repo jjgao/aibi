@@ -166,7 +166,7 @@ def propose_definitions(release: ReleaseView) -> list[Proposal]:
 
 
 def surveys_registry(
-    proposer: Callable[[ReleaseView], Sequence[Proposal]] = propose_definitions,
+    proposer: Callable[[ReleaseView], Sequence[Proposal]] | None = propose_definitions,
 ) -> PackRegistry:
     pack = Pack(
         manifest=PackManifest(
