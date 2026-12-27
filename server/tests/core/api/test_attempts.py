@@ -1,7 +1,7 @@
 """A write that arrives more than once (SPEC §14, D477): a browser, or a proxy, sends one request
 again by itself, and the page that asked sees the last answer alone. Whatever becomes of each
 transmission and in whatever order they arrive, that answer never says of a write that was made
-that it was not, and no write is made twice."""
+that it was not, and one process makes no write twice."""
 
 import asyncio
 import json
@@ -362,6 +362,24 @@ def test_a_client_that_is_no_browser_may_leave_it_out(built: Built) -> None:
         assert codes(response) == ["UNKNOWN_DATASET"]
 
 
+def test_a_browser_with_no_origin_is_asked_for_an_id(built: Built) -> None:
+    """D263's browser is one with ``Sec-Fetch-*`` alone too."""
+    own = built.headers(**{"Sec-Fetch-Site": "same-origin", "Aibi-CSRF": built.csrf()})
+    assert names_the_header(built.client.post(OPEN, json=BODY, headers=own))
+
+
+def test_an_id_is_kept_when_the_body_is_cut(built: Built, asgi: Any) -> None:
+    given = {**browser(built), "Aibi-Attempt": attempt()}
+    headers = [(name.lower().encode(), value.encode()) for name, value in given.items()]
+    headers += [HOST, (b"content-type", b"application/json")]
+    cut = asgi(
+        built.app, OPEN, method="POST", headers=headers, messages=[{"type": "http.disconnect"}]
+    )
+    assert cut.status is None
+    assert cut.received == 1
+    assert codes(built.client.post(OPEN, json=BODY, headers=given)) == ["ALREADY_SENT"]
+
+
 def test_a_browsers_request_without_the_csrf_token_is_told_so_first(built: Built) -> None:
     """The page fetches another token and sends its write again on ``CSRF_REQUIRED`` alone."""
     own = built.headers(Origin=OWN)
@@ -396,6 +414,17 @@ def test_a_repeat_is_told_so_with_the_rate_used_up(make_app: MakeApp) -> None:
     assert codes(built.client.post(OPEN, json=BODY, headers=late)) == ["ALREADY_SENT"]
 
 
+def test_a_repeat_takes_a_token_of_the_operators_rate(make_app: MakeApp) -> None:
+    """Three tokens: the CSRF token's, the write's and its repeat's (D259)."""
+    rates = Rates.model_validate({"operator": {"per_minute": 1, "burst": 3}})
+    built = make_app(server={"rates": rates.model_dump()})
+    one = {**browser(built), "Aibi-Attempt": attempt()}
+    assert codes(built.client.post(OPEN, json=BODY, headers=one)) == ["UNKNOWN_DATASET"]
+    assert codes(built.client.post(OPEN, json=BODY, headers=one)) == ["ALREADY_SENT"]
+    late = {**one, "Aibi-Attempt": attempt()}
+    assert codes(built.client.post(OPEN, json=BODY, headers=late)) == ["LIMIT_EXCEEDED"]
+
+
 # --- What is kept -----------------------------------------------------------------------------
 
 
@@ -413,6 +442,20 @@ def test_the_oldest_id_is_dropped_first_and_no_more_than_the_limit_are_kept(limi
                 if one not in expected:
                     expected = [*expected, one][-limit:]
                 assert len(kept) == len(expected) <= limit
+
+
+def test_another_write_between_leaves_the_first_id_kept(built: Built) -> None:
+    """A second tab's write between a write and its repeat."""
+    own = browser(built)
+    first, other = ({**own, "Aibi-Attempt": attempt()} for _ in range(2))
+    for headers in (first, other):
+        assert codes(built.client.post(OPEN, json=BODY, headers=headers)) == ["UNKNOWN_DATASET"]
+    assert codes(built.client.post(OPEN, json=BODY, headers=first)) == ["ALREADY_SENT"]
+
+
+def test_request_protection_keeps_max_attempts(built: Built) -> None:
+    middleware = RequestProtection(built.app, policy=Policy.of(built.config))
+    assert middleware._attempts._limit == MAX_ATTEMPTS
 
 
 def test_the_limit_is_100_000_and_at_least_one() -> None:

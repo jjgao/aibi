@@ -588,6 +588,9 @@ interface Ends<Given> {
   readonly locked: (reason: LockReason) => Given;
   /** The CSRF token was refused and no other was fetched: why. */
   readonly unfetched: (outcome: Outcome) => Given;
+  /** A write's refusal of the request sent again: nothing is known of it, yet it still says what it says of
+   * the hold (D423, D465). */
+  readonly refusedAgain?: Commit;
 }
 
 /** The ends of a write: a CSRF token that was not fetched is an unknown outcome (`write`). */
@@ -774,6 +777,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       unknown: (reason) => ({ kind: "unknown", reason }),
       locked: (reason) => ({ kind: "locked", reason }),
       unfetched: (outcome) => outcome,
+      refusedAgain: commit,
     };
   }
 
@@ -814,7 +818,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** `perform`, for a write (module docstring, the clock): it is out until its end, and its end is a turn
    * where it may have changed something, both in the step that settles it. Sent once more after `CSRF_REQUIRED`,
-   * only its being done is known (module docstring, D477): a refusal still locks where one does (`settled`). */
+   * only its being done is known (module docstring, D477): a refusal still locks where one does (`settled`), and
+   * a change's or a publish's `CONFLICT` or `NO_SESSION` still drops the hold. */
   async function write<O extends OperationId, Given extends { readonly kind: string }>(route: Route<O>, dataset: string, ends: WriteEnds<Given>, ...given: Carried<O>): Promise<Given> {
     const mark = Object.freeze({ dataset });
     const end = (found: Given, changed: boolean): Given => {
@@ -835,7 +840,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         {
           answered: (sent, again) => {
             if (again && (sent.kind === "unauthorized" || sent.answer.status < 200 || sent.answer.status > 299)) {
-              settled(sent);
+              // Called first: it locks, with or without a hold to see to.
+              const refused = settled(sent);
+              ends.refusedAgain?.(refused);
               return end(ends.unknown("repeated"), true);
             }
             const found = ends.answered(sent, again);

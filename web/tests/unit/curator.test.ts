@@ -467,6 +467,23 @@ describe("the handle rules", () => {
     }
   });
 
+  // Every operation that sends a session's handle. The first answer to each is the case above.
+  it.each(["change", "publish", "discard"] as const)("%s: a CONFLICT or NO_SESSION to the request sent again after CSRF_REQUIRED drops the handle too, and nothing is known (D423, D465, D477)", async (operation) => {
+    for (const [code, dropped] of [["CONFLICT", true], ["NO_SESSION", true], ["DATASET_BUSY", false]] as const) {
+      const { client } = await withSession();
+      let asked = 0;
+      routesTo[`POST /operator/datasets/d/session/${operation}`] = () => {
+        asked += 1;
+        return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : json(409, refusal(code));
+      };
+      const outcome = operation === "change" ? await client.change("d", [{ op: "confirm", descriptor: "t" }]) : operation === "publish" ? await client.publish("d") : await client.discard(await listing(client));
+      expect(asked, code).toBe(2);
+      expect(outcome, code).toMatchObject({ kind: "unknown" });
+      // A discard of which nothing is known drops the handle whatever the answer (D465).
+      expect(await holds(client, "d"), code).toBe(!(dropped || operation === "discard"));
+    }
+  });
+
   it.each(REFUSAL_CODES.filter((code) => code !== "CONFLICT" && code !== "NO_SESSION" && code !== "CSRF_REQUIRED"))(
     "keeps the handle after %s, even with a message that names CONFLICT",
     async (code) => {

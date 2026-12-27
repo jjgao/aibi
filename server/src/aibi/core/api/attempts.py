@@ -1,4 +1,4 @@
-"""The ids of the writes that have arrived, so that none is run twice (SPEC §14, D477).
+"""The ids of the writes that have arrived, so that one process runs none twice (SPEC §14, D477).
 
 A browser, and a proxy too, can send one request again by itself: when a connection closes before
 its answer, or after a 408 or a 421, any number of times, and the page that asked sees one request
@@ -8,7 +8,8 @@ later one is ``ALREADY_SENT``, whatever became of the first.
 
 An id is 256 random bits and no secret: it is kept as it was sent, in memory alone, for this
 process. At most ``limit`` are kept, the oldest dropped first, so that a write repeated after
-``limit`` others would be taken for a new one. Only a holder of the curator token can add one.
+``limit`` others would be taken for a new one. An id is kept before the rate's refusal, so refused
+requests fill the store too. Only a holder of the curator token can add one.
 Nothing here waits or locks: request protection runs on the event loop, and the look-up and the
 mark are one call.
 """
