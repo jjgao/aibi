@@ -951,6 +951,20 @@ def _disclosure(found: DisclosureChange) -> list[str]:
         ("withheld whole under any min_cell_count before, not after", found.withheld.off),
         ("identifiers after, not before, whose values have no distribution", found.identifiers.on),
         ("identifiers before, not after, whose values may be served", found.identifiers.off),
+        (
+            "relationships over which memberships are withheld under any min_cell_count after, "
+            "not before",
+            found.memberships.on,
+        ),
+        (
+            "relationships over which memberships are withheld under any min_cell_count before, "
+            "not after",
+            found.memberships.off,
+        ),
+        (
+            "counted otherwise, so that counts and values hidden before may be served after",
+            found.counting,
+        ),
     ):
         if ids:
             lines.append(f"  {what}: {', '.join(map(escaped, ids))}")

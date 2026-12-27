@@ -2,13 +2,14 @@
 
 The states are the settings a session can move of what is served: ``min_cell_count`` unset, 2 and 5
 with ``allow_row_ids`` where it can be off, ``withhold_under_k`` on each table, a column's declared
-``identifier``, a key, a relationship, and one datatype, which moves what is served and is no
-disclosure setting. Every one of them is published, and what the catalogue serves of it is read with
-no floor and with one of 3: the count it applies, the tables served without a number of rows (each
-has more rows than any count here hides), the columns whose distribution is none as ``identifier``,
-and whether the listing of members is unavailable for ``allow_row_ids``. ``disclosure`` is read from
-the listing of each draft on the way, and for every pair of states from the function itself. The
-oracle reads the tools' answers and the edits, never what the function reads.
+``identifier``, a key, a relationship, and one datatype, which is no setting: every other field is
+changed by the catalogue's ``test_disclosure_fields.py``. Every state is published, and what the
+catalogue serves of it is read with no floor and with one of 3: the count it applies, the tables
+served without a number of rows (each has more rows than any count here hides), the columns whose
+distribution is none as ``identifier``, and whether the listing of members is unavailable for
+``allow_row_ids``. ``disclosure`` is read from the listing of each draft on the way, and for every
+pair of states from the function itself. The oracle reads the tools' answers and the edits, never
+what the function reads.
 
 Mutants: the count left out; the tables taken under a floor; ``on`` and ``off`` swapped; the
 identifiers read by the declared field alone; the sides swapped; ``disclosure`` on every page; the
@@ -66,6 +67,11 @@ class State:
     """The loans' relationship to the books is declared: their ``book_id``."""
     text: bool = False
     """``books.genre`` is text, and no category."""
+
+    def counted(self) -> dict[str, Any]:
+        """By hand: what the edits of this state write, by descriptor, but the settings and the
+        words."""
+        return {"loans": self.keyed, "rel:loans.book": self.related, "books.genre": self.text}
 
     @property
     def identifiers(self) -> set[str]:
@@ -220,6 +226,11 @@ def said(was: State, now: State) -> Json:
             "on": sorted(now.identifiers - was.identifiers),
             "off": sorted(was.identifiers - now.identifiers),
         },
+        # The loans' key is a free one, and without it nothing bounds them (D383).
+        "memberships": {"on": [], "off": []},
+        "counting": sorted(
+            name for name, held in was.counted().items() if held != now.counted()[name]
+        ),
     }
 
 
@@ -271,7 +282,6 @@ def test_each_listing_says_what_its_publish_makes_the_catalogue_serve_otherwise(
 
 def test_any_change_of_the_settings_is_told_and_nothing_else_is(walk: Walk) -> None:
     descriptors = [walk.store.descriptors(release.manifest) for release in walk.releases]
-    nothing = 0
     for (was, one), (now, other) in itertools.product(
         zip(walk.releases, descriptors, strict=True), repeat=2
     ):
@@ -279,10 +289,9 @@ def test_any_change_of_the_settings_is_told_and_nothing_else_is(walk: Walk) -> N
         assert found.model_dump(mode="json") == said(was.state, now.state)
         for floor in FLOORS:
             agree(was.served[floor], now.served[floor], floor, found)
-        if was is not now and found.model_dump(mode="json") == said(was.state, was.state):
-            nothing += 1
-            assert was.state.text != now.state.text, "a setting moved and was not told"
-    assert nothing, "no change of what is not disclosure was compared"
+        if was is not now:
+            told = found.model_dump(mode="json") != said(was.state, was.state)
+            assert told, "a state moved and was not told"
 
 
 @pytest.fixture

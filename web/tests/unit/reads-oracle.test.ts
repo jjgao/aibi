@@ -74,7 +74,7 @@ const FULL: readonly (readonly [string, unknown])[] = [
       statistics: ["t"],
       report: false,
       other: true,
-      disclosure: { min_cell_count: { before: 5, after: null }, allow_row_ids: { before: false, after: true }, withheld: { on: ["t"], off: ["u"] }, identifiers: { on: ["t.a"], off: ["t.b"] } },
+      disclosure: { min_cell_count: { before: 5, after: null }, allow_row_ids: { before: false, after: true }, withheld: { on: ["t"], off: ["u"] }, identifiers: { on: ["t.a"], off: ["t.b"] }, memberships: { on: ["rel:t.a"], off: ["rel:t.b"] }, counting: ["t.c"] },
       withdrawn: true,
       accepted: [{ id: 1, descriptor: "t", pointer: "/a" }],
       next: { state: DIGEST, start: 1 },

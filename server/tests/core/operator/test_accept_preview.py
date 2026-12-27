@@ -33,6 +33,7 @@ from aibi.core.schema.operator import (
     DraftTombstone,
     DraftValue,
     IdentifiersChange,
+    MembershipsChange,
     RowIdsChange,
     WithheldChange,
 )
@@ -555,6 +556,8 @@ NOTHING = DisclosureChange(
     allow_row_ids=RowIdsChange(before=True, after=True),
     withheld=WithheldChange(on=[], off=[]),
     identifiers=IdentifiersChange(on=[], off=[]),
+    memberships=MembershipsChange(on=[], off=[]),
+    counting=[],
 )
 A_PREVIEW = AcceptPreview(
     dataset="d",
@@ -607,6 +610,8 @@ OTHERWISE: dict[str, list[Any]] = {
         NOTHING.model_copy(update={"allow_row_ids": RowIdsChange(before=True, after=False)}),
         NOTHING.model_copy(update={"withheld": WithheldChange(on=["sites"], off=[])}),
         NOTHING.model_copy(update={"identifiers": IdentifiersChange(on=["sites.a"], off=[])}),
+        NOTHING.model_copy(update={"memberships": MembershipsChange(on=[], off=["rel:a.b"])}),
+        NOTHING.model_copy(update={"counting": ["sites.a"]}),
     ],
     "no_longer_accepted": [[2], [2, 3]],
     "accepted_again": [[2], [2, 3]],

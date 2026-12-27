@@ -41,7 +41,7 @@ export const change = (over: Over = {}): Over => ({
 });
 
 /** What the draft changes of disclosure, a part of every first page (D468): nothing. */
-const DISCLOSURE = { min_cell_count: { before: null, after: null }, allow_row_ids: { before: true, after: true }, withheld: { on: [], off: [] }, identifiers: { on: [], off: [] } };
+const DISCLOSURE = { min_cell_count: { before: null, after: null }, allow_row_ids: { before: true, after: true }, withheld: { on: [], off: [] }, identifiers: { on: [], off: [] }, memberships: { on: [], off: [] }, counting: [] };
 
 /** A listing of the draft's changes, all of it on one page. */
 export const listingOf = (over: Over = {}): Over => ({

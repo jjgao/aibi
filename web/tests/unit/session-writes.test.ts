@@ -66,7 +66,7 @@ const FULL = listingOf({
   ],
   cells: ["tab:trees"],
   statistics: ["tab:plots"],
-  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] } },
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["tab:plots.c"] },
   report: true,
   accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
 });
@@ -106,7 +106,7 @@ describe("what a discard shows", () => {
       }
     }
     expect(same.filter((path) => !OF_A_PUBLISH(path)).sort()).toEqual(["state"]);
-    expect(same.filter(OF_A_PUBLISH)).toHaveLength(9);
+    expect(same.filter(OF_A_PUBLISH)).toHaveLength(12);
   }, 60_000);
 
   it("changes, or is not offered, without each optional member of the listing", async () => {

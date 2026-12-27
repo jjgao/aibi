@@ -1402,7 +1402,10 @@ export interface components {
          */
         readonly DisclosureChange: {
             readonly allow_row_ids: components["schemas"]["RowIdsChange"];
+            /** Counting */
+            readonly counting: readonly string[];
             readonly identifiers: components["schemas"]["IdentifiersChange"];
+            readonly memberships: components["schemas"]["MembershipsChange"];
             readonly min_cell_count: components["schemas"]["CellCountChange"];
             readonly withheld: components["schemas"]["WithheldChange"];
         };
@@ -2031,6 +2034,19 @@ export interface components {
              * @constant
              */
             readonly multi_membership: true;
+        };
+        /**
+         * MembershipsChange
+         * @description The relationships of one side alone whose memberships are withheld under any
+         *     ``min_cell_count``, by id: how many units have a row of each category is refused over one whose
+         *     descriptors may bound the rows each unit reaches, by a key, a cardinality, a record filter, a
+         *     datatype or a derivation (§8.4, D383).
+         */
+        readonly MembershipsChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
         };
         /** NamedCount */
         readonly NamedCount: {

@@ -32,6 +32,7 @@ from aibi.core.schema.operator import (
     DraftTombstone,
     DraftValue,
     IdentifiersChange,
+    MembershipsChange,
     RowIdsChange,
     WithheldChange,
 )
@@ -535,6 +536,8 @@ A_DISCLOSURE = DisclosureChange(
     allow_row_ids=RowIdsChange(before=False, after=True),
     withheld=WithheldChange(on=["sites"], off=["visits"]),
     identifiers=IdentifiersChange(on=["sites.name"], off=["visits.site_id"]),
+    memberships=MembershipsChange(on=["rel:visits.site_id"], off=["rel:visits.of"]),
+    counting=["sites.name"],
 )
 A_PAGE = DraftChanges(
     dataset="d",
@@ -596,6 +599,10 @@ OTHERWISE: dict[tuple[type[BaseModel], str], list[Any]] = {
     (DisclosureChange, "identifiers"): [
         IdentifiersChange(on=["visits.site_id"], off=["sites.name"])
     ],
+    (DisclosureChange, "memberships"): [
+        MembershipsChange(on=["rel:visits.of"], off=["rel:visits.site_id"])
+    ],
+    (DisclosureChange, "counting"): [[], ["sites.b"], ["sites.b", "sites.name"]],
     (CellCountChange, "before"): [None, 2, 3],
     (CellCountChange, "after"): [None, 5, 3],
     (RowIdsChange, "before"): [True],
@@ -604,6 +611,8 @@ OTHERWISE: dict[tuple[type[BaseModel], str], list[Any]] = {
     (WithheldChange, "off"): [[], ["books"], ["books", "visits"]],
     (IdentifiersChange, "on"): [[], ["sites.b"], ["sites.b", "sites.name"]],
     (IdentifiersChange, "off"): [[], ["visits.b"], ["visits.b", "visits.site_id"]],
+    (MembershipsChange, "on"): [[], ["rel:visits.b"], ["rel:visits.b", "rel:visits.site_id"]],
+    (MembershipsChange, "off"): [[], ["rel:visits.b"], ["rel:visits.b", "rel:visits.of"]],
 }
 """Other values of every member of the answer's models. ``DraftChanges.next`` is not among them:
 the CLI follows it, and prints every page (``test_the_cli_prints_every_page_as_one_listing``)."""
@@ -639,6 +648,7 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
         *(DraftChanges, DraftChange, DraftSide, DraftEntry, DraftValue, DraftTombstone),
         *(DraftAccepted, DisclosureChange, CellCountChange, RowIdsChange, WithheldChange),
         IdentifiersChange,
+        MembershipsChange,
     }
     written = cli._changes([A_PAGE])  # pyright: ignore[reportPrivateUsage]
     met: set[tuple[str, str]] = set()
@@ -651,24 +661,39 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
 
 
 def disclosures() -> Iterator[DisclosureChange]:
-    ids = (["sites"], ["visits"])
-    for k in itertools.product((None, 2, 5), repeat=2):
-        for rows in itertools.product((True, False), repeat=2):
-            for tables in itertools.product(([], ids[0]), ([], ids[1])):
-                for columns in itertools.product(([], ["sites.name"]), ([], ["visits.name"])):
-                    yield DisclosureChange(
-                        min_cell_count=CellCountChange(before=k[0], after=k[1]),
-                        allow_row_ids=RowIdsChange(before=rows[0], after=rows[1]),
-                        withheld=WithheldChange(on=tables[0], off=tables[1]),
-                        identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
-                    )
+    def sides(on: str, off: str) -> list[tuple[list[str], list[str]]]:
+        return list(itertools.product(([], [on]), ([], [off])))
+
+    for k, rows, tables, columns, steps, counting in itertools.product(
+        itertools.product((None, 2, 5), repeat=2),
+        itertools.product((True, False), repeat=2),
+        sides("sites", "visits"),
+        sides("sites.name", "visits.name"),
+        sides("rel:visits.of", "rel:visits.site_id"),
+        ([], ["sites.name"]),
+    ):
+        yield DisclosureChange(
+            min_cell_count=CellCountChange(before=k[0], after=k[1]),
+            allow_row_ids=RowIdsChange(before=rows[0], after=rows[1]),
+            withheld=WithheldChange(on=tables[0], off=tables[1]),
+            identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
+            memberships=MembershipsChange(on=steps[0], off=steps[1]),
+            counting=counting,
+        )
+
+
+HIDDEN_BEFORE = (
+    "  counts and values that the min_cell_count before hides are served after, but for what the "
+    "server's own floor hides"
+)
+PUBLISHED_ALREADY = "  releases that are published already serve what they served"
 
 
 def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
     """Every combination of its members, printed by a listing and by a preview alike."""
     every = list(disclosures())
     texts = {"\n".join(cli._disclosure(each)) for each in every}  # pyright: ignore[reportPrivateUsage]
-    assert len(texts) == len(every) == 9 * 4 * 4 * 4
+    assert len(texts) == len(every) == 9 * 4 * 4 * 4 * 4 * 2
     for each in every:
         lines = cli._disclosure(each)  # pyright: ignore[reportPrivateUsage]
         page = A_PAGE.model_copy(update={"disclosure": each})
@@ -677,7 +702,13 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         k = each.min_cell_count
         # What a lower count serves is said where it is lower, off being the lowest.
         lower = k.before is not None and (k.after or 0) < k.before
-        assert any("are served after" in line for line in lines) == lower
+        assert [line for line in lines if "are served after" in line] == [HIDDEN_BEFORE] * lower
+        # Whatever changes, and not a list alone, what is published already does not.
+        same = k.before == k.after and each.allow_row_ids.before == each.allow_row_ids.after
+        lists = each.withheld, each.identifiers, each.memberships
+        still = same and not each.counting and not any(one.on or one.off for one in lists)
+        assert (lines[-1] == PUBLISHED_ALREADY) == (not still)
+        assert lines.count(PUBLISHED_ALREADY) <= 1
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:

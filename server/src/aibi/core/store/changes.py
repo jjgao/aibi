@@ -25,10 +25,18 @@ difference no reader sees (a missing code no cell holds) sets one too.
 
 **Disclosure** (``disclosure_between``, D468) is told by itself, since the flags are about what is
 stored and a setting changes what is served of it: the dataset's ``min_cell_count`` and
-``allow_row_ids`` on both sides, and the tables that declare ``withhold_under_k`` and the identifier
-columns of one side alone. It is one function over two sets of descriptors, which reads each by the
-function that the catalogue or the statistics read it by. A listing gives it of the base against the
-draft, and a preview of the draft against what the accept makes of it.
+``allow_row_ids`` on both sides, and the tables that declare ``withhold_under_k``, the identifier
+columns and the relationships whose memberships are withheld (D383) of one side alone. It is one
+function over two sets of descriptors, which reads each by the function that the catalogue, the
+statistics or the analyses read it by. A listing gives it of the base against the draft, and a
+preview of the draft against what the accept makes of it.
+
+Under a count that stays, much else can bring back what was hidden: a declared range gives a
+histogram its bins, a declared value leaves the pool of the others, a missing code or a key moves a
+count over the limit. ``counting`` names every descriptor that came, went or differs in any member
+but the words and the settings (``_SETTINGS_OR_WORDS``), so that no such change is silent and a
+field added later is told until it is sorted. It follows no rows: a name there says that counts may
+be served otherwise, and may be a false alarm. What a re-import stores otherwise is in ``cells``.
 
 **A draft that is a withdrawn release** is said to be on every page (``withdrawn``), read with the
 session: a publish of it is refused.
@@ -91,7 +99,9 @@ from typing import Literal, cast
 
 from pydantic import JsonValue
 
-from aibi.core.engine.data import dataset_disclosure, withheld_tables
+from aibi.core.engine.data import Release, dataset_disclosure, withheld_tables
+from aibi.core.engine.graph import Step
+from aibi.core.engine.resolve import open_path
 from aibi.core.schema.curation import Accept
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
@@ -109,6 +119,7 @@ from aibi.core.schema.operator import (
     DraftTombstone,
     DraftValue,
     IdentifiersChange,
+    MembershipsChange,
     RowIdsChange,
     WithheldChange,
 )
@@ -376,6 +387,34 @@ def _notes(store: Store, manifest: Manifest) -> list[JsonValue]:
 # --- Disclosure -----------------------------------------------------------------------------------
 
 
+_DESCRIBING = frozenset({"id", "kind", "version", "label", "definition", "provenance", "curation"})
+"""The members of any descriptor that name or describe it and that nothing is counted by."""
+_SETTINGS_OR_WORDS: Mapping[str, frozenset[str]] = {
+    "dataset": frozenset(
+        {
+            "disclosure",
+            "name",
+            "description",
+            "domain_tags",
+            "citation",
+            "references",
+            "source",
+            "license",
+            "data_use",
+        }
+    ),
+    "table": frozenset({"withhold_under_k", "grain", "source"}),
+    "column": frozenset({"identifier", "concepts"}),
+}
+"""The fields of each kind that ``counting`` leaves out: the settings that ``DisclosureChange`` has
+a member for, and the words. Every other field, one that a later version adds among them, names its
+descriptor: what is not known to be harmless is told. A column's ``source`` is no word: a pack's
+leaf finds its columns by the name they had there (D455)."""
+_MAPPING = "/fields/maps_to"
+"""The one field whose curation status is read with it: a mapping counts once an operator asserts
+it (§5.7), and a pack's leaf may ask that of it (D455)."""
+
+
 def disclosure_between(
     before: Sequence[Descriptor], after: Sequence[Descriptor]
 ) -> DisclosureChange:
@@ -386,12 +425,57 @@ def disclosure_between(
         withheld_tables(after, under_k=True),
     )
     columns = _on_off(_identifiers(before), _identifiers(after))
+    steps = _on_off(_bounded(before), _bounded(after))
     return DisclosureChange(
         min_cell_count=CellCountChange(before=was.min_cell_count, after=now.min_cell_count),
         allow_row_ids=RowIdsChange(before=was.allow_row_ids, after=now.allow_row_ids),
         withheld=WithheldChange(on=tables[0], off=tables[1]),
         identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
+        memberships=MembershipsChange(on=steps[0], off=steps[1]),
+        counting=_counted_otherwise(before, after),
     )
+
+
+def _bounded(descriptors: Sequence[Descriptor]) -> set[str]:
+    """The relationships over which memberships are withheld under any *k*, by what the analyses
+    ask (``resolve.open_path``): it reads descriptors alone, so the release has no table."""
+    release = Release(dataset="", manifest="", descriptors=tuple(descriptors), tables={})
+    return {
+        found.id
+        for found in release.relationships
+        if not open_path(release, (Step(found.id, "down"),))
+    }
+
+
+def _counted_otherwise(before: Sequence[Descriptor], after: Sequence[Descriptor]) -> list[str]:
+    """The descriptors that one side lacks or whose counted part (``_counted``) differs, by id."""
+    was, now = (
+        {descriptor.id: descriptor.model_dump_json() for descriptor in side}
+        for side in (before, after)
+    )
+    return sorted(
+        found
+        for found in was.keys() | now.keys()
+        if was.get(found) != now.get(found)
+        and (
+            found not in was
+            or found not in now
+            or not _same(_counted(was[found]), _counted(now[found]))
+        )
+    )
+
+
+def _counted(written: str) -> Json:
+    """The part of a descriptor that a count may follow."""
+    descriptor = cast(Json, loads(written))
+    left_out = _SETTINGS_OR_WORDS.get(cast(str, descriptor["kind"]), frozenset())
+    fields = cast(Json, descriptor["fields"])
+    mapped = cast(dict[str, Json], descriptor.get("curation") or {}).get(_MAPPING)
+    return {
+        **{name: value for name, value in descriptor.items() if name not in _DESCRIBING},
+        "fields": {name: value for name, value in fields.items() if name not in left_out},
+        _MAPPING: None if mapped is None else mapped["status"],
+    }
 
 
 def _identifiers(descriptors: Sequence[Descriptor]) -> set[str]:

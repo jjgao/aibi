@@ -4281,8 +4281,23 @@
           "allow_row_ids": {
             "$ref": "#/components/schemas/RowIdsChange"
           },
+          "counting": {
+            "items": {
+              "maxLength": 1109,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^(?:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$",
+              "type": "string"
+            },
+            "title": "Counting",
+            "type": "array"
+          },
           "identifiers": {
             "$ref": "#/components/schemas/IdentifiersChange"
+          },
+          "memberships": {
+            "$ref": "#/components/schemas/MembershipsChange"
           },
           "min_cell_count": {
             "$ref": "#/components/schemas/CellCountChange"
@@ -4295,7 +4310,9 @@
           "min_cell_count",
           "allow_row_ids",
           "withheld",
-          "identifiers"
+          "identifiers",
+          "memberships",
+          "counting"
         ],
         "title": "DisclosureChange",
         "type": "object"
@@ -6498,6 +6515,42 @@
           "categories"
         ],
         "title": "MembershipDistribution",
+        "type": "object"
+      },
+      "MembershipsChange": {
+        "additionalProperties": false,
+        "description": "The relationships of one side alone whose memberships are withheld under any\n``min_cell_count``, by id: how many units have a row of each category is refused over one whose\ndescriptors may bound the rows each unit reaches, by a key, a cardinality, a record filter, a\ndatatype or a derivation (§8.4, D383).",
+        "properties": {
+          "off": {
+            "items": {
+              "maxLength": 1108,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^rel:[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*$",
+              "type": "string"
+            },
+            "title": "Off",
+            "type": "array"
+          },
+          "on": {
+            "items": {
+              "maxLength": 1108,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^rel:[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*$",
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "off"
+        ],
+        "title": "MembershipsChange",
         "type": "object"
       },
       "NamedCount": {

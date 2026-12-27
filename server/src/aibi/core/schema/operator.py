@@ -74,6 +74,7 @@ from aibi.core.schema.ids import (
     Identifier,
     IssuanceId,
     PackId,
+    RelationshipId,
     Sha256,
     TableId,
 )
@@ -612,6 +613,19 @@ class IdentifiersChange(Output):
     there may be served."""
 
 
+class MembershipsChange(Output):
+    """The relationships of one side alone whose memberships are withheld under any
+    ``min_cell_count``, by id: how many units have a row of each category is refused over one whose
+    descriptors may bound the rows each unit reaches, by a key, a cardinality, a record filter, a
+    datatype or a derivation (§8.4, D383)."""
+
+    on: list[RelationshipId]
+    """Those of after alone, a relationship that is new among them."""
+    off: list[RelationshipId]
+    """Those of before alone, one that is gone among them: the memberships over one that is still
+    there are served."""
+
+
 class DisclosureChange(Output):
     """What one set of descriptors declares of disclosure and what another does (D468), each side's
     settings written out whether or not they differ. It is what the dataset declares: the
@@ -624,6 +638,14 @@ class DisclosureChange(Output):
     """Whether or not a ``min_cell_count`` is declared: without one, and without a floor, no table
     is withheld on that side."""
     identifiers: IdentifiersChange
+    memberships: MembershipsChange
+    """Whether or not a ``min_cell_count`` is declared, as ``withheld``."""
+    counting: list[DescriptorId]
+    """The descriptors that may be counted otherwise, by id: those of one side alone, and those of
+    which any member differs but the ones that only describe (a label, a definition, a citation) and
+    the settings above. After such a change (a range, the values a column may have, a missing code,
+    a key, a coverage) a count, a bin or a category that is hidden before may be served after. It
+    says that it may, never that it is: a descriptor is named whatever its rows hold."""
 
 
 class DraftChanges(Output):
@@ -834,6 +856,7 @@ __all__ = [
     "IssuanceRequest",
     "LabelState",
     "LoggedIssuance",
+    "MembershipsChange",
     "OpenRequest",
     "OpenSession",
     "PathSource",
