@@ -24,7 +24,7 @@ leaves it open. ``reject_proposal`` needs no session, is audited, and is refused
 open draft accepted and still holds; ``reject_proposals`` rejects at once every open proposal of one
 proposer, or of every proposer of a kind (``agent``), keeping those the open draft accepted and
 holds, so that an operator takes the agents' share back in one step (D277). A rejection takes no
-pin, so it runs no redaction: one that waits runs when the pin it waits for is released (D248).
+pin, so it runs no redaction: one that waits is run as D223 says (D248).
 
 **Proposers.** ``run_proposers`` runs the curation proposers of the packs the dataset lists on a
 view of its latest release, after every publish and on request (D249), each through its handle's
