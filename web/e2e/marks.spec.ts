@@ -22,7 +22,18 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   datasets: ["datasets.datasets[].session.base", "datasets.datasets[].session.draft"],
   dataset_state: ["dataset_state.session.base", "dataset_state.session.draft"],
   queue: ["queue.notes[].reference"],
-  session_changes: ["session_changes.next.state", "session_changes.state"],
+  // What a draft changes of disclosure is for a publish, whose screen is `act-c`'s: the discard's says none (D465, D468).
+  session_changes: [
+    "session_changes.disclosure.counting[]",
+    "session_changes.disclosure.identifiers.off[]",
+    "session_changes.disclosure.identifiers.on[]",
+    "session_changes.disclosure.memberships.off[]",
+    "session_changes.disclosure.memberships.on[]",
+    "session_changes.disclosure.withheld.off[]",
+    "session_changes.disclosure.withheld.on[]",
+    "session_changes.next.state",
+    "session_changes.state",
+  ],
 };
 
 for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {

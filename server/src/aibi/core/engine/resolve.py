@@ -25,9 +25,10 @@ coverage's ``parent_scope`` holding more than value predicates and combinators.
 
 import math
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, timezone
+from functools import cache, partial
 from types import MappingProxyType
 from typing import Literal, cast
 
@@ -77,6 +78,7 @@ from aibi.core.schema.descriptors import (
     EndpointDescriptor,
     EntryColumn,
     GroupedCoverage,
+    RelationshipDescriptor,
     derived_inputs,
 )
 from aibi.core.schema.document import (
@@ -456,7 +458,7 @@ def unique_columns(release: Release, table: str) -> list[tuple[str, ...]]:
     key = None if described is None else described.fields.primary_key
     if key:
         found.append(tuple(key))
-    for other in release.relationships:
+    for other in release.joining(table):
         if other.fields.parent_table == table:
             found.append(tuple(other.fields.parent_columns))
         if other.fields.child_table == table and other.fields.cardinality == "one-to-one":
@@ -487,7 +489,7 @@ def _restricted(release: Release, table: str) -> set[str]:
         found.update(reshaped)
         table_described = release.table(table)
         found.update((table_described and table_described.fields.primary_key) or ())
-    for other in release.relationships:
+    for other in release.joining(table):
         if other.fields.child_table != table:
             continue
         found.update(other.fields.child_columns)
@@ -520,12 +522,17 @@ def free_column(release: Release, table: str, column: str) -> bool:
     hold distinct values of it (D383): it is described, stored rather than derived, of a free
     datatype (``FREE_DATATYPES``), and neither restricted by a check of the gate nor read by a
     derivation the gate checks (``_restricted``). Every other column is taken as bounded."""
+    return _free(release, table, column, _restricted(release, table))
+
+
+def _free(release: Release, table: str, column: str, restricted: Set[str]) -> bool:
+    """``free_column``, given the table's restricted columns (``_restricted``)."""
     described = release.column(table, column)
     if described is None or described.fields.derived is not None:
         return False
     if described.fields.datatype not in FREE_DATATYPES:
         return False
-    return column not in _restricted(release, table)
+    return column not in restricted
 
 
 def open_step(release: Release, relationship: str) -> bool:
@@ -540,9 +547,15 @@ def open_step(release: Release, relationship: str) -> bool:
     that proof is taken as open."""
     found = release.relationship(relationship)
     assert found is not None, "a path's relationships are described"
-    child = found.fields.child_table
+    return _open_table(release, found.fields.child_table)
+
+
+def _open_table(release: Release, child: str) -> bool:
+    """``open_step`` for every relationship from ``child``: it reads nothing of the step but its
+    child table. The table's restricted columns are read once, whatever its unique sets."""
+    restricted = _restricted(release, child)
     return all(
-        any(free_column(release, child, column) for column in unique)
+        any(_free(release, child, column, restricted) for column in unique)
         for unique in unique_columns(release, child)
     )
 
@@ -561,9 +574,22 @@ def open_path(release: Release, path: Path) -> bool:
         return False
     found = release.relationship(path[0].rel)
     assert found is not None, "a path's relationships are described"
-    if found.fields.child_table == found.fields.parent_table:
-        return False
-    return open_step(release, path[0].rel)
+    return _open_alone(found, partial(_open_table, release))
+
+
+def _open_alone(found: RelationshipDescriptor, opened: Callable[[str], bool]) -> bool:
+    """Whether the down step over ``found`` is an open path by itself: not one of a table to
+    itself, and ``opened`` says that its child table is open (``_open_table``)."""
+    child = found.fields.child_table
+    return child != found.fields.parent_table and opened(child)
+
+
+def bounded_steps(release: Release) -> frozenset[str]:
+    """The relationships whose down step alone is not an open path (``open_path``), by id. Each
+    child table is asked once, and reads only the relationships it is in, so that the work grows
+    with the relationships, the columns and the columns of the relationships' keys (D468)."""
+    opened = cache(partial(_open_table, release))
+    return frozenset(found.id for found in release.relationships if not _open_alone(found, opened))
 
 
 def bounded_rows(release: Release, path: Path, datatype: str | None) -> bool:
@@ -3649,6 +3675,7 @@ __all__ = [
     "aggregates_over",
     "aggregates_taken",
     "bounded_rows",
+    "bounded_steps",
     "check_parent_scopes",
     "free_column",
     "identifying",

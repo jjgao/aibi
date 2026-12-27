@@ -117,7 +117,7 @@ describe("the census by position (MA1): a keyword is consumed where it stands, o
   });
 
   it("the builders are the reviewed set, and every interpreted keyword is some builder's", () => {
-    expect(Object.keys(CONSUMES).sort()).toEqual(["allOf", "alternatives", "any", "boolean", "const", "empty", "enum", "failClosed", "json", "list", "map", "null", "number", "record", "ref", "segments", "string", "typeList"]);
+    expect(Object.keys(CONSUMES).sort()).toEqual(["allOf", "alternatives", "any", "boolean", "const", "empty", "enum", "failClosed", "json", "list", "map", "named", "null", "number", "record", "ref", "segments", "string", "typeList"]);
     expect([...INTERPRETED].sort()).toEqual(["$ref", "additionalProperties", "allOf", "anyOf", "const", "enum", "items", "oneOf", "patternProperties", "prefixItems", "properties", "propertyNames", "required", "type", "x-aibi-json"]);
   });
 
@@ -267,7 +267,7 @@ function watching(): { readonly observer: { visit: (schema: Json) => Json; built
   return { observer, visits };
 }
 
-/** A synthetic node of each of the 17 builders (`failClosed` has none: `Severity` only the real document gives) that carries every
+/** A synthetic node of each of the 18 builders (`failClosed` has none: `Severity` only the real document gives) that carries every
  * keyword the builder declares (the ones a builder reads when it has them), each with the keyword that no one node can have beside another. */
 const JSON_ARMS: readonly Json[] = [
   { type: ["string", "boolean", "null"] },
@@ -282,6 +282,7 @@ const SYNTHETIC: Readonly<Record<string, readonly Json[]>> = {
   allOf: [{ allOf: [{ type: "string" }], type: "string" }],
   ref: [{ $ref: "#/components/schemas/Refusals" }],
   segments: [{ anyOf: [TEXT_SEGMENT, DATA_SEGMENT] }, { oneOf: [TEXT_SEGMENT, DATA_SEGMENT] }],
+  named: [{ anyOf: [{ type: "string", "x-aibi-data": true }, TEXT_SEGMENT] }],
   alternatives: [{ anyOf: [{ type: "null" }, { type: "string" }], type: "string" }, { oneOf: [{ type: "null" }, { type: "string" }] }],
   const: [{ const: "x", type: "string" }],
   enum: [{ enum: ["a"], type: "string" }],
@@ -323,7 +324,7 @@ describe("CONSUMES is true by construction: the keys a builder reads at a node a
 
   const readOf = (visit: Visit): string[] => visit.present.filter((key) => visit.reads.has(key)).sort();
 
-  it("the synthetic nodes are those of the 17 builders (failClosed has none), and carry every keyword the builder declares", () => {
+  it("the synthetic nodes are those of the 18 builders (failClosed has none), and carry every keyword the builder declares", () => {
     expect(Object.keys(SYNTHETIC).sort()).toEqual(Object.keys(CONSUMES).filter((builder) => builder !== "failClosed").sort());
     for (const [builder, schemas] of Object.entries(SYNTHETIC)) {
       const declared = CONSUMES[builder];
@@ -337,7 +338,7 @@ describe("CONSUMES is true by construction: the keys a builder reads at a node a
   it.each([
     ["every node of the real document", realVisits],
     ["every node the operator's reads reach (D462)", operatorVisits],
-    ["a synthetic node of each of the 16 builders", syntheticVisits],
+    ["a synthetic node of each of the 18 builders", syntheticVisits],
   ])("at every node of %s, the builder reads exactly the declared keys the node has", (_where, visitsOf) => {
     const visits = visitsOf();
     expect(visits.length).toBeGreaterThan(10);

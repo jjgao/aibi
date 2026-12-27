@@ -8,7 +8,7 @@
  * the focus left behind, or not given back at Cancel; a button that sends what no confirmation showed.
  */
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
@@ -28,8 +28,8 @@ const alert = (container: Element): string | undefined => container.querySelecto
 const closed = (over: Readonly<Record<string, unknown>> = {}): string => stateJson({ session: null, ...over });
 const shows = (state: State): Promise<Rendered> => render(<Dataset state={state} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} />);
 
-async function open(container: Element): Promise<void> {
-  const [button] = [...container.querySelectorAll("button")].filter((one) => bare(one.textContent) === OPEN);
+async function open(container: Element, words = OPEN): Promise<void> {
+  const [button] = [...container.querySelectorAll("button")].filter((one) => bare(one.textContent) === words);
   await press(container, button?.textContent ?? "no opening");
 }
 
@@ -103,10 +103,10 @@ describe("an opening on the page", () => {
     const page = server();
     const given = answers(page);
     given.state = () => reply(200, closed());
-    const told = async (state: State, before: () => void = () => undefined): Promise<string | undefined> => {
+    const told = async (state: State, before: () => void = () => undefined, button = OPEN): Promise<string | undefined> => {
       const shown = await render(<Open state={state} />);
       before();
-      await open(shown.container);
+      await open(shown.container, button);
       const words = alert(shown.container);
       shown.unmount();
       return words;
@@ -120,17 +120,15 @@ describe("an opening on the page", () => {
     }
     given.state = () => reply(200, stateJson());
     expect(await told(await readState())).toBe(NO_OPEN["held-by"]);
-    // Refused before it was made: the state is not behind, and was sent from once.
-    given.state = () => reply(200, closed());
-    given.open = () => reply(403, refusal("CSRF_REQUIRED"));
+    // The client refused it (an answer of another dataset than was asked for): the state is not behind, and was
+    // tried from once.
+    given.state = () => reply(200, closed({ dataset: "meadow" }));
     const spent = await readState();
-    const real = globalThis.fetch;
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url === "/operator/csrf" ? Promise.resolve(reply(500, "{}")) : real(url, init)));
     await act(async () => {
       await sendPrepared(offered(prepareOpen(spent)));
     });
-    vi.stubGlobal("fetch", real);
-    expect(await told(spent)).toBe(NO_OPEN.spent);
+    expect(await told(spent, () => undefined, OPEN.replace("orchard", "meadow"))).toBe(NO_OPEN.spent);
+    given.state = () => reply(200, closed());
     expect(await told(await readState(), () => {
       operator.forget();
     })).toBe(NO_OPEN.locked);

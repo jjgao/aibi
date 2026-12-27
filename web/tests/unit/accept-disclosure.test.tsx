@@ -1,0 +1,192 @@
+/**
+ * What an accept's confirmation says of what is hidden before and after it (D467, of D468's `disclosure`): the
+ * words of the part that `Sure.tsx` renders, held to an oracle over every combination of the six members, each
+ * of the settings' moves and each list empty, on one side, on the other or on both (3,072).
+ *
+ * The oracle is written by hand from D468's row, member by member: which sentence is said of it, and which of what
+ * may show more, what shows less and what stays it is of. The sentences are those of
+ * `tests/fixtures/disclosure-words.json`, the command line's too, which `server/tests/core/catalog/test_disclosure_words.py`
+ * holds word for word, each part as a claim that the server's answers before and after an accept bear out, as a phrase
+ * that is allowed with its reason, or as the rest: a sentence changed on the page alone fails here, and one changed in
+ * the file fails there. The oracle reads neither the page's tables of words nor the seam; it shares with them the
+ * shape of the answer alone. Each combination's part is compared whole, so a sentence that stands where it is not
+ * true fails, as does one that is missing or out of its order.
+ *
+ * Mutants: a list left out, taken for its other side, or named with another's words; a setting's move turned
+ * round, or said without both its values; what shows less said first; "nothing is named" beside a name or a
+ * setting that moves; that nothing is hidden for a small count said where one side declares a count; who is
+ * served left out; an id cut, unmarked, or shown as it was written.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { prepareAccept } from "../../src/api/writes";
+import { Sure } from "../../src/operator/Sure";
+import { reply, type Server, server } from "./operator-support";
+import { answers, type Answers, disclosureOf, offered, previewOf, type Queue, readThePreview, readTheQueue, takeOver } from "./session-support";
+import { render } from "./render";
+
+const PART = 'section[aria-label="What is hidden, before and after"]';
+
+let page: Server;
+let given: Answers;
+let queue: Queue;
+
+beforeAll(async () => {
+  page = server();
+  given = answers(page);
+  await takeOver();
+  queue = await readTheQueue();
+});
+
+afterAll(() => {
+  page.end();
+});
+
+/** The lines of the part, each as it is read, of a preview with this `disclosure`; and what `look` finds in it. */
+async function lines(disclosure: unknown, look: (part: Element) => void = () => undefined): Promise<readonly string[]> {
+  given.preview = () => reply(200, JSON.stringify(previewOf({ disclosure })));
+  const shown = await render(<Sure prepared={offered(prepareAccept(await readThePreview(queue)))} onClose={() => undefined} />);
+  const parts = [...shown.container.querySelectorAll(PART)];
+  expect(parts).toHaveLength(1);
+  const found = [...(parts[0]?.querySelectorAll(".item") ?? [])].map((item) => item.textContent.replace(/\s+/gu, " ").trim());
+  if (parts[0] !== undefined) {
+    look(parts[0]);
+  }
+  shown.unmount();
+  return found;
+}
+
+/** What a line is of: what may show more, what shows less, and what stays. */
+type Way = "more" | "less" | "stays";
+type Said = readonly [way: Way, lines: readonly string[]];
+
+/** The sentences, as the server's own test holds them. */
+const HELD = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/disclosure-words.json"), "utf8")) as Readonly<Record<string, string>>;
+const used = new Set<string>();
+/** The sentence of a name, which the file has. */
+function held(name: string): string {
+  const sentence = HELD[name];
+  if (sentence === undefined) {
+    throw new Error(`the file has no ${name}`);
+  }
+  used.add(name);
+  return sentence;
+}
+
+const SIDES = held("accept-sides");
+/** A draft is served to who asks for it (§12.3), under the published release's count too (D275); releases keep what they serve (D468). */
+const SERVES = held("accept-serves");
+/** D468: where nothing is named and no setting moves, and never beside a name. */
+const NOTHING = held("hides-same");
+/** D468: no count is declared on either side, and the deployment's floor is in no answer. */
+const NO_COUNT = held("count-none");
+
+/** Each move of `min_cell_count`, and what is said of it. Every one may show more: a lower one what it hides no longer, and a
+ * higher one, or a first one beside a floor, what it pools otherwise. Up and down are said alike, beside both counts. */
+const COUNTS: readonly (readonly [before: number | null, after: number | null, way: Way, sentence: string | null])[] = [
+  [5, 5, "stays", null],
+  [null, null, "stays", null],
+  [10, 9, "more", held("count-moves")],
+  // Without a count no table and no membership is withheld, which `withheld` and `memberships` do not say (D468).
+  [5, null, "more", held("count-off")],
+  [9, 10, "more", held("count-moves")],
+  [null, 5, "more", held("count-on")],
+];
+
+/** §8.4: with row ids, `ids` leaves, lists of members and the values of identifier columns, but where a count applies; without them,
+ * some of these from fewer answers. */
+const ROWS: readonly (readonly [before: boolean, after: boolean, way: Way, sentence: string | null])[] = [
+  [true, true, "stays", null],
+  [false, false, "stays", null],
+  [false, true, "more", held("row-ids-on")],
+  [true, false, "less", held("row-ids-off")],
+];
+
+/** Each list of ids: the member and its side, what the ids are of, and what is said of them. */
+const LISTS = {
+  withheld: { label: "Table:", off: held("withheld-off"), on: held("withheld-on") },
+  // A column or a relationship that is gone is in `off` too, and serves nothing.
+  identifiers: { label: "Column:", off: held("identifiers-off"), on: held("identifiers-on") },
+  memberships: { label: "Relationship:", off: held("memberships-off"), on: held("memberships-on") },
+} as const;
+/** `counting` says that a count may be served otherwise, never that one is. */
+const COUNTING = held("counted-otherwise");
+
+type Side = { readonly on: readonly string[]; readonly off: readonly string[] };
+const sidesOf = (member: string): readonly Side[] => [
+  { on: [], off: [] },
+  { on: [`${member} on 1`, `${member} on 2`], off: [] },
+  { on: [], off: [`${member} off 1`, `${member} off 2`] },
+  { on: [`${member} on`], off: [`${member} off`] },
+];
+
+const setting = (way: Way, sentence: string | null, name: string, before: string, after: string): Said => [way, [...(sentence === null ? [] : [sentence]), `${name} before: ${before}`, `${name} after: ${after}`]];
+const list = (way: Way, sentence: string, label: string, ids: readonly string[]): readonly Said[] => (ids.length === 0 ? [] : [[way, [sentence, ...ids.map((id) => `${label} ${id}`)]]]);
+
+describe("what an accept says of what is hidden before and after it", () => {
+  it("over every combination of the members: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
+    const met = new Set<string>();
+    let combinations = 0;
+    let quiet = 0;
+    for (const [before, after, countWay, countSaid] of COUNTS) {
+      for (const [allowed, allowedAfter, rowsWay, rowsSaid] of ROWS) {
+        for (const withheld of sidesOf("withheld")) {
+          for (const identifiers of sidesOf("identifiers")) {
+            for (const memberships of sidesOf("memberships")) {
+              for (const counting of [[], ["counted 1", "counted 2"]]) {
+                combinations += 1;
+                const sides = { withheld, identifiers, memberships };
+                const count = (value: number | null): string => (value === null ? "none" : String(value));
+                const rows = (value: boolean): string => (value ? "allowed" : "not allowed");
+                const said: readonly Said[] = [
+                  setting(countWay, countSaid, "min_cell_count", count(before), count(after)),
+                  setting(rowsWay, rowsSaid, "Row ids", rows(allowed), rows(allowedAfter)),
+                  ...(["withheld", "identifiers", "memberships"] as const).flatMap((member) => [...list("more", LISTS[member].off, LISTS[member].label, sides[member].off), ...list("less", LISTS[member].on, LISTS[member].label, sides[member].on)]),
+                  ...list("more", COUNTING, "Descriptor:", counting),
+                ];
+                const of = (wanted: Way): readonly string[] => said.flatMap(([way, found]) => (way === wanted ? found : []));
+                const moves = said.some(([way]) => way !== "stays");
+                quiet += moves ? 0 : 1;
+                const none = moves && before === null && after === null ? [NO_COUNT] : [];
+                const expected = moves ? [SIDES, ...of("more"), ...of("less"), ...none, ...of("stays"), SERVES] : [SIDES, NOTHING, ...of("stays")];
+                const found = await lines({ min_cell_count: { before, after }, allow_row_ids: { before: allowed, after: allowedAfter }, withheld, identifiers, memberships, counting });
+                expect(found, JSON.stringify([before, after, allowed, allowedAfter, sides, counting])).toEqual(expected);
+                found.forEach((line) => met.add(line));
+              }
+            }
+          }
+        }
+      }
+    }
+    // Every sentence of the file is one of the page's.
+    expect([...used].sort()).toEqual(Object.keys(HELD).sort());
+    // Two counts that stay, two rules of row ids that stay, and nothing named: the rest names or moves something.
+    expect([combinations, quiet]).toEqual([3072, 4]);
+    for (const sentence of [SIDES, SERVES, NOTHING, NO_COUNT, COUNTING, ...COUNTS.flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ on, off }) => [on, off])]) {
+      expect(met.has(sentence), sentence).toBe(true);
+    }
+  }, 180_000);
+
+  it("an id is the server's text wherever it is named: whole, marked as data, and what may not be drawn escaped and said to be", async () => {
+    const hostile = "\u202ederewoc\u200d <b>x</b> The accept publishes nothing.";
+    const long = `${"rel:".repeat(2_000)}end`;
+    const places = [...(["withheld", "identifiers", "memberships"] as const).flatMap((member) => (["on", "off"] as const).map((side) => [member, side] as const)), ["counting", null] as const];
+    for (const [member, side] of places) {
+      const ids = [hostile, long, "plain"];
+      await lines(disclosureOf({ [member]: side === null ? ids : { on: [], off: [], [side]: ids } }), (part) => {
+        const data = [...part.querySelectorAll("bdi.data")];
+        expect(data, member).toHaveLength(3);
+        const [first, second, third] = data;
+        expect(first?.querySelectorAll(".escape").length, member).toBe(2);
+        expect([part.textContent.includes("\u202e"), part.textContent.includes("\u200d"), part.querySelector("b")]).toEqual([false, false, null]);
+        expect(first?.textContent).toContain("<b>x</b> The accept publishes nothing.");
+        expect(first?.closest(".item")?.textContent).toContain("This text has characters that may not be drawn, or may look like others.");
+        expect([second?.textContent, second?.closest(".scrolls")?.getAttribute("tabindex")]).toEqual([long, "0"]);
+        expect(third?.textContent).toBe("plain");
+      });
+    }
+  });
+});

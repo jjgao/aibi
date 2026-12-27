@@ -2,7 +2,7 @@
  * What `global-setup.ts` started, as the tests read it: the real `aibi-server` serving each
  * built bundle on a loopback port, and a second origin, another site's pages, on another port;
  * for the operator matrix (D423), a server of each bundle with the default `token_failures`
- * limit (`limits`), the servers the matrix kills (`mortal`, `falls`), and where the curator token is kept (a
+ * limit (`limits`) and one reached through a proxy (`cuts`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
  * 0600 file, never in this JSON, never printed).
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -16,6 +16,12 @@ export interface Served {
   /** The server's app DB, for a test that reads its audit trail (never written here). */
   readonly db: string;
 }
+
+/** How far an import has come when a test kills its server (D473). */
+export type FallsImporting = "uploading" | "importing";
+
+/** The most bytes the servers of `importing` take of a file: a file over it is a small one. */
+export const IMPORT_BYTES = 32 * 1024 * 1024;
 
 /** A write whose server a test kills under it. */
 export type Falls = "reject" | "take_over" | "discard" | "open" | "accept";
@@ -32,6 +38,12 @@ export interface Servers {
    * each with one dataset: `rejects` for the first, `sessions` for a take-over and a discard, `accepts` for an
    * opening and an accept. */
   readonly falls: Readonly<Record<Falls, Served & { readonly pid: number }>>;
+  /** Each build's server that one test reaches through a proxy (D477), with the dataset `accepts`: its
+   * operator's rate can be used up and stays so for a second. */
+  readonly cuts: Record<Bundle, Served>;
+  /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they
+   * hold no dataset, and take no file over `IMPORT_BYTES`. */
+  readonly importing: Readonly<Record<FallsImporting, Served & { readonly pid: number }>>;
   /** The other site's port; its pages are at `http://localhost:<port>` (another site than
    * `127.0.0.1`) and at `http://127.0.0.1:<port>` (the same site, another origin). */
   readonly otherPort: number;

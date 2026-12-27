@@ -23,30 +23,39 @@ D235–D242).
 
 ``import_dataset`` publishes it as the dataset's next label (``@1``, or the highest ever issued plus
 one when every earlier release was withdrawn), and is refused (``DATASET_EXISTS``) while the dataset
-has a published release (D237). ``reimport_dataset`` builds the next release from the latest one:
-the importer gets the latest release's names (``ImportOptions.previous``, D238), and its descriptors
-are carried forward (``carry.carry_forward``, D239), with the latest release's tombstones, the gate
-in import mode (D241), versions set against the latest release (D243), and a note in the report for
-every change (``reimported``, D242). It is refused (``NO_CHANGE``) when its manifest equals the
-latest's but for the report and statistics, and (``RELEASE_WITHDRAWN``) when it equals a withdrawn
-one. Given ``expected``, the manifest of the release that was shown as the latest, it is refused
-(``CONFLICT``) before anything of the source is read where the latest is another (D470). Both hold
-the dataset's operation slot throughout, refused while another operation runs or a
-session is open (D236), audit themselves as ``import`` and ``reimport``, and then run the curation
-proposers of the dataset's packs (D249). Every refusal is raised as ``ImportRefused``. The server
-running out of memory (a ``MemoryError``) while the importer reads is ``LIMIT_EXCEEDED`` naming
-``import_bytes``, or ``decoded_bytes`` for a database snapshot, whose cells it bounds (D309; the
-worker names ``decoded_bytes`` while an answer is received or unpickled), and
-while the store encodes and builds, ``decoded_bytes`` when any table is a typed source and
-``import_bytes`` otherwise: the limits that bound what is held (D225).
+has a published release (D237). Where every release was withdrawn it starts without what they
+declared, so the caller says so (``after_withdrawal``), and it is refused otherwise
+(``PROTECTION_LOST``); said where nothing was withdrawn, it is refused too (D472).
+``reimport_dataset`` builds the next release from the latest one: the importer gets the latest
+release's names (``ImportOptions.previous``, D238), and its descriptors are carried forward
+(``carry.carry_forward``, D239), with the latest release's tombstones, the gate in import mode
+(D241), versions set against the latest release (D243), and a note in the report for every change
+(``reimported``, D242). It is refused (``NO_CHANGE``) when its manifest equals the latest's but for
+the report and statistics, and (``RELEASE_WITHDRAWN``) when it equals a withdrawn one. Given
+``expected``, the manifest of the release that was shown as the latest, it is refused (``CONFLICT``)
+before anything of the source is read where the latest is another (D470). A release that would lose
+what keeps small counts hidden is refused (``PROTECTION_LOST``) unless ``gives_up`` names exactly
+what is lost (``store.protection``, D472): judged last of all, of the release built, so that nobody
+is asked to give anything up for a release that would not be published, and only what the release
+replaced can never lose is refused before the source is read. Both hold the dataset's operation slot
+throughout, refused while another operation runs or a session is open (D236), audit themselves as
+``import`` and ``reimport``, and then run the curation proposers of the dataset's packs (D249).
+Every refusal is raised as ``ImportRefused``. The server running out of memory (a ``MemoryError``)
+while the importer reads is ``LIMIT_EXCEEDED`` naming ``import_bytes``, or ``decoded_bytes`` for a
+database snapshot, whose cells it bounds (D309; the worker names ``decoded_bytes`` while an answer
+is received or unpickled), and while the store encodes and builds, ``decoded_bytes`` when any table
+is a typed source and ``import_bytes`` otherwise: the limits that bound what is held (D225).
 """
 
 import os
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Literal
+
+from pydantic import JsonValue
 
 from aibi.core.engine.resolve import Operation
 from aibi.core.importers.checks import for_validator, run_importer
@@ -61,6 +70,7 @@ from aibi.core.schema.guards import Hook, PackFailed
 from aibi.core.schema.ids import Rows, assignment_order
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.limits import DECODED_BYTES, IMPORT_BYTES
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.output import data, text
 from aibi.core.schema.pack_api import (
     ConfinedPath,
@@ -78,8 +88,10 @@ from aibi.core.schema.pack_api import (
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.build import BuildRefused, Built
 from aibi.core.store.carry import CarryRefused, Change, carry_forward, with_inferences
+from aibi.core.store.identity import Held
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.proposals import ProposersRun, run_proposers
+from aibi.core.store.protection import impossible, unsaid
 from aibi.core.store.sessions import operator
 from aibi.core.store.sources import TypedSource
 from aibi.core.store.store import Pin, Store, StoreRefused
@@ -205,10 +217,13 @@ def _read(
     registry: PackRegistry | None,
     pack: str | None,
     packs: Sequence[str] = (),
-) -> tuple[ImportResult, list[Hook[Validator]]]:
+) -> tuple[ImportResult, list[Hook[Validator]], Mapping[str, tuple[str, ...]]]:
     """What the importer read, with an inference in every entry of its own, once the validators
-    of the importing pack and the dataset's packs accept the source. A pack's importer is called
-    through its own guard (``run_importer``, D400), which its handle enters (D403)."""
+    of the importing pack and the dataset's packs accept the source, and where in the source the
+    core's file importer read each table (``FileImporter.read_source``; empty for another
+    importer). A pack's importer is called through its own guard (``run_importer``, D400), which
+    its handle enters (D403)."""
+    places: Mapping[str, tuple[str, ...]] = {}
     try:
         if isinstance(source, Resolved):
             if pack is not None:
@@ -222,7 +237,7 @@ def _read(
             except MemoryError:
                 raise out_of_memory(DECODED_BYTES, options.limits.decoded_bytes) from None
         elif pack is None:
-            read = FileImporter().import_source(source, options)
+            read, places = FileImporter().read_source(source, options)
         else:
             importer = _importer(registry, pack)
             confined = source
@@ -240,7 +255,7 @@ def _read(
     refusals = [r for validator in found for r in _source_refusals(validator, given, result)]
     if refusals:
         raise ImportRefused(refusals)
-    return result, found
+    return result, found, places
 
 
 def _source_refusals(
@@ -306,7 +321,7 @@ def build_import(
     file importer, its database importer for a named connection, or the importer of ``pack`` in
     ``registry``; its blobs stay pinned by ``pin``, and its validators read their packs' views
     in ``operation``. Raises ``ImportRefused``."""
-    result, validators = _read(source, options, registry, pack)
+    result, validators, _ = _read(source, options, registry, pack)
     refusals = check_writes(result.descriptors, registry, ceiling=WRITE_STEPS_MAX)
     if refusals:
         raise ImportRefused(by_id(refusals, result.descriptors, "descriptors"))
@@ -334,11 +349,10 @@ def _publish(
     built: Built,
     by: str,
     action: Literal["import", "reimport"],
-    base: str | None = None,
+    detail: Mapping[str, JsonValue],
 ) -> int:
     try:
         with store.db.transaction() as db:
-            detail = {} if base is None else {"base": base}
             return store.commit_label(db, dataset, built.manifest.hash, by, action, detail)
     except StoreRefused as error:
         raise ImportRefused([error.refusal]) from None
@@ -357,6 +371,24 @@ def _by(by: str) -> None:
         raise ImportRefused([error.refusal]) from None
 
 
+def _starts_anew(withdrawn: bool, said: bool) -> None:
+    """Refuse an import of a dataset without a published release that does not say whether it had
+    one (D472): ``withdrawn`` is whether every release it had was withdrawn."""
+    if withdrawn and not said:
+        code = RefusalCode.PROTECTION_LOST
+        message = text(
+            "Every release of the dataset was withdrawn. An import starts anew: without their "
+            "curation, min_cell_count and withheld tables, which the server does not keep. To "
+            "import so, give after_withdrawal. Nothing was published"
+        )
+    elif said and not withdrawn:
+        code = RefusalCode.INVALID_VALUE
+        message = text("The dataset has no withdrawn release. Nothing was published")
+    else:
+        return
+    raise ImportRefused([Refusal(code=code, path="/after_withdrawal", message=[message])])
+
+
 def import_dataset(
     store: Store,
     source: ConfinedPath | Resolved,
@@ -365,8 +397,10 @@ def import_dataset(
     *,
     registry: PackRegistry | None = None,
     pack: str | None = None,
+    after_withdrawal: bool = False,
 ) -> Published:
-    """Import ``source`` as a new dataset and publish it, as the operator ``by`` (D237). Raises
+    """Import ``source`` as a new dataset and publish it, as the operator ``by`` (D237);
+    ``after_withdrawal`` exactly where every release of the dataset was withdrawn (D472). Raises
     ``ImportRefused``."""
     _by(by)
     dataset = options.dataset
@@ -377,11 +411,13 @@ def import_dataset(
                 RefusalCode.DATASET_EXISTS,
                 "The dataset has a published release: re-import it instead",
             )
+        _starts_anew(bool(store.labels(dataset)), after_withdrawal)
         with store.pin() as pin:
             imported = build_import(
                 store, pin, source, options, registry=registry, pack=pack, operation=operation
             )
-            label = _publish(store, dataset, imported.built, by, "import")
+            detail: dict[str, JsonValue] = {"after_withdrawal": True} if after_withdrawal else {}
+            label = _publish(store, dataset, imported.built, by, "import", detail)
     manifest = imported.built.manifest.hash
     proposers = _proposers(store, dataset, registry, operation)
     return Published(label, manifest, imported.notes, (), proposers)
@@ -415,11 +451,15 @@ def reimport_dataset(
     registry: PackRegistry | None = None,
     pack: str | None = None,
     expected: str | None = None,
+    gives_up: GivesUp | None = None,
 ) -> Published:
     """Re-import ``source`` as the dataset's next release, carrying its curation forward, as the
     operator ``by`` (§12.3, D238–D242), over the latest release, whose manifest is ``expected``
-    where that is given (D470). Raises ``ImportRefused``."""
+    where that is given (D470). ``gives_up`` names what the new release loses of what keeps small
+    counts hidden: any other loss, and a name that loses nothing, is refused (D472). Raises
+    ``ImportRefused``."""
     _by(by)
+    giving = gives_up or GivesUp()
     dataset = options.dataset
     operation = Operation()
     with _slot(store, dataset, "reimport"), store.pin() as pin:
@@ -436,9 +476,11 @@ def reimport_dataset(
             )
         base = pin.manifest(latest.manifest)
         before = store.descriptors(latest.manifest)
+        if refusals := impossible(before, giving):
+            raise ImportRefused(refusals)
         tombstones = store.tombstones(latest.manifest)
         given = replace(options, previous=previous_names(before, base))
-        result, validators = _read(source, given, registry, pack, packs_of(before))
+        result, validators, places = _read(source, given, registry, pack, packs_of(before))
         if pack is not None and (tables := undeclared(before, result)):
             raise refused(
                 RefusalCode.PACK_FAILED,
@@ -486,7 +528,14 @@ def reimport_dataset(
                 "The re-import gives the latest published release again: nothing changed",
             )
         _check(store, dataset, built, validators, operation)
-        label = _publish(store, dataset, built, by, "reimport", latest.manifest)
+        replaces = Held(before, base, partial(store.empty, latest.manifest))
+        builds = Held(built.descriptors, built.manifest)
+        if refusals := unsaid(replaces, builds, giving, places):
+            raise ImportRefused(refusals)
+        detail: dict[str, JsonValue] = {"base": latest.manifest}
+        if giving != GivesUp():
+            detail["gives_up"] = giving.model_dump(mode="json")
+        label = _publish(store, dataset, built, by, "reimport", detail)
     proposers = _proposers(store, dataset, registry, operation)
     return Published(label, built.manifest.hash, built.notes, carried.changes, proposers)
 

@@ -398,6 +398,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/operator/datasets/{dataset}/replaces": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Replaces */
+        readonly get: operations["replaces"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/operator/datasets/{dataset}/session/change": {
         readonly parameters: {
             readonly query?: never;
@@ -626,6 +643,7 @@ export interface components {
             readonly content: string;
             /** Dataset */
             readonly dataset: string;
+            readonly disclosure: components["schemas"]["DisclosureChange"];
             /** Draft */
             readonly draft: string;
             /** Edits Content */
@@ -936,6 +954,16 @@ export interface components {
             readonly message: readonly (components["schemas"]["TextSegment"] | components["schemas"]["DataSegment"])[];
             readonly severity: components["schemas"]["Severity"];
         } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        /**
+         * CellCountChange
+         * @description ``min_cell_count`` as the dataset declares it on each side: ``null`` where it is off.
+         */
+        readonly CellCountChange: {
+            /** After */
+            readonly after: ServerNumber | null;
+            /** Before */
+            readonly before: ServerNumber | null;
+        };
         /**
          * ChangeNote
          * @description What a re-import changed (D239), as its notes describe it (D242).
@@ -1383,6 +1411,22 @@ export interface components {
             readonly min_cell_count: ServerNumber | null;
         };
         /**
+         * DisclosureChange
+         * @description What one set of descriptors declares of disclosure and what another does (D468), each side's
+         *     settings written out whether or not they differ. It is what the dataset declares: the
+         *     deployment's floor is not part of it, and applies besides. Releases that are published already
+         *     keep serving by what they declare.
+         */
+        readonly DisclosureChange: {
+            readonly allow_row_ids: components["schemas"]["RowIdsChange"];
+            /** Counting */
+            readonly counting: readonly string[];
+            readonly identifiers: components["schemas"]["IdentifiersChange"];
+            readonly memberships: components["schemas"]["MembershipsChange"];
+            readonly min_cell_count: components["schemas"]["CellCountChange"];
+            readonly withheld: components["schemas"]["WithheldChange"];
+        };
+        /**
          * DisclosureOut
          * @description The effective disclosure setting: the largest of the floor and the dataset's (§8.4).
          */
@@ -1497,6 +1541,7 @@ export interface components {
             readonly changes: readonly components["schemas"]["DraftChange"][];
             /** Dataset */
             readonly dataset: string;
+            readonly disclosure?: components["schemas"]["DisclosureChange"];
             /** Draft */
             readonly draft: string;
             readonly next?: components["schemas"]["DraftNext"];
@@ -1512,6 +1557,8 @@ export interface components {
             readonly statistics?: readonly string[];
             /** Total */
             readonly total: ServerNumber;
+            /** Withdrawn */
+            readonly withdrawn: boolean;
         };
         /**
          * DraftEntry
@@ -1682,6 +1729,22 @@ export interface components {
             /** Uses Reference */
             readonly uses_reference: boolean;
         };
+        /**
+         * GivesUp
+         * @description What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
+         *     ``withhold_under_k`` it drops, and those that are not withheld and may have a withheld one's
+         *     rows, by id and each once, and, with ``disclosure``, the dataset's ``min_cell_count`` lowered
+         *     or gone, or row ids allowed. It names exactly what is lost.
+         */
+        readonly GivesUp: {
+            /**
+             * Disclosure
+             * @default false
+             */
+            readonly disclosure?: boolean;
+            /** Tables */
+            readonly tables?: readonly string[];
+        };
         /** GraphEdge */
         readonly GraphEdge: {
             /**
@@ -1703,6 +1766,17 @@ export interface components {
              * @constant
              */
             readonly status: "ok";
+        };
+        /**
+         * HeldText
+         * @description A curated text of the dataset: its value, and its entry's status; both ``null`` where the
+         *     release has none.
+         */
+        readonly HeldText: {
+            /** Status */
+            readonly status: ("asserted" | "proposed" | "imported" | "imported_default" | "undeclared") | null;
+            /** Value */
+            readonly value: string | null;
         };
         /** Histogram */
         readonly Histogram: {
@@ -1749,6 +1823,17 @@ export interface components {
             readonly min?: components["schemas"]["StatValue"];
         };
         /**
+         * IdentifiersChange
+         * @description The identifier columns of one side alone, by id: those declared ``identifier``, and those of
+         *     a key, a relationship or a coverage (§5.4).
+         */
+        readonly IdentifiersChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
+        };
+        /**
          * IdsLeaf
          * @description An explicit list of unit keys; not allowed inside any ``where`` (SPEC §7.2).
          */
@@ -1781,11 +1866,16 @@ export interface components {
         };
         /**
          * ImportRequest
-         * @description An import or a re-import (D266). ``original_name`` is an upload's file name, which names
-         *     the dataset and its tables (D226); ``pack`` names the pack whose importer reads the source,
-         *     never a named connection's (D305). The limits are the server's, never a request's (D253).
+         * @description An import. ``after_withdrawal`` says that every release of the dataset was withdrawn and
+         *     that this one starts without what they declared: without it such an import is refused
+         *     (``PROTECTION_LOST``), and given where nothing was withdrawn it is refused too (D472).
          */
         readonly ImportRequest: {
+            /**
+             * After Withdrawal
+             * @default false
+             */
+            readonly after_withdrawal?: boolean;
             /** Name */
             readonly name?: string;
             /** Original Name */
@@ -1993,6 +2083,19 @@ export interface components {
              * @constant
              */
             readonly multi_membership: true;
+        };
+        /**
+         * MembershipsChange
+         * @description The relationships of one side alone whose descriptors may bound the rows each unit reaches,
+         *     by a key, a cardinality, a record filter, a datatype or a derivation, by id: under a
+         *     smallest count the distribution of units over the categories of their rows may be refused (§8.4,
+         *     D383).
+         */
+        readonly MembershipsChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
         };
         /** NamedCount */
         readonly NamedCount: {
@@ -2315,6 +2418,8 @@ export interface components {
             readonly proposals: readonly ServerNumber[];
             /** Proposals Truncated */
             readonly proposals_truncated?: ServerNumber;
+            /** Release */
+            readonly release: string | null;
             /** Skipped */
             readonly skipped: readonly components["schemas"]["SkippedProposal"][];
             /** Truncated */
@@ -2529,7 +2634,7 @@ export interface components {
          * @description Stable refusal codes of the core. Pack codes are namespaced and not listed here.
          * @enum {string}
          */
-        readonly RefusalCode: "INVALID_JSON" | "DUPLICATE_KEY" | "NON_FINITE_NUMBER" | "INTEGER_OUT_OF_RANGE" | "NULL_NOT_ALLOWED" | "MISSING_MEMBER" | "UNKNOWN_MEMBER" | "WRONG_TYPE" | "INVALID_VALUE" | "UNKNOWN_KIND" | "CONFLICTING_MEMBERS" | "UNKNOWN_PARAMETER" | "INVALID_PARAMETER_REFERENCE" | "UNKNOWN_COHORT" | "COHORT_CYCLE" | "COHORT_MISMATCH" | "LEAF_NOT_ALLOWED" | "DATASET_MISSING" | "DUPLICATE_ENTRY" | "REFERENCE_NOT_IN_VIEW" | "CONCEPT_REQUIRED" | "CROSS_DATASET_ONLY" | "UNKNOWN_DATASET" | "LIMIT_EXCEEDED" | "UNKNOWN_DESCRIPTOR" | "UNKNOWN_TABLE" | "UNKNOWN_COLUMN" | "UNKNOWN_RELATIONSHIP" | "INVALID_UNIT" | "INVALID_PATH" | "NO_PATH" | "AMBIGUOUS_PATH" | "QUANTIFIER_MISMATCH" | "EXCLUDE_SELF_NOT_ALLOWED" | "UNDECLARED_DATATYPE" | "INVALID_CONSTANT" | "NOT_PERMISSIBLE" | "UNITS_UNCONVERTIBLE" | "RANGE_NOT_ALLOWED" | "MEMBER_NOT_APPLICABLE" | "SCOPE_COLUMN_MENTION" | "FILTER_COLUMN_MENTION" | "UNKNOWN_SCOPE_COLUMN" | "ROW_IDS_NOT_ALLOWED" | "WITHHELD_UNDER_K" | "INVALID_KEY" | "MIXED_RELEASES" | "NOT_SUPPORTED" | "PACK_UNAVAILABLE" | "PACK_FAILED" | "UNKNOWN_ANALYSIS" | "COHORTS_OVERLAP" | "AGGREGATE_REQUIRED" | "AGGREGATE_NOT_ALLOWED" | "OPEN_SCOPE" | "UNPARSEABLE_SOURCE" | "COLUMNS_CHANGED" | "UNKNOWN_RELEASE" | "RELEASE_WITHDRAWN" | "ERASURE_BLOCKED" | "KEY_NULL" | "KEY_NOT_UNIQUE" | "CARDINALITY_VIOLATED" | "DANGLING_REFERENCE" | "COVERAGE_NULL" | "COVERAGE_UNKNOWN" | "OUTSIDE_RECORD_FILTER" | "NOT_APPLICABLE_IN_FILTER" | "PATH_NOT_CONFINED" | "ARCHIVE_REFUSED" | "UNSUPPORTED_FORMAT" | "EMPTY_SOURCE" | "DATASET_BUSY" | "DATASET_EXISTS" | "CONFLICT" | "NO_SESSION" | "NO_CHANGE" | "UNKNOWN_PROPOSAL" | "INVALID_EXTENSION" | "HOST_NOT_ALLOWED" | "ORIGIN_NOT_ALLOWED" | "TOKEN_REQUIRED" | "OPERATOR_REQUIRED" | "CSRF_REQUIRED" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "LENGTH_REQUIRED" | "INTERNAL_ERROR";
+        readonly RefusalCode: "INVALID_JSON" | "DUPLICATE_KEY" | "NON_FINITE_NUMBER" | "INTEGER_OUT_OF_RANGE" | "NULL_NOT_ALLOWED" | "MISSING_MEMBER" | "UNKNOWN_MEMBER" | "WRONG_TYPE" | "INVALID_VALUE" | "UNKNOWN_KIND" | "CONFLICTING_MEMBERS" | "UNKNOWN_PARAMETER" | "INVALID_PARAMETER_REFERENCE" | "UNKNOWN_COHORT" | "COHORT_CYCLE" | "COHORT_MISMATCH" | "LEAF_NOT_ALLOWED" | "DATASET_MISSING" | "DUPLICATE_ENTRY" | "REFERENCE_NOT_IN_VIEW" | "CONCEPT_REQUIRED" | "CROSS_DATASET_ONLY" | "UNKNOWN_DATASET" | "LIMIT_EXCEEDED" | "UNKNOWN_DESCRIPTOR" | "UNKNOWN_TABLE" | "UNKNOWN_COLUMN" | "UNKNOWN_RELATIONSHIP" | "INVALID_UNIT" | "INVALID_PATH" | "NO_PATH" | "AMBIGUOUS_PATH" | "QUANTIFIER_MISMATCH" | "EXCLUDE_SELF_NOT_ALLOWED" | "UNDECLARED_DATATYPE" | "INVALID_CONSTANT" | "NOT_PERMISSIBLE" | "UNITS_UNCONVERTIBLE" | "RANGE_NOT_ALLOWED" | "MEMBER_NOT_APPLICABLE" | "SCOPE_COLUMN_MENTION" | "FILTER_COLUMN_MENTION" | "UNKNOWN_SCOPE_COLUMN" | "ROW_IDS_NOT_ALLOWED" | "WITHHELD_UNDER_K" | "INVALID_KEY" | "MIXED_RELEASES" | "NOT_SUPPORTED" | "PACK_UNAVAILABLE" | "PACK_FAILED" | "UNKNOWN_ANALYSIS" | "COHORTS_OVERLAP" | "AGGREGATE_REQUIRED" | "AGGREGATE_NOT_ALLOWED" | "OPEN_SCOPE" | "UNPARSEABLE_SOURCE" | "COLUMNS_CHANGED" | "UNKNOWN_RELEASE" | "RELEASE_WITHDRAWN" | "ERASURE_BLOCKED" | "KEY_NULL" | "KEY_NOT_UNIQUE" | "CARDINALITY_VIOLATED" | "DANGLING_REFERENCE" | "COVERAGE_NULL" | "COVERAGE_UNKNOWN" | "OUTSIDE_RECORD_FILTER" | "NOT_APPLICABLE_IN_FILTER" | "PATH_NOT_CONFINED" | "ARCHIVE_REFUSED" | "UNSUPPORTED_FORMAT" | "EMPTY_SOURCE" | "DATASET_BUSY" | "DATASET_EXISTS" | "CONFLICT" | "NO_SESSION" | "NO_CHANGE" | "PROTECTION_LOST" | "UNKNOWN_PROPOSAL" | "INVALID_EXTENSION" | "HOST_NOT_ALLOWED" | "ORIGIN_NOT_ALLOWED" | "TOKEN_REQUIRED" | "OPERATOR_REQUIRED" | "CSRF_REQUIRED" | "ALREADY_SENT" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "UNSUPPORTED_MEDIA_TYPE" | "LENGTH_REQUIRED" | "INTERNAL_ERROR";
         /**
          * Refusals
          * @description Every error response over HTTP (§8.6, D265).
@@ -2543,11 +2648,13 @@ export interface components {
          * @description A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
          *     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
          *     A browser's request must give it, and a client that is not a browser, such as the operator
-         *     CLI, may leave it out.
+         *     CLI, may leave it out. ``gives_up`` names what the new release loses of what keeps small
+         *     counts hidden: without it nothing is published that loses any (``PROTECTION_LOST``, D472).
          */
         readonly ReimportRequest: {
             /** Expected */
             readonly expected?: string;
+            readonly gives_up?: components["schemas"]["GivesUp"];
             /** Name */
             readonly name?: string;
             /** Original Name */
@@ -2635,6 +2742,55 @@ export interface components {
             /** Pointer */
             readonly pointer: string;
         };
+        /**
+         * ReplacedTable
+         * @description One table of the release a re-import would replace.
+         */
+        readonly ReplacedTable: {
+            /** Curated */
+            readonly curated: ServerNumber;
+            /** Id */
+            readonly id: string;
+            /** Kind */
+            readonly kind: ("file" | "sheet" | "database" | "pack") | null;
+            /** Label */
+            readonly label: string;
+            /** Name */
+            readonly name: string | null;
+            /** Original Name */
+            readonly original_name: string | null;
+            /** Withheld */
+            readonly withheld: boolean;
+        };
+        /**
+         * Replaces
+         * @description What a re-import of the dataset would replace (D472): the latest published release, read as
+         *     of one moment. It names tables and settings, and holds no row and no count of one.
+         */
+        readonly Replaces: {
+            /** Allow Row Ids */
+            readonly allow_row_ids: boolean;
+            /** Curated */
+            readonly curated: ServerNumber;
+            /** Dataset */
+            readonly dataset: string;
+            /** Importers */
+            readonly importers: readonly string[];
+            /** Label */
+            readonly label: ServerNumber;
+            readonly label_held: components["schemas"]["HeldText"];
+            /** Min Cell Count */
+            readonly min_cell_count: ServerNumber | null;
+            /** Name */
+            readonly name: string | null;
+            readonly name_held: components["schemas"]["HeldText"];
+            /** Release */
+            readonly release: string;
+            /** Tables */
+            readonly tables: readonly components["schemas"]["ReplacedTable"][];
+            /** Tables Truncated */
+            readonly tables_truncated?: ServerNumber;
+        };
         /** @description Any JSON value */
         readonly RequestJson: JsonInNull;
         /**
@@ -2694,6 +2850,16 @@ export interface components {
             readonly source: components["schemas"]["Source"];
             readonly values: components["schemas"]["Values"];
         } & unknown;
+        /**
+         * RowIdsChange
+         * @description ``allow_row_ids`` as the dataset declares it on each side, its default written out.
+         */
+        readonly RowIdsChange: {
+            /** After */
+            readonly after: boolean;
+            /** Before */
+            readonly before: boolean;
+        };
         /** RunAnalysis */
         readonly RunAnalysis: {
             /**
@@ -2782,8 +2948,9 @@ export interface components {
          *     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
          *     does not say which proposals a publish accepts. Without a ``state`` a publish accepts every
          *     proposal accepted in the session that the draft still holds then, and a discard ends the
-         *     session as it is then, listed to the operator or not (D463): a browser's discard must give
-         *     it (D465), and a client that is not a browser, such as the operator CLI, may leave it out.
+         *     session as it is then, listed to the operator or not (D463): a browser's publish and its
+         *     discard must give it (D465, D468), and a client that is not a browser, such as the operator CLI,
+         *     may leave it out.
          */
         readonly SessionEnd: {
             /** Expected */
@@ -2819,13 +2986,20 @@ export interface components {
             /** Session */
             readonly session: ServerNumber;
         };
-        /** SessionPublishedOut */
+        /**
+         * SessionPublishedOut
+         * @description What a publish did, as the transaction that published it wrote it (D468).
+         */
         readonly SessionPublishedOut: {
             /** Dataset */
             readonly dataset: string;
             /** Label */
             readonly label: ServerNumber;
+            /** Manifest */
+            readonly manifest: string;
             readonly proposers?: components["schemas"]["ProposersRan"];
+            /** Session */
+            readonly session: ServerNumber;
         };
         /**
          * SetField
@@ -3418,6 +3592,16 @@ export interface components {
             readonly dataset: string;
             /** Labels */
             readonly labels: readonly ServerNumber[];
+        };
+        /**
+         * WithheldChange
+         * @description The tables that declare ``withhold_under_k`` on one side alone, by id.
+         */
+        readonly WithheldChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
         };
     };
     responses: never;
@@ -6113,6 +6297,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6287,6 +6473,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6461,6 +6649,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6635,6 +6825,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -6810,6 +7002,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7156,6 +7350,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7322,6 +7518,176 @@ export interface operations {
             };
         };
     };
+    readonly replaces: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description The operator's name, percent-encoded (D262) */
+                readonly "Aibi-Operator": string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
+                readonly "Aibi-CSRF"?: string;
+            };
+            readonly path: {
+                readonly dataset: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The answer */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Replaces"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 401: {
+                headers: {
+                    /** @description The curator token's scheme */
+                    readonly "WWW-Authenticate"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 405: {
+                headers: {
+                    /** @description The methods the path takes */
+                    readonly Allow?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 408: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 411: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly default: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+        };
+    };
     readonly change: {
         readonly parameters: {
             readonly query?: never;
@@ -7330,6 +7696,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7678,6 +8046,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -7852,6 +8222,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8199,6 +8571,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8373,6 +8747,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8723,6 +9099,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path: {
                 readonly dataset: string;
@@ -8897,6 +9275,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path?: never;
             readonly cookie?: never;
@@ -9069,6 +9449,8 @@ export interface operations {
                 readonly "Aibi-Operator": string;
                 /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
                 readonly "Aibi-CSRF"?: string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477) */
+                readonly "Aibi-Attempt"?: string;
             };
             readonly path?: never;
             readonly cookie?: never;

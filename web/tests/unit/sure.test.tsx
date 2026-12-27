@@ -177,7 +177,7 @@ const MUST = {
         "To try again, read the dataset again and open a session from there.",
       ],
       "not-made": [
-        "No session was opened: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "No session was opened: the server refused this page's request before it did anything.",
         "To try again, read the dataset again and open a session from there.",
       ],
     },
@@ -193,7 +193,7 @@ const MUST = {
         "To try again, read the queue again and accept the proposal from there.",
       ],
       "not-made": [
-        "The accept was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "The accept was not made: the server refused this page's request before it did anything.",
         "To try again, read the queue again and accept the proposal from there.",
       ],
     },
@@ -205,7 +205,7 @@ const MUST = {
       ],
       refused: ["The server refused this take-over, so it was not made.", "To try again, read the dataset again and take the session over from there."],
       "not-made": [
-        "The take-over was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "The take-over was not made: the server refused this page's request before it did anything.",
         "To try again, read the dataset again and take the session over from there.",
       ],
     },
@@ -217,7 +217,7 @@ const MUST = {
       ],
       refused: ["The server refused this discard, so nothing was discarded.", "To try again, read the dataset again and what the draft changes, and discard it from there."],
       "not-made": [
-        "The discard was not made: the server refused the CSRF token this page sent with it, and the page got no other.",
+        "The discard was not made: the server refused this page's request before it did anything.",
         "To try again, read the dataset again and what the draft changes, and discard it from there.",
       ],
     },

@@ -226,17 +226,19 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   VALUES_MAX: "no function this module declares",
   prepareAccept: '(preview: Preview): Prepared | NotOffered<"accept">',
   prepareDiscard: '(listing: Listing): Prepared | NotOffered<"discard">',
+  prepareImport: '({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset">',
   prepareOpen: '(state: State): Prepared | NotOffered<"open">',
   prepareReject: '(queue: Queue, proposal: Proposal): Prepared | NotOffered<"reject">',
   prepareTakeOver: '(state: State): Prepared | NotOffered<"take_over">',
   sendPrepared: "(given: Prepared): Promise<Sending>",
 };
 
-/** The client's writes with a screen (D464, D465, D467). */
-const SCREENED = ["acceptProposal", "discard", "open", "rejectProposal", "takeOver"];
+/** The client's writes the write seam sends (D464, D465, D467, D473): each has its screen but the import, whose two
+ * requests one prepared write sends and which no screen offers yet (M5.5-import; `operator.test.ts` holds the lint row). */
+const SCREENED = ["acceptProposal", "discard", "importUploaded", "open", "rejectProposal", "takeOver", "upload"];
 
 /** The client's members the write seam may call (D464, D465). */
-const WRITING = [...SCREENED, "behind", "held", "recordedAs", "subscribe", "view"].sort();
+const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "subscribe", "view"].sort();
 
 /** The client's methods that write and that no screen reaches yet, by the part that gives each one its
  * screen (D464): until then none is called from `src/` but by the harness. */
@@ -247,10 +249,10 @@ const WAITING: Readonly<Record<string, string>> = {
 };
 
 /** The client's members that neither read from nor write to a release: the shell's, the harness's; the
- * name a write is recorded as; and what the client knows of an answer (D465). */
-const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
+ * name a write is recorded as; why a chosen file can not be imported (D473); and what the client knows of an answer (D465). */
+const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "subscribe", "unlock", "view"];
 
-describe("(d) writes.ts gives five writes, and no other is reachable (D464, D465, D467)", () => {
+describe("(d) writes.ts gives six writes, and no other is reachable (D464, D465, D467, D473)", () => {
   const WRITES = "src/api/writes.ts";
   const WRITES_TEXT = readFileSync(path.join(WEB, WRITES), "utf8");
 
@@ -283,6 +285,8 @@ describe("(d) writes.ts gives five writes, and no other is reachable (D464, D465
     ["the discard, bare", "export const f = operator.discard;\n", true],
     ["the opening, bare", "export const f = operator.open;\n", true],
     ["the accept, bare", "export const f = operator.acceptProposal;\n", true],
+    ["the upload, bare", "export const f = operator.upload;\n", true],
+    ["the import, bare", "export const f = operator.importUploaded;\n", true],
     ["a member of the client that says what it holds, bare", "export const f = operator.held;\n", true],
     ["a prepared write's request", "export { requestOf };\n", true],
     ["what makes one", "export { make };\n", true],
@@ -301,6 +305,7 @@ describe("(d) writes.ts gives five writes, and no other is reachable (D464, D465
     ["a discard that takes the state for the listing", "export function prepareDiscard(listing: Listing)", "export function prepareDiscard(listing: Listing | State)"],
     ["an opening of a dataset alone, with no state", "export function prepareOpen(state: State)", "export function prepareOpen(state: State[\"dataset\"])"],
     ["an accept that takes the proposal for the preview", "export function prepareAccept(preview: Preview)", "export function prepareAccept(preview: Preview | Proposal)"],
+    ["an import of a file alone, whatever it is given beside", "export function prepareImport({ dataset, file, original, name }: Importing)", "export function prepareImport({ dataset, file, original, name }: Importing, _pack?: string)"],
     ["a sending that takes anything", "export async function sendPrepared(given: Prepared)", "export async function sendPrepared(given: Prepared, _again?: boolean)"],
   ])("pins a signature: %s", (_case, from, to) => {
     expect(WRITES_TEXT).toContain(from);
@@ -314,8 +319,8 @@ describe("(d) writes.ts gives five writes, and no other is reachable (D464, D465
       ["Discard", "NO_DISCARD", "NO_TAKE_OVER", "SessionActs", "WORDS"],
       ["Accept", "AcceptButton", "BESIDE", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
       ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
-      ["AGAIN", "BEHIND", "Behind", "Fates", "TITLES", "TOLD", "WORDS", "useBehind", "useHeld"],
-      ["LockedFates", "TOLD", "WORDS"],
+      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WORDS", "useBehind", "useHeld"],
+      ["EARLY", "LockedFates", "TOLD", "WORDS"],
     ]);
   });
 });
@@ -345,14 +350,16 @@ describe("(c) the operator's table (D462)", () => {
     ]);
     expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
-    // The writes (D464, D465, D467): each a POST, with the one status whose body says it was done. An opening
+    // The writes (D464, D465, D467, D473): each a POST, with the one status whose body says it was done. An opening
     // and a take-over are not among them: their answer holds the handle, so no walk boxes it (`verdict.ts`).
     expect([...WRITE_PATHS]).toEqual([
       ["change", "/operator/datasets/{dataset}/session/change"],
       ["discard", "/operator/datasets/{dataset}/session/discard"],
+      ["import_dataset", "/operator/datasets/{dataset}/import"],
       ["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"],
+      ["upload", "/operator/datasets/{dataset}/uploads"],
     ]);
-    expect(table.OPERATOR_WRITES).toEqual({ change: { status: 200, component: "DraftChanged" }, reject: { status: 200, component: "Rejected" }, discard: { status: 200, component: "SessionEnded" } });
+    expect(table.OPERATOR_WRITES).toEqual({ change: { status: 200, component: "DraftChanged" }, reject: { status: 200, component: "Rejected" }, discard: { status: 200, component: "SessionEnded" }, import_dataset: { status: 200, component: "ImportPublished" }, upload: { status: 200, component: "Uploaded" } });
     expect(Object.keys(table.OPERATOR_SHAPES).filter((name) => /handle/iu.test(JSON.stringify(table.OPERATOR_SHAPES[name as keyof typeof table.OPERATOR_SHAPES])))).toEqual([]);
     expect(new Set([...named, ...Object.values(table.OPERATOR_READS), ...Object.values(table.OPERATOR_WRITES).map((write) => write.component)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
   });
@@ -365,7 +372,7 @@ describe("(c) the operator's table (D462)", () => {
     // Every enum of the table, wherever it stands, and every const, is a vocabulary of the same words, and there is no other.
     const enums = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"enum","v":(\[[^\]]*\])/gu)].map(([, words]) => words);
     const consts = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"const","v":("[^"]*")/gu)].map(([, word]) => `[${String(word)}]`);
-    expect([enums.length, consts.length]).toEqual([10, 1]);
+    expect([enums.length, consts.length]).toEqual([11, 1]);
     expect(Object.values(table.OPERATOR_VOCABULARIES).map((words) => JSON.stringify(words)).sort()).toEqual([...enums, ...consts].sort());
   });
 
@@ -379,7 +386,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(23);
+    expect(COMPONENTS).toHaveLength(34);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -392,7 +399,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(21);
+    expect(own).toHaveLength(32);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

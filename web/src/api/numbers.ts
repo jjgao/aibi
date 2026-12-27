@@ -39,9 +39,15 @@
  * of it: no other page, and the server's `total` is how many changes the page lists. It takes the listing whole,
  * by its type, and gives a boolean of a number that is shown and a list that is shown beside it.
  *
- * **`document.ts`'s alone** (`API_INTERNALS`): `isCountOf` (whether a server number is the whole count
- * the page made: `optionsOf` asks it once, of `columns_total` and the number of columns the answer
- * lists, and gives only the boolean `partial`, D432). It would be a bisection oracle were it exported;
+ * **`writes.ts`'s alone** (`API_INTERNALS`): `movedOf` (whether the `min_cell_count` that a dataset declares differs
+ * between the two sides of one answer's `disclosure`, D467: which sentence is said of it). It takes the
+ * pair whole, both of whose numbers the confirmation shows beside what it says of them, and gives a word; it
+ * would be a comparator of two numbers were it exported, so it is no export of the index.
+ *
+ * **`document.ts`'s and `verdict.ts`'s alone** (`API_INTERNALS`): `isCountOf` (whether a server number is the whole
+ * count the page made: `optionsOf` asks it once, of `columns_total` and the number of columns the answer
+ * lists, and gives only the boolean `partial`, D432; `verdictOf`, of the bytes of an upload and the size of the file
+ * that was sent, which decides whether the upload is done, D473). It would be a bisection oracle were it exported;
  * it is no export of the index.
  */
 import { type BoxedMap, entriesOf, type ServerNumber, type ServerText, textOf } from "./box";
@@ -146,7 +152,7 @@ export function isZero(number: ServerNumber): boolean {
   return ZERO.test(readable(number));
 }
 
-/** Whether a server number is exactly the whole count the page made (`document.ts`'s alone, D432):
+/** Whether a server number is exactly the whole count the page made (`document.ts`'s and `verdict.ts`'s, D432, D473):
  * its text is the count's decimal text, with no sign, fraction or exponent; any other text (`3.0`,
  * `3e0`) is no match, fail closed. A boolean of one server number and one count the page made,
  * never of two server numbers. */
@@ -172,6 +178,23 @@ export function isPositive(number: ServerNumber): boolean {
 /** Whether one plain whole number's text is above another's: the longer, or at one length the later. */
 function above(text: string, other: string): boolean {
   return text.length === other.length ? text > other : text.length > other.length;
+}
+
+/** The `min_cell_count` of either side of what a draft changes of disclosure (D468). */
+type CountChange = Boxed<components["schemas"]["CellCountChange"]>;
+
+/** What becomes of the declared `min_cell_count` from one side to the other (D467): the `same`, or `none` on
+ * either; `off`, none after; `on`, none before; or it `moves`, up or down, of which one thing is said. `null` where
+ * one of the two is written as no plain whole number: fail closed, nothing is said of it. */
+export function movedOf({ before, after }: CountChange): "same" | "none" | "off" | "on" | "moves" | null {
+  const [was, now] = [before, after].map((count) => (count === null ? null : textOf(count)));
+  if ([was, now].some((text) => typeof text === "string" && !WHOLE.test(text))) {
+    return null;
+  }
+  if (typeof was !== "string" || typeof now !== "string") {
+    return typeof was === "string" ? "off" : typeof now === "string" ? "on" : "none";
+  }
+  return was === now ? "same" : "moves";
 }
 
 /** The place of a reason in the `Reason` vocabulary's order; after them all for another key. */

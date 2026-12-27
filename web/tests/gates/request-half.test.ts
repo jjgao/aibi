@@ -51,7 +51,8 @@
  *     error by its import; a dynamic import in `src/api/` is a lint error; `idAt` takes a position's
  *     name, so a member that hands it a feed of its own (round 4's Y1) does not compile.
  * (h) **`provenance.ts` is held exactly** (m14 of round 4): its exports are `FEEDS`, `idAt`,
- *     `TEXT_FEEDS`, `DIGEST_FORM`, `digestAt`, `askedAt`, `nodesAt`, `pathsOf`, `recorder` and `sameId`
+ *     `TEXT_FEEDS`, `DIGEST_FORM`, `digestAt`, `askedAt`, `nodesAt`, `pathsOf`, `recorder`, `sameId`, and an
+ *     upload's (D473): `UPLOAD_FEEDS`, `UPLOAD_FORM`, `extensionOf` and `uploadAt`
  *     (and their types), its imports are the ones listed, `textOf` and `requestId` are each called once, inside
  *     `idIn`, which `idAt` and `sameId` (which gives a boolean, D464) alone call, and `originOf` once inside
  *     `fedBy` and once inside `askedAt` (a wrapper beside them, round 4's P1, fails). (d) names every spelling a module is imported by (`./box`, `./box.ts`,
@@ -111,6 +112,7 @@ export const PINNED: Readonly<Record<string, string>> = {
   open: "(state: JsonOut) => Promise<WriteOutcome>",
   preview: "(proposal: JsonOut) => Promise<Outcome>",
   acceptProposal: "(preview: JsonOut) => Promise<WriteOutcome>",
+  importUploaded: "(uploaded: JsonOut) => Promise<ImportOutcome>",
   queueAt: "(label: JsonOut) => Promise<Outcome>",
 };
 
@@ -211,13 +213,13 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(22);
+    expect(members).toBe(25);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
     // The operator screens' seam's seven (D462, D465, D467): its six reads and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "prepareAccept", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(42);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "prepareAccept", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(46);
     expect(Object.keys(PINS).sort()).toEqual([
       "createCurator(#0)",
       "createCurator(#1)",
@@ -230,16 +232,20 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.changes(#0)",
       "operator.discard(#0)",
       "operator.held(#0)",
+      "operator.importUploaded(#0)",
       "operator.install(#0)",
       "operator.open(#0)",
       "operator.preview(#0)",
       "operator.queueAt(#0)",
+      "operator.refuses(#0)",
       "operator.rejectProposal(#0)",
       "operator.subscribe(#0)",
       "operator.takeOver(#0)",
       "operator.unlock(#2)",
+      "operator.upload(#0)",
       "prepareAccept(#0)",
       "prepareDiscard(#0)",
+      "prepareImport(#0)",
       "prepareOpen(#0)",
       "prepareReject(#0)",
       "prepareReject(#1)",
@@ -291,6 +297,9 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     ["an extra draft parameter on preview", "  readonly preview: (proposal: JsonOut) => Promise<Outcome>;", "  readonly preview: (proposal: JsonOut, draft?: string) => Promise<Outcome>;"],
     ["an extra dataset parameter on takeOver", "  readonly takeOver: (session: JsonOut) => Promise<WriteOutcome>;", "  readonly takeOver: (session: JsonOut, dataset?: string) => Promise<WriteOutcome>;"],
     ["an extra digest parameter on discard", "  readonly discard: (listing: JsonOut) => Promise<WriteOutcome>;", "  readonly discard: (listing: JsonOut, draft?: string) => Promise<WriteOutcome>;"],
+    ["an extra dataset parameter on importUploaded", "  readonly importUploaded: (uploaded: JsonOut) => Promise<ImportOutcome>;", "  readonly importUploaded: (uploaded: JsonOut, dataset?: string) => Promise<ImportOutcome>;"],
+    ["an upload that takes a decoded node beside what was chosen", "  readonly upload: (importing: Importing) => Promise<UploadOutcome>;", "  readonly upload: (importing: Importing | JsonOut) => Promise<UploadOutcome>;"],
+    ["what was chosen with a member more", "  readonly original: string;\n", "  readonly original: string;\n  readonly pack?: string;\n"],
     ["queueAt returning the answer type of exchange", "  readonly queueAt: (label: JsonOut) => Promise<Outcome>;", "  readonly queueAt: (label: JsonOut) => Promise<Outcome | string>;"],
     ["a pinned type that changes its shape (Targets gains a member)", "  readonly document: Listens;\n", "  readonly document: Listens;\n  readonly held?: unknown;\n"],
     ["a pin's place taking another type (unlock's cancel an object)", "  readonly unlock: (token: string, name: string, cancel?: AbortSignal) => Promise<Unlocked>;", "  readonly unlock: (token: string, name: string, cancel?: AbortSignal | { readonly held: unknown }) => Promise<Unlocked>;"],
@@ -760,6 +769,7 @@ describe("(d) each internal of the request half is its owner's alone (n5, m16)",
     ["numbers", "countGlyphs", "src/api/format.tsx"],
     ["numbers", "remainingOf", "src/api/format.tsx"],
     ["numbers", "isCountOf", "src/api/document.ts"],
+    ["numbers", "movedOf", "src/api/writes.ts"],
     ["text", "choiceFor", "src/api/document.ts"],
     ["text", "choiceText", "src/api/document.ts"],
     ["text", "ofTable", "src/api/document.ts"],
@@ -1056,7 +1066,7 @@ function held(text: string): { exports: string[]; imports: string[]; uses: Recor
 }
 
 const HELD = {
-  exports: ["DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "askedAt", "digestAt", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId"],
+  exports: ["DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "UPLOAD_FEEDS", "UPLOAD_FORM", "askedAt", "digestAt", "extensionOf", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId", "uploadAt"],
   imports: ["./box:ServerNumber", "./box:isServerNumber", "./box:textOf", "./ids:RequestId", "./ids:requestId", "./json:JsonOut", "./origin:Origin", "./origin:originOf", "./origin:stamp", "./route:OperationId"],
   uses: { textOf: ["<call in idIn>"], requestId: ["<call in idIn>"], originOf: ["<call in fedBy>", "<call in askedAt>"], idIn: ["<call in sameId>", "<call in sameId>", "<call in idAt>"] },
 };
@@ -1066,8 +1076,8 @@ describe("(h) provenance.ts is held exactly: its exports, its imports and its on
     expect(held(PROVENANCE_TEXT)).toEqual(HELD);
   });
 
-  it("its run-time exports are the two tables of feeds, the digests' form and eight functions, and no others", () => {
-    expect(Object.keys(provenance).sort()).toEqual(["DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "askedAt", "digestAt", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId"]);
+  it("its run-time exports are the three tables of feeds, the two forms and ten functions, and no others", () => {
+    expect(Object.keys(provenance).sort()).toEqual(["DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "UPLOAD_FEEDS", "UPLOAD_FORM", "askedAt", "digestAt", "extensionOf", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId", "uploadAt"]);
   });
 
   it("sameId compares two boxes' ids and gives a boolean, true for the same request id alone", () => {
@@ -1132,6 +1142,31 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
   it("the five positions with a feed, and the same feeds", () => {
     const fed = Object.fromEntries(Object.entries(classes.adapter_fed.from).filter(([, feed]) => feed !== null));
     expect(fed).toEqual(FEEDS);
+  });
+
+  it("an upload's name has one feed (D473): every place of the document that has its form is the import's source or the upload's answer, and the form is the document's", () => {
+    const document = JSON.parse(readFileSync(path.join(WEB, "../schemas/openapi.json"), "utf8")) as unknown;
+    const name = `${"0123456789abcdef".repeat(4)}.csv`;
+    const found: string[] = [];
+    const forms = new Set<string>();
+    const walk = (node: unknown, at: readonly string[]): void => {
+      if (typeof node !== "object" || node === null) {
+        return;
+      }
+      const pattern = (node as { readonly pattern?: unknown }).pattern;
+      if (typeof pattern === "string" && new RegExp(pattern, "u").test(name) && !new RegExp(pattern, "u").test("orchard") && pattern.includes("csv")) {
+        found.push(at.filter((part) => part !== "properties").slice(-2).join("."));
+        forms.add(pattern);
+      }
+      for (const [key, value] of Object.entries(node)) {
+        walk(value, [...at, key]);
+      }
+    };
+    walk(document, []);
+    expect(found.sort()).toEqual(["UploadSource.upload", "Uploaded.upload"]);
+    expect([...forms]).toEqual([provenance.UPLOAD_FORM.source]);
+    // The one position a request takes one at, from the one member that gives one, of the operation that answers it.
+    expect(provenance.UPLOAD_FEEDS).toEqual({ "UploadSource.upload": { operation: "upload", path: "", read: "upload" } });
   });
 
   it("the nine digests with a feed, and the same feeds; a position without one says why, and until when", () => {

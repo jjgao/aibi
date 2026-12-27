@@ -21,7 +21,7 @@ names the connection and the variable, never the URL.
 (``snapshot.read_snapshot``, under ``reader_memory``, ``reader_seconds`` and ``decoded_bytes``)
 and describes it as the file importer describes its tables: ids normalised from the tables' and
 columns' names, the *k*-th occurrence of a column's name keeping its id on a re-import, and a table
-the id of what it was read from where the release before has several of its name (D238), each table
+the id of its rows, first, where the release before has several of its name (D238), each table
 a typed raw snapshot named by its id, and the proposals of ``infer`` (D227–D229). What the
 database declares is ``imported`` (D307): a column type DuckDB reads as Arrow (as a Parquet file's
 is, D227; SQLite declares none a cell keeps), a table's and a column's comment as its

@@ -229,6 +229,11 @@ PROPOSAL_BYTES = "proposal_bytes"
 """Bytes of one proposal's value, in RFC 8785 form (D248)."""
 CHANGE_EDITS = "change_edits"
 """Edits in one change to a draft (D245)."""
+GIVEN_UP = "given_up"
+"""Tables that one re-import names as given up (D472)."""
+IMPORTERS = "importers"
+"""Importers that the entries of one release name, in the read of what a re-import would replace
+(D472)."""
 QUEUE_ITEMS = "queue_items"
 """Items of one curation queue (D250)."""
 QUEUE_BYTES = "queue_bytes"
@@ -285,6 +290,14 @@ PUBLISHED_CHANGES_BYTES = 2 * 2**20
 PUBLISHED_SKIPPED_BYTES = 2**19
 """Bytes of the proposals the proposers' run skipped, a comma counted for each, in every answer that
 gives them (D470)."""
+MAX_GIVEN_UP = MAX_QUEUE_ITEMS
+"""Tables that one re-import names as given up (D472)."""
+MAX_REPLACED_IMPORTERS = 100
+"""Importers in the read of what a re-import would replace: more are refused and never cut, since a
+name left out could be the one that says who read the dataset (D472)."""
+REPLACES_TABLES_BYTES = 4 * 2**20
+"""Bytes of the tables in the read of what a re-import would replace, a comma counted for each: at
+most ``MAX_QUEUE_ITEMS`` of them besides, and how many it leaves out is said (D472)."""
 
 REQUEST_BYTES = "request_bytes"
 """Bytes of one request body over HTTP; an upload's are bounded by ``import_bytes`` instead
@@ -498,8 +511,10 @@ __all__ = [
     "ENTRIES",
     "EXPANSION_VALUES",
     "EXTENSION_STEPS",
+    "GIVEN_UP",
     "GRID_TIMES",
     "IDENTIFIER_CHARACTERS",
+    "IMPORTERS",
     "IMPORT_BYTES",
     "IMPORT_CELLS",
     "IMPORT_TABLES",
@@ -528,6 +543,7 @@ __all__ = [
     "MAX_DEPTH",
     "MAX_DOCUMENT_BYTES",
     "MAX_ENTRIES",
+    "MAX_GIVEN_UP",
     "MAX_GRID",
     "MAX_IDENTIFIER",
     "MAX_INPUT_CELLS",
@@ -558,6 +574,7 @@ __all__ = [
     "MAX_QUEUE_BYTES",
     "MAX_QUEUE_ITEMS",
     "MAX_REFUSALS",
+    "MAX_REPLACED_IMPORTERS",
     "MAX_RESULT_CHARACTERS",
     "MAX_RESULT_VALUES",
     "MAX_SERVED_BYTES",
@@ -607,6 +624,7 @@ __all__ = [
     "READER_WORKERS",
     "REFERENCE_CHARACTERS",
     "REFUSALS",
+    "REPLACES_TABLES_BYTES",
     "REQUEST_BYTES",
     "RESULT_CHARACTERS",
     "RESULT_VALUES",

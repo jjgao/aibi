@@ -132,7 +132,7 @@ test.describe("the operator client, driven by the harness", () => {
     test.skip(bundle !== "e2e", "the harness is in the end-to-end build alone");
   });
 
-  test("reads, opens, changes and publishes a session; the handle only in the bodies; every answer decoded", async ({ page, context, origin, watcher }) => {
+  test("reads, opens and changes a session, whose publish without a state is refused and whose discard ends it; the handle only in the bodies; every answer decoded", async ({ page, context, origin, watcher }) => {
     const token = curatorToken();
     const consoled = consoleOf(page);
     const recorded = record(context);
@@ -144,7 +144,8 @@ test.describe("the operator client, driven by the harness", () => {
       }
     });
     const base = "/operator/datasets/flow";
-    expectOperator(watcher, origin, [], ["/operator/datasets", base, `${base}/queue`, `${base}/session/open`, `${base}/session/change`, `${base}/session/publish`]);
+    expectOperator(watcher, origin, [[`${base}/session/publish`, 422]], ["/operator/datasets", base, `${base}/queue`, `${base}/session/open`, `${base}/session/change`, `${base}/session/discard`]);
+    listings(watcher, context);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await unlocked(page);
@@ -156,21 +157,28 @@ test.describe("the operator client, driven by the harness", () => {
     expect(await held(page)).toBe("yes");
     expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "answer", status: "200" });
     expect(await held(page)).toBe("yes");
-    const published = await run(page, "publish");
-    expect(published).toMatchObject({ kind: "answer", status: "200" });
-    expect(published.decoded).toBe(String(received.length));
+    // The client names no state until a screen publishes (`act-c`), and the server refuses a browser's
+    // publish without one (D468): nothing is published and the session is held still.
+    expect(await run(page, "publish")).toMatchObject({ kind: "refused", status: "422", codes: "INVALID_VALUE" });
+    expect(await held(page)).toBe("yes");
+    const ended = await run(page, "discard");
+    expect(ended).toMatchObject({ kind: "done" });
+    expect(ended.decoded).toBe(String(received.length));
+    expect(await held(page)).toBe("no");
     const records = await recorded.all();
     checkCredentials(records, origin, token);
     const operations = records.filter((request) => new URL(request.url).pathname.startsWith("/operator/")).map((request) => `${request.method} ${new URL(request.url).pathname}`);
     // The first read of the datasets is the screens' own, the second the harness's; `held` reads the state, and so
     // does an opening, for the release it names (D467).
-    expect(operations).toEqual(["GET /operator/csrf", "GET /operator/datasets", "GET /operator/datasets", `GET ${base}`, `GET ${base}`, `GET ${base}/queue`, `GET ${base}`, `POST ${base}/session/open`, `GET ${base}`, `POST ${base}/session/change`, `GET ${base}`, `POST ${base}/session/publish`]);
+    expect(operations).toEqual(["GET /operator/csrf", "GET /operator/datasets", "GET /operator/datasets", `GET ${base}`, `GET ${base}`, `GET ${base}/queue`, `GET ${base}`, `POST ${base}/session/open`, `GET ${base}`, `POST ${base}/session/change`, `GET ${base}`, `POST ${base}/session/publish`, `GET ${base}`, `GET ${base}`, `GET ${base}/session/changes`, `POST ${base}/session/discard`, `GET ${base}`]);
     const handles = new Set(records.flatMap((request) => [...(request.body ?? "").matchAll(/ses_[A-Za-z0-9_-]{43}/gu)].map((found) => found[0])));
     expect(handles.size).toBe(1);
     const change = records.find((request) => request.url.endsWith("/session/change"));
     const parsed = JSON.parse(change?.body ?? "{}") as Record<string, unknown>;
     expect(Object.keys(parsed)).toEqual(["handle", "expected", "edits"]);
     expect(parsed["edits"]).toEqual([{ op: "confirm", descriptor: "items" }]);
+    const publish = records.find((request) => request.url.endsWith("/session/publish"));
+    expect(Object.keys(JSON.parse(publish?.body ?? "{}") as Record<string, unknown>)).toEqual(["handle", "expected"]);
     await noSecrets(page, consoled, [token, ...handles, ...records.flatMap((request) => request.headers["aibi-csrf"] ?? [])]);
     watcher.clean();
   });
@@ -348,12 +356,15 @@ test.describe("the operator client, driven by the harness", () => {
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    const cases: readonly (readonly [string, (call: number) => string | null, number, number, string])[] = [
-      ["CSRF_REQUIRED once, then the server", (call) => (call === 1 ? "CSRF_REQUIRED" : null), 2, 1, "UNKNOWN_RELEASE"],
-      ["CSRF_REQUIRED every time", () => "CSRF_REQUIRED", 2, 1, "CSRF_REQUIRED"],
-      ["ORIGIN_NOT_ALLOWED", () => "ORIGIN_NOT_ALLOWED", 1, 0, "ORIGIN_NOT_ALLOWED"],
+    // After CSRF_REQUIRED another process answers than the one the page unlocked with: a refusal of the second
+    // sending says nothing of the first (D477).
+    const unknown = { kind: "unknown", reason: "repeated" };
+    const cases: readonly (readonly [string, (call: number) => string | null, number, number, Readonly<Record<string, string>>])[] = [
+      ["CSRF_REQUIRED once, then the server, which refuses it", (call) => (call === 1 ? "CSRF_REQUIRED" : null), 2, 1, unknown],
+      ["CSRF_REQUIRED every time", () => "CSRF_REQUIRED", 2, 1, unknown],
+      ["ORIGIN_NOT_ALLOWED", () => "ORIGIN_NOT_ALLOWED", 1, 0, { kind: "refused", codes: "ORIGIN_NOT_ALLOWED" }],
     ];
-    for (const [, answer, posts, refetches, code] of cases) {
+    for (const [, answer, posts, refetches, told] of cases) {
       let call = 0;
       await page.route(`${origin}${withdraw}`, async (route) => {
         call += 1;
@@ -362,7 +373,7 @@ test.describe("the operator client, driven by the harness", () => {
       });
       const before = (await recorded.all()).length;
       const outcome = await run(page, "withdraw", { dataset: "library", manifest });
-      expect(outcome).toMatchObject({ kind: "refused", codes: code });
+      expect(outcome).toMatchObject(told);
       const sent = (await recorded.all()).slice(before);
       const bodies = sent.filter((request) => request.url.endsWith(withdraw)).map((request) => request.body);
       expect(bodies).toEqual(Array.from({ length: posts }, () => JSON.stringify({ release: manifest })));

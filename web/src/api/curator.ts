@@ -24,8 +24,8 @@
  * has taken the session over since is not known here: the server refuses the next write then.
  *
  * **The clock (D465).** A turn is counted at the end of each write that may have changed something (every
- * one but those that never left or were refused for their CSRF token or their own 401), in the step that
- * settles it. A request carries the turn at which it leaves, which `send` stamps on its answer's nodes, so
+ * one but those that never left or were refused by their own 401 or their own `token_failures`), in the step
+ * that settles it. A request carries the turn at which it leaves, which `send` stamps on its answer's nodes, so
  * `behind` can say of one whether a write to its dataset ended after it was asked for, or is out.
  *
  * **The epoch.** Each lock, forget and unlock starts an epoch: it aborts every request in flight
@@ -51,13 +51,33 @@
  * ever sent again; a `CONFLICT` or `NO_SESSION` answer to a change, publish or discard drops that
  * dataset's hold (a stale handle and a stale `expected` are both `CONFLICT`, which only the
  * message tells apart). Every decision reads the status, a refusal's `code` or its `limit.name`,
- * never its message. A request whose outcome is unknown (`client.ts`'s `Unknown`, or `stale`) is
- * never sent again by the client.
+ * never its message. A request whose outcome is unknown (`Lost`) is never sent again by the client.
+ *
+ * **A write that arrives more than once (D477).** A browser, or a proxy, sends one request again by itself, and the
+ * page is given the last answer alone. Two rules keep a write that may have been made from being told as
+ * refused, each decided here once, for every member that writes, as the unknown outcome `repeated`:
+ * - a 409 whose refusals name `ALREADY_SENT`: the server did not run this one, and what became of the first
+ *   is not said (`perform`);
+ * - after `CSRF_REQUIRED` to a write, another process answers than the one the page unlocked with, and it
+ *   does not know what the first process was sent. So the write sent once more is done if its answer says so,
+ *   and nothing is known after any refusal of it, a lock before it or a CSRF token that could not be fetched
+ *   (`write`). It costs a needless "unknown" for one refused write after a restart. A read and a
+ *   preview change nothing, and keep the answer they are given.
  *
  * **The requests.** Typed per operation, and none takes a number from its caller (D423, D425):
  * `change` takes the three edits that carry no number (`remove`, `confirm`, `remove_descriptor`),
  * checked again at run time, member by member, and rebuilt; `withdraw` takes a release's manifest,
- * never its label. Upload and erase are not wired.
+ * never its label. Erase is not wired.
+ *
+ * **An import (D473)** is two requests, each a member of its own. `upload` sends a chosen `File` to a dataset's
+ * upload area, once for one `Importing`, after it fetched a CSRF token, so that a token the server drew anew does
+ * not cost the file twice; `importUploaded` takes the root node of that answer and nothing else, once, and sends
+ * the import of it. The import carries an attempt id and the upload none, since a repeat of it stores the same bytes
+ * under the same name (D477). The upload's name is read from that node (`uploadAt`), in the era it was given in, so an import
+ * never leaves after a lock, a new unlock included. The names that go with it are the ones `upload` was given,
+ * kept here beside the node. The body has an upload's source, the file's name and, where a person gave one, the
+ * release's: never `pack`, a path or a connection. An upload changes nothing that a read shows, so it is no turn of the
+ * clock; an import is.
  *
  * **The ones that send an id or a digest back, by provenance (D425, D465, D467).** `open`, `takeOver`,
  * `rejectProposal`, `preview`, `acceptProposal`, `queueAt`, `changes` and `discard` each take one decoded node,
@@ -84,7 +104,8 @@
  * **What a write a screen sends answers (D464, D465).** `rejectProposal`, `open`, `takeOver`, `discard` and
  * `acceptProposal` give a
  * `WriteOutcome`, whose words say what is known of the write itself and never of the client alone: `done`,
- * `refused`, `unknown` (`verdict.ts` judges the answer), `not-made`, `unsent`. No body of one is given.
+ * `refused`, `unknown` (`verdict.ts` judges the answer), `not-made`, `unsent`. No body of one is given. An import's
+ * `done` gives besides the release it published, boxed by the walk; an upload's its answer's node (D473).
  * Each sends its node once at most in an era (`spent`): one more attempt needs a node of a later read. The
  * other writes keep `Outcome`, and no screen reaches them until the PR that shows what they do gives them
  * this one (D464's split of M5.5-act): `change` with M5.5-act-b4,
@@ -94,14 +115,14 @@
  * (`recordedAs`): a `Whole`, made by `text.tsx`'s `wholeName`, dropped at a lock with the token.
  */
 import { isServerNumber } from "./box";
-import { type BodyArgument, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM, type Unknown } from "./client";
+import { type Carried, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM, type Unknown } from "./client";
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
-import { askedAt, DIGEST_FORM, digestAt, idAt, latestOf, sameId } from "./provenance";
+import { askedAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, sameId, uploadAt } from "./provenance";
 import type { OperationId, Route } from "./route";
-import { kindOf, type Whole, wholeName } from "./text";
-import { type Hold, holdOf, UNKNOWN, type Verdict, verdictOf, type Written } from "./verdict";
+import { idOfAddress, kindOf, type Whole, wholeName } from "./text";
+import { type Hold, holdOf, type Published, publishedOf, UNKNOWN, type Verdict, verdictOf, type Written } from "./verdict";
 
 type Schemas = components["schemas"];
 
@@ -119,6 +140,10 @@ export const NAME_LIMIT = 200;
 /** The most edits a change carries (the server's `MAX_CHANGE_EDITS`). */
 export const EDIT_LIMIT = 256;
 
+/** The longest name an import carries, the file's or the release's, in code points (the server's
+ * `ImportRequest`). */
+export const IMPORT_NAME_LIMIT = 4096;
+
 /** The trusted input events that are activity. */
 export const ACTIVITY_EVENTS = Object.freeze(["keydown", "pointerdown", "wheel", "touchstart"] as const);
 
@@ -134,6 +159,15 @@ export type LockReason = "start" | "forgotten" | "idle" | "token" | "failures" |
  * with no session held, or an opening where one is open; `busy`: a preview while another is out (D467). */
 export type Invalid = "token" | "name" | "dataset" | "manifest" | "edits" | "session" | "busy" | "node" | "origin" | "stale" | "member" | "id";
 
+/** Why the outcome of a request is not known: `client.ts`'s `Unknown`; `stale`, its answer came in a later
+ * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477). */
+export type Lost = Unknown | "stale" | "repeated";
+
+/** What the client refuses of an import before it sends anything (D473): `dataset`, an id not in its form;
+ * `extension`, a file whose name ends in no format the server reads; `empty`, one of no bytes; `original`, `label`:
+ * the file's name or the release's is one the server would refuse. */
+export type NotImportable = "dataset" | "extension" | "empty" | "original" | "label";
+
 /** An operation's outcome. `answer`: a 2xx and its decoded body; `refused`: any other status, with its refusals' codes, its body (for the screens'
  * words) and its `Retry-After` in whole seconds or `null` (D462); `locked`: the client is locked (nothing was sent, or the answer locked it); `unknown`:
  * the request may have reached the server and what it did is not known; `invalid`: refused
@@ -142,27 +176,45 @@ export type Outcome =
   | { readonly kind: "answer"; readonly status: number; readonly body: JsonOut }
   | { readonly kind: "refused"; readonly status: number; readonly codes: readonly string[]; readonly body: JsonOut; readonly retryAfter: number | null }
   | { readonly kind: "locked"; readonly reason: LockReason }
-  | { readonly kind: "unknown"; readonly reason: Unknown | "stale" }
+  | { readonly kind: "unknown"; readonly reason: Lost }
   | { readonly kind: "invalid"; readonly what: Invalid };
 
 /** What is known of a write a screen sent (D464, D465): what its answer says (`verdict.ts`: `done`,
  * `refused` or `unknown`), and nothing of its body but a refusal's own words. `unknown` too where no answer
- * came in time (a lost, late, cut or oversized one, a lock while it was out); `not-made`: it reached the server and was refused before
- * anything ran (`token`, its own 401; `failures`, too many refused tokens; `csrf`, its CSRF token was
- * refused and no other was fetched); `unsent`: nothing left the page (the client locked, a node sent once
+ * came in time (a lost, late, cut or oversized one, a lock while it was out) and where it may have arrived twice
+ * (`Lost`, D477); `not-made`: it reached the server and was refused before anything ran, which locked the client
+ * (`token`, its own 401; `failures`, too many refused tokens); `unsent`: nothing left the page (the client locked, a node sent once
  * already, one the client refuses, a discard or an accept of a session or a draft it does not hold, or one
  * whose node was asked for before a write ended). */
 export type WriteOutcome =
   | Verdict
-  | { readonly kind: "not-made"; readonly why: "token" | "failures" | "csrf" }
-  | { readonly kind: "unsent"; readonly why: "locked" | "spent" | "not-held" | "behind" | Invalid };
+  | { readonly kind: "not-made"; readonly why: "token" | "failures" }
+  | { readonly kind: "unsent"; readonly why: "locked" | "spent" | "not-held" | "behind" | Invalid | NotImportable };
+
+/** What an import is of (D473): the dataset it makes, the file, the name the server is given for the file (its table
+ * is named after it, and it is public) and the release's name, `null` where a person gave none. The file's own name says
+ * the format alone, by its extension. */
+export interface Importing {
+  readonly dataset: string;
+  readonly file: File;
+  readonly original: string;
+  readonly name: string | null;
+}
+
+/** What is known of an upload: a write's outcome, and once it is done the root node of its answer, which
+ * `importUploaded` takes; `changed`: the server has as many bytes, and the browser no longer reads the file it was
+ * given (`stillReads`), so that they may be of two versions of it. Whatever it is, nothing was imported. */
+export type UploadOutcome = Exclude<WriteOutcome, { readonly kind: "done" }> | { readonly kind: "changed" } | { readonly kind: "done"; readonly uploaded: JsonOut };
+
+/** What is known of an import: a write's outcome, and once it is done the release it published, boxed. */
+export type ImportOutcome = Exclude<WriteOutcome, { readonly kind: "done" }> | { readonly kind: "done"; readonly published: Published };
 
 /** An unlock's outcome: unlocked, or why not (the CSRF answer is never given). */
 export type Unlocked =
   | { readonly kind: "unlocked" }
   | { readonly kind: "refused"; readonly status: number; readonly codes: readonly string[] }
   | { readonly kind: "locked"; readonly reason: LockReason }
-  | { readonly kind: "unknown"; readonly reason: Unknown | "stale" }
+  | { readonly kind: "unknown"; readonly reason: Lost }
   | { readonly kind: "invalid"; readonly what: Invalid };
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
@@ -288,12 +340,12 @@ export function unquote(text: string): string {
   return out + decoder.decode(unquotedBytes(ascii));
 }
 
-/** Whether a text holds a token's or a handle's shape standing alone, as written or
- * percent-decoded up to three times (the server's `holds_secret`). */
-function holdsSecret(text: string): boolean {
+/** Whether a text is one that `found` finds, as written or percent-decoded up to three times (the server's
+ * `_decodings`). */
+function decodedHolds(text: string, found: (value: string) => boolean): boolean {
   let value = text;
   for (let step = 0; step <= SECRET_DECODINGS; step += 1) {
-    if (SECRET_ALONE.test(value)) {
+    if (found(value)) {
       return true;
     }
     const decoded = unquote(value);
@@ -303,6 +355,61 @@ function holdsSecret(text: string): boolean {
     value = decoded;
   }
   return false;
+}
+
+/** Whether a text holds a token's or a handle's shape standing alone (the server's `holds_secret`). */
+const holdsSecret = (text: string): boolean => decodedHolds(text, (value) => SECRET_ALONE.test(value));
+
+/** Whether a name an import carries is one the server takes: 1 to 4,096 code points, no lone surrogate and no
+ * noncharacter (its `is_text`), no secret's shape, and not the token held, inside a longer word either (its
+ * `holds_token_of`). Anything else, a line feed or a bidi control, it takes as it is. */
+function validImportName(name: string, token: string | null): boolean {
+  const { length } = Array.from(name);
+  return (
+    length >= 1 &&
+    length <= IMPORT_NAME_LIMIT &&
+    !/[\p{Surrogate}\p{Noncharacter_Code_Point}]/u.test(name) &&
+    !holdsSecret(name) &&
+    (token === null || !decodedHolds(name, (value) => value.includes(token)))
+  );
+}
+
+/** The name with the file's extension after it, where it does not end so: the server names the file's table after the
+ * name less its last ending, puts the extension there and bounds that too. This is never shorter than that. */
+const withExtension = (original: string, extension: string): string => (original.toLowerCase().endsWith(`.${extension}`) ? original : `${original}.${extension}`);
+
+/** What of an import the client refuses before it sends anything, or `null`: a gigabyte is not sent for a name that
+ * the server refuses afterwards. `token` is the one held, if any. */
+function refusedOf({ dataset, file, original, name }: Importing, token: string | null): NotImportable | null {
+  if (idOfAddress(dataset) === null) {
+    return "dataset";
+  }
+  const extension = extensionOf(file.name);
+  if (extension === null) {
+    return "extension";
+  }
+  if (file.size === 0) {
+    return "empty";
+  }
+  if (!validImportName(original, token) || !validImportName(withExtension(original, extension), token)) {
+    return "original";
+  }
+  return name === null || validImportName(name, token) ? null : "label";
+}
+
+/** Whether the browser still reads the file as it was chosen, asked by a byte of it; `false` too once `signal` has
+ * ended the wait. The browser compares the file's time with the one it had when it was chosen each time it opens it,
+ * and not while it reads it, so that a file overwritten in place while it was sent has been read as a mixture of its
+ * two versions, of the size it had, and is told apart only by opening it once more. Not one whose time did not move: it was put back, or a program wrote
+ * through a memory map. */
+async function stillReads(file: File, signal: AbortSignal): Promise<boolean> {
+  const ended = new Promise<boolean>((resolve) => {
+    signal.addEventListener("abort", () => {
+      resolve(false);
+    });
+  });
+  const read = file.slice(0, 1).arrayBuffer();
+  return !signal.aborted && Promise.race([ended, read.then(() => true, () => false)]);
 }
 
 /** Whether a name is one the server accepts (`valid_name`): 1 to 200 code points, none
@@ -478,15 +585,22 @@ const LOST: readonly (string | null)[] = ["CONFLICT", "NO_SESSION"];
 
 /** What `perform` gives for each way a request can end, each made in the step of the epoch check. */
 interface Ends<Given> {
-  /** An answer, of this epoch: the one place an operation writes to the closure. */
-  readonly answered: (sent: Exclude<Sent, { readonly kind: "unknown" }>) => Given;
-  /** No answer, or one of an earlier epoch. */
-  readonly unknown: (reason: Unknown | "stale") => Given;
+  /** An answer, of this epoch: the one place an operation writes to the closure. `again`: it is to the
+   * request sent once more after `CSRF_REQUIRED`. */
+  readonly answered: (sent: Exclude<Sent, { readonly kind: "unknown" }>, again: boolean) => Given;
+  /** No answer, one of an earlier epoch, or that the write came before. */
+  readonly unknown: (reason: Lost) => Given;
   /** Locked before anything was sent. */
   readonly locked: (reason: LockReason) => Given;
   /** The CSRF token was refused and no other was fetched: why. */
   readonly unfetched: (outcome: Outcome) => Given;
+  /** A write's refusal of the request sent again: nothing is known of it, yet it still says what it says of
+   * the hold (D423, D465). */
+  readonly refusedAgain?: Commit;
 }
+
+/** The ends of a write: a CSRF token that was not fetched is an unknown outcome (`write`). */
+type WriteEnds<Given> = Omit<Ends<Given>, "unfetched">;
 
 /** The operator's client. Every member is a read-only property, and the object is frozen
  * (`createCurator`): a member a caller could write is a place the caller hands the client a value,
@@ -539,6 +653,15 @@ export interface Curator {
   /** Accept a proposal into the session this client holds (D467): `preview` is what `preview` gave, once in an
    * era, of the session and the draft held. */
   readonly acceptProposal: (preview: JsonOut) => Promise<WriteOutcome>;
+  /** What the client would refuse of an import before it sends anything, `null` for nothing (D473): `upload` asks the
+   * same. */
+  readonly refuses: (importing: Importing) => NotImportable | null;
+  /** Send a file to a dataset's upload area, the first half of an import (D473), once for one `Importing` in an
+   * era: `uploaded` is what `importUploaded` takes. */
+  readonly upload: (importing: Importing) => Promise<UploadOutcome>;
+  /** Import what was uploaded, publishing a release of the dataset (D473): `uploaded` is the `uploaded` of an
+   * `upload` of this era, once. Its request leaves in the step that calls this, or not at all. */
+  readonly importUploaded: (uploaded: JsonOut) => Promise<ImportOutcome>;
   /** Read the queue as of a release: an element of a dataset state's `labels` this client read. */
   readonly queueAt: (label: JsonOut) => Promise<Outcome>;
   /** The operator's name as it was typed at the unlock, to be shown whole before a write that records it
@@ -557,6 +680,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   let era: object = Object.freeze({});
   // The nodes a write was sent with in this era: each once.
   let spent = new WeakSet();
+  // The names each upload of this era was sent with, by its answer's node.
+  let uploads = new WeakMap<object, Pick<Importing, "original" | "name">>();
   // The preview that is out in this era, by a mark of its own.
   let previewing: object | null = null;
   // The clock (module docstring): the turn, each write that is out, and the turn of the last end of a write
@@ -583,6 +708,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     epoch += 1;
     era = Object.freeze({});
     spent = new WeakSet();
+    uploads = new WeakMap();
     previewing = null;
     controller.abort();
     controller = new AbortController();
@@ -657,15 +783,14 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       unknown: (reason) => ({ kind: "unknown", reason }),
       locked: (reason) => ({ kind: "locked", reason }),
       unfetched: (outcome) => outcome,
+      refusedAgain: commit,
     };
   }
 
   /** The ends of a write a screen sent (D464, D465): `settled` decides the locks (its own 401, its own
    * `token_failures`), `verdictOf` the rest, and `commit` is what the verdict makes of the hold, given the
-   * answer's body, in the same step; a write of an earlier epoch commits nothing. After `CSRF_REQUIRED` the
-   * first request was refused before anything ran, and the second was never sent: whatever stopped it, the
-   * write was not made. */
-  function written(write: Written, commit: (verdict: Verdict, body: JsonOut) => void): Ends<WriteOutcome> {
+   * answer's body, in the same step; a write of an earlier epoch commits nothing. */
+  function written(write: Written, commit: (verdict: Verdict, body: JsonOut) => void): WriteEnds<WriteOutcome> {
     const at = epoch;
     return {
       answered: (sent) => {
@@ -684,13 +809,24 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         return UNKNOWN;
       },
       locked: () => ({ kind: "unsent", why: "locked" }),
-      unfetched: (outcome) => ({ kind: "not-made", why: outcome.kind === "locked" && (outcome.reason === "token" || outcome.reason === "failures") ? outcome.reason : "csrf" }),
     };
   }
 
+  /** An upload whose CSRF token was not fetched, before it was sent or once the server refused the one it had: it made
+   * nothing, so what stopped it is told, as the upload's own answer would be (D473). */
+  function unfetchedUpload(write: Written, stopped: Outcome): Exclude<WriteOutcome, { readonly kind: "done" }> {
+    if (stopped.kind === "locked" && (stopped.reason === "token" || stopped.reason === "failures")) {
+      return { kind: "not-made", why: stopped.reason };
+    }
+    const verdict = stopped.kind === "refused" ? verdictOf(write, stopped.status, stopped.body, stopped.retryAfter) : UNKNOWN;
+    return verdict.kind === "done" ? { kind: "unknown" } : verdict;
+  }
+
   /** `perform`, for a write (module docstring, the clock): it is out until its end, and its end is a turn
-   * where it may have changed something, both in the step that settles it. */
-  async function write<O extends OperationId, Given extends { readonly kind: string }>(route: Route<O>, dataset: string, ends: Ends<Given>, ...given: BodyArgument<O>): Promise<Given> {
+   * where it may have changed something, both in the step that settles it. Sent once more after `CSRF_REQUIRED`,
+   * only its being done is known (module docstring, D477): a refusal still locks where one does (`settled`), and
+   * a change's or a publish's `CONFLICT` or `NO_SESSION` still drops the hold. */
+  async function write<O extends OperationId, Given extends { readonly kind: string }>(route: Route<O>, dataset: string, ends: WriteEnds<Given>, ...given: Carried<O>): Promise<Given> {
     const mark = Object.freeze({ dataset });
     const end = (found: Given, changed: boolean): Given => {
       outs.delete(mark);
@@ -708,13 +844,19 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       return await perform(
         route,
         {
-          answered: (sent) => {
-            const found = ends.answered(sent);
+          answered: (sent, again) => {
+            if (again && (sent.kind === "unauthorized" || sent.answer.status < 200 || sent.answer.status > 299)) {
+              // Called first: it locks, with or without a hold to see to.
+              const refused = settled(sent);
+              ends.refusedAgain?.(refused);
+              return end(ends.unknown("repeated"), true);
+            }
+            const found = ends.answered(sent, again);
             return end(found, found.kind !== "locked" && found.kind !== "not-made");
           },
           unknown: (reason) => end(ends.unknown(reason), true),
           locked: (reason) => end(ends.locked(reason), false),
-          unfetched: (outcome) => end(ends.unfetched(outcome), false),
+          unfetched: (outcome) => end(ends.unknown(outcome.kind === "unknown" ? outcome.reason : "repeated"), true),
         },
         ...given,
       );
@@ -756,11 +898,12 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   }
 
   /** Send an operation's request while unlocked and not idle; on `CSRF_REQUIRED`, fetch the CSRF
-   * token again and send it once more. An answer of an earlier epoch is dropped, unread. Every
+   * token again and send it once more, under another attempt id. An answer of an earlier epoch is dropped,
+   * unread, and `ALREADY_SENT` says that nothing is known (module docstring, D477). Every
    * other answer goes through `ends.answered` in the same step as the epoch check (no `await` between
    * them), and that is the one place an operation writes to the closure (a handle, a draft),
    * so that no lock can come between the check and the write. */
-  async function perform<O extends OperationId, Given>(route: Route<O>, ends: Ends<Given>, ...given: BodyArgument<O>): Promise<Given> {
+  async function perform<O extends OperationId, Given>(route: Route<O>, ends: Ends<Given>, ...given: Carried<O>): Promise<Given> {
     const found = held;
     if (found === null || checkIdle()) {
       return ends.locked(current.reason ?? "start");
@@ -776,8 +919,11 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (sent.kind === "unknown") {
         return ends.unknown(sent.reason);
       }
+      if (sent.kind === "answer" && sent.answer.status === 409 && refusals(sent.answer.body).codes.includes("ALREADY_SENT")) {
+        return ends.unknown("repeated");
+      }
       if (attempt > 0 || sent.kind === "unauthorized" || sent.answer.status !== 403 || !refusals(sent.answer.body).codes.includes("CSRF_REQUIRED")) {
-        return ends.answered(sent);
+        return ends.answered(sent, attempt > 0);
       }
       if (checkIdle()) {
         return ends.unfetched({ kind: "locked", reason: current.reason ?? "start" });
@@ -1156,6 +1302,88 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         edits_content: edits.digest,
         edits: [{ op: "accept", proposal: found.id, content: content.digest }],
       });
+    },
+    refuses: (importing) => refusedOf(importing, held?.token ?? null),
+    async upload(importing) {
+      const refused = refusedOf(importing, held?.token ?? null);
+      if (refused !== null) {
+        return { kind: "unsent", why: refused };
+      }
+      if (spent.has(importing)) {
+        return { kind: "unsent", why: "spent" };
+      }
+      const { dataset, file, original, name } = importing;
+      const extension = extensionOf(file.name) ?? "";
+      const route = routed(() => routes.upload({ dataset }, { extension }));
+      if (route === null) {
+        return { kind: "unsent", why: "dataset" };
+      }
+      const found = held;
+      if (found === null || checkIdle()) {
+        return { kind: "unsent", why: "locked" };
+      }
+      spent.add(importing);
+      const at = epoch;
+      const { signal } = controller;
+      const fresh = await fetchCsrf(found, at, signal, (csrf) => {
+        found.csrf = csrf;
+      });
+      if (at !== epoch) {
+        return { kind: "unsent", why: "locked" };
+      }
+      const sending = { operation: "upload", dataset, extension, size: file.size } as const;
+      if (typeof fresh !== "string") {
+        return unfetchedUpload(sending, fresh);
+      }
+      const kept: { node: JsonOut } = { node: null };
+      const commit = (verdict: Verdict, body: JsonOut): void => {
+        const given = verdict.kind === "done" ? uploadAt(body, era) : "node";
+        if (typeof given !== "string") {
+          uploads.set(given.node, { original, name });
+          kept.node = given.node;
+        }
+      };
+      const outcome = await perform(route, { ...written(sending, commit), unfetched: (stopped) => unfetchedUpload(sending, stopped) }, file);
+      if (outcome.kind !== "done") {
+        return outcome;
+      }
+      const reads = await stillReads(file, signal);
+      if (at !== epoch || kept.node === null) {
+        return { kind: "unknown" };
+      }
+      return reads ? { kind: "done", uploaded: kept.node } : { kind: "changed" };
+    },
+    async importUploaded(uploaded) {
+      const found = uploadAt(uploaded, era);
+      if (typeof found === "string") {
+        return { kind: "unsent", why: found };
+      }
+      const { dataset, upload, node } = found;
+      const names = uploads.get(node);
+      if (names === undefined) {
+        return { kind: "unsent", why: "node" };
+      }
+      if (spent.has(node)) {
+        return { kind: "unsent", why: "spent" };
+      }
+      const route = routed(() => routes.import_dataset({ dataset }));
+      if (route === null) {
+        return { kind: "unsent", why: "dataset" };
+      }
+      spent.add(node);
+      const kept: { published: Published | null } = { published: null };
+      const commit = (verdict: Verdict, body: JsonOut): void => {
+        kept.published = verdict.kind === "done" ? publishedOf(body) : null;
+      };
+      const outcome = await write(route, dataset, written({ operation: "import_dataset", dataset, node }, commit), {
+        source: { upload },
+        original_name: names.original,
+        ...(names.name === null ? {} : { name: names.name }),
+      });
+      if (outcome.kind !== "done") {
+        return outcome;
+      }
+      return kept.published === null ? { kind: "unknown" } : { kind: "done", published: kept.published };
     },
     async queueAt(label) {
       const found = idAt(label, "query:release", era);

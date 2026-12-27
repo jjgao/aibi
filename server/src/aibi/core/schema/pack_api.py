@@ -217,8 +217,9 @@ class Previous:
     ``normalise_names``. One whose source can hold several tables of one name first asks
     ``ids.kept_ids``, with ``tables``, ``rows`` and what each of its tables is read from now, and
     passes its answer to ``normalise_names`` as ``kept``: ``tables`` alone gives the *k*-th table
-    of a name the *k*-th id, whichever file that was. Where the names are unique, or the ids the
-    importer's own, ``tables`` is enough."""
+    of a name the *k*-th id, whichever file that was, and in another order than before D238 was
+    amended for a name without an ASCII letter or digit, so a release that an importer made so can
+    move once. Where the names are unique, or the ids the importer's own, ``tables`` is enough."""
 
     tables: tuple[tuple[str, str], ...]
     """(original name, table id) for each table whose ``/label`` has an inference, the name

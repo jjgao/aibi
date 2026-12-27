@@ -43,8 +43,8 @@ const REFUSAL_CODES: readonly components["schemas"]["RefusalCode"][] = [
   "COHORTS_OVERLAP", "AGGREGATE_REQUIRED", "AGGREGATE_NOT_ALLOWED", "OPEN_SCOPE", "UNPARSEABLE_SOURCE", "COLUMNS_CHANGED", "UNKNOWN_RELEASE",
   "RELEASE_WITHDRAWN", "ERASURE_BLOCKED", "KEY_NULL", "KEY_NOT_UNIQUE", "CARDINALITY_VIOLATED", "DANGLING_REFERENCE", "COVERAGE_NULL",
   "COVERAGE_UNKNOWN", "OUTSIDE_RECORD_FILTER", "NOT_APPLICABLE_IN_FILTER", "PATH_NOT_CONFINED", "ARCHIVE_REFUSED", "UNSUPPORTED_FORMAT",
-  "EMPTY_SOURCE", "DATASET_BUSY", "DATASET_EXISTS", "CONFLICT", "NO_SESSION", "NO_CHANGE", "UNKNOWN_PROPOSAL", "INVALID_EXTENSION",
-  "HOST_NOT_ALLOWED", "ORIGIN_NOT_ALLOWED", "TOKEN_REQUIRED", "OPERATOR_REQUIRED", "CSRF_REQUIRED", "NOT_FOUND", "METHOD_NOT_ALLOWED",
+  "EMPTY_SOURCE", "DATASET_BUSY", "DATASET_EXISTS", "CONFLICT", "NO_SESSION", "NO_CHANGE", "PROTECTION_LOST", "UNKNOWN_PROPOSAL", "INVALID_EXTENSION",
+  "HOST_NOT_ALLOWED", "ORIGIN_NOT_ALLOWED", "TOKEN_REQUIRED", "OPERATOR_REQUIRED", "CSRF_REQUIRED", "ALREADY_SENT", "NOT_FOUND", "METHOD_NOT_ALLOWED",
   "UNSUPPORTED_MEDIA_TYPE", "LENGTH_REQUIRED", "INTERNAL_ERROR",
 ];
 
@@ -218,7 +218,7 @@ async function withSession(): Promise<Rig> {
 async function listing(client: Curator, draft = DRAFT): Promise<JsonOut> {
   routesTo["GET /operator/datasets/d"] = () => json(200, { dataset: "d", latest: 1, labels: [], session: { session: 7, base: MANIFEST, draft, opened_by: "operator:Ada" } });
   routesTo[`GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(draft)}`] = () =>
-    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false });
+    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false, withdrawn: false });
   const state = await client.dataset("d");
   const session = state.kind === "answer" && typeof state.body === "object" && state.body !== null && "session" in state.body ? ((state.body as { readonly session: JsonOut }).session) : null;
   const found = await client.changes(session);
@@ -327,7 +327,7 @@ describe("unlock", () => {
 });
 
 describe("what each operation sends, and where", () => {
-  it("sends each operation to its route with the token, the name and the CSRF token, and its body alone", async () => {
+  it("sends each operation to its route with the token, the name and the CSRF token, a write's attempt id, and its body alone", async () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
     routesTo["POST /operator/datasets/d/session/publish"] = () => json(200, { dataset: "d", label: 2 });
@@ -356,7 +356,7 @@ describe("what each operation sends, and where", () => {
         authorization: `Bearer ${TOKEN}`,
         "aibi-operator": NAME_HEADER,
         "aibi-csrf": CSRF,
-        ...(request.method === "POST" ? { "content-type": "application/json" } : {}),
+        ...(request.method === "POST" ? { "content-type": "application/json", "aibi-attempt": expect.stringMatching(/^[A-Za-z0-9_-]{43}$/u) as unknown } : {}),
       });
       expect([request.credentials, request.redirect, request.cache]).toEqual(["omit", "error", "no-store"]);
     }
@@ -464,6 +464,23 @@ describe("the handle rules", () => {
         expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "invalid", what: "session" });
         expect(sent).toEqual([]);
       }
+    }
+  });
+
+  // Every operation that sends a session's handle. The first answer to each is the case above.
+  it.each(["change", "publish", "discard"] as const)("%s: a CONFLICT or NO_SESSION to the request sent again after CSRF_REQUIRED drops the handle too, and nothing is known (D423, D465, D477)", async (operation) => {
+    for (const [code, dropped] of [["CONFLICT", true], ["NO_SESSION", true], ["DATASET_BUSY", false]] as const) {
+      const { client } = await withSession();
+      let asked = 0;
+      routesTo[`POST /operator/datasets/d/session/${operation}`] = () => {
+        asked += 1;
+        return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : json(409, refusal(code));
+      };
+      const outcome = operation === "change" ? await client.change("d", [{ op: "confirm", descriptor: "t" }]) : operation === "publish" ? await client.publish("d") : await client.discard(await listing(client));
+      expect(asked, code).toBe(2);
+      expect(outcome, code).toMatchObject({ kind: "unknown" });
+      // A discard of which nothing is known drops the handle whatever the answer (D465).
+      expect(await holds(client, "d"), code).toBe(!(dropped || operation === "discard"));
     }
   });
 
@@ -645,13 +662,17 @@ describe("CSRF", () => {
     expect(sent[0]?.headers["aibi-csrf"]).toBe(CSRF_2);
   });
 
-  it("sends it once more only: a second CSRF_REQUIRED is the outcome", async () => {
+  it("sends it once more only: after a second CSRF_REQUIRED nothing is known of a change, and a read is refused (D477)", async () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/d/session/change"] = () => json(403, refusal("CSRF_REQUIRED"));
     sent = [];
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toMatchObject({ kind: "refused", status: 403, codes: ["CSRF_REQUIRED"] });
+    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "repeated" });
     expect(sent.map((request) => request.url)).toEqual(["/operator/datasets/d/session/change", "/operator/csrf", "/operator/datasets/d/session/change"]);
     expect(await holds(client, "d")).toBe(true);
+    routesTo["GET /operator/datasets"] = () => json(403, refusal("CSRF_REQUIRED"));
+    sent = [];
+    expect(await client.datasets()).toMatchObject({ kind: "refused", status: 403, codes: ["CSRF_REQUIRED"] });
+    expect(sent.map((request) => request.url)).toEqual(["/operator/datasets", "/operator/csrf", "/operator/datasets"]);
   });
 
   it.each(REFUSAL_CODES.filter((code) => code !== "CSRF_REQUIRED"))("never sends again after a 403 %s", async (code) => {
@@ -675,7 +696,8 @@ describe("CSRF", () => {
     routesTo["POST /operator/datasets/d/session/change"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = () => json(401, refusal("TOKEN_REQUIRED"));
     sent = [];
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "locked", reason: "token" });
+    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(sent.length).toBe(2);
     expect(await holds(client, "d")).toBe(false);
   });
@@ -819,7 +841,7 @@ describe("statuses and limits", () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/d/session/publish"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = html;
-    expect(await client.publish("d")).toEqual({ kind: "locked", reason: "token" });
+    expect(await client.publish("d")).toEqual({ kind: "unknown", reason: "repeated" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(await holds(client, "d")).toBe(false);
     expect(await client.unlock(TOKEN, "Ada")).toEqual({ kind: "locked", reason: "token" });
@@ -859,7 +881,7 @@ describe("statuses and limits", () => {
       asked += 1;
       return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
     };
-    expect(await client.publish("d")).toEqual({ kind: "locked", reason: "token" });
+    expect(await client.publish("d")).toEqual({ kind: "unknown", reason: "repeated" });
     expect(asked).toBe(2);
     expect(client.view()).toEqual({ locked: true, reason: "token" });
   });
@@ -1411,7 +1433,7 @@ describe("an opening is held from its own answer alone, and nothing of that answ
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "discard", "forget", "held", "install", "open", "preview", "publish", "queue", "queueAt", "recordedAs", "rejectProposal", "subscribe", "takeOver", "unlock", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "publish", "queue", "queueAt", "recordedAs", "refuses", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();

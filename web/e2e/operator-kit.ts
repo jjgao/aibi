@@ -183,8 +183,8 @@ const CREDENTIALS = ["authorization", "aibi-operator", "aibi-csrf"];
 
 /** Every request that carries a credential goes to this origin's `/operator/`, the token as
  * `Authorization: Bearer` exactly; the CSRF tokens and handles seen are remembered for the
- * report's scan, and each handle stands only in the body of a change, a publish or a discard.
- * The failures are counts. */
+ * report's scan, and each handle stands only in the body of a change, a publish or a discard. Every request to
+ * it but a `GET` has an attempt id, and no two the same (D477). The failures are counts. */
 export function checkCredentials(records: readonly Recorded[], origin: string, token: string): void {
   let elsewhere = 0;
   let wrongBearer = 0;
@@ -221,6 +221,13 @@ export function checkCredentials(records: readonly Recorded[], origin: string, t
       handlesOutOfPlace += 1;
     }
   }
+  // Every write names an attempt of its own, but an upload, whose repeat stores the same bytes under the same name.
+  const posts = records.filter(({ url, method }) => method !== "GET" && new URL(url).pathname.startsWith("/operator/"));
+  const uploads = posts.filter(({ url }) => new URL(url).pathname.endsWith("/uploads"));
+  expect(uploads.filter(({ headers }) => "aibi-attempt" in headers).length, "uploads with an attempt id").toBe(0);
+  const writes = posts.filter((one) => !uploads.includes(one));
+  const attempts = writes.flatMap(({ headers }) => headers["aibi-attempt"] ?? []).filter((id) => /^[A-Za-z0-9_-]{43}$/u.test(id));
+  expect([attempts.length, new Set(attempts).size], "writes with an attempt id, and ids").toEqual([writes.length, writes.length]);
   expect(elsewhere, "requests with a credential sent anywhere but this origin's /operator/").toBe(0);
   expect(wrongBearer, "Authorization headers that are not the token as Bearer").toBe(0);
   expect(handlesOutOfPlace, "handles outside the bodies of change, publish and discard").toBe(0);

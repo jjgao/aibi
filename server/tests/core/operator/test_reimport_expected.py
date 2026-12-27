@@ -67,13 +67,13 @@ def grow(sites: Path, name: str) -> Json:
 def reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Every read of a source, by the dataset it was for."""
     found: list[str] = []
-    reading = FileImporter.import_source
+    reading = FileImporter.read_source
 
-    def import_source(self: FileImporter, source: Any, options: Any) -> Any:
+    def read_source(self: FileImporter, source: Any, options: Any) -> Any:
         found.append(options.dataset)
         return reading(self, source, options)
 
-    monkeypatch.setattr(FileImporter, "import_source", import_source)
+    monkeypatch.setattr(FileImporter, "read_source", read_source)
     return found
 
 
@@ -304,16 +304,16 @@ def test_each_refusal_stands_before_the_next(
 
     assert told({**good, "unknown": 1}, own) == (422, ["UNKNOWN_MEMBER"])
     # While another dataset's import holds the one place, which it does until it has read.
-    reading = FileImporter.import_source
+    reading = FileImporter.read_source
     full: list[tuple[int, list[str]]] = []
 
-    def import_source(self: FileImporter, source: Any, options: Any) -> Any:
+    def read_source(self: FileImporter, source: Any, options: Any) -> Any:
         if options.dataset == "e":
             full.append(told(good, own))
             full.append(told({**good, "expected": OTHER}, own))
         return reading(self, source, options)
 
-    monkeypatch.setattr(FileImporter, "import_source", import_source)
+    monkeypatch.setattr(FileImporter, "read_source", read_source)
     server.import_("e", source)
     assert full == [(422, ["INVALID_VALUE"]), (503, ["LIMIT_EXCEEDED"])]
     assert told({**outside, "expected": OTHER}, own) == (404, ["UNKNOWN_DATASET"])
@@ -339,16 +339,16 @@ def test_a_second_import_while_the_first_reads_is_busy_and_one_after_is_refused(
 ) -> None:
     """``import`` needs no ``expected``: that the dataset has no release is decided in its slot."""
     body = {"source": {"path": str(sites)}}
-    reading = FileImporter.import_source
+    reading = FileImporter.read_source
     meanwhile: list[Any] = []
 
-    def import_source(self: FileImporter, source: Any, options: Any) -> Any:
+    def read_source(self: FileImporter, source: Any, options: Any) -> Any:
         if not meanwhile:
             meanwhile.append(None)
             meanwhile[0] = server.post(IMPORT, body)
         return reading(self, source, options)
 
-    monkeypatch.setattr(FileImporter, "import_source", import_source)
+    monkeypatch.setattr(FileImporter, "read_source", read_source)
     first = server.post(IMPORT, body)
     assert first.status_code == 200, first.text
     assert (meanwhile[0].status_code, codes(meanwhile[0])) == (409, ["DATASET_BUSY"])

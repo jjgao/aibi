@@ -15,7 +15,7 @@
  * number: its base and its draft are both the release it was sent with. An accept is as a discard, but that its
  * done keeps the hold, at the draft it gives, whichever that is; it names the one proposal, and the edits.
  *
- * Mutants: any 2xx taken as done; a member not compared, or compared as a number's value (`3.0` for `3`); a
+ * Mutants: any 2xx taken as done; a 5xx's reason given with it; a member not compared, or compared as a number's value (`3.0` for `3`); a
  * 5xx with refusals taken as refused; a refusal unread taken as refused; a hold made of an answer that is not
  * done, or kept over one that is unknown; one refusal's code read and not the others; an opening's base or its
  * draft alone compared; an accept's list longer than the one proposal; the draft a hold had before its accept.
@@ -34,7 +34,7 @@ const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
 
 const SESSION = { session: 3, base: digest("a"), draft: digest("b"), opened_by: "operator:Ida Berg" };
 const STATE = JSON.stringify({ dataset: "orchard", latest: 2, labels: [], session: SESSION });
-const LISTING = JSON.stringify({ dataset: "orchard", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, accepted: [] });
+const LISTING = JSON.stringify({ dataset: "orchard", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] });
 const QUEUE = JSON.stringify({ dataset: "orchard", release: digest("a"), label: 2, fields: [], undeclared: [], proposals: [{ id: 41, descriptor: "t", pointer: "/label", value: "T", remove: false, proposer: "agent:x", at: "t", release: digest("a"), stale: false, accepted_in_draft: false }], notes: [], truncated: 0 });
 
 const CLOSED = JSON.stringify({ dataset: "orchard", latest: 2, labels: [{ label: 1, manifest: digest("9"), status: "published" }, { label: 2, manifest: digest("a"), status: "published" }], session: null });
@@ -193,6 +193,10 @@ describe("what an answer says of a write, and what is held after it", () => {
         const held = await holds(client, "orchard");
         const verdict = status === 200 && own === operation ? "done" : status >= 400 && status < 500 && codes !== undefined ? "refused" : "unknown";
         expect(outcome.kind, what).toBe(verdict);
+        if (outcome.kind === "unknown") {
+          // Nothing more is given of it, a server's reason at 5xx neither: that is an import's alone (D473).
+          expect(outcome, what).toEqual({ kind: "unknown" });
+        }
         expect(sent, what).toHaveLength(1);
         if (outcome.kind === "refused") {
           expect([outcome.status, outcome.refusals.length], what).toEqual([status, codes?.length]);

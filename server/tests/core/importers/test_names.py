@@ -8,7 +8,7 @@ import random
 from collections.abc import Iterator, Sequence
 from functools import cache
 from types import SimpleNamespace
-from typing import Any, NamedTuple, cast
+from typing import Any, Literal, NamedTuple, cast, get_args
 
 import pytest
 from hypothesis import given
@@ -18,7 +18,7 @@ from tests.core.importers import older
 
 from aibi.core.importers.run import previous_names
 from aibi.core.schema.descriptors import Descriptor
-from aibi.core.schema.ids import Rows, is_identifier, kept_ids, normalise_names
+from aibi.core.schema.ids import Rows, is_identifier, kept_ids, normalise, normalise_names
 from aibi.core.schema.limits import MAX_IDENTIFIER
 from aibi.core.store.manifest import Manifest
 
@@ -191,13 +191,33 @@ def _moved(sources: Sequence[Sequence[str]], releases: Sequence[list[str]]) -> l
     ]
 
 
+def _assert_smallest_after(
+    names: Sequence[str], ids: Sequence[str], previous: Sequence[tuple[str, str]]
+) -> None:
+    """A further table of a name that keeps an id has a number that is greater than all those of the
+    name's, and the smallest such that is free."""
+    held = {name: [found for other, found in previous if other == name] for name in names}
+    for at, (name, found) in enumerate(zip(names, ids, strict=True)):
+        if not held[name] or normalise(name) or found in held[name]:
+            continue
+        kept = [i for i, other in zip(ids, names, strict=True) if other == name and i in held[name]]
+        earlier = [i for i, other in zip(ids[:at], names, strict=False) if other == name]
+        number = older.by_suffix(name, found)
+        most = max(older.by_suffix(name, other) for other in {*kept, *earlier})
+        assert number > most, (names, ids, previous)
+        if found != f"t_{at + 1}":
+            between = {f"{found.rpartition('_')[0]}_{n}" for n in range(max(2, most + 1), number)}
+            assert between <= {*kept, *ids[:at], *ids}, (names, ids, previous)
+
+
 @pytest.mark.parametrize("kind", ["table", "column"])
 @pytest.mark.parametrize("family", FAMILIES)
 def test_every_occurrence_keeps_its_id_over_three_imports(family: str, kind: Kind) -> None:
     """Every first source of one to four names of a family (three, of the cut ones), every changed
     source of one to three, and that one again: 340 by 84 chains, or 84 by 84. A first import gives
     the smallest free ids; a changed one gives a name with a letter or digit others only where the
-    smallest free ones would not hold at the changed source sent again."""
+    smallest free ones would not hold at the changed source sent again, and one without the
+    smallest after the name's."""
     names = _family(family, kind)
     longest = 3 if family.startswith("cut") else 4
     chains = 0
@@ -216,7 +236,9 @@ def test_every_occurrence_keeps_its_id_over_three_imports(family: str, kind: Kin
             assert all(map(is_identifier, second)), sources
             assert kind == "column" or "dataset" not in second, sources
             smallest = older.smallest_free(changed, kind, previous)
-            if second != smallest and (kind == "column" or family != "nameless"):
+            if kind == "table" and family == "nameless":
+                _assert_smallest_after(changed, second, previous)
+            elif second != smallest:
                 read = _previous(changed, smallest, kind)
                 assert normalise_names(changed, kind, read) != smallest, sources
     assert chains == (84 if longest == 3 else 340) * 84
@@ -389,6 +411,65 @@ def test_a_file_keeps_its_id_over_random_histories() -> None:
             assert _wrong(now, found, now, _next(now, found, now)) == [], (files, ids, now, found)
 
 
+Change = Literal["same", "changed", "another header", "gone"]
+
+
+def _changed(files: Files, changes: Sequence[Change], headers: str) -> list[File | None]:
+    """What each file is now, in the files' order, or ``None`` where it is gone."""
+    now: list[File | None] = []
+    for file, change in zip(files, changes, strict=True):
+        other = headers[(headers.index(file.header) + 1) % len(headers)]
+        new = file._replace(holds=file.holds.upper())
+        now.append(
+            {"same": file, "changed": new, "gone": None}.get(change, new._replace(header=other))
+        )
+    return now
+
+
+@pytest.mark.parametrize("name", ["a", "\u60a3"])
+@pytest.mark.parametrize("count", [2, 3])
+def test_only_equal_rows_and_then_the_order_decide(name: str, count: int) -> None:
+    """Every release of two or three tables of one name over three headers, with their ids in every
+    order: each file the same, changed, changed with another header, or gone, and those left in
+    every order. A file that is the same keeps its id, and the headers change nothing."""
+    headers = "hij"
+    ascending = {"a": ["a", "a_2", "a_3"], "\u60a3": ["t_3", "t_3_2", "t_4"]}[name][:count]
+    worse: set[tuple[bool, bool]] = set()
+    """Whether the ids come as the files did, and the files as they were."""
+    for ids in itertools.permutations(ascending):
+        for changes in itertools.product(get_args(Change), repeat=count):
+            found: dict[tuple[int, ...], list[str]] = {}
+            for told in itertools.product(headers, repeat=count):
+                files = tuple(File(name, *pair) for pair in zip("pqr", told, strict=False))
+                after = _changed(files, changes, headers)
+                left = [at for at, file in enumerate(after) if file is not None]
+                # The headers change nothing, so the orders are tried with one set of them.
+                for order in itertools.permutations(left) if len(set(told)) == 1 else [left]:
+                    now = tuple(file for at in order if (file := after[at]) is not None)
+                    got = _next(files, ids, now)
+                    assert found.setdefault(tuple(order), got) == got, (files, ids, now)
+                    old = _older(files, ids, now)
+                    for at, new, before in zip(order, got, old, strict=True):
+                        if changes[at] == "same":
+                            assert new == ids[at], (files, ids, now)
+                        elif before == ids[at] != new:
+                            worse.add((list(ids) == ascending, list(order) == left))
+    # Where the older code leaves a changed file its id and this code does not, one of these holds:
+    # the ids do not come as the files did, the files have changed places, or the name has no letter
+    # or digit, whose ids the older code read in another order. Rows decide none of them.
+    plain = (True, True)
+    every = set(itertools.product([True, False], repeat=2))
+    assert (
+        worse
+        == {
+            ("a", 2): set[tuple[bool, bool]](),
+            ("a", 3): every - {plain},
+            ("\u60a3", 2): every - {(False, False)},
+            ("\u60a3", 3): every,
+        }[name, count]
+    )
+
+
 def _files(*held: str, name: str = "\u60a3") -> Files:
     """Tables of one name, each by what it holds and its header, if not ``h``."""
     return tuple(File(name, *part.split()) for part in held)
@@ -397,19 +478,14 @@ def _files(*held: str, name: str = "\u60a3") -> Files:
 @pytest.mark.parametrize(
     ("files", "ids", "now", "expected"),
     [
-        # Every file has changed, and the headers tell: in another order than either of the ids'.
-        (("a", "b i"), ["t_3_2", "t_3"], ("x", "y i"), ["t_3_2", "t_3"]),
-        (("a", "b i"), ["t_3_2", "t_3"], ("x i", "y"), ["t_3", "t_3_2"]),
-        # Two of one header and one of another; the two in the order of the ids.
-        (("a", "b i", "c"), ["t_1", "t_2", "t_3"], ("x i", "y", "z"), ["t_2", "t_1", "t_3"]),
-        # A new table before the others, which their headers tell.
-        (("a", "b i"), ["t_1", "t_2"], ("x j", "y", "z i"), ["t_2_3", "t_1", "t_2"]),
-        # The rows tell before the headers do.
+        # Every file has changed: the order of the ids, whatever the headers are.
+        (("a", "b i"), ["t_1", "t_2"], ("x i", "y"), ["t_1", "t_2"]),
+        (("a", "b i"), ["t_3_2", "t_3"], ("x", "y i"), ["t_3", "t_3_2"]),
+        # One has gone and one is new, or it has changed and moved: it takes the id left.
         (("a", "b i"), ["t_1", "t_2"], ("x", "a"), ["t_2", "t_1"]),
-        # One has gone and one is new with its header: that takes its id, as by the order.
         (("a", "b"), ["t_1", "t_2"], ("b", "x"), ["t_2", "t_1"]),
-        # More of a header than there were: the order.
-        (("a", "b i"), ["t_1", "t_2"], ("x i", "y i"), ["t_1", "t_2"]),
+        # One more, before the one that has not changed.
+        (("a", "b"), ["t_1", "t_2"], ("x", "y", "b"), ["t_1", "t_2_3", "t_2"]),
         # Two files have changed, and the third's place shows the order of the suffixes.
         (("a", "b", "c"), ["t_5_2", "t_3", "t_4"], ("x", "b", "y"), ["t_5_2", "t_3", "t_4"]),
         # The same, and equal suffixes came by id then, ``t_10_2`` before ``t_9_2``.
@@ -427,6 +503,8 @@ def _files(*held: str, name: str = "\u60a3") -> Files:
         (("a", "a", "b"), ["t_1", "t_2", "t_3"], ("b", "a", "a"), ["t_3", "t_1", "t_2"]),
         (("a", "a"), ["t_3_2", "t_3"], ("a", "x"), ["t_3", "t_3_2"]),
         (("a", "a"), ["t_3_2", "t_3"], ("a", "a"), ["t_3", "t_3_2"]),
+        # Fewer of them than there were show nothing, and the one left can lose both their ids.
+        (("c", "a", "a", "b"), ["t_1", "t_2", "t_3", "t_4"], ("b", "a"), ["t_4", "t_1"]),
     ],
 )
 def test_what_decides_a_name_s_ids(
@@ -437,8 +515,13 @@ def test_what_decides_a_name_s_ids(
 
 def test_the_kind_and_the_columns_are_part_of_what_a_table_is_read_from() -> None:
     previous = [("x", "x"), ("x", "x_2")]
-    text = Rows("text", "0", ("a",))
-    for other in (Rows("rows", "0", ("a",)), Rows("text", "1", ("a",)), Rows("text", "0", ("b",))):
+    text = Rows("text", "0", ("a", "b"))
+    for other in (
+        Rows("rows", "0", ("a", "b")),
+        Rows("text", "1", ("a", "b")),
+        Rows("text", "0", ("a", "c")),
+        Rows("text", "0", ("b", "a")),
+    ):
         now = [other, text]
         assert kept_ids(["x", "x"], previous, {"x": text, "x_2": other}, now.__getitem__) == [
             "x_2",
@@ -446,12 +529,13 @@ def test_the_kind_and_the_columns_are_part_of_what_a_table_is_read_from() -> Non
         ]
 
 
-def test_a_name_with_one_table_asks_for_no_rows() -> None:
+def test_a_name_with_one_table_or_no_id_asks_for_no_rows() -> None:
     def rows(_: int) -> Rows:
         raise AssertionError
 
-    names = ["b", "a", "c"]
-    assert kept_ids(names, [("a", "a"), ("b", "b"), ("d", "d")], {}, rows) == ["b", "a", None]
+    names = ["b", "a", "c", "c"]
+    kept = ["b", "a", None, None]
+    assert kept_ids(names, [("a", "a"), ("b", "b"), ("d", "d")], {}, rows) == kept
 
 
 def test_a_further_table_comes_after_in_both_orders() -> None:

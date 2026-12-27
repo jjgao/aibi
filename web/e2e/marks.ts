@@ -70,6 +70,8 @@ export function hostile(read: keyof typeof OPERATOR_READS, spelled = SPOOF): Hos
         const p = Object.fromEntries(Object.entries(first.p).map(([name, member]) => [name, member.t === "map" ? { ...member, k: closed.find(([found]) => found === name)?.[1] ?? { t: "str" as const } } : member]));
         return made({ ...first, p }, at, second);
       }
+      case "own":
+        return { text: text(at) };
       case "seg":
       case "any":
       case "never":

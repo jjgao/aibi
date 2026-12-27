@@ -939,6 +939,10 @@ describe("who imports the operator client and its internals", () => {
     ["the module that accepts, what sends", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Accept.tsx", true],
     ["the module that accepts, the preview's read", "import { readPreview } from '../api/reads';\nexport const f = readPreview;\n", "src/operator/Accept.tsx", true],
     ["the module that accepts, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/Accept.tsx", true],
+    // No screen offers an import yet (D473): imp-new adds its form's module here and in WRITERS.
+    ...["src/operator/Datasets.tsx", "src/operator/Curation.tsx", "src/operator/Session.tsx", "src/operator/Sure.tsx", "src/operator/probe.tsx"].map(
+      (file): [string, string, string, boolean] => [`${file}, what offers an import (D473)`, "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", file, true],
+    ),
     ["the queue, what offers an accept (D467)", "import { prepareAccept } from '../api/writes';\nexport const f = prepareAccept;\n", "src/operator/Queue.tsx", true],
     ["the confirmation, what sends (D464)", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Sure.tsx", false],
     ["the confirmation, what sends, by .ts", "import { sendPrepared } from '../api/writes.ts';\nexport const f = sendPrepared;\n", "src/operator/Sure.tsx", false],
@@ -984,6 +988,23 @@ describe("who imports the operator client and its internals", () => {
   ])("%s: refused %s", async (_case, code, file, refused) => {
     const found = await ids(code, file);
     expect(found.includes("@typescript-eslint/no-restricted-imports")).toBe(refused);
+  });
+
+  /** The size of a file is the confirmation's alone (D473): it would show any count of the page's own. */
+  it.each([
+    ["src/operator/Sure.tsx", false],
+    ...["src/operator/Fate.tsx", "src/operator/probe.tsx", "src/operator/url.ts", "src/catalogue/probe.tsx", "src/layout/probe.tsx", "src/router/address.tsx", "src/harness/probe.tsx", "src/probe.tsx"].map((file): [string, boolean] => [file, true]),
+  ] as [string, boolean][])("%s, a file's size, by any spelling: refused %s", async (file, refused) => {
+    for (const code of [
+      "import { FileSize } from '../api';\nexport const f = FileSize;\n",
+      "import { FileSize as Num } from '../api';\nexport const f = Num;\n",
+      "import { 'FileSize' as Num } from '../api';\nexport const f = Num;\n",
+      "import * as api from '../api';\nexport const f = api.FileSize;\n",
+      "import * as api from '../api';\nexport const f = api['FileSize'];\n",
+      ...(file.endsWith(".tsx") ? ["import * as api from '../api';\nexport const F = () => <api.FileSize of={new Set()} />;\n"] : []),
+    ]) {
+      expect((await ids(code, file)).includes("no-restricted-syntax"), code).toBe(refused);
+    }
   });
 });
 

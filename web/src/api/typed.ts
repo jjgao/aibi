@@ -341,6 +341,11 @@ function walk(by: Walking, shape: Shape, value: unknown): Walked {
       return isConstant(shape.v, value) ? walkJson(value) : INVALID;
     case "seg":
       return walkSegment(value);
+    case "own": {
+      // The core's own words where a name would stand (D403): `{text}` alone, never data.
+      const walked = walkSegment(value);
+      return isPlain(walked) && walked["kind"] === "text" ? walked : INVALID;
+    }
     case "or":
       for (const arm of shape.o) {
         const walked = walk(by, arm, value);

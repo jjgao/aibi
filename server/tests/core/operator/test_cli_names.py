@@ -209,7 +209,9 @@ def printed(
         assert (again > 0) == (bound is not None)
         yield ran.out, rewriting.met["pointer"] + again
     skipped = {"pack": "shelf", "descriptor": "sites", "pointer": pointer, "codes": ["X"]}
-    ran_ = ProposersRan.model_validate({"proposals": [], "skipped": [skipped], "truncated": 0})
+    ran_ = ProposersRan.model_validate(
+        {"release": None, "proposals": [], "skipped": [skipped], "truncated": 0}
+    )
     yield "\n".join(cli._proposers(ran_)), 1  # pyright: ignore[reportPrivateUsage]
     refusal = Refusal(
         code=RefusalCode.INVALID_VALUE, message=[DataSegment(data="No")], path=pointer

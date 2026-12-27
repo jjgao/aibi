@@ -129,6 +129,7 @@ const LAYOUT_EXPORTS = [
   "src/layout/Refusal.tsx: REFUSED",
   "src/layout/Refusal.tsx: Refusal",
   "src/layout/Refusal.tsx: Refusals",
+  "src/layout/Refusal.tsx: UNSETTLED",
   "src/layout/Refusal.tsx: WITHHELD",
   "src/layout/ReleaseRef.tsx: DISAGREE",
   "src/layout/ReleaseRef.tsx: ReleaseRef",

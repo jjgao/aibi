@@ -148,6 +148,9 @@ function positionsOf(shape: Shape, at: string, out: Set<string>, depth = 0): Set
         out.add(at);
       }
       break;
+    case "own":
+      out.add(`${at}/text`);
+      break;
     case "seg":
       out.add(`${at}/text`);
       out.add(`${at}/data`);
@@ -202,6 +205,8 @@ function step(shape: Shape, segment: string): { readonly token: string; readonly
         return { token: "{key}", next: null };
       }
       return segment.startsWith("#val") ? { token: "{}", next: found.v.t === "never" ? (found.pp?.[0]?.[1] ?? found.v) : found.v } : null;
+    case "own":
+      return segment === "text" ? { token: segment, next: null } : null;
     case "seg":
       return segment === "text" || segment === "data" ? { token: segment, next: null } : null;
     case "or":

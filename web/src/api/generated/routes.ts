@@ -120,6 +120,11 @@ export function reimport(path: operations["reimport"]["parameters"]["path"]): Ro
     return route("reimport", "POST", `/operator/datasets/${segment(path.dataset)}/reimport`, path.dataset);
 }
 
+/** `GET /operator/datasets/{dataset}/replaces` */
+export function replaces(path: operations["replaces"]["parameters"]["path"]): Route<"replaces"> {
+    return route("replaces", "GET", `/operator/datasets/${segment(path.dataset)}/replaces`, path.dataset);
+}
+
 /** `POST /operator/datasets/{dataset}/session/change` */
 export function change(path: operations["change"]["parameters"]["path"]): Route<"change"> {
     return route("change", "POST", `/operator/datasets/${segment(path.dataset)}/session/change`, path.dataset);

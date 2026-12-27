@@ -2,8 +2,12 @@
 the operator's router (SPEC §5.1, §8.4, D238), whichever code made the release: what the catalogue
 serves at a floor of 5 holds no value of the hidden table.
 
-A table is marked: its ``postcode`` holds two values that start with the mark. ``mark ward`` has a
-column more. The refreshed file of a mark has other values, which start with it too."""
+A table is marked: its ``postcode`` holds two values that start with the mark, and it has a column
+more for each word after that. A changed file has other values, which start with its mark too.
+
+An archive's places are not recorded, so where files change the operator is asked whether another
+table of the name is the hidden one (D472). It is answered that none is, which is true where the ids
+are given right: what this tests."""
 
 import zipfile
 from typing import Any
@@ -20,10 +24,9 @@ Files = dict[str, str]
 
 def _content(told: str) -> str:
     """Twelve rows of each value: more than the floor."""
-    mark, _, ward = told.partition(" ")
-    header = "pid,postcode" + (",ward" if ward else "")
-    rows = [f"r{n},{mark}{n % 2}" + (",w" if ward else "") for n in range(24)]
-    return "\n".join([header, *rows, ""])
+    mark, *more = told.split()
+    rows = [",".join([f"r{n}", f"{mark}{n % 2}", *("w" for _ in more)]) for n in range(24)]
+    return "\n".join([",".join(["pid", "postcode", *more]), *rows, ""])
 
 
 def _send(server: Server, step: str, files: Files) -> None:
@@ -32,7 +35,13 @@ def _send(server: Server, step: str, files: Files) -> None:
         for path, told in files.items():
             archive.writestr(path, _content(told))
     route = "import" if server.store.latest("d") is None else "reimport"
-    answer = server.post(f"/operator/datasets/d/{route}", {"source": {"path": str(at)}})
+    body: dict[str, Any] = {"source": {"path": str(at)}}
+    answer = server.post(f"/operator/datasets/d/{route}", body)
+    refusals = answer.json().get("refusals", [])
+    if refusals and {each["code"] for each in refusals} == {"PROTECTION_LOST"}:
+        lost = [each["path"].split("/")[2] for each in refusals]
+        body["gives_up"] = {"tables": lost}
+        answer = server.post(f"/operator/datasets/d/{route}", body)
     unchanged = answer.status_code == 409 and answer.json()["refusals"][0]["code"] == "NO_CHANGE"
     assert answer.status_code == 200 or unchanged, answer.text
 
@@ -88,31 +97,25 @@ def _served(server: Server) -> str:
             id="neither order of the ids is the release's",
         ),
         pytest.param(
-            "older",
-            [
-                {"1/a.csv": "bay", "1/b.csv": "oak", "1/患.csv": "ash"},
-                # Twice, since the older code moves the two once.
-                {"1/患.csv": "ash", "2/b.csv": "oak", "2/患.csv": "elm ward"},
-                {"1/患.csv": "ash", "2/b.csv": "oak", "2/患.csv": "elm ward"},
-            ],
+            "this",
+            [{"1/a.csv": "ash", "2/a.csv": "elm ward"}],
             "ash",
-            [{"1/患.csv": "ashen", "2/b.csv": "oaken", "2/患.csv": "elms ward"}],
-            id="every file is refreshed and the headers differ",
+            [{"1/a.csv": "ashen ward", "2/a.csv": "elms ward visit"}, {"1/a.csv": "ashes ward"}],
+            id="each file gains a column, then the last goes",
+        ),
+        pytest.param(
+            "this",
+            [{"1/a.csv": "ash", "2/a.csv": "elm ward"}],
+            "ash",
+            [{"1/a.csv": "ashen ward"}],
+            id="one file gains a column as the other goes",
         ),
         pytest.param(
             "this",
             [{"1/患.csv": "bay", "2/t_4.csv": "oak", "3/患.csv": "elm ward", "4/患.csv": "ash"}],
             "ash",
-            [
-                {"1/患.csv": "bay", "2/t_4.csv": "oak", "3/患.csv": "ash", "5/患.csv": "elm ward"},
-                {
-                    "1/患.csv": "bays",
-                    "2/t_4.csv": "oaken",
-                    "3/患.csv": "ashen",
-                    "5/患.csv": "elms ward",
-                },
-            ],
-            id="two files of a release of this code change places and are refreshed",
+            [{"1/患.csv": "bay", "2/t_4.csv": "oak", "3/患.csv": "ash", "5/患.csv": "elm ward"}],
+            id="two files of a release of this code change places",
         ),
     ],
 )
@@ -130,5 +133,5 @@ def test_hidden_values_stay_hidden(
         _send(server, f"then-{number}", files)
         served = _served(server)
         assert f'"{hidden}' not in served, number
-        others = {told.split()[0] for told in files.values()} - {hidden, f"{hidden}en"}
-        assert all(f'"{mark}0"' in served for mark in others), number
+        others = {told.split()[0] for told in files.values()}
+        assert all(f'"{mark}0"' in served for mark in others if not mark.startswith(hidden))

@@ -23,7 +23,7 @@ import * as routes from "../../src/api/generated/routes";
 import { isRequestIdText, requestId } from "../../src/api/ids";
 import type { JsonOut } from "../../src/api/json";
 import { type Origin, originOf, stamp, UNSTAMPABLE } from "../../src/api/origin";
-import { askedAt, digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS } from "../../src/api/provenance";
+import { askedAt, digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS, uploadAt } from "../../src/api/provenance";
 import { kindOf } from "../../src/api/text";
 import { hold, holds } from "./holds";
 
@@ -1077,6 +1077,20 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
     expect(pick(root, "draft")).not.toBe(pick(root, "state"));
   });
 
+  it("an upload's name is read from its own answer's node, in its era, and only in its form (D473)", () => {
+    const era = {};
+    const read = (upload: unknown, at: object = era): unknown => {
+      const root = decode(JSON.stringify({ dataset: "d", upload, bytes: 1 }), recorder("upload", { dataset: "d", era, turn: 3 }) ?? undefined);
+      const found = uploadAt(root, at);
+      return typeof found === "string" ? found : found.upload;
+    };
+    const hex = "0123456789abcdef".repeat(4);
+    expect(read(`${hex}.csv`)).toBe(`${hex}.csv`);
+    expect(read(`${hex}.csv`, {})).toBe("stale");
+    const spoilt = [`${hex}.exe`, hex, `${hex}.CSV`, `${hex.toUpperCase()}.csv`, `${hex.slice(1)}.csv`, `../${hex}.csv`, `${hex}.csv\n`, `${hex}.csv/..`, "", null, 7, [`${hex}.csv`]];
+    expect(spoilt.map((upload) => read(upload))).toEqual(spoilt.map(() => "member"));
+  });
+
   it("each dataset of the list is stamped with its own name and nothing else of it, and one that names none is not (D465)", () => {
     const era = {};
     const text = '{"datasets":[{"dataset":"d","latest":1,"labels":[{"label":1}],"session":{"session":3,"dataset":"x"}},{"dataset":"e","session":null},{"session":{"session":4}},{"dataset":7},{"dataset":null}]}';
@@ -1155,7 +1169,7 @@ const KEY: Readonly<Record<Method, string>> = {
 };
 
 describe("the flows go through the operator client's send (MB1)", () => {
-  it.each(METHODS)("%s: CSRF_REQUIRED fetches the CSRF token again and sends once more, the same body; a second is the outcome", async (method) => {
+  it.each(METHODS)("%s: CSRF_REQUIRED fetches the CSRF token again and sends once more, the same body; a second is the outcome of a read, and leaves nothing known of a write", async (method) => {
     const { client } = await unlocked();
     await holdOn(client, "d");
     let calls = 0;
@@ -1184,7 +1198,7 @@ describe("the flows go through the operator client's send (MB1)", () => {
     };
     const again = sent.length;
     const refused = await flow(client, method);
-    expect([refused.kind, codesOf(refused)]).toEqual(["refused", ["CSRF_REQUIRED"]]);
+    expect([refused.kind, codesOf(refused)]).toEqual(KEY[method].startsWith("GET ") ? ["refused", ["CSRF_REQUIRED"]] : ["unknown", []]);
     expect(sent.slice(again).filter((one) => `${one.method} ${one.url}` === KEY[method]).length).toBe(2);
   });
 

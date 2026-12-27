@@ -198,7 +198,7 @@ describe("the operator screens, told and not seen", () => {
       proposals: many.map((_, index) => ({ id: index + 1, descriptor: "t", pointer: "/x", value: 1, remove: false, proposer: "b", at: "a", release: "r", stale: false, accepted_in_draft: false })),
       notes: many.map(() => ({ kind: "gap", message: [{ text: "Rows" }] })),
     });
-    const changes = JSON.stringify({ dataset: "d", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 21, changes: many.map(() => ({ descriptor: "t", pointer: "/x", kind: "table", happened: "added", after: { value: 1 } })), cells: [], statistics: [], report: false, other: false, accepted: many.map((_, index) => ({ id: index + 1, descriptor: "t", pointer: "/x" })) });
+    const changes = JSON.stringify({ dataset: "d", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 21, changes: many.map(() => ({ descriptor: "t", pointer: "/x", kind: "table", happened: "added", after: { value: 1 } })), cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: many.map((_, index) => ({ id: index + 1, descriptor: "t", pointer: "/x" })) });
     const page = server();
     page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`)) }) : JSON.stringify(state("d")));
     const shown = await opened();

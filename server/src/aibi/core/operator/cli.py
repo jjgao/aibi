@@ -31,6 +31,11 @@ so the server process stays the only writer of the store.
   are, for the draft that is open now, held by this CLI or not; it ends with the ``aibi session
   accept`` that expects that draft and names the content that was shown (``--content``, for one
   proposal). ``--json`` prints the answer.
+- **What a re-import would replace** (``aibi replaces``, D472) is the latest release with the names
+  its tables' sources had. ``aibi reimport`` sends what its flags give up of what keeps small counts
+  hidden (``--gives-up TABLE``, ``--gives-up-disclosure``), and ``aibi import`` whether it starts
+  anew (``--after-withdrawal``): the server refuses what is lost and not named, and the CLI never
+  tries again with a flag by itself.
 - **Sessions** (D267): ``$XDG_STATE_HOME/aibi/sessions.json`` (``~/.local/state`` by default),
   mode 0600 in a 0700 directory, written atomically, keeps each (server, dataset)'s handle and the
   last draft this CLI saw (``SessionState``). A change sends that draft as ``expected``, never one
@@ -62,6 +67,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextvars import ContextVar
+from functools import partial
 from pathlib import Path
 from typing import NoReturn, TextIO, cast
 
@@ -84,11 +90,13 @@ from aibi.core.schema.operator import (
     Datasets,
     DatasetState,
     DescriptorShown,
+    DisclosureChange,
     DraftChange,
     DraftChanged,
     DraftChanges,
     DraftNext,
     ErasedOut,
+    HeldText,
     ImportPublished,
     LoggedIssuance,
     OpenSession,
@@ -96,6 +104,7 @@ from aibi.core.schema.operator import (
     ProposersRan,
     Pruned,
     Rejected,
+    Replaces,
     SessionEnded,
     SessionOpened,
     SessionPublishedOut,
@@ -303,6 +312,10 @@ def _parser() -> _Parser:
         "changes", help="everything the open session's draft changes against its base"
     )
     changes.add_argument("dataset")
+    replaces = commands.add_parser(
+        "replaces", help="what a re-import of a dataset would replace; it changes nothing"
+    )
+    replaces.add_argument("dataset")
     upload = commands.add_parser("upload", help="send a file to a dataset's upload area")
     upload.add_argument("dataset")
     upload.add_argument("file", type=Path)
@@ -322,6 +335,26 @@ def _parser() -> _Parser:
         importing.add_argument("--pack", help="the pack whose importer reads the source")
         if name == "import":
             importing.add_argument("--name", help="the dataset's name")
+            importing.add_argument(
+                "--after-withdrawal",
+                action="store_true",
+                help="import a dataset whose every release was withdrawn, without the curation "
+                "and the disclosure settings they had (after_withdrawal)",
+            )
+        else:
+            importing.add_argument(
+                "--gives-up",
+                action="append",
+                metavar="TABLE",
+                help="a table whose withhold_under_k the re-import may lose, or that may show "
+                "a withheld table's rows (gives_up.tables); once for each",
+            )
+            importing.add_argument(
+                "--gives-up-disclosure",
+                action="store_true",
+                help="the re-import may lower the dataset's min_cell_count or allow its row ids "
+                "(gives_up.disclosure)",
+            )
     withdraw = commands.add_parser("withdraw", help="withdraw a release")
     withdraw.add_argument("dataset")
     withdraw.add_argument("release", help="a label or sha256:<hex>")
@@ -473,6 +506,7 @@ class _Run:
             "queue": self.queue,
             "show": self.show,
             "changes": self.changes,
+            "replaces": self.replaces,
             "upload": self.upload,
             "import": lambda: self.importing(reimport=False),
             "reimport": lambda: self.importing(reimport=True),
@@ -539,6 +573,9 @@ class _Run:
         else:
             self.say(*_changes([answer.value for answer in pages]))
 
+    def replaces(self) -> None:
+        self.answer(self.client.replaces(self.args.dataset), _replaces)
+
     def open_session(self, dataset: str) -> OpenSession:
         session = self.client.dataset(dataset).value.session
         if session is None:
@@ -567,9 +604,18 @@ class _Run:
     def importing(self, *, reimport: bool) -> None:
         dataset = cast(str, self.args.dataset)
         source = cast(str, self.args.source)
-        options: dict[str, str | None] = {"pack": self.args.pack}
-        if not reimport:
+        options: dict[str, JsonValue] = {"pack": self.args.pack}
+        given_up: list[str] = []
+        if reimport:
+            tables = cast(list[str], self.args.gives_up or [])
+            disclosure = cast(bool, self.args.gives_up_disclosure)
+            if tables or disclosure:
+                options["gives_up"] = {"tables": [*tables], "disclosure": disclosure}
+            given_up = _given_up(tables, disclosure=disclosure)
+        else:
             options["name"] = self.args.name
+            if self.args.after_withdrawal:
+                options["after_withdrawal"] = True
         given: dict[str, JsonValue]
         if self.args.upload:
             file = Path(source)
@@ -581,7 +627,7 @@ class _Run:
         else:
             given = {"path": source}
         operation = self.client.reimport if reimport else self.client.import_
-        self.answer(operation(dataset, given, **options), _imported)
+        self.answer(operation(dataset, given, **options), partial(_imported, given_up=given_up))
 
     # --- Withdrawal, erasure and proposals ---
 
@@ -894,6 +940,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
         lines.append("  the import report's notes differ")
     if first.other:
         lines.append("  other parts of the release's manifest differ")
+    if first.disclosure is not None:
+        lines += _disclosure(first.disclosure)
     changes = [change for page in pages for change in page.changes]
     whole = {change.descriptor: change.happened for change in changes if change.pointer == ""}
     for change in changes:
@@ -910,11 +958,106 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
             f"{escaped(change.descriptor)} {_given(change.pointer) or _WHOLE}" for change in hidden
         )
         lines.append(f"  {len(hidden)} of {len(changes)} changes are not shown: {', '.join(named)}")
-    lines.append(f"  at state {first.state}; to publish or discard the draft at this state:")
+    if first.withdrawn:
+        lines.append(
+            "  the draft is a release that was withdrawn, which is never published again: change "
+            "it or discard it"
+        )
+        actions, ends = ("discard",), "discard"
+    else:
+        actions, ends = ("publish", "discard"), "publish or discard"
+    lines.append(f"  at state {first.state}; to {ends} the draft at this state:")
     return lines + [
-        f"    aibi session {action} {dataset} --state {first.state}"
-        for action in ("publish", "discard")
+        f"    aibi session {action} {dataset} --state {first.state}" for action in actions
     ]
+
+
+_DISCLOSED = {
+    "count-moves": "The dataset's own smallest count besides 0 that may be shown (min_cell_count) "
+    "changes. Small counts may be pooled otherwise, so some numbers that are hidden before may "
+    "be shown, and some that are shown may be hidden.",
+    "count-on": "The dataset declares a smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and none before. Some numbers that are shown before may be hidden. "
+    "Where the server's floor or the latest release's count hid some already, some of those may "
+    "be shown, since small counts may be pooled otherwise.",
+    "count-off": "The dataset declares no smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld "
+    "tables and refused memberships among it. Where the server's floor or the latest release's "
+    "count applies, some numbers that are shown may be hidden.",
+    "count-none": "No min_cell_count is declared before or after. Without one, a published "
+    "release hides nothing for a small count, unless the server has a floor of its own.",
+    "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the "
+    "values of identifier columns may be shown, and used to pick units.",
+    "row-ids-off": "Row ids are not allowed after, and are before (allow_row_ids). Fewer answers "
+    "may show or use units' keys and the values of identifier columns; this does not hide them "
+    "from every answer.",
+    "withheld-off": "These tables are set to be withheld (withhold_under_k) before, and not "
+    "after. What that hides of them may be shown:",
+    "withheld-on": "These tables are set to be withheld (withhold_under_k) after, and not before. "
+    "Fewer answers may show or use their rows; this does not hide them from every answer:",
+    "identifiers-off": "These columns are identifiers before, and not after. The values of each "
+    "one that is still there may be shown:",
+    "identifiers-on": "These columns are identifiers after, and not before. Fewer answers may "
+    "show their values; this does not hide them from every answer:",
+    "memberships-off": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows may be refused before, and not after. It may be shown over each one "
+    "that is still there:",
+    "memberships-on": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows may be refused after, and not before. Fewer answers may show it; this "
+    "does not hide it from every answer:",
+    "counted-otherwise": "These may be counted otherwise after, so a count, a bin or a category "
+    "that is hidden before may be shown. Each is named whatever its rows hold: this does not "
+    "say that one is shown:",
+    "hides-same": "Neither setting changes, and nothing is named beside them that could show what "
+    "is hidden before.",
+    "published-keep": "Releases that are published already go on serving what they serve now.",
+}
+"""What is said of a change of disclosure, by the move or the list it is said of: the page's
+sentences, word for word (D467; ``web/tests/fixtures/disclosure-words.json``). None promises that
+something is hidden from every answer."""
+
+
+def _disclosure(found: DisclosureChange) -> list[str]:
+    """What changes of disclosure (D468), in the page's order: what may show more, what may show
+    less. A setting that stays is said to, so that none is left out. The answer has no floor of the
+    server's, which alone hides a small count where the dataset declares no ``min_cell_count``, so
+    the text says what holds without one."""
+    k, rows = found.min_cell_count, found.allow_row_ids
+    was, now = ("none" if count is None else str(count) for count in (k.before, k.after))
+    lines = [
+        f"  min_cell_count is {now}, as before"
+        if was == now
+        else f"  min_cell_count is {was} before and {now} after",
+        f"  allow_row_ids is {json_text(rows.after)}, as before"
+        if rows.before == rows.after
+        else f"  allow_row_ids is {json_text(rows.before)} before and {json_text(rows.after)} "
+        "after",
+    ]
+    said: list[str] = []
+
+    def named(word: str, ids: Sequence[str]) -> None:
+        if ids:
+            said.append(f"  {_DISCLOSED[word]} {', '.join(map(escaped, ids))}")
+
+    if was != now:
+        word = "off" if k.after is None else "on" if k.before is None else "moves"
+        said.append(f"  {_DISCLOSED[f'count-{word}']}")
+    if rows.after and not rows.before:
+        said.append(f"  {_DISCLOSED['row-ids-on']}")
+    named("withheld-off", found.withheld.off)
+    named("identifiers-off", found.identifiers.off)
+    named("memberships-off", found.memberships.off)
+    named("counted-otherwise", found.counting)
+    if rows.before and not rows.after:
+        said.append(f"  {_DISCLOSED['row-ids-off']}")
+    named("withheld-on", found.withheld.on)
+    named("identifiers-on", found.identifiers.on)
+    named("memberships-on", found.memberships.on)
+    if not said:
+        return [*lines, f"  {_DISCLOSED['hides-same']}"]
+    if k.before is None and k.after is None:
+        said.append(f"  {_DISCLOSED['count-none']}")
+    return [*lines, *said, f"  {_DISCLOSED['published-keep']}"]
 
 
 _WHOLE = "(the descriptor)"
@@ -998,6 +1141,7 @@ def _preview(found: AcceptPreview) -> list[str]:
             "  what the release keeps of the check of a reshaped table's coverage may change: it "
             "may be checked again"
         )
+    lines += _disclosure(found.disclosure)
     lines += [
         f"  Proposal {number}, accepted in this session, is open again."
         for number in found.no_longer_accepted
@@ -1024,6 +1168,8 @@ def _proposers_lines(ran: ProposersRan | None) -> list[str]:
     if ran is None:
         return []
     lines: list[str] = []
+    if ran.release is not None:
+        lines.append(f"  the curation proposers read {ran.release}")
     if ran.proposals:
         lines.append("  proposals: " + ", ".join(str(number) for number in ran.proposals))
     if ran.proposals_truncated:
@@ -1053,12 +1199,69 @@ def _left_out(count: int) -> str:
     return f"  … the server's answer leaves out {count} of them"
 
 
-def _imported(published: ImportPublished) -> list[str]:
+def _given_up(tables: Sequence[str], *, disclosure: bool) -> list[str]:
+    """What a re-import was asked to give up, which is what the release published lost (D472)."""
+    lines: list[str] = []
+    if tables:
+        lines.append(f"{_ASKED}: withhold_under_k of {', '.join(map(escaped, tables))}")
+    if disclosure:
+        lines.append(f"{_ASKED}: the dataset's disclosure setting")
+    return lines
+
+
+_ASKED = "  given up, as asked"
+
+
+def _text(name: str) -> str:
+    """A name from data as ``_given`` prints it; an empty one as JSON text, so that it is seen."""
+    return _given(name) or json_text(name, indent=None)
+
+
+def _held(held: HeldText) -> str:
+    """A text, with its entry's status, which one that is there always has."""
+    value = "none" if held.value is None else _text(held.value)
+    return value if held.status is None else f"{value} ({held.status})"
+
+
+def _replaces(found: Replaces) -> list[str]:
+    """What a re-import would replace (D472). A text from data is JSON text where it is not plain,
+    so that none makes a line or a word of its own."""
+    k = "none" if found.min_cell_count is None else str(found.min_cell_count)
+    lines = [
+        f"A re-import of {escaped(found.dataset)} replaces @{found.label} ({found.release})",
+        f"  label {_held(found.label_held)}",
+        f"  name {_held(found.name_held)}",
+        "  no one name in a request keeps both the label and the name as they are"
+        if found.name is None
+        else f"  the name in a request that keeps both as they are: {_text(found.name)}",
+        f"  min_cell_count {k}",
+        f"  allow_row_ids {json_text(found.allow_row_ids)}",
+        f"  importers: {', '.join(map(escaped, found.importers)) or 'none'}",
+        f"  {found.curated} asserted on relationships, coverages and endpoints",
+        f"  tables: {len(found.tables) + (found.tables_truncated or 0)}",
+    ]
+    for table in found.tables:
+        came = (
+            "no source"
+            if table.kind is None or table.original_name is None
+            else f"{table.kind} {_text(table.original_name)}"
+        )
+        found_by = "" if table.name is None else f"  found again as {_text(table.name)}"
+        withheld = "  withheld whole under any min_cell_count" if table.withheld else ""
+        lines.append(
+            f"    {escaped(table.id)}  {came}{found_by}{withheld}  {table.curated} asserted"
+        )
+    if found.tables_truncated:
+        lines.append(_left_out(found.tables_truncated))
+    return lines
+
+
+def _imported(published: ImportPublished, given_up: Sequence[str] = ()) -> list[str]:
     """What was published. Each count is of the whole list, what the answer leaves out included
     (D470). The queue is named with its own bound, whether or not this answer was cut: it lists
     every unconfirmed field first, so it can be short where this answer is whole."""
     dataset = escaped(published.dataset)
-    lines = [f"Published {dataset} @{published.label} ({published.manifest})"]
+    lines = [f"Published {dataset} @{published.label} ({published.manifest})", *given_up]
     unlisted = published.changes_truncated or 0
     if changes := len(published.changes) + unlisted:
         lines.append(f"  {changes} changes carried or made by the re-import")
@@ -1143,7 +1346,14 @@ def _changed(changed: DraftChanged) -> list[str]:
 
 
 def _session_published(published: SessionPublishedOut) -> list[str]:
-    lines = [f"Published {escaped(published.dataset)} @{published.label}"]
+    lines = [
+        f"Published {escaped(published.dataset)} @{published.label} ({published.manifest}), "
+        f"session {published.session}"
+    ]
+    if published.proposers is None:
+        lines.append(
+            "  what the curation proposers did is not known: `aibi queue` lists the proposals"
+        )
     return lines + _proposers_lines(published.proposers)
 
 

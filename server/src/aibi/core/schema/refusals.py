@@ -162,6 +162,10 @@ class RefusalCode(StrEnum):
     """No curation session is open on the dataset."""
     NO_CHANGE = "NO_CHANGE"
     """A publish or re-import whose manifest equals the latest published release's (§12.3)."""
+    PROTECTION_LOST = "PROTECTION_LOST"
+    """A re-import that would drop a table's ``withhold_under_k``, lower the dataset's
+    ``min_cell_count`` or allow row ids, or an import after every release was withdrawn, whose
+    request does not say so (D472)."""
     UNKNOWN_PROPOSAL = "UNKNOWN_PROPOSAL"
     """No open proposal of the dataset has that id."""
     INVALID_EXTENSION = "INVALID_EXTENSION"
@@ -178,6 +182,9 @@ class RefusalCode(StrEnum):
     """An operator request that does not name its operator in one valid header (D262)."""
     CSRF_REQUIRED = "CSRF_REQUIRED"
     """A browser's operator request without the CSRF token (D263)."""
+    ALREADY_SENT = "ALREADY_SENT"
+    """An operator's write whose attempt id came before: the browser, or something between, sent
+    it again. It was not run, and what became of the first is not said (D477)."""
     NOT_FOUND = "NOT_FOUND"
     """No route, or nothing at the route, has that path."""
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"

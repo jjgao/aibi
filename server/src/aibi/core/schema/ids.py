@@ -380,8 +380,8 @@ def assignment_order(
 
 
 class Rows(NamedTuple):
-    """What a table was read from: its raw snapshot's kind and hash, and its source columns'
-    names."""
+    """What a table was read from: its raw snapshot's kind and hash, and its source columns' names,
+    in order, since the same bytes can be read as other columns."""
 
     kind: str
     hash: str
@@ -398,23 +398,22 @@ def kept_ids(
     from, and ``None`` for a further one (D238): the ``kept`` of ``normalise_names``.
 
     ``previous`` is ``Previous.tables`` and ``held`` its ``rows``; ``rows`` is what the table at an
-    index of ``names`` is read from now, asked only where a name has more than one table. Among the
-    tables of one name:
-
-    1. those read from the same rows take the ids of these rows, where there are as many of each;
-    2. of those left, those with the same column names take the ids of these, where there are as
-       many of each;
-    3. the rest take the ids left, in order.
+    index of ``names`` is read from now, asked only where a name has an id, and more than one id
+    or table. Among the tables of one name, those read from the same rows take the ids of these
+    rows, where there are as many of each. The rest take the ids left in order, which is a guess.
 
     The order is ``assignment_order``, or that of the suffixes alone where more tables are in
     their places by that one: a re-import read it so, and gave ids so, before D238 was amended."""
-    ids: dict[str, list[str]] = {}
+    places_of: dict[str, list[int]] = {}
+    for index, name in enumerate(names):
+        places_of.setdefault(name, []).append(index)
+    ids_of: dict[str, list[str]] = {}
     for name, identifier in previous:
-        ids.setdefault(name, []).append(identifier)
+        ids_of.setdefault(name, []).append(identifier)
     kept: dict[int, str] = {}
-    for name, order in ids.items():
-        places = [index for index, found in enumerate(names) if found == name]
-        if len(places) > 1 or len(order) > 1:
+    for name, places in places_of.items():
+        order = ids_of.get(name, [])
+        if order and (len(places) > 1 or len(order) > 1):
             now = {index: rows(index) for index in places}
             older = sorted(order, key=lambda found: (_suffix(name, found, "table"), found))
             here, there = (
@@ -422,16 +421,21 @@ def kept_ids(
                 for by in (order, older)
             )
             order = older if there > here else order
-            for by_columns in (False, True):
-                was = {found: held[found].columns if by_columns else held[found] for found in order}
-                has = {i: now[i].columns if by_columns else now[i] for i in places}
-                for alike in dict.fromkeys(was.values()):
-                    tables = [index for index in places if has[index] == alike]
-                    theirs = [found for found in order if was[found] == alike]
-                    if len(tables) == len(theirs):
-                        kept.update(zip(tables, theirs, strict=True))
-                        places = [index for index in places if index not in tables]
-                        order = [found for found in order if found not in theirs]
+            alike: dict[Rows, tuple[list[int], list[str]]] = {}
+            for index in places:
+                alike.setdefault(now[index], ([], []))[0].append(index)
+            for found in order:
+                alike.setdefault(held[found], ([], []))[1].append(found)
+            same = {
+                index: found
+                for tables, theirs in alike.values()
+                if len(tables) == len(theirs)
+                for index, found in zip(tables, theirs, strict=True)
+            }
+            kept.update(same)
+            given = set(same.values())
+            places = [index for index in places if index not in same]
+            order = [found for found in order if found not in given]
         kept.update(zip(places, order, strict=False))
     return [kept.get(index) for index in range(len(names))]
 

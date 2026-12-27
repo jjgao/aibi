@@ -173,7 +173,7 @@ const REJECTIONS: Readonly<Record<string, { readonly state: string; readonly pos
   done: { state: "done", post: done },
   refused: { state: "refused", post: () => reply(429, refusal("LIMIT_EXCEEDED")) },
   "of one no longer open": { state: "gone", post: (url) => (url.endsWith("/reject") ? reply(404, refusal("UNKNOWN_PROPOSAL")) : reply(409, refusal("CONFLICT"))) },
-  "not made": { state: "not-made", post: () => reply(403, refusal("CSRF_REQUIRED")), csrf: () => reply(500, "{}") },
+  "refused for its CSRF token": { state: "unknown", post: () => reply(403, refusal("CSRF_REQUIRED")), csrf: () => reply(500, "{}") },
   "of which nothing is known": { state: "unknown", post: () => reply(502, refusal("CONFLICT")) },
 };
 

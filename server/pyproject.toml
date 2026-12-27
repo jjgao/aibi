@@ -183,10 +183,12 @@ forbidden_modules = [
     "aibi.core.store.edits",
     "aibi.core.store.erasure",
     "aibi.core.store.gate",
+    "aibi.core.store.identity",
     "aibi.core.store.links",
     "aibi.core.store.manifest",
     "aibi.core.store.parquet",
     "aibi.core.store.proposals",
+    "aibi.core.store.protection",
     "aibi.core.store.redaction",
     "aibi.core.store.sessions",
     "aibi.core.store.statistics",
@@ -215,6 +217,7 @@ forbidden_modules = [
     "aibi.core.operator",
     "aibi.core.importers",
     "aibi.core.store.changes",
+    "aibi.core.store.protection",
     "aibi.core.store.sessions",
     "aibi.core.store.erasure",
     "aibi.core.api",
@@ -234,6 +237,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "aibi.core.store.changes",
+    "aibi.core.store.protection",
     "aibi.core.store.erasure",
     "aibi.core.store.sessions",
     "aibi.core.operator",
@@ -251,6 +255,7 @@ type = "forbidden"
 # Every other module of the HTTP application but those that mount the router (app, and serve and
 # openapi, which build the application); tests/core/test_package.py holds the list to them.
 source_modules = [
+    "aibi.core.api.attempts",
     "aibi.core.api.bundle",
     "aibi.core.api.chrome",
     "aibi.core.api.config",
@@ -274,6 +279,9 @@ source_modules = [
     "aibi.core.mcp",
 ]
 forbidden_modules = ["aibi.core.store.changes"]
+# A re-import compares two releases' protection of small counts with the same comparison (D472).
+# tests/core/test_package.py holds who may import store.protection: the re-import and the router.
+ignore_imports = ["aibi.core.store.protection -> aibi.core.store.changes"]
 
 [[tool.importlinter.contracts]]
 name = "The operator CLI talks to the server over HTTP only (SPEC §11.2, D268)"
