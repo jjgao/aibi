@@ -904,10 +904,10 @@ def test_the_leaf_reads_nothing_that_a_change_of_disclosure_leaves_out(
             descriptor["curation"]["/definition"] = entry
             fields = descriptor["fields"]
             if descriptor["kind"] == "table":
-                source = {"kind": "pack", "name": "another", "original_name": "another"}
-                fields |= {"grain": "Another", "source": source}
+                fields |= {"grain": "Another"}
             elif descriptor["kind"] == "dataset":
-                fields |= {"name": "Another", "description": "Another"}
+                source = {"kind": "pack", "location": "another"}
+                fields |= {"name": "Another", "description": "Another", "source": source}
             for name in fields:
                 descriptor["curation"].setdefault(f"/fields/{name}", entry)
 
