@@ -18,6 +18,7 @@ the state's session, or its latest release, read outside the lock.
 
 import json
 import logging
+import secrets
 import threading
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -88,8 +89,9 @@ def a_client(server: Server, path: str, body: Json) -> Any:
 
 
 def a_forged_record(server: Server, path: str, body: Json) -> Any:
-    """A browser's request whose scope says already that no browser sent it."""
-    headers = {**server.headers(), **csrf(server)}
+    """A browser's request, with an attempt id as each has (D477), whose scope says already that
+    no browser sent it."""
+    headers = {**server.headers(), **csrf(server), "Aibi-Attempt": secrets.token_urlsafe(32)}
 
     async def claiming(scope: Scope, receive: Receive, send: Send) -> None:
         record = Classified(kind="operator", root="", browser=False)
