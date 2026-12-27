@@ -374,19 +374,24 @@ function validImportName(name: string, token: string | null): boolean {
   );
 }
 
+/** The name with the file's extension after it, where it does not end so: the server names the file's table after the
+ * name less its last ending, puts the extension there and bounds that too. This is never shorter than that. */
+const withExtension = (original: string, extension: string): string => (original.toLowerCase().endsWith(`.${extension}`) ? original : `${original}.${extension}`);
+
 /** What of an import the client refuses before it sends anything, or `null`: a gigabyte is not sent for a name that
  * the server refuses afterwards. `token` is the one held, if any. */
 function refusedOf({ dataset, file, original, name }: Importing, token: string | null): NotImportable | null {
   if (idOfAddress(dataset) === null) {
     return "dataset";
   }
-  if (extensionOf(file.name) === null) {
+  const extension = extensionOf(file.name);
+  if (extension === null) {
     return "extension";
   }
   if (file.size === 0) {
     return "empty";
   }
-  if (!validImportName(original, token)) {
+  if (!validImportName(original, token) || !validImportName(withExtension(original, extension), token)) {
     return "original";
   }
   return name === null || validImportName(name, token) ? null : "label";
@@ -395,7 +400,8 @@ function refusedOf({ dataset, file, original, name }: Importing, token: string |
 /** Whether the browser still reads the file as it was chosen, asked by a byte of it; `false` too once `signal` has
  * ended the wait. The browser compares the file's time with the one it had when it was chosen each time it opens it,
  * and not while it reads it, so that a file overwritten in place while it was sent has been read as a mixture of its
- * two versions, of the size it had, and is told apart only by opening it once more. */
+ * two versions, of the size it had, and is told apart only by opening it once more. Not one whose time did not move: it was put back, or a program wrote
+ * through a memory map. */
 async function stillReads(file: File, signal: AbortSignal): Promise<boolean> {
   const ended = new Promise<boolean>((resolve) => {
     signal.addEventListener("abort", () => {
@@ -653,7 +659,7 @@ export interface Curator {
   /** Send a file to a dataset's upload area, the first half of an import (D473), once for one `Importing` in an
    * era: `uploaded` is what `importUploaded` takes. */
   readonly upload: (importing: Importing) => Promise<UploadOutcome>;
-  /** Import what was uploaded, publishing the dataset's first release (D473): `uploaded` is the `uploaded` of an
+  /** Import what was uploaded, publishing a release of the dataset (D473): `uploaded` is the `uploaded` of an
    * `upload` of this era, once. Its request leaves in the step that calls this, or not at all. */
   readonly importUploaded: (uploaded: JsonOut) => Promise<ImportOutcome>;
   /** Read the queue as of a release: an element of a dataset state's `labels` this client read. */

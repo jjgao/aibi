@@ -287,6 +287,29 @@ test.describe("an import by the client", () => {
     }
   });
 
+  test("the same file chosen again is another choice: another `File`, of the same bytes and time (the seam sends one once)", async ({ page, origin, watcher }) => {
+    const scratch = mkdtempSync(path.join(os.tmpdir(), "aibi-e2e-file-"));
+    const kept = path.join(scratch, "trees.csv");
+    try {
+      expectOperator(watcher, origin, [], []);
+      writeFileSync(kept, "id\n1\n");
+      await page.goto(`${origin}/curate`);
+      await unlock(page, curatorToken());
+      await unlocked(page);
+      await chooseKept(page, kept);
+      const input = page.locator('input[aria-label="file"]');
+      const first = await input.evaluateHandle((element) => (element as HTMLInputElement).files?.[0]);
+      await chooseKept(page, kept);
+      expect(await input.evaluate((element, before) => {
+        const now = (element as HTMLInputElement).files?.[0];
+        return [now === before, now?.name === before?.name, now?.size === before?.size, now?.lastModified === before?.lastModified];
+      }, first)).toEqual([false, true, true, true]);
+      watcher.clean();
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
   test("what the browser cannot tell (D473's stated limit): a file overwritten while it is sent, whose time is then put back exactly, is published as the server got it; a time off by a hundredth of a millisecond, or an earlier one, is told", async ({ page, context, watcher, request }) => {
     const served = servers().bundles.e2e;
     const proxy = await CutProxy.to(served.port, headers());

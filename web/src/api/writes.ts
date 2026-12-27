@@ -199,11 +199,12 @@ type NodeWrite = Exclude<WriteOperation, "import_dataset">;
 type NodeAbout = { readonly operation: "reject" | "accept"; readonly proposal: ServerNumber } | { readonly operation: Exclude<NodeWrite, "reject" | "accept"> };
 
 /** What a `Prepared` sends, and what its fate says of it: `of`, the boxed node it is of (a write is sent once
- * from one), and `node`, the decoded one the client is given. An import is of no answer: it is of its file and what
- * is sent with it. */
+ * from one), and `node`, the decoded one the client is given. An import is of no answer: it is of its
+ * file (each choice of one gives another), and `by`, the name the unlock it was shown in records it as, binds it to
+ * that unlock, as its era binds every other write's node. */
 type Writing =
   | { readonly about: NodeAbout; readonly dataset: ServerText; readonly of: Proposal | State | OpenSession | Listing | Preview; readonly node: JsonOut; readonly importing?: never }
-  | { readonly about: { readonly operation: "import_dataset" }; readonly dataset: ServerText; readonly of: Importing; readonly importing: Importing };
+  | { readonly about: { readonly operation: "import_dataset" }; readonly dataset: ServerText; readonly of: File; readonly importing: Importing; readonly by: Whole };
 
 /** The words of a refused construction: fixed. */
 export const FORGED_WRITE = "A write is prepared by this module alone (D464).";
@@ -279,9 +280,10 @@ export type Prepared = PreparedWrite;
  * before a write to its dataset ended, or one is out (`behind`); this page does not hold the session a
  * listing or a preview is of, at that draft (`not-held`); the server has more pages of the listing (`more`); the
  * dataset has no published release to open a session from (`no-release`); or a session is open already
- * (`held-by`). Of an import, what the client would refuse of it (`NotImportable`, D473). */
+ * (`held-by`). Of an import, what the client would refuse of it (`NotImportable`, D473), or that its
+ * file was sent already, under any id (`spent`). */
 interface Whys {
-  readonly import_dataset: "not-whole" | "locked" | NotImportable;
+  readonly import_dataset: "not-whole" | "spent" | "locked" | NotImportable;
   readonly open: "not-whole" | "spent" | "locked" | "node" | "behind" | "no-release" | "held-by";
   readonly accept: "not-whole" | "accepted" | "spent" | "locked" | "node" | "behind" | "not-held";
   readonly reject: "not-whole" | "accepted" | "spent" | "locked" | "node";
@@ -297,7 +299,8 @@ export interface NotOffered<O extends WriteOperation = WriteOperation> {
 
 const notOffered = <Why extends Whys[WriteOperation]>(why: Why): { readonly kind: "not-offered"; readonly why: Why } => Object.freeze({ kind: "not-offered", why });
 
-/** What a write was sent from, by its boxed nodes: a proposal, a state, a session, a listing, a preview. */
+/** What a write was sent from, by its boxed nodes: a proposal, a state, a session, a listing, a preview; or
+ * by the file that was chosen. */
 const SENT = new WeakSet();
 
 /** An item of a text or a value to be shown whole, or `null` where it cannot be. */
@@ -693,13 +696,16 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
   return groups?.every(({ items }) => within(items, taken)) !== true ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id }), dataset: preview.dataset, of: preview, node });
 }
 
-/** The import of a file as a dataset's first release, with all that is sent, or why it is not offered (D473). No
+/** The import of a file as a dataset's release, with all that is sent, or why it is not offered (D473). No
  * screen offers one yet: the one that does adds, beside these, the words for what an import makes public. */
 export function prepareImport({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset"> {
   const importing: Importing = Object.freeze({ dataset, file, original, name });
   const refused = operator.refuses(importing);
   if (refused !== null) {
     return notOffered(refused);
+  }
+  if (SENT.has(file)) {
+    return notOffered("spent");
   }
   const by = operator.recordedAs();
   if (by === null) {
@@ -727,7 +733,7 @@ export function prepareImport({ dataset, file, original, name }: Importing): Pre
       ],
     },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "import_dataset" }), dataset: shown, of: importing, importing });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "import_dataset" }), dataset: shown, of: file, importing, by });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1006,6 +1012,10 @@ export async function sendPrepared(given: Prepared): Promise<Sending> {
   }
   if (SENT.has(request.of)) {
     return unsent("spent");
+  }
+  // Prepared in an unlock that has ended: its confirmation named who that was.
+  if (request.importing !== undefined && operator.recordedAs() !== request.by) {
+    return unsent("refused");
   }
   SENT.add(request.of);
   const fate = begin(request);

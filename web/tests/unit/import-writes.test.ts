@@ -287,6 +287,8 @@ describe("what is sent", () => {
     ["no dataset", { dataset: "" }, "dataset"],
     ["no name of the file", { original: "" }, "original"],
     ["a name of 4,097 code points", { original: "\u{1F333}".repeat(4097) }, "original"],
+    ["a name of 4,093 code points without the ending, which the server adds", { original: "\u{1F333}".repeat(4093) }, "original"],
+    ["a name of 4,096 code points with another ending", { original: `${"a".repeat(4092)}.tsv` }, "original"],
     ["a name with half a surrogate pair", { original: "a\uD83C.csv" }, "original"],
     ["a name in a token's shape", { original: `${TOKEN}.csv` }, "original"],
     ["a name with a noncharacter", { original: "a\uFFFFb.csv" }, "original"],
@@ -303,6 +305,13 @@ describe("what is sent", () => {
     expect(prepareImport(importing)).toEqual({ kind: "not-offered", why });
     expect(await operator.upload(importing)).toEqual({ kind: "unsent", why });
     expect(calls).toEqual([]);
+  });
+
+  it("a name of up to 4,096 code points, its ending counted, is offered", async () => {
+    await unlock();
+    for (const original of ["\u{1F333}".repeat(4092), `${"a".repeat(4092)}.csv`, `${"a".repeat(4092)}.CSV`]) {
+      expect(operator.refuses(of(csv(), { original })), String(original.length)).toBeNull();
+    }
   });
 
   it("of all code points, a name may hold any but the surrogates and the 66 noncharacters: what the server's `is_text` takes", async () => {
@@ -340,9 +349,9 @@ describe("what is sent", () => {
     expect(verdictOf(`x${TOKEN}y`)).toEqual([null, null]);
   });
 
-  it("a name of 4,096 code points, of any sort, is taken", async () => {
+  it("a name of 4,096 code points, of any sort, is taken, its ending counted where it does not have it", async () => {
     await unlock();
-    expect(operator.refuses(of(csv(), { original: "\u{1F333}".repeat(4096), name: "a".repeat(4096) }))).toBe(null);
+    expect(operator.refuses(of(csv(), { original: `${"\u{1F333}".repeat(4092)}.csv`, name: "a".repeat(4096) }))).toBe(null);
   });
 
   it("a locked page offers none, and sends none", async () => {
@@ -399,6 +408,65 @@ describe("the import is of its upload's own answer and of nothing else", () => {
       expect(await operator.importUploaded(node)).toEqual({ kind: "unsent", why: "spent" });
       expect(imports()).toBe(1);
     }
+  });
+
+  /** Unlock under another name. */
+  const unlockAs = async (name: string): Promise<void> => {
+    expect((await operator.unlock(TOKEN, name)).kind).toBe("unlocked");
+  };
+
+  it.each([["the same name", NAME], ["another name", "Bob Other"]])("an import shown before a lock is not sent after an unlock under %s, and one prepared then is", async (_what, name) => {
+    await unlock();
+    const file = csv();
+    const shown = ready(of(file));
+    operator.forget();
+    await unlockAs(name);
+    calls = [];
+    expect(await sendPrepared(shown)).toEqual({ kind: "unsent", why: "refused" });
+    expect([calls, fates.live()]).toEqual([[], []]);
+    // Its file was not sent, and can be: with who it is recorded as now.
+    const again = ready(of(file));
+    expect(all(again.groups).at(-1)?.[1]).toContainEqual(["recorded-as", name]);
+    expect(await sendPrepared(again)).toEqual({ kind: "sent" });
+    expect(left()).toEqual(["upload", "import"]);
+  });
+
+  it("one sent before a lock is not sent again after an unlock", async () => {
+    await unlock();
+    const shown = ready();
+    expect(await sendPrepared(shown)).toEqual({ kind: "sent" });
+    operator.forget();
+    await unlock();
+    calls = [];
+    expect(await sendPrepared(shown)).toEqual({ kind: "unsent", why: "spent" });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["done", () => reply(200, published())],
+    ["unknown", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["refused", () => reply(409, refusal("DATASET_BUSY"))],
+  ] as const)("a file whose import ended as %s is not offered again, under any id or name, in a new unlock either; the same file chosen again is", async (_what, answer) => {
+    onImport = answer;
+    await unlock();
+    const file = csv();
+    const twice = ready(of(file));
+    await sendPrepared(ready(of(file)));
+    calls = [];
+    const refusedAll = (): void => {
+      for (const over of [{}, { dataset: "grove" }, { original: "other.csv" }, { name: "Another" }]) {
+        expect(prepareImport(of(file, over))).toEqual({ kind: "not-offered", why: "spent" });
+      }
+    };
+    refusedAll();
+    expect(await sendPrepared(twice)).toEqual({ kind: "unsent", why: "spent" });
+    expect(calls).toEqual([]);
+    // A choice gives another `File`, of the same bytes and name or not (`import.spec.ts` holds it of the browser).
+    expect(await sendPrepared(ready(of(csv())))).toEqual({ kind: "sent" });
+    expect(left()).toEqual(["upload", "import"]);
+    operator.forget();
+    await unlock();
+    refusedAll();
   });
 
   it("once: one choice is uploaded once in an unlock", async () => {
@@ -789,6 +857,15 @@ describe("what an answer makes of each request", () => {
       onImport = BUSY;
       await sendPrepared(ready());
       expect(state()).toEqual([[false, false]]);
+    });
+
+    it("a release there is not put down to an import that may still be running", async () => {
+      await unlock();
+      onImport = () => Promise.reject(new TypeError("Failed to fetch"));
+      await sendPrepared(ready());
+      onImport = () => reply(409, refusal("DATASET_EXISTS"));
+      await sendPrepared(ready());
+      expect(state()).toEqual(["unknown", [true, false]]);
     });
 
     it.each([

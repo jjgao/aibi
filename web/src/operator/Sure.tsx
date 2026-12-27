@@ -163,7 +163,7 @@ export const SAID = {
   asserts: "Each value written is recorded as asserted, under the name below, at the time the server writes it: the time shown for it above is that of this reading.",
   "may-refuse": "The server checks the data, and runs the packs' checks, when this is sent, and may still refuse it. If it refuses, the draft stays as it is.",
   "no-name": "none given: the server names it after the file",
-  imports: "The file is sent to the server and then imported as the first release of this dataset, which is published at once: readers see it.",
+  imports: "The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it.",
   "file-stays": "The server keeps the file, even where the import is refused.",
   locks:
     "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
@@ -188,7 +188,7 @@ export const UNSENT = {
     busy: BUSY,
     spent: "Not sent: this import was sent already. What became of it is told at the top of these screens. To send the file again, choose it again.",
     locked: LOCKED,
-    refused: "Not sent: the file, its name or the dataset's id is not one this page can send. Choose the file again.",
+    refused: "Not sent: the file, its name or the dataset's id is not one this page can send, or the page was locked after this was shown. Choose the file again.",
   },
   open: {
     busy: BUSY,

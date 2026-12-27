@@ -27,7 +27,7 @@ const ACTIVITY = "after ten minutes without a key, a click, the wheel or a touch
 /** What a person must be told, from D473 and its plan and never from the tables held: each sentence with its reason. */
 const MUST = {
   confirm: {
-    imports: ["The file is sent to the server and then imported as the first release of this dataset, which is published at once: readers see it."],
+    imports: ["The file is sent to the server and then imported as a release of this dataset, which is published at once: readers see it."],
     "file-stays": ["The server keeps the file, even where the import is refused."],
     // The lock's rule, before the send.
     locks: [
@@ -197,7 +197,7 @@ describe("the words of an import", () => {
       busy: "Not sent: another write is still waiting for its answer. What became of it is told at the top of these screens; this one can be sent once that one has ended.",
       spent: "Not sent: this import was sent already. What became of it is told at the top of these screens. To send the file again, choose it again.",
       locked: "Not sent: this page is locked.",
-      refused: "Not sent: the file, its name or the dataset's id is not one this page can send. Choose the file again.",
+      refused: "Not sent: the file, its name or the dataset's id is not one this page can send, or the page was locked after this was shown. Choose the file again.",
     });
   });
 });
