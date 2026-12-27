@@ -579,8 +579,9 @@ class RequestProtection:
             return _refused(
                 RefusalCode.INVALID_VALUE,
                 "A browser's request that writes carries one Aibi-Attempt header, 43 base64url "
-                "characters drawn for that request alone. Nothing was done. Load the page again; "
-                "if this comes back, something between it and the server takes the header out",
+                "characters drawn for that request alone. This request did nothing. Load the page "
+                "again; if this comes back, something between it and the server takes the header "
+                "out",
             ), None
         if seen.method not in _SAFE_METHODS:
             expected = "application/octet-stream" if seen.upload else "application/json"
