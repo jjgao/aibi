@@ -36,8 +36,9 @@ from aibi.core.operator.auth import OPERATOR_KEY
 from aibi.core.operator.router import OPERATOR_BODIES, operator_router
 from aibi.core.schema.operator import SessionEnd
 from aibi.core.schema.pack_api import Proposal, ReleaseView
-from aibi.core.schema.refusals import RefusalCode
+from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store import proposals, sessions
+from aibi.core.store.build import BuildRefused
 from aibi.core.store.edits import EditRefused
 from aibi.core.store.store import StoreRefused
 
@@ -119,6 +120,17 @@ RECORDS: dict[str, tuple[Send_, bool]] = {
 """How each request is recorded, and whether it is taken for a browser's."""
 
 
+class Unasked:
+    """A store that notes whatever it is asked for, and gives nothing."""
+
+    def __init__(self, asked: list[str]) -> None:
+        self._asked = asked
+
+    def __getattr__(self, name: str) -> Any:
+        self._asked.append(name)
+        raise AssertionError(f"the store was asked for {name}")
+
+
 @pytest.mark.parametrize("record", RECORDS)
 @pytest.mark.parametrize("action", ["publish", "discard", "take-over"])
 def test_what_a_browser_sends_of_an_open_session_names_what_it_was_shown(
@@ -138,8 +150,8 @@ def test_what_a_browser_sends_of_an_open_session_names_what_it_was_shown(
     asked: list[str] = []
     with monkeypatch.context() as patch:
         if browser:
-            for name in ("publish", "discard", "take_over"):
-                patch.setattr(sessions, name, lambda *_, **__: asked.append("the store"))
+            # Whatever the store or its database would be asked for, by any name.
+            patch.setitem(vars(server.services), "store", Unasked(asked))
         answer = send(server, path, without)
     if browser:
         assert (answer.status_code, codes(answer)) == (422, ["INVALID_VALUE"])
@@ -180,11 +192,10 @@ def test_no_other_route_takes_a_state_to_end_a_session_at() -> None:
 # --- What the answer names ------------------------------------------------------------------------
 
 
-def surveyed(make_server: MakeServer, proposer: Any = None) -> Server:
-    """A server whose dataset ``d`` lists a pack with a proposer."""
-    server = make_server(
-        registry=surveys_registry() if proposer is None else surveys_registry(proposer)
-    )
+def surveyed(make_server: MakeServer, *proposer: Any, name: str = "server") -> Server:
+    """A server whose dataset ``d`` lists a pack with a proposer: the harness's own, or the one
+    given, ``None`` for a pack without one."""
+    server = make_server(registry=surveys_registry(*proposer), name=name)
     (server.imports / "sites.csv").write_bytes(b"site_id,name\ns1,North\n")
     source = {"source": {"path": str(server.imports / "sites.csv")}, "pack": "surveys"}
     response = server.post(f"{DATASET}/import", source)
@@ -267,6 +278,9 @@ def test_no_release_is_named_where_no_proposer_ran(
     named = drafted(server)
     answer = server.post(f"{DATASET}/session/publish", named).json()
     assert answer["proposers"] == {"release": None, "proposals": [], "skipped": []}
+    listed = surveyed(make_server, None, name="listed")
+    answer = listed.post(f"{DATASET}/session/publish", drafted(listed)).json()
+    assert answer["proposers"] == {"release": None, "proposals": [], "skipped": []}
     without = make_server(name="without")
     sites_only(without)
     ended = without.post(f"{DATASET}/session/publish", drafted(without)).json()
@@ -325,9 +339,18 @@ def raising(error: Exception) -> Callable[..., Any]:
     return step
 
 
+MARKER = "ses_" + "s" * 43
+"""What a refusal's words hold in these tests, and no log may."""
+
+
+def refusal(code: RefusalCode) -> Refusal:
+    return StoreRefused(code, f"busy with {MARKER}").refusal
+
+
 REFUSALS = [
-    StoreRefused(RefusalCode.DATASET_BUSY, "busy with ses_" + "s" * 43),
-    EditRefused([StoreRefused(RefusalCode.CONFLICT, "Another").refusal]),
+    StoreRefused(RefusalCode.DATASET_BUSY, f"busy with {MARKER}"),
+    EditRefused([refusal(RefusalCode.CONFLICT), refusal(RefusalCode.INVALID_VALUE)]),
+    BuildRefused([refusal(RefusalCode.CONFLICT)]),
 ]
 ERRORS = [*REFUSALS, OSError("disk"), ValueError("value"), KeyError("key"), RuntimeError("none")]
 STEPS = {
@@ -363,8 +386,12 @@ def test_no_step_after_the_commit_is_answered_as_a_refusal_of_the_publish(
         assert (found["session"], found["label"], found["manifest"]) == published(server)
         assert ("proposers" in found) == (step == "the sweep")
         [logged] = [r for r in caplog.records if r.name == sessions.__name__]
-        assert "was refused" in logged.getMessage()
-        assert "ses_" not in logged.getMessage(), "the refusal's words are not logged"
+        written = logging.Formatter().format(logged)
+        assert isinstance(error, StoreRefused | EditRefused | BuildRefused)
+        refused = [error.refusal] if isinstance(error, StoreRefused) else error.refusals
+        listed = ", ".join(sorted(str(each.code) for each in refused))
+        assert written == f"a step after a session's publish was refused: {listed}"
+        assert MARKER not in caplog.text, "the refusal's words are not logged"
     else:
         assert (answer.status_code, codes(answer)) == (500, ["INTERNAL_ERROR"])
 
