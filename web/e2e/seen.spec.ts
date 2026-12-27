@@ -165,7 +165,8 @@ const COVERING_WRITES: Readonly<Record<"asking" | "fate", readonly string[]>> = 
 async function held(page: Page, which: keyof typeof HIDING_WRITES, parts: readonly string[]): Promise<void> {
   const screen = page.locator("main");
   for (const part of parts) {
-    expect(await screen.locator(part).count(), part).toBeGreaterThan(0);
+    // Waits: an accept's confirmation stands only once the server has answered what it would change.
+    await expect(screen.locator(part), part).not.toHaveCount(0);
   }
   expect(await seenProblems(screen, ENTRY)).toEqual([]);
   const missed: string[] = [];
