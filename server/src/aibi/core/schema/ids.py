@@ -17,7 +17,6 @@ import itertools
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from operator import attrgetter
 from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
@@ -423,10 +422,12 @@ def kept_ids(
                 for by in (order, older)
             )
             order = older if there > here else order
-            for told in (attrgetter("kind", "hash", "columns"), attrgetter("columns")):
-                for alike in dict.fromkeys(told(held[found]) for found in order):
-                    tables = [index for index in places if told(now[index]) == alike]
-                    theirs = [found for found in order if told(held[found]) == alike]
+            for by_columns in (False, True):
+                was = {found: held[found].columns if by_columns else held[found] for found in order}
+                has = {i: now[i].columns if by_columns else now[i] for i in places}
+                for alike in dict.fromkeys(was.values()):
+                    tables = [index for index in places if has[index] == alike]
+                    theirs = [found for found in order if was[found] == alike]
                     if len(tables) == len(theirs):
                         kept.update(zip(tables, theirs, strict=True))
                         places = [index for index in places if index not in tables]
