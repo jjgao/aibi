@@ -58,7 +58,7 @@ from aibi.core.importers.reshaped import notes as reshaped_notes
 from aibi.core.schema.copiers import pack_refusals
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.guards import Hook, PackFailed
-from aibi.core.schema.ids import assignment_order
+from aibi.core.schema.ids import Rows, assignment_order
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.limits import DECODED_BYTES, IMPORT_BYTES
 from aibi.core.schema.output import data, text
@@ -160,7 +160,7 @@ def previous_names(descriptors: Sequence[Descriptor], manifest: Manifest) -> Pre
     }
     sources = {source.name: (source.kind, source.hash) for source in manifest.sources}
     rows = {
-        entry.id: (*sources[entry.source], *(column.name for column in entry.columns))
+        entry.id: Rows(*sources[entry.source], tuple(column.name for column in entry.columns))
         for entry in manifest.tables
     }
     return Previous(tuple(tables), columns, rows)

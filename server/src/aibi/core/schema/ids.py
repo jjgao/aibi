@@ -17,7 +17,8 @@ import itertools
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Annotated, Any, Literal
+from operator import attrgetter
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 from pydantic_core import PydanticCustomError
@@ -379,44 +380,66 @@ def assignment_order(
     return 0, _suffix(name, identifier, kind)
 
 
-Rows = tuple[str, ...]
-"""What a table's rows were read from: its raw snapshot's kind and hash, and its columns' names."""
+class Rows(NamedTuple):
+    """What a table was read from: its raw snapshot's kind and hash, and its source columns'
+    names."""
+
+    kind: str
+    hash: str
+    columns: tuple[str, ...]
 
 
-def settled(
-    previous: Sequence[tuple[str, str]],
+def kept_ids(
     names: Sequence[str],
+    previous: Sequence[tuple[str, str]],
     held: Mapping[str, Rows],
-    rows: Callable[[int], Rows | None],
-) -> list[tuple[str, str]]:
-    """``previous``, the (name, id) pairs of a release's tables in ``assignment_order``, with the
-    ids of a name in the order of their suffixes alone where the rows show that order (D238).
+    rows: Callable[[int], Rows],
+) -> list[str | None]:
+    """The id that each table of ``names`` keeps from the release before, by what it was read
+    from, and ``None`` for a further one (D238): the ``kept`` of ``normalise_names``.
 
-    Before D238 was amended a re-import read, and so gave, the ids of a name without an ASCII
-    letter or digit in that order, and the ids do not tell such a release from another. ``held``
-    is what the release's tables were read from, by id, and ``rows`` what the table of ``names``
-    at an index is read from now. The order of the suffixes is taken where a table keeps its own
-    rows under it, and would get the id of others under ``assignment_order``."""
+    ``previous`` is ``Previous.tables`` and ``held`` its ``rows``; ``rows`` is what the table at an
+    index of ``names`` is read from now, asked only where a name has more than one table. Among the
+    tables of one name:
+
+    1. those read from the same rows take the ids of these rows, where there are as many of each;
+    2. of those left, those with the same column names take the ids of these, where there are as
+       many of each;
+    3. the rest take the ids left, in order.
+
+    The order is ``assignment_order``, or that of the suffixes alone where more tables are in
+    their places by that one: a re-import read it so, and gave ids so, before D238 was amended."""
     ids: dict[str, list[str]] = {}
     for name, identifier in previous:
         ids.setdefault(name, []).append(identifier)
+    kept: dict[int, str] = {}
     for name, order in ids.items():
-        other = sorted(order, key=lambda found: (_suffix(name, found, "table"), found))
-        if other == order:
-            continue
         places = [index for index, found in enumerate(names) if found == name]
-        for index, identifier, kept in zip(places, order, other, strict=False):
-            was = held.get(kept)
-            if was is not None and was != held.get(identifier) and was == rows(index):
-                ids[name] = other
-                break
-    return [(name, identifier) for name, order in ids.items() for identifier in order]
+        if len(places) > 1 or len(order) > 1:
+            now = {index: rows(index) for index in places}
+            older = sorted(order, key=lambda found: (_suffix(name, found, "table"), found))
+            here, there = (
+                sum(held[found] == now[index] for found, index in zip(by, places, strict=False))
+                for by in (order, older)
+            )
+            order = older if there > here else order
+            for told in (attrgetter("kind", "hash", "columns"), attrgetter("columns")):
+                for alike in dict.fromkeys(told(held[found]) for found in order):
+                    tables = [index for index in places if told(now[index]) == alike]
+                    theirs = [found for found in order if told(held[found]) == alike]
+                    if len(tables) == len(theirs):
+                        kept.update(zip(tables, theirs, strict=True))
+                        places = [index for index in places if index not in tables]
+                        order = [found for found in order if found not in theirs]
+        kept.update(zip(places, order, strict=False))
+    return [kept.get(index) for index in range(len(names))]
 
 
 def normalise_names(
     names: Iterable[str],
     kind: Literal["table", "column"],
     previous: Sequence[tuple[str, str]] | None = None,
+    kept: Sequence[str | None] | None = None,
 ) -> list[str]:
     """Derive unique ids from source names, in source order (SPEC §5.1).
 
@@ -430,50 +453,44 @@ def normalise_names(
     order. The k-th occurrence of a name keeps the id of its k-th occurrence there, so duplicate
     and empty names keep their ids too; the other names are assigned around the kept ids.
 
+    ``kept`` says instead which id each name keeps, if any (``kept_ids``).
+
     A further table of a name gets an id after those of its earlier ones in ``assignment_order``,
     also where a smaller one is free, because the next re-import has only the ids to tell their
-    order (D238); and with a greater suffix than theirs too, where they come in another order
-    (``settled``). A column's order is in the manifest, so its id is the smallest free one.
+    order (D238). Where the name keeps an id, it has a greater suffix than theirs too, so that it
+    comes after them by the suffixes alone. A column's order is in the manifest, so its id is the
+    smallest free one.
     """
     names = list(names)
-    earlier: dict[str, list[str]] = {}
-    for name, assigned in previous or ():
-        earlier.setdefault(name, []).append(assigned)
-    occurrence: dict[str, int] = {}
-    kept: list[str | None] = []
-    for name in names:
-        index = occurrence.get(name, 0)
-        occurrence[name] = index + 1
-        ids_of_name = earlier.get(name, [])
-        kept.append(ids_of_name[index] if index < len(ids_of_name) else None)
+    if kept is None:
+        earlier: dict[str, list[str]] = {}
+        for name, assigned in reversed(previous or ()):
+            earlier.setdefault(name, []).append(assigned)
+        kept = [earlier[name].pop() if earlier.get(name) else None for name in names]
 
     taken: set[str] = {DATASET_DESCRIPTOR_ID} if kind == "table" else set()
-    taken.update(assigned for assigned in kept if assigned is not None)
-    last: dict[str, tuple[int, int]] = {}
-    suffix: dict[str, int] = {}
-    crossed: set[str] = set()
+    greatest: dict[str, tuple[int, int]] = {}
+    """The greatest position, and the greatest suffix, in the ids of a table name that keeps one."""
+    for name, assigned in zip(names, kept, strict=True):
+        if assigned is not None:
+            taken.add(assigned)
+            if kind == "table":
+                place, _ = assignment_order(name, assigned, kind)
+                last, most = greatest.get(name, (0, 0))
+                greatest[name] = max(place, last), max(_suffix(name, assigned, kind), most)
     ids: list[str] = []
     for position, (name, assigned) in enumerate(zip(names, kept, strict=True), start=1):
         if assigned is None:
             place = 0 if _base(name, kind, None) else position
-            bare, n = True, 2
-            if name in last:
-                before, number = last[name]
-                if name in crossed:
-                    bare, n = place > suffix[name], max(n, suffix[name] + 1)
-                if place <= before:
-                    place, bare, n = before, False, max(n, number + 1)
-            base = _base(name, kind, place)
-            numbered = (_numbered(base, m) for m in itertools.count(n))
+            last, most = greatest.get(name, (-1, -1))
+            base = _base(name, kind, max(place, last))
+            numbered = (_numbered(base, m) for m in itertools.count(max(2, most + 1)))
             # A suffix can give back a base of 64 characters that ends in it.
             free = (found for found in numbered if found not in taken and found != base)
-            assigned = base if bare and base not in taken else next(free)
+            bare = place > max(last, most) and base not in taken
+            assigned = base if bare else next(free)
             taken.add(assigned)
-        if kind == "table":
-            order = assignment_order(name, assigned, kind)
-            if name in last and order < last[name]:
-                crossed.add(name)
-            last[name] = max(order, last.get(name, order))
-            suffix[name] = _suffix(name, assigned, kind)
+            if name in greatest:
+                greatest[name] = last, _suffix(name, assigned, kind)
         ids.append(assigned)
     return ids

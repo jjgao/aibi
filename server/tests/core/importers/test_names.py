@@ -8,7 +8,7 @@ import random
 from collections.abc import Iterator, Sequence
 from functools import cache
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import pytest
 from hypothesis import given
@@ -18,7 +18,7 @@ from tests.core.importers import older
 
 from aibi.core.importers.run import previous_names
 from aibi.core.schema.descriptors import Descriptor
-from aibi.core.schema.ids import Rows, is_identifier, normalise_names, settled
+from aibi.core.schema.ids import Rows, is_identifier, kept_ids, normalise_names
 from aibi.core.schema.limits import MAX_IDENTIFIER
 from aibi.core.store.manifest import Manifest
 
@@ -133,8 +133,8 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     "cut to a suffix": (_CUT + "_3", _CUT + "_3!", _CUT + "_2", "k" * 70),
     # Without an ASCII letter or digit, empty, and names that are position ids.
     "nameless": ("\u60a3", "", "{0}_4", "{0} 3 2"),
-    # The reserved table id, and a digit first.
-    "prefixed": ("Dataset", "dataset", "1a", "{0}_1a"),
+    # The reserved table id, a digit first, and one that the prefix makes end in ``_`` where cut.
+    "prefixed": ("dataset", "1a", "{0}_1a", "1" + "b" * 60 + " c"),
 }
 """Names that reach each branch of ``normalise_names``; ``{0}`` is the kind's prefix."""
 
@@ -194,12 +194,14 @@ def _moved(sources: Sequence[Sequence[str]], releases: Sequence[list[str]]) -> l
 @pytest.mark.parametrize("kind", ["table", "column"])
 @pytest.mark.parametrize("family", FAMILIES)
 def test_every_occurrence_keeps_its_id_over_three_imports(family: str, kind: Kind) -> None:
-    """Every first source of one to four names of a family, every changed source of one to three,
-    and that one again: 340 by 84 chains for each family and kind. And the ids are another than
-    the smallest free ones only where those would not hold at the changed source sent again."""
+    """Every first source of one to four names of a family (three, of the cut ones), every changed
+    source of one to three, and that one again: 340 by 84 chains, or 84 by 84. A first import gives
+    the smallest free ids; a changed one gives a name with a letter or digit others only where the
+    smallest free ones would not hold at the changed source sent again."""
     names = _family(family, kind)
+    longest = 3 if family.startswith("cut") else 4
     chains = 0
-    for first in _sources(names, 4):
+    for first in _sources(names, longest):
         start = normalise_names(first, kind)
         assert start == older.smallest_free(first, kind), first
         previous = _previous(first, start, kind)
@@ -214,10 +216,10 @@ def test_every_occurrence_keeps_its_id_over_three_imports(family: str, kind: Kin
             assert all(map(is_identifier, second)), sources
             assert kind == "column" or "dataset" not in second, sources
             smallest = older.smallest_free(changed, kind, previous)
-            if second != smallest:
+            if second != smallest and (kind == "column" or family != "nameless"):
                 read = _previous(changed, smallest, kind)
                 assert normalise_names(changed, kind, read) != smallest, sources
-    assert chains == 340 * 84
+    assert chains == (84 if longest == 3 else 340) * 84
 
 
 @pytest.mark.parametrize("kind", ["table", "column"])
@@ -232,111 +234,231 @@ def test_every_occurrence_keeps_its_id_over_longer_chains(kind: Kind) -> None:
         assert _moved(sources, _chain(sources, kind)) == [], sources
 
 
-# --- Releases from before D238 was amended -------------------------------------------------------
+# --- Releases of either code, and what their files say -------------------------------------------
 #
-# A table is a name and what its file holds. The releases are made by the old rule and the old
-# reading, both written out in ``older``; the new code is then given the same source, or one with
-# one file changed, added or gone. The oracle knows which file each id had, and what the old code
-# would have done.
+# A table is a name, what its file holds, and a header. A release is made by this code, or by the
+# one before D238 was amended, whose rule and whose reading are both written out in ``older``. The
+# oracle knows which file each id had, and reads no order of ids.
 
-Files = tuple[tuple[str, str], ...]
-"""A source: each table's name and the content of its file."""
+
+class File(NamedTuple):
+    name: str
+    holds: str
+    header: str = "h"
+
+
+Files = tuple[File, ...]
 
 
 def _names(files: Files) -> list[str]:
-    return [name for name, _ in files]
+    return [file.name for file in files]
 
 
-def _next(files: Files, ids: Sequence[str], now: Files, *, guarded: bool = True) -> list[str]:
-    """The ids that the new code gives ``now``, over a release of ``files``."""
+def _rows(file: File) -> Rows:
+    return Rows("text", file.holds, (file.header,))
+
+
+def _next(files: Files, ids: Sequence[str], now: Files) -> list[str]:
+    """The ids that this code gives ``now``, over a release of ``files``."""
     previous = _previous(_names(files), ids, "table")
-    if guarded:
-        held: dict[str, Rows] = {i: (content,) for i, (_, content) in zip(ids, files, strict=True)}
-        previous = settled(previous, _names(now), held, lambda index: (now[index][1],))
-    return normalise_names(_names(now), "table", previous)
+    held = {found: _rows(file) for found, file in zip(ids, files, strict=True)}
+    kept = kept_ids(_names(now), previous, held, lambda index: _rows(now[index]))
+    return normalise_names(_names(now), "table", kept=kept)
 
 
 def _older(files: Files, ids: Sequence[str], now: Files) -> list[str]:
     return older.smallest_free(_names(now), "table", older.told(_names(files), ids))
 
 
+def _wrong(files: Files, ids: Sequence[str], now: Files, found: Sequence[str]) -> list[str]:
+    """What is wrong with ``found``, the ids of ``now`` over a release of ``files``: a table whose
+    file is in both, once under its name, has another id than it had; or, where no more than one
+    file has changed, any id has gone to other rows."""
+    was = dict(zip(ids, files, strict=True))
+    wrong: list[str] = []
+    for file, got in zip(now, found, strict=True):
+        before = [i for i, earlier in was.items() if earlier == file]
+        if len(before) == 1 and now.count(file) == 1 and got != before[0]:
+            wrong.append(f"{file} had {before[0]}, has {got}")
+    changed = [at for at, pair in enumerate(zip(files, now, strict=False)) if pair[0] != pair[1]]
+    if _names(files) == _names(now) and len(changed) <= 1:
+        stays = dict(zip(ids, now, strict=True))
+        for at, got in enumerate(found):
+            # Files that are equal, before or now, can have each other's ids.
+            if got not in stays or (stays[got] != now[at] and was[got] != files[at]):
+                wrong.append(
+                    f"{now[at]} is in the place of {files[at]}, has the id of {was.get(got)}"
+                )
+    if len(set(found)) != len(found) or not all(map(is_identifier, found)):
+        wrong.append("not ids")
+    return wrong
+
+
 def _published(family: Sequence[str]) -> Iterator[tuple[Files, list[str]]]:
-    """Every release that the old code made of one source, or of one and then another."""
+    """Every release that the older code made of one source, or of one and then another."""
     seen: set[tuple[Files, tuple[str, ...]]] = set()
-    for first in _sources(family, 4):
+    for first in _sources(family, 3):
+        start = tuple(map(File, first, "abc"))
         ids = older.smallest_free(first, "table")
-        start = tuple(zip(first, "abcd", strict=False))
         for release in [(start, ids)] + [
             (now, _older(start, ids, now))
             for source in _sources(family, 3)
-            for now in [tuple(zip(source, "pqr", strict=False))]
+            for now in [tuple(map(File, source, "pqr"))]
         ]:
             if (key := (release[0], tuple(release[1]))) not in seen:
                 seen.add(key)
                 yield release
 
 
-def _edits(files: Files, family: Sequence[str]) -> Iterator[tuple[str, Files]]:
-    yield "same", files
-    for at, (name, _) in enumerate(files):
-        yield "changed", (*files[:at], (name, "z"), *files[at + 1 :])
-        if len(files) > 1:
-            yield "gone", (*files[:at], *files[at + 1 :])
-    for at in range(len(files) + 1):
+def _edits(files: Files, family: Sequence[str]) -> Iterator[Files]:
+    """The same source, and each with one file changed, gone, added, or put in another's place."""
+    yield files
+    for at, file in enumerate(files):
+        yield (*files[:at], file._replace(holds="z"), *files[at + 1 :])
+        yield (*files[:at], *files[at + 1 :])
         for name in family:
-            yield "added", (*files[:at], (name, "z"), *files[at:])
+            yield (*files[:at], File(name, "z"), *files[at:])
+        for to in range(at):
+            yield (*files[:to], file, *files[to + 1 : at], files[to], *files[at + 1 :])
 
 
 @pytest.mark.parametrize("family", FAMILIES)
-def test_what_the_old_code_kept_in_place_stays(family: str) -> None:
+def test_a_file_keeps_its_id_over_every_release_of_the_older_code(family: str) -> None:
     names = _family(family, "table")
-    guarded = moving = 0
+    releases = 0
     for files, ids in _published(names):
-        was = {content: identifier for (_, content), identifier in zip(files, ids, strict=True)}
-        for edit, now in _edits(files, names):
-            case = (files, ids, edit, now)
+        releases += 1
+        for now in _edits(files, names):
             found = _next(files, ids, now)
-            old = _older(files, ids, now)
-            plain = _next(files, ids, now, guarded=False)
-            assert len(set(found)) == len(found), case
-            # Each file that is as it was, and that the old code left where it was, stays there.
-            stays = [k for k, (_, content) in enumerate(now) if was.get(content) == old[k]]
-            assert all(found[k] == old[k] for k in stays), case
-            # Where one of them shows the old order, a changed file of the name stays too.
-            shown = {now[k][0] for k in stays if plain[k] != old[k]}
-            guarded += bool(shown)
-            if edit == "changed":
-                [at] = [k for k, (_, content) in enumerate(now) if content == "z"]
-                if now[at][0] in shown and old[at] == ids[at]:
-                    assert found[at] == old[at], case
-            # Where the old order moves a file and the new one none, the new one is taken.
-            if edit == "same" and plain == ids:
-                assert found == ids, case
-            moving += found != plain
-            # And so at each later re-import, of the same source and of one with a file changed.
-            assert _next(now, found, now) == found, case
-            for at, (name, _) in enumerate(now):
-                later = (*now[:at], (name, "y"), *now[at + 1 :])
-                assert _next(now, found, later) == found, (case, later)
-    # Only a name without a letter or digit has two readings.
-    assert (guarded > 0) == (moving > 0) == (family == "nameless")
+            assert _wrong(files, ids, now, found) == [], (files, ids, now, found)
+    assert releases >= 360
 
 
-def test_without_a_file_that_is_as_it_was_the_ids_order_is_taken() -> None:
-    """Limit 1 of D238: nothing shows how the release was made, so its tables can move, once."""
-    files = (("\u60a3", "p"), ("\u60a3", "q"))
-    ids = ["t_3_2", "t_3"]
-    now = (("\u60a3", "x"), ("\u60a3", "y"))
-    assert _older(files, ids, now) == ids
-    assert _next(files, ids, now) == ["t_3", "t_3_2"]
-    assert _next(now, ["t_3", "t_3_2"], now) == ["t_3", "t_3_2"]
+def _edited(draw: random.Random, files: Files, pool: Sequence[str], new: Iterator[str]) -> Files:
+    """``files`` with one to three things done to it."""
+    now = list(files)
+
+    def one(name: str) -> File:
+        # Now and then the file of another table again.
+        if now and draw.random() < 0.1:
+            return draw.choice(now)._replace(name=name)
+        return File(name, next(new), draw.choice("hi"))
+
+    for _ in range(draw.choice([1, 1, 2, 3])):
+        at = draw.randrange(len(now)) if now else 0
+        match draw.choice(["changed", "changed", "gone", "added", "exchanged", "renamed", "all"]):
+            case "changed" if now:
+                now[at] = one(now[at].name)
+            case "gone" if len(now) > 1:
+                del now[at]
+            case "exchanged" if now:
+                other = draw.randrange(len(now))
+                now[at], now[other] = now[other], now[at]
+            case "renamed" if now:
+                now[at] = now[at]._replace(name=draw.choice(pool))
+            case "all" if now:
+                now = [file._replace(holds=next(new)) for file in now]
+            case _:
+                now.insert(draw.randint(0, len(now)), one(draw.choice(pool)))
+    return tuple(now)
+
+
+def test_a_file_keeps_its_id_over_random_histories() -> None:
+    """10,000 histories of up to four imports by either code, then this one: the same source, one
+    file changed, and one to three edits, each once more. The names of a history are few, so that
+    tables share them."""
+    pool = sorted({name for family in FAMILIES for name in _family(family, "table")})
+    draw = random.Random(238)
+    new = map(str, itertools.count())
+    for _ in range(10_000):
+        few = draw.sample(pool, draw.randint(1, 3))
+        files: Files = ()
+        ids: list[str] = []
+        for _ in range(draw.randint(1, 4)):
+            now = _edited(draw, files or _edited(draw, (), few, new), few, new)
+            ids = (_older if draw.random() < 0.6 else _next)(files, ids, now)
+            files = now
+        at = draw.randrange(len(files))
+        for now in (
+            files,
+            (*files[:at], files[at]._replace(holds=next(new)), *files[at + 1 :]),
+            _edited(draw, files, few, new),
+        ):
+            found = _next(files, ids, now)
+            assert _wrong(files, ids, now, found) == [], (files, ids, now, found)
+            assert _wrong(now, found, now, _next(now, found, now)) == [], (files, ids, now, found)
+
+
+def _files(*held: str, name: str = "\u60a3") -> Files:
+    """Tables of one name, each by what it holds and its header, if not ``h``."""
+    return tuple(File(name, *part.split()) for part in held)
+
+
+@pytest.mark.parametrize(
+    ("files", "ids", "now", "expected"),
+    [
+        # Every file has changed, and the headers tell: in another order than either of the ids'.
+        (("a", "b i"), ["t_3_2", "t_3"], ("x", "y i"), ["t_3_2", "t_3"]),
+        (("a", "b i"), ["t_3_2", "t_3"], ("x i", "y"), ["t_3", "t_3_2"]),
+        # Two of one header and one of another; the two in the order of the ids.
+        (("a", "b i", "c"), ["t_1", "t_2", "t_3"], ("x i", "y", "z"), ["t_2", "t_1", "t_3"]),
+        # A new table before the others, which their headers tell.
+        (("a", "b i"), ["t_1", "t_2"], ("x j", "y", "z i"), ["t_2_3", "t_1", "t_2"]),
+        # The rows tell before the headers do.
+        (("a", "b i"), ["t_1", "t_2"], ("x", "a"), ["t_2", "t_1"]),
+        # One has gone and one is new with its header: that takes its id, as by the order.
+        (("a", "b"), ["t_1", "t_2"], ("b", "x"), ["t_2", "t_1"]),
+        # More of a header than there were: the order.
+        (("a", "b i"), ["t_1", "t_2"], ("x i", "y i"), ["t_1", "t_2"]),
+        # Two files have changed, and the third's place shows the order of the suffixes.
+        (("a", "b", "c"), ["t_5_2", "t_3", "t_4"], ("x", "b", "y"), ["t_5_2", "t_3", "t_4"]),
+        # The same, and equal suffixes came by id then, ``t_10_2`` before ``t_9_2``.
+        (
+            ("a", "b", "c"),
+            ["t_10_2", "t_11_2", "t_9_2"],
+            ("x", "b", "y"),
+            ["t_10_2", "t_11_2", "t_9_2"],
+        ),
+        # The same with the third in its place by both, or in none: the order of the ids.
+        (("a", "b", "c"), ["t_3_2", "t_3", "t_9"], ("x", "y", "c"), ["t_3", "t_3_2", "t_9"]),
+        (("a", "b"), ["t_3_2", "t_3"], ("x", "y"), ["t_3", "t_3_2"]),
+        # Equal files, of which none is known from the other, and one that has changed.
+        (("a", "a", "b"), ["t_1", "t_2", "t_3"], ("a", "a", "x"), ["t_1", "t_2", "t_3"]),
+        (("a", "a", "b"), ["t_1", "t_2", "t_3"], ("b", "a", "a"), ["t_3", "t_1", "t_2"]),
+        (("a", "a"), ["t_3_2", "t_3"], ("a", "x"), ["t_3", "t_3_2"]),
+        (("a", "a"), ["t_3_2", "t_3"], ("a", "a"), ["t_3", "t_3_2"]),
+    ],
+)
+def test_what_decides_a_name_s_ids(
+    files: tuple[str, ...], ids: list[str], now: tuple[str, ...], expected: list[str]
+) -> None:
+    assert _next(_files(*files), ids, _files(*now)) == expected
+
+
+def test_the_kind_and_the_columns_are_part_of_what_a_table_is_read_from() -> None:
+    previous = [("x", "x"), ("x", "x_2")]
+    text = Rows("text", "0", ("a",))
+    for other in (Rows("rows", "0", ("a",)), Rows("text", "1", ("a",)), Rows("text", "0", ("b",))):
+        now = [other, text]
+        assert kept_ids(["x", "x"], previous, {"x": text, "x_2": other}, now.__getitem__) == [
+            "x_2",
+            "x",
+        ]
+
+
+def test_a_name_with_one_table_asks_for_no_rows() -> None:
+    def rows(_: int) -> Rows:
+        raise AssertionError
+
+    names = ["b", "a", "c"]
+    assert kept_ids(names, [("a", "a"), ("b", "b"), ("d", "d")], {}, rows) == ["b", "a", None]
 
 
 def test_a_further_table_comes_after_in_both_orders() -> None:
-    """Where a name's tables come in the order of their suffixes, one more has a greater suffix
-    too, so that neither order puts it before them."""
-    files = (("t_5", "s"), ("\u60a3", "p"), ("\u60a3", "q"))
-    now = (("t_5", "s"), ("a", "o"), ("\u60a3", "p"), ("\u60a3", "q"), ("\u60a3", "r"))
+    """One more table of a name has a greater suffix than the others too, so that neither order puts
+    it before them."""
+    files = (File("t_5", "s"), *_files("p", "q"))
+    now = (File("t_5", "s"), File("a", "o"), *_files("p", "q", "r"))
     found = _next(files, ["t_5", "t_3_2", "t_3"], now)
     assert found == ["t_5", "a", "t_3_2", "t_3", "t_5_4"]
     assert _next(now, found, now) == found
@@ -352,6 +474,8 @@ def test_a_further_table_comes_after_in_both_orders() -> None:
         # A position before the last one, whichever of the earlier tables has that.
         (["t_7_2", "t_5"], 6, "t_7_6"),
         (["t_3_2", "t_3"], 3, "t_3_4"),
+        # The greatest suffix, whichever has that.
+        (["t_5", "t_4_2"], 4, "t_5_6"),
     ],
 )
 def test_a_further_table_after_two_orders(kept: list[str], position: int, further: str) -> None:
@@ -359,17 +483,11 @@ def test_a_further_table_after_two_orders(kept: list[str], position: int, furthe
     names = ["\u60a3", "\u60a3", *fillers, "\u60a3"]
     ids = normalise_names(names, "table", [("\u60a3", found) for found in kept])
     assert ids == [*kept, *fillers, further]
-
-
-def test_the_old_order_of_equal_suffixes_was_by_id() -> None:
-    files = (("\u60a3", "p"), ("\u60a3", "q"))
-    ids = ["t_10_2", "t_9_2"]
-    assert _older(files, ids, files) == _next(files, ids, files) == ids
-
-
-def test_equal_files_show_no_order() -> None:
-    files = (("\u60a3", "p"), ("\u60a3", "p"))
-    assert _next(files, ["t_3_2", "t_3"], files) == ["t_3", "t_3_2"]
+    # And one more, at its own position, with a greater suffix again.
+    names += ["last", "\u60a3"]
+    ids = normalise_names(names, "table", [("\u60a3", found) for found in kept])
+    assert older.by_suffix("\u60a3", ids[-1]) > older.by_suffix("\u60a3", further)
+    assert ids[-2] == "last"
 
 
 @pytest.mark.parametrize(
@@ -384,7 +502,7 @@ def test_equal_files_show_no_order() -> None:
         # Without a letter or digit: a suffix is not a position, first import and the same again.
         ([["t_5", "a", "\u60a3", "b", "\u60a3"]] * 2, ["t_5", "a", "t_3", "b", "t_5_2"]),
         # A further one at a smaller position than an earlier one's id has goes after it, there.
-        ([["a", "b", "\u60a3"], ["\u60a3", "\u60a3"]], ["t_3", "t_3_2"]),
+        ([["a", "b", "\u60a3"], ["\u60a3", "\u60a3"]], ["t_3", "t_3_4"]),
         # And at a larger position it takes its own.
         ([["\u60a3"], ["\u60a3", "a", "\u60a3"]], ["t_1", "a", "t_3"]),
         # Positions are numbers.

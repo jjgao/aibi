@@ -3,16 +3,20 @@ importer's inferences, removals stand until the evidence changes, and an unchang
 publishes nothing. The lending library of ``fixtures/library`` is re-imported as its next
 export, ``fixtures/library_next``."""
 
+import io
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from tests.core.importers import older
 
 import aibi
-from aibi.core.importers import files, run
+from aibi.core.importers import files
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.ids import normalise_names
@@ -585,35 +589,43 @@ def test_the_same_source_again_leaves_curation_on_its_rows(
     assert descriptors(store, after)[descriptor] == descriptors(store, release)[descriptor]
 
 
-def _older_code(patch: pytest.MonkeyPatch) -> None:
-    """Import as before D238 was amended: ids, and the order that a re-import reads."""
-
-    def unsettled(previous: Any, *_: Any) -> Any:
-        return previous
-
-    patch.setattr(files, "normalise_names", older.smallest_free)
-    patch.setattr(files, "settled", unsettled)
-    patch.setattr(run, "assignment_order", older.by_suffix)
+def _parquet(rows: Sequence[Sequence[str]]) -> bytes:
+    sink = io.BytesIO()
+    pq.write_table(pa.table(dict(zip(rows[0], zip(*rows[1:], strict=True), strict=True))), sink)
+    return sink.getvalue()
 
 
 @HIDES
+@pytest.mark.parametrize("written", ["csv", "parquet", "xlsx"])
 def test_a_release_of_the_older_code_leaves_curation_on_its_rows(
     lifecycle: Lifecycle,
     roots: Roots,
     store: Store,
     make_zip: Any,
+    make_xlsx: Any,
     entry: Any,
     hide: str,
+    written: str,
 ) -> None:
     """D238: the ids of ``患`` are ``t_3_2`` and then ``t_3`` in a release that the older code
-    re-imported, and stay so by the files' hashes, whichever file changes, comes or goes."""
+    re-imported, and stay so by the files' hashes, whichever file changes, comes or goes. Text and
+    typed files alike; a header is not its column's id."""
 
     def write(name: str, held: dict[str, str]) -> Path:
-        return roots.write(name, _named_alike(make_zip, entry, held))
+        entries: list[Any] = []
+        for path, mark in held.items():
+            rows = [["Row No", "Mark"], *([str(n), mark] for n in range(1, 25))]
+            content = {
+                "csv": lambda rows=rows: "".join(",".join(row) + "\n" for row in rows).encode(),
+                "parquet": lambda rows=rows: _parquet(rows),
+                "xlsx": lambda rows=rows: make_xlsx([("\u60a3", rows)]),
+            }[written]()
+            entries.append(entry(path.replace(".csv", f".{written}"), content))
+        return roots.write(name, make_zip(entries))
 
     source = {"1/患.csv": "fir", "2/b.csv": "elm", "2/患.csv": "yew"}
     with pytest.MonkeyPatch.context() as patch:
-        _older_code(patch)
+        older.install(patch)
         lifecycle.import_(write("1.zip", {"1/a.csv": "ash", "1/b.csv": "elm", "1/患.csv": "fir"}))
         lifecycle.reimport(write("2.zip", source))
         released = lifecycle.reimport(write("3.zip", source)).manifest
@@ -645,6 +657,26 @@ def test_a_release_of_the_older_code_leaves_curation_on_its_rows(
         assert descriptors(store, after)[descriptor] == kept, step
 
 
+def test_equal_bytes_that_are_read_as_other_columns_are_not_equal(
+    lifecycle: Lifecycle, roots: Roots, store: Store, make_zip: Any, entry: Any
+) -> None:
+    """One content as ``.csv`` and as ``.tsv`` is two tables, and each keeps its id."""
+    content = ("a,b\tmark\n" + "".join(f"{n},x\ty\n" for n in range(1, 25))).encode()
+    comma, tab = entry("1/x.csv", content), entry("2/x.tsv", content)
+
+    def read(manifest: str) -> dict[str, list[str]]:
+        tables = store.manifest(manifest).tables
+        return {table.id: [column.name for column in table.columns] for table in tables}
+
+    found = lifecycle.import_(roots.write("1.zip", make_zip([comma, tab]))).manifest
+    expected = {"x": ["a", "b\tmark"], "x_2": ["a,b", "mark"]}
+    assert read(found) == expected
+    swapped = [entry("1/x.tsv", content), entry("2/x.csv", content)]
+    more = entry("3/y.csv", b"id\n1\n")
+    after = lifecycle.reimport(roots.write("2.zip", make_zip([*swapped, more]))).manifest
+    assert read(after) == {**expected, "y": ["id"]}
+
+
 def test_an_id_with_a_number_that_leaves_no_room_is_re_imported(
     lifecycle: Lifecycle, roots: Roots, store: Store, make_zip: Any, entry: Any
 ) -> None:
@@ -652,7 +684,7 @@ def test_an_id_with_a_number_that_leaves_no_room_is_re_imported(
     kept = "x_" + "9" * 62
     with pytest.MonkeyPatch.context() as patch:
 
-        def given(names: list[str], kind: str, previous: Any = None) -> list[str]:
+        def given(names: list[str], kind: str, previous: Any = None, **_: Any) -> list[str]:
             return [kept] if kind == "table" else normalise_names(names, "column", previous)
 
         patch.setattr(files, "normalise_names", given)

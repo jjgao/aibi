@@ -1,0 +1,134 @@
+"""What an operator hid in one of several tables of one name stays hidden over re-imports through
+the operator's router (SPEC §5.1, §8.4, D238), whichever code made the release: what the catalogue
+serves at a floor of 5 holds no value of the hidden table.
+
+A table is marked: its ``postcode`` holds two values that start with the mark. ``mark ward`` has a
+column more. The refreshed file of a mark has other values, which start with it too."""
+
+import zipfile
+from typing import Any
+
+import pytest
+from tests.core.importers import older
+
+from aibi.core.catalog.service import Catalog
+from aibi.core.schema.catalog import DescribeColumn, DescribeDataset
+
+Server = Any
+Files = dict[str, str]
+
+
+def _content(told: str) -> str:
+    """Twelve rows of each value: more than the floor."""
+    mark, _, ward = told.partition(" ")
+    header = "pid,postcode" + (",ward" if ward else "")
+    rows = [f"r{n},{mark}{n % 2}" + (",w" if ward else "") for n in range(24)]
+    return "\n".join([header, *rows, ""])
+
+
+def _send(server: Server, step: str, files: Files) -> None:
+    at = server.imports / f"{step}.zip"
+    with zipfile.ZipFile(at, "w") as archive:
+        for path, told in files.items():
+            archive.writestr(path, _content(told))
+    route = "import" if server.store.latest("d") is None else "reimport"
+    answer = server.post(f"/operator/datasets/d/{route}", {"source": {"path": str(at)}})
+    unchanged = answer.status_code == 409 and answer.json()["refusals"][0]["code"] == "NO_CHANGE"
+    assert answer.status_code == 200 or unchanged, answer.text
+
+
+def _hide(server: Server, mark: str, setting: str) -> None:
+    release = server.store.load(server.store.latest("d").manifest)
+    [table] = [
+        name
+        for name, held in release.tables.items()
+        if str(held.rows[0]["postcode"].value).startswith(mark)
+    ]
+    descriptor = f"{table}.postcode" if setting == "identifier" else table
+    edit = {"op": "set", "descriptor": descriptor, "pointer": f"/fields/{setting}", "value": True}
+    server.curate("d", edit)
+
+
+def _served(server: Server) -> str:
+    """All that the catalogue says of the dataset's tables and columns."""
+    catalog = Catalog(server.store, registry=None, floor=5)
+    found = catalog.describe_dataset(DescribeDataset(dataset="d"))
+    columns = [column.id for table in found.tables for column in table.columns]
+    told = [catalog.describe_column(DescribeColumn(dataset="d", column=name)) for name in columns]
+    return "".join(answer.model_dump_json() for answer in [found, *told])
+
+
+@pytest.mark.parametrize("setting", ["identifier", "withhold_under_k"])
+@pytest.mark.parametrize(
+    ("code", "made", "hidden", "then"),
+    [
+        pytest.param(
+            "older",
+            [
+                {"0/a_2.csv": "gone", "1/a.csv": "ash", "2/a.csv": "elm"},
+                {"1/a.csv": "ash", "2/a.csv": "elm", "3/a.csv": "fir"},
+            ],
+            "elm",
+            [
+                {"1/a.csv": "ash", "2/a.csv": "elm", "3/a.csv": "fir"},
+                {"1/a.csv": "ash", "2/a.csv": "elm", "3/a.csv": "oak"},
+                {"1/a.csv": "bay", "2/a.csv": "ash", "3/a.csv": "elm", "4/a.csv": "oak"},
+            ],
+            id="a third table took a suffix between those of the others",
+        ),
+        pytest.param(
+            "older",
+            [{"0/t_2.csv": "gone", "1/患.csv": "ash"}, {"1/患.csv": "ash", "2/患.csv": "elm"}],
+            "ash",
+            [
+                {"1/患.csv": "ash", "2/患.csv": "elm"},
+                {"1/患.csv": "ash", "2/患.csv": "oak"},
+                {"1/患.csv": "oak", "2/患.csv": "ash"},
+            ],
+            id="neither order of the ids is the release's",
+        ),
+        pytest.param(
+            "older",
+            [
+                {"1/a.csv": "bay", "1/b.csv": "oak", "1/患.csv": "ash"},
+                # Twice, since the older code moves the two once.
+                {"1/患.csv": "ash", "2/b.csv": "oak", "2/患.csv": "elm ward"},
+                {"1/患.csv": "ash", "2/b.csv": "oak", "2/患.csv": "elm ward"},
+            ],
+            "ash",
+            [{"1/患.csv": "ashen", "2/b.csv": "oaken", "2/患.csv": "elms ward"}],
+            id="every file is refreshed and the headers differ",
+        ),
+        pytest.param(
+            "this",
+            [{"1/患.csv": "bay", "2/t_4.csv": "oak", "3/患.csv": "elm ward", "4/患.csv": "ash"}],
+            "ash",
+            [
+                {"1/患.csv": "bay", "2/t_4.csv": "oak", "3/患.csv": "ash", "5/患.csv": "elm ward"},
+                {
+                    "1/患.csv": "bays",
+                    "2/t_4.csv": "oaken",
+                    "3/患.csv": "ashen",
+                    "5/患.csv": "elms ward",
+                },
+            ],
+            id="two files of a release of this code change places and are refreshed",
+        ),
+    ],
+)
+def test_hidden_values_stay_hidden(
+    server: Server, code: str, made: list[Files], hidden: str, then: list[Files], setting: str
+) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        if code == "older":
+            older.install(patch)
+        for number, files in enumerate(made):
+            _send(server, f"made-{number}", files)
+    assert f'"{hidden}0"' in _served(server)
+    _hide(server, hidden, setting)
+    for number, files in enumerate(then):
+        _send(server, f"then-{number}", files)
+        served = _served(server)
+        assert f'"{hidden}' not in served, number
+        others = {told.split()[0] for told in files.values()} - {hidden, f"{hidden}en"}
+        assert all(f'"{mark}0"' in served for mark in others), number
