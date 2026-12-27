@@ -356,12 +356,15 @@ test.describe("the operator client, driven by the harness", () => {
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    const cases: readonly (readonly [string, (call: number) => string | null, number, number, string])[] = [
-      ["CSRF_REQUIRED once, then the server", (call) => (call === 1 ? "CSRF_REQUIRED" : null), 2, 1, "UNKNOWN_RELEASE"],
-      ["CSRF_REQUIRED every time", () => "CSRF_REQUIRED", 2, 1, "CSRF_REQUIRED"],
-      ["ORIGIN_NOT_ALLOWED", () => "ORIGIN_NOT_ALLOWED", 1, 0, "ORIGIN_NOT_ALLOWED"],
+    // After CSRF_REQUIRED another process answers than the one the page unlocked with: a refusal of the second
+    // sending says nothing of the first (D477).
+    const unknown = { kind: "unknown", reason: "repeated" };
+    const cases: readonly (readonly [string, (call: number) => string | null, number, number, Readonly<Record<string, string>>])[] = [
+      ["CSRF_REQUIRED once, then the server, which refuses it", (call) => (call === 1 ? "CSRF_REQUIRED" : null), 2, 1, unknown],
+      ["CSRF_REQUIRED every time", () => "CSRF_REQUIRED", 2, 1, unknown],
+      ["ORIGIN_NOT_ALLOWED", () => "ORIGIN_NOT_ALLOWED", 1, 0, { kind: "refused", codes: "ORIGIN_NOT_ALLOWED" }],
     ];
-    for (const [, answer, posts, refetches, code] of cases) {
+    for (const [, answer, posts, refetches, told] of cases) {
       let call = 0;
       await page.route(`${origin}${withdraw}`, async (route) => {
         call += 1;
@@ -370,7 +373,7 @@ test.describe("the operator client, driven by the harness", () => {
       });
       const before = (await recorded.all()).length;
       const outcome = await run(page, "withdraw", { dataset: "library", manifest });
-      expect(outcome).toMatchObject({ kind: "refused", codes: code });
+      expect(outcome).toMatchObject(told);
       const sent = (await recorded.all()).slice(before);
       const bodies = sent.filter((request) => request.url.endsWith(withdraw)).map((request) => request.body);
       expect(bodies).toEqual(Array.from({ length: posts }, () => JSON.stringify({ release: manifest })));

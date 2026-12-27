@@ -20,9 +20,9 @@ const WEB = path.join(import.meta.dirname, "../..");
 
 const CASES = [
   ...["list", "dataset", "queue", "queue as of a release", "a queue's later entries", "what the draft changes"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
-  ...["that is asked for", "being sent", "done", "refused", "of one no longer open", "not made", "of which nothing is known"].map((state) => `a rejection ${state}: nothing of it is held`),
-  ...["done", "refused", "of one no longer open", "not made", "of which nothing is known"].map((state) => `a rejection ${state}, dismissed: nothing of it is held`),
-  ...["a take-over", "a discard", "an opening", "an accept"].flatMap((write) => ["that is asked for", "being sent", "done", "refused", "of one no longer open", "not made", "of which nothing is known"].map((state) => `${write} ${state}: nothing of it is held`)),
+  ...["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `a rejection ${state}: nothing of it is held`),
+  ...["done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `a rejection ${state}, dismissed: nothing of it is held`),
+  ...["a take-over", "a discard", "an opening", "an accept"].flatMap((write) => ["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `${write} ${state}: nothing of it is held`)),
   "control: an answer kept in a module's variable is held, all of it",
   "control: a heading that took the focus, kept, is held, and let go is gone",
   "control: one release kept is held with its decoded node, and nothing else",

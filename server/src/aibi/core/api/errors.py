@@ -10,7 +10,7 @@ page's paths, where it is a page (D311): at least one refusal, and all of a chan
 - 404 ``NOT_FOUND``, ``UNKNOWN_RELEASE``, ``UNKNOWN_PROPOSAL`` and ``UNKNOWN_DATASET``; 405
   ``METHOD_NOT_ALLOWED``;
 - 409 ``DATASET_BUSY``, ``CONFLICT``, ``NO_SESSION``, ``NO_CHANGE``, ``DATASET_EXISTS``,
-  ``RELEASE_WITHDRAWN`` and ``ERASURE_BLOCKED``; 411 ``LENGTH_REQUIRED``;
+  ``RELEASE_WITHDRAWN``, ``ERASURE_BLOCKED`` and ``ALREADY_SENT``; 411 ``LENGTH_REQUIRED``;
 - ``LIMIT_EXCEEDED``: 408 naming ``upload_idle_seconds``, ``tool_body_idle_seconds`` or
   ``upload_seconds``, 413 naming ``request_bytes``, 429 naming a rate (``operator_requests``,
   ``api_requests``, ``page_requests``, ``asset_requests``, ``token_failures`` and
@@ -80,6 +80,7 @@ _STATUS: Mapping[str, int] = {
     R.TOKEN_REQUIRED: 401,
     R.ORIGIN_NOT_ALLOWED: 403,
     R.CSRF_REQUIRED: 403,
+    R.ALREADY_SENT: 409,
     R.NOT_FOUND: 404,
     R.UNKNOWN_RELEASE: 404,
     R.UNKNOWN_PROPOSAL: 404,

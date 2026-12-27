@@ -430,23 +430,23 @@ describe("what an answer makes of a write", () => {
       };
     };
 
-    it("is fetched again and the write sent once more; refused twice, that is the server's answer", async () => {
+    it("is fetched again and the write sent once more; refused twice, nothing is known of it (D477)", async () => {
       await unlock();
       refusing(1);
       await sendPrepared(ready(await read()));
       expect([states(), posts().length]).toEqual([["done"], 2]);
       refusing(9);
       await sendPrepared(ready(await read()));
-      expect([states(), posts().length]).toEqual([["refused"], 4]);
+      expect([states(), posts().length]).toEqual([["done", "unknown"], 4]);
     });
 
     it.each([
-      ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), "not-made", false],
-      ["a 500", () => reply(500, refusal("INTERNAL_ERROR")), "not-made", false],
-      ["a 200 with no token in it", () => reply(200, "{}"), "not-made", false],
-      ["a 401", () => reply(401, refusal("TOKEN_REQUIRED")), "not-made", true],
-      ["too many refused tokens", () => reply(429, refusal("LIMIT_EXCEEDED", { limit: { name: "token_failures", max: 5 } })), "not-made", true],
-    ])("not fetched again, %s: the write was not made, and no second one is sent", async (_what, answer, want, locks) => {
+      ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), "unknown", false],
+      ["a 500", () => reply(500, refusal("INTERNAL_ERROR")), "unknown", false],
+      ["a 200 with no token in it", () => reply(200, "{}"), "unknown", false],
+      ["a 401", () => reply(401, refusal("TOKEN_REQUIRED")), "interrupted", true],
+      ["too many refused tokens", () => reply(429, refusal("LIMIT_EXCEEDED", { limit: { name: "token_failures", max: 5 } })), "interrupted", true],
+    ])("not fetched again, %s: nothing is known of the write, and no second one is sent", async (_what, answer, want, locks) => {
       await unlock();
       const made = ready(await read());
       refusing(9);
@@ -456,7 +456,7 @@ describe("what an answer makes of a write", () => {
       expect([posts().length, operator.view().locked]).toEqual([1, locks]);
     });
 
-    it("a lock while it is fetched again: the first was refused, and no second was sent", async () => {
+    it("a lock while it is fetched again: nothing is known, and no second was sent", async () => {
       await unlock();
       const made = ready(await read());
       refusing(9);
@@ -465,7 +465,7 @@ describe("what an answer makes of a write", () => {
       await settle();
       operator.forget();
       expect(await running).toEqual({ kind: "sent" });
-      expect([pasts(), posts().length]).toEqual([["not-made"], 1]);
+      expect([pasts(), posts().length]).toEqual([["interrupted"], 1]);
     });
   });
 });
@@ -666,14 +666,14 @@ describe("the fates", () => {
     expect([fates.behind(before), fates.behind(await read())]).toEqual([true, false]);
   });
 
-  it("a write that was not made leaves no queue behind", async () => {
+  it("a write refused for its CSRF token, with no other to be had, leaves the queue behind (D477)", async () => {
     await unlock();
     const answer = await read();
     expect(fates.behind(answer)).toBe(false);
     post = () => reply(403, refusal("CSRF_REQUIRED"));
     csrf = () => reply(500, "{}");
     await sendPrepared(ready(answer));
-    expect([states(), fates.behind(answer)]).toEqual([["not-made"], false]);
+    expect([states(), fates.behind(answer)]).toEqual([["unknown"], true]);
   });
 
   /** A queue of another dataset, for `behind`, which reads its `dataset` alone. */

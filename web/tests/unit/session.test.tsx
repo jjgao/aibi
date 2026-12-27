@@ -12,7 +12,7 @@
  * said that a refusal has ended.
  */
 import { act } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
@@ -39,14 +39,6 @@ function acts(state: State, onChanges: () => void = () => undefined): Promise<Re
     throw new Error("no session");
   }
   return render(<SessionActs state={state} session={state.session} onChanges={onChanges} />);
-}
-
-/** Do this while the server gives no CSRF token: a write it refuses for one was not made. */
-async function noCsrf(act_: () => Promise<void>): Promise<void> {
-  const real = globalThis.fetch;
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url === "/operator/csrf" ? Promise.resolve(reply(500, "{}")) : real(url, init)));
-  await act_();
-  vi.stubGlobal("fetch", real);
 }
 
 /** Press the button whose words start so. */
@@ -145,15 +137,19 @@ describe("a session on the page", () => {
     await open(long.container, TAKE);
     expect([alert(long.container), names(long.container)]).toEqual([NO_TAKE_OVER["not-whole"], [bare(WORDS.changes), TAKE]]);
     long.unmount();
-    // Sent from this reading already, and not made: the button stands, and says so.
-    given.state = () => reply(200, stateJson());
-    given.takeOver = () => reply(403, refusal("CSRF_REQUIRED"));
+    // Tried from this reading already, and refused by the client (an answer of another dataset than was asked
+    // for): after Cancel the button stands, and says so.
+    given.state = () => reply(200, stateJson({ dataset: "meadow" }));
     const spent = await acts(await readState());
-    await open(spent.container, TAKE);
-    await noCsrf(() => press(spent.container, ACTIONS.take_over.send));
-    await open(spent.container, TAKE);
+    await open(spent.container, TAKE.replace("orchard", "meadow"));
+    const asked = posts(page).length;
+    await press(spent.container, ACTIONS.take_over.send);
+    expect(posts(page)).toHaveLength(asked);
+    await press(spent.container, "Cancel");
+    await open(spent.container, TAKE.replace("orchard", "meadow"));
     expect(alert(spent.container)).toBe(NO_TAKE_OVER.spent);
     spent.unmount();
+    given.state = () => reply(200, stateJson());
     const state = await readState();
     const copied = await acts({ ...state });
     await open(copied.container, TAKE);

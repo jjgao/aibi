@@ -365,11 +365,10 @@ describe("why a take-over is not offered", () => {
     expect(page.sent.filter(({ method }) => method === "POST")).toEqual([]);
   });
 
-  it("spent: one was sent from this reading and did not leave the server's door; behind: one ended, or another write is out", async () => {
+  it("spent: one was sent from this reading; behind: one ended, or another write is out", async () => {
     const state = await readState();
     given.takeOver = () => reply(403, refusal("CSRF_REQUIRED"));
     await sendPrepared(offered(prepareTakeOver(state)));
-    // Refused for its CSRF token, twice: it was not made, so nothing of the state is behind it.
     expect(why(prepareTakeOver(state))).toBe("spent");
     given.takeOver = () => reply(200, openedJson());
     const later = await readState();

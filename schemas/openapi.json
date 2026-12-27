@@ -10462,6 +10462,7 @@
           "TOKEN_REQUIRED",
           "OPERATOR_REQUIRED",
           "CSRF_REQUIRED",
+          "ALREADY_SENT",
           "NOT_FOUND",
           "METHOD_NOT_ALLOWED",
           "UNSUPPORTED_MEDIA_TYPE",
@@ -18295,6 +18296,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -18543,6 +18554,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -18789,6 +18810,16 @@
             "name": "Aibi-CSRF",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             }
           }
@@ -19049,6 +19080,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -19295,6 +19336,16 @@
             "name": "Aibi-CSRF",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             }
           }
@@ -19793,6 +19844,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -20039,6 +20100,16 @@
             "name": "Aibi-CSRF",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             }
           }
@@ -20555,6 +20626,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -20801,6 +20882,16 @@
             "name": "Aibi-CSRF",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             }
           }
@@ -21308,6 +21399,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -21554,6 +21655,16 @@
             "name": "Aibi-CSRF",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             }
           }
@@ -22063,6 +22174,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -22301,6 +22422,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -22537,6 +22668,16 @@
             "name": "Aibi-CSRF",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: 43 random base64url characters, new for each request. A second request with the same is ALREADY_SENT and is not run (D477)",
+            "in": "header",
+            "name": "Aibi-Attempt",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
               "type": "string"
             }
           }

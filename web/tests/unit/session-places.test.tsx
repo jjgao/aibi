@@ -29,12 +29,12 @@ const PLACES: Readonly<Record<string, { readonly by: readonly string[]; readonly
   "queue as of a release": { by: ["This dataset", "Queue as of release @2"], behind: [["state", null], ["queue", null]] },
 };
 
-/** How the write ends: whether the server may have changed something by it. */
-const ENDS: Readonly<Record<string, readonly [() => Response, boolean]>> = {
-  done: [() => reply(200, ENDED), true],
-  "not known": [() => reply(500, "{}"), true],
-  refused: [() => reply(409, refusal("DATASET_BUSY")), true],
-  "not made": [() => reply(403, refusal("CSRF_REQUIRED")), false],
+/** How the write ends: by each the server may have changed something. */
+const ENDS: Readonly<Record<string, () => Response>> = {
+  done: () => reply(200, ENDED),
+  "not known": () => reply(500, "{}"),
+  refused: () => reply(409, refusal("DATASET_BUSY")),
+  "refused for its CSRF token": () => reply(403, refusal("CSRF_REQUIRED")),
 };
 
 /** Press the one button with these words, whatever isolates stand in them. */
@@ -66,7 +66,7 @@ async function discarding(page: Server): Promise<{ readonly shown: Rendered; rea
 
 describe("an answer behind a write", () => {
   it.each(Object.keys(ENDS))("is said to be at every place that shows a session, while the write is out and after it, until the place is read again: %s", async (name) => {
-    const [answer, changed] = ENDS[name] ?? [() => reply(500, "{}"), true];
+    const answer = ENDS[name] ?? (() => reply(500, "{}"));
     for (const [place, { by, behind: which }] of Object.entries(PLACES)) {
       const page = server();
       const { shown, release } = await discarding(page);
@@ -76,7 +76,7 @@ describe("an answer behind a write", () => {
       const wanted = which.map(([what, at]) => [BEHIND[what], at]);
       expect(behind(shown), `${place}, while it is out`).toEqual(wanted);
       const real = globalThis.fetch;
-      // The page gets no other CSRF token: a write refused for its own is then not made.
+      // The page gets no other CSRF token: nothing is then known of a write refused for its own (D477).
       vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url === "/operator/csrf" ? Promise.resolve(reply(500, "{}")) : real(url, init)));
       await act(async () => {
         release(answer());
@@ -84,7 +84,7 @@ describe("an answer behind a write", () => {
       });
       await settle();
       vi.stubGlobal("fetch", real);
-      expect(behind(shown), `${place}, after its end`).toEqual(changed ? wanted : []);
+      expect(behind(shown), `${place}, after its end`).toEqual(wanted);
       for (const words of rereads(shown.container)) {
         await press(shown.container, words);
       }

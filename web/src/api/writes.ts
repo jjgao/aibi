@@ -27,9 +27,10 @@
  *   and sent (`verdict.ts`, which alone judges an answer: this module tells what it says);
  * - `refused`: a 4xx with refusals the walk reads: the server's own no; `gone` where one says that what was
  *   shown is not so any more (`GONE`: no such proposal open, another session or draft, or none);
- * - `not-made`: refused before anything ran, for its CSRF token (its own 401 and too many refused tokens
- *   lock the page, and are told after the lock);
- * - `unknown`: anything else. It may have been made: nothing says it was not.
+ * - `not-made`: refused before anything ran, for its token. Its own 401 and too many refused tokens lock the
+ *   page, so that it is told after the lock;
+ * - `unknown`: anything else, and a write that may have arrived twice (D477). It may have been made: nothing
+ *   says it was not.
  *
  * **Where that is kept.** In this module, not in a component, so that no navigation, new reading or lock
  * loses one. While the page is unlocked a fate holds the dataset's id and the proposal's number as the

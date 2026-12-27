@@ -1116,9 +1116,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500 and any answer the seam cannot read included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue and for an opening, a take-over, an accept or a discard the dataset; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue and for an opening, a take-over, an accept or a discard the dataset; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
-    spec: ["D423", "D462", "D464", "D467", "A6"],
+    spec: ["D423", "D462", "D464", "D467", "D477", "A6"],
     owner: "M5.5-act-b1",
     module: "src/operator/Fate.tsx",
     test: "tests/unit/fate.test.tsx",

@@ -3,8 +3,8 @@
  * lint refuses them, `XMLHttpRequest`, `EventSource`, `WebSocket` and every `.json()` anywhere
  * else in `src/`), and every response body the app reads goes through `readCapped` and then
  * `decode`, the one decoder. `exchange` sends without a credential; `send` is the operator's
- * client's (`curator.ts`, D423), the one function that sets the curator token, the operator's name
- * and the CSRF token, on this origin's `/operator/` alone.
+ * client's (`curator.ts`, D423), the one function that sets the curator token, the operator's name,
+ * the CSRF token and a write's attempt id, on this origin's `/operator/` alone.
  *
  * **The cap.** The server bounds no response (only requests, `max_body_bytes`), and
  * `response.text()` buffers the whole body before any bound applies, so the client states its
@@ -381,6 +381,16 @@ function underOperator(url: string): boolean {
   return !path.split("/").some((part) => /^(?:\.|%2e){1,2}$/iu.test(part));
 }
 
+/** An attempt id (`Aibi-Attempt`, D477): 256 random bits as 43 base64url characters, one for each `fetch` of
+ * a write. A browser sends a write again by itself when a connection closes before its answer, or after a 408
+ * or a 421, any number of times, and gives the page the last answer alone; the server runs the first of an
+ * id and answers every other `ALREADY_SENT`. No secret. (`crypto.randomUUID` is missing on a plain-HTTP
+ * origin that is not this computer's.) */
+function attemptId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
+}
+
 /** Send an operator request (D423): to a route `routes.ts` made under this origin's `/operator/`
  * alone, with the credentials as headers (each refused unsent if it is not in its form, in fixed
  * words that hold none of it), aborted with `signal`. A 2xx answer's nodes that feed a request id
@@ -389,7 +399,8 @@ function underOperator(url: string): boolean {
  * cannot be read and a fault of the page's own at reading one (`failed`) are an unknown outcome,
  * `{kind: "unknown"}`, which the caller never sends again by itself. A route elsewhere, a
  * credential not in its form and a body with a number that is not finite throw, sending
- * nothing. The body is encoded afresh on each call. */
+ * nothing. The body is encoded afresh on each call, and a write (any request but a `GET`) carries an attempt id
+ * drawn for that call alone (`attemptId`). */
 export async function send<O extends OperationId>(
   route: Route<O>,
   credentials: Credentials,
@@ -408,6 +419,9 @@ export async function send<O extends OperationId>(
   const headers = new Headers({ Authorization: `Bearer ${token}`, "Aibi-Operator": operator });
   if (csrf !== null) {
     headers.set("Aibi-CSRF", csrf);
+  }
+  if (route.method !== "GET") {
+    headers.set("Aibi-Attempt", attemptId());
   }
   const [body] = given;
   const init = prepared(route, headers, body);

@@ -6,6 +6,7 @@ the test's own where one is given. ``conftest.py`` builds them (``make_server``,
 ``surveys``)."""
 
 import io
+import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -65,7 +66,11 @@ class Server:
     def post(
         self, path: str, body: JsonValue = None, *, operator: str = ADA, **given: Any
     ) -> httpx.Response:
+        """A post, with an attempt id of its own where the headers are a browser's, as the page
+        draws one for each write (D477); a test of the id itself gives its own."""
         headers = {**self.headers(operator), **given.pop("headers", {})}
+        if any(name == "Origin" or name.startswith("Sec-Fetch-") for name in headers):
+            headers = {"Aibi-Attempt": secrets.token_urlsafe(32), **headers}
         return self.client.post(path, json={} if body is None else body, headers=headers, **given)
 
     def import_(self, dataset: str, source: Path, **given: JsonValue) -> dict[str, Any]:
