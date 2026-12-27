@@ -4,7 +4,8 @@ A listing of a draft says what it changes of disclosure (``DisclosureChange``). 
 silent about a change after which a tool serves, under a count that stays, what the release before
 it hid. The fields are read from the descriptor models, so a field that a model gains fails here
 until it is sorted: into ``CASES``, which change it, or among the ``WORDS``, which one case changes
-all together, or with a reason among those no session can change here (``APART``).
+all together, or among those that no session can change (``APART``), which
+``test_disclosure_writes.py`` holds by trying every way a session has to write them.
 
 An orchard with small cells, under a ``min_cell_count`` of 3, is published once for each case, and
 the case's release after it. Both are asked the same questions: counts of cohorts and their
@@ -134,7 +135,8 @@ def concept(name: str, sort: str) -> ConceptDescriptor:
 
 class Good:
     """A leaf whose harvests are the good ones: by the grades' mapping once an operator asserted
-    it, else by the harvests' extension; refused where neither says."""
+    it, else by the harvests' extension, else none are; and those of the first grade where the
+    grades' column was no ``grade`` in its source."""
 
     @property
     def schema(self) -> Json:
@@ -144,7 +146,9 @@ class Good:
         grade = release.descriptors["harvests.grade"]
         entry = grade.curation.get("/fields/maps_to")
         extension = release.descriptors["harvests"].extensions.get("groves", {})
-        if entry is not None and entry.status == "asserted":
+        if grade.fields.source is None or grade.fields.source.original_name != "grade":
+            good = ["a"]
+        elif entry is not None and entry.status == "asserted":
             good = sorted(grade.fields.maps_to.transform.value_map)
         elif "good" in extension:
             good = [extension["good"]]
@@ -165,6 +169,7 @@ GROVES = Pack(
     extension_schemas=dict.fromkeys(KINDS, ANY),
     concepts=(
         concept("mark", "value"),
+        concept("size", "value"),
         concept("row", "table"),
         concept("start", "time_origin"),
         concept("end", "endpoint"),
@@ -219,13 +224,16 @@ class Kept(Workers):
 
 
 VARIETIES = ["apple"] * 7 + ["pear"] * 4 + ["plum"] * 2 + ["quince"]
+BARKS = ["smooth"] * 10 + ["rough"] * 2 + ["'rough'"] * 2
+"""Two are rough and two are of another value, until an apostrophe is what quotes a cell."""
 GRADES = ["a"] * 5 + ["b"] * 4 + ["c"]
 """Ten trees have one harvest each: shown 5 and 4 of 10 would pin the 1."""
 
 
 def files() -> dict[str, bytes]:
-    trees = ["tree_id,variety,height,tags,months,seen,fell"] + [
-        f"tree{n},{v},{n},{('old;tall', 'old', 'new')[n % 3]},{n},{n % 2},{('yes', 'no')[n % 2]}"
+    trees = ["tree_id,variety,height,tags,months,seen,fell,bark"] + [
+        f"tree{n},{v},{n},{('old;tall', 'old', 'new')[n % 3]},{n},{n % 2},{('yes', 'no')[n % 2]},"
+        + BARKS[n - 1]
         for n, v in enumerate(VARIETIES, 1)
     ]
     crops = ["harvest_id,tree_id,by,season,first,grade,kg"] + [
@@ -286,6 +294,28 @@ def covered(**given: Any) -> Json:
     return put("coverage", COVER, relationship=LINK, **given)
 
 
+def rewrite(descriptor: str, **members: Any) -> Json:
+    """A put of the whole descriptor as the draft has it, with members of it written otherwise:
+    ``edited`` makes it one."""
+    return {"op": "rewrite", "descriptor": descriptor, "members": members}
+
+
+def body(draft: Sequence[Descriptor], descriptor: str) -> Json:
+    """The descriptor as a put gives it."""
+    [found] = [each for each in draft if each.id == descriptor]
+    written = found.model_dump(mode="json")
+    return {name: value for name, value in written.items() if name not in ("version", "curation")}
+
+
+def edited(draft: Sequence[Descriptor], edits: Sequence[Json]) -> list[Json]:
+    return [
+        {"op": "put", "descriptor": {**body(draft, edit["descriptor"]), **edit["members"]}}
+        if edit["op"] == "rewrite"
+        else edit
+        for edit in edits
+    ]
+
+
 def values(*listed: str, ordered: bool = False) -> Json:
     return {"values": [{"value": value} for value in listed], "ordered": ordered}
 
@@ -328,8 +358,14 @@ BASE: list[Json] = [
     set_("dataset", "packs", ["groves"]),
     *(
         set_(f"trees.{name}", "datatype", kind)
-        for name, kind in (("variety", "category"), ("height", "number"), ("fell", "category"))
+        for name, kind in (
+            ("variety", "category"),
+            ("height", "number"),
+            ("fell", "category"),
+            ("bark", "category"),
+        )
     ),
+    set_("trees.bark", "permissible_values", values("smooth", "rough")),
     set_("trees.variety", "permissible_values", values(*dict.fromkeys(VARIETIES))),
     set_("trees.fell", "permissible_values", values("yes", "no")),
     set_("trees.tags", "datatype", "list<category>"),
@@ -386,6 +422,21 @@ HALF = {"op": "arith", "operator": "*", "args": ["kg", 3]}
 TWICE = {**HALF, "args": ["kg", 2]}
 APPLES = {"kind": "value", "column": "trees.variety", "values": ["apple"]}
 DECLARED = "column.permissible_values"
+PARSED = {
+    "format": "csv",
+    "delimiter": ",",
+    "quote": '"',
+    "header_row": 0,
+    "skip_rows": 0,
+    "encoding": "utf-8",
+}
+QUOTED = {
+    "kind": "file",
+    "name": "trees",
+    "original_name": "trees.csv",
+    "parse": {**PARSED, "quote": "'"},
+}
+"""The source that the import wrote, but for the quote."""
 
 CASES = [
     case(
@@ -441,6 +492,12 @@ CASES = [
         "column.datatype",
         set_("harvests.first", "datatype", "string"),
         first=[set_("harvests", "primary_key", ["tree_id", "first"])],
+    ),
+    case("a quote", "table.source", set_("trees", "source", QUOTED)),
+    case(
+        "a column's name in its source",
+        "column.source",
+        set_("harvests.grade", "source", {"original_name": "mark"}),
     ),
     case("units", "column.units", set_("harvests.kg", "units", "kg")),
     case("other units", "column.units", set_("trees.months", "units", "d")),
@@ -556,6 +613,7 @@ WORDS = {
     ("dataset", "domain_tags"): ["trees"],
     ("dataset", "citation"): ["A book"],
     ("dataset", "references"): ["A page"],
+    ("dataset", "source"): {"kind": "files", "location": "elsewhere", "commit": "c0"},
     ("dataset", "license"): "CC0",
     ("dataset", "data_use"): [
         {"system": "DUO", "code": "DUO:0000004", "label": "x", "relation": "exact"}
@@ -564,21 +622,23 @@ WORDS = {
     ("column", "concepts"): [{"system": "s", "code": "c", "label": "x", "relation": "exact"}],
     (ANYWHERE, "label"): "Another label",
     (ANYWHERE, "definition"): "Another definition",
+    (ANYWHERE, "provenance"): {
+        "source": "A page",
+        "pipeline": {"name": "p", "version": "1"},
+        "citation": ["A book"],
+    },
 }
 """The members that say nothing of what is counted, each with a value a session gives it."""
 
 APART = {
-    ("dataset", "source"): "words: an importer's alone, of where the files were",
-    ("table", "source"): "words: an importer's alone",
-    ("column", "source"): "counted: an importer's alone, by which a pack's leaf may find a column",
     ("column", "absent"): "counted: a pack's importer's alone, in a table that the core rebuilds",
     (ANYWHERE, "id"): "what a descriptor is told by",
     (ANYWHERE, "kind"): "in the id",
     (ANYWHERE, "version"): "follows from the rest",
-    (ANYWHERE, "provenance"): "words: no edit writes it but a put",
     (ANYWHERE, "curation"): "words, but the status of a mapping: a test of its own",
 }
-"""Why no case changes a member; the function alone is asked of those a release can hold."""
+"""The members that no session can write, each held to be so by trying
+(``test_disclosure_writes.py``); the function alone is asked of those that a release can hold."""
 
 
 MAPPING = {"ConceptMapping", "UnitTransform", "ValueMapTransform"}
@@ -624,10 +684,8 @@ WORDS_WITHIN = {
     "CurationStatus": "at by evidence inferred status",
     "DatasetSource": "commit kind location",
     "OntologyRef": "code label relation system",
-    "ParseSettings": "delimiter encoding format header_row quote skip_rows",
     "Pipeline": "name version",
     "Provenance": "citation pipeline source",
-    "TableSource": "kind name original_name parse",
 }
 """What a member that says nothing of what is counted holds: words too, but a mapping's status."""
 COUNTED_WITHIN = {
@@ -653,11 +711,13 @@ COUNTED_WITHIN = {
     "ListSyntax": "delimiter format",
     "NotClause": "not_",
     "PackLeaf": "kind",
+    "ParseSettings": "delimiter encoding format header_row quote skip_rows",
     "PermissibleValue": "concepts label value",
     "PermissibleValues": "ordered values",
     "Range": "gt gte lt lte",
     "SomeAtLeast": "some",
     "Step": "dir rel",
+    "TableSource": "kind name original_name parse",
     "UnitConvert": "input op units",
     "UnitKey": "dataset key",
     "UnitTransform": "unit_from unit_to",
@@ -670,18 +730,29 @@ COUNTED_WITHIN = {
 
 
 def worded() -> Case:
-    """Every word of every kind, changed at once: what shows nothing together shows nothing
-    alone."""
+    """Every word of every kind, changed at once, and the entries confirmed: what shows nothing
+    together shows nothing alone."""
     subject = {
         "dataset": ["dataset"],
         "table": ["trees", "harvests"],
         "column": ["trees.variety", "harvests.grade", "harvests.kg"],
     }
     everything = [*subject["dataset"], *subject["table"], *subject["column"], LINK, COVER]
-    edits = [
+    everything.append("ep:felled")
+    # A put is of the descriptor as the draft had it before the change, so the puts come first.
+    provenance = WORDS[ANYWHERE, "provenance"]
+    edits = [rewrite(one, provenance=provenance) for one in everything]
+    edits += [
         set_(one, f"/{name}" if kind == ANYWHERE else name, value)
         for (kind, name), value in WORDS.items()
+        if name != "provenance"
         for one in (everything if kind == ANYWHERE else subject[kind])
+    ]
+    # But not a table's source: the queue has the numbers in it, until it is asserted.
+    rest = {"pointers": ["/fields/role", "/fields/primary_key"]}
+    edits += [
+        {"op": "confirm", "descriptor": one, **(rest if one in subject["table"] else {})}
+        for one in (*everything, "trees.tree_id")
     ]
     return Case("words", frozenset(WORDS), frozenset(), tuple(edits))
 
@@ -720,6 +791,7 @@ RUNS: dict[str, tuple[str, Json]] = {
     MEMBERSHIPS: dist("harvests.grade", each="category"),
     "the marks of the trees' harvests": dist("harvests.mark", each="category"),
     "varieties": dist("trees.variety"),
+    "barks": dist("trees.bark"),
     "heights": dist("trees.height"),
     "heights in bins": dist("trees.height", bins=[0, 5, 10, 20]),
     "months": dist("trees.months"),
@@ -909,7 +981,8 @@ class Pair:
 def curated(store: Store, dataset: str, edits: Sequence[Json]) -> tuple[Descriptor, ...]:
     """A session's edits, in changes of one each and published: what the release then holds."""
     opened = sessions.open_session(store, dataset, ADA)
-    request = ChangeRequest.model_validate({"edits": list(edits)})
+    given_ = edited(store.descriptors(opened.draft), edits)
+    request = ChangeRequest.model_validate({"edits": given_})
     given = (store, dataset, opened.handle)
     draft = sessions.change(*given, opened.draft, request, ADA, registry=REGISTRY)
     sessions.publish(*given, draft, ADA, registry=REGISTRY)
@@ -959,7 +1032,6 @@ def test_every_member_within_a_field_is_sorted() -> None:
     assert {name: set(held.split()) for sort in sorts for name, held in sort.items()} == members
     # What only words or settings reach is no counted member's, and the other way about.
     silent = {*WORDS, *((kind, name) for kind, name in APART if name != "absent")}
-    silent -= {("column", "source")}
     silent |= {("dataset", "disclosure")}
     within = {place: names for place, names in reached.items() if place in silent}
     assert set().union(*within.values()) == {*SETTINGS_WITHIN, *WORDS_WITHIN}
@@ -984,8 +1056,13 @@ def test_a_member_that_a_later_version_adds_is_told(pairs: list[Pair], kind: str
         for given, told in ((settings, False), ({**settings, LATER: 1}, True), ({LATER: 1}, True)):
             other = {**written, "fields": {**fields, "disclosure": given}}
             assert (counted(json.dumps(other)) != counted(json.dumps(written))) == told, given
+        plain = {**written, "fields": {**fields, "disclosure": "strict"}}
+        assert counted(json.dumps(plain)) != counted(json.dumps(written))
         bare = {**written, "fields": {k: v for k, v in fields.items() if k != "disclosure"}}
         assert counted(json.dumps(bare)) == counted(json.dumps(written)), "no setting is k's own"
+    if kind != "dataset":
+        for given in ("strict", {"min_cell_count": K}):
+            later.append({**written, "fields": {**fields, "disclosure": given}})
     for other in later:
         assert counted(json.dumps(other)) != counted(json.dumps(written))
 
@@ -1108,7 +1185,7 @@ def test_the_columns_of_a_coverage_are_identifiers_while_it_names_them(pairs: li
 
 
 def rewritten(descriptors: Sequence[Descriptor], identifier: str, **given: Any) -> list[Descriptor]:
-    """The descriptors with members of one written as only an importer writes them."""
+    """The descriptors with members of one written as an importer writes them."""
     adapter: TypeAdapter[Descriptor] = TypeAdapter(Descriptor)
     found: list[Descriptor] = []
     for descriptor in descriptors:
@@ -1130,13 +1207,13 @@ SOURCE = {"kind": "files", "location": "elsewhere"}
 ORIGIN = {"original_name": "x"}
 
 
-def test_the_members_that_no_session_writes_are_sorted_as_said(pairs: list[Pair]) -> None:
+def test_what_an_importer_writes_is_sorted_as_what_a_session_does(pairs: list[Pair]) -> None:
     by_name = {pair.case.name: pair for pair in pairs}
     base = by_name["words"].descriptors[0]
     entry = {"/fields/datatype": {**IMPORTED, "by": "importer:another@1"}}
     for identifier, given, told in (
         ("dataset", {"source": SOURCE}, False),
-        ("trees", {"source": {"kind": "file", "name": "x", **ORIGIN}}, False),
+        ("trees", {"source": {"kind": "file", "name": "x", **ORIGIN}}, True),
         ("trees.variety", {"source": ORIGIN}, True),
         ("trees.variety", {"provenance": {"source": "x"}}, False),
         ("trees.variety", {"curation": entry}, False),

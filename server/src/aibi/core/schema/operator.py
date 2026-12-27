@@ -644,8 +644,10 @@ class DisclosureChange(Output):
     """The descriptors that may be counted otherwise, by id: those of one side alone, and those of
     which any member differs but the ones that only describe (a label, a definition, a citation) and
     the settings above. After such a change (a range, the values a column may have, a missing code,
-    a key, a coverage) a count, a bin or a category that is hidden before may be served after. It
-    says that it may, never that it is: a descriptor is named whatever its rows hold."""
+    a key, a coverage, how a table's file is read) a count, a bin or a category that is hidden
+    before may be served after. It says that it may, never that it is: a descriptor is named
+    whatever its rows hold. So a table that the change builds or counts again is always told of:
+    itself, or a column of it, is here or in ``identifiers``."""
 
 
 class DraftChanges(Output):

@@ -60,7 +60,7 @@ from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
 from aibi.core.schema.refusals import Refusal
 from aibi.core.store import build as builds
 from aibi.core.store import changes, proposals, sessions
-from aibi.core.store.changes import accept_preview
+from aibi.core.store.changes import accept_preview, disclosure_between
 from aibi.core.store.edits import EditRefused, content_of, edits_content
 from aibi.core.store.edits import holds as holding_
 from aibi.core.store.erasure import erase
@@ -676,7 +676,14 @@ def test_the_tables_a_preview_names_are_those_whose_cells_and_statistics_may_mov
         preview = compared(desk, number, monkeypatch)
         assert isinstance(preview, AcceptPreview)
         found = moved(desk.store, before, desk.draft)
+        told = disclosure_between(
+            desk.store.descriptors(before), desk.store.descriptors(desk.draft)
+        )
     assert (preview.rebuilds, preview.statistics) == (rebuilds, recounted)
+    # What makes a table again may show what was hidden: the preview says so of that table (D468).
+    assert preview.disclosure == told
+    said = {one.split(".")[0] for one in (*told.counting, *told.identifiers.on)}
+    assert {*rebuilds, *recounted} <= said | {one.split(".")[0] for one in told.identifiers.off}
     assert preview.report_may_change == (name in REPORTS)
     assert found.report == REPORTS.get(name, False)
     # No table of the library was reshaped: tests/core/importers/test_reshaped.py has one.

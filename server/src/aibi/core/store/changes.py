@@ -36,8 +36,11 @@ histogram its bins, a declared value leaves the pool of the others, a missing co
 count over the limit. ``counting`` names every descriptor that came, went or differs in any member
 but the words and the settings (``_SETTINGS_OR_WORDS``), so that no such change is silent and a
 field added later is told until it is sorted. It follows no rows: a name there says that counts may
-be served otherwise, and may be a false alarm. A re-import can bring back what was hidden too, and
-is told of nowhere here: it publishes itself, and is refused while a session is open.
+be served otherwise, and may be a false alarm; a silence never is one, so a listing and a preview
+hold it to the flags beside it (``_accounted``): a table whose cells or statistics are, or would
+be, stored otherwise is in it where nothing named is of that table. A re-import can bring back what
+was hidden too, and is told of nowhere here: it publishes itself, and is refused while a session is
+open.
 
 **A draft that is a withdrawn release** is said to be on every page (``withdrawn``), read with the
 session: a publish of it is refused.
@@ -402,14 +405,15 @@ _SETTINGS_OR_WORDS: Mapping[str, frozenset[str]] = {
             "data_use",
         }
     ),
-    "table": frozenset({"withhold_under_k", "grain", "source"}),
+    "table": frozenset({"withhold_under_k", "grain"}),
     "column": frozenset({"identifier", "concepts"}),
 }
 """The fields of each kind that ``counting`` leaves out: the settings that ``DisclosureChange`` has
 a member for, and the words; of the dataset's ``disclosure``, ``_TOLD_SETTINGS`` alone. Every other
 field, one that a later version adds among them, names its descriptor: what is not known to be
-harmless is told. A column's ``source`` is no word: a pack's leaf finds its columns by the name
-they had there (D455)."""
+harmless is told. A table's ``source`` is no word, though an importer writes it: a session may set
+how its file is read (the quote, the encoding, the header row), and then its cells are read again.
+Nor is a column's: a pack's leaf finds its columns by the name they had there (D455)."""
 _TOLD_SETTINGS = frozenset({"min_cell_count", "allow_row_ids"})
 """The members of the dataset's ``disclosure`` that ``DisclosureChange`` writes out itself."""
 _MAPPING = "/fields/maps_to"
@@ -436,6 +440,18 @@ def disclosure_between(
         memberships=MembershipsChange(on=steps[0], off=steps[1]),
         counting=_counted_otherwise(before, after),
     )
+
+
+def _accounted(found: DisclosureChange, tables: Iterable[str]) -> DisclosureChange:
+    """``found`` with each of ``tables`` in ``counting`` that it names nothing of. The descriptors
+    account for every table that is made again, but where the release they are compared with keeps
+    no statistics (it is from before D270): those are then made for every table, and the catalogue
+    serves them for the first time."""
+    named = (*found.counting, *found.identifiers.on, *found.identifiers.off)
+    more = set(tables) - {name.split(".", 1)[0] for name in named}
+    if not more:
+        return found
+    return found.model_copy(update={"counting": sorted({*found.counting, *more})})
 
 
 def _bounded(descriptors: Sequence[Descriptor]) -> Set[str]:
@@ -470,9 +486,10 @@ def _counted(written: str) -> Json:
     descriptor = cast(Json, loads(written))
     left_out = _SETTINGS_OR_WORDS.get(cast(str, descriptor["kind"]), frozenset())
     fields = {**cast(Json, descriptor["fields"])}
-    declared = fields.pop("disclosure", None)
-    if isinstance(declared, dict):
+    declared = fields.get("disclosure")
+    if descriptor["kind"] == "dataset" and isinstance(declared, dict):
         later = {name: value for name, value in declared.items() if name not in _TOLD_SETTINGS}
+        del fields["disclosure"]
         fields |= {"disclosure": later} if later else {}
     mapped = cast(dict[str, Json], descriptor.get("curation") or {}).get(_MAPPING)
     return {
@@ -666,8 +683,11 @@ def draft_changes(
         disclosure = None
         fixed = 0
         if first:
-            disclosure = disclosure_between(
-                store.descriptors(session.base), store.descriptors(session.draft)
+            disclosure = _accounted(
+                disclosure_between(
+                    store.descriptors(session.base), store.descriptors(session.draft)
+                ),
+                (*flags.cells, *flags.statistics),
             )
             fixed = _ids(flags.cells) + _ids(flags.statistics) + _bytes(disclosure)
         page = _Page(fixed)
@@ -785,7 +805,9 @@ def accept_preview(
         statistics=list(again.statistics),
         report_may_change=again.report,
         other_may_change=again.other,
-        disclosure=disclosure_between(before, made.descriptors),
+        disclosure=_accounted(
+            disclosure_between(before, made.descriptors), (*again.rebuilds, *again.statistics)
+        ),
         no_longer_accepted=sorted(was - now),
         accepted_again=sorted(now - was - {proposal}),
     )
