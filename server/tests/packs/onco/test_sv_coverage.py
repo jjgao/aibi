@@ -776,7 +776,8 @@ def test_the_re_import_paths(
     the same bytes, gains the coverage and its two tables (new, taken as new); the same bytes
     again are ``NO_CHANGE``; one whose coverage an operator relabelled, re-imported without the
     ``structural_variants`` column, keeps no coverage of the sites and the MAF's; without the SV
-    file, no site table, no coverage, no assignment."""
+    file, and with the withheld site table given up by name (D472), no site table, no coverage, no
+    assignment."""
     files = study()
     with monkeypatch.context() as patched:
         as_pack_0120(patched)
@@ -804,10 +805,41 @@ def test_the_re_import_paths(
     assert {"cov:mutations.tumor_sample_barcode", SITES} <= set(found)
     world.reimport("r", write(world, "r", files), registry, pack="onco")
     no_sv = {k: v for k, v in narrow.items() if k not in ("meta_sv.txt", "data_sv.txt")}
-    gone = world.reimport("r", write(world, "r", no_sv), registry, pack="onco")
+    gone = world.reimport("r", write(world, "r", no_sv), registry, pack="onco", gives_up=[SITES])
     found = descriptors(world, gone.manifest)
     assert {COVERAGE, ASSIGNMENT, GROUPS, SITES} & set(found) == set()
     assert "cov:mutations.tumor_sample_barcode" in found
+
+
+def test_equal_assignments_are_not_a_copy_of_one_that_is_withheld(
+    world: Any, registry: PackRegistry
+) -> None:
+    """A panel study whose samples have one panel for mutations and structural variants: its two
+    assignment tables have the same bytes, before and after they change. With either withheld, a
+    re-import asks for nothing (D472): the other one had those rows before, and showed them."""
+    from aibi.packs.onco import genepanels
+
+    equal = genepanels.MUTATION_ASSIGNMENT, ASSIGNMENT
+
+    def read(manifest: str) -> tuple[str, str]:
+        held = world.store.manifest(manifest)
+        hashes = {source.name: source.hash for source in held.sources}
+        found = {table.id: hashes[table.source] for table in held.tables if table.id in equal}
+        return found[equal[0]], found[equal[1]]
+
+    first = study(rows=(("S1", "P1", "P1"), ("S2", "P2", "P2")))
+    then = study(rows=(("S1", "P2", "P2"), ("S2", "P2", "P2")))
+    for name, table in zip(("m", "s"), equal, strict=True):
+        before = world.publish(name, write(world, name, first), registry, pack="onco")
+        flag = {"op": "set", "descriptor": table, "pointer": "/fields/withhold_under_k"}
+        world.curate(name, registry, {**flag, "value": True})
+        after = world.reimport(name, write(world, name, then), registry, pack="onco")
+        (one, other), (changed, too) = read(before.manifest), read(after.manifest)
+        assert one == other != changed == too
+        found = descriptors(world, after.manifest)
+        assert [found[each].fields.withhold_under_k for each in equal] == [
+            True if each == table else None for each in equal
+        ]
 
 
 def test_erasing_a_sample_with_an_assignment_row(world: Any, registry: PackRegistry) -> None:

@@ -26,7 +26,7 @@ of disclosure (``DisclosureChange``, D468), so that no reader works it out from 
 """
 
 from collections.abc import Iterator
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -37,6 +37,7 @@ from pydantic import (
     StrictBool,
     StringConstraints,
     Tag,
+    model_validator,
 )
 
 from aibi.core.schema.catalog import ProposeDescriptor
@@ -66,6 +67,7 @@ from aibi.core.schema.descriptors import (
     String,
     Timestamp,
 )
+from aibi.core.schema.errors import Problems, problem
 from aibi.core.schema.ids import (
     MAX_COLUMNS,
     ColumnRef,
@@ -79,7 +81,16 @@ from aibi.core.schema.ids import (
     TableId,
 )
 from aibi.core.schema.jsonio import escape_token
-from aibi.core.schema.limits import KEY_COLUMNS, MAX_STRING, STRING_CHARACTERS, LimitName
+from aibi.core.schema.limits import (
+    GIVEN_UP,
+    KEY_COLUMNS,
+    MAX_GIVEN_UP,
+    MAX_NAME,
+    MAX_REPLACED_IMPORTERS,
+    MAX_STRING,
+    STRING_CHARACTERS,
+    LimitName,
+)
 from aibi.core.schema.output import DATA_MARK, Count, FiniteJsonObject, Output, TextSegment, text
 from aibi.core.schema.refusals import (
     SECRET_BLANK,
@@ -159,10 +170,11 @@ Source = Annotated[
 ]
 
 
-class ImportRequest(_Request):
-    """An import or a re-import (D266). ``original_name`` is an upload's file name, which names
-    the dataset and its tables (D226); ``pack`` names the pack whose importer reads the source,
-    never a named connection's (D305). The limits are the server's, never a request's (D253)."""
+class _Importing(_Request):
+    """What an import and a re-import have both (D266). ``original_name`` is an upload's file
+    name, which names the dataset and its tables (D226); ``pack`` names the pack whose importer
+    reads the source, never a named connection's (D305). The limits are the server's, never a
+    request's (D253)."""
 
     source: Source
     name: Label | None = None
@@ -170,13 +182,49 @@ class ImportRequest(_Request):
     pack: PackId | None = None
 
 
-class ReimportRequest(ImportRequest):
+class ImportRequest(_Importing):
+    """An import. ``after_withdrawal`` says that every release of the dataset was withdrawn and
+    that this one starts without what they declared: without it such an import is refused
+    (``PROTECTION_LOST``), and given where nothing was withdrawn it is refused too (D472)."""
+
+    after_withdrawal: StrictBool = False
+
+
+class GivesUp(_Request):
+    """What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
+    ``withhold_under_k`` it drops, and those that are not withheld and may have a withheld one's
+    rows, by id and each once, and, with ``disclosure``, the dataset's ``min_cell_count`` lowered
+    or gone, or row ids allowed. It names exactly what is lost."""
+
+    tables: Annotated[
+        list[TableId],
+        Field(max_length=MAX_GIVEN_UP, json_schema_extra={"uniqueItems": True}),
+        LimitName(GIVEN_UP),
+    ] = Field(default_factory=list[TableId])
+    disclosure: StrictBool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        found = Problems("GivesUp")
+        seen: set[str] = set()
+        for index, table in enumerate(self.tables):
+            if table in seen:
+                error = problem("duplicate_entry", "A table is given up twice: ", shown=table)
+                found.add(("tables", index), error)
+            seen.add(table)
+        found.raise_any()
+        return self
+
+
+class ReimportRequest(_Importing):
     """A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
     A browser's request must give it, and a client that is not a browser, such as the operator
-    CLI, may leave it out."""
+    CLI, may leave it out. ``gives_up`` names what the new release loses of what keeps small
+    counts hidden: without it nothing is published that loses any (``PROTECTION_LOST``, D472)."""
 
     expected: Sha256 | None = None
+    gives_up: GivesUp | None = None
 
 
 def _release(value: object) -> str | None:
@@ -319,7 +367,7 @@ def _stored(request: BaseModel) -> Iterator[tuple[str, JsonValue]]:
     document a count records in the derivation log (D300)."""
     if isinstance(request, CountCohort):
         yield "/document", cast(JsonValue, dict(request.document))
-    elif isinstance(request, ImportRequest):
+    elif isinstance(request, _Importing):
         for member in ("name", "original_name"):
             given = cast(str | None, getattr(request, member))
             if given is not None:
@@ -391,6 +439,71 @@ class DatasetState(Output):
 
 class Datasets(Output):
     datasets: list[DatasetState]
+
+
+class HeldText(Output):
+    """A curated text of the dataset: its value, and its entry's status; both ``null`` where the
+    release has none."""
+
+    value: QueueText | None
+    status: Status | None
+
+
+ImporterName = Annotated[
+    str, StringConstraints(pattern=rf"^[A-Za-z0-9_.-]{{1,{MAX_NAME}}}$"), Field(max_length=MAX_NAME)
+]
+"""An importer by its name alone, as entries' ``by`` has it before the version: ``aibi.files``,
+``aibi.databases`` or a pack's id."""
+
+
+class ReplacedTable(Output):
+    """One table of the release a re-import would replace."""
+
+    id: TableId
+    label: QueueText
+    kind: Literal["file", "sheet", "database", "pack"] | None
+    """What it was read from, as its importer inferred it, whatever an operator wrote over that;
+    ``null`` where it inferred nothing."""
+    original_name: QueueText | None
+    """The name it had there: a file's whole name, a sheet's or a database table's, inferred as
+    ``kind`` is; ``null`` where that is."""
+    name: QueueText | None
+    """The name by which a re-import finds it again (D238), which its label may differ from: a
+    file's name without the extension, a sheet's where the source was one workbook, or that
+    workbook's and the sheet's beside other files. Tables may share one, and are then told apart by
+    their order in the source. ``null`` where the release has none."""
+    withheld: StrictBool
+    """Whether it declares ``withhold_under_k``, whether or not a ``min_cell_count`` applies."""
+    curated: Count
+    """The entries that an operator asserted on the table and on each of its columns."""
+
+
+class Replaces(Output):
+    """What a re-import of the dataset would replace (D472): the latest published release, read as
+    of one moment. It names tables and settings, and holds no row and no count of one."""
+
+    dataset: DatasetId
+    label: PositiveInt
+    release: Sha256
+    """The release's manifest, which a re-import's ``expected`` takes."""
+    label_held: HeldText
+    """The dataset's ``/label``."""
+    name_held: HeldText
+    """The dataset's ``/fields/name``."""
+    name: QueueText | None
+    """The ``name`` that a re-import by the core's importers sends so that both stay as they are;
+    ``null`` where no one name keeps both."""
+    min_cell_count: PositiveInt | None
+    """As the dataset declares it: the deployment's floor is not part of it."""
+    allow_row_ids: StrictBool
+    importers: Annotated[list[ImporterName], Field(max_length=MAX_REPLACED_IMPORTERS)]
+    """Those that set an entry of the release, each once, in the order of their names."""
+    curated: Count
+    """The entries that an operator asserted on relationships, coverages and endpoints."""
+    tables: list[ReplacedTable]
+    """By id: at most ``MAX_QUEUE_ITEMS``, and ``REPLACES_TABLES_BYTES`` of their JSON."""
+    tables_truncated: Count | None = None
+    """The tables that ``tables`` leaves out; absent where there are none."""
 
 
 class Uploaded(Output):
@@ -853,11 +966,14 @@ __all__ = [
     "Empty",
     "EraseRequest",
     "ErasedOut",
+    "GivesUp",
     "Handle",
     "Health",
+    "HeldText",
     "IdentifiersChange",
     "ImportPublished",
     "ImportRequest",
+    "ImporterName",
     "IssuanceRequest",
     "LabelState",
     "LoggedIssuance",
@@ -874,6 +990,8 @@ __all__ = [
     "RejectProposals",
     "Rejected",
     "ReleaseRef",
+    "ReplacedTable",
+    "Replaces",
     "RowIdsChange",
     "SessionChange",
     "SessionEnd",

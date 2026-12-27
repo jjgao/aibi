@@ -93,7 +93,7 @@ def test_an_import_after_every_release_is_withdrawn_gives_the_next_label(
 ) -> None:
     lifecycle.import_(library_variant())
     store.withdraw("d", 1, ADA)
-    again = lifecycle.import_(library_variant(source="library_next"))
+    again = lifecycle.import_(library_variant(source="library_next"), after_withdrawal=True)
     assert again.label == 2
     assert [label.withdrawn for label in store.labels("d")] == [True, False]
 

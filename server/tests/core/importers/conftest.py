@@ -27,6 +27,7 @@ import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -217,9 +218,11 @@ class Lifecycle:
         by: str = "operator:ada",
         registry: PackRegistry | None = None,
         pack: str | None = None,
+        after_withdrawal: bool = False,
         **options: Any,
     ) -> Published:
-        return self.run(import_dataset, path, dataset, by, registry, pack, options)
+        run = partial(import_dataset, after_withdrawal=after_withdrawal)
+        return self.run(run, path, dataset, by, registry, pack, options)
 
     def reimport(
         self,

@@ -36,6 +36,8 @@ LISTS: dict[str, tuple[str | None, str]] = {
     "ProposersRan.proposals": ("MAX_QUEUE_ITEMS", PUBLISHED),
     "ProposersRan.skipped": ("PUBLISHED_SKIPPED_BYTES", PUBLISHED),
     "SkippedProposal.codes": ("PUBLISHED_SKIPPED_BYTES", ITEM),
+    "Replaces.tables": ("REPLACES_TABLES_BYTES", PUBLISHED),
+    "Replaces.importers": ("MAX_REPLACED_IMPORTERS", "past it the read is refused"),
     "CurationQueue.fields": ("MAX_QUEUE_BYTES", QUEUE),
     "CurationQueue.undeclared": ("MAX_QUEUE_BYTES", QUEUE),
     "CurationQueue.proposals": ("MAX_QUEUE_BYTES", QUEUE),

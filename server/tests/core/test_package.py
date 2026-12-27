@@ -1301,16 +1301,17 @@ def _imports(module: str, source: str, *, package: bool = False) -> set[str]:
 
 
 CHANGES = "aibi.core.store.changes"
+PROTECTION = "aibi.core.store.protection"
 
 
-def _importers_of_changes(root: Path) -> set[str]:
+def _importers_of_changes(root: Path, wanted: str = CHANGES) -> set[str]:
     found: set[str] = set()
     for path in sorted(root.rglob("*.py")):
         package = path.name == "__init__.py"
         module = ".".join(path.relative_to(root.parent).with_suffix("").parts)
         name = module.removesuffix(".__init__")
         if any(
-            given == CHANGES or given.startswith(f"{CHANGES}.")
+            given == wanted or given.startswith(f"{wanted}.")
             for given in _imports(name, path.read_text(encoding="utf-8"), package=package)
         ):
             found.add(name)
@@ -1319,8 +1320,15 @@ def _importers_of_changes(root: Path) -> set[str]:
 
 def test_the_operator_router_alone_imports_what_a_draft_changes() -> None:
     """D463, for every module there is: a contract names the modules it keeps out, so a package or
-    a module that is added is kept out by none until somebody names it."""
-    assert _importers_of_changes(SERVER / "src/aibi") == {"aibi.core.operator.router"}
+    a module that is added is kept out by none until somebody names it. What a re-import loses is
+    told by the same comparison, in a module that the re-import and the router alone import
+    (D472)."""
+    src = SERVER / "src/aibi"
+    assert _importers_of_changes(src) == {"aibi.core.operator.router", PROTECTION}
+    assert _importers_of_changes(src, PROTECTION) == {
+        "aibi.core.operator.router",
+        "aibi.core.importers.run",
+    }
 
 
 @pytest.mark.parametrize("path", ["api/extra/__init__.py", "assistant.py", "store/more.py"])
