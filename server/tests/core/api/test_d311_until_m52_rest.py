@@ -94,7 +94,7 @@ def _served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             ):
                 seen[name] = client.get(target, headers=headers)
 
-    monkeypatch.setattr(serve.uvicorn, "Server", Probe)
+    monkeypatch.setattr(serve, "Server", Probe)
     err = io.StringIO()
     code = serve.main(
         ["serve", "--config", str(_config(tmp_path))], environ={}, stderr=err, stdout=io.StringIO()

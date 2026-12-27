@@ -778,7 +778,7 @@ def test_check_and_serve_refuse_the_same_registries(
 ) -> None:
     """The one check is the loader's: ``check`` and ``serve`` refuse a registry over a served
     cap with the same problem, and both start with it at the cap."""
-    monkeypatch.setattr(serve.uvicorn, "Server", _Stopped)
+    monkeypatch.setattr(serve, "Server", _Stopped)
     zero = Spec(id="p00", analyses=1, nests=(("object", 1, 1),))
     tool = "list_analyses"
     base = oracle(harness.wires([zero], tool), tool, owner_of(tool)).containers - 1

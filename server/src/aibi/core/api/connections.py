@@ -1,11 +1,11 @@
-"""Connections: a deadline for each request's head and for sending its answers, and a cap on each
-client's connections (SPEC §14, D254, D255).
+"""Connections: a deadline for each request's head and for sending its answers, a cap on each
+client's connections, and turns at the parser (SPEC §14, D254, D255, D478).
 
 uvicorn counts every open connection against ``limit_concurrency`` (``max_connections``) when a
 request's head arrives, idle ones included, and arms no timer on a connection before its first
 response; so connections that stay open without sending a request, or that send part of one and
 stop, would hold every place and lock every client out, the operator included, before request
-protection sees a request. ``guarded_protocol`` gives uvicorn's h11 protocol four rules:
+protection sees a request. ``guarded_protocol`` gives uvicorn's h11 protocol five rules:
 
 - **A deadline for the request head.** A connection that has no request under way
   ``request_head_seconds`` after it opened, or after its last response ended, is closed: it sent
@@ -33,6 +33,17 @@ protection sees a request. ``guarded_protocol`` gives uvicorn's h11 protocol fou
   to do. Where ``TCP_INFO`` is not there, it is how far the transport's buffer fell, and then a
   client that reads less than about a third of the kernel's send buffer each ``send_seconds``
   can be reset.
+- **Turns at the parser.** The parser works on the event loop, so in one turn of the loop it is
+  given at most ``BYTES_PER_TURN`` of what was read, whatever that is made of, for all the server's
+  connections together, each in its place in the queue and each connection's bytes in their order;
+  the rest of a read waits for the next turns, and its socket is not read until it was all given.
+  What is left of a chunk, or of a body whose length was declared, is given whole, since the parser
+  passes it on as one piece whatever its length. A connection has at most one read waiting, and one
+  whose parser is paused (a pipelined request, a body the application has not taken) waits until
+  uvicorn reads it again. A head, a chunk's header or a trailer longer than h11's 16 KiB is refused
+  with 400, also when one read brings all of it. A request is under way once its whole head was
+  given. And in one turn at most ``CONNECTIONS_PER_TURN`` connections and one more are accepted; the
+  others wait in the kernel (``Server``).
 
 uvicorn also answers 503 while the requests under way (its tasks) reach ``limit_concurrency``, and
 a connection that pipelines holds two for a moment as one answer ends and the next request
@@ -46,8 +57,13 @@ import asyncio
 import contextlib
 import socket
 import struct
+from collections import deque
+from collections.abc import Callable
 from typing import ClassVar, cast
 
+import h11
+import uvicorn
+from uvicorn.protocols.http.flow_control import FlowControl
 from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
 
 from aibi.core.api.rates import client_key
@@ -55,10 +71,76 @@ from aibi.core.api.rates import client_key
 MIN_SEND_BYTES_PER_SECOND = 1024
 """The least a client must take of the responses waiting for it, on average over each
 ``send_seconds``, while they are over the high-water mark or its connection is closing."""
+BYTES_PER_TURN = 2048
+"""The most the parsers of a server's connections are given in one turn of the event loop, but for
+the rest of a chunk or of a body whose length was declared."""
+CONNECTIONS_PER_TURN = 64
+"""The backlog asyncio is given: it accepts at most this many of the connections that wait, and one
+more, in one turn of the event loop, however many are opened."""
+CONNECTIONS_WAITING = 2048
+"""The connections that the kernel keeps for the server until it accepts them, unless the system's
+own limit is lower: one past them is tried again by its client, a second later at the earliest."""
 _BYTES_ACKED = 120
 """Where ``tcpi_bytes_acked``, a 64-bit count, sits in Linux's ``struct tcp_info``."""
 _RESET = struct.pack("ii", 1, 0)
 """``SO_LINGER`` on, with no time: closing the socket resets it and drops what it holds."""
+
+
+class Server(uvicorn.Server):
+    """uvicorn's server, whose kernel keeps ``CONNECTIONS_WAITING`` connections for it. Its
+    configuration's ``backlog`` is both that and what asyncio accepts in a turn, which is
+    ``CONNECTIONS_PER_TURN``, so the first is set again once asyncio has its own."""
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets)
+        for server in self.servers:
+            for listening in server.sockets:
+                with listening.dup() as same:
+                    same.listen(CONNECTIONS_WAITING)
+
+
+class _Turns:
+    """Gives the parsers of one server's connections ``BYTES_PER_TURN`` a turn of the loop."""
+
+    def __init__(self) -> None:
+        self._waiting: deque[GuardedProtocol] = deque()
+        self._left = BYTES_PER_TURN
+        self._renewal: asyncio.Handle | None = None
+
+    def join(self, asking: "GuardedProtocol") -> None:
+        """Queue a connection that has bytes to give; it is given them by ``give``."""
+        if asking not in self._waiting:
+            self._waiting.append(asking)
+        if self._renewal is None:
+            self._renewal = asking.loop.call_soon(self._renew)
+
+    def give(self) -> None:
+        """Give what this turn has left to those that wait, the first first."""
+        while self._left > 0 and self._waiting:
+            first = self._waiting.popleft()
+            self._left -= first.parse(self._left)
+            if first.has_unparsed:
+                self._waiting.append(first)
+        if self._waiting:
+            self.join(self._waiting[0])
+
+    def _renew(self) -> None:
+        self._renewal = None
+        self._left = BYTES_PER_TURN
+        self.give()
+
+
+class _Reading(FlowControl):
+    """uvicorn's flow control, which on resuming reads what waits before it reads the socket."""
+
+    def __init__(self, transport: asyncio.Transport, resume: Callable[[], None]) -> None:
+        super().__init__(transport)
+        self._resume = resume
+
+    def resume_reading(self) -> None:
+        if self.read_paused:
+            self.read_paused = False
+            self._resume()
 
 
 class GuardedProtocol(H11Protocol):
@@ -68,15 +150,20 @@ class GuardedProtocol(H11Protocol):
     request_head_seconds: ClassVar[float] = 10.0
     max_connections_per_client: ClassVar[int] = 16
     send_seconds: ClassVar[float] = 30.0
+    turns: ClassVar[_Turns] = _Turns()
 
     _key: str = ""
     _idle_since: float = 0.0
     _deadline: asyncio.TimerHandle | None = None
     _sending: asyncio.TimerHandle | None = None
     _taken: int = 0
+    _unparsed: memoryview = memoryview(b"")
+    _held: bool = False
+    _parsing: bool = False
 
     def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
         super().connection_made(transport)
+        self.flow = _Reading(transport, self._read_on)
         self._key = client_key(self.client[0]) if self.client else ""
         self._idle_since = self.loop.time()
         self._make_room()
@@ -87,6 +174,73 @@ class GuardedProtocol(H11Protocol):
         self._disarm()
         self._stop_sending_deadline()
         super().connection_lost(exc)
+
+    def data_received(self, data: bytes) -> None:
+        self._unparsed = memoryview(bytes(self._unparsed) + data if self._unparsed else data)
+        self.turns.join(self)
+        self.turns.give()
+        if self._unparsed:
+            self.transport.pause_reading()
+
+    @property
+    def has_unparsed(self) -> bool:
+        """Whether bytes wait for the parser, or in it for its turn, and it would take them."""
+        return (self._held or bool(self._unparsed)) and not self.flow.read_paused
+
+    def handle_events(self) -> None:
+        """What the parser holds, a pipelined request once the answer before it ended, is worked
+        through in a turn as well."""
+        if self._parsing:
+            super().handle_events()
+        elif self.conn.trailing_data[0]:
+            self._held = True
+            self.turns.join(self)
+
+    def parse(self, most: int) -> int:
+        """Work through what the parser holds, or else through the next ``most`` bytes, or the
+        rest of a chunk or of a body whose length was declared if that is more; how many."""
+        if self.transport.is_closing():
+            self._held, self._unparsed = False, memoryview(b"")
+        if not self.has_unparsed:
+            return 0
+        self._parsing = True
+        try:
+            if self._held:
+                self._held = False
+                count = len(self.conn.trailing_data[0])
+                self.handle_events()
+            else:
+                reader = getattr(self.conn, "_reader", None)
+                whole = getattr(reader, "_remaining", 0) or getattr(reader, "_bytes_in_chunk", 0)
+                given = bytes(self._unparsed[: max(most, whole)])
+                count = len(given)
+                self._unparsed = self._unparsed[count:]
+                super().data_received(given)
+        except Exception as error:
+            # What asyncio does when a protocol's ``data_received`` fails.
+            count = most
+            context = {"exception": error, "transport": self.transport, "protocol": self}
+            message = "Fatal error: protocol.data_received() call failed."
+            self.loop.call_exception_handler({"message": message, **context})
+            self.transport.abort()
+        finally:
+            self._parsing = False
+        if self.conn.their_state is h11.MUST_CLOSE:
+            # A client that said this was its last request sends no more: uvicorn leaves the
+            # rest of the read alone.
+            self._unparsed = memoryview(b"")
+        if self._unparsed:
+            self.transport.pause_reading()
+        elif not self.flow.read_paused:
+            self.transport.resume_reading()
+        return count
+
+    def _read_on(self) -> None:
+        """uvicorn reads again: what waits first, then the socket."""
+        if self._unparsed:
+            self.turns.join(self)
+        else:
+            self.transport.resume_reading()
 
     def pause_writing(self) -> None:
         super().pause_writing()
@@ -216,9 +370,17 @@ def guarded_protocol(
                 "request_head_seconds": float(request_head_seconds),
                 "max_connections_per_client": max_connections_per_client,
                 "send_seconds": float(send_seconds),
+                "turns": _Turns(),
             },
         ),
     )
 
 
-__all__ = ["MIN_SEND_BYTES_PER_SECOND", "GuardedProtocol", "guarded_protocol"]
+__all__ = [
+    "BYTES_PER_TURN",
+    "CONNECTIONS_PER_TURN",
+    "CONNECTIONS_WAITING",
+    "MIN_SEND_BYTES_PER_SECOND",
+    "GuardedProtocol",
+    "guarded_protocol",
+]

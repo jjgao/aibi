@@ -11,7 +11,6 @@ faithfully is the web client's build's to check (M5.1c-1).
 """
 
 import ast
-import asyncio
 import enum
 import json
 import re
@@ -932,7 +931,7 @@ def test_the_http_error_handler_answers_with_the_headers_of_the_table_alone() ->
     handlers = errors._Handlers(pages=False)
 
     def answered(error: StarletteHTTPException) -> tuple[int, dict[str, str]]:
-        response = asyncio.run(handlers.http(request, error))
+        response = handlers.http(request, error)
         return response.status_code, {
             name: value
             for name, value in response.headers.items()
