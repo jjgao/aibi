@@ -23,14 +23,36 @@ stored otherwise, those whose statistics differ, whether the import report's not
 whether anything else does. They follow from the changes and say what readers may see change; a
 difference no reader sees (a missing code no cell holds) sets one too.
 
+**Disclosure** (``disclosure_between``, D468) is told by itself, since the flags are about what is
+stored and a setting changes what is served of it: the dataset's ``min_cell_count`` and
+``allow_row_ids`` on both sides, and the tables that declare ``withhold_under_k``, the identifier
+columns and the relationships whose memberships are withheld (D383) of one side alone. It is one
+function over two sets of descriptors, which reads each by the function that the catalogue, the
+statistics or the analyses read it by. A listing gives it of the base against the draft, and a
+preview of the draft against what the accept makes of it.
+
+Under a count that stays, much else can bring back what was hidden: a declared range gives a
+histogram its bins, a declared value leaves the pool of the others, a missing code or a key moves a
+count over the limit. ``counting`` names every descriptor that came, went or differs in any member
+but the words and the settings (``_SETTINGS_OR_WORDS``), so that no such change is silent and a
+field added later is told until it is sorted. It follows no rows: a name there says that counts may
+be served otherwise, and may be a false alarm; a silence never is one, so a listing and a preview
+hold it to the flags beside it (``_accounted``): a table whose cells or statistics are, or would
+be, stored otherwise is in it where nothing named is of that table. A re-import can bring back what
+was hidden too, and is told of nowhere here: it publishes itself, and is refused while a session is
+open.
+
+**A draft that is a withdrawn release** is said to be on every page (``withdrawn``), read with the
+session: a publish of it is refused.
+
 **A page** (``draft_changes``) holds items from a position on: the changes, then the proposals the
 session accepted and the draft still holds, which a publish marks accepted (D248). It has at most
 ``MAX_CHANGES_ITEMS`` items and ``MAX_CHANGES_BYTES`` of them in JSON, the first page's table ids
-counted, and one item at least; ``next`` gives where the following page starts. A change larger
-than that alone (an importer's descriptor can be: an edit's is within ``descriptor_bytes``) is
-sent without its values, with its size. The proposals are replayed only by a page that reaches
-them; one that is full at the last change gives ``next`` where the session has any decision, so
-the last page may be empty.
+and its ``disclosure`` counted, and one item at least; ``next`` gives where the following page
+starts. A change larger than that alone (an importer's descriptor can be: an edit's is within
+``descriptor_bytes``) is sent without its values, with its size. The proposals are replayed only by
+a page that reaches them; one that is full at the last change gives ``next`` where the session has
+any decision, so the last page may be empty.
 
 **The state** (``proposals.session_state``) is on every page and in ``next``: it names the session,
 its draft, the proposals decided in it that are open still and the erasures' redactions that wait,
@@ -74,18 +96,23 @@ bytes: a change that names the ``state`` given here is refused. Nothing is writt
 redaction which waits for nothing is run, as it is when any pin is released.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from json import dumps, loads
 from typing import Literal, cast
 
 from pydantic import JsonValue
 
+from aibi.core.engine.data import Release, dataset_disclosure, withheld_tables
+from aibi.core.engine.resolve import bounded_steps
 from aibi.core.schema.curation import Accept
+from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
 from aibi.core.schema.limits import CHANGES_BYTES, MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
 from aibi.core.schema.operator import (
     AcceptPreview,
+    CellCountChange,
+    DisclosureChange,
     DraftAccepted,
     DraftChange,
     DraftChanges,
@@ -94,6 +121,10 @@ from aibi.core.schema.operator import (
     DraftSide,
     DraftTombstone,
     DraftValue,
+    IdentifiersChange,
+    MembershipsChange,
+    RowIdsChange,
+    WithheldChange,
 )
 from aibi.core.schema.output import Output
 from aibi.core.schema.pack_api import PackRegistry
@@ -356,6 +387,130 @@ def _notes(store: Store, manifest: Manifest) -> list[JsonValue]:
     return [] if digest is None else [*read_report(store.blobs.read(digest))]
 
 
+# --- Disclosure -----------------------------------------------------------------------------------
+
+
+_DESCRIBING = frozenset({"version", "label", "definition", "provenance", "curation"})
+"""The members of any descriptor that describe it and that nothing is counted by."""
+_SETTINGS_OR_WORDS: Mapping[str, frozenset[str]] = {
+    "dataset": frozenset(
+        {
+            "name",
+            "description",
+            "domain_tags",
+            "citation",
+            "references",
+            "source",
+            "license",
+            "data_use",
+        }
+    ),
+    "table": frozenset({"withhold_under_k", "grain"}),
+    "column": frozenset({"identifier", "concepts"}),
+}
+"""The fields of each kind that ``counting`` leaves out: the settings that ``DisclosureChange`` has
+a member for, and the words; of the dataset's ``disclosure``, ``_TOLD_SETTINGS`` alone. Every other
+field, one that a later version adds among them, names its descriptor: what is not known to be
+harmless is told. A table's ``source`` is no word, though an importer writes it: a session may set
+how its file is read (the quote, the encoding, the header row), and then its cells are read again.
+Nor is a column's: a pack's leaf finds its columns by the name they had there (D455)."""
+_TOLD_SETTINGS = frozenset({"min_cell_count", "allow_row_ids"})
+"""The members of the dataset's ``disclosure`` that ``DisclosureChange`` writes out itself."""
+_MAPPING = "/fields/maps_to"
+"""The one field whose curation status is read with it: a mapping counts once an operator asserts
+it (§5.7), and a pack's leaf may ask that of it (D455)."""
+
+
+def disclosure_between(
+    before: Sequence[Descriptor], after: Sequence[Descriptor]
+) -> DisclosureChange:
+    """What ``before`` and ``after``, each a release's descriptors, declare of disclosure (D468)."""
+    was, now = dataset_disclosure(before), dataset_disclosure(after)
+    tables = _on_off(
+        withheld_tables(before, under_k=True),
+        withheld_tables(after, under_k=True),
+    )
+    columns = _on_off(_identifiers(before), _identifiers(after))
+    steps = _on_off(_bounded(before), _bounded(after))
+    return DisclosureChange(
+        min_cell_count=CellCountChange(before=was.min_cell_count, after=now.min_cell_count),
+        allow_row_ids=RowIdsChange(before=was.allow_row_ids, after=now.allow_row_ids),
+        withheld=WithheldChange(on=tables[0], off=tables[1]),
+        identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
+        memberships=MembershipsChange(on=steps[0], off=steps[1]),
+        counting=_counted_otherwise(before, after),
+    )
+
+
+def _accounted(found: DisclosureChange, tables: Iterable[str]) -> DisclosureChange:
+    """``found`` with each of ``tables`` in ``counting`` that it names nothing of. The descriptors
+    account for every table that is made again, but where the release they are compared with keeps
+    no statistics (it is from before D270): those are then made for every table, and the catalogue
+    serves them for the first time."""
+    named = (*found.counting, *found.identifiers.on, *found.identifiers.off)
+    more = set(tables) - {name.split(".", 1)[0] for name in named}
+    if not more:
+        return found
+    return found.model_copy(update={"counting": sorted({*found.counting, *more})})
+
+
+def _bounded(descriptors: Sequence[Descriptor]) -> Set[str]:
+    """The relationships over which memberships are withheld under any *k*, by what the analyses
+    ask (``resolve.bounded_steps``, which is ``open_path`` of each): it reads descriptors alone, so
+    the release has no table."""
+    return bounded_steps(
+        Release(dataset="", manifest="", descriptors=tuple(descriptors), tables={})
+    )
+
+
+def _counted_otherwise(before: Sequence[Descriptor], after: Sequence[Descriptor]) -> list[str]:
+    """The descriptors that one side lacks or whose counted part (``_counted``) differs, by id."""
+    was, now = (
+        {descriptor.id: descriptor.model_dump_json() for descriptor in side}
+        for side in (before, after)
+    )
+    return sorted(
+        found
+        for found in was.keys() | now.keys()
+        if was.get(found) != now.get(found)
+        and (
+            found not in was
+            or found not in now
+            or not _same(_counted(was[found]), _counted(now[found]))
+        )
+    )
+
+
+def _counted(written: str) -> Json:
+    """The part of a descriptor that a count may follow."""
+    descriptor = cast(Json, loads(written))
+    left_out = _SETTINGS_OR_WORDS.get(cast(str, descriptor["kind"]), frozenset())
+    fields = {**cast(Json, descriptor["fields"])}
+    declared = fields.get("disclosure")
+    if descriptor["kind"] == "dataset" and isinstance(declared, dict):
+        later = {name: value for name, value in declared.items() if name not in _TOLD_SETTINGS}
+        del fields["disclosure"]
+        fields |= {"disclosure": later} if later else {}
+    mapped = cast(dict[str, Json], descriptor.get("curation") or {}).get(_MAPPING)
+    return {
+        **{name: value for name, value in descriptor.items() if name not in _DESCRIBING},
+        "fields": {name: value for name, value in fields.items() if name not in left_out},
+        _MAPPING: None if mapped is None else mapped["status"],
+    }
+
+
+def _identifiers(descriptors: Sequence[Descriptor]) -> set[str]:
+    return {
+        f"{table}.{column}"
+        for table, columns in statistics.identifiers(descriptors).items()
+        for column in columns
+    }
+
+
+def _on_off(before: Set[str], after: Set[str]) -> tuple[list[str], list[str]]:
+    return sorted(after - before), sorted(before - after)
+
+
 # --- A page ---------------------------------------------------------------------------------------
 
 
@@ -517,6 +672,7 @@ def draft_changes(
             now = session_state(store, session)
             base, after = pin.manifest(session.base), pin.manifest(session.draft)
             decided = store.db.session_decisions(session.id)
+            withdrawn = store.db.is_withdrawn(session.draft)
         changes = compared(_contents(store, session.base), _contents(store, session.draft))
         flags = _flags(store, base, after)
         described = (base.descriptors, base.tombstones) != (after.descriptors, after.tombstones)
@@ -524,7 +680,17 @@ def draft_changes(
             raise Unlisted
         given = start or 0
         first = start is None
-        page = _Page(_ids(flags.cells) + _ids(flags.statistics) if first else 0)
+        disclosure = None
+        fixed = 0
+        if first:
+            disclosure = _accounted(
+                disclosure_between(
+                    store.descriptors(session.base), store.descriptors(session.draft)
+                ),
+                (*flags.cells, *flags.statistics),
+            )
+            fixed = _ids(flags.cells) + _ids(flags.statistics) + _bytes(disclosure)
+        page = _Page(fixed)
         listed: list[DraftChange] = []
         for change in changes[given:]:
             item, size = shown(change)
@@ -550,8 +716,10 @@ def draft_changes(
         changes=listed,
         cells=flags.cells if first else None,
         statistics=flags.statistics if first else None,
+        disclosure=disclosure,
         report=flags.report,
         other=flags.other,
+        withdrawn=withdrawn,
         accepted=accepted,
         next=DraftNext(state=now, start=given) if more else None,
     )
@@ -637,6 +805,9 @@ def accept_preview(
         statistics=list(again.statistics),
         report_may_change=again.report,
         other_may_change=again.other,
+        disclosure=_accounted(
+            disclosure_between(before, made.descriptors), (*again.rebuilds, *again.statistics)
+        ),
         no_longer_accepted=sorted(was - now),
         accepted_again=sorted(now - was - {proposal}),
     )
@@ -657,6 +828,7 @@ __all__ = [
     "Unlisted",
     "accept_preview",
     "compared",
+    "disclosure_between",
     "draft_changes",
     "members",
     "shown",

@@ -60,7 +60,7 @@ from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
 from aibi.core.schema.refusals import Refusal
 from aibi.core.store import build as builds
 from aibi.core.store import changes, proposals, sessions
-from aibi.core.store.changes import accept_preview
+from aibi.core.store.changes import accept_preview, disclosure_between
 from aibi.core.store.edits import EditRefused, content_of, edits_content
 from aibi.core.store.edits import holds as holding_
 from aibi.core.store.erasure import erase
@@ -312,6 +312,7 @@ def open_again(desk: Desk) -> set[int]:
 
 
 FOLLOWS = "it follows from the others"
+UNBUILT = "it is of the manifest that the accept builds, whose hash no preview has"
 LISTED: dict[str, str | None] = {
     "dataset": "dataset",
     "session": "session",
@@ -323,7 +324,9 @@ LISTED: dict[str, str | None] = {
     "cells": "rebuilds",
     "statistics": "statistics",
     "report": "report_may_change",
+    "disclosure": "disclosure",
     "other": "other_may_change",
+    "withdrawn": UNBUILT,
     "accepted": "no_longer_accepted accepted_again",
     "next": FOLLOWS,
 }
@@ -333,7 +336,12 @@ accept does to it. A member that the listing gains is here only once the preview
 
 def test_every_member_of_the_listing_of_a_draft_s_changes_has_its_own_in_a_preview() -> None:
     assert LISTED.keys() == DraftChanges.model_fields.keys()
-    told = {name for given in LISTED.values() if given != FOLLOWS for name in str(given).split()}
+    told = {
+        name
+        for given in LISTED.values()
+        if given not in (FOLLOWS, UNBUILT)
+        for name in str(given).split()
+    }
     # The rest of a preview is about the proposal and what an accept can name.
     named_ = {"proposal", "content", "edits_content"}
     assert told | named_ == AcceptPreview.model_fields.keys()
@@ -383,6 +391,7 @@ def compared(desk: Desk, proposal: int, monkeypatch: pytest.MonkeyPatch) -> Comp
         assert after.cells == sorted(found.cells)
         assert after.statistics == sorted(found.statistics)
         assert (after.report, after.other) == (found.report, found.other)
+        assert after.disclosure == preview.disclosure
         # The operator's own listing of the draft against its release says the same.
         assert items(after) == items(preview)
         assert after.base == first.base
@@ -667,7 +676,14 @@ def test_the_tables_a_preview_names_are_those_whose_cells_and_statistics_may_mov
         preview = compared(desk, number, monkeypatch)
         assert isinstance(preview, AcceptPreview)
         found = moved(desk.store, before, desk.draft)
+        told = disclosure_between(
+            desk.store.descriptors(before), desk.store.descriptors(desk.draft)
+        )
     assert (preview.rebuilds, preview.statistics) == (rebuilds, recounted)
+    # What makes a table again may show what was hidden: the preview says so of that table (D468).
+    assert preview.disclosure == told
+    said = {one.split(".")[0] for one in (*told.counting, *told.identifiers.on)}
+    assert {*rebuilds, *recounted} <= said | {one.split(".")[0] for one in told.identifiers.off}
     assert preview.report_may_change == (name in REPORTS)
     assert found.report == REPORTS.get(name, False)
     # No table of the library was reshaped: tests/core/importers/test_reshaped.py has one.

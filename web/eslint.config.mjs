@@ -576,6 +576,12 @@ const API_INTERNALS = [
     owners: ["src/api/document.ts", "src/api/verdict.ts"],
     message: "isCountOf, whether a server number is a count the page made, is document.ts's (optionsOf asks it once and gives a boolean, D432) and verdict.ts's (whether the server has as many bytes as a file, D473) alone.",
   },
+  {
+    module: "numbers",
+    names: ["movedOf"],
+    owners: ["src/api/writes.ts"],
+    message: "movedOf, which compares the min_cell_count of the two sides of one answer, is writes.ts's alone: a confirmation says that it changes beside both numbers (D430, D467).",
+  },
   { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's alone, for idAt and sameId (D425, D464)." },
   { module: "origin", names: ["stamp"], owners: ["src/api/provenance.ts"], message: "stamp is provenance.ts's alone: a node is stamped as it is decoded (D425)." },
   { module: "origin", names: ["originOf"], owners: ["src/api/provenance.ts"], message: "originOf is provenance.ts's alone, for idAt, digestAt and askedAt: a node's provenance is read where what it feeds is (D425, D465)." },

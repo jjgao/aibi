@@ -56,7 +56,7 @@ import type { ServerNumber, ServerText } from "./box";
 import type { Importing, ImportOutcome, NotImportable, UploadOutcome, WriteOutcome } from "./curator";
 import type { JsonOut } from "./json";
 import { linkedOf } from "./link";
-import { listsAll } from "./numbers";
+import { listsAll, movedOf } from "./numbers";
 import { operator } from "./operator";
 import { extensionOf, latestOf, nodesAt } from "./provenance";
 import { type OpenSession, type ReadAnswer, wordOf } from "./reads";
@@ -73,10 +73,12 @@ type Listing = ReadAnswer<"session_changes">;
 type Preview = ReadAnswer<"accept_preview">;
 type Change = Listing["changes"][number];
 type Side = NonNullable<Change["before"]>;
+/** What one set of descriptors declares of disclosure and another does (D468): of a preview, or of a listing. */
+type Hiding = Preview["disclosure"];
 
 /** The bounds of what the confirmation of a discard or an accept shows (D465, D467), over all its groups
- * together: the changes and the proposals accepted (of an accept, the tables and the other proposals it names
- * too), the values of its JSON values (each list and map counted), and the code points of its texts. Measured: at
+ * together: the changes and the proposals accepted (of an accept, the tables, the other proposals and what
+ * `disclosure` names too), the values of its JSON values (each list and map counted), and the code points of its texts. Measured: at
  * each bound Chromium shows the slowest confirmation tried within four seconds; at twice the points,
  * right-to-left letters and escapes by turns took it over six. The other writes show one thing each, which
  * `text.tsx` bounds. */
@@ -135,7 +137,29 @@ export type Word =
   | "no-name"
   | "imports"
   | "file-stays"
-  | "locks";
+  | "locks"
+  | HidingWord;
+
+/** What is said of what is hidden before and after a write (`hidingItems`). */
+type HidingWord =
+  | "accept-sides"
+  | "accept-serves"
+  | "count-moves"
+  | "count-off"
+  | "count-on"
+  | "count-none"
+  | "row-ids-on"
+  | "row-ids-off"
+  | "allowed"
+  | "not-allowed"
+  | "withheld-off"
+  | "withheld-on"
+  | "identifiers-off"
+  | "identifiers-on"
+  | "memberships-off"
+  | "memberships-on"
+  | "counted-otherwise"
+  | "hides-same";
 
 /** What a change of a draft stands between, and what is said of a member in each: the release its session was
  * opened from and the draft, or the draft as it is now and as it would be once a proposal is accepted. */
@@ -163,6 +187,8 @@ export type Item =
         | "cells"
         | "statistics"
         | "table"
+        | "column"
+        | "relationship"
         | "content"
         | "edits-content"
         | "state"
@@ -173,9 +199,9 @@ export type Item =
       readonly kind: "whole";
       readonly shown: Whole;
     }
-  | { readonly role: "label" | "latest" | "number" | "session" | "reopened" | "held-again" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
+  | { readonly role: "label" | "latest" | "number" | "session" | "reopened" | "held-again" | "count-before" | "count-after" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
   | {
-      readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect" | "happened" | "cells" | "statistics" | "report" | "other" | "entry" | "release-name" | SideRole;
+      readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect" | "happened" | "cells" | "statistics" | "report" | "other" | "entry" | "release-name" | "count-before" | "count-after" | "row-ids-before" | "row-ids-after" | SideRole;
       readonly kind: "word";
       readonly shown: Word;
     }
@@ -186,7 +212,7 @@ export type Item =
 
 /** The items of one part of a write, in the order they are read. */
 export interface Group {
-  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "tables" | "others" | "names" | "file" | "consequence";
+  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "tables" | "disclosure" | "others" | "names" | "file" | "consequence";
   readonly items: readonly Item[];
 }
 
@@ -612,6 +638,46 @@ const tablesOf = (tables: readonly ServerText[], some: Word, none: Word): readon
   ...tables.map((table) => item("table", wholeText(table))),
 ];
 
+/** What a write changes of what is hidden (D468), `before` and `after` being the two sides that `sides` says, and
+ * `serves` who is served by which: what may show more first, then what may show less, then the settings that stay. A
+ * count that moves is among the first, whichever way it goes: a higher one pools the small counts otherwise, so
+ * what a lower one hides may be shown. No sentence promises that something is hidden from every answer (D467), and
+ * only where no setting moves and nothing is named is it said that nothing named could show what is hidden. The part
+ * is of any answer that has a `disclosure`. */
+function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, identifiers, memberships, counting }: Hiding, { sides, serves }: Readonly<Record<"sides" | "serves", HidingWord>>): readonly (Item | null)[] {
+  const moved = movedOf(count);
+  if (moved === null) {
+    return [null];
+  }
+  const say = (shown: HidingWord): Item => ({ role: "effect", kind: "word", shown });
+  const smallest = (role: "count-before" | "count-after", shown: ServerNumber | null): Item => (shown === null ? { role, kind: "word", shown: "none" } : { role, kind: "number", shown });
+  const counts = [smallest("count-before", count.before), smallest("count-after", count.after)];
+  const allowed = (["before", "after"] as const).map((side): Item => ({ role: `row-ids-${side}`, kind: "word", shown: rows[side] ? "allowed" : "not-allowed" }));
+  const named = (word: HidingWord, role: "table" | "column" | "relationship" | "descriptor", ids: readonly ServerText[]): readonly (Item | null)[] => (ids.length === 0 ? [] : [say(word), ...ids.map((id) => item(role, wholeText(id)))]);
+  const more = [
+    ...(moved === "same" || moved === "none" ? [] : [say(`count-${moved}`), ...counts]),
+    ...(rows.after && !rows.before ? [say("row-ids-on"), ...allowed] : []),
+    ...named("withheld-off", "table", withheld.off),
+    ...named("identifiers-off", "column", identifiers.off),
+    ...named("memberships-off", "relationship", memberships.off),
+    ...named("counted-otherwise", "descriptor", counting),
+  ];
+  const less = [
+    ...(rows.before && !rows.after ? [say("row-ids-off"), ...allowed] : []),
+    ...named("withheld-on", "table", withheld.on),
+    ...named("identifiers-on", "column", identifiers.on),
+    ...named("memberships-on", "relationship", memberships.on),
+  ];
+  const stays = [...(moved === "same" || moved === "none" ? counts : []), ...(rows.before === rows.after ? allowed : [])];
+  if (more.length + less.length === 0) {
+    return [say(sides), say("hides-same"), ...stays];
+  }
+  return [say(sides), ...more, ...less, ...(moved === "none" ? [say("count-none")] : []), ...stays, say(serves)];
+}
+
+/** How many ids what a write changes of what is hidden names: entries of its confirmation. */
+const hidingEntries = ({ withheld, identifiers, memberships, counting }: Hiding): number => [withheld, identifiers, memberships].reduce((sum, { on, off }) => sum + on.length + off.length, counting.length);
+
 /** Whether an accept would write a curation entry that says `asserted` at a change. */
 function asserts(change: Change): boolean {
   const entry = change.after?.entry;
@@ -634,7 +700,7 @@ function acceptingItems(changes: readonly Change[]): readonly (Item | null)[] {
  * all it shows, or why it is not offered (D467). */
 export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept"> {
   const node = linkedOf(preview);
-  const { proposal, changes, rebuilds, statistics, no_longer_accepted: reopened, accepted_again: heldAgain } = preview;
+  const { proposal, changes, rebuilds, statistics, disclosure, no_longer_accepted: reopened, accepted_again: heldAgain } = preview;
   if (node === null || !nodesAt(node, "proposal").some((one) => one === linkedOf(proposal))) {
     return notOffered("node");
   }
@@ -654,7 +720,7 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
   if (fates.behind(preview)) {
     return notOffered("behind");
   }
-  if (changes.length + rebuilds.length + statistics.length + reopened.length + heldAgain.length > CHANGES_MAX) {
+  if (changes.length + rebuilds.length + statistics.length + reopened.length + heldAgain.length + hidingEntries(disclosure) > CHANGES_MAX) {
     return notOffered("not-whole");
   }
   const groups = groupsOf([
@@ -672,6 +738,7 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
         { role: "effect", kind: "word", shown: preview.other_may_change ? "other-may" : "other-same" },
       ],
     },
+    { role: "disclosure", items: hidingItems(disclosure, { sides: "accept-sides", serves: "accept-serves" }) },
     {
       role: "others",
       items: [

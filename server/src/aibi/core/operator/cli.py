@@ -84,6 +84,7 @@ from aibi.core.schema.operator import (
     Datasets,
     DatasetState,
     DescriptorShown,
+    DisclosureChange,
     DraftChange,
     DraftChanged,
     DraftChanges,
@@ -894,6 +895,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
         lines.append("  the import report's notes differ")
     if first.other:
         lines.append("  other parts of the release's manifest differ")
+    if first.disclosure is not None:
+        lines += _disclosure(first.disclosure)
     changes = [change for page in pages for change in page.changes]
     whole = {change.descriptor: change.happened for change in changes if change.pointer == ""}
     for change in changes:
@@ -910,11 +913,106 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
             f"{escaped(change.descriptor)} {_given(change.pointer) or _WHOLE}" for change in hidden
         )
         lines.append(f"  {len(hidden)} of {len(changes)} changes are not shown: {', '.join(named)}")
-    lines.append(f"  at state {first.state}; to publish or discard the draft at this state:")
+    if first.withdrawn:
+        lines.append(
+            "  the draft is a release that was withdrawn, which is never published again: change "
+            "it or discard it"
+        )
+        actions, ends = ("discard",), "discard"
+    else:
+        actions, ends = ("publish", "discard"), "publish or discard"
+    lines.append(f"  at state {first.state}; to {ends} the draft at this state:")
     return lines + [
-        f"    aibi session {action} {dataset} --state {first.state}"
-        for action in ("publish", "discard")
+        f"    aibi session {action} {dataset} --state {first.state}" for action in actions
     ]
+
+
+_DISCLOSED = {
+    "count-moves": "The dataset's own smallest count besides 0 that may be shown (min_cell_count) "
+    "changes. Small counts may be pooled otherwise, so some numbers that are hidden before may "
+    "be shown, and some that are shown may be hidden.",
+    "count-on": "The dataset declares a smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and none before. Some numbers that are shown before may be hidden. "
+    "Where the server's floor or the latest release's count hid some already, some of those may "
+    "be shown, since small counts may be pooled otherwise.",
+    "count-off": "The dataset declares no smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld "
+    "tables and refused memberships among it. Where the server's floor or the latest release's "
+    "count applies, some numbers that are shown may be hidden.",
+    "count-none": "No min_cell_count is declared before or after. Without one, a published "
+    "release hides nothing for a small count, unless the server has a floor of its own.",
+    "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the "
+    "values of identifier columns may be shown, and used to pick units.",
+    "row-ids-off": "Row ids are not allowed after, and are before (allow_row_ids). Fewer answers "
+    "may show or use units' keys and the values of identifier columns; this does not hide them "
+    "from every answer.",
+    "withheld-off": "These tables are set to be withheld (withhold_under_k) before, and not "
+    "after. What that hides of them may be shown:",
+    "withheld-on": "These tables are set to be withheld (withhold_under_k) after, and not before. "
+    "Fewer answers may show or use their rows; this does not hide them from every answer:",
+    "identifiers-off": "These columns are identifiers before, and not after. The values of each "
+    "one that is still there may be shown:",
+    "identifiers-on": "These columns are identifiers after, and not before. Fewer answers may "
+    "show their values; this does not hide them from every answer:",
+    "memberships-off": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows may be refused before, and not after. It may be shown over each one "
+    "that is still there:",
+    "memberships-on": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows may be refused after, and not before. Fewer answers may show it; this "
+    "does not hide it from every answer:",
+    "counted-otherwise": "These may be counted otherwise after, so a count, a bin or a category "
+    "that is hidden before may be shown. Each is named whatever its rows hold: this does not "
+    "say that one is shown:",
+    "hides-same": "Neither setting changes, and nothing is named beside them that could show what "
+    "is hidden before.",
+    "published-keep": "Releases that are published already go on serving what they serve now.",
+}
+"""What is said of a change of disclosure, by the move or the list it is said of: the page's
+sentences, word for word (D467; ``web/tests/fixtures/disclosure-words.json``). None promises that
+something is hidden from every answer."""
+
+
+def _disclosure(found: DisclosureChange) -> list[str]:
+    """What changes of disclosure (D468), in the page's order: what may show more, what may show
+    less. A setting that stays is said to, so that none is left out. The answer has no floor of the
+    server's, which alone hides a small count where the dataset declares no ``min_cell_count``, so
+    the text says what holds without one."""
+    k, rows = found.min_cell_count, found.allow_row_ids
+    was, now = ("none" if count is None else str(count) for count in (k.before, k.after))
+    lines = [
+        f"  min_cell_count is {now}, as before"
+        if was == now
+        else f"  min_cell_count is {was} before and {now} after",
+        f"  allow_row_ids is {json_text(rows.after)}, as before"
+        if rows.before == rows.after
+        else f"  allow_row_ids is {json_text(rows.before)} before and {json_text(rows.after)} "
+        "after",
+    ]
+    said: list[str] = []
+
+    def named(word: str, ids: Sequence[str]) -> None:
+        if ids:
+            said.append(f"  {_DISCLOSED[word]} {', '.join(map(escaped, ids))}")
+
+    if was != now:
+        word = "off" if k.after is None else "on" if k.before is None else "moves"
+        said.append(f"  {_DISCLOSED[f'count-{word}']}")
+    if rows.after and not rows.before:
+        said.append(f"  {_DISCLOSED['row-ids-on']}")
+    named("withheld-off", found.withheld.off)
+    named("identifiers-off", found.identifiers.off)
+    named("memberships-off", found.memberships.off)
+    named("counted-otherwise", found.counting)
+    if rows.before and not rows.after:
+        said.append(f"  {_DISCLOSED['row-ids-off']}")
+    named("withheld-on", found.withheld.on)
+    named("identifiers-on", found.identifiers.on)
+    named("memberships-on", found.memberships.on)
+    if not said:
+        return [*lines, f"  {_DISCLOSED['hides-same']}"]
+    if k.before is None and k.after is None:
+        said.append(f"  {_DISCLOSED['count-none']}")
+    return [*lines, *said, f"  {_DISCLOSED['published-keep']}"]
 
 
 _WHOLE = "(the descriptor)"
@@ -998,6 +1096,7 @@ def _preview(found: AcceptPreview) -> list[str]:
             "  what the release keeps of the check of a reshaped table's coverage may change: it "
             "may be checked again"
         )
+    lines += _disclosure(found.disclosure)
     lines += [
         f"  Proposal {number}, accepted in this session, is open again."
         for number in found.no_longer_accepted
@@ -1024,6 +1123,8 @@ def _proposers_lines(ran: ProposersRan | None) -> list[str]:
     if ran is None:
         return []
     lines: list[str] = []
+    if ran.release is not None:
+        lines.append(f"  the curation proposers read {ran.release}")
     if ran.proposals:
         lines.append("  proposals: " + ", ".join(str(number) for number in ran.proposals))
     if ran.proposals_truncated:
@@ -1143,7 +1244,14 @@ def _changed(changed: DraftChanged) -> list[str]:
 
 
 def _session_published(published: SessionPublishedOut) -> list[str]:
-    lines = [f"Published {escaped(published.dataset)} @{published.label}"]
+    lines = [
+        f"Published {escaped(published.dataset)} @{published.label} ({published.manifest}), "
+        f"session {published.session}"
+    ]
+    if published.proposers is None:
+        lines.append(
+            "  what the curation proposers did is not known: `aibi queue` lists the proposals"
+        )
     return lines + _proposers_lines(published.proposers)
 
 

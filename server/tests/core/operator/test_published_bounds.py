@@ -35,7 +35,7 @@ from aibi.core.schema.curation import CurationQueue
 from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.jsonio import JsonError, parse_json
 from aibi.core.schema.limits import MAX_IDENTIFIER, MAX_PUBLISHED_BYTES, MAX_QUEUE_ITEMS, MAX_VALUES
-from aibi.core.schema.operator import ImportPublished
+from aibi.core.schema.operator import ImportPublished, SessionPublishedOut
 from aibi.core.schema.output import Output, data, text
 from aibi.core.schema.pack_api import ImportNote, Proposal, ReleaseView
 from aibi.core.store.carry import Change
@@ -46,6 +46,7 @@ MakeServer = Any
 MakeCli = Any
 Json = dict[str, Any]
 SHA = "sha256:" + "a" * 64
+OTHER = "sha256:" + "b" * 64
 CLIENT = Path(__file__).resolve().parents[4] / "web/src/api/client.ts"
 
 # --- Every size of each list ---------------------------------------------------------------------
@@ -224,7 +225,7 @@ def test_the_fullest_answer_is_within_its_bound_and_what_a_browser_reads(filling
         else:
             lists[member] = [made(member, "")[0]] * (MAX_QUEUE_ITEMS + 1)
     ids = (MAX_SAFE_INTEGER,) * (MAX_QUEUE_ITEMS + 1)
-    run = ProposersRun(ids, tuple(lists["skipped"]), MAX_SAFE_INTEGER - 10_000)
+    run = ProposersRun(ids, tuple(lists["skipped"]), MAX_SAFE_INTEGER - 10_000, SHA)
     published = Published(
         MAX_SAFE_INTEGER, SHA, tuple(lists["notes"]), tuple(lists["changes"]), run
     )
@@ -238,6 +239,17 @@ def test_the_fullest_answer_is_within_its_bound_and_what_a_browser_reads(filling
         assert left_out[:2] == (1, 1)
         assert len(body) > 5 * 2**20
     assert len(body) <= MAX_PUBLISHED_BYTES
+    # A session's publish has the same proposers' part and fixed members beside it (D468).
+    session = SessionPublishedOut(
+        dataset="d" * MAX_IDENTIFIER,
+        session=MAX_SAFE_INTEGER,
+        label=MAX_SAFE_INTEGER,
+        manifest=SHA,
+        proposers=answer.proposers,
+    )
+    assert set(session.model_dump(mode="json")) == set(SessionPublishedOut.model_fields)
+    ended = bytes(router._json(session).body)  # pyright: ignore[reportPrivateUsage]
+    assert len(answer.proposers.model_dump_json()) < len(ended) <= MAX_PUBLISHED_BYTES
     [cap] = re.findall(
         r"^export const RESPONSE_CAP_BYTES = (\d+) \* 1024 \* 1024;$",
         CLIENT.read_text(encoding="utf-8"),
@@ -257,6 +269,7 @@ def test_the_shares_the_ids_and_the_fixed_members_add_up_to_less_than_the_bound(
         "changes": [],
         "changes_truncated": largest,
         "proposers": {
+            "release": SHA,
             "proposals": [],
             "proposals_truncated": largest,
             "skipped": [],
@@ -469,18 +482,20 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     changes = [{"descriptor": "t.a", "pointer": "", "happened": "added"}] * 3
     skipped = [{"pack": "shelf", "descriptor": "t", "pointer": "/x", "codes": ["X"]}]
     whole: Json = {"dataset": "d", "label": 7, "manifest": SHA, "notes": notes, "changes": changes}
-    whole["proposers"] = {"proposals": [4, 5], "skipped": skipped}
+    whole["proposers"] = {"release": OTHER, "proposals": [4, 5], "skipped": skipped}
     cut = {**whole, "notes_truncated": 10, "changes_truncated": 20}
     cut["proposers"] = {**whole["proposers"], "proposals_truncated": 30, "truncated": 40}
 
     def lines(answer: Json) -> list[str]:
         return cli._imported(validated(ImportPublished, answer))  # pyright: ignore[reportPrivateUsage]
 
+    read = f"  the curation proposers read {OTHER}"
     ran = ["  proposals: 4, 5", "  skipped from shelf: t /x (X)"]
     assert lines(whole) == [
         f"Published d @7 ({SHA})",
         "  3 changes carried or made by the re-import",
         notes_line(2, 7),
+        read,
         *ran,
     ]
     assert lines(cut) == [
@@ -489,6 +504,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
         left_out(20),
         notes_line(12, 7),
         left_out(10),
+        read,
         ran[0],
         "  … and 30 more proposals",
         ran[1],

@@ -44,16 +44,20 @@ given, refused as a change is: a change checks only what it touches, and a pack 
 since a descriptor was written would otherwise publish what the running registry refuses (D247).
 Otherwise one transaction labels the draft, ends the session and marks ``accepted`` the proposals it
 accepted and still holds (D248); the curation proposers of the dataset's packs then run, and what
-they proposed or skipped is returned with the label (D249). **Discard** ends the session in one
+they proposed or skipped is returned with the session, the label and the manifest (D249, D468). What
+follows the commit cannot refuse the publish: a refusal there is logged, and the release is told as
+published (``_afterwards``). **Discard** ends the session in one
 transaction, leaving its accepted proposals open. Both then sweep. Every operation holds the
 dataset's operation slot, and the operator's name is the audit trail's actor (Q7).
 """
 
 import hashlib
 import hmac
+import logging
 import secrets
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 from pydantic import JsonValue
 
@@ -84,11 +88,18 @@ from aibi.core.store.writes import (
 HANDLE_PREFIX = "ses_"
 
 
+_log = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True)
 class SessionPublished:
+    session: int
     label: int
+    manifest: str
+    """The release published: the draft the session had when it was labelled."""
     proposers: ProposersRun | None = None
-    """What the curation proposers proposed on the release, given a registry (D249)."""
+    """What the curation proposers proposed on the dataset's latest release then, given a registry
+    (D249); ``None`` too where their run was refused, which the publish is not (``_afterwards``)."""
 
 
 @dataclass(frozen=True)
@@ -305,6 +316,21 @@ def _registered(
         raise EditRefused(rooted(found, "draft"))
 
 
+def _afterwards[T](step: Callable[[], T]) -> T | None:
+    """What ``step`` gives, which follows a publish that is committed; ``None`` where it is refused.
+    A refusal of it would be answered as the publish's own (4xx), of a release that readers have
+    already (D468); it is logged by its code. An error that is no refusal is raised: it is answered
+    500, which says nothing of the publish."""
+    try:
+        return step()
+    except StoreRefused as error:
+        codes = str(error.refusal.code)
+    except (EditRefused, BuildRefused) as error:
+        codes = ", ".join(sorted({str(refusal.code) for refusal in error.refusals}))
+    _log.warning("a step after a session's publish was refused: %s", codes)
+    return None
+
+
 def publish(
     store: Store,
     dataset: str,
@@ -353,9 +379,11 @@ def publish(
             store.db.end_session(db, session.id, "published", at)
             for proposal in sorted(accepted):
                 store.db.decide(db, proposal, "accepted", at, by)
-        store.sweep()
-    proposers = None if registry is None else run_proposers(store, dataset, registry, operation)
-    return SessionPublished(label, proposers)
+        _afterwards(store.sweep)
+    proposers = None
+    if registry is not None:
+        proposers = _afterwards(partial(run_proposers, store, dataset, registry, operation))
+    return SessionPublished(session.id, label, session.draft, proposers)
 
 
 def discard(

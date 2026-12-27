@@ -249,8 +249,9 @@ def same_tables(base: Manifest, before: Sequence[Descriptor], after: Sequence[De
     index = _Index(after)
     refusals: list[Refusal] = []
     changed = RefusalCode.COLUMNS_CHANGED
+    stored = {entry.id for entry in base.tables}
     for table in index.tables:
-        if base.table(table) is None:
+        if table not in stored:
             message = (text("The table has no source; adding a table is a re-import"),)
             refusals.append(index.refusal(changed, table, (), message))
     for entry in base.tables:

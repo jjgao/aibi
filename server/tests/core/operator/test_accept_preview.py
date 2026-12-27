@@ -25,11 +25,17 @@ from aibi.core.operator.client import OperatorClient
 from aibi.core.schema.curation import ChangeRequest, ProposalInput, QueueProposal
 from aibi.core.schema.operator import (
     AcceptPreview,
+    CellCountChange,
+    DisclosureChange,
     DraftChange,
     DraftEntry,
     DraftSide,
     DraftTombstone,
     DraftValue,
+    IdentifiersChange,
+    MembershipsChange,
+    RowIdsChange,
+    WithheldChange,
 )
 from aibi.core.store import changes
 from aibi.core.store.edits import edits_content
@@ -545,6 +551,14 @@ A_PROPOSAL = QueueProposal(
     stale=False,
     accepted_in_draft=False,
 )
+NOTHING = DisclosureChange(
+    min_cell_count=CellCountChange(before=None, after=None),
+    allow_row_ids=RowIdsChange(before=True, after=True),
+    withheld=WithheldChange(on=[], off=[]),
+    identifiers=IdentifiersChange(on=[], off=[]),
+    memberships=MembershipsChange(on=[], off=[]),
+    counting=[],
+)
 A_PREVIEW = AcceptPreview(
     dataset="d",
     session=1,
@@ -558,6 +572,7 @@ A_PREVIEW = AcceptPreview(
     state=SHA,
     report_may_change=False,
     other_may_change=False,
+    disclosure=NOTHING,
     no_longer_accepted=[],
     accepted_again=[],
 )
@@ -589,6 +604,15 @@ OTHERWISE: dict[str, list[Any]] = {
     "state": [OTHER],
     "report_may_change": [True],
     "other_may_change": [True],
+    # Every combination of what it holds is `test_changes.disclosures`.
+    "disclosure": [
+        NOTHING.model_copy(update={"min_cell_count": CellCountChange(before=None, after=2)}),
+        NOTHING.model_copy(update={"allow_row_ids": RowIdsChange(before=True, after=False)}),
+        NOTHING.model_copy(update={"withheld": WithheldChange(on=["sites"], off=[])}),
+        NOTHING.model_copy(update={"identifiers": IdentifiersChange(on=["sites.a"], off=[])}),
+        NOTHING.model_copy(update={"memberships": MembershipsChange(on=[], off=["rel:a.b"])}),
+        NOTHING.model_copy(update={"counting": ["sites.a"]}),
+    ],
     "no_longer_accepted": [[2], [2, 3]],
     "accepted_again": [[2], [2, 3]],
     "proposal.id": [2],

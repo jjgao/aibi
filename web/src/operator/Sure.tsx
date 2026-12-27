@@ -33,6 +33,7 @@ export const TITLES = {
   release: "The release it is opened from",
   accepting: "What accepting it changes in the draft",
   tables: "What else of the draft it changes",
+  disclosure: "What is hidden, before and after",
   others: "The other proposals accepted in this session",
   names: "What the request names",
   file: "The file",
@@ -66,6 +67,12 @@ export const LABELS = {
   cells: "Tables whose cells differ:",
   statistics: "Tables whose statistics differ:",
   table: "Table:",
+  column: "Column:",
+  relationship: "Relationship:",
+  "count-before": "min_cell_count before:",
+  "count-after": "min_cell_count after:",
+  "row-ids-before": "Row ids before:",
+  "row-ids-after": "Row ids after:",
   latest: "The latest published release:",
   reopened: "Held by the draft now, and no longer afterwards: proposal",
   "held-again": "Not held by the draft now, and held again afterwards: proposal",
@@ -167,6 +174,32 @@ export const SAID = {
   "file-stays": "The server keeps the file, even where the import is refused.",
   locks:
     "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+  "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.",
+  "accept-serves":
+    "Once this is accepted, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.",
+  "count-moves":
+    "The dataset's own smallest count besides 0 that may be shown (min_cell_count) changes. Small counts may be pooled otherwise, so some numbers that are hidden before may be shown, and some that are shown may be hidden.",
+  "count-on":
+    "The dataset declares a smallest count besides 0 that may be shown (min_cell_count) after, and none before. Some numbers that are shown before may be hidden. Where the server's floor or the latest release's count hid some already, some of those may be shown, since small counts may be pooled otherwise.",
+  "count-off":
+    "The dataset declares no smallest count besides 0 that may be shown (min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld tables and refused memberships among it. Where the server's floor or the latest release's count applies, some numbers that are shown may be hidden.",
+  "count-none": "No min_cell_count is declared before or after. Without one, a published release hides nothing for a small count, unless the server has a floor of its own.",
+  "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the values of identifier columns may be shown, and used to pick units.",
+  "row-ids-off":
+    "Row ids are not allowed after, and are before (allow_row_ids). Fewer answers may show or use units' keys and the values of identifier columns; this does not hide them from every answer.",
+  allowed: "allowed",
+  "not-allowed": "not allowed",
+  "withheld-off": "These tables are set to be withheld (withhold_under_k) before, and not after. What that hides of them may be shown:",
+  "withheld-on": "These tables are set to be withheld (withhold_under_k) after, and not before. Fewer answers may show or use their rows; this does not hide them from every answer:",
+  "identifiers-off": "These columns are identifiers before, and not after. The values of each one that is still there may be shown:",
+  "identifiers-on": "These columns are identifiers after, and not before. Fewer answers may show their values; this does not hide them from every answer:",
+  "memberships-off":
+    "Under a smallest count, how units spread over the categories of these relationships' rows may be refused before, and not after. It may be shown over each one that is still there:",
+  "memberships-on":
+    "Under a smallest count, how units spread over the categories of these relationships' rows may be refused after, and not before. Fewer answers may show it; this does not hide it from every answer:",
+  "counted-otherwise":
+    "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown. Each is named whatever its rows hold: this does not say that one is shown:",
+  "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;
 
 /** The button of each write, and what is said while it is out: fixed. */

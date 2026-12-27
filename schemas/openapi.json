@@ -64,6 +64,9 @@
             "title": "Dataset",
             "type": "string"
           },
+          "disclosure": {
+            "$ref": "#/components/schemas/DisclosureChange"
+          },
           "draft": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Draft",
@@ -145,6 +148,7 @@
           "statistics",
           "report_may_change",
           "other_may_change",
+          "disclosure",
           "no_longer_accepted",
           "accepted_again"
         ],
@@ -2056,6 +2060,46 @@
           "affects"
         ],
         "title": "Caveat",
+        "type": "object"
+      },
+      "CellCountChange": {
+        "additionalProperties": false,
+        "description": "``min_cell_count`` as the dataset declares it on each side: ``null`` where it is off.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer",
+                "x-aibi-server-number": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer",
+                "x-aibi-server-number": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "CellCountChange",
         "type": "object"
       },
       "ChangeNote": {
@@ -4230,6 +4274,49 @@
         "title": "Disclosure",
         "type": "object"
       },
+      "DisclosureChange": {
+        "additionalProperties": false,
+        "description": "What one set of descriptors declares of disclosure and what another does (D468), each side's\nsettings written out whether or not they differ. It is what the dataset declares: the\ndeployment's floor is not part of it, and applies besides. Releases that are published already\nkeep serving by what they declare.",
+        "properties": {
+          "allow_row_ids": {
+            "$ref": "#/components/schemas/RowIdsChange"
+          },
+          "counting": {
+            "items": {
+              "maxLength": 1109,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^(?:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$",
+              "type": "string"
+            },
+            "title": "Counting",
+            "type": "array"
+          },
+          "identifiers": {
+            "$ref": "#/components/schemas/IdentifiersChange"
+          },
+          "memberships": {
+            "$ref": "#/components/schemas/MembershipsChange"
+          },
+          "min_cell_count": {
+            "$ref": "#/components/schemas/CellCountChange"
+          },
+          "withheld": {
+            "$ref": "#/components/schemas/WithheldChange"
+          }
+        },
+        "required": [
+          "min_cell_count",
+          "allow_row_ids",
+          "withheld",
+          "identifiers",
+          "memberships",
+          "counting"
+        ],
+        "title": "DisclosureChange",
+        "type": "object"
+      },
       "DisclosureOut": {
         "additionalProperties": false,
         "description": "The effective disclosure setting: the largest of the floor and the dataset's (§8.4).",
@@ -4610,6 +4697,9 @@
             "title": "Dataset",
             "type": "string"
           },
+          "disclosure": {
+            "$ref": "#/components/schemas/DisclosureChange"
+          },
           "draft": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Draft",
@@ -4656,6 +4746,10 @@
             "title": "Total",
             "type": "integer",
             "x-aibi-server-number": true
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4668,6 +4762,7 @@
           "changes",
           "report",
           "other",
+          "withdrawn",
           "accepted"
         ],
         "title": "DraftChanges",
@@ -5630,6 +5725,42 @@
         "title": "HistogramOut",
         "type": "object"
       },
+      "IdentifiersChange": {
+        "additionalProperties": false,
+        "description": "The identifier columns of one side alone, by id: those declared ``identifier``, and those of\na key, a relationship or a coverage (§5.4).",
+        "properties": {
+          "off": {
+            "items": {
+              "maxLength": 129,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Off",
+            "type": "array"
+          },
+          "on": {
+            "items": {
+              "maxLength": 129,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "off"
+        ],
+        "title": "IdentifiersChange",
+        "type": "object"
+      },
       "IdsLeaf": {
         "additionalProperties": false,
         "description": "An explicit list of unit keys; not allowed inside any ``where`` (SPEC §7.2).",
@@ -6384,6 +6515,42 @@
           "categories"
         ],
         "title": "MembershipDistribution",
+        "type": "object"
+      },
+      "MembershipsChange": {
+        "additionalProperties": false,
+        "description": "The relationships of one side alone whose descriptors may bound the rows each unit reaches,\nby a key, a cardinality, a record filter, a datatype or a derivation, by id: under a\nsmallest count the distribution of units over the categories of their rows may be refused (§8.4,\nD383).",
+        "properties": {
+          "off": {
+            "items": {
+              "maxLength": 1108,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^rel:[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*$",
+              "type": "string"
+            },
+            "title": "Off",
+            "type": "array"
+          },
+          "on": {
+            "items": {
+              "maxLength": 1108,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^rel:[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*$",
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "off"
+        ],
+        "title": "MembershipsChange",
         "type": "object"
       },
       "NamedCount": {
@@ -9397,6 +9564,18 @@
             "type": "integer",
             "x-aibi-server-number": true
           },
+          "release": {
+            "anyOf": [
+              {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
           "skipped": {
             "items": {
               "$ref": "#/components/schemas/SkippedProposal"
@@ -9413,6 +9592,7 @@
           }
         },
         "required": [
+          "release",
           "proposals",
           "skipped"
         ],
@@ -10907,6 +11087,26 @@
         "title": "ResultEnvelope",
         "type": "object"
       },
+      "RowIdsChange": {
+        "additionalProperties": false,
+        "description": "``allow_row_ids`` as the dataset declares it on each side, its default written out.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "boolean"
+          },
+          "before": {
+            "title": "Before",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "RowIdsChange",
+        "type": "object"
+      },
       "RunAnalysis": {
         "additionalProperties": false,
         "properties": {
@@ -11360,7 +11560,7 @@
       },
       "SessionEnd": {
         "additionalProperties": false,
-        "description": "A publish or a discard, with the session's handle and the draft it expects, and the\n``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone\ndoes not say which proposals a publish accepts. Without a ``state`` a publish accepts every\nproposal accepted in the session that the draft still holds then, and a discard ends the\nsession as it is then, listed to the operator or not (D463): a browser's discard must give\nit (D465), and a client that is not a browser, such as the operator CLI, may leave it out.",
+        "description": "A publish or a discard, with the session's handle and the draft it expects, and the\n``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone\ndoes not say which proposals a publish accepts. Without a ``state`` a publish accepts every\nproposal accepted in the session that the draft still holds then, and a discard ends the\nsession as it is then, listed to the operator or not (D463): a browser's publish and its\ndiscard must give it (D465, D468), and a client that is not a browser, such as the operator CLI,\nmay leave it out.",
         "properties": {
           "expected": {
             "pattern": "^sha256:[0-9a-f]{64}$",
@@ -11458,6 +11658,7 @@
       },
       "SessionPublishedOut": {
         "additionalProperties": false,
+        "description": "What a publish did, as the transaction that published it wrote it (D468).",
         "properties": {
           "dataset": {
             "maxLength": 64,
@@ -11475,13 +11676,27 @@
             "type": "integer",
             "x-aibi-server-number": true
           },
+          "manifest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Manifest",
+            "type": "string"
+          },
           "proposers": {
             "$ref": "#/components/schemas/ProposersRan"
+          },
+          "session": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Session",
+            "type": "integer",
+            "x-aibi-server-number": true
           }
         },
         "required": [
           "dataset",
-          "label"
+          "session",
+          "label",
+          "manifest"
         ],
         "title": "SessionPublishedOut",
         "type": "object"
@@ -14521,6 +14736,42 @@
           "labels"
         ],
         "title": "Withdrawn",
+        "type": "object"
+      },
+      "WithheldChange": {
+        "additionalProperties": false,
+        "description": "The tables that declare ``withhold_under_k`` on one side alone, by id.",
+        "properties": {
+          "off": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Off",
+            "type": "array"
+          },
+          "on": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "off"
+        ],
+        "title": "WithheldChange",
         "type": "object"
       }
     },
