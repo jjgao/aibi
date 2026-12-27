@@ -46,6 +46,7 @@ from aibi.core.schema.operator import (
     Pruned,
     Refusals,
     Rejected,
+    Replaces,
     SessionEnded,
     SessionOpened,
     SessionPublishedOut,
@@ -216,6 +217,10 @@ class OperatorClient:
         path = self._dataset(dataset, "session", "proposals", str(proposal))
         return self._get(path, AcceptPreview, {"draft": draft})
 
+    def replaces(self, dataset: str) -> Answer[Replaces]:
+        """What a re-import of the dataset would replace (D472)."""
+        return self._get(self._dataset(dataset, "replaces"), Replaces)
+
     # --- Uploads and imports ---
 
     def upload(self, dataset: str, file: Path) -> Answer[Uploaded]:
@@ -245,14 +250,14 @@ class OperatorClient:
         return self._read(response, Uploaded)
 
     def import_(
-        self, dataset: str, source: dict[str, JsonValue], **options: str | None
+        self, dataset: str, source: dict[str, JsonValue], **options: JsonValue
     ) -> Answer[ImportPublished]:
         body: dict[str, JsonValue] = {"source": source}
         body.update({name: value for name, value in options.items() if value is not None})
         return self._post(self._dataset(dataset, "import"), body, ImportPublished)
 
     def reimport(
-        self, dataset: str, source: dict[str, JsonValue], **options: str | None
+        self, dataset: str, source: dict[str, JsonValue], **options: JsonValue
     ) -> Answer[ImportPublished]:
         body: dict[str, JsonValue] = {"source": source}
         body.update({name: value for name, value in options.items() if value is not None})

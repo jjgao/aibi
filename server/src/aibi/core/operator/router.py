@@ -8,13 +8,14 @@ request without it, so the router fails closed wherever it is mounted.
 **Reads** are ``GET``: the CSRF token, the datasets, one dataset, its curation queue, one descriptor
 of a release or of the draft, what the open session's draft changes against its base (a page of it,
 for the draft named, D463), what accepting an open proposal would change of the draft named (D466),
-and one issuance of the derivation log with its request, the document as written and the parameters
-used, which ``explain`` never gives a client (D302). They change no release, label, session,
-proposal or audit entry; the store's housekeeping when a pin is released may still run, as for any
-read. A dataset's state names its open session, never the session's handle. A dataset with no label
-is ``UNKNOWN_DATASET`` on every route that names one, but an upload and an import, which make it;
-the route checks this once it has read the body and taken its place, so that a body refused, or one
-place too many, is answered as on any dataset.
+what a re-import would replace (the latest release, the names it goes by, its settings and its
+tables with the names their sources had, D472), and one issuance of the derivation log with its
+request, the document as written and the parameters used, which ``explain`` never gives a client
+(D302). They change no release, label, session, proposal or audit entry; the store's housekeeping
+when a pin is released may still run, as for any read. A dataset's state names its open session,
+never the session's handle. A dataset with no label is ``UNKNOWN_DATASET`` on every route that names
+one, but an upload and an import, which make it; the route checks this once it has read the body and
+taken its place, so that a body refused, or one place too many, is answered as on any dataset.
 
 **Changes** are ``POST``: uploads, imports and re-imports, withdrawals, erasures, running the
 curation proposers, rejecting a proposal or every open proposal of one proposer or kind of proposer
@@ -30,13 +31,15 @@ likewise carry the ``state`` the draft's changes were listed at (D465, D468), it
 session the ``release`` it was shown as the latest, its accept the ``content`` it was shown and the
 ``state`` it was shown at (D467), and its re-import the manifest of the release it was shown as the
 latest (``expected``, D470), each of which a CLI's may leave out; the importer compares the last
-under the dataset's slot, before anything of the source is read. Each is one synchronous request
-whose service call runs in a worker thread, which a dropped connection does not cancel. A body is a
-JSON object (``{}`` when empty), received within the deadlines of an upload (below, its length at
-most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker thread, so
-that parsing a large body never holds up the event loop, and never by the framework; a body refused,
-or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422 with its
-refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
+under the dataset's slot, before anything of the source is read. A re-import of anyone's names in
+``gives_up`` what it loses of what keeps small counts hidden, and an import after every release was
+withdrawn says ``after_withdrawal`` (``PROTECTION_LOST`` otherwise, D472). Each is one synchronous
+request whose service call runs in a worker thread, which a dropped connection does not cancel. A
+body is a JSON object (``{}`` when empty), received within the deadlines of an upload (below, its
+length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker
+thread, so that parsing a large body never holds up the event loop, and never by the framework; a
+body refused, or one whose stored text holds a secret's shape (``stored_secrets``), is answered 422
+with its refusals. The service functions raise the core's refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
@@ -98,6 +101,7 @@ from aibi.core.schema.limits import (
     PUBLISHED_CHANGES_BYTES,
     PUBLISHED_NOTES_BYTES,
     PUBLISHED_SKIPPED_BYTES,
+    REPLACES_TABLES_BYTES,
     ImportLimits,
 )
 from aibi.core.schema.loading import RequestResult, load_request
@@ -130,6 +134,7 @@ from aibi.core.schema.operator import (
     ReimportRequest,
     Rejected,
     RejectProposals,
+    Replaces,
     SessionChange,
     SessionEnd,
     SessionEnded,
@@ -159,6 +164,7 @@ from aibi.core.store.proposals import (
     reject_proposals,
     run_proposers,
 )
+from aibi.core.store.protection import Replaced, replaced
 from aibi.core.store.sessions import Opened
 from aibi.core.store.store import Store, StoreRefused, latest_of
 
@@ -413,6 +419,25 @@ def _published(dataset: str, published: Published) -> ImportPublished:
     )
 
 
+def _replaces(dataset: str, found: Replaced) -> Replaces:
+    """What a re-import would replace, its tables a prefix as D470's lists are (D472)."""
+    tables, left_out = _prefix(found.tables, lambda table: table, REPLACES_TABLES_BYTES)
+    return Replaces(
+        dataset=dataset,
+        label=found.label,
+        release=found.release,
+        label_held=found.label_held,
+        name_held=found.name_held,
+        name=found.name,
+        min_cell_count=found.min_cell_count,
+        allow_row_ids=found.allow_row_ids,
+        importers=list(found.importers),
+        curated=found.curated,
+        tables=tables,
+        tables_truncated=left_out or None,
+    )
+
+
 def _opened(dataset: str, opened: Opened) -> SessionOpened:
     return SessionOpened(
         dataset=dataset,
@@ -595,6 +620,12 @@ def operator_router(services: Services) -> APIRouter:
             found = accept_preview(store, dataset, draft, proposal, by, registry=services.registry)
         return _json(found)
 
+    @router.get("/datasets/{dataset}/replaces", response_model=Replaces, operation_id="replaces")
+    def replaces(dataset: DatasetParameter) -> Response:
+        _known(store, dataset)
+        found = replaced(store, dataset, token_digest=services.token_digest)
+        return _json(_replaces(dataset, found))
+
     # --- Uploads and imports -------------------------------------------------------------
 
     @router.post(
@@ -633,7 +664,7 @@ def operator_router(services: Services) -> APIRouter:
         return _json(Uploaded(dataset=dataset, upload=stored.name, bytes=size))
 
     def source_of(
-        confinement: Confinement, dataset: str, request: ImportRequest
+        confinement: Confinement, dataset: str, request: ImportRequest | ReimportRequest
     ) -> ConfinedPath | Resolved:
         given = request.source
         if isinstance(given, PathSource):
@@ -651,7 +682,7 @@ def operator_router(services: Services) -> APIRouter:
         digest, _, extension = given.upload.partition(".")
         return confinement.confine(services.uploads.path(dataset, digest, extension))
 
-    def importing(dataset: str, request: ImportRequest, by: str) -> Output:
+    def importing(dataset: str, request: ImportRequest | ReimportRequest, by: str) -> Output:
         with places.taken():
             if isinstance(request, ReimportRequest):
                 _known(store, dataset)
@@ -666,9 +697,9 @@ def operator_router(services: Services) -> APIRouter:
                 original_name=request.original_name,
             )
             operation = (
-                partial(reimport_dataset, expected=request.expected)
+                partial(reimport_dataset, expected=request.expected, gives_up=request.gives_up)
                 if isinstance(request, ReimportRequest)
-                else import_dataset
+                else partial(import_dataset, after_withdrawal=request.after_withdrawal)
             )
             published = operation(
                 store, source, options, by, registry=services.registry, pack=request.pack

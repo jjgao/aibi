@@ -346,6 +346,12 @@ class Store:
             found[entry.id] = TableSource(str(path), frozenset(names), rows)
         return found
 
+    def empty(self, manifest: str, table: str) -> bool:
+        """Whether a table of the release has no row, from its file's footer. A caller pins the
+        release first."""
+        [found] = [entry for entry in self.manifest(manifest).tables if entry.id == table]
+        return parquet.footer(self.blobs.verified(found.hash))[1] == 0
+
     def pin(self, *, background: bool = False) -> Pin:
         """A pin; ``background`` for a tool call's, whose release never waits on the store's
         lock nor sweeps nor runs a redaction or a vacuum in the call's thread (D300): it drops

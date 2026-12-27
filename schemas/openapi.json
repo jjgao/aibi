@@ -5537,6 +5537,33 @@
         "type": "object",
         "x-aibi-data": true
       },
+      "GivesUp": {
+        "additionalProperties": false,
+        "description": "What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose\n``withhold_under_k`` it drops, and those that are not withheld and may have a withheld one's\nrows, by id and each once, and, with ``disclosure``, the dataset's ``min_cell_count`` lowered\nor gone, or row ids allowed. It names exactly what is lost.",
+        "properties": {
+          "disclosure": {
+            "default": false,
+            "title": "Disclosure",
+            "type": "boolean"
+          },
+          "tables": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Tables",
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "title": "GivesUp",
+        "type": "object"
+      },
       "GraphEdge": {
         "additionalProperties": false,
         "properties": {
@@ -5598,6 +5625,48 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HeldText": {
+        "additionalProperties": false,
+        "description": "A curated text of the dataset: its value, and its entry's status; both ``null`` where the\nrelease has none.",
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "asserted",
+                  "proposed",
+                  "imported",
+                  "imported_default",
+                  "undeclared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-aibi-data": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "status"
+        ],
+        "title": "HeldText",
         "type": "object"
       },
       "Histogram": {
@@ -5910,8 +5979,13 @@
       },
       "ImportRequest": {
         "additionalProperties": false,
-        "description": "An import or a re-import (D266). ``original_name`` is an upload's file name, which names\nthe dataset and its tables (D226); ``pack`` names the pack whose importer reads the source,\nnever a named connection's (D305). The limits are the server's, never a request's (D253).",
+        "description": "An import. ``after_withdrawal`` says that every release of the dataset was withdrawn and\nthat this one starts without what they declared: without it such an import is refused\n(``PROTECTION_LOST``), and given where nothing was withdrawn it is refused too (D472).",
         "properties": {
+          "after_withdrawal": {
+            "default": false,
+            "title": "After Withdrawal",
+            "type": "boolean"
+          },
           "name": {
             "maxLength": 4096,
             "minLength": 1,
@@ -10455,6 +10529,7 @@
           "CONFLICT",
           "NO_SESSION",
           "NO_CHANGE",
+          "PROTECTION_LOST",
           "UNKNOWN_PROPOSAL",
           "INVALID_EXTENSION",
           "HOST_NOT_ALLOWED",
@@ -10493,12 +10568,15 @@
       },
       "ReimportRequest": {
         "additionalProperties": false,
-        "description": "A re-import. ``expected`` is the manifest of the release that was shown as the dataset's\nlatest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).\nA browser's request must give it, and a client that is not a browser, such as the operator\nCLI, may leave it out.",
+        "description": "A re-import. ``expected`` is the manifest of the release that was shown as the dataset's\nlatest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).\nA browser's request must give it, and a client that is not a browser, such as the operator\nCLI, may leave it out. ``gives_up`` names what the new release loses of what keeps small\ncounts hidden: without it nothing is published that loses any (``PROTECTION_LOST``, D472).",
         "properties": {
           "expected": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Expected",
             "type": "string"
+          },
+          "gives_up": {
+            "$ref": "#/components/schemas/GivesUp"
           },
           "name": {
             "maxLength": 4096,
@@ -10762,6 +10840,198 @@
           "pointer"
         ],
         "title": "RemoveField",
+        "type": "object"
+      },
+      "ReplacedTable": {
+        "additionalProperties": false,
+        "description": "One table of the release a re-import would replace.",
+        "properties": {
+          "curated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Curated",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "id": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "file",
+                  "sheet",
+                  "database",
+                  "pack"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string",
+            "x-aibi-data": true
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-aibi-data": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "original_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-aibi-data": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Name"
+          },
+          "withheld": {
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "original_name",
+          "name",
+          "withheld",
+          "curated"
+        ],
+        "title": "ReplacedTable",
+        "type": "object"
+      },
+      "Replaces": {
+        "additionalProperties": false,
+        "description": "What a re-import of the dataset would replace (D472): the latest published release, read as\nof one moment. It names tables and settings, and holds no row and no count of one.",
+        "properties": {
+          "allow_row_ids": {
+            "title": "Allow Row Ids",
+            "type": "boolean"
+          },
+          "curated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Curated",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "dataset": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "importers": {
+            "items": {
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_.-]{1,200}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Importers",
+            "type": "array"
+          },
+          "label": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Label",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "label_held": {
+            "$ref": "#/components/schemas/HeldText"
+          },
+          "min_cell_count": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer",
+                "x-aibi-server-number": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Cell Count"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-aibi-data": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "name_held": {
+            "$ref": "#/components/schemas/HeldText"
+          },
+          "release": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Release",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/ReplacedTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "tables_truncated": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Tables Truncated",
+            "type": "integer",
+            "x-aibi-server-number": true
+          }
+        },
+        "required": [
+          "dataset",
+          "label",
+          "release",
+          "label_held",
+          "name_held",
+          "name",
+          "min_cell_count",
+          "allow_row_ids",
+          "importers",
+          "curated",
+          "tables"
+        ],
+        "title": "Replaces",
         "type": "object"
       },
       "RequestJson": {
@@ -20068,6 +20338,244 @@
           }
         ],
         "summary": "Reimport"
+      }
+    },
+    "/operator/datasets/{dataset}/replaces": {
+      "get": {
+        "operationId": "replaces",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z](?:_?[a-z0-9])*_?$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The operator's name, percent-encoded (D262)",
+            "in": "header",
+            "name": "Aibi-Operator",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263)",
+            "in": "header",
+            "name": "Aibi-CSRF",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Replaces"
+                }
+              }
+            },
+            "description": "The answer"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The curator token's scheme",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Allow": {
+                "description": "The methods the path takes",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          }
+        },
+        "security": [
+          {
+            "curator": []
+          }
+        ],
+        "summary": "Replaces"
       }
     },
     "/operator/datasets/{dataset}/session/change": {

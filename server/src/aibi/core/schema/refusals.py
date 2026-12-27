@@ -162,6 +162,10 @@ class RefusalCode(StrEnum):
     """No curation session is open on the dataset."""
     NO_CHANGE = "NO_CHANGE"
     """A publish or re-import whose manifest equals the latest published release's (§12.3)."""
+    PROTECTION_LOST = "PROTECTION_LOST"
+    """A re-import that would drop a table's ``withhold_under_k``, lower the dataset's
+    ``min_cell_count`` or allow row ids, or an import after every release was withdrawn, whose
+    request does not say so (D472)."""
     UNKNOWN_PROPOSAL = "UNKNOWN_PROPOSAL"
     """No open proposal of the dataset has that id."""
     INVALID_EXTENSION = "INVALID_EXTENSION"

@@ -1192,6 +1192,7 @@ NO_SEGMENT: dict[str, str] = {
     "aibi.core.store.build._DESCRIPTORS": "descriptors read back from a blob: no segment",
     "aibi.core.store.carry._ADAPTER": "a descriptor carried to a release: no segment",
     "aibi.core.store.gate._ADAPTER": "a descriptor at the gate: no segment",
+    "aibi.core.store.protection._LABEL": "a dataset's label, whose error is dropped: no segment",
     "aibi.core.store.writes._BY": "an operator's name: no segment",
 }
 """The module-level ``TypeAdapter`` of the core whose type reaches no type that holds server text,

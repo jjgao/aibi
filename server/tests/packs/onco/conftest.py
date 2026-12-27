@@ -54,6 +54,7 @@ from aibi.core.importers.run import Published, import_dataset, reimport_dataset
 from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.limits import ImportLimits
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.output import DataSegment, Segment, TextSegment
 from aibi.core.schema.pack_api import (
     ConfinedPath,
@@ -170,14 +171,24 @@ class World:
         registry: PackRegistry | None = None,
         *,
         pack: str | None = None,
+        gives_up: Sequence[str] = (),
     ) -> Published:
-        """``directory`` re-imported as ``dataset``'s next release (D238-D242)."""
+        """``directory`` re-imported as ``dataset``'s next release (D238-D242), giving up the
+        tables ``gives_up`` (D472)."""
         confinement = Confinement.of(directory.parent)
         options = ImportOptions(
             dataset=dataset, reader=confinement, limits=ImportLimits(), at=self.store.now()
         )
         source = confinement.confine(directory)
-        return reimport_dataset(self.store, source, options, ADA, registry=registry, pack=pack)
+        return reimport_dataset(
+            self.store,
+            source,
+            options,
+            ADA,
+            registry=registry,
+            pack=pack,
+            gives_up=GivesUp(tables=list(gives_up)),
+        )
 
     def write(self, dataset: str, files: Mapping[str, bytes]) -> Path:
         directory = self.root / "imports" / dataset
