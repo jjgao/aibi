@@ -248,7 +248,7 @@ describe("what is sent", () => {
   });
 
   /** What the server names a file's one table after: `PurePosixPath(original).stem`, written here from Python's words
-   * for it, over every short name of these characters; `test_the_name_a_table_takes` holds it to the server's. */
+   * for it, over every short name of these characters; `test_a_name_with_no_slash_and_the_uploads_ending_is_the_tables_whole_name` holds it to the server's. */
   it("a name is offered exactly where the table the server makes takes it whole: of every short name", async () => {
     await unlock();
     const LETTERS = ["a", "/", ".", " ", "csv"];
