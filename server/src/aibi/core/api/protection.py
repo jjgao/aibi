@@ -46,18 +46,17 @@ unknown ones included. It checks, in this order, and refuses at the first check 
    ``operator`` bucket. Then, **before that rate's refusal or any later one is given**, a write (a
    request whose method is not ``GET``, ``HEAD`` or ``OPTIONS``, but an upload: ``attempted``) is
    asked for its attempt id (``Aibi-Attempt``, D477): one that came before in this process is
-   ``ALREADY_SENT`` (409), and any other is kept for good, whatever this request is answered. So at
-   most one of the requests of an id gets past this, and every other answer than ``ALREADY_SENT``
-   is about that one, however often a browser or a proxy sends it again. Then the rate (429 naming
-   ``operator_requests``); then one ``Aibi-Operator`` that decodes to an operator's name
-   (``OPERATOR_REQUIRED``, 400); a browser's request (one with an
-   ``Origin`` or a ``Sec-Fetch-*`` header), unless it gets ``/operator/csrf``, carries the CSRF
-   token (``CSRF_REQUIRED``, 403); a browser's write has one well-formed attempt id, and any
-   other client's has one or none (``INVALID_VALUE``, 422); and a request whose method is not
-   ``GET``, ``HEAD`` or ``OPTIONS`` has ``Content-Type: application/json``,
-   ``application/octet-stream`` for an upload (``UNSUPPORTED_MEDIA_TYPE``, 415). The request then
-   carries its attribution, ``operator:<name>``, and the CSRF token, in its scope
-   (``OPERATOR_KEY``, ``CSRF_KEY``).
+   ``ALREADY_SENT`` (409), and any other is kept for good, whatever this request is answered. So in
+   one process at most one of the requests of an id gets past this, and every other answer than
+   ``ALREADY_SENT`` is about that one, however often a browser or a proxy sends it again. Then the
+   rate (429 naming ``operator_requests``); then one ``Aibi-Operator`` that decodes to an operator's
+   name (``OPERATOR_REQUIRED``, 400); a browser's request (one with an ``Origin`` or a
+   ``Sec-Fetch-*`` header), unless it gets ``/operator/csrf``, carries the CSRF token
+   (``CSRF_REQUIRED``, 403); a browser's write has one well-formed attempt id, and any other
+   client's has one or none (``INVALID_VALUE``, 422); and a request whose method is not ``GET``,
+   ``HEAD`` or ``OPTIONS`` has ``Content-Type: application/json``, ``application/octet-stream`` for
+   an upload (``UNSUPPORTED_MEDIA_TYPE``, 415). The request then carries its attribution,
+   ``operator:<name>``, and the CSRF token, in its scope (``OPERATOR_KEY``, ``CSRF_KEY``).
 6. **The body's size** (D260): a ``Content-Length`` over the limit is refused before anything is
    read, and a body is counted as it arrives, the request refused once it passes the limit
    (``LIMIT_EXCEEDED`` naming ``request_bytes``, 413): ``max_body_bytes``, or ``import_bytes``
