@@ -347,17 +347,41 @@ def _base(name: str, kind: Literal["table", "column"], position: int | None) -> 
     return base
 
 
+def _numbered(base: str, n: int) -> str:
+    """``base`` itself for ``n`` 1, else ``base``, cut to leave room for it, and ``_<n>``."""
+    if n == 1:
+        return base
+    suffix = f"_{n}"
+    return _cut(base, MAX_IDENTIFIER - len(suffix)) + suffix
+
+
 _SUFFIXED = re.compile(r"^(.*)_([0-9]+)$")
+_POSITIONED = re.compile(r"^[a-z]_([0-9]+)(?:_[0-9]+)?$")
 
 
-def assignment_order(name: str, identifier: str, kind: Literal["table", "column"]) -> int:
-    """Where ``identifier`` comes among the ids ``normalise_names`` assigns to the occurrences of
-    the source name ``name`` (D238): the id without a collision suffix first, then the others by
-    their suffix ``_<n>`` as a number, the order in which suffixes are assigned."""
-    if identifier == _base(name, kind, None):
-        return 0
+def assignment_order(
+    name: str, identifier: str, kind: Literal["table", "column"]
+) -> tuple[int, int]:
+    """Where ``identifier`` comes among the ids of the occurrences of the source name ``name``
+    (D238), as (position, number).
+
+    The number is 1 for the id without a collision suffix and n for one with the suffix ``_<n>``.
+    The position is the one in the id of a name without an ASCII letter or digit (``t_5_2`` is
+    (5, 2)), and 0 for any other name. An id that ``normalise_names`` would not give the name, a
+    pack's own say, comes before all of them, by its final number."""
     found = _SUFFIXED.fullmatch(identifier)
-    return int(found[2]) if found else 0
+    n = int(found[2]) if found else 0
+    position = 0
+    base = _base(name, kind, None)
+    if not base:
+        positioned = _POSITIONED.fullmatch(identifier)
+        position = int(positioned[1]) if positioned else 0
+        base = _base(name, kind, position)
+    if identifier == base:
+        return position, 1
+    if identifier == _numbered(base, n):
+        return position, n
+    return -1, n
 
 
 def normalise_names(
@@ -376,6 +400,10 @@ def normalise_names(
     On re-import, ``previous`` holds the previous release's (original name, id) pairs in source
     order. The k-th occurrence of a name keeps the id of its k-th occurrence there, so duplicate
     and empty names keep their ids too; the other names are assigned around the kept ids.
+
+    A further table of a name gets an id after those of its earlier ones in ``assignment_order``,
+    also where a smaller one is free, because the next re-import has only the ids to tell their
+    order (D238). A column's order is in the manifest, so its id is the smallest free one.
     """
     names = list(names)
     earlier: dict[str, list[str]] = {}
@@ -391,18 +419,23 @@ def normalise_names(
 
     taken: set[str] = {DATASET_DESCRIPTOR_ID} if kind == "table" else set()
     taken.update(assigned for assigned in kept if assigned is not None)
+    last: dict[str, tuple[int, int]] = {}
     ids: list[str] = []
     for position, (name, assigned) in enumerate(zip(names, kept, strict=True), start=1):
-        if assigned is not None:
-            ids.append(assigned)
-            continue
-        base = _base(name, kind, position)
-        candidate = base
-        n = 2
-        while candidate in taken:
-            suffix = f"_{n}"
-            candidate = _cut(base, MAX_IDENTIFIER - len(suffix)) + suffix
-            n += 1
-        taken.add(candidate)
-        ids.append(candidate)
+        if assigned is None:
+            place = 0 if _base(name, kind, None) else position
+            before, number = last.get(name, (-1, 0))
+            n = 1
+            if place <= before:
+                place, n = before, number + 1
+            base = _base(name, kind, place)
+            assigned = _numbered(base, n)
+            # A suffix can give back a base of 64 characters that ends in it, which reads as 1.
+            while assigned in taken or (n > 1 and assigned == base):
+                n += 1
+                assigned = _numbered(base, n)
+            taken.add(assigned)
+        if kind == "table":
+            last[name] = assignment_order(name, assigned, kind)
+        ids.append(assigned)
     return ids

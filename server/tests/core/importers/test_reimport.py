@@ -498,3 +498,77 @@ def test_a_carried_extension_the_pack_s_schema_refuses_points_into_the_descripto
     assert codes(refused) == [
         ("INVALID_EXTENSION", "/descriptors/dataset/extensions/birds/protocol")
     ]
+
+
+def _named_alike(make_zip: Any, entry: Any, files: dict[str, str]) -> bytes:
+    """An archive of tables of a key and a ``mark``, the same in every row of a file."""
+    return make_zip(
+        [
+            entry(name, ("id,mark\n" + "".join(f"{n},{mark}\n" for n in range(1, 25))).encode())
+            for name, mark in files.items()
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "source", "curated"),
+    [
+        pytest.param(
+            {"0/a_2.csv": "gone", "1/a.csv": "ash", "2/a.csv": "elm"},
+            {"1/a.csv": "ash", "2/a.csv": "elm", "3/a.csv": "fir"},
+            "a_3",
+            id="a suffix freed by a name that has gone",
+        ),
+        pytest.param(
+            None,
+            {
+                "0/t_5.csv": "ash",
+                "1/y.csv": "elm",
+                "2/患.csv": "fir",
+                "3/z.csv": "oak",
+                "4/患.csv": "yew",
+            },
+            "t_3",
+            id="names without a letter or digit",
+        ),
+    ],
+)
+def test_the_same_source_again_leaves_curation_on_its_rows(
+    lifecycle: Lifecycle,
+    roots: Roots,
+    store: Store,
+    make_zip: Any,
+    entry: Any,
+    first: dict[str, str] | None,
+    source: dict[str, str],
+    curated: str,
+) -> None:
+    """D238: tables of one name keep their order when the same files are sent again, so what an
+    operator set on one stays on its rows."""
+
+    def marks(manifest: str) -> dict[str, set[str]]:
+        tables = store.load(manifest).tables
+        return {
+            name: {str(row["mark"].value) for row in table.rows} for name, table in tables.items()
+        }
+
+    if first is not None:
+        lifecycle.import_(roots.write("first.zip", _named_alike(make_zip, entry, first)))
+    path = roots.write("source.zip", _named_alike(make_zip, entry, source))
+    published = lifecycle.import_(path) if first is None else lifecycle.reimport(path)
+    before = marks(published.manifest)
+    assert sorted(mark for held in before.values() for mark in held) == sorted(source.values())
+    column = f"{curated}.mark"
+    release = curate(
+        store,
+        {"op": "set", "descriptor": column, "pointer": "/fields/identifier", "value": True},
+    )
+    # The same files are the same release, so there is nothing to publish.
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(path)
+    assert codes(refused) == [("NO_CHANGE", None)]
+    # With one more file, one is published.
+    more = roots.write("more.zip", _named_alike(make_zip, entry, {**source, "9/more.csv": "bay"}))
+    after = lifecycle.reimport(more).manifest
+    assert marks(after) == {**before, "more": {"bay"}}
+    assert descriptors(store, after)[column] == descriptors(store, release)[column]

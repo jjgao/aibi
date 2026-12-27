@@ -218,7 +218,8 @@ class Previous:
     tables: tuple[tuple[str, str], ...]
     """(original name, table id) for each table whose ``/label`` has an inference, the name
     being that inference; ordered by name and, within one name, in the order its ids were
-    assigned: the id without a collision suffix first, then by suffix ``_<n>`` as a number."""
+    assigned: the id without a collision suffix first, then by suffix ``_<n>`` as a number, and
+    for a name without an ASCII letter or digit by the position in the id first."""
     columns: Mapping[str, tuple[tuple[str, str], ...]]
     """(source name, column id) of each table's source columns, by table id, in source order."""
 

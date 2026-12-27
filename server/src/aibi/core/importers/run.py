@@ -144,8 +144,8 @@ def reimported_notes(changes: Sequence[Change]) -> list[ImportNote]:
 
 def previous_names(descriptors: Sequence[Descriptor], manifest: Manifest) -> Previous:
     """The names a re-import keeps the ids of (D238): each table's ``/label`` inference, ordered
-    by that name and, within one name, in the order its ids were assigned (the id without a
-    suffix first, then by numeric suffix), and each table's source columns."""
+    by that name and, within one name, in the order its ids were assigned
+    (``ids.assignment_order``), and each table's source columns."""
     tables: list[tuple[str, str]] = []
     for descriptor in descriptors:
         if not isinstance(descriptor, TableDescriptor):
