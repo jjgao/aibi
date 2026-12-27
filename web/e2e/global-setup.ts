@@ -11,7 +11,8 @@
  * through the operator router; a server of each bundle keeps the default `token_failures` limit
  * (`limits`), one has an operator's rate that a test uses up (`cuts`, D477), and one more end-to-end server is
  * there to be killed (`mortal`), as is one of the production build under each write (`falls`, D464, D465,
- * D467). Each server is
+ * D467), and of the end-to-end one under each request of an
+ * import (`importing`, D473). Each server is
  * started, and stopped, by its own PID.
  *
  * **The curator token** `aibi-server new-token` makes is never printed: its hash goes into each
@@ -29,7 +30,7 @@ import path from "node:path";
 
 import { otherOrigin } from "./other-origin";
 import { guardRun } from "./run-guard.mjs";
-import { type Bundle, type Falls, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
+import { type Bundle, type Falls, type FallsImporting, IMPORT_BYTES, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
 
 const WEB = path.join(import.meta.dirname, "..");
 const SERVER = path.join(WEB, "..", "server");
@@ -94,7 +95,7 @@ function newToken(): { token: string; hash: string } {
  * (a `cuts` server). */
 type Rates = "raised" | "limits" | "slow";
 
-function configuration(scratch: string, name: string, bundle: Bundle, port: number, hash: string, rates: Rates): string {
+function configuration(scratch: string, name: string, bundle: Bundle, port: number, hash: string, rates: Rates, importBytes: number | null): string {
   const data = path.join(scratch, name, "data");
   const imports = path.join(scratch, name, "imports");
   mkdirSync(data, { recursive: true });
@@ -117,6 +118,7 @@ function configuration(scratch: string, name: string, bundle: Bundle, port: numb
       "[storage]",
       `data = ${JSON.stringify(data)}`,
       `imports = [${JSON.stringify(imports)}]`,
+      ...(importBytes === null ? [] : ["[imports]", `import_bytes = ${String(importBytes)}`]),
       "",
     ].join("\n"),
     { mode: 0o600 },
@@ -219,12 +221,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const secretsFile = path.join(secrets, "seen");
     writeFileSync(tokenFile, token, { mode: 0o600 });
     writeFileSync(secretsFile, "", { mode: 0o600 });
-    const start = async (name: string, bundle: Bundle, rates: Rates): Promise<{ served: { origin: string; dir: string; port: number; db: string }; pid: number }> => {
+    const start = async (name: string, bundle: Bundle, rates: Rates, importBytes: number | null = null): Promise<{ served: { origin: string; dir: string; port: number; db: string }; pid: number }> => {
       const port = await freePort();
       if (run.closing()) {
         throw new Error("The end-to-end setup was interrupted");
       }
-      const config = configuration(scratch, name, bundle, port, hash, rates);
+      const config = configuration(scratch, name, bundle, port, hash, rates, importBytes);
       const log = path.join(scratch, name, "serve.log");
       const out = openSync(log, "w");
       const child = spawn(EXECUTABLE, ["serve", "--config", config], { cwd: SERVER, stdio: ["ignore", out, out] });
@@ -252,9 +254,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       await importDatasets(fallen.served.origin, path.join(scratch, name, "imports"), token, [FALLS[write]]);
       falls[write] = { ...fallen.served, pid: fallen.pid };
     }
+    const importing = {} as Record<FallsImporting, Served & { readonly pid: number }>;
+    for (const phase of ["uploading", "importing"] as const) {
+      const fallen = await start(`importing-${phase}`, "e2e", "raised", IMPORT_BYTES);
+      importing[phase] = { ...fallen.served, pid: fallen.pid };
+    }
     const otherPort = await freePort();
     await new Promise<void>((resolve) => other.listen(otherPort, "127.0.0.1", () => { resolve(); }));
-    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, cuts, otherPort, tokenFile, secretsFile };
+    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, otherPort, tokenFile, secretsFile };
     process.env[SERVERS_VARIABLE] = JSON.stringify(found);
   } catch (error) {
     // The error names a serve.log under the scratch directory (the log holds the token's hash,

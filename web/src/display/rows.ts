@@ -25,8 +25,8 @@
  * while any owner before it has a row not built, so 2b-1L's lint lands before M5.2 renders data,
  * and 2b-1L2's (R90's flow, R90f) and 2b-1L3's (R90's component slots, R90g) after M5.4 and before M5.5-min; the operator's screens
  * in three (D462): M5.5-min's (read-only), M5.5-act's (curation and withdrawal, itself in parts, D464: b1's the write seam and a
- * rejection, b2's take-over and discard of a session, b3's opening one and accepts, b4's and b5's edits, c's publish and withdrawal) and M5.5-import's; M5.2-rest's (the descriptors' members
- * and the paging controls, D431) after M5.5-import; M5.3-rest's (live counts, the parameter forms, the
+ * rejection, b2's take-over and discard of a session, b3's opening one and accepts, b4's and b5's edits, c's publish and withdrawal) and M5.5-import's (an import, then a re-import, D473); M5.2-rest's (the descriptors' members
+ * and the paging controls, D431) after M5.5-import-again; M5.3-rest's (live counts, the parameter forms, the
  * analysis menu and the rest of the builder, D433) after M5.2-rest; M5.C's (the charts, D435) and
  * M5.4-rest's (the rest of the result screen, D435) after M5.3-rest and before M5.6. M5.3-min
  * (D433) builds the builder-lite screens, M5.4-min (D435) the result screen.
@@ -50,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c", "M5.5-import", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c", "M5.5-import-new", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -922,13 +922,13 @@ export const ROWS: readonly Row[] = [
     module: "src/layout/Field.tsx",
     test: "tests/unit/field.test.tsx",
   },
-  // G. The operator's screens (M5.5-min, M5.5-act's six parts and M5.5-import, D462, D464; D423's shell and the entry's screen, which mounts these, are exempt below).
+  // G. The operator's screens (M5.5-min, M5.5-act's six parts and M5.5-import's two that have a screen, D462, D464, D473; D423's shell and the entry's screen, which mounts these, are exempt below).
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over, accept, edit and rejection goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87e, R102).",
+    must: "Each withdraw, discard, publish, take-over, accept, edit, rejection, import and re-import goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87e, R88, R88a, R102).",
     screens: ["operator"],
-    spec: ["D412", "D423", "D462", "D464", "D467", "§11.2", "§14"],
+    spec: ["D412", "D423", "D462", "D464", "D467", "D473", "§11.2", "§14"],
     owner: "M5.5-act-b1",
     module: "src/operator/Sure.tsx",
     test: "tests/unit/sure.test.tsx",
@@ -1116,9 +1116,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue and for an opening, a take-over, an accept or a discard the dataset; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included, is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue, for an opening, a take-over, an accept or a discard the dataset, and for an import the datasets; an import of which nothing is known and whose request had not left, its file sent or not, is told as nothing imported; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal or session; one the server refused, with its refusals as data; one that was not made or not sent, as such. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
-    spec: ["D423", "D462", "D464", "D467", "D477", "A6"],
+    spec: ["D423", "D462", "D464", "D467", "D473", "D477", "A6"],
     owner: "M5.5-act-b1",
     module: "src/operator/Fate.tsx",
     test: "tests/unit/fate.test.tsx",
@@ -1126,9 +1126,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R100",
     basis: "derived",
-    must: "A write that was sent before a lock is told after it, through failed unlocks and a new one, by its kind and what became of it in fixed words alone, with no dataset, number or name; one that was out when the page locked, as one of which nothing is known (derived from R89, and from R97 and D423, whose lock drops what was read under a token).",
+    must: "A write that was sent before a lock is told after it, through failed unlocks and a new one, by its kind and what became of it in fixed words alone, with no dataset, number or name; one that was out when the page locked, as one of which nothing is known, but an import whose request had not left, as nothing imported (derived from R89, and from R97 and D423, whose lock drops what was read under a token).",
     screens: ["operator"],
-    spec: ["D423", "D462", "D464"],
+    spec: ["D423", "D462", "D464", "D473"],
     owner: "M5.5-act-b1",
     module: "src/operator/LockedFate.tsx",
     test: "tests/unit/locked-fate.test.tsx",
@@ -1136,12 +1136,22 @@ export const ROWS: readonly Row[] = [
   {
     id: "R88",
     basis: "derived",
-    must: "Before an import or a re-import is sent, a confirmation shows every member the request carries (the dataset, the source as the person gave it, the file's own name and what it names, a name, a pack) and that it publishes a release at once; a re-import's shows besides the release it replaces and its tables, and that a table the source does not give under the same name is removed with its curation, `withhold_under_k` included, and the dataset's label where it is replaced. Its answer shows the label it published, the changes, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
+    must: "Before an import is sent, a confirmation shows every member the request carries (the dataset, the file's name as the server is given it and what it names, a name or that none is given), the file's size and the format it is read as, and that it publishes a release at once. Its answer shows the label it published, the notes and the proposals it skipped, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where an import has no draft, D423 and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§11.2", "§12.3", "D266", "D423", "D462"],
-    owner: "M5.5-import",
+    spec: ["§11.2", "§12.3", "D266", "D423", "D462", "D473"],
+    owner: "M5.5-import-new",
     module: "src/operator/Import.tsx",
     test: "tests/unit/import.test.tsx",
+  },
+  {
+    id: "R88a",
+    basis: "derived",
+    must: "Before a re-import is sent, a confirmation shows what an import's does (R88) and besides the release it replaces and its tables, that a table the source does not give under the same name is removed with its curation, `withhold_under_k` included, and the dataset's label where it is replaced. Its answer shows what an import's does and the changes, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where a re-import has no draft, D423 and D462's rule of every write).",
+    screens: ["operator"],
+    spec: ["§11.2", "§12.3", "D266", "D423", "D462", "D470", "D473"],
+    owner: "M5.5-import-again",
+    module: "src/operator/Reimport.tsx",
+    test: "tests/unit/reimport.test.tsx",
   },
   // H. The lint (2b-1L, and 2b-1L2's flow and 2b-1L3's component slots): the line that holds the box's class in every module.
   {

@@ -263,7 +263,7 @@ describe("the internals are named where they belong alone", () => {
     ["numbers.ts", "glyphsOf", ["src/api/format.tsx", "src/api/numbers.ts"]],
     ["numbers.ts", "countGlyphs", ["src/api/format.tsx", "src/api/numbers.ts"]],
     ["numbers.ts", "remainingOf", ["src/api/format.tsx", "src/api/numbers.ts"]],
-    ["numbers.ts", "isCountOf", ["src/api/document.ts", "src/api/numbers.ts"]],
+    ["numbers.ts", "isCountOf", ["src/api/document.ts", "src/api/numbers.ts", "src/api/verdict.ts"]],
     ["ids.ts", "requestId", ["src/api/ids.ts", "src/api/provenance.ts"]],
     ["origin.ts", "stamp", ["src/api/origin.ts", "src/api/provenance.ts"]],
     ["origin.ts", "originOf", ["src/api/origin.ts", "src/api/provenance.ts"]],
@@ -272,6 +272,10 @@ describe("the internals are named where they belong alone", () => {
     ["provenance.ts", "sameId", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/verdict.ts"]],
     ["provenance.ts", "digestAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "askedAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "uploadAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "extensionOf", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/writes.ts"]],
+    ["verdict.ts", "publishedOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
+    ["text.tsx", "chosenText", ["src/api/text.tsx", "src/api/writes.ts"]],
     ["verdict.ts", "verdictOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
     ["verdict.ts", "holdOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
     ["route.ts", "urlOf", ["src/api/client.ts", "src/api/route.ts"]],
@@ -314,6 +318,7 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "prepareOpen", ["src/api/writes.ts", "src/operator/Open.tsx"]],
     ["writes.ts", "prepareAccept", ["src/api/writes.ts", "src/operator/Accept.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
+    ["writes.ts", "prepareImport", ["src/api/writes.ts"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
     ["writes.ts", "fates", ["src/api/writes.ts", "src/operator/Fate.tsx", "src/operator/LockedFate.tsx"]],
@@ -429,6 +434,7 @@ const EXPORTS = [
   "DecodeError",
   "Draft",
   "Facet",
+  "FileSize",
   "GrammarName",
   "InvalidCause",
   "JsonIn",
@@ -843,10 +849,10 @@ describe("src/api/index.ts", () => {
     if (symbol === undefined) {
       throw new Error("no operator.ts");
     }
-    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "View", "WriteOutcome", "operator"]);
+    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(22);
+    expect(walked.members).toBe(25);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -979,6 +985,7 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:columnOfAddress(): ColumnId": "the address's column id (D443): the router module's second door, columnOf's generated grammar over a text of the address, so its characters are bounded and nothing else of the address is given back",
   "index.ts:Num(): ReactElement (an unlisted library type)":
     "shows a server number by its exact source text (D430): its props hold the box, never its digits, which a module-private context hands to the digits as they render; a detached root's textContent reads them by deliberate code (D419's boundary; react-dom/client entry-only, D429)",
+  "index.ts:FileSize(): ReactElement (an unlisted library type)": "the size of a file a person chose (D473): a count the browser made, never a server number or a text",
   "index.ts:RetryAfter(): ReactElement (an unlisted library type)": "a refusal's Retry-After in whole seconds (D430): a count the client parsed from a header, shown, never a server number",
   "index.ts:WholeSize(): ReactElement (an unlisted library type)": "a whole value's size (D464): a count the page made of what it shows beside it, never a server number or a text",
   "index.ts:ChangesHere(): ReactElement (an unlisted library type)": "how many changes one page of a draft's lists (D465): a count the page made of a list it shows whole, never a server number or a text",
@@ -993,6 +1000,8 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
     ]),
   ),
+  "operator.ts:operator.upload()<0>.uploaded: string":
+    "an upload's own answer (D473), as decoded: writes.ts hands it to importUploaded and to nothing else, and gives no fate any of it; the harness shows it as it shows every body",
   "operator.ts:operator.unlock()<0>.codes<0>: string": "the operator side stays raw (D426): an unlock's refusal codes, read against the shell's fixed vocabulary",
 };
 

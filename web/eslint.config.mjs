@@ -531,7 +531,8 @@ const NUMBER_SYNTAX = [
 const SEAM =
   "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the seven modules' that offer, confirm and tell a write (D464, D465, D467).";
 
-/** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
+/** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may
+ * (`prepareImport` is no module's yet: no screen offers an import, D473): one
  * offers a rejection, one an opening, one a take-over and a discard, one an accept, one confirms and sends, two
  * tell what became of it.
  * @type {readonly { readonly file: string, readonly names: string[] }[]} */
@@ -541,8 +542,8 @@ const WRITERS = [
   { file: "src/operator/Accept.tsx", names: ["prepareAccept", "NotOffered", "Prepared"] },
   { file: "src/operator/Session.tsx", names: ["prepareDiscard", "prepareTakeOver", "NotOffered", "Prepared"] },
   { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
-  { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState"] },
-  { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate"] },
+  { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState", "Phase"] },
+  { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate", "Phase"] },
 ];
 
 /** The internals of `src/api/`: each module's names that its owner alone imports, within
@@ -566,8 +567,8 @@ const API_INTERNALS = [
   {
     module: "numbers",
     names: ["isCountOf"],
-    owners: ["src/api/document.ts"],
-    message: "isCountOf, whether a server number is a count the page made, is document.ts's alone: optionsOf asks it once and gives a boolean (D432).",
+    owners: ["src/api/document.ts", "src/api/verdict.ts"],
+    message: "isCountOf, whether a server number is a count the page made, is document.ts's (optionsOf asks it once and gives a boolean, D432) and verdict.ts's (whether the server has as many bytes as a file, D473) alone.",
   },
   { module: "ids", names: ["requestId"], owners: ["src/api/provenance.ts"], message: "requestId, the one maker of a RequestId, is provenance.ts's alone, for idAt and sameId (D425, D464)." },
   { module: "origin", names: ["stamp"], owners: ["src/api/provenance.ts"], message: "stamp is provenance.ts's alone: a node is stamped as it is decoded (D425)." },
@@ -575,6 +576,13 @@ const API_INTERNALS = [
   { module: "provenance", names: ["recorder"], owners: ["src/api/client.ts"], message: "recorder is client.ts's alone: send records a 2xx answer's feeding nodes (D425)." },
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's flows' alone (D425)." },
   { module: "provenance", names: ["digestAt", "askedAt"], owners: ["src/api/curator.ts"], message: "digestAt, a request's digest from a node of an answer, and askedAt, the dataset and the turn a node was asked for in, are curator.ts's alone (D425, D465)." },
+  { module: "provenance", names: ["uploadAt"], owners: ["src/api/curator.ts"], message: "uploadAt, the name of an upload from the answer that gave it, is curator.ts's alone: an import is sent of nothing else (D473)." },
+  {
+    module: "provenance",
+    names: ["extensionOf"],
+    owners: ["src/api/curator.ts", "src/api/writes.ts"],
+    message: "extensionOf, the format a file is read as, is curator.ts's (what it uploads a file as) and writes.ts's (what it shows) alone (D473).",
+  },
   {
     module: "provenance",
     names: ["latestOf"],
@@ -587,7 +595,7 @@ const API_INTERNALS = [
     owners: ["src/api/curator.ts", "src/api/verdict.ts"],
     message: "sameId, which compares two server numbers and gives a boolean, is curator.ts's (the session it holds) and verdict.ts's (a write's answer with what was sent) alone (D464, D465).",
   },
-  { module: "verdict", names: ["verdictOf", "holdOf"], owners: ["src/api/curator.ts"], message: "What an answer says of a write, and what is kept of a session it gives, is curator.ts's alone to ask, in the step that makes, keeps or drops its hold (D465)." },
+  { module: "verdict", names: ["verdictOf", "holdOf", "publishedOf"], owners: ["src/api/curator.ts"], message: "What an answer says of a write, what is kept of a session it gives and the release an import's gives, is curator.ts's alone to ask, in the step that makes, keeps or drops its hold (D465)." },
   { module: "route", names: ["urlOf", "datasetOf"], owners: ["src/api/client.ts"], message: "a route's URL and dataset are client.ts's alone: no component reads a URL (D425)." },
   { module: "decode", names: ["decode", "revive"], owners: ["src/api/client.ts"], message: "decode is client.ts's alone (D419)." },
   { module: "client", names: ["send"], owners: ["src/api/curator.ts"], message: "send, which sets the operator's credentials, is curator.ts's alone (D423)." },
@@ -653,6 +661,12 @@ const API_INTERNALS = [
     names: ["wholeJson", "wholeText"],
     owners: ["src/api/writes.ts"],
     message: "wholeJson and wholeText are writes.ts's alone: what a write would do is measured where the write is prepared, and no screen shows a value uncut anywhere else (D464).",
+  },
+  {
+    module: "text",
+    names: ["chosenText"],
+    owners: ["src/api/writes.ts"],
+    message: "chosenText is writes.ts's alone: the texts a person typed or chose for an import are boxed where the import is prepared, to be shown whole (D473).",
   },
   {
     module: "text",

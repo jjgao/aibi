@@ -102,6 +102,10 @@ function audit(shape: Shape, value: unknown, at: string): string[] {
       return typeof value === "boolean" ? [] : [`${at}: no boolean`];
     case "null":
       return value === null ? [] : [`${at}: no null`];
+    case "own": {
+      const found = audit({ t: "seg" }, value, at);
+      return found.length > 0 || (typeof value === "object" && value !== null && "text" in value) ? found : [`${at}: data where own words stand`];
+    }
     case "seg": {
       if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.isFrozen(value)) {
         return [`${at}: no frozen segment`];
@@ -1053,6 +1057,11 @@ describe("the misses are invalid", () => {
     ["a list", '["a"]'],
   ])("a segment that is not exactly one arm is invalid: %s", (_case, segment) => {
     expect(walks(message(segment), "Refusals")).toBe(false);
+  });
+
+  it("the core's own words are {text} alone: a segment of data in their place is invalid, not shown as the page's words (D473)", () => {
+    const walked = (value: unknown): boolean => walkWith({ shapes: { Own: { t: "own" } } }, "Own", decode(JSON.stringify(value))).ok;
+    expect([{ text: "a word" }, { data: "a cell" }, { data: "a cell", truncated: true }, { text: "a", data: "b" }, "a word", null].map(walked)).toEqual([true, false, false, false, false, false]);
   });
 
   it("a segment is normalised: exactly {text}, {data} or {data, truncated: true}", () => {

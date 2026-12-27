@@ -110,11 +110,11 @@ describe("a session on the page", () => {
     expect(said(discard.container)).not.toContain(DISCARD);
     discard.unmount();
 
-    // No text of these screens calls a draft published, but to say that it never is; none says that no reader sees it.
+    // No text of these screens calls a draft published, but to say that it never is (`imports` is of no draft, D473); none says that no reader sees it.
     const texts = [...Object.values(WORDS), ...Object.values(NO_TAKE_OVER), ...Object.values(NO_DISCARD), ...Object.values(SAID), ...Object.values(ACTIONS).flatMap((one) => Object.values(one)), ...Object.values(WAYS)];
-    expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"]].sort());
-    // It is said who sees a draft, once, where one is made or changed (D467).
-    expect(texts.filter((text) => /reader|hidden|nobody|no one/iu.test(text))).toEqual([SAID.readers]);
+    expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"], SAID.imports].sort());
+    // It is said who sees a draft, once, where one is made or changed (D467); and of an import, that readers see it (D473).
+    expect(texts.filter((text) => /reader|hidden|nobody|no one/iu.test(text)).sort()).toEqual([SAID.readers, SAID.imports].sort());
     page.end();
   });
 

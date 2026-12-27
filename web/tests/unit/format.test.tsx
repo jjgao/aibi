@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { box, boxMap, boxText, type ServerNumber } from "../../src/api/box";
 import { decode } from "../../src/api/decode";
-import { type Lists, listOf, NOT_READ, Num, type Refused, RetryAfter } from "../../src/api/format";
+import { FileSize, type Lists, listOf, NOT_READ, Num, type Refused, RetryAfter } from "../../src/api/format";
 import { LISTED } from "../../src/api/numbers";
 import type { Outcome } from "../../src/api/typed";
 import { isNumberText, NOT_NUMBERS, NUMBER_TEXTS } from "./answers";
@@ -204,6 +204,21 @@ function refusedWith(seconds: number | null): Refused {
   const back: Extract<Outcome<unknown>, { readonly kind: "refused" }> = named;
   return back;
 }
+
+describe("FileSize", () => {
+  it("states every byte of a file's size, grouped as the page's other counts are, and never a rounded one", async () => {
+    for (const [size, shown] of [
+      [0, "0 bytes"],
+      [1, "1 bytes"],
+      [1_048_577, "1048577 bytes"],
+      [1_073_741_824, "1073741824 bytes"],
+    ] as const) {
+      const found = await render(<FileSize of={{ size }} />);
+      expect(found.container.textContent.replace(/[^0-9a-z ]/gu, "")).toBe(shown);
+      found.unmount();
+    }
+  });
+});
 
 describe("RetryAfter", () => {
   it("states the server's Retry-After in whole seconds, and nothing without one", async () => {

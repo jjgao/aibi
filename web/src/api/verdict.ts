@@ -1,5 +1,5 @@
 /**
- * What an answer says of a write a screen sent (D464, D465, D467): the one place that is judged, for
+ * What an answer says of a write a screen sent (D464, D465, D467, D473): the one place that is judged, for
  * `curator.ts` alone, which asks in the step of its epoch check and makes, keeps or drops its hold of a
  * session from what is said here and from nothing else. `writes.ts` tells it to the screens and judges
  * nothing.
@@ -9,6 +9,9 @@
  *   node it was sent from a rejection's `proposal`, a take-over's `session`, `base` and `draft`, an opening's
  *   release, which is the new session's `base` and its `draft` alike, and of an accept the one proposal
  *   `accepted` and what names its edits. A number is compared by `sameId`, which gives a boolean and no digit.
+ *   An upload's names the dataset, a name of the extension it was sent with, and as many bytes as the file has
+ *   (`isCountOf`, a boolean too). **Of an import only the dataset, the shape and a manifest's form can be held:** its answer names
+ *   neither the upload nor anything else of the request (D473).
  * - `refused`: a 4xx with refusals the walk reads: the server's own no.
  * - `unknown`: anything else, a 5xx whatever its body. The write may have been made: nothing says it was not.
  *
@@ -16,28 +19,34 @@
  * of it on: its five members are read here, on the body itself. One without a well-formed handle is `unknown`:
  * the server may have opened the session, or given it away, and this page cannot use it. `holdOf` gives
  * `curator.ts` what it keeps of such an answer.
+ *
+ * **The answer to an import is the one that is given on** (`publishedOf`, D473): boxed by the walk, so that the
+ * release, the report's notes and what the packs' proposers did can be shown once the import is done.
  */
 import { OPERATOR_SHAPES, OPERATOR_WRITES } from "./generated/operator-shapes";
 import { isServerNumber } from "./box";
+import type { components } from "./generated/openapi";
 import type { JsonOut } from "./json";
-import { DIGEST_FORM, sameId } from "./provenance";
-import { type BoxedRefusals, refusalsOf, walkWith } from "./typed";
+import { isCountOf } from "./numbers";
+import { DIGEST_FORM, sameId, UPLOAD_FORM } from "./provenance";
+import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
 
 /** A session's handle (D267). */
 const HANDLE_FORM = /^ses_[A-Za-z0-9_-]{43}$/u;
 
 /** A write a screen can send, by its operation in the document; `accept`, the `change` that accepts one
- * proposal. */
-export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change"> | "accept" | "open" | "take_over";
+ * proposal; `import_dataset`, an import with the upload before it, which is no write of its own (D473). */
+export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "upload"> | "accept" | "open" | "take_over";
 
 /** A write as it was sent: its operation, the dataset its route named, and the decoded node it was sent
  * from (a proposal, a dataset state's session or its latest release, a listing of a draft's changes, a preview
- * of an accept). */
-export interface Written {
-  readonly operation: WriteOperation;
-  readonly dataset: string;
-  readonly node: JsonOut;
-}
+ * of an accept, the answer to an import's upload); of an upload, the extension and the size of its file. */
+export type Written =
+  | { readonly operation: WriteOperation; readonly dataset: string; readonly node: JsonOut }
+  | { readonly operation: "upload"; readonly dataset: string; readonly extension: string; readonly size: number };
+
+/** The release an import published, as its answer says it, boxed (D473). */
+export type Published = Boxed<components["schemas"]["ImportPublished"]>;
 
 /** What an answer says of it. */
 export type Verdict =
@@ -91,11 +100,42 @@ function accepted(body: JsonOut, node: JsonOut): boolean {
   return isList(listed) && listed.length === 1 && sameId(member(member(node, "proposal"), "id"), listed[0] ?? null) && sameMember(body, node, "edits_content") && typeof draft === "string" && DIGEST_FORM.test(draft);
 }
 
+/** The seam's unchecked step, as `typed.ts`'s: the walked value as the answer's `Boxed` type. */
+function isPublished(value: unknown): value is Published {
+  return typeof value === "object" && value !== null;
+}
+
+/** The release an import's answer says it published, or `null` where the walk does not read it. */
+export function publishedOf(body: JsonOut): Published | null {
+  const walked = walkWith({ shapes: OPERATOR_SHAPES }, OPERATOR_WRITES.import_dataset.component, body);
+  return walked.ok && isPublished(walked.value) ? walked.value : null;
+}
+
 /** Whether a 2xx answer says that this write was done. */
-function says({ operation, dataset, node }: Written, status: number, body: JsonOut): boolean {
+function says(write: Written, status: number, body: JsonOut): boolean {
+  const { operation, dataset } = write;
   if (member(body, "dataset") !== dataset) {
     return false;
   }
+  if (operation === "upload") {
+    const { status: own, component } = OPERATOR_WRITES.upload;
+    const upload = member(body, "upload");
+    const bytes = member(body, "bytes");
+    return (
+      status === own &&
+      walkWith({ shapes: OPERATOR_SHAPES }, component, body).ok &&
+      typeof upload === "string" &&
+      UPLOAD_FORM.test(upload) &&
+      upload.endsWith(`.${write.extension}`) &&
+      isServerNumber(bytes) &&
+      isCountOf(bytes, write.size)
+    );
+  }
+  if (operation === "import_dataset") {
+    const manifest = member(body, "manifest");
+    return status === OPERATOR_WRITES.import_dataset.status && publishedOf(body) !== null && typeof manifest === "string" && DIGEST_FORM.test(manifest);
+  }
+  const { node } = write;
   if (operation === "take_over") {
     return status === 200 && holdOf(body) !== null && sameId(member(body, "session"), member(node, "session")) && sameMember(body, node, "base") && sameMember(body, node, "draft");
   }

@@ -4,7 +4,8 @@
  * else in `src/`), and every response body the app reads goes through `readCapped` and then
  * `decode`, the one decoder. `exchange` sends without a credential; `send` is the operator's
  * client's (`curator.ts`, D423), the one function that sets the curator token, the operator's name,
- * the CSRF token and a write's attempt id, on this origin's `/operator/` alone.
+ * the CSRF token and a write's attempt id, on this origin's `/operator/` alone, and the one that sends a file (D473): the `File`
+ * itself is the request's body, so that the browser reads it as it sends it and no script of the page does.
  *
  * **The cap.** The server bounds no response (only requests, `max_body_bytes`), and
  * `response.text()` buffers the whole body before any bound applies, so the client states its
@@ -226,7 +227,7 @@ function encode(body: unknown): string {
 }
 
 /** The JSON body an operation takes, as the generated types say (`never`: it takes none, or one
- * that is no JSON, such as an upload's, which no client sends yet: D423). */
+ * that is no JSON, an upload's, which `send` alone sends: `Carried`). */
 export type RequestBody<O extends OperationId> = operations[O] extends {
   readonly requestBody: { readonly content: { readonly "application/json": infer B } };
 }
@@ -236,6 +237,9 @@ export type RequestBody<O extends OperationId> = operations[O] extends {
 /** `exchange`'s body argument: the operation's JSON body, or nothing for an operation without
  * one. */
 export type BodyArgument<O extends OperationId> = [RequestBody<O>] extends [never] ? [] : [body: RequestBody<O>];
+
+/** `send`'s body argument: `exchange`'s, or an upload's file. */
+export type Carried<O extends OperationId> = [O] extends ["upload"] ? [file: File] : BodyArgument<O>;
 
 /** An answer: its HTTP status, its decoded body, and its `Retry-After` in whole seconds (D422: a
  * 429 and a 503 may carry one), `null` without one or with one in another form (an HTTP date, which
@@ -263,6 +267,16 @@ function prepared(route: Route, headers: Headers, body: unknown): RequestInit {
     headers.set("Content-Type", "application/json");
     init.body = encode(body);
   }
+  return init;
+}
+
+/** An upload's `RequestInit` (D473): the file's own bytes, under the one type the route takes, whatever type the
+ * browser guessed of its name. The body is the `File`, never its text: a file that changed or went since it was
+ * chosen fails the `fetch`, and no request of it arrives. */
+function carrying(route: Route, headers: Headers, file: File): RequestInit {
+  const init = prepared(route, headers, undefined);
+  headers.set("Content-Type", "application/octet-stream");
+  init.body = file;
   return init;
 }
 
@@ -399,14 +413,15 @@ function attemptId(): string {
  * cannot be read and a fault of the page's own at reading one (`failed`) are an unknown outcome,
  * `{kind: "unknown"}`, which the caller never sends again by itself. A route elsewhere, a
  * credential not in its form and a body with a number that is not finite throw, sending
- * nothing. The body is encoded afresh on each call, and a write (any request but a `GET`) carries an attempt id
- * drawn for that call alone (`attemptId`). */
+ * nothing. The body is encoded afresh on each call; an upload's is its file. A write (any request but a `GET`)
+ * carries an attempt id drawn for that call alone (`attemptId`), but an upload, whose repeat stores the same
+ * bytes under the same name (D477). */
 export async function send<O extends OperationId>(
   route: Route<O>,
   credentials: Credentials,
   signal: AbortSignal,
   asked: Asked,
-  ...given: BodyArgument<O>
+  ...given: Carried<O>
 ): Promise<Sent<O>> {
   const url = urlOf(route);
   if (url === null || !underOperator(url)) {
@@ -420,11 +435,11 @@ export async function send<O extends OperationId>(
   if (csrf !== null) {
     headers.set("Aibi-CSRF", csrf);
   }
-  if (route.method !== "GET") {
+  const [body] = given;
+  if (route.method !== "GET" && !(body instanceof File)) {
     headers.set("Aibi-Attempt", attemptId());
   }
-  const [body] = given;
-  const init = prepared(route, headers, body);
+  const init = body instanceof File ? carrying(route, headers, body) : prepared(route, headers, body);
   init.signal = signal;
   let response: Response;
   try {

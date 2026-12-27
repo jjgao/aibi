@@ -21,6 +21,7 @@
  *   member of which is disclosed; a list the server cut itself (`tables`, with `tables_left_out`) is
  *   shown with the server's number through `Num`, never counted here.
  * - **`WholeSize`** (D464): the size of a value shown whole, a count the page made of what it shows.
+ * - **`FileSize`** (D473): the size of a file a person chose, a count the browser made.
  * - **`ChangesHere`** (D465): how many changes of a draft one page of the server's answer lists, beside the
  *   server's own total, where it has more pages.
  * - **`RetryAfter`**: a refusal's `Retry-After`, in whole seconds, where the server gave one (D265,
@@ -150,6 +151,15 @@ interface DraftPage {
  * a step at a time. */
 export function ChangesHere({ listing }: { readonly listing: DraftPage }): ReactElement {
   return <bdi className="number">{countGlyphs(listing.changes.length)}</bdi>;
+}
+
+/** The size of a file a person chose (D473), as the page reads it before the file is sent. */
+export function FileSize({ of }: { readonly of: { readonly size: number } }): ReactElement {
+  return (
+    <>
+      <bdi className="number">{countGlyphs(of.size)}</bdi> bytes
+    </>
+  );
 }
 
 /** A whole value's size (D464), said before a box that scrolls: how many values a JSON value holds, its

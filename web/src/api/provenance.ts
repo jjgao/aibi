@@ -30,7 +30,8 @@
  * them out. `idAt` reads one only from a node the recorder stamped for the feed's operation and
  * path, in the caller's era, from the member the feed names: an id, or where the next page starts,
  * never a count of data. `idAt` takes a position's name (`FeedName`) and looks its feed up in
- * `FEEDS`, which is frozen, so no caller names the member read. `digestAt` does the same for `TEXT_FEEDS`.
+ * `FEEDS`, which is frozen, so no caller names the member read. `digestAt` does the same for `TEXT_FEEDS`, and
+ * `uploadAt` for the one name of an upload (`UPLOAD_FEEDS`, D473).
  * `curator.ts`'s flows are the only importers of either, and each is given a
  * decoded node and nothing else. `sameId` compares two boxes' ids and gives a boolean
  * (`curator.ts`'s and `verdict.ts`'s, D464, D465); `latestOf` gives a state's node of its latest release, and
@@ -92,6 +93,24 @@ export type TextFeedName = keyof typeof TEXT_FEEDS;
 /** A release's manifest, a draft's id or a listing's state: `sha256:` and 64 lower-case hexadecimal digits. */
 export const DIGEST_FORM = Object.freeze(/^sha256:[0-9a-f]{64}$/u);
 
+/** The one feed of an upload's name (D473): `source.upload` of an import, from the root of the answer to the upload
+ * itself. It is no digest, so it has a grammar and a table of its own, both held to the document
+ * (`classes.test.ts`): every request position of an upload's name is here, and so is the one answer that gives one. */
+export const UPLOAD_FEEDS = Object.freeze({
+  "UploadSource.upload": Object.freeze({ operation: "upload", path: "", read: "upload" }),
+} as const satisfies Readonly<Record<string, Feed>>);
+
+/** An upload's name (D234): the SHA-256 of its bytes and the extension it was sent with, which is the format it is
+ * read as. */
+export const UPLOAD_FORM = Object.freeze(/^[0-9a-f]{64}\.(?:csv|tsv|txt|xlsx|xlsm|ods|parquet|zip)$/u);
+
+/** The extension a file is uploaded with: its name's last, in lower case, or `null` where that is none the server
+ * reads (`UPLOAD_FORM`, the one list of them). */
+export function extensionOf(name: string): string | null {
+  const extension = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  return name.includes(".") && UPLOAD_FORM.test(`${"0".repeat(64)}.${extension}`) ? extension : null;
+}
+
 /** What `send` knows of a request beside its answer: the dataset its route named, `null` where it named none,
  * the client's era and the turn at which it left (`Origin`). */
 export type Tag = Omit<Origin, "operation" | "path" | "dataset"> & { readonly dataset: string | null };
@@ -131,13 +150,13 @@ export function nodesAt(root: JsonOut, path: string): JsonRecord[] {
   return current.filter(isRecord);
 }
 
-/** The paths an operation's answer is stamped at, each once: its feeds', of both tables, and its root; of the
+/** The paths an operation's answer is stamped at, each once: its feeds', of the three tables, and its root; of the
  * list of datasets each element, which feeds nothing; none for any other operation that feeds nothing. */
 export function pathsOf(operation: OperationId): readonly string[] {
   if (operation === "datasets") {
     return ["datasets[]"];
   }
-  const feeds: readonly Feed[] = [...Object.values(FEEDS), ...Object.values(TEXT_FEEDS)];
+  const feeds: readonly Feed[] = [...Object.values(FEEDS), ...Object.values(TEXT_FEEDS), ...Object.values(UPLOAD_FEEDS)];
   const paths = feeds.filter((feed) => feed.operation === operation).map((feed) => feed.path);
   return paths.length === 0 ? [] : [...new Set(["", ...paths])];
 }
@@ -251,6 +270,17 @@ export function digestAt(node: JsonOut, position: TextFeedName, era: object): Fe
   }
   const { dataset, found } = fed;
   return typeof found === "string" && DIGEST_FORM.test(found) ? { dataset, digest: found, node: fed.node } : "member";
+}
+
+/** The name of an upload, from the answer that gave it, in an era (D473), refused as `idAt` refuses: `stale` where the
+ * page locked since, so that an import never leaves under another unlock than its upload's. */
+export function uploadAt(node: JsonOut, era: object): { readonly dataset: string; readonly upload: string; readonly node: JsonRecord } | Refusal {
+  const fed = fedBy(node, UPLOAD_FEEDS["UploadSource.upload"], era);
+  if (typeof fed === "string") {
+    return fed;
+  }
+  const { dataset, found } = fed;
+  return typeof found === "string" && UPLOAD_FORM.test(found) ? { dataset, upload: found, node: fed.node } : "member";
 }
 
 /** The node of a dataset's latest published release in its state, `null` where it has none or the state does not
