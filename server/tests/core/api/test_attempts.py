@@ -362,6 +362,24 @@ def test_a_client_that_is_no_browser_may_leave_it_out(built: Built) -> None:
         assert codes(response) == ["UNKNOWN_DATASET"]
 
 
+def test_a_browser_with_no_origin_is_asked_for_an_id(built: Built) -> None:
+    """D263's browser is one with ``Sec-Fetch-*`` alone too."""
+    own = built.headers(**{"Sec-Fetch-Site": "same-origin", "Aibi-CSRF": built.csrf()})
+    assert names_the_header(built.client.post(OPEN, json=BODY, headers=own))
+
+
+def test_an_id_is_kept_when_the_body_is_cut(built: Built, asgi: Any) -> None:
+    given = {**browser(built), "Aibi-Attempt": attempt()}
+    headers = [(name.lower().encode(), value.encode()) for name, value in given.items()]
+    headers += [HOST, (b"content-type", b"application/json")]
+    cut = asgi(
+        built.app, OPEN, method="POST", headers=headers, messages=[{"type": "http.disconnect"}]
+    )
+    assert cut.status is None
+    assert cut.received == 1
+    assert codes(built.client.post(OPEN, json=BODY, headers=given)) == ["ALREADY_SENT"]
+
+
 def test_a_browsers_request_without_the_csrf_token_is_told_so_first(built: Built) -> None:
     """The page fetches another token and sends its write again on ``CSRF_REQUIRED`` alone."""
     own = built.headers(Origin=OWN)
