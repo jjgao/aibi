@@ -24,8 +24,8 @@
  * has taken the session over since is not known here: the server refuses the next write then.
  *
  * **The clock (D465).** A turn is counted at the end of each write that may have changed something (every
- * one but those that never left or were refused for their CSRF token or their own 401), in the step that
- * settles it. A request carries the turn at which it leaves, which `send` stamps on its answer's nodes, so
+ * one but those that never left or were refused by their own 401 or their own `token_failures`), in the step
+ * that settles it. A request carries the turn at which it leaves, which `send` stamps on its answer's nodes, so
  * `behind` can say of one whether a write to its dataset ended after it was asked for, or is out.
  *
  * **The epoch.** Each lock, forget and unlock starts an epoch: it aborts every request in flight
@@ -51,8 +51,18 @@
  * ever sent again; a `CONFLICT` or `NO_SESSION` answer to a change, publish or discard drops that
  * dataset's hold (a stale handle and a stale `expected` are both `CONFLICT`, which only the
  * message tells apart). Every decision reads the status, a refusal's `code` or its `limit.name`,
- * never its message. A request whose outcome is unknown (`client.ts`'s `Unknown`, or `stale`) is
- * never sent again by the client.
+ * never its message. A request whose outcome is unknown (`Lost`) is never sent again by the client.
+ *
+ * **A write that arrives more than once (D477).** A browser, or a proxy, sends one request again by itself, and the
+ * page is given the last answer alone. Two rules keep a write that may have been made from being told as
+ * refused, each decided here once, for every member that writes, as the unknown outcome `repeated`:
+ * - a 409 whose refusals name `ALREADY_SENT`: the server did not run this one, and what became of the first
+ *   is not said (`perform`);
+ * - after `CSRF_REQUIRED` to a write, another process answers than the one the page unlocked with, and it
+ *   does not know what the first process was sent. So the write sent once more is done if its answer says so,
+ *   and nothing is known after any refusal of it, a lock before it or a CSRF token that could not be fetched
+ *   (`write`). It costs a needless "unknown" for one refused write after a restart. A read and a
+ *   preview change nothing, and keep the answer they are given.
  *
  * **The requests.** Typed per operation, and none takes a number from its caller (D423, D425):
  * `change` takes the three edits that carry no number (`remove`, `confirm`, `remove_descriptor`),
@@ -134,6 +144,10 @@ export type LockReason = "start" | "forgotten" | "idle" | "token" | "failures" |
  * with no session held, or an opening where one is open; `busy`: a preview while another is out (D467). */
 export type Invalid = "token" | "name" | "dataset" | "manifest" | "edits" | "session" | "busy" | "node" | "origin" | "stale" | "member" | "id";
 
+/** Why the outcome of a request is not known: `client.ts`'s `Unknown`; `stale`, its answer came in a later
+ * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477). */
+export type Lost = Unknown | "stale" | "repeated";
+
 /** An operation's outcome. `answer`: a 2xx and its decoded body; `refused`: any other status, with its refusals' codes, its body (for the screens'
  * words) and its `Retry-After` in whole seconds or `null` (D462); `locked`: the client is locked (nothing was sent, or the answer locked it); `unknown`:
  * the request may have reached the server and what it did is not known; `invalid`: refused
@@ -142,19 +156,19 @@ export type Outcome =
   | { readonly kind: "answer"; readonly status: number; readonly body: JsonOut }
   | { readonly kind: "refused"; readonly status: number; readonly codes: readonly string[]; readonly body: JsonOut; readonly retryAfter: number | null }
   | { readonly kind: "locked"; readonly reason: LockReason }
-  | { readonly kind: "unknown"; readonly reason: Unknown | "stale" }
+  | { readonly kind: "unknown"; readonly reason: Lost }
   | { readonly kind: "invalid"; readonly what: Invalid };
 
 /** What is known of a write a screen sent (D464, D465): what its answer says (`verdict.ts`: `done`,
  * `refused` or `unknown`), and nothing of its body but a refusal's own words. `unknown` too where no answer
- * came in time (a lost, late, cut or oversized one, a lock while it was out); `not-made`: it reached the server and was refused before
- * anything ran (`token`, its own 401; `failures`, too many refused tokens; `csrf`, its CSRF token was
- * refused and no other was fetched); `unsent`: nothing left the page (the client locked, a node sent once
+ * came in time (a lost, late, cut or oversized one, a lock while it was out) and where it may have arrived twice
+ * (`Lost`, D477); `not-made`: it reached the server and was refused before anything ran, which locked the client
+ * (`token`, its own 401; `failures`, too many refused tokens); `unsent`: nothing left the page (the client locked, a node sent once
  * already, one the client refuses, a discard or an accept of a session or a draft it does not hold, or one
  * whose node was asked for before a write ended). */
 export type WriteOutcome =
   | Verdict
-  | { readonly kind: "not-made"; readonly why: "token" | "failures" | "csrf" }
+  | { readonly kind: "not-made"; readonly why: "token" | "failures" }
   | { readonly kind: "unsent"; readonly why: "locked" | "spent" | "not-held" | "behind" | Invalid };
 
 /** An unlock's outcome: unlocked, or why not (the CSRF answer is never given). */
@@ -162,7 +176,7 @@ export type Unlocked =
   | { readonly kind: "unlocked" }
   | { readonly kind: "refused"; readonly status: number; readonly codes: readonly string[] }
   | { readonly kind: "locked"; readonly reason: LockReason }
-  | { readonly kind: "unknown"; readonly reason: Unknown | "stale" }
+  | { readonly kind: "unknown"; readonly reason: Lost }
   | { readonly kind: "invalid"; readonly what: Invalid };
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
@@ -478,15 +492,19 @@ const LOST: readonly (string | null)[] = ["CONFLICT", "NO_SESSION"];
 
 /** What `perform` gives for each way a request can end, each made in the step of the epoch check. */
 interface Ends<Given> {
-  /** An answer, of this epoch: the one place an operation writes to the closure. */
-  readonly answered: (sent: Exclude<Sent, { readonly kind: "unknown" }>) => Given;
-  /** No answer, or one of an earlier epoch. */
-  readonly unknown: (reason: Unknown | "stale") => Given;
+  /** An answer, of this epoch: the one place an operation writes to the closure. `again`: it is to the
+   * request sent once more after `CSRF_REQUIRED`. */
+  readonly answered: (sent: Exclude<Sent, { readonly kind: "unknown" }>, again: boolean) => Given;
+  /** No answer, one of an earlier epoch, or that the write came before. */
+  readonly unknown: (reason: Lost) => Given;
   /** Locked before anything was sent. */
   readonly locked: (reason: LockReason) => Given;
   /** The CSRF token was refused and no other was fetched: why. */
   readonly unfetched: (outcome: Outcome) => Given;
 }
+
+/** The ends of a write: a CSRF token that was not fetched is an unknown outcome (`write`). */
+type WriteEnds<Given> = Omit<Ends<Given>, "unfetched">;
 
 /** The operator's client. Every member is a read-only property, and the object is frozen
  * (`createCurator`): a member a caller could write is a place the caller hands the client a value,
@@ -662,10 +680,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** The ends of a write a screen sent (D464, D465): `settled` decides the locks (its own 401, its own
    * `token_failures`), `verdictOf` the rest, and `commit` is what the verdict makes of the hold, given the
-   * answer's body, in the same step; a write of an earlier epoch commits nothing. After `CSRF_REQUIRED` the
-   * first request was refused before anything ran, and the second was never sent: whatever stopped it, the
-   * write was not made. */
-  function written(write: Written, commit: (verdict: Verdict, body: JsonOut) => void): Ends<WriteOutcome> {
+   * answer's body, in the same step; a write of an earlier epoch commits nothing. */
+  function written(write: Written, commit: (verdict: Verdict, body: JsonOut) => void): WriteEnds<WriteOutcome> {
     const at = epoch;
     return {
       answered: (sent) => {
@@ -684,13 +700,13 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         return UNKNOWN;
       },
       locked: () => ({ kind: "unsent", why: "locked" }),
-      unfetched: (outcome) => ({ kind: "not-made", why: outcome.kind === "locked" && (outcome.reason === "token" || outcome.reason === "failures") ? outcome.reason : "csrf" }),
     };
   }
 
   /** `perform`, for a write (module docstring, the clock): it is out until its end, and its end is a turn
-   * where it may have changed something, both in the step that settles it. */
-  async function write<O extends OperationId, Given extends { readonly kind: string }>(route: Route<O>, dataset: string, ends: Ends<Given>, ...given: BodyArgument<O>): Promise<Given> {
+   * where it may have changed something, both in the step that settles it. Sent once more after `CSRF_REQUIRED`,
+   * only its being done is known (module docstring, D477): a refusal still locks where one does (`settled`). */
+  async function write<O extends OperationId, Given extends { readonly kind: string }>(route: Route<O>, dataset: string, ends: WriteEnds<Given>, ...given: BodyArgument<O>): Promise<Given> {
     const mark = Object.freeze({ dataset });
     const end = (found: Given, changed: boolean): Given => {
       outs.delete(mark);
@@ -708,13 +724,17 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       return await perform(
         route,
         {
-          answered: (sent) => {
-            const found = ends.answered(sent);
+          answered: (sent, again) => {
+            if (again && (sent.kind === "unauthorized" || sent.answer.status < 200 || sent.answer.status > 299)) {
+              settled(sent);
+              return end(ends.unknown("repeated"), true);
+            }
+            const found = ends.answered(sent, again);
             return end(found, found.kind !== "locked" && found.kind !== "not-made");
           },
           unknown: (reason) => end(ends.unknown(reason), true),
           locked: (reason) => end(ends.locked(reason), false),
-          unfetched: (outcome) => end(ends.unfetched(outcome), false),
+          unfetched: (outcome) => end(ends.unknown(outcome.kind === "unknown" ? outcome.reason : "repeated"), true),
         },
         ...given,
       );
@@ -756,7 +776,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   }
 
   /** Send an operation's request while unlocked and not idle; on `CSRF_REQUIRED`, fetch the CSRF
-   * token again and send it once more. An answer of an earlier epoch is dropped, unread. Every
+   * token again and send it once more, under another attempt id. An answer of an earlier epoch is dropped,
+   * unread, and `ALREADY_SENT` says that nothing is known (module docstring, D477). Every
    * other answer goes through `ends.answered` in the same step as the epoch check (no `await` between
    * them), and that is the one place an operation writes to the closure (a handle, a draft),
    * so that no lock can come between the check and the write. */
@@ -776,8 +797,11 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (sent.kind === "unknown") {
         return ends.unknown(sent.reason);
       }
+      if (sent.kind === "answer" && sent.answer.status === 409 && refusals(sent.answer.body).codes.includes("ALREADY_SENT")) {
+        return ends.unknown("repeated");
+      }
       if (attempt > 0 || sent.kind === "unauthorized" || sent.answer.status !== 403 || !refusals(sent.answer.body).codes.includes("CSRF_REQUIRED")) {
-        return ends.answered(sent);
+        return ends.answered(sent, attempt > 0);
       }
       if (checkIdle()) {
         return ends.unfetched({ kind: "locked", reason: current.reason ?? "start" });

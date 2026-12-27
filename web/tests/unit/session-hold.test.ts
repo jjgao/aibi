@@ -82,7 +82,7 @@ const isHeld = (model: Model, reading: Reading): boolean =>
   reading.era === model.era && reading.shows !== null && model.hold !== null && reading.shows.session === model.hold.session && reading.shows.draft === model.hold.draft;
 
 /** How a write can end: the server's answer, and what the page is told. */
-const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET_BUSY: "refused", "not-made": "not-made", unknown: "unknown", unanswered: "unknown" } as const;
+const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET_BUSY: "refused", restarted: "unknown", unknown: "unknown", unanswered: "unknown" } as const;
 type End = keyof typeof ENDS;
 
 type Step =
@@ -160,7 +160,7 @@ function told(model: Model, step: Step): Told {
       const { end } = step;
       const given = model.given + (end === "done" ? 1 : 0);
       const hold = end === "done" ? { ...OPENED, handle: given } : ENDS[end] === "unknown" ? null : model.hold;
-      return { model: { ...model, now: model.now + (end === "not-made" ? 0 : 1), given, hold, state: { ...reading, sent: true } }, outcome: ENDS[end], sent: [{ to: "open", body: { release: BASE } }] };
+      return { model: { ...model, now: model.now + 1, given, hold, state: { ...reading, sent: true } }, outcome: ENDS[end], sent: [{ to: "open", body: { release: BASE } }] };
     }
     case "take-over":
     case "accept":
@@ -184,14 +184,14 @@ function told(model: Model, step: Step): Told {
         return quiet({}, "unsent behind");
       }
       const { end } = step;
-      const now = model.now + (end === "not-made" ? 0 : 1);
+      const now = model.now + 1;
       const spent = { ...reading, sent: true };
       const given = model.given + (taking && end === "done" ? 1 : 0);
       const lost = end === "CONFLICT" || end === "NO_SESSION";
       const ended = (end === "done" && !accepting) || ENDS[end] === "unknown" || lost;
       const hold = taking ? (end === "done" ? { ...reading.shows, handle: given } : ENDS[end] === "unknown" ? null : model.hold) : ended || model.hold === null ? null : { ...model.hold, draft: end === "done" ? digest("f") : model.hold.draft };
       const body = accepting ? { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("8"), edits_content: digest("e"), edits: [{ op: "accept", proposal: 41, content: digest("9") }] } : taking ? { session: reading.shows.session, expected: reading.shows.draft } : { handle: model.hold?.handle, expected: reading.shows.draft, state: digest("c") };
-      // A write refused for its CSRF token is sent no second time where the page has no other.
+      // A write refused for its CSRF token is sent no second time where the page has no other, and may have been made (D477).
       return { model: { ...model, now, given, hold, ...(taking ? { state: spent } : accepting ? { preview: spent } : { listing: spent }) }, outcome: ENDS[end], sent: [{ to: accepting ? "change" : step.step, body }] };
     }
   }
@@ -338,8 +338,8 @@ class Run {
           this.mine = step.step === "open" ? OPENED : this.shown;
           return reply(200, { dataset: "orchard", ...this.mine, base: BASE, handle: handleOf((this.given += 1)) });
         };
-        const given = (): Response | Promise<Response> => (end === "done" ? done() : end === "unanswered" ? Promise.reject(new TypeError("lost")) : end === "unknown" ? reply(503, {}) : end === "not-made" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
-        this.answer({ "take-over": given, discard: given, open: given, ...(step.step === "accept" ? { change: given } : {}), ...(end === "not-made" ? { csrf: () => reply(500, {}) } : {}) });
+        const given = (): Response | Promise<Response> => (end === "done" ? done() : end === "unanswered" ? Promise.reject(new TypeError("lost")) : end === "unknown" ? reply(503, {}) : end === "restarted" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
+        this.answer({ "take-over": given, discard: given, open: given, ...(step.step === "accept" ? { change: given } : {}), ...(end === "restarted" ? { csrf: () => reply(500, {}) } : {}) });
         const { client } = this;
         const found = await { discard: () => client.discard(this.listing), "take-over": () => client.takeOver(this.state), open: () => client.open(this.root), accept: () => client.acceptProposal(this.preview) }[step.step]();
         return found.kind === "unsent" ? `unsent ${found.why}` : found.kind;
@@ -383,9 +383,9 @@ const STARTS: Readonly<Record<string, readonly Step[]>> = {
 };
 const HOLDING: readonly Step[] = [{ step: "state", shows: "same" }, { step: "take-over", end: "done" }, { step: "preview" }];
 const ORDERS: readonly (readonly [name: string, start: readonly Step[], steps: readonly Step[], outcomes: readonly string[]])[] = [
-  ...Object.entries(STARTS).map(([name, start]) => [`a take-over and a discard, from ${name}`, start, TAKING, ["answer", "done", "not-made", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
+  ...Object.entries(STARTS).map(([name, start]) => [`a take-over and a discard, from ${name}`, start, TAKING, ["answer", "done", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
   ...([["nothing held", []], ["a session held, with a fresh preview", HOLDING]] as const).map(
-    ([name, start]) => [`an opening and an accept, from ${name}`, start, OPENING, ["answer", "done", "invalid session", "not-made", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent session", "unsent spent", "unsent stale"]] as const,
+    ([name, start]) => [`an opening and an accept, from ${name}`, start, OPENING, ["answer", "done", "invalid session", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent session", "unsent spent", "unsent stale"]] as const,
   ),
 ];
 

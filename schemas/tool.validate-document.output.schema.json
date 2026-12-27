@@ -2211,6 +2211,7 @@
         "TOKEN_REQUIRED",
         "OPERATOR_REQUIRED",
         "CSRF_REQUIRED",
+        "ALREADY_SENT",
         "NOT_FOUND",
         "METHOD_NOT_ALLOWED",
         "UNSUPPORTED_MEDIA_TYPE",

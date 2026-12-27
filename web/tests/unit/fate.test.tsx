@@ -56,7 +56,7 @@ describe("what became of a write", () => {
       ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why."],
       ["no longer open, beside another refusal", () => reply(404, both("UNKNOWN_PROPOSAL", "CONFLICT")), SAYS.gone],
       ["no longer open, after another refusal", () => reply(404, both("CONFLICT", "UNKNOWN_PROPOSAL")), SAYS.gone],
-      ["not made: its CSRF token refused, and no other given", () => reply(403, refusal("CSRF_REQUIRED")), SAYS["not-made"], () => reply(500, "{}")],
+      ["its CSRF token refused, and no other given", () => reply(403, refusal("CSRF_REQUIRED")), SAYS.unknown, () => reply(500, "{}")],
       ["a 500 with refusals", () => reply(500, refusal("INTERNAL_ERROR")), SAYS.unknown],
       ["a 502 with refusals", () => reply(502, refusal("CONFLICT")), SAYS.unknown],
       ["a 201 with the answer", () => reply(201, REJECTED), SAYS.unknown],

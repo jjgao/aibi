@@ -1155,7 +1155,7 @@ const KEY: Readonly<Record<Method, string>> = {
 };
 
 describe("the flows go through the operator client's send (MB1)", () => {
-  it.each(METHODS)("%s: CSRF_REQUIRED fetches the CSRF token again and sends once more, the same body; a second is the outcome", async (method) => {
+  it.each(METHODS)("%s: CSRF_REQUIRED fetches the CSRF token again and sends once more, the same body; a second is the outcome of a read, and leaves nothing known of a write", async (method) => {
     const { client } = await unlocked();
     await holdOn(client, "d");
     let calls = 0;
@@ -1184,7 +1184,7 @@ describe("the flows go through the operator client's send (MB1)", () => {
     };
     const again = sent.length;
     const refused = await flow(client, method);
-    expect([refused.kind, codesOf(refused)]).toEqual(["refused", ["CSRF_REQUIRED"]]);
+    expect([refused.kind, codesOf(refused)]).toEqual(KEY[method].startsWith("GET ") ? ["refused", ["CSRF_REQUIRED"]] : ["unknown", []]);
     expect(sent.slice(again).filter((one) => `${one.method} ${one.url}` === KEY[method]).length).toBe(2);
   });
 

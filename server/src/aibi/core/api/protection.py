@@ -43,13 +43,21 @@ unknown ones included. It checks, in this order, and refuses at the first check 
    bucket and is ``TOKEN_REQUIRED`` (401), or ``LIMIT_EXCEEDED`` naming ``token_failures`` (429)
    once that bucket is empty; it takes nothing from the ``operator`` bucket. A request with the
    token is never refused for failures, anyone's: it takes a token from the client's
-   ``operator`` bucket (429 naming ``operator_requests``), then needs one ``Aibi-Operator`` that
-   decodes to an operator's name (``OPERATOR_REQUIRED``, 400); a browser's request (one with an
+   ``operator`` bucket. Then, **before that rate's refusal or any later one is given**, a write (a
+   request whose method is not ``GET``, ``HEAD`` or ``OPTIONS``, but an upload: ``attempted``) is
+   asked for its attempt id (``Aibi-Attempt``, D477): one that came before in this process is
+   ``ALREADY_SENT`` (409), and any other is kept for good, whatever this request is answered. So at
+   most one of the requests of an id gets past this, and every other answer than ``ALREADY_SENT``
+   is about that one, however often a browser or a proxy sends it again. Then the rate (429 naming
+   ``operator_requests``); then one ``Aibi-Operator`` that decodes to an operator's name
+   (``OPERATOR_REQUIRED``, 400); a browser's request (one with an
    ``Origin`` or a ``Sec-Fetch-*`` header), unless it gets ``/operator/csrf``, carries the CSRF
-   token (``CSRF_REQUIRED``, 403); and a request whose method is not ``GET``, ``HEAD`` or
-   ``OPTIONS`` has ``Content-Type: application/json``, ``application/octet-stream`` for an upload
-   (``UNSUPPORTED_MEDIA_TYPE``, 415). The request then carries its attribution,
-   ``operator:<name>``, and the CSRF token, in its scope (``OPERATOR_KEY``, ``CSRF_KEY``).
+   token (``CSRF_REQUIRED``, 403); a browser's write has one well-formed attempt id, and any
+   other client's has one or none (``INVALID_VALUE``, 422); and a request whose method is not
+   ``GET``, ``HEAD`` or ``OPTIONS`` has ``Content-Type: application/json``,
+   ``application/octet-stream`` for an upload (``UNSUPPORTED_MEDIA_TYPE``, 415). The request then
+   carries its attribution, ``operator:<name>``, and the CSRF token, in its scope
+   (``OPERATOR_KEY``, ``CSRF_KEY``).
 6. **The body's size** (D260): a ``Content-Length`` over the limit is refused before anything is
    read, and a body is counted as it arrives, the request refused once it passes the limit
    (``LIMIT_EXCEEDED`` naming ``request_bytes``, 413): ``max_body_bytes``, or ``import_bytes``
@@ -87,6 +95,7 @@ from typing import Literal, cast
 from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from aibi.core.api.attempts import Attempts
 from aibi.core.api.chrome import (
     ASSETS_PREFIX,
     CURATE_PATH,
@@ -105,6 +114,8 @@ from aibi.core.api.origins import host_name, origin, own_origins
 from aibi.core.api.rates import Buckets, Rate, client_key
 from aibi.core.classify import CLASSIFIED_KEY, Classified, Kind
 from aibi.core.operator.auth import (
+    ATTEMPT_HEADER,
+    ATTEMPT_RE,
     AUTHORIZATION,
     CSRF_HEADER,
     CSRF_KEY,
@@ -166,6 +177,7 @@ _ADMITTED_SITES = ("none", "same-origin")
 """The only ``Sec-Fetch-Site`` values admitted at ``/curate`` and below (D412)."""
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _CROSS_SITE = frozenset({b"same-site", b"cross-site"})
+_ATTEMPT = ATTEMPT_HEADER.encode("ascii")
 _TOKEN_MESSAGE = "Operator requests carry the curator token: Authorization: Bearer <token>"
 _logger = logging.getLogger(__name__)
 _logger.addFilter(WithoutSecrets())
@@ -314,6 +326,10 @@ class _Seen:
         return self.method == "POST" and UPLOAD_PATH.fullmatch(self.path) is not None
 
     @property
+    def attempted(self) -> bool:
+        return self.operator and attempted(self.method, self.path)
+
+    @property
     def browser(self) -> bool:
         """Whether a browser sent it: it has an ``Origin`` or a ``Sec-Fetch-*`` header (D263)."""
         return b"origin" in self.headers or any(
@@ -351,6 +367,13 @@ class _Seen:
         return None if given is None else origin(given)
 
 
+def attempted(method: str, path: str) -> bool:
+    """Whether a request at the operator router is a write that names its attempt (D477): any but
+    a read, and but an upload, whose repeat stores the same bytes under the same name."""
+    upload = method == "POST" and UPLOAD_PATH.fullmatch(path) is not None
+    return method not in _SAFE_METHODS and not upload
+
+
 def _kind(path: str, *, pages: bool) -> Kind:
     """The request's kind by the path the routes match (``classify``, D414)."""
     if pages and navigable(path):
@@ -380,6 +403,7 @@ class RequestProtection:
         self.pages = pages
         self._buckets = {name: Buckets(rate, clock=clock) for name, rate in policy.rates.items()}
         self._csrf = csrf_token(policy.csrf_key, policy.token_digest)
+        self._attempts = Attempts()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -522,6 +546,16 @@ class RequestProtection:
             challenge = ((WWW_AUTHENTICATE.lower().encode(), AUTHORIZATION.encode("ascii")),)
             return _refused(RefusalCode.TOKEN_REQUIRED, _TOKEN_MESSAGE, headers=challenge), None
         limited = self._rate(seen, "operator")
+        attempt = seen.one(_ATTEMPT) if seen.attempted else None
+        formed = attempt is not None and ATTEMPT_RE.fullmatch(attempt) is not None
+        # Before any refusal of this request: a repeat that was refused for its own sake would be
+        # read as what became of the first (D477).
+        if attempt is not None and formed and not self._attempts.first(attempt):
+            return _refused(
+                RefusalCode.ALREADY_SENT,
+                "This request came before, with the same Aibi-Attempt, so it was not run again. "
+                "What became of the first is not known here: read what it was to change",
+            ), None
         if limited is not None:
             return limited, None
         named = seen.one(OPERATOR_HEADER.encode("ascii"))
@@ -542,6 +576,13 @@ class RequestProtection:
                     f"A browser's operator requests carry the Aibi-CSRF header that GET "
                     f"{CSRF_PATH} gives",
                 ), None
+        if seen.attempted and not formed and (seen.browser or _ATTEMPT in seen.headers):
+            return _refused(
+                RefusalCode.INVALID_VALUE,
+                "A browser's request that writes carries one Aibi-Attempt header, 43 base64url "
+                "characters drawn for that request alone. Nothing was done. Load the page again; "
+                "if this comes back, something between it and the server takes the header out",
+            ), None
         if seen.method not in _SAFE_METHODS:
             expected = "application/octet-stream" if seen.upload else "application/json"
             given_type = seen.one(b"content-type")
@@ -696,4 +737,5 @@ __all__ = [
     "Policy",
     "RateClass",
     "RequestProtection",
+    "attempted",
 ]

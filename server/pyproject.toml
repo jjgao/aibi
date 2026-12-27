@@ -251,6 +251,7 @@ type = "forbidden"
 # Every other module of the HTTP application but those that mount the router (app, and serve and
 # openapi, which build the application); tests/core/test_package.py holds the list to them.
 source_modules = [
+    "aibi.core.api.attempts",
     "aibi.core.api.bundle",
     "aibi.core.api.chrome",
     "aibi.core.api.config",
