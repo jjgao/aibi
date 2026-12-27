@@ -95,6 +95,7 @@ const FULL: readonly (readonly [string, unknown])[] = [
       statistics: ["t"],
       report_may_change: true,
       other_may_change: false,
+      disclosure: { min_cell_count: { before: null, after: 5 }, allow_row_ids: { before: true, after: false }, withheld: { on: ["t"], off: ["u"] }, identifiers: { on: ["t.a"], off: ["t.b"] }, memberships: { on: ["rel:t.a"], off: ["rel:t.b"] }, counting: ["t.c"] },
       no_longer_accepted: [2],
       accepted_again: [3],
     },

@@ -39,6 +39,11 @@
  * of it: no other page, and the server's `total` is how many changes the page lists. It takes the listing whole,
  * by its type, and gives a boolean of a number that is shown and a list that is shown beside it.
  *
+ * **`writes.ts`'s alone** (`API_INTERNALS`): `movedOf` (which way the smallest count that is shown goes between the
+ * two sides of one answer's `disclosure`, D467: what may show more is told before what shows less). It takes the
+ * pair whole, both of whose numbers the confirmation shows beside what it says of them, and gives a word; it
+ * would be a comparator of two numbers were it exported, so it is no export of the index.
+ *
  * **`document.ts`'s alone** (`API_INTERNALS`): `isCountOf` (whether a server number is the whole count
  * the page made: `optionsOf` asks it once, of `columns_total` and the number of columns the answer
  * lists, and gives only the boolean `partial`, D432). It would be a bisection oracle were it exported;
@@ -172,6 +177,23 @@ export function isPositive(number: ServerNumber): boolean {
 /** Whether one plain whole number's text is above another's: the longer, or at one length the later. */
 function above(text: string, other: string): boolean {
   return text.length === other.length ? text > other : text.length > other.length;
+}
+
+/** The `min_cell_count` of either side of what a draft changes of disclosure (D468). */
+type CountChange = Boxed<components["schemas"]["CellCountChange"]>;
+
+/** Which way the smallest count that is shown goes from one side to the other (D467): the `same`, or `none` on
+ * either; `off`, none after; `on`, none before; `lower` or `higher`. `null` where one of the two is written as no
+ * plain whole number: fail closed, nothing is said of it. */
+export function movedOf({ before, after }: CountChange): "same" | "none" | "off" | "on" | "lower" | "higher" | null {
+  const [was, now] = [before, after].map((count) => (count === null ? null : textOf(count)));
+  if ([was, now].some((text) => typeof text === "string" && !WHOLE.test(text))) {
+    return null;
+  }
+  if (typeof was !== "string" || typeof now !== "string") {
+    return typeof was === "string" ? "off" : typeof now === "string" ? "on" : "none";
+  }
+  return was === now ? "same" : above(was, now) ? "lower" : "higher";
 }
 
 /** The place of a reason in the `Reason` vocabulary's order; after them all for another key. */
