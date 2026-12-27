@@ -1,10 +1,13 @@
 """The operator tests' server and CLI, as classes a module can import by name (a conftest is
 pytest's, not a module to import): ``Server`` is the whole application in process over a store,
 with the operator's headers and the requests most tests make, and ``Cli`` runs ``aibi`` in
-process against it. ``conftest.py`` builds them (``make_server``, ``run_cli``)."""
+process against it; ``surveys_registry`` holds the test-only pack ``surveys``, with a proposer of
+the test's own where one is given. ``conftest.py`` builds them (``make_server``, ``run_cli``,
+``surveys``)."""
 
 import io
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +16,23 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 
+import aibi
 from aibi.core.api.config import ServerConfig
+from aibi.core.importers.files import FileImporter
 from aibi.core.operator import cli
 from aibi.core.operator.auth import encode_operator
 from aibi.core.operator.router import Services
+from aibi.core.schema.descriptors import DatasetDescriptor, Descriptor, TableDescriptor
+from aibi.core.schema.pack_api import (
+    ConfinedPath,
+    ImportOptions,
+    ImportResult,
+    Pack,
+    PackManifest,
+    PackRegistry,
+    Proposal,
+    ReleaseView,
+)
 from aibi.core.store.store import Store
 
 ADA = "Ada Lovelace"
@@ -101,6 +117,63 @@ class Server:
         self.others.append(other)
         return other
 
+
+# --- The surveys pack -----------------------------------------------------------------------------
+
+SURVEYS_BY = "importer:surveys@1.0.0"
+
+
+def _listing(descriptor: Descriptor, at: str) -> Descriptor:
+    written: dict[str, Any] = descriptor.model_dump(mode="json")
+    written["fields"]["packs"] = ["surveys"]
+    written["curation"]["/fields/packs"] = {
+        "status": "imported",
+        "by": SURVEYS_BY,
+        "at": at,
+        "inferred": ["surveys"],
+    }
+    return DatasetDescriptor.model_validate(written)
+
+
+class SurveyImporter:
+    """The core's file importer, whose dataset lists the surveys pack."""
+
+    def import_source(self, source: ConfinedPath, options: ImportOptions) -> ImportResult:
+        result = FileImporter().import_source(source, options)
+        descriptors = [
+            _listing(d, options.at) if isinstance(d, DatasetDescriptor) else d
+            for d in result.descriptors
+        ]
+        return replace(result, descriptors=descriptors)
+
+
+def propose_definitions(release: ReleaseView) -> list[Proposal]:
+    return [
+        Proposal(
+            descriptor.id,
+            "/definition",
+            f"The survey's {descriptor.id}",
+            evidence="The surveys pack defines every table",
+        )
+        for descriptor in release.descriptors.values()
+        if isinstance(descriptor, TableDescriptor) and descriptor.definition is None
+    ]
+
+
+def surveys_registry(
+    proposer: Callable[[ReleaseView], Sequence[Proposal]] = propose_definitions,
+) -> PackRegistry:
+    pack = Pack(
+        manifest=PackManifest(
+            id="surveys", version="1.0.0", results_version=1, requires_core=">=0.0.1"
+        ),
+        importer=SurveyImporter(),
+        proposer=proposer,
+    )
+    return PackRegistry([pack], core_version=aibi.__version__)
+
+
+# --- The CLI ------------------------------------------------------------------------------------
 
 THE_SERVER: Any = object()
 """The CLI's client is the server's ``TestClient``."""

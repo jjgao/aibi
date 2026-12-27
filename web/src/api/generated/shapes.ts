@@ -37,7 +37,7 @@ function frozen<T>(value: T): T {
 }
 
 /** The SHA-256 of the `schemas/openapi.json` this table was generated from (the types' too: `openapi.ts`). */
-export const DOCUMENT_DIGEST = "8ed56b10a2b9d9c0890472d34d9b5fca9c5224d9addc4d786a54372c0870878d";
+export const DOCUMENT_DIGEST = "55f8790db176d9a031b49ad043100e33fea0a8e96236ad3b55ecd64b19a2d4aa";
 
 /** Every component an answer reaches, by name. */
 export const SHAPES: { readonly [component: string]: Shape } = frozen({

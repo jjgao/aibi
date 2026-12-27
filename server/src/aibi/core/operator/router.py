@@ -26,7 +26,9 @@ a change the edits that were shown, compared here before the slot is taken, and 
 draft the operator was shown, which the store compares under the session's slot (D415): a browser's
 must (request protection's record says whether a browser sent it, ``classify``), and a client that
 is not a browser, such as the CLI, may send ``{}``. A browser's discard must likewise carry the
-``state`` its changes were listed at, which a CLI's may leave out (D465). Each is one synchronous
+``state`` its changes were listed at, which a CLI's may leave out (D465), and a browser's re-import
+the manifest of the release it was shown as the latest (``expected``), which the importer compares
+under the dataset's slot, before anything of the source is read (D470). Each is one synchronous
 request whose service call runs in a worker thread, which a dropped connection does not cancel. A
 body is a JSON object (``{}`` when empty), received within the deadlines of an upload (below, its
 length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in a worker
@@ -52,10 +54,14 @@ by its deadline, ``upload_idle_seconds`` and its declared length at ``upload_min
 after it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``, 408): either frees its place and its
 thread. A slow upload that keeps sending is never refused for its gaps alone, and a trickle cannot
 hold a place for longer than its deadline.
+
+What an import, a re-import, a session's publish and a run of the proposers answer is bounded once
+the release is committed (``_prefix``, D470), so that a browser that reads 8 MiB at most can read
+that it was: a list that is cut says how many it leaves out. The import report is stored whole.
 """
 
 import threading
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
@@ -86,6 +92,10 @@ from aibi.core.schema.limits import (
     MAX_BODY_BYTES,
     MAX_CONCURRENT_PREVIEWS,
     MAX_IDENTIFIER,
+    MAX_QUEUE_ITEMS,
+    PUBLISHED_CHANGES_BYTES,
+    PUBLISHED_NOTES_BYTES,
+    PUBLISHED_SKIPPED_BYTES,
     ImportLimits,
 )
 from aibi.core.schema.loading import RequestResult, load_request
@@ -115,6 +125,7 @@ from aibi.core.schema.operator import (
     Pruned,
     PruneRequest,
     Refusals,
+    ReimportRequest,
     Rejected,
     RejectProposals,
     SessionChange,
@@ -133,12 +144,14 @@ from aibi.core.schema.output import Output, data, text
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, PackRegistry
 from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
 from aibi.core.store import sessions
+from aibi.core.store.carry import Change
 from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.derivations import utc
 from aibi.core.store.edits import EditRefused, edits_content
 from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import (
     ProposersRun,
+    Skipped,
     curation_queue,
     reject_proposal,
     reject_proposals,
@@ -212,7 +225,7 @@ class OperatorBody[M: BaseModel]:
 
 
 IMPORT_BODY = OperatorBody(ImportRequest, "import_", "import_dataset")
-REIMPORT_BODY = OperatorBody(ImportRequest, "reimport", "reimport")
+REIMPORT_BODY = OperatorBody(ReimportRequest, "reimport", "reimport")
 WITHDRAW_BODY = OperatorBody(WithdrawRequest, "withdraw", "withdraw")
 ERASE_BODY = OperatorBody(EraseRequest, "erase_", "erase_dataset")
 PROPOSERS_BODY = OperatorBody(Empty, "proposers", "proposers")
@@ -306,34 +319,66 @@ def _note(note: ImportNote) -> QueueNote:
     )
 
 
+def _change(change: Change) -> ChangeNote:
+    return ChangeNote(
+        descriptor=change.descriptor, pointer=change.pointer, happened=change.happened
+    )
+
+
+def _skipped(skipped: Skipped) -> SkippedProposal:
+    return SkippedProposal(
+        pack=skipped.pack,
+        descriptor=skipped.descriptor,
+        pointer=skipped.pointer,
+        codes=list(skipped.codes),
+    )
+
+
+def _prefix[T, M: Output](
+    items: Sequence[T], made: Callable[[T], M], most_bytes: int
+) -> tuple[list[M], int]:
+    """The items an answer gives, as ``made`` makes each, and how many it leaves out (D470): in
+    order, until ``MAX_QUEUE_ITEMS`` of them or ``most_bytes`` of their JSON, a comma for each
+    counted. The first that does not fit ends the list, and none after it is made."""
+    listed: list[M] = []
+    size = 0
+    for item in items:
+        if len(listed) == MAX_QUEUE_ITEMS:
+            break
+        output = made(item)
+        size += len(output.model_dump_json().encode()) + 1
+        if size > most_bytes:
+            break
+        listed.append(output)
+    return listed, len(items) - len(listed)
+
+
 def _ran(run: ProposersRun | None) -> ProposersRan | None:
     if run is None:
         return None
+    proposals = run.proposals[:MAX_QUEUE_ITEMS]
+    skipped, left_out = _prefix(run.skipped, _skipped, PUBLISHED_SKIPPED_BYTES)
     return ProposersRan(
-        proposals=list(run.proposals),
-        skipped=[
-            SkippedProposal(
-                pack=skipped.pack,
-                descriptor=skipped.descriptor,
-                pointer=skipped.pointer,
-                codes=list(skipped.codes),
-            )
-            for skipped in run.skipped
-        ],
-        truncated=run.truncated or None,
+        proposals=list(proposals),
+        proposals_truncated=(len(run.proposals) - len(proposals)) or None,
+        skipped=skipped,
+        truncated=(run.truncated + left_out) or None,
     )
 
 
 def _published(dataset: str, published: Published) -> ImportPublished:
+    """What an import or a re-import published, bounded (D470): the report itself is stored whole,
+    and nothing here can undo the publish."""
+    notes, notes_left_out = _prefix(published.notes, _note, PUBLISHED_NOTES_BYTES)
+    changes, changes_left_out = _prefix(published.changes, _change, PUBLISHED_CHANGES_BYTES)
     return ImportPublished(
         dataset=dataset,
         label=published.label,
         manifest=published.manifest,
-        notes=[_note(note) for note in published.notes],
-        changes=[
-            ChangeNote(descriptor=c.descriptor, pointer=c.pointer, happened=c.happened)
-            for c in published.changes
-        ],
+        notes=notes,
+        notes_truncated=notes_left_out or None,
+        changes=changes,
+        changes_truncated=changes_left_out or None,
         proposers=_ran(published.proposers),
     )
 
@@ -573,9 +618,9 @@ def operator_router(services: Services) -> APIRouter:
         digest, _, extension = given.upload.partition(".")
         return confinement.confine(services.uploads.path(dataset, digest, extension))
 
-    def importing(dataset: str, request: ImportRequest, by: str, reimport: bool) -> Output:
+    def importing(dataset: str, request: ImportRequest, by: str) -> Output:
         with places.taken():
-            if reimport:
+            if isinstance(request, ReimportRequest):
                 _known(store, dataset)
             confinement = Confinement.of(services.uploads.root, *services.import_directories)
             source = source_of(confinement, dataset, request)
@@ -587,7 +632,11 @@ def operator_router(services: Services) -> APIRouter:
                 name=request.name,
                 original_name=request.original_name,
             )
-            operation = reimport_dataset if reimport else import_dataset
+            operation = (
+                partial(reimport_dataset, expected=request.expected)
+                if isinstance(request, ReimportRequest)
+                else import_dataset
+            )
             published = operation(
                 store, source, options, by, registry=services.registry, pack=request.pack
             )
@@ -604,7 +653,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, IMPORT_BODY)
         if isinstance(body, Response):
             return body
-        return _json(await run(partial(importing, dataset, body, by, False)))
+        return _json(await run(partial(importing, dataset, body, by)))
 
     @router.post(
         "/datasets/{dataset}/reimport",
@@ -616,7 +665,13 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, REIMPORT_BODY)
         if isinstance(body, Response):
             return body
-        return _json(await run(partial(importing, dataset, body, by, True)))
+        if _by_a_browser(request) and body.expected is None:
+            raise StoreRefused(
+                RefusalCode.INVALID_VALUE,
+                "A browser's re-import names the release it was shown (expected, the manifest "
+                "GET /operator/datasets/<dataset> gives the latest)",
+            )
+        return _json(await run(partial(importing, dataset, body, by)))
 
     # --- Withdrawal, erasure and proposers -----------------------------------------------
 
