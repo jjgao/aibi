@@ -283,7 +283,7 @@ def test_a_lone_surrogate_in_a_cell_is_unparseable(
     assert refusal.code == "UNPARSEABLE_SOURCE"
 
 
-def _sites_as_text(content: bytes) -> Change:
+def _sites_as_text(content: bytes, encoding: str = "utf-8") -> Change:
     """The birds result with ``sites`` as a text file the core parses, as a pack may keep one."""
     source = {
         "kind": "file",
@@ -295,7 +295,7 @@ def _sites_as_text(content: bytes) -> Change:
             "quote": '"',
             "header_row": 0,
             "skip_rows": 0,
-            "encoding": "utf-8",
+            "encoding": encoding,
         },
     }
 
@@ -320,6 +320,16 @@ def test_a_text_file_a_pack_keeps_is_parsed_by_the_core(
     imported = _import(roots, importing, birds, _sites_as_text(content))
     release = store.load(imported.built.manifest.hash)
     assert [row["site_id"].value for row in release.tables["sites"].rows] == ["s1", "s2"]
+
+
+@pytest.mark.parametrize("encoding", ["utf\0-8", "undefined", "punycode", "idna"])
+def test_a_text_file_whose_encoding_does_not_read_it_is_unparseable(
+    roots: Roots, importing: Importing, birds: Birds, store: Any, encoding: str
+) -> None:
+    """Whatever Python raises for it."""
+    change = _sites_as_text(b"site_id,habitat\ns1.xn--99999999,wood\n", encoding)
+    assert _refused(roots, importing, birds, change).code == "UNPARSEABLE_SOURCE"
+    assert store.labels("d") == []
 
 
 def test_a_text_file_a_pack_keeps_is_counted_under_the_limits(

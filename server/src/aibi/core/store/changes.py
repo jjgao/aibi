@@ -1,5 +1,6 @@
-"""What a curation session's draft changes against its base (SPEC §11.2, §12.3, D463), and what
-accepting a proposal would change of the draft (D466).
+"""What a curation session's draft changes against its base (SPEC §11.2, §12.3, D463), what
+accepting a proposal (D466) or other edits (D471) would change of the draft, and the draft's
+descriptors.
 
 A stored descriptor is taken apart into its **members** (``members``), each at a JSON Pointer:
 ``/label``, ``/definition``, ``/fields/<name>`` and ``/extensions/<pack>/<name>`` with the curation
@@ -29,7 +30,7 @@ stored and a setting changes what is served of it: the dataset's ``min_cell_coun
 columns and the relationships whose memberships are withheld (D383) of one side alone. It is one
 function over two sets of descriptors, which reads each by the function that the catalogue, the
 statistics or the analyses read it by. A listing gives it of the base against the draft, and a
-preview of the draft against what the accept makes of it.
+preview of the draft against what the accept, or the edits, make of it.
 
 Under a count that stays, much else can bring back what was hidden: a declared range gives a
 histogram its bins, a declared value leaves the pool of the others, a missing code or a key moves a
@@ -68,21 +69,23 @@ publish or a rejection in between would have left some out. It writes nothing an
 session's handle nor its hash.
 
 **Accepting a proposal** (``accept_preview``) is worked out by the functions that a change runs,
-never by rules of its own: ``sessions.applied``, up to the build, and ``build.same_tables``, what
-the build refuses before it reads a source. So it refuses what a change does by then, in its words,
-and the draft it compares is the one the change would build. The changes are ``compared``'s, of the
-draft against that, all of them or none: an answer over ``MAX_CHANGES_BYTES`` is refused
-(``LIMIT_EXCEEDED``), since a part of it would show an accept as doing less than it does. The tables
+never by rules of its own: ``sessions.applied``, up to the build, and ``build.same_tables`` and
+``build.same_columns``, what the build refuses before it reads a source. So it refuses what a change
+does by then, in its words, and the draft it compares is the one the change would build. The changes
+are ``compared``'s, of the draft against that, all of them or none: an answer over
+``MAX_CHANGES_BYTES`` is refused (``LIMIT_EXCEEDED``), since a part of it would show an accept as
+doing less than it does, and once the changes alone are that large nothing more is made. The tables
 it would make again are ``build.remade``'s, which the build itself goes by, and so is whether the
 import report, or anything else that the flags are about, may change. The session's other proposals
 that the draft would stop holding, or hold again, are ``proposals.held``'s of the draft and of the
 result, asked only of the descriptors that the accept changes. So the preview has a member for each
 of ``DraftChanges`` that an accept can move, which the tests hold to the members of the model.
 
-The build, the validation gate and the packs' validators take the slot, and minutes on a large
-table: they are not run, and an accept may still be refused by them. The checks that are run include
-the packs' schemas, about 11 s for an extension object at the largest step budget; no slot is held
-meanwhile, and the router works out one preview at a time.
+Reading the tables, the validation gate and the packs' validators take the slot, and minutes on a
+large table: they are not run, and an accept may still be refused by them. What is run costs by the
+JSON values of the descriptors touched, on both sides, and includes the packs' schemas, about 11 s
+for an extension object at the largest step budget; no slot is held meanwhile, and the router works
+out, and writes, one preview at a time.
 
 The session's row, its state and its decisions, both releases, which are pinned, whether a redaction
 of the dataset waits and the proposal are read under the store's lock; no erasure starts while a
@@ -94,6 +97,17 @@ somebody rejects meanwhile may be missing from a list, or be in one it should no
 is at another state then, as it is once another proposal is accepted, though the draft be the same
 bytes: a change that names the ``state`` given here is refused. Nothing is written, but that a
 redaction which waits for nothing is run, as it is when any pin is released.
+
+**Any other edits** (``edits_preview``, D471) are worked out by the same function (``_worked_out``),
+which an accept is one case of, so all of the above holds of them but for what a proposal brings: no
+proposal is read, so a redaction that waits does not refuse them, as it does not refuse the change;
+and a refusal is at ``/edits/<n>/…``, as the change has it, since the reader wrote the edits. The
+answer gives them back as they were read, with what names them.
+
+**The draft's descriptors** are listed (``draft_descriptors``) in one order that follows from their
+ids and kinds, so the draft's hash names the list and the last id given is where the next page
+starts. One is given whole (``draft_descriptor``), by the ``members`` that the changes are listed
+by, and its tombstones, or refused.
 """
 
 from collections.abc import Iterable, Mapping, Sequence, Set
@@ -105,7 +119,7 @@ from pydantic import JsonValue
 
 from aibi.core.engine.data import Release, dataset_disclosure, withheld_tables
 from aibi.core.engine.resolve import bounded_steps
-from aibi.core.schema.curation import Accept
+from aibi.core.schema.curation import Accept, DraftEdit, Edit, ReleaseKind
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
 from aibi.core.schema.limits import CHANGES_BYTES, MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
@@ -116,11 +130,16 @@ from aibi.core.schema.operator import (
     DraftAccepted,
     DraftChange,
     DraftChanges,
+    DraftDescriptor,
+    DraftDescriptors,
+    DraftDescriptorShown,
     DraftEntry,
+    DraftField,
     DraftNext,
     DraftSide,
     DraftTombstone,
     DraftValue,
+    EditsPreview,
     IdentifiersChange,
     MembershipsChange,
     RowIdsChange,
@@ -133,12 +152,20 @@ from aibi.core.store import sessions, statistics
 from aibi.core.store.appdb import Session
 from aibi.core.store.build import (
     BuildRefused,
+    Remade,
     descriptors_bytes,
     read_report,
     remade,
+    same_columns,
     same_tables,
 )
-from aibi.core.store.edits import EditRefused, content_of, edits_content, unknown_proposal
+from aibi.core.store.edits import (
+    EditRefused,
+    content_of,
+    edits_content,
+    edits_written,
+    unknown_proposal,
+)
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.proposals import check_state, held, queued, session_state
 from aibi.core.store.store import Store, StoreRefused
@@ -725,12 +752,96 @@ def draft_changes(
     )
 
 
+# --- What a change would do -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Worked:
+    """What a change by some edits would do to a draft."""
+
+    changes: list[DraftChange]
+    remade: Remade
+    disclosure: DisclosureChange
+    was: set[int]
+    """The proposals accepted in the session that the draft holds, of those a change could move."""
+    now: set[int]
+    """The same of the result."""
+
+
+def _worked_out(
+    store: Store,
+    session: Session,
+    manifest: Manifest,
+    decided: Sequence[int],
+    edits: Sequence[Edit],
+    by: str,
+    registry: PackRegistry | None,
+    too_large: str,
+) -> _Worked:
+    """What a change of the session's draft, whose manifest is ``manifest``, by ``edits`` would do,
+    by the functions that a change runs. The caller has pinned the draft and the base. Raises
+    ``StoreRefused`` or ``EditRefused``, as the change does before its build reads a source; then,
+    with ``too_large``, as soon as the changes alone are larger than an answer may be."""
+    before = store.descriptors(session.draft)
+    made = sessions.applied(store, session, edits, by, store.now(), registry)
+    try:
+        same_tables(manifest, before, made.descriptors)
+        again = remade(manifest, before, made.descriptors)
+        same_columns(manifest, made.descriptors, again.rebuilds)
+    except BuildRefused as error:
+        raise EditRefused(by_id(error.refusals, made.descriptors, "draft")) from None
+    after = _stored(descriptors_bytes(made.descriptors), made.tombstones)
+    changes = compared(_contents(store, session.draft), after)
+    whole: list[DraftChange] = []
+    size = 0
+    for change in changes:
+        item = _whole(change)
+        size += _bytes(item)
+        if size > MAX_CHANGES_BYTES:
+            raise _too_large(too_large)
+        whole.append(item)
+    # A proposal about any other descriptor is held by both or by neither.
+    about = {change.descriptor for change in changes}
+    was, now = (
+        {found.id for found in held(store, session.dataset, descriptors, decided, about=about)}
+        for descriptors in (before, made.descriptors)
+    )
+    return _Worked(
+        whole,
+        again,
+        _accounted(
+            disclosure_between(before, made.descriptors), (*again.rebuilds, *again.statistics)
+        ),
+        was,
+        now,
+    )
+
+
+def _too_large(message: str) -> StoreRefused:
+    return StoreRefused(
+        RefusalCode.LIMIT_EXCEEDED,
+        message,
+        limit=Limit(name=CHANGES_BYTES, max=MAX_CHANGES_BYTES),
+    )
+
+
+def _uncut[T: Output](answer: T, message: str) -> T:
+    """The answer, refused with ``message`` where it has more than ``MAX_CHANGES_BYTES``."""
+    if _bytes(answer) > MAX_CHANGES_BYTES:
+        raise _too_large(message)
+    return answer
+
+
 # --- What an accept would change ------------------------------------------------------------------
 
 
 _AT = ("edits", 0, "proposal")
 """Where the one edit names the proposal."""
 _EDIT = "/edits/0"
+_ACCEPT_TOO_LARGE = (
+    f"What accepting the proposal changes has more than {MAX_CHANGES_BYTES} bytes in JSON, and is "
+    "never given in part; once accepted, `aibi changes` lists it in pages"
+)
 
 
 def _asked(refusal: Refusal) -> Refusal:
@@ -773,25 +884,12 @@ def accept_preview(
         if stored is None:
             raise EditRefused([_asked(found) for found in unknown_proposal(_AT, proposal).refusals])
         edit = Accept(op="accept", proposal=proposal, content=content_of(stored))
-        before = store.descriptors(session.draft)
         try:
-            made = sessions.applied(store, session, [edit], by, store.now(), registry)
-            try:
-                same_tables(manifest, before, made.descriptors)
-            except BuildRefused as error:
-                refusals = by_id(error.refusals, made.descriptors, "draft")
-                raise EditRefused(refusals) from None
+            found = _worked_out(
+                store, session, manifest, decided, [edit], by, registry, _ACCEPT_TOO_LARGE
+            )
         except EditRefused as error:
             raise EditRefused([_asked(refusal) for refusal in error.refusals]) from None
-        after = _stored(descriptors_bytes(made.descriptors), made.tombstones)
-        changes = compared(_contents(store, session.draft), after)
-        again = remade(manifest, before, made.descriptors)
-        # A proposal about any other descriptor is held by both or by neither.
-        about = {change.descriptor for change in changes}
-        was, now = (
-            {found.id for found in held(store, dataset, descriptors, decided, about=about)}
-            for descriptors in (before, made.descriptors)
-        )
     answer = AcceptPreview(
         dataset=dataset,
         session=session.id,
@@ -800,25 +898,170 @@ def accept_preview(
         proposal=queued(stored, None if latest is None else latest.manifest, accepted=False),
         content=content_of(stored),
         edits_content=edits_content([edit]),
-        changes=[_whole(change) for change in changes],
-        rebuilds=list(again.rebuilds),
-        statistics=list(again.statistics),
-        report_may_change=again.report,
-        other_may_change=again.other,
-        disclosure=_accounted(
-            disclosure_between(before, made.descriptors), (*again.rebuilds, *again.statistics)
-        ),
-        no_longer_accepted=sorted(was - now),
-        accepted_again=sorted(now - was - {proposal}),
+        changes=found.changes,
+        rebuilds=list(found.remade.rebuilds),
+        statistics=list(found.remade.statistics),
+        report_may_change=found.remade.report,
+        other_may_change=found.remade.other,
+        disclosure=found.disclosure,
+        no_longer_accepted=sorted(found.was - found.now),
+        accepted_again=sorted(found.now - found.was - {proposal}),
     )
-    if _bytes(answer) > MAX_CHANGES_BYTES:
-        raise StoreRefused(
-            RefusalCode.LIMIT_EXCEEDED,
-            f"What accepting the proposal changes has more than {MAX_CHANGES_BYTES} bytes in JSON, "
-            "and is never given in part; once accepted, `aibi changes` lists it in pages",
-            limit=Limit(name=CHANGES_BYTES, max=MAX_CHANGES_BYTES),
+    return _uncut(answer, _ACCEPT_TOO_LARGE)
+
+
+# --- What other edits would change ----------------------------------------------------------------
+
+_EDITS_TOO_LARGE = (
+    f"What the edits change, with the edits themselves, has more than {MAX_CHANGES_BYTES} bytes in "
+    "JSON, and is never given in part; make fewer edits at once, or, once they are made, `aibi "
+    "changes` lists what the draft changes in pages"
+)
+
+
+def edits_preview(
+    store: Store,
+    dataset: str,
+    draft: str,
+    edits: Sequence[DraftEdit],
+    by: str,
+    *,
+    registry: PackRegistry | None = None,
+) -> EditsPreview:
+    """What a change of the open session's draft, which must be ``draft``, by ``edits``, would
+    change, asked for by the operator ``by``. Raises ``StoreRefused`` or ``EditRefused``: no
+    session is open (``NO_SESSION``), it is at another draft (``CONFLICT``), then whatever refuses
+    that change before it reads a source, at the same places, and last an answer that is too large
+    (``LIMIT_EXCEEDED``)."""
+    sessions.operator(by)
+    with store.pin() as pin:
+        with store.lock:
+            session = _open(store, dataset, draft)
+            manifest = pin.manifest(session.draft)
+            pin.manifest(session.base)
+            state = session_state(store, session)
+            decided = store.db.session_decisions(session.id)
+        found = _worked_out(
+            store, session, manifest, decided, edits, by, registry, _EDITS_TOO_LARGE
         )
-    return answer
+    answer = EditsPreview(
+        dataset=dataset,
+        session=session.id,
+        draft=session.draft,
+        state=state,
+        edits=edits_written(edits),
+        edits_content=edits_content(edits),
+        changes=found.changes,
+        rebuilds=list(found.remade.rebuilds),
+        statistics=list(found.remade.statistics),
+        report_may_change=found.remade.report,
+        other_may_change=found.remade.other,
+        disclosure=found.disclosure,
+        no_longer_accepted=sorted(found.was - found.now),
+        accepted_again=sorted(found.now - found.was),
+    )
+    return _uncut(answer, _EDITS_TOO_LARGE)
+
+
+# --- The draft's descriptors ----------------------------------------------------------------------
+
+_KINDS = ("dataset", "table", "relationship", "coverage", "endpoint")
+
+
+def _place(descriptor: Descriptor) -> tuple[int, str, str]:
+    """Where a descriptor stands in the list: a column after its table, by id."""
+    if descriptor.kind == "column":
+        return _KINDS.index("table"), descriptor.id.partition(".")[0], descriptor.id
+    within = descriptor.id if descriptor.kind != "table" else ""
+    return _KINDS.index(descriptor.kind), descriptor.id, within
+
+
+def draft_descriptors(
+    store: Store, dataset: str, draft: str, *, after: str | None = None
+) -> DraftDescriptors:
+    """The page that follows the descriptor ``after`` (the first page, without it) of the
+    descriptors that the open session's draft, which must be ``draft``, holds. Raises
+    ``StoreRefused``: no session is open (``NO_SESSION``), it is at another draft (``CONFLICT``),
+    or the draft holds no descriptor ``after`` (``INVALID_VALUE``)."""
+    with store.pin() as pin:
+        with store.lock:
+            session = _open(store, dataset, draft)
+            pin.manifest(session.draft)
+        held_ = sorted(store.descriptors(session.draft), key=_place)
+    given = 0
+    if after is not None:
+        given = next((n for n, found in enumerate(held_, 1) if found.id == after), 0)
+        if not given:
+            raise StoreRefused(
+                RefusalCode.INVALID_VALUE,
+                "The draft holds no descriptor of the id the page starts after: name the one that "
+                "the page before gave as next",
+            )
+    page = _Page(0)
+    listed: list[DraftDescriptor] = []
+    for found in held_[given:]:
+        kind = cast(ReleaseKind, found.kind)
+        item = DraftDescriptor(descriptor=found.id, kind=kind, label=found.label)
+        if not page.takes(_bytes(item)):
+            break
+        listed.append(item)
+    return DraftDescriptors(
+        dataset=dataset,
+        session=session.id,
+        draft=session.draft,
+        total=len(held_),
+        descriptors=listed,
+        next=listed[-1].descriptor if given + len(listed) < len(held_) else None,
+    )
+
+
+def draft_descriptor(
+    store: Store, dataset: str, draft: str, descriptor: str
+) -> DraftDescriptorShown:
+    """One descriptor of the open session's draft, which must be ``draft``: each of its members and
+    its tombstones, by pointer in code-point order. Raises ``StoreRefused``: no session is open
+    (``NO_SESSION``), it is at another draft (``CONFLICT``), the draft holds no such descriptor
+    (``NOT_FOUND``), or the answer is too large (``LIMIT_EXCEEDED``)."""
+    with store.pin() as pin:
+        with store.lock:
+            session = _open(store, dataset, draft)
+            pin.manifest(session.draft)
+        contents = _contents(store, session.draft)
+    stored = contents.descriptors.get(descriptor)
+    if stored is None:
+        raise StoreRefused(
+            RefusalCode.NOT_FOUND,
+            "The draft holds no descriptor of that id: it was removed in this session, or was "
+            "never there",
+        )
+    kind = cast(ReleaseKind, stored["kind"])
+    parts = _checked(descriptor, kind, stored)
+    removed = {
+        pointer: found
+        for (owner, pointer), found in contents.tombstones.items()
+        if owner == descriptor
+    }
+    answer = DraftDescriptorShown(
+        dataset=dataset,
+        session=session.id,
+        draft=session.draft,
+        descriptor=descriptor,
+        kind=kind,
+        fields=[
+            DraftField(
+                pointer=pointer,
+                held=_side(parts.get(pointer)),
+                tombstone=_kept_out(removed.get(pointer)),
+            )
+            for pointer in sorted(parts.keys() | removed.keys())
+        ],
+    )
+    return _uncut(
+        answer,
+        f"The descriptor has more than {MAX_CHANGES_BYTES} bytes in JSON, and is never given in "
+        "part; `aibi show <dataset> <descriptor> --release draft` prints it, but for its "
+        "tombstones",
+    )
 
 
 __all__ = [
@@ -830,6 +1073,9 @@ __all__ = [
     "compared",
     "disclosure_between",
     "draft_changes",
+    "draft_descriptor",
+    "draft_descriptors",
+    "edits_preview",
     "members",
     "shown",
 ]

@@ -34,8 +34,9 @@ starts while a session is open, so none is added to those that wait between that
 change's commit. The new draft, its state in ``drafts``, the proposals it accepted and the audit
 entry are then written in one transaction, and the previous draft's blobs are swept once its pin is
 released. The stages before the build are one function, ``applied``, and what the build refuses
-before it reads a source is another (``build.same_tables``): what an accept would change
-(``changes.accept_preview``, D466) is worked out by the two, so that it is what the change does.
+before it reads a source is two (``build.same_tables``, ``build.same_columns``): what an accept
+would change (``changes.accept_preview``, D466) is worked out by the three, so that it is what the
+change does.
 
 **Publish** is refused as a ``CONFLICT`` when the session's base is no longer the latest published
 release, and ``NO_CHANGE`` when the draft equals it. It then runs the pack checks on every

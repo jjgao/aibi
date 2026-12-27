@@ -16,6 +16,7 @@ from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.store import sessions
 from aibi.core.store.carry import Change
+from aibi.core.store.edits import EditRefused
 from aibi.core.store.proposals import curation_queue
 from aibi.core.store.store import Store
 
@@ -498,3 +499,44 @@ def test_a_carried_extension_the_pack_s_schema_refuses_points_into_the_descripto
     assert codes(refused) == [
         ("INVALID_EXTENSION", "/descriptors/dataset/extensions/birds/protocol")
     ]
+
+
+def read_as(store: Store, table: str, encoding: str) -> dict[str, Any]:
+    """The edit that has a text table's file read with another encoding."""
+    [release] = [label.manifest for label in store.labels("d")]
+    source = descriptors(store, release)[table].fields.source.model_dump(mode="json")
+    source["parse"]["encoding"] = encoding
+    return {"op": "set", "descriptor": table, "pointer": "/fields/source", "value": source}
+
+
+def surrogate(library_variant: Variant) -> Path:
+    """The library with a cell that utf-7 reads as a lone surrogate."""
+    reviews = (NEXT / "reviews.csv").read_bytes()
+    first = reviews.index(b"\n") + 1
+    last = reviews.index(b"\n", first)
+    cells = reviews[first:last].rsplit(b",", 1)[0] + b",+2AA-"
+    return library_variant(
+        source="library_next", files={"reviews.csv": reviews[:first] + cells + reviews[last:]}
+    )
+
+
+def test_a_change_to_an_encoding_that_reads_a_lone_surrogate_is_refused(
+    lifecycle: Lifecycle, library_variant: Variant, store: Store
+) -> None:
+    lifecycle.import_(surrogate(library_variant))
+    with pytest.raises(EditRefused) as refused:
+        curate(store, read_as(store, "reviews", "utf-7"))
+    assert [(str(r.code), r.path) for r in refused.value.refusals] == [
+        ("UNPARSEABLE_SOURCE", "/draft/reviews/fields/source/parse")
+    ]
+
+
+def test_a_re_import_of_a_file_that_is_read_as_a_lone_surrogate_is_refused(
+    lifecycle: Lifecycle, library_variant: Variant, store: Store
+) -> None:
+    lifecycle.import_(library_variant(source="library_next"))
+    curate(store, read_as(store, "reviews", "utf-7"))
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(surrogate(library_variant))
+    assert [code for code, _ in codes(refused)] == ["UNPARSEABLE_SOURCE"]
+    assert [label.label for label in store.labels("d")] == [1, 2]

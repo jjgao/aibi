@@ -85,20 +85,11 @@ class TypedTable:
     report: Mapping[str, ColumnReport]
 
 
-def build_table(
-    table: str,
-    parsed: Parsed,
-    layout: Sequence[str],
-    columns: Mapping[str, ColumnFields],
-) -> TypedTable:
-    """The typed table ``table`` from its parsed source, whose position ``i`` holds column
-    ``layout[i]``, and its columns' fields by column id. Raises ``TableError``."""
+def column_problems(layout: Sequence[str], columns: Mapping[str, ColumnFields]) -> list[Problem]:
+    """What is wrong with a table's columns whatever its cells: ``layout`` are the ids of its source
+    columns, in order, and ``columns`` its columns' fields by id. A build asks before it types a
+    cell, and a change of a release before it reads a source (``build.same_columns``)."""
     changed = RefusalCode.COLUMNS_CHANGED
-    if len(layout) != len(parsed.names):
-        message = (
-            text(f"The source has {len(parsed.names)} columns, and {len(layout)} are laid out"),
-        )
-        raise TableError([(changed, None, (), message)])
     problems: list[Problem] = []
     for name in layout:
         fields = columns.get(name)
@@ -118,7 +109,23 @@ def build_table(
             problems.append((changed, name, (), message))
         for code, where, message in derive.problems(fields, columns):
             problems.append((code, name, where, message))
-    if problems:
+    return problems
+
+
+def build_table(
+    table: str,
+    parsed: Parsed,
+    layout: Sequence[str],
+    columns: Mapping[str, ColumnFields],
+) -> TypedTable:
+    """The typed table ``table`` from its parsed source, whose position ``i`` holds column
+    ``layout[i]``, and its columns' fields by column id. Raises ``TableError``."""
+    if len(layout) != len(parsed.names):
+        message = (
+            text(f"The source has {len(parsed.names)} columns, and {len(layout)} are laid out"),
+        )
+        raise TableError([(RefusalCode.COLUMNS_CHANGED, None, (), message)])
+    if problems := column_problems(layout, columns):
         raise TableError(problems)
     cells: dict[str, tuple[Cell, ...]] = {}
     report: dict[str, ColumnReport] = {}
@@ -285,6 +292,7 @@ __all__ = [
     "TableSource",
     "TypedTable",
     "build_table",
+    "column_problems",
     "decode",
     "decode_cells",
     "encode",

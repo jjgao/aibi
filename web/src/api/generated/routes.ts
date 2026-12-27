@@ -135,6 +135,16 @@ export function session_changes(path: operations["session_changes"]["parameters"
     return route("session_changes", "GET", `/operator/datasets/${segment(path.dataset)}/session/changes${search([["draft", query.draft], ["state", query.state], ["start", query.start]])}`, path.dataset);
 }
 
+/** `GET /operator/datasets/{dataset}/session/descriptors` */
+export function session_descriptors(path: operations["session_descriptors"]["parameters"]["path"], query: NonNullable<operations["session_descriptors"]["parameters"]["query"]>): Route<"session_descriptors"> {
+    return route("session_descriptors", "GET", `/operator/datasets/${segment(path.dataset)}/session/descriptors${search([["draft", query.draft], ["after", query.after]])}`, path.dataset);
+}
+
+/** `GET /operator/datasets/{dataset}/session/descriptors/{descriptor}` */
+export function session_descriptor(path: operations["session_descriptor"]["parameters"]["path"], query: NonNullable<operations["session_descriptor"]["parameters"]["query"]>): Route<"session_descriptor"> {
+    return route("session_descriptor", "GET", `/operator/datasets/${segment(path.dataset)}/session/descriptors/${segment(path.descriptor)}${search([["draft", query.draft]])}`, path.dataset);
+}
+
 /** `POST /operator/datasets/{dataset}/session/discard` */
 export function discard(path: operations["discard"]["parameters"]["path"]): Route<"discard"> {
     return route("discard", "POST", `/operator/datasets/${segment(path.dataset)}/session/discard`, path.dataset);
@@ -143,6 +153,11 @@ export function discard(path: operations["discard"]["parameters"]["path"]): Rout
 /** `POST /operator/datasets/{dataset}/session/open` */
 export function open_session(path: operations["open_session"]["parameters"]["path"]): Route<"open_session"> {
     return route("open_session", "POST", `/operator/datasets/${segment(path.dataset)}/session/open`, path.dataset);
+}
+
+/** `POST /operator/datasets/{dataset}/session/preview` */
+export function edits_preview(path: operations["edits_preview"]["parameters"]["path"]): Route<"edits_preview"> {
+    return route("edits_preview", "POST", `/operator/datasets/${segment(path.dataset)}/session/preview`, path.dataset);
 }
 
 /** `GET /operator/datasets/{dataset}/session/proposals/{proposal}` */

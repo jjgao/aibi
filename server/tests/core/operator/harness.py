@@ -191,6 +191,11 @@ class Ran:
     err: str
 
 
+AIBI = f"aibi --server {BASE_URL} --operator '{ADA}'"
+"""How a command line that the CLI prints begins, with the operator that ``Cli`` gives and the
+server that is the default (``BASE_URL`` is the CLI's own, which a test holds)."""
+
+
 @dataclass
 class Cli:
     server: Server

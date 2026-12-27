@@ -290,20 +290,45 @@ def _read(value: object) -> SourceValue:
 # --- Reading a raw snapshot --------------------------------------------------------------------
 
 _LINE_END = re.compile(r"\r\n|\n|\r")
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def settings_problem(kind: Kind, settings: ParseSettings | None) -> Message | None:
+    """Why no source of ``kind`` can be read with ``settings``, whatever it holds: ``None`` where
+    one could. ``parse`` asks before it reads one, and a change of a release before it reads its
+    sources (``build.same_columns``)."""
+    if kind != "text":
+        if settings is None:
+            return None
+        return (output.text("Parse settings are for text files only"),)
+    if settings is None:
+        return (output.text("A text file is read with parse settings"),)
+    delimiter, quote = settings.delimiter, settings.quote
+    if delimiter == quote:
+        return (output.text("The delimiter and the quote are different characters"),)
+    if {delimiter, quote} & {"\r", "\n"}:
+        return (output.text("Neither the delimiter nor the quote is a line break"),)
+    try:
+        b"a".decode(settings.encoding)  # of no bytes, Python asks for no codec
+    except UnicodeDecodeError:
+        return None  # a text encoding, of which this is no text
+    except (LookupError, ValueError):  # a name with a null character is a ValueError
+        return (output.text("Not a text encoding: "), output.data(settings.encoding))
+    return None
 
 
 def parse(source: RawSource, settings: ParseSettings | None) -> Parsed:
     """The header names and rows of a raw snapshot; a text file is read with ``settings``.
 
-    Raises ``SourceError`` for a file that cannot be read with them (§13.2): see ``parse_text``.
+    Raises ``SourceError`` for a file that cannot be read with them (§13.2): see
+    ``settings_problem`` and ``parse_text``.
     """
-    if isinstance(source, TypedSource):
-        if settings is not None:
-            raise SourceError(output.text("Parse settings are for text files only"))
-        return Parsed(source.columns, source.rows)
-    if settings is None:
-        raise SourceError(output.text("A text file is read with parse settings"))
-    return parse_text(source.data, settings)
+    if isinstance(source, TextSource) and settings is not None:
+        return parse_text(source.data, settings)
+    if problem := settings_problem("text" if isinstance(source, TextSource) else "rows", settings):
+        raise SourceError(*problem)
+    assert isinstance(source, TypedSource)
+    return Parsed(source.columns, source.rows)
 
 
 def parse_text(data: bytes, settings: ParseSettings, *, max_cells: int | None = None) -> Parsed:
@@ -316,22 +341,17 @@ def parse_text(data: bytes, settings: ParseSettings, *, max_cells: int | None = 
     hold it; a quote inside an unquoted field (``x"y``) is part of it. A record with more or fewer
     fields than the header, a quoted field followed by anything but a delimiter or the end of
     the record, a field over 131,072 characters, or a file with no header row cannot be read,
-    and the error names the line. With ``utf-8`` a byte order mark is the start of the first
+    and the error names the line; so does a lone surrogate, which some codecs read and UTF-8
+    cannot carry. With ``utf-8`` a byte order mark is the start of the first
     field, as the bytes say; ``utf-8-sig`` reads past one. Given ``max_cells``, a file whose
     header and rows have more cells (columns times rows, at least one row) raises
     ``TooManyCells`` as soon as the parse passes it.
     """
+    if problem := settings_problem("text", settings):
+        raise SourceError(*problem)
     delimiter, quote = settings.delimiter, settings.quote
-    if delimiter == quote:
-        raise SourceError(output.text("The delimiter and the quote are different characters"))
-    if {delimiter, quote} & {"\r", "\n"}:
-        raise SourceError(output.text("Neither the delimiter nor the quote is a line break"))
     try:
         text = data.decode(settings.encoding)
-    except LookupError:
-        raise SourceError(
-            output.text("Not a text encoding: "), output.data(settings.encoding)
-        ) from None
     except UnicodeDecodeError as error:
         line = data.count(b"\n", 0, error.start) + 1
         raise SourceError(
@@ -341,6 +361,20 @@ def parse_text(data: bytes, settings: ParseSettings, *, max_cells: int | None = 
             output.data(error.reason),
             output.text(")"),
         ) from None
+    except UnicodeError as error:  # punycode's and idna's say no place
+        raise SourceError(
+            output.text("The bytes are not "),
+            output.data(settings.encoding),
+            output.text(" ("),
+            output.data(str(error)),
+            output.text(")"),
+        ) from None
+    if found := _SURROGATE.search(text):
+        line = text.count("\n", 0, found.start()) + 1
+        raise SourceError(
+            output.text(f"line {line}: a lone surrogate, which UTF-8 cannot carry, is read as "),
+            output.data(settings.encoding),
+        )
     start, skipped = 0, 0
     while skipped < settings.skip_rows:
         found = _LINE_END.search(text, start)
@@ -410,4 +444,5 @@ __all__ = [
     "long_cell",
     "parse",
     "parse_text",
+    "settings_problem",
 ]

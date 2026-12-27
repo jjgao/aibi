@@ -9,14 +9,17 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from aibi.core.importers.uploads import EXTENSIONS
+from aibi.core.operator.router import OPERATOR_BODIES
 from aibi.core.schema.export import SCHEMAS
 from aibi.core.schema.limits import MAX_CHANGE_EDITS
 from aibi.core.schema.loading import load_request
 from aibi.core.schema.operator import (
     UPLOAD_EXTENSIONS,
     ConnectionSource,
+    EditsPreviewRequest,
     Empty,
     EraseRequest,
     ImportRequest,
@@ -197,6 +200,46 @@ def test_stored_text_is_refused_for_the_configured_token_wherever_it_sits() -> N
     assert stored_secrets(named) == []
     other = ImportRequest.model_validate({"source": {"path": "/x"}, "name": f"token_{a_token()}"})
     assert stored_secrets(other, digest) == []
+
+
+@pytest.mark.parametrize(
+    "model",
+    [body.model for body in OPERATOR_BODIES if "edits" in body.model.model_fields],
+    ids=lambda model: model.__name__,
+)
+def test_every_request_that_takes_edits_is_refused_for_a_secret_in_one(
+    model: type[BaseModel],
+) -> None:
+    """Each request that has ``edits``, by the operator's routes: at the text of every operation
+    that has some, a value's member name too."""
+    given = {"draft": DRAFT, "handle": HANDLE, "expected": DRAFT}
+    at = {"descriptor": "t", "pointer": "/label"}
+    table = {"kind": "table", "id": "t", "label": HANDLE, "fields": {}}
+    edits = [
+        {"op": "set", **at, "value": f"see {HANDLE}"},
+        {"op": "set", **at, "value": {HANDLE: 1}, "evidence": HANDLE},
+        {"op": "confirm", "descriptor": "t", "evidence": HANDLE},
+        {"op": "put", "descriptor": table},
+        {"op": "put", "descriptor": {**table, "label": "T"}, "evidence": HANDLE},
+        {"op": "remove", **at},
+        {"op": "remove_descriptor", "descriptor": "t"},
+    ]
+    body = {name: given[name] for name in given if name in model.model_fields}
+    loaded = load_request(json.dumps({**body, "edits": edits}).encode(), model)
+    assert loaded.value is not None, loaded.refusals
+    assert [(refusal.code, refusal.path) for refusal in stored_secrets(loaded.value)] == [
+        ("INVALID_VALUE", "/edits/0/value"),
+        ("INVALID_VALUE", "/edits/1/evidence"),
+        ("INVALID_VALUE", "/edits/1/value/<secret>"),
+        ("INVALID_VALUE", "/edits/2/evidence"),
+        ("INVALID_VALUE", "/edits/3/descriptor/label"),
+        ("INVALID_VALUE", "/edits/4/evidence"),
+    ]
+
+
+def test_the_requests_that_take_edits_are_the_change_and_its_preview() -> None:
+    found = {body.model for body in OPERATOR_BODIES if "edits" in body.model.model_fields}
+    assert found == {SessionChange, EditsPreviewRequest}
 
 
 def test_an_erasure_key_is_1_to_16_scalars() -> None:

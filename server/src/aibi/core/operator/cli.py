@@ -36,6 +36,20 @@ so the server process stays the only writer of the store.
   hidden (``--gives-up TABLE``, ``--gives-up-disclosure``), and ``aibi import`` whether it starts
   anew (``--after-withdrawal``): the server refuses what is lost and not named, and the CLI never
   tries again with a flag by itself.
+- **What other edits would change** (``--preview`` on the six commands that make them, D471) is
+  printed the same way, after the edits in their order: of the draft ``--expected`` names, or else
+  of the one that is open now. It needs no handle and leaves the state file as it is. It ends with
+  the same command without ``--preview``, that expects that draft and that state (``--state``) and,
+  where the edits are read from a file, names them (``--edits-content``); or, where that line could
+  not give them again as they were (standard input is spent, or an argument is not printed as it
+  is), with what to give the command. A change request that holds an ``accept`` has no preview.
+- **A command line that is printed** says who asks which server, through one function
+  (``_command``): the server, the default one too, and the operator's name, always, and
+  ``--ca-bundle`` where it was given; since the line may be run where the environment gives others,
+  and would then ask another server or record another name (D471). Each word is quoted for a POSIX
+  shell and zsh. Where one of the three is not printed as it is, or holds a secret, no command line
+  is printed: the same function says in words which command it is and what of this one it takes.
+  The token and a handle are never in one.
 - **Sessions** (D267): ``$XDG_STATE_HOME/aibi/sessions.json`` (``~/.local/state`` by default),
   mode 0600 in a 0700 directory, written atomically, keeps each (server, dataset)'s handle and the
   last draft this CLI saw (``SessionState``). A change sends that draft as ``expected``, never one
@@ -62,11 +76,13 @@ import getpass
 import json
 import os
 import re
+import shlex
 import ssl
 import sys
 import tempfile
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import NoReturn, TextIO, cast
@@ -95,6 +111,7 @@ from aibi.core.schema.operator import (
     DraftChanged,
     DraftChanges,
     DraftNext,
+    EditsPreview,
     ErasedOut,
     HeldText,
     ImportPublished,
@@ -128,6 +145,10 @@ read from the process's own environment and not from the mapping the CLI is give
 of the same kind."""
 DEFAULT_SERVER = "http://127.0.0.1:8000"
 STATE_FORMAT = "aibi.cli-sessions/1"
+EDITING = ("change", "set", "confirm", "remove", "put", "remove-descriptor")
+"""The session commands that make edits, but ``accept``: each has a ``--preview`` (D471)."""
+FROM_A_FILE = ("change", "put")
+"""Those of them whose edits are not on the command line: they are read again when they are made."""
 
 _LINES = frozenset("\t\n")
 """What the visible form keeps raw and one line of output does not: a text from data makes no line
@@ -289,6 +310,69 @@ class SessionState:
 
 
 # --- The commands ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Asked:
+    """Who asks which server, as a command that is printed now repeats it."""
+
+    options: tuple[str, ...] = ()
+    hidden: tuple[str, ...] = ()
+    """The options, by name, whose value is not printed: no command line is, then."""
+
+
+_NOT_YET = _Asked()
+_ASKED: ContextVar[_Asked] = ContextVar("asked", default=_NOT_YET)
+"""What ``_command`` repeats, once the options are read."""
+
+
+def _word(word: str) -> str:
+    """``word`` as one word of a POSIX shell, and of zsh, which expands a bare word that begins with
+    ``=`` to the path of a command."""
+    quoted = shlex.quote(word)
+    return f"'{word}'" if quoted == word and word.startswith("=") else quoted
+
+
+def _asked(server: str, operator: str, ca_bundle: Path | None) -> _Asked:
+    """The options that say again who asks which server."""
+    given = (
+        ("--server", server),
+        ("--operator", operator),
+        ("--ca-bundle", None if ca_bundle is None else str(ca_bundle)),
+    )
+    options: list[str] = []
+    hidden: list[str] = []
+    for name, value in given:
+        if value is None:
+            continue
+        secret = holds_secret(value) or (name == "--server" and bool(httpx.URL(value).userinfo))
+        if secret or escaped(value) != value:
+            hidden.append(name)
+        elif value.startswith("-"):  # an option takes no separate value that looks like an option
+            options.append(_word(f"{name}={value}"))
+        else:
+            options += [name, _word(value)]
+    return _Asked(tuple(options), tuple(hidden))
+
+
+def _command(*words: str) -> str:
+    """The command line that runs ``aibi`` with ``words`` as this one was asked, or, where that
+    cannot be printed, what the command is, in words that no shell runs. Every command that the CLI
+    prints is made here."""
+    asked = _ASKED.get()
+    written = [escaped(_word(word)) for word in words]
+    if asked.hidden:
+        return (
+            f"(the command {' '.join(written)}, with the {' and the '.join(asked.hidden)} of this "
+            "one, not printed here)"
+        )
+    return " ".join(["aibi", *asked.options, *written])
+
+
+def _named_command(*words: str) -> str:
+    """``_command`` within a sentence."""
+    found = _command(*words)
+    return found if _ASKED.get().hidden else f"`{found}`"
 
 
 def _parser() -> _Parser:
@@ -460,6 +544,23 @@ def _parser() -> _Parser:
     )
     for name in ("set", "confirm", "put"):
         actions[name].add_argument("--evidence")
+    for name in EDITING:
+        actions[name].add_argument(
+            "--preview",
+            action="store_true",
+            help="print what the edits would change of the draft (the one --expected names, or "
+            "the one that is open now), and change nothing; it needs no handle",
+        )
+        actions[name].add_argument(
+            "--state",
+            help="the state that --preview showed: refused if the session is at another now",
+        )
+    for name in FROM_A_FILE:
+        actions[name].add_argument(
+            "--edits-content",
+            help="what --preview showed as the name of the edits: refused if the file holds "
+            "others now",
+        )
     return parser
 
 
@@ -595,6 +696,36 @@ class _Run:
             self.say(json_text(unbounded_json(answer.body)))
         else:
             self.say(*_preview(found))
+
+    def preview_edits(self, action: str) -> None:
+        """What the edits of ``action`` would change, of the draft given or of the one that is open
+        now (D471)."""
+        dataset = cast(str, self.args.dataset)
+        if self.args.state is not None or getattr(self.args, "edits_content", None) is not None:
+            raise Usage(
+                "--state and --edits-content name what a preview showed: give them to the change, "
+                "without --preview"
+            )
+        edits = self.edits(action)
+        if any(isinstance(edit, dict) and edit.get("op") == "accept" for edit in edits):
+            raise Usage(
+                "a change request that holds an accept has no preview: "
+                f"{_named_command('session', 'preview', dataset)}, given a proposal's number, "
+                "prints what accepting it would change"
+            )
+        draft = cast(str | None, self.args.expected)
+        session = None if draft is not None else self.open_session(dataset)
+        answer = self.client.preview_edits(
+            dataset, draft or cast(OpenSession, session).draft, edits
+        )
+        found = answer.value
+        read = (draft, found.session) if session is None else (session.draft, session.session)
+        if (found.draft, found.session) != read:
+            raise _Moved("the draft moved while the change was worked out; run it again")
+        if self.args.json:
+            self.say(json_text(unbounded_json(answer.body)))
+        else:
+            self.say(*_edits_preview(found, _again(self.args, action, found)))
 
     # --- Uploads and imports ---
 
@@ -759,6 +890,9 @@ class _Run:
         if action == "preview":
             self.preview()
             return DONE
+        if action in EDITING and self.args.preview:
+            self.preview_edits(action)
+            return DONE
         if action in ("open", "take-over"):
             call = self.client.open if action == "open" else self.client.take_over
             opened = call(dataset).value
@@ -782,9 +916,15 @@ class _Run:
                 self.answer(ended, _discarded)
                 self.state.forget(self.server, dataset)
             else:
-                state = self.args.state if action == "accept" else None
                 edits = self.edits(action)
-                changed = self.client.change(dataset, handle, expected, edits, state=state)
+                changed = self.client.change(
+                    dataset,
+                    handle,
+                    expected,
+                    edits,
+                    state=self.args.state,
+                    edits_content=getattr(self.args, "edits_content", None),
+                )
                 draft = self.answer(changed, _changed).draft
                 self.state.put(self.server, dataset, handle, draft)
         except Refused as refused:
@@ -945,7 +1085,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
     changes = [change for page in pages for change in page.changes]
     whole = {change.descriptor: change.happened for change in changes if change.pointer == ""}
     for change in changes:
-        lines += _change(change, _releases(first, change, whole.get(change.descriptor)), dataset)
+        releases = _releases(first, change, whole.get(change.descriptor))
+        lines += _change(change, releases, first.dataset)
     lines += [
         f"  a publish accepts proposal {item.id}: {escaped(item.descriptor)} "
         f"{_given(item.pointer) or _WHOLE}"
@@ -968,7 +1109,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
         actions, ends = ("publish", "discard"), "publish or discard"
     lines.append(f"  at state {first.state}; to {ends} the draft at this state:")
     return lines + [
-        f"    aibi session {action} {dataset} --state {first.state}" for action in actions
+        f"    {_command('session', action, first.dataset, '--state', first.state)}"
+        for action in actions
     ]
 
 
@@ -1091,8 +1233,10 @@ def _change(change: DraftChange, releases: Sequence[str], dataset: str) -> list[
         if side is not None
     ]
     if change.too_large is not None:
-        show = f"aibi show {dataset} {escaped(change.descriptor)} --release"
-        see = " and ".join(f"{show} {release}" for release in releases)
+        see = " and ".join(
+            _command("show", dataset, change.descriptor, "--release", release)
+            for release in releases
+        )
         elsewhere = (
             f"see {see}, which shows no tombstone"
             if see
@@ -1105,6 +1249,7 @@ def _change(change: DraftChange, releases: Sequence[str], dataset: str) -> list[
 def _preview(found: AcceptPreview) -> list[str]:
     """What accepting a proposal would change, in full: the server never gives a part of it."""
     dataset, proposal = escaped(found.dataset), found.proposal
+    named = ("--expected", found.draft, "--content", found.content, "--state", found.state)
     lines = [
         f"Accepting proposal {proposal.id} into the draft of {dataset}, session {found.session}: "
         f"{found.draft}",
@@ -1123,8 +1268,20 @@ def _preview(found: AcceptPreview) -> list[str]:
         if found.changes
         else "  the draft holds this already: accepting changes nothing of it"
     )
+    return [
+        *lines,
+        *_effect(found),
+        "  the data and the packs' validators are checked when it is accepted, which they may "
+        "still refuse:",
+        f"    {_command('session', 'accept', found.dataset, str(proposal.id), *named)}",
+    ]
+
+
+def _effect(found: AcceptPreview | EditsPreview) -> list[str]:
+    """What a change that was previewed would do: every member that two previews share."""
+    lines: list[str] = []
     for change in found.changes:
-        lines += _change(change, [], dataset)
+        lines += _change(change, [], found.dataset)
     for what, tables in (
         ("the cells are read again from their source", found.rebuilds),
         ("the statistics are counted again", found.statistics),
@@ -1151,13 +1308,62 @@ def _preview(found: AcceptPreview) -> list[str]:
         "again."
         for number in found.accepted_again
     ]
+    return lines
+
+
+def _edits_preview(found: EditsPreview, again: Sequence[str]) -> list[str]:
+    """What edits would change, in full, after the edits themselves; ``again`` are the lines that
+    say how to make them."""
+    dataset = escaped(found.dataset)
     return [
-        *lines,
-        "  the data and the packs' validators are checked when it is accepted, which they may "
+        f"Editing the draft of {dataset}, session {found.session}: {found.draft}",
+        f"  {len(found.edits)} edits, {found.edits_content}, at state {found.state}",
+        *(
+            f"  edit {number}: {json_text(edit, indent=None)}"
+            for number, edit in enumerate(found.edits, 1)
+        ),
+        f"  {len(found.changes)} changes of the draft"
+        if found.changes
+        else "  the draft stays as it is: the edits change nothing of it",
+        *_effect(found),
+        "  the data and the packs' validators are checked when the change is made, which they may "
         "still refuse:",
-        f"    aibi session accept {dataset} {proposal.id} --expected {found.draft} "
-        f"--content {found.content} --state {found.state}",
+        *again,
     ]
+
+
+def _again(args: argparse.Namespace, action: str, found: EditsPreview) -> list[str]:
+    """How to make the edits of ``action`` that were previewed: the command line that gives the same
+    ones, or, where no line that can be printed does, what to add to the one that was run."""
+    named = ["--expected", found.draft, "--state", found.state]
+    if action in FROM_A_FILE:
+        named += ["--edits-content", found.edits_content]
+    given = [str(args.file)] if action in FROM_A_FILE else [cast(str, args.descriptor)]
+    if action in ("set", "remove"):
+        given.append(args.pointer)
+    if action == "set" and args.value is not None:
+        given.append(args.value)
+    if action == "confirm":
+        given += args.pointers
+    options: list[str] = []
+    text = cast(str | None, getattr(args, "text", None))
+    evidence = cast(str | None, getattr(args, "evidence", None))
+    for name, value in (("text", text), ("evidence", evidence)):
+        if value is not None:
+            # An option takes no separate value that looks like an option.
+            options += [f"--{name}={value}"] if value.startswith("-") else [f"--{name}", value]
+    spent = action == "change" and args.file == STDIN
+    if spent or _ASKED.get().hidden or any(escaped(word) != word for word in (*given, *options)):
+        return [
+            "    the same command, with the same input, without --preview and with "
+            + " ".join(named)
+        ]
+    words = [args.dataset, *given]
+    if any(word.startswith("-") for word in given):
+        words = [*options, *named, "--", *words]
+    else:
+        words = [*words, *options, *named]
+    return [f"    {_command('session', action, *words)}"]
 
 
 def _uploaded(uploaded: Uploaded) -> list[str]:
@@ -1203,13 +1409,13 @@ def _given_up(tables: Sequence[str], *, disclosure: bool) -> list[str]:
     """What a re-import was asked to give up, which is what the release published lost (D472)."""
     lines: list[str] = []
     if tables:
-        lines.append(f"{_ASKED}: withhold_under_k of {', '.join(map(escaped, tables))}")
+        lines.append(f"{_GIVEN_UP}: withhold_under_k of {', '.join(map(escaped, tables))}")
     if disclosure:
-        lines.append(f"{_ASKED}: the dataset's disclosure setting")
+        lines.append(f"{_GIVEN_UP}: the dataset's disclosure setting")
     return lines
 
 
-_ASKED = "  given up, as asked"
+_GIVEN_UP = "  given up, as asked"
 
 
 def _text(name: str) -> str:
@@ -1262,6 +1468,7 @@ def _imported(published: ImportPublished, given_up: Sequence[str] = ()) -> list[
     every unconfirmed field first, so it can be short where this answer is whole."""
     dataset = escaped(published.dataset)
     lines = [f"Published {dataset} @{published.label} ({published.manifest})", *given_up]
+    queue = _named_command("queue", published.dataset, "--release", str(published.label))
     unlisted = published.changes_truncated or 0
     if changes := len(published.changes) + unlisted:
         lines.append(f"  {changes} changes carried or made by the re-import")
@@ -1270,8 +1477,8 @@ def _imported(published: ImportPublished, given_up: Sequence[str] = ()) -> list[
     unlisted = published.notes_truncated or 0
     if notes := len(published.notes) + unlisted:
         lines.append(
-            f"  {notes} notes in the import report (`aibi queue {dataset} --release "
-            f"{published.label}` lists them as far as its own bound allows)"
+            f"  {notes} notes in the import report ({queue} lists them as far as its own bound "
+            "allows)"
         )
     if unlisted:
         lines.append(_left_out(unlisted))
@@ -1352,7 +1559,8 @@ def _session_published(published: SessionPublishedOut) -> list[str]:
     ]
     if published.proposers is None:
         lines.append(
-            "  what the curation proposers did is not known: `aibi queue` lists the proposals"
+            "  what the curation proposers did is not known: "
+            f"{_named_command('queue', published.dataset)} lists the proposals"
         )
     return lines + _proposers_lines(published.proposers)
 
@@ -1422,9 +1630,11 @@ def main(
     err = sys.stderr if stderr is None else stderr
     source = sys.stdin if stdin is None else stdin
     token = _STREAMS.set((out, err))
+    asked = _ASKED.set(_NOT_YET)
     try:
         return _main(argv, client, environ, source, out, err, prompt)
     finally:
+        _ASKED.reset(asked)
         _STREAMS.reset(token)
 
 
@@ -1482,6 +1692,7 @@ def _main(
                 "an operator's name has 1 to 200 characters, without control or bidi formatting "
                 "characters, and holds no token or handle"
             )
+        _ASKED.set(_asked(server, operator, args.ca_bundle))
         secret = _token(environ, stdin, prompt)
         state = SessionState.of(environ)
         with contextlib.ExitStack() as stack:
@@ -1502,9 +1713,9 @@ def _main(
         for line in (line for refusal in conflict.refused.refusals for line in _refusal(refusal)):
             err.write(blank(line) + "\n")
         err.write(
-            "hint: the session was taken over, or changed elsewhere; `aibi changes "
-            f"{escaped(conflict.dataset)}` lists its current draft, and `aibi session take-over "
-            f"{escaped(conflict.dataset)}` continues from it\n"
+            "hint: the session was taken over, or changed elsewhere; "
+            f"{_named_command('changes', conflict.dataset)} lists its current draft, and "
+            f"{_named_command('session', 'take-over', conflict.dataset)} continues from it\n"
         )
         return REFUSED
     except Refused as refused:

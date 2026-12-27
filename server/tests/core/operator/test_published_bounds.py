@@ -25,7 +25,7 @@ from typing import Any
 import httpx
 import pytest
 from tests.core._segments import validated
-from tests.core.operator.harness import surveys_registry
+from tests.core.operator.harness import AIBI, surveys_registry
 
 from aibi.core.importers.run import Published
 from aibi.core.operator import cli, router
@@ -386,10 +386,10 @@ def test_a_wide_file_re_imported_with_other_headers_is_told_as_published(
     assert lines[3] == left_out(published["notes_truncated"])
 
 
-def notes_line(count: int, label: int) -> str:
+def notes_line(count: int, label: int, aibi: str = AIBI) -> str:
     return (
-        f"  {count} notes in the import report (`aibi queue d --release {label}` lists them as far "
-        "as its own bound allows)"
+        f"  {count} notes in the import report (`{aibi} queue d --release {label}` lists them as "
+        "far as its own bound allows)"
     )
 
 
@@ -494,7 +494,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     assert lines(whole) == [
         f"Published d @7 ({SHA})",
         "  3 changes carried or made by the re-import",
-        notes_line(2, 7),
+        notes_line(2, 7, "aibi"),
         read,
         *ran,
     ]
@@ -502,7 +502,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
         f"Published d @7 ({SHA})",
         "  23 changes carried or made by the re-import",
         left_out(20),
-        notes_line(12, 7),
+        notes_line(12, 7, "aibi"),
         left_out(10),
         read,
         ran[0],
