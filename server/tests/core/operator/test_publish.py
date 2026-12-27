@@ -169,11 +169,12 @@ def test_a_browser_s_publish_of_another_state_publishes_nothing(
 
 
 def test_no_other_route_takes_a_state_to_end_a_session_at() -> None:
-    """One that did would have to ask a browser for it too."""
+    """One that did would have to ask a browser for it too. A change takes one, where it accepts
+    what a preview showed (D466), and ends no session."""
     ending = {body.operation for body in OPERATOR_BODIES if issubclass(body.model, SessionEnd)}
     assert ending == {"publish", "discard"}
     stated = {body.operation for body in OPERATOR_BODIES if "state" in body.model.model_fields}
-    assert stated == ending
+    assert stated == ending | {"change"}
 
 
 # --- What the answer names ------------------------------------------------------------------------
