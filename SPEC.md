@@ -2601,9 +2601,10 @@ access that can read the token: such an agent acts as an operator.
   draft's manifest equals the latest published release's; **discard** ends the session without a
   release. Every change, takeover and ending is recorded in the audit trail with the operator's
   self-declared name (Q7).
-- **A write told to a person.** A write that a browser sent, an upload apart (D477), is told as
-  refused only on the server's answer to the one request that could have made it. Where it may have arrived more than once, what
-  became of it is told as not known, and the person reads the dataset again (D477).
+- **A write told to a person.** A write that a browser sent, an upload apart, is told as refused
+  only on the server's answer to the one request that could have made it, but for the limits that
+  D477 states. Where it may have arrived more than once, what became of it is told as not known,
+  and the person reads the dataset again (D477).
 
 ### 12.4 Stack
 
