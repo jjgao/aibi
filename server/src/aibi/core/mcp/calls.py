@@ -6,7 +6,11 @@ take the threads the operator router and the imports use; one client, keyed as t
 (``client_key``, D259), holds at most ``per_client`` of them (``client_tool_calls``), so that one
 client's calls cannot take every place from the others. A call holds its place until its
 function returns in its thread, not until it is answered, so that calls answered past their
-limit cannot pile up threads: at most ``concurrent`` run at any time. Each call has one
+limit cannot pile up threads: at most ``concurrent`` run at any time. The transport's writing of
+the answer or of its refusals (``Calls.tool``'s ``write``) is part of the call, in its thread, in
+its place and within its limit, so that an answer of any size keeps no other request waiting on
+the event loop (D478). What ``run`` itself refuses is one refusal of fixed words, which
+the transport writes where it is. Each call has one
 wall-clock limit, ``TOOL_SECONDS``, from when its body was received, waiting and the transport's
 own reading of the body included (``ends``): one that gets no place within it is answered
 ``LIMIT_EXCEEDED`` naming ``client_tool_calls`` or ``tool_calls``, and one that gets a place but
@@ -265,19 +269,32 @@ class Calls:
                 place.give_back()
         return cast(T, found)
 
-    async def tool(
-        self, tool: Tool, body: bytes, client: str, *, ends: float | None = None
-    ) -> Output | list[Refusal]:
-        """The tool's answer to a body from ``client``, the connection's address, due by ``ends``
-        (``tool_seconds`` from now by default)."""
+    async def tool[T](
+        self,
+        tool: Tool,
+        body: bytes | Callable[[], bytes | Refusal],
+        client: str,
+        write: Callable[[Output | list[Refusal]], T],
+        *,
+        ends: float | None = None,
+    ) -> T | list[Refusal]:
+        """What ``write`` makes, in the call's thread, of the tool's answer to a body from
+        ``client``, the connection's address, or of its refusals; or the one refusal of a call that
+        was not run to its end (``run``). A body that is still to be written is, in that thread, or
+        refused there. Due by ``ends`` (``tool_seconds`` from now by default)."""
         rate = self.proposals if tool.name == "propose_descriptor" else None
         if rate is not None and rate.take(client) is not None:
             message = "Too many proposals from this client; try again later"
             return _limit(PROPOSAL_REQUESTS, rate.per_minute, message)
         key = self.client_key(client)
-        return await self.run(
-            partial(call, self.catalog, tool, body, client=key), client=client, ends=ends
-        )
+
+        def written() -> T:
+            given = body if isinstance(body, bytes) else body()
+            if isinstance(given, Refusal):
+                return write([given])
+            return write(call(self.catalog, tool, given, client=key))
+
+        return await self.run(written, client=client, ends=ends)
 
 
 __all__ = [

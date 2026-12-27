@@ -20,6 +20,12 @@ closed:
   dropped, so that a formatter writes the blanked text rather than formatting the exception
   anew: an exception's message may quote a request.
 
+A record is filtered where it is made, an access line's on the event loop, and what blanking costs
+grows with the text, whose length a request can choose. So each text, an access line's argument, a
+message, an exception's or a stack's, is cut to ``LOGGED`` characters before it is blanked, its
+start and its end kept around ``CUT`` (``shortened``, D478): the word or path segment a cut falls in
+is left out whole, so that no part of a secret is written that its other part would have blanked.
+
 ``install`` puts the filter on the loggers that write lines of requests (``uvicorn.access``,
 ``uvicorn.error``, ``aibi`` and every ``aibi`` logger that logs), on the root logger, and on the
 MCP SDK's loggers (``MCP_LOGGERS``), since the SDK logs what fails its validation, a message's
@@ -46,6 +52,7 @@ the traceback and the source lines of the call that made it, none of them filter
 import contextlib
 import logging
 import logging.config
+import re
 from typing import Any, TextIO, cast
 
 from aibi.core.operator.auth import blank_path
@@ -81,12 +88,40 @@ FORMAT_FAILED = "a log record that could not be formatted"
 """What the filter writes for a record that does not format and whose message is not a plain
 ``str``."""
 
+LOGGED = 16 * 1024
+"""The characters of one text of a record that are logged."""
+CUT = " [cut] "
+"""What stands for the characters left out of a longer one."""
+
 _FORMATTER = logging.Formatter()
+_ENDS = re.compile(r"[ \n/]")
+"""What ends a word or a path segment, as ``blank_words`` and ``blank_path`` split them."""
+
+
+def shortened(text: str) -> str:
+    """``text``, or, past ``LOGGED`` characters, as many of its first and of its last whole words
+    and path segments as have half of them each (module docstring)."""
+    if len(text) <= LOGGED:
+        return text
+    half = LOGGED // 2
+    start, end = text[:half], text[-half:]
+    first = _ENDS.search(end)
+    last = max(start.rfind(found) for found in " \n/")
+    return start[: last + 1] + CUT + ("" if first is None else end[first.start() :])
 
 
 def blank_words(text: str) -> str:
-    """``text`` with each word, and each path segment in it, that holds a token's or a handle's
-    shape, as written or percent-decoded, blanked."""
+    """``text``, ``shortened``, with each word, and each path segment in it, that holds a token's or
+    a handle's shape, as written or percent-decoded, blanked."""
+    return _blanked(shortened(text))
+
+
+def logged_path(path: str) -> str:
+    """A request's path as it is logged: without its query string, ``shortened`` and blanked."""
+    return blank_path(shortened(path.partition("?")[0]))
+
+
+def _blanked(text: str) -> str:
     return "\n".join(
         " ".join(blank_path(word) for word in line.split(" ")) for line in text.split("\n")
     )
@@ -106,7 +141,7 @@ def _text(value: object) -> str | None:
 def _access_argument(index: int, argument: object) -> object:
     try:
         if index == 2 and isinstance(argument, str):
-            return blank_path(argument.partition("?")[0])
+            return logged_path(argument)
         if isinstance(argument, str):
             return blank_words(argument)
         if isinstance(argument, int) and not isinstance(argument, bool):
@@ -127,7 +162,7 @@ def _clean(record: logging.LogRecord) -> bool:
         raise
     except Exception:  # whatever the message, its arguments or their ``__str__`` raise
         return False
-    return blank_words(written) == written
+    return _blanked(written) == written  # its arguments are shortened already
 
 
 def _formatted(record: logging.LogRecord) -> str:
@@ -278,8 +313,10 @@ def logging_config(base: dict[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "ACCESS",
+    "CUT",
     "FILTER",
     "FORMAT_FAILED",
+    "LOGGED",
     "LOGGERS",
     "MCP_LOGGERS",
     "NOT_WRITTEN",
@@ -291,6 +328,8 @@ __all__ = [
     "blank_words",
     "install",
     "install_handler",
+    "logged_path",
     "logging_config",
     "quiet_class",
+    "shortened",
 ]
