@@ -140,7 +140,7 @@ export const SAID = {
   "removes-some": "This takes something out of the draft. What it takes out is listed first.",
   "curation-replaced": "its value stays; who stated it, when and on what evidence is replaced",
   "curation-given": "its value stays; it has no curation entry now, and is given one",
-  "holds-it": "The draft holds this already, so nothing in it changes.",
+  "holds-it": "The draft holds this already: no descriptor of it changes.",
   "evidence-not-written": "The accept writes neither the proposal's evidence nor its proposer into the draft.",
   rebuilds: "The cells of these tables are read again from their source. Their values, missing cells and statistics may change:",
   "no-rebuilds": "The cells of no table are read again.",

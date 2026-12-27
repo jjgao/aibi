@@ -95,7 +95,7 @@ const MUST = {
     "evidence-not-written": ["The accept writes neither the proposal's evidence nor its proposer into the draft."],
     // The next four are D466's lists and flags: each pair, where it names something and where it does not.
     "removes-some": ["This takes something out of the draft.", "What it takes out is listed first."],
-    "holds-it": ["The draft holds this already, so nothing in it changes."],
+    "holds-it": ["The draft holds this already: no descriptor of it changes."],
     rebuilds: ["The cells of these tables are read again from their source.", "Their values, missing cells and statistics may change:"],
     "no-rebuilds": ["The cells of no table are read again."],
     "counts-again": ["The statistics of these tables are counted again, and which columns show their values may change:"],

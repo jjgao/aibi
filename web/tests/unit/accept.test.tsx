@@ -242,7 +242,7 @@ describe("the place of an accept", () => {
     const page = server();
     const { shown } = await atAccept(page, { preview: () => reply(200, JSON.stringify(previewOf({ changes: [] }))) });
     const text = said(shown.container);
-    for (const part of ["The draft holds this already, so nothing in it changes.", "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.", "The cells of no table are read again.", "The statistics of no other table are counted again.", "The import report does not change.", "Nothing else of the draft changes.", "The draft holds the ones it holds now, and no other."]) {
+    for (const part of ["The draft holds this already: no descriptor of it changes.", "The proposal is marked accepted only if the session is published, which needs a draft that differs from its release.", "The cells of no table are read again.", "The statistics of no other table are counted again.", "The import report does not change.", "Nothing else of the draft changes.", "The draft holds the ones it holds now, and no other."]) {
       expect(text, part).toContain(bare(part));
     }
     expect(text).not.toContain(bare("recorded as asserted"));
@@ -287,6 +287,9 @@ describe("the place of an accept", () => {
       [409, "CONFLICT"],
       [404, "UNKNOWN_PROPOSAL"],
       [422, "INVALID_VALUE"],
+      // Only a 503 says that the one place for a preview is taken.
+      [429, "LIMIT_EXCEEDED"],
+      [500, "INTERNAL_ERROR"],
     ] as const) {
       given.preview = () => reply(status, refusal(code));
       await press(shown.container, "Read again");

@@ -390,6 +390,29 @@ describe("the bounds", () => {
     expect(wholeText(boxText("a".repeat(1_000_000)))).toBe(null);
     expect(wholeText(boxText("\u{1f600}".repeat(65_537)))).toBe(null);
   });
+
+  it("1,000 tabs in a row, wherever they stand, and no more; tabs apart, line feeds and spaces have the text's bound alone (D467)", () => {
+    const run = (count: number): string => "\t".repeat(count);
+    for (const [at, put] of [
+      ["alone", (tabs: string) => tabs],
+      ["at the start", (tabs: string) => `${tabs}x`],
+      ["at the end", (tabs: string) => `x${tabs}`],
+      ["after a shorter run", (tabs: string) => `${run(500)}x${tabs}\n${run(500)}`],
+    ] as const) {
+      expect([wholeText(boxText(put(run(1000)))) === null, wholeText(boxText(put(run(1001)))) === null], at).toEqual([false, true]);
+      for (const [where, json] of [
+        ["a value", (text: string) => JSON.stringify([1, { a: text }])],
+        ["a key", (text: string) => JSON.stringify([1, { [text]: 1 }])],
+      ] as const) {
+        expect([wholeJson(box(json(put(run(1000))))) === null, wholeJson(box(json(put(run(1001))))) === null], `${at}, ${where}`).toEqual([false, true]);
+      }
+    }
+    // Two texts side by side are two runs.
+    expect(wholeJson(box(JSON.stringify([run(1000), run(1000)])))).not.toBe(null);
+    for (const text of [`${run(1000)}x`.repeat(60), "\n".repeat(60_000), " ".repeat(60_000)]) {
+      expect(wholeText(boxText(text))).not.toBe(null);
+    }
+  });
 });
 
 describe("a long one stands in a box that scrolls", () => {

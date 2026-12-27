@@ -65,7 +65,7 @@
  * - **`Whole`** (D464): a text or a JSON value that is shown whole or not at all: what a write would
  *   assert, replace or remove. `wholeText` and `wholeJson` (`writes.ts`'s alone) measure first and give
  *   `null` over a bound (`WHOLE_NODES`, `WHOLE_LEVELS`, `WHOLE_POINTS`: whatever value the server takes in
- *   a proposal is within them), and `wholeName` (`curator.ts`'s alone) makes one of the operator's own name.
+ *   a proposal is within them; and `WHOLE_TABS`, which one of tabs alone can pass), and `wholeName` (`curator.ts`'s alone) makes one of the operator's own name.
  *   It is the one exception to R01's, R98's and D312's cuts. `shownWhole` gives the layout the tree with
  *   no rest in it, and `sizeOf` its size to `format.tsx`.
  * - **`idOfAddress(raw)`** (D428): the one door for a dataset id from the address (a hash route's
@@ -448,6 +448,11 @@ export type WholeShown =
  * outside a box: a text of line feeds alone is as high as it has them, however few its characters are. */
 export const WHOLE_FEEDS = 40;
 
+/** The most tabs that may stand in a row in a text or a key shown whole (D467): what a browser spends on such a
+ * run grows with its square (Chromium, 320 px: 10,000 a quarter of a second, 60,000 six), and with anything
+ * between them it does not. */
+const WHOLE_TABS = 1_000;
+
 /** The words of a refused construction of a whole value: fixed. */
 export const FORGED_WHOLE = "A whole value is made by its measure alone (D464).";
 
@@ -497,13 +502,15 @@ interface Measure {
   escaped: boolean;
 }
 
-/** Count a text's code points and its line feeds: whether the whole is still within its bound. */
+const TOO_MANY_TABS = "\t".repeat(WHOLE_TABS + 1);
+
+/** Count a text's code points and its line feeds: whether the whole is still within its bounds. */
 function pointed(text: ServerText, measure: Measure): boolean {
   const raw = readText(text);
   // Two code units a code point at most: a longer text is over without counting it.
   measure.points += raw.length > 2 * WHOLE_POINTS ? raw.length : Array.from(raw).length;
   measure.feeds += raw.split("\n").length - 1;
-  if (measure.points > WHOLE_POINTS) {
+  if (measure.points > WHOLE_POINTS || raw.includes(TOO_MANY_TABS)) {
     return false;
   }
   measure.escaped ||= escapesExactly(raw);

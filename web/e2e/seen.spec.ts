@@ -306,6 +306,8 @@ async function asked(page: Page, origin: string, over: Readonly<Record<string, u
 }
 
 test("two runs of blanks of other lengths never look alike, past the edge of the page too (D467)", async ({ page, origin, watcher }) => {
+  // Thirty-two readings of a queue, each of which unlocks the page.
+  test.setTimeout(120_000);
   expectOperator(watcher, origin, [], Object.values(PATHS));
   const runs = [" ".repeat(2), " ".repeat(3), " ".repeat(80), " ".repeat(120), " ".repeat(300), " ".repeat(600), "\t".repeat(200), "\t".repeat(300)];
   const alike = async (put: (run: string) => string): Promise<string[]> => {
