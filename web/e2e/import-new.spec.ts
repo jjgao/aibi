@@ -237,10 +237,13 @@ test("a dataset whose every release was withdrawn since the list was read: the s
   const published = await api(request, "POST", `${other}/import`, { headers: headers(), data: { source: { upload } } });
   const { manifest } = (await published.json()) as { manifest: string };
   expect((await api(request, "POST", `${other}/withdraw`, { headers: headers(), data: { release: manifest } })).status()).toBe(200);
-  const answered = page.waitForResponse((response) => response.url().endsWith(made));
-  await button(page, SEND).click();
-  const { refusals } = (await (await answered).json()) as { refusals: { code: string; path: string; message: { text?: string }[] }[] };
+  // The words the page has to show, from the same import asked of the server directly: the browser may have let go of
+  // the body of its own answer by the time a test asks for it.
+  const refused = await api(request, "POST", `${other}/import`, { headers: headers(), data: { source: { upload } } });
+  expect(refused.status()).toBe(409);
+  const { refusals } = (await refused.json()) as { refusals: { code: string; path: string; message: { text?: string }[] }[] };
   expect(refusals.map(({ code, path }) => [code, path])).toEqual([["PROTECTION_LOST", "/after_withdrawal"]]);
+  await button(page, SEND).click();
   await expect(fate(page)).toContainText("The server refused this import");
   await expect(fate(page)).toContainText(refusals[0]?.message[0]?.text?.trim() ?? "no words");
   await expect(fate(page)).not.toContainText(DONE);
