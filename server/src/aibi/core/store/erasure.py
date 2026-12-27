@@ -182,7 +182,9 @@ def erase(
     release holds is redacted from the app DB alone, rather than refused, if the dataset has a
     withdrawn release. Raises ``StoreRefused``. It first waits for the store's housekeeping
     thread (``Store.housekept``), so that the pins tool calls released before it began count as
-    released, as their releases would otherwise count them (D300).
+    released, as their releases would otherwise count them (D300). Where that thread could not be
+    started it waits for none: a pin not yet dropped holds the redaction off, and the answer
+    says it has not run (``redacted``).
 
     ``uploads`` is asked for the dataset's own upload area alone: a dataset imported by path from
     elsewhere, another dataset's uploads included, keeps its source file."""
