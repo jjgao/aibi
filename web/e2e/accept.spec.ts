@@ -464,11 +464,10 @@ test("an accept of more than one confirmation shows is not offered, and the way 
   await expect(sendAccept(page)).toHaveCount(0);
   const commands = await commandsOf(place(page));
   expect(commands).toEqual(["aibi session take-over", "aibi session preview", "aibi session accept"]);
-  const [take, preview, accept] = commands.map((command) => command.split(" ").slice(1));
+  const [take, preview] = commands.map((command) => command.split(" ").slice(1));
   line.run([...(take ?? []), DATASET]);
-  const printed = line.run([...(preview ?? []), DATASET, String(id)]).trimEnd().split("\n").at(-1)?.trim() ?? "";
-  expect(printed.startsWith(`aibi ${(accept ?? []).join(" ")} ${DATASET} ${String(id)} --expected sha256:`), printed).toBe(true);
-  line.run(printed.split(" ").slice(1));
+  const printed = line.run([...(preview ?? []), DATASET, String(id)]);
+  line.run(line.ending(printed, `${commands[2] ?? ""} ${DATASET} ${String(id)} --expected`));
   expect((await heldBy(request, origin)).accepted).toEqual([id]);
   watcher.clean();
 });

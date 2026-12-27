@@ -745,6 +745,13 @@ def needed(desk: Desk) -> int:
     return number
 
 
+def read_with(desk: Desk, delimiter: str | None) -> Json:
+    """The members' source, a text file, read with another delimiter, or without settings."""
+    source = desk.body("members")["fields"]["source"]
+    parse = source.pop("parse")
+    return source if delimiter is None else {**source, "parse": {**parse, "delimiter": delimiter}}
+
+
 NEW_COLUMN: Json = {
     "kind": "column",
     "id": "books.shelf",
@@ -753,6 +760,23 @@ NEW_COLUMN: Json = {
 }
 NEW_TABLE: Json = {"kind": "table", "id": "shelves", "label": "Shelves", "fields": {}}
 REFUSED: dict[str, tuple[Callable[[Desk], int], str, str | None]] = {
+    "a column the source has not": (
+        lambda desk: row(desk, descriptor="books.shelf", value=NEW_COLUMN),
+        "COLUMNS_CHANGED",
+        "/draft/books.shelf",
+    ),
+    "a derived column's own datatype": (
+        lambda desk: row(
+            desk, descriptor="loans.overdue", pointer="/fields/datatype", value="string"
+        ),
+        "INVALID_VALUE",
+        "/draft/loans.overdue/fields/datatype",
+    ),
+    "the units a derivation reads": (
+        lambda desk: row(desk, descriptor="members.age", pointer="/fields/units", remove=True),
+        "UNITS_UNCONVERTIBLE",
+        "/draft/members.age_months/fields/derived/input",
+    ),
     "never made": (lambda desk: 999, "UNKNOWN_PROPOSAL", None),
     "rejected": (rejected, "UNKNOWN_PROPOSAL", None),
     "accepted in the draft": (in_the_draft, "UNKNOWN_PROPOSAL", None),
@@ -795,6 +819,20 @@ REFUSED: dict[str, tuple[Callable[[Desk], int], str, str | None]] = {
         lambda desk: row(desk, descriptor="shelves", value=NEW_TABLE),
         "COLUMNS_CHANGED",
         "/draft/shelves",
+    ),
+    "a text file's parse settings taken away": (
+        lambda desk: row(
+            desk, descriptor="members", pointer="/fields/source", value=read_with(desk, None)
+        ),
+        "UNPARSEABLE_SOURCE",
+        "/draft/members",
+    ),
+    "a delimiter that is the quote": (
+        lambda desk: row(
+            desk, descriptor="members", pointer="/fields/source", value=read_with(desk, '"')
+        ),
+        "UNPARSEABLE_SOURCE",
+        "/draft/members/fields/source/parse",
     ),
     "a table's removal": (
         lambda desk: row(desk, descriptor="books", remove=True),
@@ -929,20 +967,18 @@ def test_the_packs_now_installed_are_asked(opens: Opens) -> None:
     assert shown
 
 
-@pytest.mark.parametrize(
-    "proposed",
-    [
-        {"descriptor": "loans", "pointer": "/fields/primary_key", "value": ["member_id"]},
-        {"descriptor": "books.shelf", "value": NEW_COLUMN},
-    ],
-    ids=["the gate, on two loans of one member", "the source, which has no such column"],
-)
-def test_what_needs_the_data_is_shown_and_may_still_be_refused(
-    opens: Opens, proposed: Json
-) -> None:
+@pytest.mark.parametrize("by", ["the gate, on two loans of one member", "the source's header"])
+def test_what_needs_the_data_is_shown_and_may_still_be_refused(opens: Opens, by: str) -> None:
     """The stated limit: the build and the gate read the tables, which a preview does not."""
     desk = opens()
-    number = row(desk, **proposed)
+    given: Json = {"descriptor": "loans", "pointer": "/fields/primary_key", "value": ["member_id"]}
+    if by == "the source's header":
+        given = {
+            "descriptor": "members",
+            "pointer": "/fields/source",
+            "value": read_with(desk, ";"),
+        }
+    number = row(desk, **given)
     assert desk.preview(number).changes
     before = desk.draft
     assert refused(lambda: desk.change(accept(number)))

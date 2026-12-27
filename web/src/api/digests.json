@@ -2,6 +2,7 @@
   "why": "A digest an operator's request takes, which its page took from a response: the draft a session was shown at, the state the draft's changes were listed at, the content a proposal was shown with, what named the edits that were shown, and the release that was shown as the latest.",
   "positions": [
     "Accept.content",
+    "EditsPreviewRequest.draft",
     "OpenRequest.release",
     "ReimportRequest.expected",
     "SessionChange.edits_content",
@@ -20,6 +21,7 @@
       "path": "",
       "read": "content"
     },
+    "EditsPreviewRequest.draft": null,
     "OpenRequest.release": {
       "operation": "dataset_state",
       "path": "labels[]",
@@ -65,6 +67,7 @@
     "query:state": null
   },
   "until": {
+    "EditsPreviewRequest.draft": "a screen edits a draft (M5.5): the held session's draft (D471)",
     "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"

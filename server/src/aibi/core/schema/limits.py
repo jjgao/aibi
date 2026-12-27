@@ -239,7 +239,8 @@ QUEUE_ITEMS = "queue_items"
 QUEUE_BYTES = "queue_bytes"
 """Bytes of the items of one curation queue, in JSON (D250)."""
 CHANGES_BYTES = "changes_bytes"
-"""Bytes of the answer that says what accepting one proposal changes, in JSON (D466)."""
+"""Bytes of an answer that is given whole or not at all, in JSON: what accepting a proposal would
+change (D466), what edits would, and one descriptor of a draft (D471)."""
 EXTENSION_STEPS = "extension_steps"
 """Steps of evaluating one extension object against its pack's schema (D247)."""
 PACK_LEAVES = "pack_leaves"
@@ -272,12 +273,14 @@ MAX_QUEUE_BYTES = 8 * 2**20
 """Bytes of a curation queue's items in JSON: four descriptors of ``descriptor_bytes``, or about a
 hundred proposals of ``MAX_PROPOSAL_BYTES`` with their evidence (D250)."""
 MAX_CHANGES_ITEMS = 5_000
-"""Items of one page of a draft's changes: changes, then accepted proposals (D463)."""
+"""Items of one page of a draft's changes: changes, then accepted proposals (D463); or of its
+descriptors (D471)."""
 MAX_CHANGES_BYTES = 6 * 2**20
 """Bytes of one page of a draft's changes in JSON, its table ids included, less than the 8 MiB the
 web client reads; a page holds one item at least, and a change larger than this alone is sent
-without its values, with its size (D463). What accepting one proposal changes has no pages, and an
-answer of more bytes than these is refused (D466)."""
+without its values, with its size (D463). A page of a draft's descriptors has the same two bounds
+(D471). A preview of a change, and one descriptor of a draft, have no pages, and an answer of more
+bytes than these is refused (D466, D471)."""
 MAX_PUBLISHED_BYTES = 6 * 2**20
 """Bytes of the whole answer of an import or a re-import, as it is sent, less than the 8 MiB the web
 client reads (D470). The shares below and ``MAX_QUEUE_ITEMS`` items of each list keep it: they leave
@@ -315,8 +318,8 @@ TOKEN_FAILURES = "token_failures"
 CONCURRENT_IMPORTS = "concurrent_imports"
 """Uploads, imports, re-imports and erasures that run at once in the server (D266)."""
 CONCURRENT_PREVIEWS = "concurrent_previews"
-"""Previews of what accepting a proposal would change that are worked out at once in the server
-(D466)."""
+"""Previews of what an accept or other edits would change that are worked out at once in the server
+(D466, D471)."""
 MAX_CONCURRENT_PREVIEWS = 1
 """One: a preview runs the packs' schemas, seconds of a processor, for a read that holds no slot."""
 UPLOAD_IDLE_SECONDS = "upload_idle_seconds"

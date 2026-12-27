@@ -10,10 +10,12 @@ import pytest
 from starlette.types import Message, Receive, Scope, Send
 from starlette.websockets import WebSocketDisconnect
 
+from aibi.core.api import protection
 from aibi.core.api.app import create_app
 from aibi.core.api.errors import refusal
 from aibi.core.api.protection import Policy, RequestProtection, _Refused, _Seen
 from aibi.core.api.serve import services_of
+from aibi.core.operator.auth import new_token
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.schema.refusals import RefusalCode
 
@@ -281,6 +283,28 @@ def test_no_failure_of_any_client_refuses_the_valid_token(make_app: MakeApp) -> 
     assert codes(built.client.get("/operator/datasets")) == ["LIMIT_EXCEEDED"]
     for _ in range(3):
         assert built.client.get("/operator/datasets", headers=built.headers()).status_code == 200
+
+
+def test_a_request_without_the_token_is_told_so_before_its_target_and_cookies_are_searched(
+    built: Built, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searched: list[bytes] = []
+    real = protection.holds_token
+
+    def spy(value: bytes, digest: bytes | None = None) -> bool:
+        searched.append(value)
+        return real(value, digest)
+
+    monkeypatch.setattr(protection, "holds_token", spy)
+    for given in ({}, {"Authorization": f"Bearer {new_token()}"}, {"Authorization": "x"}):
+        headers = {**built.headers(), "Cookie": "a=b"}
+        del headers["Authorization"]
+        refused = built.client.get("/operator/datasets?a=b", headers={**headers, **given})
+        assert refused.status_code == 401
+    assert not searched
+    headers = {**built.headers(), "Cookie": "a=b"}
+    assert built.client.get("/operator/datasets?a=b", headers=headers).status_code == 200
+    assert searched == [b"/operator/datasets?a=b", b"a=b"]
 
 
 def test_requests_without_the_token_take_nothing_from_the_operator_bucket(

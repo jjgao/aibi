@@ -56,6 +56,7 @@ def test_uvicorn_trusts_no_forwarded_header_and_names_no_server(tmp_path: Path) 
     assert built.proxy_headers is False
     assert built.server_header is False
     assert built.limit_concurrency == 7
+    assert built.backlog == 64
     assert built.ssl_certfile is None
     assert built.ssl_keyfile is None
     assert built.timeout_graceful_shutdown == 30
@@ -642,7 +643,7 @@ def test_check_and_serve_say_that_count_cohort_is_disabled_without_query_workers
     monkeypatch.setattr(worker, "_resident", lambda pid: None)
     code, out, _ = run_main("check", "--config", str(path))
     assert (code, f"query workers: none; {serve.NO_WORKERS}\n" in out) == (0, True)
-    monkeypatch.setattr(serve.uvicorn, "Server", _Stopped)
+    monkeypatch.setattr(serve, "Server", _Stopped)
     err = io.StringIO()
     assert run(config_of(tmp_path), stderr=err) == 0
     assert err.getvalue() == f"aibi-server: {serve.NO_WORKERS}\n"
@@ -687,7 +688,7 @@ def test_the_server_bounds_the_result_cache_as_configured_and_purges_under_its_f
         return purge(self, floor)
 
     monkeypatch.setattr(ResultCache, "purge", purged)
-    monkeypatch.setattr(serve.uvicorn, "Server", _Stopped)
+    monkeypatch.setattr(serve, "Server", _Stopped)
     written = config_of(tmp_path).model_dump(mode="json")
     written |= {"cache": {"result_bytes": 0}, "disclosure": {"min_cell_count_floor": 7}}
     config = ServerConfig.model_validate(written, context={BASE: tmp_path})

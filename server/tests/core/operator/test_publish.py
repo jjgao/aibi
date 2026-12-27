@@ -28,7 +28,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.types import Receive, Scope, Send
-from tests.core.operator.harness import surveys_registry
+from tests.core.operator.harness import AIBI, surveys_registry
 
 from aibi.core.api.errors import install
 from aibi.core.classify import CLASSIFIED_KEY, Classified
@@ -327,7 +327,7 @@ def test_the_cli_says_that_what_the_proposers_did_is_not_known(
     session, label, manifest = published(server)
     assert ran.out.splitlines() == [
         f"Published d @{label} ({manifest}), session {session}",
-        "  what the curation proposers did is not known: `aibi queue` lists the proposals",
+        f"  what the curation proposers did is not known: `{AIBI} queue d` lists the proposals",
     ]
 
 

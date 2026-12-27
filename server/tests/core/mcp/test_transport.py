@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+import typing
 from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
@@ -14,7 +15,10 @@ from typing import Any
 
 import anyio
 import httpx
+import mcp.types as types
 import pytest
+from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
+from pydantic import ValidationError
 
 from aibi.core.api.errors import status_of
 from aibi.core.catalog.service import DEADLINE, Deadline
@@ -668,25 +672,39 @@ def test_a_small_message_is_read_without_a_place_while_every_place_is_taken() ->
     assert took < 1
 
 
-def test_the_envelope_check_and_the_call_share_one_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+LISTED = {"jsonrpc": "2.0", "id": 1, "method": "resources/list", "params": {}}
+READING = {**LISTED, "method": "resources/read", "params": {"uri": "aibi://concept/x"}}
+
+
+@pytest.mark.parametrize("message", [_call(1), LISTED, READING], ids=lambda m: m["method"])
+def test_the_envelope_check_and_the_call_share_one_limit(
+    monkeypatch: pytest.MonkeyPatch, message: dict[str, Any]
+) -> None:
     catalog = _Blocking()
     catalog.release.set()
     checked = transport_module._checked
 
-    def slow(body: bytes, digest: bytes | None) -> Any:
+    def slow(*given: Any) -> Any:
         time.sleep(0.4)
-        return checked(body, digest)
+        return checked(*given)
 
     def slower(request: Any) -> CatalogHits:
         time.sleep(0.4)
         return CatalogHits(hits=[], total=0, next_offset=None, caveats=[])
 
     monkeypatch.setattr(transport_module, "_checked", slow)
+
+    def slower_still(*uri: str) -> Any:
+        time.sleep(0.4)
+        return "{}" if uri else []
+
     monkeypatch.setattr(catalog, "search_catalog", slower)
+    monkeypatch.setattr(catalog, "resources", slower_still, raising=False)
+    monkeypatch.setattr(catalog, "read_resource", slower_still, raising=False)
     calls = Calls(catalog, seconds=0.6)  # type: ignore[arg-type]
     transport = McpTransport(calls)
-    large = _call(1)
-    large["params"]["_meta"] = {"pad": "x" * transport_module.INLINE_BYTES}
+    pad = {"pad": "x" * transport_module.INLINE_BYTES}
+    large = {**message, "params": {**message["params"], "_meta": pad}}
 
     async def main() -> tuple[int, dict[str, Any]]:
         async with transport.lifespan():
@@ -696,9 +714,24 @@ def test_the_envelope_check_and_the_call_share_one_limit(monkeypatch: pytest.Mon
 
     status, answered = anyio.run(main)
     assert status == 200
-    result = answered["result"]
-    assert result["isError"]
-    assert result["structuredContent"]["refusals"][0]["limit"]["name"] == "tool_seconds"
+    if message["method"] == "tools/call":
+        assert answered["result"]["isError"]
+        refused = answered["result"]["structuredContent"]
+    else:
+        assert answered["error"]["code"] == -32000
+        refused = answered["error"]["data"]
+    assert refused["refusals"][0]["limit"]["name"] == "tool_seconds"
+
+
+def test_a_message_whose_reading_fails_is_the_server_s_failure(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*_: Any) -> Any:
+        raise RuntimeError
+
+    monkeypatch.setattr(transport_module, "_checked", fails)
+    answered = served.rpc("ping", {"_meta": {"pad": "x" * transport_module.INLINE_BYTES}})
+    assert (answered.status_code, answered.json()["error"]["code"]) == (500, -32603)
 
 
 def _post(served: Served, message: Any) -> httpx.Response:
@@ -784,6 +817,13 @@ def _post(served: Served, message: Any) -> httpx.Response:
             "/method",
             4,
         ),
+        (
+            {"jsonrpc": "2.0", "id": "x" * 1_025, "method": "ping"},
+            -32600,
+            "INVALID_VALUE",
+            "/id",
+            None,
+        ),
     ],
 )
 def test_a_message_that_is_not_a_request_the_server_answers_is_refused_before_the_sdk(
@@ -795,6 +835,183 @@ def test_a_message_that_is_not_a_request_the_server_answers_is_refused_before_th
     assert (found["id"], found["error"]["code"]) == (id, rpc)
     refusal = found["error"]["data"]["refusals"][0]
     assert (refusal["code"], refusal["path"]) == (code, path)
+
+
+def _initialize(**client: Any) -> dict[str, Any]:
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": client}
+    return {"jsonrpc": "2.0", "id": 5, "method": "initialize", "params": params}
+
+
+READ = {"jsonrpc": "2.0", "id": 5, "method": "resources/read"}
+CLIENT = {"name": "c", "version": "1"}
+
+
+@pytest.mark.parametrize(
+    ("message", "path"),
+    [
+        (_initialize(name="orchid"), "/params"),
+        (_initialize(**CLIENT, icons=["orchid"] * 3), "/params"),
+        (_initialize(**CLIENT, icons=["orchid"] * 3_000), "/params"),
+        ({**READ, "params": {"uri": "orchid"}}, "/params/uri"),
+        ({**READ, "params": {"uri": "a://b", "_meta": "orchid"}}, "/params"),
+    ],
+)
+def test_a_request_whose_params_are_not_its_method_s_is_answered_as_the_protocol_answers(
+    served: Served, caplog: pytest.LogCaptureFixture, message: Any, path: str
+) -> None:
+    """200, which a client's session goes on after; and what it says is logged nowhere."""
+    caplog.set_level("DEBUG")
+    answered = _post(served, message)
+    assert answered.status_code == 200
+    found = answered.json()
+    assert (found["id"], found["error"]["code"]) == (5, -32602)
+    [refusal] = found["error"]["data"]["refusals"]
+    assert (refusal["code"], refusal["path"]) == ("INVALID_VALUE", path)
+    assert "orchid" not in answered.text + caplog.text
+
+
+@pytest.mark.parametrize("method", sorted(transport_module.NOTIFICATIONS))
+@pytest.mark.parametrize("params", [{}, {"progress": "orchid", "requestId": ["orchid"]}])
+def test_a_notification_is_taken_whatever_its_params_say(
+    served: Served, caplog: pytest.LogCaptureFixture, method: str, params: Any
+) -> None:
+    caplog.set_level("DEBUG")
+    answered = _post(served, {"jsonrpc": "2.0", "method": method, "params": params})
+    assert (answered.status_code, answered.content) == (202, b"")
+    assert "orchid" not in caplog.text
+    assert "Failed to validate" not in caplog.text
+
+
+def test_a_request_s_model_refuses_what_the_sdk_s_union_of_every_request_refuses() -> None:
+    """The transport asks the model of the method alone (``_protocol``): each value here at each
+    member that the SDK's models name, and at one they don't."""
+    values: list[Any] = [None, True, 0, 1.5, "", "a://b", [], ["x"], [{"src": "x"}], {}]
+    values += [{"name": "c", "version": "1"}, {"progressToken": 1.5}, {"ttl": "x"}, {"roots": 1}]
+    least = transport_module._LEAST
+    verdicts: set[bool] = set()
+    for method in sorted(transport_module.REQUESTS):
+        model = transport_module._MODELS[method].model_fields["params"].annotation
+        found = {
+            field.alias or name
+            for one in (model, *typing.get_args(model))
+            for name, field in getattr(one, "model_fields", {}).items()
+        }
+        assert found >= least.get(method, {}).keys() | {"_meta"}
+        for member in (*found, "other"):
+            for value in values:
+                params = {**least.get(method, {}), member: value}
+                try:
+                    types.ClientRequest.model_validate({"method": method, "params": params})
+                    taken = True
+                except ValidationError:
+                    taken = False
+                assert transport_module._protocol(method, params) == taken, (method, params)
+                verdicts.add(taken)
+    assert verdicts == {True, False}
+
+
+@pytest.mark.parametrize(
+    ("message", "answer"),
+    [
+        ({"id": 1.0, "method": "ping"}, 1),
+        ({"id": 3, "method": "ping", "result": {}}, 3),
+        ({"id": 3, "method": "ping", "error": {"code": 1, "message": "no"}}, 3),
+        ({"id": "3", "method": "ping", "other": [1]}, "3"),
+    ],
+)
+def test_a_request_is_what_the_transport_read_and_nothing_beside_it(
+    served: Served, message: dict[str, Any], answer: Any
+) -> None:
+    answered = _post(served, {"jsonrpc": "2.0", **message})
+    assert (answered.status_code, answered.json()) == (
+        200,
+        {"jsonrpc": "2.0", "id": answer, "result": {}},
+    )
+
+
+def test_an_initialize_is_answered_with_the_version_it_asks_for_or_the_latest(
+    served: Served,
+) -> None:
+    for version in (*SUPPORTED_PROTOCOL_VERSIONS, "1999-01-01", "x" * 9_000):
+        message = _initialize(**CLIENT)
+        message["params"]["protocolVersion"] = version
+        found = _post(served, message).json()["result"]["protocolVersion"]
+        known = version in SUPPORTED_PROTOCOL_VERSIONS
+        assert found == (version if known else types.LATEST_PROTOCOL_VERSION)
+
+
+VERSION = "MCP-Protocol-Version"
+
+
+@pytest.mark.parametrize("method", ["ping", "tools/list", "notifications/initialized"])
+def test_a_message_says_a_version_that_the_server_speaks_or_none(
+    served: Served, method: str
+) -> None:
+    """As the SDK asks it, but in the server's words, which do not repeat the header."""
+    message = {"jsonrpc": "2.0", "method": method}
+    if not method.startswith("notifications/"):
+        message["id"] = "seven"
+
+    def asked(*given: str) -> httpx.Response:
+        headers = [("Accept", "application/json"), *((VERSION, version) for version in given)]
+        found: httpx.Response = served.client.post("/mcp", json=message, headers=headers)
+        return found
+
+    taken = 200 if "id" in message else 202
+    for version in SUPPORTED_PROTOCOL_VERSIONS:
+        assert asked(version).status_code == taken
+        assert asked(version, TOKEN).status_code == taken  # the SDK reads the first
+    assert asked().status_code == taken
+    for given in ((TOKEN,), ("1",), ("",), ("v" * 9_000,), ("no", SUPPORTED_PROTOCOL_VERSIONS[0])):
+        answered = asked(*given)
+        assert answered.status_code == 400
+        error = answered.json()
+        assert error["id"] == message.get("id")
+        assert error["error"]["code"] == transport_module.INVALID_REQUEST
+        [refusal] = error["error"]["data"]["refusals"]
+        assert (refusal["code"], refusal["path"]) == ("INVALID_VALUE", None)
+        assert [a["text"] for a in refusal["alternatives"]] == SUPPORTED_PROTOCOL_VERSIONS
+        assert len(answered.content) < 1_000
+        assert not given[0] or f'"{given[0]}"' not in answered.text
+
+
+def test_an_initialize_says_its_version_in_its_params_whatever_its_header_says(
+    served: Served,
+) -> None:
+    params = {
+        "protocolVersion": SUPPORTED_PROTOCOL_VERSIONS[0],
+        "capabilities": {},
+        "clientInfo": {"name": "c", "version": "1"},
+    }
+    answered = served.rpc("initialize", params, headers={VERSION: "none"})
+    assert answered.status_code == 200
+    assert answered.json()["result"]["protocolVersion"] == SUPPORTED_PROTOCOL_VERSIONS[0]
+
+
+def test_nothing_of_a_request_s_head_reaches_the_sdk(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[Any] = []
+    real = transport_module.StreamableHTTPSessionManager.handle_request
+
+    async def handling(self: Any, scope: Any, receive: Any, send: Any) -> None:
+        given.append({key: value for key, value in scope.items() if key != transport_module.ASKED})
+        await real(self, scope, receive, send)
+
+    monkeypatch.setattr(transport_module.StreamableHTTPSessionManager, "handle_request", handling)
+    message = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    headers = {"Accept": "application/json, text/said", "Mcp-Session-Id": "said", "X-Said": "said"}
+    answered = served.client.post("/mcp?said=said", json=message, headers=headers)
+    assert answered.status_code == 200
+    [scope] = given
+    assert [name for name, _ in scope["headers"]] == [b"content-type", b"accept"]
+    assert "said" not in str({key: scope[key] for key in ("path", "query_string", "headers")})
+
+
+def test_a_request_s_id_is_given_back_up_to_its_bound(served: Served) -> None:
+    for id in ("x" * transport_module.MAX_ID, "", 2**53 - 1, -1):
+        answered = _post(served, {"jsonrpc": "2.0", "id": id, "method": "ping"})
+        assert (answered.status_code, answered.json()["id"]) == (200, id)
 
 
 @pytest.mark.parametrize(

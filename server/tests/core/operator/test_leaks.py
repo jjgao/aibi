@@ -64,6 +64,10 @@ def test_secrets_are_nowhere_but_where_they_belong(
     state_file = state / "aibi" / "sessions.json"
     assert first in state_file.read_text()
     assert run("session", "set", "d", "sites", "/label", "--text", "Sites") == 0
+    edit = ("session", "set", "d", "visits", "/label", "--text", "V", "--preview")
+    assert run(*edit) == 0
+    assert run("--json", *edit) == 0
+    assert run(*edit, "--expected", "sha256:" + "0" * 64) == 1
     assert run("session", "preview", "d", "1") == 0
     assert run("--json", "session", "preview", "d", "1") == 0
     assert run("session", "accept", "d", "1") == 0
@@ -104,6 +108,13 @@ def test_secrets_are_nowhere_but_where_they_belong(
     )
     path = "/operator/datasets/d/session/proposals/{}?draft=" + opened["draft"]
     unknown = server.get(path.format(999))
+    session = "/operator/datasets/d/session/"
+    hidden = {"op": "set", "descriptor": "sites", "pointer": "/label", "value": opened["handle"]}
+    previewed = server.post(session + "preview", {"draft": opened["draft"], "edits": [hidden]})
+    for reading in ("descriptors", "descriptors/sites"):
+        read = server.get(session + reading, params={"draft": opened["draft"]})
+        assert read.status_code == 200, read.text
+        outputs.append(read.text)
     refused_open = server.post(
         "/operator/datasets/d/session/open", {"release": "sha256:" + "0" * 64}
     )
@@ -111,7 +122,8 @@ def test_secrets_are_nowhere_but_where_they_belong(
         "/operator/datasets", headers={"Authorization": f"Bearer {new_token()}"}
     )
     erased = server.post("/operator/datasets/d/erase", {"table": "sites", "key": [KEY]})
-    for response in (stale, malformed, wrong, erased, rewritten, others, unknown, refused_open):
+    failed = (stale, malformed, wrong, erased, rewritten, others, unknown, refused_open, previewed)
+    for response in failed:
         assert response.status_code >= 400
         refusals.append(response.text)
 

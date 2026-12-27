@@ -888,7 +888,7 @@ def test_check_and_serve_list_the_installed_packs(
     code, out, _ = run_main("check", "--config", str(path))
     assert code == 0
     assert out.endswith("pack: library 1.2.0 (results 1)\n")
-    monkeypatch.setattr(serve.uvicorn, "Server", _Stopped)
+    monkeypatch.setattr(serve, "Server", _Stopped)
     code, _, err = run_main("serve", "--config", str(path))
     assert code == 0
     assert "aibi-server: pack: library 1.2.0 (results 1)\n" in err
@@ -911,7 +911,7 @@ def test_the_services_and_tools_take_the_installed_registry(
         return create_app(policy, services, **given)
 
     monkeypatch.setattr(serve, "create_app", recorded)
-    monkeypatch.setattr(serve.uvicorn, "Server", _Stopped)
+    monkeypatch.setattr(serve, "Server", _Stopped)
     _Stopped.apps.clear()
     path = write_config(config_text(name))
     assert run_main("serve", "--config", str(path))[0] == 0
@@ -1214,7 +1214,7 @@ def test_check_and_serve_refuse_the_same_packs_over_the_cap_on_requirements(
         f"(MAX_PACK_REQUIREMENTS): the module {shelf} (pack shelf) has 2112, the module {stock} "
         "(pack stock) has 1985\n"
     )
-    monkeypatch.setattr(serve.uvicorn, "Server", _Stopped)
+    monkeypatch.setattr(serve, "Server", _Stopped)
     for modules in ((shelf, stock), (stock, shelf)):
         path = write_config(config_text(*modules))
         code, out, err = run_main("check", "--config", str(path))

@@ -1,13 +1,15 @@
 """Connections (SPEC §14, D254, D255): a deadline for each request's head and for sending its
 answers, idle connections making room, and a cap on each client's connections, so that
 connections that send nothing, half a request, or requests whose answers they never read lock no
-one out; on a real server, and on the protocol with a transport the test plays."""
+one out, and how many connections a turn of the event loop accepts while the others wait (D478); on
+a real server, and on the protocol with a transport the test plays."""
 
 import asyncio
 import contextlib
 import http.client
 import inspect
 import re
+import select
 import socket
 import struct
 import threading
@@ -22,7 +24,12 @@ from uvicorn.protocols.http.flow_control import FlowControl
 from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
 from uvicorn.server import ServerState
 
-from aibi.core.api.connections import MIN_SEND_BYTES_PER_SECOND, GuardedProtocol, guarded_protocol
+from aibi.core.api.connections import (
+    MIN_SEND_BYTES_PER_SECOND,
+    GuardedProtocol,
+    Server,
+    guarded_protocol,
+)
 from aibi.core.api.serve import uvicorn_config
 
 
@@ -35,7 +42,7 @@ def serving(built: Any, send_buffer: int | None = None) -> Iterator[int]:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, send_buffer)
     sock.bind(("127.0.0.1", 0))
     port: int = sock.getsockname()[1]
-    served = uvicorn.Server(uvicorn_config(built.config, built.app))
+    served = Server(uvicorn_config(built.config, built.app))
     thread = threading.Thread(target=served.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     try:
@@ -543,6 +550,60 @@ def test_the_guard_sees_a_request_under_way_until_its_answer_ends(
     assert protocol.cycle.response_complete
     assert not protocol.busy
     assert transport.written.startswith(b"HTTP/1.1 200 ")
+
+
+@pytest.mark.parametrize("longer", [False, True])
+def test_a_turn_accepts_a_bounded_number_of_connections_and_the_others_wait(
+    make_app: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, longer: bool
+) -> None:
+    """None has to try again when many come while the loop is busy; with a longer backlog, asyncio
+    accepts more in a turn."""
+    built = make_app()
+    config = uvicorn_config(built.config, built.app)
+    if longer:
+        config.backlog = 1_000
+    config.load()
+    opened = 300
+    turns: list[int] = [0]
+
+    class Loop(asyncio.SelectorEventLoop):
+        def _run_once(self) -> None:
+            turns.append(0)
+            super()._run_once()  # type: ignore[misc]
+
+    def made(self: GuardedProtocol, transport: asyncio.Transport) -> None:
+        turns[-1] += 1
+        transport.abort()
+
+    monkeypatch.setattr(GuardedProtocol, "connection_made", made)
+    monkeypatch.setattr(GuardedProtocol, "connection_lost", lambda *_: None)
+
+    async def main() -> int:
+        served = Server(config)
+        served.lifespan = config.lifespan_class(config)
+        listening = socket.socket()
+        listening.bind(("127.0.0.1", 0))
+        await served.startup([listening])
+        clients = [socket.socket() for _ in range(opened)]
+        waiting = select.poll()
+        for client in clients:
+            client.setblocking(False)
+            client.connect_ex(listening.getsockname())
+            waiting.register(client, select.POLLOUT)
+        # The loop has had no turn since: these are in the kernel's queue.
+        connected = len([event for _, event in waiting.poll(0) if event == select.POLLOUT])
+        for _ in range(20):
+            await asyncio.sleep(0)
+        for client in clients:
+            client.close()
+        await served.shutdown([listening])
+        return connected
+
+    with asyncio.Runner(loop_factory=Loop) as runner:
+        assert runner.run(main()) == opened
+    assert sum(turns) == opened
+    # The backlog, written here and not read from the module, and one more.
+    assert (max(turns) <= 64 + 1) is not longer
 
 
 def test_the_uvicorn_internals_the_guard_reads_have_the_shapes_it_expects() -> None:

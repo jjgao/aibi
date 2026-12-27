@@ -5,6 +5,7 @@ the accept in ``tests/core/store/test_accept_preview.py``."""
 
 import json
 import re
+import shlex
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -16,7 +17,7 @@ import anyio.to_thread
 import httpx
 import pytest
 from pydantic import BaseModel
-from tests.core.operator.harness import BASE_URL
+from tests.core.operator.harness import AIBI, BASE_URL
 from tests.core.store.desk import REGISTRY as SHELVES
 from tests.core.store.desk import set_
 
@@ -195,14 +196,14 @@ def test_the_line_of_a_preview_is_refused_once_another_proposal_is_accepted(
     value = {k: v for k, v in body.items() if k not in ("version", "curation")}
     first = propose(server, "sites", pointer="", value=value)
     second = propose(server, "sites", pointer="", value={**value, "label": "Places"})
-    said = run_cli("session", "preview", "d", str(second)).out.splitlines()[-1].split()
+    said = shlex.split(run_cli("session", "preview", "d", str(second)).out.splitlines()[-1])
     assert run_cli("session", "accept", "d", str(first)).code == 0
     ran = run_cli(*said[1:])
     assert (ran.code, ran.out) == (1, "")
     assert ran.err.startswith("refused: CONFLICT: The session is not at the state shown")
     out = run_cli("session", "preview", "d", str(second)).out
     assert f"Proposal {first}, accepted in this session, is open again." in out
-    assert run_cli(*out.splitlines()[-1].split()[1:]).code == 0
+    assert run_cli(*shlex.split(out.splitlines()[-1])[1:]).code == 0
 
 
 def test_the_cli_takes_a_state_for_several_proposals(
@@ -366,7 +367,7 @@ def test_the_cli_prints_the_preview_of_the_draft_open_now(
     answer = run_cli("--json", "session", "preview", "d", number)
     sent = server.get(PATH.format(number), params={"draft": opened["draft"]}).json()
     assert lines[-1] == (
-        f"    aibi session accept d {number} --expected {opened['draft']} "
+        f"    {AIBI} session accept d {number} --expected {opened['draft']} "
         f"--content {sent['content']} --state {sent['state']}"
     )
     told = json.loads(answer.out)
@@ -381,10 +382,10 @@ def test_the_line_the_cli_ends_with_accepts_what_was_shown_and_nothing_else(
     server.import_("d", sites)
     number = propose(server, "sites", value="Places")
     assert run_cli("session", "open", "d").code == 0
-    said = run_cli("session", "preview", "d", str(number)).out.splitlines()[-1].split()
+    said = shlex.split(run_cli("session", "preview", "d", str(number)).out.splitlines()[-1])
     assert run_cli("session", "set", "d", "visits", "/label", "--text", "V").code == 0
     assert run_cli(*said[1:]).code == 1
-    said = run_cli("session", "preview", "d", str(number)).out.splitlines()[-1].split()
+    said = shlex.split(run_cli("session", "preview", "d", str(number)).out.splitlines()[-1])
     assert run_cli(*said[1:]).code == 0
     ran = run_cli("session", "preview", "d", str(number))
     assert (ran.code, ran.out) == (1, "")
@@ -398,7 +399,7 @@ def test_the_line_of_one_session_does_not_accept_a_rewritten_proposal_in_the_nex
     server.import_("d", sites)
     number = propose(server, "sites", value="As s1 said")
     assert run_cli("session", "open", "d").code == 0
-    said = run_cli("session", "preview", "d", str(number)).out.splitlines()[-1].split()
+    said = shlex.split(run_cli("session", "preview", "d", str(number)).out.splitlines()[-1])
     draft = said[said.index("--expected") + 1]
     assert run_cli("session", "discard", "d").code == 0
     with server.store.db.transaction() as db:  # as an erasure rewrites one that names the person
@@ -414,7 +415,7 @@ def test_the_line_of_one_session_does_not_accept_a_rewritten_proposal_in_the_nex
     assert "CONFLICT at /edits/0/content" in ran.err
     assert "hint" not in ran.err  # it says that the session was changed, which it was not
     assert server.get("/operator/datasets/d").json()["session"]["draft"] == draft
-    said = run_cli("session", "preview", "d", str(number)).out.splitlines()[-1].split()
+    said = shlex.split(run_cli("session", "preview", "d", str(number)).out.splitlines()[-1])
     assert run_cli(*said[1:]).code == 0
 
 

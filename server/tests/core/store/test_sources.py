@@ -1,12 +1,18 @@
 """Raw snapshots: canonical strings, typed snapshots as JSON Lines, and text files read with
 their parse settings (SPEC §5.3, §12.2)."""
 
+import codecs
+import encodings
+import encodings.aliases
 import math
+import pkgutil
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 
+from aibi.core.schema import output
 from aibi.core.schema.descriptors import ParseSettings
 from aibi.core.store.sources import (
     ErrorCell,
@@ -19,6 +25,7 @@ from aibi.core.store.sources import (
     encode,
     parse,
     parse_text,
+    settings_problem,
 )
 
 
@@ -278,6 +285,14 @@ def test_a_tab_separated_file() -> None:
         (b"a,b\n", {"delimiter": "\n"}, "line break"),
         (b"a,b\n", {"encoding": "no-such-encoding"}, "Not a text encoding"),
         (b"a,b\n1,\xff\n", {}, "line 2: the bytes are not utf-8"),
+        *(
+            (data, {"encoding": name}, f"line 2: a lone surrogate, which UTF-8.*read as {name}")
+            for data, name in (
+                (b"a\n+2AA-\n", "utf-7"),
+                (b"a\n\\ud800\n", "unicode_escape"),
+                (b"a\n\\ud800\n", "raw_unicode_escape"),
+            )
+        ),
     ],
 )
 def test_a_file_its_settings_cannot_read_is_refused_with_its_line(
@@ -285,6 +300,107 @@ def test_a_file_its_settings_cannot_read_is_refused_with_its_line(
 ) -> None:
     with pytest.raises(SourceError, match=message.replace("(", r"\(")):
         parse_text(raw, settings(**given))
+
+
+# Whether a source of each kind could be read with settings, whatever it holds.
+FITS: dict[str, tuple[str, dict[str, Any] | None, bool]] = {
+    "a text with settings": ("text", {}, True),
+    "a text without": ("text", None, False),
+    "a delimiter that is the quote": ("text", {"quote": ","}, False),
+    "a quote that is the delimiter": ("text", {"delimiter": '"'}, False),
+    "a line feed between fields": ("text", {"delimiter": "\n"}, False),
+    "a carriage return between fields": ("text", {"delimiter": "\r"}, False),
+    "a line feed around fields": ("text", {"quote": "\n"}, False),
+    "a carriage return around fields": ("text", {"quote": "\r"}, False),
+    "a text encoding of more bytes than one": ("text", {"encoding": "utf-16"}, True),
+    "no encoding": ("text", {"encoding": "no-such-encoding"}, False),
+    "an encoding of bytes": ("text", {"encoding": "hex"}, False),
+    "an encoding of text as text": ("text", {"encoding": "rot13"}, False),
+    "the encoding that refuses": ("text", {"encoding": "undefined"}, False),
+    "rows without settings": ("rows", None, True),
+    "rows with them": ("rows", {}, False),
+}
+
+
+@pytest.mark.parametrize("name", FITS)
+def test_what_no_source_is_read_with_is_known_without_one(name: str) -> None:
+    """``parse`` refuses in the same words, whatever the source holds, even nothing."""
+    kind, given, fits = FITS[name]
+    asked = None if given is None else settings(**given)
+    problem = settings_problem("text" if kind == "text" else "rows", asked)
+    assert (problem is None) == fits
+    if problem is None:
+        return
+    held: list[TextSource | TypedSource] = [TypedSource((), ()), TypedSource(("a",), ((1,),))]
+    if kind == "text":
+        held = [TextSource(data) for data in (b"", b"a,b\n1,2\n", b"\xff")]
+    for source in held:
+        with pytest.raises(SourceError) as refused:
+            parse(source, asked)
+        assert refused.value.message == problem
+
+
+CODECS = sorted(
+    {module.name for module in pkgutil.iter_modules(encodings.__path__)}
+    | set(encodings.aliases.aliases)
+    | {"utf\0-8", "utf-8\0", " utf-8", "a.b", "../a", "é", "\n"}
+)
+"""Every name that Python has for a codec, its modules that are none, and names of none."""
+HELD = [
+    *(b"", b"a", b"a,b\n1,2\n", b"\xff,b\n", b"\0,b\n1,\0\n", b"-", b"+", b"\\N{x},b\n"),
+    *(b"a..b,c\n", b"a" * 70 + b",b\n", b"xn--\xff,b\n", b"xn--99999999,b\n", bytes(range(256))),
+    *(b"a\n+2AA-\n", b"a\n\\ud800\n"),  # a lone surrogate, to utf-7 and to the escape codecs
+]
+
+
+def reads_text(name: str) -> bool:
+    """What Python says of the codec itself, which is asked for no byte here."""
+    try:
+        found = codecs.lookup(name)
+    except (LookupError, ValueError):
+        return False
+    return bool(getattr(found, "_is_text_encoding")) and found.name != "undefined"  # noqa: B009
+
+
+@pytest.mark.filterwarnings("ignore:invalid escape sequence")
+def test_a_file_is_read_or_refused_whatever_codec_is_named() -> None:
+    """Never another error, which would be the server's own failure; and a name that no text is
+    read with is refused without the file."""
+    met: Counter[str] = Counter()
+    for name in CODECS:
+        asked = settings(encoding=name)
+        problem = settings_problem("text", asked)
+        assert (problem is None) == reads_text(name), name
+        for held in HELD:
+            try:
+                found = parse_text(held, asked)
+                for value in (*found.names, *(value for row in found.rows for value in row)):
+                    str(value).encode("utf-8")  # what is read can be kept
+                met["read"] += 1
+            except SourceError as refused:
+                said = refused.message
+            else:
+                continue
+            assert problem in (None, said), name
+            met[name] += 1
+    assert met["read"] > 1_000
+    assert min(met["punycode"], met["idna"]) >= 2, met
+
+
+def test_a_codec_that_names_no_place_is_refused_with_what_it_says() -> None:
+    data = b"xn--99999999,b\n"
+    with pytest.raises(UnicodeError) as said:
+        data.decode("idna")
+    assert not isinstance(said.value, UnicodeDecodeError)
+    with pytest.raises(SourceError) as refused:
+        parse_text(data, settings(encoding="idna"))
+    assert refused.value.message == (
+        output.text("The bytes are not "),
+        output.data("idna"),
+        output.text(" ("),
+        output.data(str(said.value)),
+        output.text(")"),
+    )
 
 
 def test_the_encoding_is_the_one_named() -> None:

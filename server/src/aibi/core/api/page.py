@@ -132,21 +132,23 @@ async def _rendered(
     name: str,
     arguments: dict[str, JsonValue],
     render: Callable[[Output], bytes],
-) -> bytes | list[Refusal]:
-    """The page ``render`` makes of the tool's answer, both in the call's worker thread while it
-    holds its place; or the refusals, without their paths, which point into a request the
-    browser never sent (the page's own refusals name the parameter instead)."""
+) -> Response:
+    """The page ``render`` makes of the tool's answer, or the page of its refusals, without their
+    paths, which point into a request the browser never sent (the page's own refusals name the
+    parameter instead); either is made in the call's worker thread while it holds its place."""
+    root = root_of(request.scope)
     client = "" if request.client is None else request.client.host
     body = json.dumps(arguments).encode("utf-8")
     tool = BY_NAME[name]
 
-    def work() -> bytes | list[Refusal]:
+    def work() -> Response:
         found = call(calls.catalog, tool, body, client=calls.client_key(client))
         if isinstance(found, list):
-            return [refusal.model_copy(update={"path": None}) for refusal in found]
-        return render(found)
+            return refused_page(root, [one.model_copy(update={"path": None}) for one in found])
+        return _page(render(found))
 
-    return await calls.run(work, client=client)
+    made = await calls.run(work, client=client)
+    return refused_page(root, made) if isinstance(made, list) else made
 
 
 def _dataset(given: str) -> Refusal | None:
@@ -575,10 +577,9 @@ def page_router(calls: Calls) -> APIRouter:
         if isinstance(offset, Refusal):
             return refused_page(root, [offset])
         arguments: dict[str, JsonValue] = {"offset": offset, "limit": HITS}
-        found = await _rendered(
+        return await _rendered(
             calls, request, "search_catalog", arguments, _catalogue_of(root, offset)
         )
-        return refused_page(root, found) if isinstance(found, list) else _page(found)
 
     @router.get(DATASETS_PREFIX + "/{dataset}", include_in_schema=False)
     async def dataset(request: Request, dataset: str) -> Response:
@@ -594,10 +595,9 @@ def page_router(calls: Calls) -> APIRouter:
             "columns_offset": offset,
             "columns_limit": COLUMNS,
         }
-        found = await _rendered(
+        return await _rendered(
             calls, request, "describe_dataset", arguments, _dataset_of(root, offset)
         )
-        return refused_page(root, found) if isinstance(found, list) else _page(found)
 
     return router
 

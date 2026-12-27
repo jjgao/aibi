@@ -38,6 +38,7 @@ from aibi.core.schema.operator import (
     DraftChanged,
     DraftChanges,
     DraftNext,
+    EditsPreview,
     ErasedOut,
     ImportPublished,
     LoggedIssuance,
@@ -221,6 +222,14 @@ class OperatorClient:
         """What a re-import of the dataset would replace (D472)."""
         return self._get(self._dataset(dataset, "replaces"), Replaces)
 
+    def preview_edits(
+        self, dataset: str, draft: str, edits: Sequence[JsonValue]
+    ) -> Answer[EditsPreview]:
+        """What a change of the open session's draft by ``edits`` would change (D471): a read that
+        is sent as a ``POST``, and that waits for its answer as a change does."""
+        body: dict[str, JsonValue] = {"draft": draft, "edits": list(edits)}
+        return self._post(self._dataset(dataset, "session", "preview"), body, EditsPreview)
+
     # --- Uploads and imports ---
 
     def upload(self, dataset: str, file: Path) -> Answer[Uploaded]:
@@ -321,9 +330,12 @@ class OperatorClient:
         edits: Sequence[JsonValue],
         *,
         state: str | None = None,
+        edits_content: str | None = None,
     ) -> Answer[DraftChanged]:
         body = self._given(handle, expected, state)
         body["edits"] = list(edits)
+        if edits_content is not None:
+            body["edits_content"] = edits_content
         return self._post(self._dataset(dataset, "session", "change"), body, DraftChanged)
 
     @staticmethod

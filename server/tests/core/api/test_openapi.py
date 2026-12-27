@@ -11,7 +11,6 @@ faithfully is the web client's build's to check (M5.1c-1).
 """
 
 import ast
-import asyncio
 import enum
 import json
 import re
@@ -596,7 +595,7 @@ def test_operator_headers_and_the_bearer_scheme(document: dict[str, Any]) -> Non
 
 def test_operation_ids_are_the_routes_own(document: dict[str, Any]) -> None:
     identifiers = [operation["operationId"] for _, _, operation in operations(document)]
-    assert len(identifiers) == len(set(identifiers)) == 35
+    assert len(identifiers) == len(set(identifiers)) == 38
     assert all(re.fullmatch(r"[a-z](?:[a-z0-9_]*[a-z0-9])?", found) for found in identifiers)
     by_body = {body.operation: body for body in OPERATOR_BODIES}
     for method, path, operation in operations(document):
@@ -656,7 +655,7 @@ def test_every_operator_body_is_one_constant_that_the_route_reads() -> None:
         assert keywords["name"] == f"{argument.id}.name", handler.name
         assert keywords["operation_id"] == f"{argument.id}.operation", handler.name
         used.append(argument.id)
-    assert len(calls) == len(used) == len(OPERATOR_BODIES) == 14
+    assert len(calls) == len(used) == len(OPERATOR_BODIES) == 15
     assert {id(constants[name]) for name in used} == {id(body) for body in OPERATOR_BODIES}
 
 
@@ -801,7 +800,7 @@ def test_aibi_csrf_is_declared_where_the_server_requires_it(
                 admitted = codes(sent(client, method, filled, upload, {**base, "Aibi-CSRF": csrf}))
                 assert not {"CSRF_REQUIRED", "ORIGIN_NOT_ALLOWED"} & set(admitted), (method, path)
             checked += 1
-        assert checked == 35
+        assert checked == 38
 
 
 # --- The headers a response carries: one table, read by the server and by the document ----------
@@ -932,7 +931,7 @@ def test_the_http_error_handler_answers_with_the_headers_of_the_table_alone() ->
     handlers = errors._Handlers(pages=False)
 
     def answered(error: StarletteHTTPException) -> tuple[int, dict[str, str]]:
-        response = asyncio.run(handlers.http(request, error))
+        response = handlers.http(request, error)
         return response.status_code, {
             name: value
             for name, value in response.headers.items()
@@ -1782,7 +1781,7 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
     fed = json.loads(DIGESTS_FILE.read_text(encoding="utf-8"))
     assert list(fed) == ["why", "positions", "from", "until"]
     assert fed["positions"] == sorted(request_digests(document, "/operator/"))
-    assert len(fed["positions"]) == 12
+    assert len(fed["positions"]) == 13
     assert list(fed["from"]) == fed["positions"]
     feeds = {position: feed for position, feed in fed["from"].items() if feed is not None}
     assert set(feeds) == {
