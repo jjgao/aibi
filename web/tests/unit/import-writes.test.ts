@@ -750,10 +750,10 @@ describe("what an answer makes of each request", () => {
   });
 
   it("an import's answer is done where it is of the dataset and in its shape, whatever release it names, and unknown otherwise", async () => {
-    const own = JSON.parse(published({ proposers: { proposals: [4], proposals_truncated: 0, skipped: [], truncated: 0 } })) as Record<string, unknown>;
+    const own = JSON.parse(published({ proposers: { release: `sha256:${"e".repeat(64)}`, proposals: [4], proposals_truncated: 0, skipped: [], truncated: 0 } })) as Record<string, unknown>;
     // Of its members, those the document lets an answer leave out.
     const optional = ["changes_truncated", "notes_truncated", "proposers"];
-    const other: Readonly<Record<string, unknown>> = { label: 7, manifest: `sha256:${"d".repeat(64)}`, notes_truncated: 3, changes_truncated: 3, notes: [], changes: [], proposers: { proposals: [], skipped: [] } };
+    const other: Readonly<Record<string, unknown>> = { label: 7, manifest: `sha256:${"d".repeat(64)}`, notes_truncated: 3, changes_truncated: 3, notes: [], changes: [], proposers: { release: null, proposals: [], skipped: [] } };
     const cases: (readonly [string, unknown, string])[] = [];
     for (const key of Object.keys(own)) {
       cases.push([`without ${key}`, Object.fromEntries(Object.entries(own).filter(([name]) => name !== key)), optional.includes(key) ? "done" : "unknown importing"]);
@@ -765,7 +765,9 @@ describe("what an answer makes of each request", () => {
         cases.push([`another ${key}`, { ...own, [key]: other[key] }, "done"]);
       }
     }
-    expect(cases).toHaveLength(8 * 6 + 7);
+    // What the proposers read is a member of every answer that says what they did (D468).
+    cases.push(["proposers without their release", { ...own, proposers: { proposals: [], skipped: [] } }, "unknown importing"]);
+    expect(cases).toHaveLength(8 * 6 + 7 + 1);
     await unlock();
     for (const [name, body, want] of cases) {
       onImport = () => reply(200, JSON.stringify(body));
@@ -862,7 +864,7 @@ describe("what an answer makes of each request", () => {
 
   it("a done import holds what its answer said, boxed, and a lock drops it", async () => {
     const skipped = [{ pack: "fruit", codes: ["X"], descriptor: "tab:trees", pointer: { text: "a value too long" } }];
-    onImport = () => reply(200, published({ label: 1, proposers: { proposals: [4], skipped } }));
+    onImport = () => reply(200, published({ label: 1, proposers: { release: `sha256:${"e".repeat(64)}`, proposals: [4], skipped } }));
     await unlock();
     await sendPrepared(ready());
     const [fate] = fates.live();

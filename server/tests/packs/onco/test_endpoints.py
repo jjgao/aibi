@@ -936,6 +936,7 @@ def test_the_flow_import_accept_publish_and_survival(world: Any, registry: PackR
         "proposals": (),
         "skipped": (),
         "truncated": 0,
+        "release": world.store.latest("flow").manifest,
     }
 
 

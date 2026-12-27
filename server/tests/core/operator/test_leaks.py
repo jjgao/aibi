@@ -115,6 +115,27 @@ def test_secrets_are_nowhere_but_where_they_belong(
         assert response.status_code >= 400
         refusals.append(response.text)
 
+    # A browser's publish (D468): without the state, at one it was not shown, and as it was shown.
+    own = "http://127.0.0.1:8000"
+    csrf = server.get("/operator/csrf", headers={"Origin": own}).json()["csrf"]
+    browser = {"Origin": own, "Aibi-CSRF": csrf}
+    relabel = {"op": "set", "descriptor": "visits", "pointer": "/label", "value": "Visits"}
+    draft = server.change("d", opened, relabel).json()["draft"]
+    listed = server.get("/operator/datasets/d/session/changes", params={"draft": draft})
+    named = {"handle": opened["handle"], "expected": draft}
+    ending = "/operator/datasets/d/session/publish"
+    for state, status in ((None, 422), ("sha256:" + "0" * 64, 409), (listed.json()["state"], 200)):
+        response = server.post(ending, {**named, "state": state}, headers=browser)
+        assert response.status_code == status, response.text
+        (outputs if status == 200 else refusals).append(response.text)
+    outputs += [listed.text, server.get("/operator/datasets/d").text]
+    hashes = [
+        row[0]
+        for row in server.store.db.connection.execute("SELECT handle_hash FROM sessions").fetchall()
+    ]
+    assert len(hashes) == 3
+    assert not any(digest in shown for digest in hashes for shown in refusals + outputs)
+
     secrets = [server.token, *handles]
     data = server.root / "data"
     stored = [path.read_bytes() for path in data.glob("app.db*")]

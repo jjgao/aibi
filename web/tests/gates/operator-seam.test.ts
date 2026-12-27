@@ -387,7 +387,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(28);
+    expect(COMPONENTS).toHaveLength(34);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -400,7 +400,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(26);
+    expect(own).toHaveLength(32);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

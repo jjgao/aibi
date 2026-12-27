@@ -5,7 +5,8 @@
  * (the release, the session, the draft, what the proposal proposes and what the accept would send), so that the
  * server refuses one of a page that is behind, whether a second tab, the command line or a publish went before;
  * that a killed server and a lock leave neither write told as done, refused or not sent that is not; that a
- * server with no place for a preview is asked again by nobody but the person; and that the way to the command
+ * server with no place for a preview is asked again by nobody but the person; that what an accept is said to
+ * change of what is hidden is what the public tools serve otherwise of the draft, and of no release; and that the way to the command
  * line, where the page offers no accept, names commands that work there, in the order it gives them.
  */
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
@@ -386,6 +387,58 @@ for (const write of ["open", "accept"] as const) {
     watcher.clean();
   });
 }
+
+/** The rows of the items, as a public client without a token is served them: of the draft, or of the latest release. */
+async function served(request: APIRequestContext, origin: string, release: "draft" | null): Promise<unknown> {
+  const answer = await api(request, "POST", `${origin}/api/tools/describe_dataset`, { data: { dataset: DATASET, ...(release === null ? {} : { release }) } });
+  expect(answer.status(), (await answer.text()).slice(0, 500)).toBe(200);
+  const { tables } = (await answer.json()) as { tables: { id: string; rows: { count: unknown } }[] };
+  return tables.find(({ id }) => id === "items")?.rows.count;
+}
+
+test("an accept that ends the withholding of a table says so before its button, and that the accept publishes nothing; what the public tools serve then is what it said", async ({ page, origin, watcher, request }) => {
+  const id = await propose(request, origin, { pointer: "/fields/withhold_under_k", value: false, evidence: "The items are public" });
+  line.run(["session", "open", DATASET]);
+  const edits = [
+    { op: "set", descriptor: "dataset", pointer: "/fields/disclosure", value: { min_cell_count: 2 } },
+    { op: "set", descriptor: "items", pointer: "/fields/withhold_under_k", value: true },
+  ];
+  line.run(["session", "change", DATASET, "-"], JSON.stringify({ edits }));
+  const before = [await served(request, origin, "draft"), await served(request, origin, null)];
+  expect(before).toEqual([null, 3]);
+  expectOperator(watcher, origin, [], routes());
+  await atDataset(page, origin);
+  await button(page, `Take over the session of the dataset ${DATASET}…`).click();
+  await button(page, "Take over this session").click();
+  await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
+  await dataset(page).getByRole("button", { name: "Queue", exact: true }).click();
+  await askAccept(page, id).click();
+  const hidden = confirmation(page).getByRole("region", { name: "What is hidden, before and after" });
+  await expect(hidden.locator(".item")).toHaveText([
+    /^\s*Before is the draft as it is now, and after is the draft with this accepted\. The accept publishes nothing\.$/u,
+    /^\s*These tables are set to be withheld \(withhold_under_k\) before, and not after\. What that hides of them may be shown:$/u,
+    "Table: items",
+    "min_cell_count before: 2",
+    "min_cell_count after: 2",
+    "Row ids before: allowed",
+    "Row ids after: allowed",
+    /^\s*Once this is accepted, whoever asks for the draft is served by what holds after, /u,
+  ]);
+  const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+  for (const width of [wide.width, 320]) {
+    await page.setViewportSize({ width, height: wide.height });
+    const at = (await sendAccept(page).boundingBox())?.y ?? 0;
+    const box = await hidden.boundingBox();
+    expect((box?.y ?? Infinity) + (box?.height ?? Infinity)).toBeLessThanOrEqual(at);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize(wide);
+  await sendAccept(page).click();
+  await expect(fate(page, "Accept").getByRole("status")).toHaveText(TOLD.accepted);
+  // Of the draft at once, to whoever asks for it; of the release nothing is served otherwise.
+  expect([await served(request, origin, "draft"), await served(request, origin, null)]).toEqual([3, 3]);
+  watcher.clean();
+});
 
 test("an accept of more than one confirmation shows is not offered, and the way to the command line works as its sentence says", async ({ page, origin, watcher, request }) => {
   // The draft holds a list of texts longer together than the confirmation's bound, which the accept would replace.

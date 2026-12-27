@@ -21,11 +21,12 @@ such as an ordinary long column name, is kept.
 
 **Outputs** are ``Output``s (§8.1). A dataset's state shows its open session's id, base, draft and
 opener, never its handle; a draft's changes (``DraftChanges``, D463) show the first three, and what
-an accept would change of it (``AcceptPreview``, D466) its id and draft.
+an accept would change of it (``AcceptPreview``, D466) its id and draft. Both say what they change
+of disclosure (``DisclosureChange``, D468), so that no reader works it out from the changes.
 """
 
 from collections.abc import Iterator
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -36,6 +37,7 @@ from pydantic import (
     StrictBool,
     StringConstraints,
     Tag,
+    model_validator,
 )
 
 from aibi.core.schema.catalog import ProposeDescriptor
@@ -65,18 +67,30 @@ from aibi.core.schema.descriptors import (
     String,
     Timestamp,
 )
+from aibi.core.schema.errors import Problems, problem
 from aibi.core.schema.ids import (
     MAX_COLUMNS,
+    ColumnRef,
     DatasetId,
     DerivationId,
     Identifier,
     IssuanceId,
     PackId,
+    RelationshipId,
     Sha256,
     TableId,
 )
 from aibi.core.schema.jsonio import escape_token
-from aibi.core.schema.limits import KEY_COLUMNS, MAX_STRING, STRING_CHARACTERS, LimitName
+from aibi.core.schema.limits import (
+    GIVEN_UP,
+    KEY_COLUMNS,
+    MAX_GIVEN_UP,
+    MAX_NAME,
+    MAX_REPLACED_IMPORTERS,
+    MAX_STRING,
+    STRING_CHARACTERS,
+    LimitName,
+)
 from aibi.core.schema.output import DATA_MARK, Count, FiniteJsonObject, Output, TextSegment, text
 from aibi.core.schema.refusals import (
     SECRET_BLANK,
@@ -156,10 +170,11 @@ Source = Annotated[
 ]
 
 
-class ImportRequest(_Request):
-    """An import or a re-import (D266). ``original_name`` is an upload's file name, which names
-    the dataset and its tables (D226); ``pack`` names the pack whose importer reads the source,
-    never a named connection's (D305). The limits are the server's, never a request's (D253)."""
+class _Importing(_Request):
+    """What an import and a re-import have both (D266). ``original_name`` is an upload's file
+    name, which names the dataset and its tables (D226); ``pack`` names the pack whose importer
+    reads the source, never a named connection's (D305). The limits are the server's, never a
+    request's (D253)."""
 
     source: Source
     name: Label | None = None
@@ -167,13 +182,49 @@ class ImportRequest(_Request):
     pack: PackId | None = None
 
 
-class ReimportRequest(ImportRequest):
+class ImportRequest(_Importing):
+    """An import. ``after_withdrawal`` says that every release of the dataset was withdrawn and
+    that this one starts without what they declared: without it such an import is refused
+    (``PROTECTION_LOST``), and given where nothing was withdrawn it is refused too (D472)."""
+
+    after_withdrawal: StrictBool = False
+
+
+class GivesUp(_Request):
+    """What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
+    ``withhold_under_k`` it drops, and those that are not withheld and may have a withheld one's
+    rows, by id and each once, and, with ``disclosure``, the dataset's ``min_cell_count`` lowered
+    or gone, or row ids allowed. It names exactly what is lost."""
+
+    tables: Annotated[
+        list[TableId],
+        Field(max_length=MAX_GIVEN_UP, json_schema_extra={"uniqueItems": True}),
+        LimitName(GIVEN_UP),
+    ] = Field(default_factory=list[TableId])
+    disclosure: StrictBool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        found = Problems("GivesUp")
+        seen: set[str] = set()
+        for index, table in enumerate(self.tables):
+            if table in seen:
+                error = problem("duplicate_entry", "A table is given up twice: ", shown=table)
+                found.add(("tables", index), error)
+            seen.add(table)
+        found.raise_any()
+        return self
+
+
+class ReimportRequest(_Importing):
     """A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
     A browser's request must give it, and a client that is not a browser, such as the operator
-    CLI, may leave it out."""
+    CLI, may leave it out. ``gives_up`` names what the new release loses of what keeps small
+    counts hidden: without it nothing is published that loses any (``PROTECTION_LOST``, D472)."""
 
     expected: Sha256 | None = None
+    gives_up: GivesUp | None = None
 
 
 def _release(value: object) -> str | None:
@@ -266,8 +317,9 @@ class SessionEnd(_Request):
     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
     does not say which proposals a publish accepts. Without a ``state`` a publish accepts every
     proposal accepted in the session that the draft still holds then, and a discard ends the
-    session as it is then, listed to the operator or not (D463): a browser's discard must give
-    it (D465), and a client that is not a browser, such as the operator CLI, may leave it out."""
+    session as it is then, listed to the operator or not (D463): a browser's publish and its
+    discard must give it (D465, D468), and a client that is not a browser, such as the operator CLI,
+    may leave it out."""
 
     handle: Handle = Field(repr=False)
     expected: Sha256
@@ -315,7 +367,7 @@ def _stored(request: BaseModel) -> Iterator[tuple[str, JsonValue]]:
     document a count records in the derivation log (D300)."""
     if isinstance(request, CountCohort):
         yield "/document", cast(JsonValue, dict(request.document))
-    elif isinstance(request, ImportRequest):
+    elif isinstance(request, _Importing):
         for member in ("name", "original_name"):
             given = cast(str | None, getattr(request, member))
             if given is not None:
@@ -389,6 +441,71 @@ class Datasets(Output):
     datasets: list[DatasetState]
 
 
+class HeldText(Output):
+    """A curated text of the dataset: its value, and its entry's status; both ``null`` where the
+    release has none."""
+
+    value: QueueText | None
+    status: Status | None
+
+
+ImporterName = Annotated[
+    str, StringConstraints(pattern=rf"^[A-Za-z0-9_.-]{{1,{MAX_NAME}}}$"), Field(max_length=MAX_NAME)
+]
+"""An importer by its name alone, as entries' ``by`` has it before the version: ``aibi.files``,
+``aibi.databases`` or a pack's id."""
+
+
+class ReplacedTable(Output):
+    """One table of the release a re-import would replace."""
+
+    id: TableId
+    label: QueueText
+    kind: Literal["file", "sheet", "database", "pack"] | None
+    """What it was read from, as its importer inferred it, whatever an operator wrote over that;
+    ``null`` where it inferred nothing."""
+    original_name: QueueText | None
+    """The name it had there: a file's whole name, a sheet's or a database table's, inferred as
+    ``kind`` is; ``null`` where that is."""
+    name: QueueText | None
+    """The name by which a re-import finds it again (D238), which its label may differ from: a
+    file's name without the extension, a sheet's where the source was one workbook, or that
+    workbook's and the sheet's beside other files. Tables may share one, and are then told apart by
+    their order in the source. ``null`` where the release has none."""
+    withheld: StrictBool
+    """Whether it declares ``withhold_under_k``, whether or not a ``min_cell_count`` applies."""
+    curated: Count
+    """The entries that an operator asserted on the table and on each of its columns."""
+
+
+class Replaces(Output):
+    """What a re-import of the dataset would replace (D472): the latest published release, read as
+    of one moment. It names tables and settings, and holds no row and no count of one."""
+
+    dataset: DatasetId
+    label: PositiveInt
+    release: Sha256
+    """The release's manifest, which a re-import's ``expected`` takes."""
+    label_held: HeldText
+    """The dataset's ``/label``."""
+    name_held: HeldText
+    """The dataset's ``/fields/name``."""
+    name: QueueText | None
+    """The ``name`` that a re-import by the core's importers sends so that both stay as they are;
+    ``null`` where no one name keeps both."""
+    min_cell_count: PositiveInt | None
+    """As the dataset declares it: the deployment's floor is not part of it."""
+    allow_row_ids: StrictBool
+    importers: Annotated[list[ImporterName], Field(max_length=MAX_REPLACED_IMPORTERS)]
+    """Those that set an entry of the release, each once, in the order of their names."""
+    curated: Count
+    """The entries that an operator asserted on relationships, coverages and endpoints."""
+    tables: list[ReplacedTable]
+    """By id: at most ``MAX_QUEUE_ITEMS``, and ``REPLACES_TABLES_BYTES`` of their JSON."""
+    tables_truncated: Count | None = None
+    """The tables that ``tables`` leaves out; absent where there are none."""
+
+
 class Uploaded(Output):
     dataset: DatasetId
     upload: UploadName
@@ -421,6 +538,12 @@ class ProposersRan(Output):
     """What the curation proposers did. Each list is a prefix, in the order the proposers ran, and
     the count of what it leaves out is absent where that is nothing (D470)."""
 
+    release: Sha256 | None
+    """The manifest of the release that the proposers read; ``null`` where no proposer ran, since no
+    release was left or no pack that the dataset lists has one. After a publish it is the latest
+    release once the publish has ended, which can be another than the one published. The proposals
+    are not of it: each is recorded against the latest release of its own moment, which the queue
+    gives (D248, D468)."""
     proposals: list[PositiveInt]
     """The proposals recorded, or found open already: at most ``MAX_QUEUE_ITEMS``."""
     proposals_truncated: Count | None = None
@@ -569,6 +692,80 @@ class DraftNext(Output):
     start: PositiveInt
 
 
+class CellCountChange(Output):
+    """``min_cell_count`` as the dataset declares it on each side: ``null`` where it is off."""
+
+    before: PositiveInt | None
+    after: PositiveInt | None
+
+
+class RowIdsChange(Output):
+    """``allow_row_ids`` as the dataset declares it on each side, its default written out."""
+
+    before: StrictBool
+    after: StrictBool
+
+
+class WithheldChange(Output):
+    """The tables that declare ``withhold_under_k`` on one side alone, by id."""
+
+    on: list[TableId]
+    """Those that declare it after alone. Fewer answers may show or use their rows; it does not hide
+    them from every answer."""
+    off: list[TableId]
+    """Those that declared it before alone: what that hides of them may be shown."""
+
+
+class IdentifiersChange(Output):
+    """The identifier columns of one side alone, by id: those declared ``identifier``, and those of
+    a key, a relationship or a coverage (§5.4)."""
+
+    on: list[ColumnRef]
+    """Those of after alone. Fewer answers may show their values; it does not hide them from every
+    answer."""
+    off: list[ColumnRef]
+    """Those of before alone, a column that is gone among them: the values of one that is still
+    there may be shown."""
+
+
+class MembershipsChange(Output):
+    """The relationships of one side alone whose descriptors may bound the rows each unit reaches,
+    by a key, a cardinality, a record filter, a datatype or a derivation, by id: under a
+    smallest count the distribution of units over the categories of their rows may be refused (§8.4,
+    D383)."""
+
+    on: list[RelationshipId]
+    """Those of after alone, a relationship that is new among them. Fewer answers may show the
+    memberships over it; it does not hide them from every answer."""
+    off: list[RelationshipId]
+    """Those of before alone, one that is gone among them: the memberships over one that is still
+    there may be shown."""
+
+
+class DisclosureChange(Output):
+    """What one set of descriptors declares of disclosure and what another does (D468), each side's
+    settings written out whether or not they differ. It is what the dataset declares: the
+    deployment's floor is not part of it, and applies besides. Releases that are published already
+    keep serving by what they declare."""
+
+    min_cell_count: CellCountChange
+    allow_row_ids: RowIdsChange
+    withheld: WithheldChange
+    """Whether or not a ``min_cell_count`` is declared: without one, and without a floor, no table
+    is withheld on that side."""
+    identifiers: IdentifiersChange
+    memberships: MembershipsChange
+    """Whether or not a ``min_cell_count`` is declared, as ``withheld``."""
+    counting: list[DescriptorId]
+    """The descriptors that may be counted otherwise, by id: those of one side alone, and those of
+    which any member differs but the ones that only describe (a label, a definition, a citation) and
+    the settings above. After such a change (a range, the values a column may have, a missing code,
+    a key, a coverage, how a table's file is read) a count, a bin or a category that is hidden
+    before may be served after. It says that it may, never that it is: a descriptor is named
+    whatever its rows hold. So a table that the change builds or counts again is always told of:
+    itself, or a column of it, is here or in ``identifiers``."""
+
+
 class DraftChanges(Output):
     """A page of what an open session's draft changes against its base (D463): the changes, by
     descriptor and pointer, then the proposals accepted, by id. The last page is the one without
@@ -588,14 +785,24 @@ class DraftChanges(Output):
     changes: list[DraftChange]
     cells: list[TableId] | None = None
     """On the first page alone: the tables whose cells are stored otherwise than the base's, or
-    which one side lacks. It follows from the changes and says what readers may see change, as
-    ``statistics``, ``report`` and ``other`` do."""
+    which one side lacks. It follows from the changes and says what is stored otherwise, as
+    ``statistics``, ``report`` and ``other`` do; what readers are served of it follows from
+    ``disclosure`` too."""
     statistics: list[TableId] | None = None
-    """On the first page alone: the tables whose catalogue statistics differ."""
+    """On the first page alone: the tables whose catalogue statistics differ, as they are counted
+    before any disclosure setting applies (D270)."""
+    disclosure: DisclosureChange | None = None
+    """On the first page alone: what the base declares of disclosure, and what the draft does. It
+    follows from the changes, and with no other flag set it can make a publish serve what the base
+    hides (D468)."""
     report: bool
     """Whether the import report's notes differ; a change carries its base's report."""
     other: bool
     """Whether anything else in the releases' manifests differs."""
+    withdrawn: bool
+    """Whether the draft is, byte for byte, a release that was withdrawn, which is never published
+    again (§12.3): a publish of it is refused (``RELEASE_WITHDRAWN``) until it is changed. It stays
+    so while the session is open at this draft (D468)."""
     accepted: list[DraftAccepted]
     """This page's; the pages give them after the last change."""
     next: DraftNext | None = None
@@ -645,6 +852,9 @@ class AcceptPreview(Output):
     """Whether anything else in the release's manifest may change, as ``DraftChanges.other`` then
     says: the accept may check the coverage of a table that an importer reshaped again, and a digest
     of what that check read is kept there (D401)."""
+    disclosure: DisclosureChange
+    """What the draft declares of disclosure, and what it would once the proposal is accepted, as
+    ``DraftChanges.disclosure`` has it (D468)."""
     no_longer_accepted: list[PositiveInt]
     """The proposals accepted in this session, by id, that the draft holds and would hold no longer:
     they would be open again, and a publish would not mark them accepted (D248)."""
@@ -654,9 +864,18 @@ class AcceptPreview(Output):
 
 
 class SessionPublishedOut(Output):
+    """What a publish did, as the transaction that published it wrote it (D468)."""
+
     dataset: DatasetId
+    session: PositiveInt
+    """The session that was published, which has ended."""
     label: PositiveInt
+    manifest: Sha256
+    """The release published: the draft's manifest."""
     proposers: ProposersRan | None = None
+    """What the curation proposers did afterwards; absent where that is not known, since their run
+    was refused, which the release's publish was not (and in an application without a pack
+    registry, which ``aibi-server`` always has)."""
 
 
 class SessionEnded(Output):
@@ -727,12 +946,14 @@ __all__ = [
     "UPLOAD_EXTENSIONS",
     "UPLOAD_NAME_RE",
     "AcceptPreview",
+    "CellCountChange",
     "ChangeNote",
     "ConnectionSource",
     "Csrf",
     "DatasetState",
     "Datasets",
     "DescriptorShown",
+    "DisclosureChange",
     "DraftAccepted",
     "DraftChange",
     "DraftChanged",
@@ -745,13 +966,18 @@ __all__ = [
     "Empty",
     "EraseRequest",
     "ErasedOut",
+    "GivesUp",
     "Handle",
     "Health",
+    "HeldText",
+    "IdentifiersChange",
     "ImportPublished",
     "ImportRequest",
+    "ImporterName",
     "IssuanceRequest",
     "LabelState",
     "LoggedIssuance",
+    "MembershipsChange",
     "OpenRequest",
     "OpenSession",
     "PathSource",
@@ -764,6 +990,9 @@ __all__ = [
     "RejectProposals",
     "Rejected",
     "ReleaseRef",
+    "ReplacedTable",
+    "Replaces",
+    "RowIdsChange",
     "SessionChange",
     "SessionEnd",
     "SessionEnded",
@@ -776,5 +1005,6 @@ __all__ = [
     "Uploaded",
     "WithdrawRequest",
     "Withdrawn",
+    "WithheldChange",
     "stored_secrets",
 ]

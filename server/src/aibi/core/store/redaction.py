@@ -153,11 +153,23 @@ RELEASE_ACTIONS = frozenset(
 (D252): their details name releases and places in descriptors, never values."""
 
 RELEASE_REFERENCES = frozenset(
-    {"label", "labels", "manifest", "base", "draft", "previous", "edits", "proposal", "proposals"}
+    {
+        "label",
+        "labels",
+        "manifest",
+        "base",
+        "draft",
+        "previous",
+        "edits",
+        "proposal",
+        "proposals",
+        "gives_up",
+        "after_withdrawal",
+    }
 )
 """Members of those entries' details that name releases, descriptor fields and proposals: labels,
-manifest hashes, (descriptor id, pointer) pairs and proposal ids, which hold no person's data and
-are left as they are."""
+manifest hashes, (descriptor id, pointer) pairs, proposal ids, and the ids of the tables a re-import
+gave up (D472), which hold no person's data and are left as they are."""
 
 
 class Place(IntEnum):

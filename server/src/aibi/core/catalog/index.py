@@ -40,7 +40,7 @@ from aibi.core.catalog.disclosure import (
     withheld_table,
 )
 from aibi.core.engine.assumed import Read, Totals
-from aibi.core.engine.data import withheld_tables
+from aibi.core.engine.data import dataset_k, withheld_tables
 from aibi.core.engine.resolve import LabelledView, Operation
 from aibi.core.schema.copiers import facet_values
 from aibi.core.schema.descriptors import (
@@ -213,14 +213,6 @@ def disclosed_of(
     }
 
 
-def dataset_k(descriptors: Sequence[Descriptor]) -> int | None:
-    for descriptor in descriptors:
-        if isinstance(descriptor, DatasetDescriptor):
-            disclosure = descriptor.fields.disclosure
-            return None if disclosure is None else disclosure.min_cell_count
-    return None
-
-
 def build_entry(
     store: Store,
     registry: PackRegistry | None,
@@ -383,7 +375,6 @@ __all__ = [
     "assumed_totals",
     "basis",
     "build_entry",
-    "dataset_k",
     "disclosed_of",
     "disclosed_tables",
     "entries",

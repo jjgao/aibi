@@ -49,7 +49,6 @@ from aibi.core.catalog.disclosure import (
 )
 from aibi.core.catalog.index import (
     Entry,
-    dataset_k,
     disclosed_of,
     disclosed_tables,
     entries,
@@ -58,7 +57,7 @@ from aibi.core.catalog.index import (
 from aibi.core.catalog.notes import SERVED_ONLY, TOUCHES, Lineage, Touched, omits, touches
 from aibi.core.catalog.served import leaf_kind_listing
 from aibi.core.engine.assumed import assumed_caveat, reached
-from aibi.core.engine.data import withheld_tables
+from aibi.core.engine.data import dataset_k, withheld_tables
 from aibi.core.engine.worker import Workers
 from aibi.core.schema.catalog import (
     MAX_HIT_TABLES,

@@ -1126,13 +1126,17 @@ def test_a_0110_release_re_imported_gains_the_table_flagged(
 def test_a_re_import_without_the_sv_file_removes_both_tables(
     world: Any, registry: PackRegistry
 ) -> None:
+    """The site table is withheld under a *k*, so its loss is given up by name (D472)."""
     c = corpus()
     world.publish("d", put(world.root / "d", c.study()), registry, pack="onco")
     assert _table(world, "d") is not None
-    world.reimport(
-        "d", put(world.root / "d", c.study(meta_sv_DOT_txt=None, data_sv_DOT_txt=None)), registry,
-        pack="onco",
-    )  # fmt: skip
+    without = put(world.root / "d", c.study(meta_sv_DOT_txt=None, data_sv_DOT_txt=None))
+    with pytest.raises(ImportRefused) as refused:
+        world.reimport("d", without, registry, pack="onco")
+    [refusal] = refused.value.refusals
+    at = f"/descriptors/{SITES}/fields/withhold_under_k"
+    assert (refusal.code, refusal.path) == ("PROTECTION_LOST", at)
+    world.reimport("d", without, registry, pack="onco", gives_up=[SITES])
     latest = world.store.latest("d")
     ids = {d.id for d in world.store.descriptors(latest.manifest)}
     assert not {SITES, EVENTS, f"rel:{SITES}.sample_id"} & ids

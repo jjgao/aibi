@@ -190,12 +190,12 @@ describe("the import of a file as a new dataset", () => {
     ]);
     const before = confirmation(container);
     shown.made = () =>
-      reply(200, publishedJson("grove", { label: 4, notes: [{ kind: "renamed", subject: "col:trees.height", message: [{ text: "The original name was " }, { data: "Height (m)" }] }], proposers: { proposals: [7], skipped: [{ pack: "fruit", descriptor: "tab:trees", pointer: "/label", codes: ["STALE_THING"] }] } }));
+      reply(200, publishedJson("grove", { label: 4, notes: [{ kind: "renamed", subject: "col:trees.height", message: [{ text: "The original name was " }, { data: "Height (m)" }] }], proposers: { release: MANIFEST, proposals: [7], skipped: [{ pack: "fruit", descriptor: "tab:trees", pointer: "/label", codes: ["STALE_THING"] }] } }));
     await press(container, ACTIONS.import_dataset.send);
     expect(posts.map(({ url }) => url)).toEqual(["/operator/datasets/grove/uploads?extension=csv", "/operator/datasets/grove/import"]);
-    // Every member the document gives an import is sent and was shown, but the pack, which the browser never sends.
+    // Every member the document gives an import is sent and was shown, but the pack and what an import after a withdrawal gives up, which the browser never sends.
     const body = posts[1]?.body as Record<string, unknown>;
-    const members: Record<keyof components["schemas"]["ImportRequest"], string | null> = { source: null, original_name: "trees.2026.csv", name: "The grove", pack: null };
+    const members: Record<keyof components["schemas"]["ImportRequest"], string | null> = { source: null, original_name: "trees.2026.csv", name: "The grove", pack: null, after_withdrawal: null };
     expect(body).toEqual({ source: { upload: `${HEX}.csv` }, original_name: members.original_name, name: members.name });
     for (const value of ["grove", members.original_name, members.name]) {
       expect(before).toContain(bare(value ?? ""));
@@ -409,12 +409,10 @@ describe("the import of a file as a new dataset", () => {
     shown.server.end();
   });
 
-  it("an id that got a dataset after the list was read is the server's to refuse, and the page says so with the server's words: one that is there, and one whose releases were all withdrawn", async () => {
-    const WITHDRAWN = "Every release of the dataset was withdrawn. An import starts anew.";
+  it("an id that got a dataset after the list was read is the server's to refuse, and the page says so with the server's words", async () => {
+    // One whose releases were all withdrawn is held against the real server (`e2e/import-new.spec.ts`, D472).
     for (const [status, body, told, words] of [
       [409, refusal("DATASET_EXISTS"), TOLD.import_dataset.gone, "The server's words."],
-      // D472's answer, which this page's vocabulary may not know yet.
-      [409, JSON.stringify({ refusals: [{ code: "PROTECTION_LOST", path: "/after_withdrawal", message: [{ text: WITHDRAWN }] }] }), TOLD.import_dataset.refused, WITHDRAWN],
     ] as const) {
       const shown = await page([]);
       shown.made = () => reply(status, body);
@@ -468,17 +466,26 @@ describe("what the answer of an import says", () => {
   };
 
   it("with nothing to tell, the release alone", async () => {
-    expect(await answered({ notes_truncated: 0, proposers: { proposals: [], proposals_truncated: 0, skipped: [], truncated: 0 } })).toBe(bare(`Published as release @1 · manifest ${MANIFEST} The import report has no note.`));
+    expect(await answered({ notes_truncated: 0, proposers: { release: null, proposals: [], proposals_truncated: 0, skipped: [], truncated: 0 } })).toBe(bare(`Published as release @1 · manifest ${MANIFEST} The import report has no note.`));
   });
 
   it("what it leaves out is told, of the notes and of the skipped, each with the server's number; a proposer that failed, a name the core does not show and no reason, as such", async () => {
     const text = await answered({
       notes: [{ kind: "gap", message: [{ text: "Rows." }], count: 3 }],
       notes_truncated: 1200,
-      proposers: { proposals: [], skipped: [{ pack: "fruit", codes: [] }, { pack: "nuts", descriptor: "tab:a", pointer: { text: "a value too long" }, codes: ["ONE", "TWO"] }], truncated: 31 },
+      proposers: { release: MANIFEST, proposals: [], skipped: [{ pack: "fruit", codes: [] }, { pack: "nuts", descriptor: "tab:a", pointer: { text: "a value too long" }, codes: ["ONE", "TWO"] }], truncated: 31 },
     });
     inOrder(text, ["The import report:", "Rows.", "Count: 3", "More of these, left out of this answer: 1200", "Proposals of the packs that were not recorded:", "fruit: the pack's proposer failed; why: no reason given", "nuts: tab:a a value too long; why: ONE, TWO", "More of these, left out of this answer: 31"]);
     expect(text).not.toContain(bare("The packs made proposals."));
+  });
+
+  it("the release the packs read is told where it is another than the one published, and no other time", async () => {
+    const OTHER = "c".repeat(64);
+    const ran = (release: string | null): Promise<string> => answered({ proposers: { release, proposals: [7], skipped: [] } });
+    inOrder(await ran(OTHER), [`Published as release @1 · manifest ${MANIFEST}`, `The packs read another release than this one for their proposals: manifest ${OTHER}`, "The packs made proposals."]);
+    for (const release of [MANIFEST, null]) {
+      expect(await ran(release)).not.toContain(bare("another release"));
+    }
   });
 
   it("many notes are shown a step at a time", async () => {
@@ -496,7 +503,7 @@ describe("what the answer of an import says", () => {
 
   it("a text of the answer that holds a line feed stands in a block of its own", async () => {
     const shown = await page();
-    shown.made = () => reply(200, publishedJson("grove", { proposers: { proposals: [], skipped: [{ pack: "fruit", descriptor: "tab:a\nPublished as release @9", codes: ["X"] }] } }));
+    shown.made = () => reply(200, publishedJson("grove", { proposers: { release: MANIFEST, proposals: [], skipped: [{ pack: "fruit", descriptor: "tab:a\nPublished as release @9", codes: ["X"] }] } }));
     await filled(shown.container);
     await press(shown.container, ACTIONS.import_dataset.send);
     expect([...shown.container.querySelectorAll(".imported .block")].map((one) => one.textContent)).toEqual(["tab:a\nPublished as release @9"]);

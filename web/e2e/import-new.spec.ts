@@ -223,6 +223,40 @@ test("a dataset made since the list was read: the server refuses the import, the
   watcher.clean();
 });
 
+test("a dataset whose every release was withdrawn since the list was read: the server refuses the import, nothing is published, and the list read again sends the person to the command line (D472)", async ({ page, origin, watcher, request, bundle }) => {
+  const dataset = stamped("gone_since");
+  const { port } = servers().bundles[bundle];
+  const [, , made = ""] = paths(dataset, "csv");
+  expectOperator(watcher, origin, [[made, 409]], paths(dataset, "csv"));
+  await atList(page, origin);
+  await asked(page, { name: "trees.csv", buffer: Buffer.from("tree_id\noak\n") }, dataset);
+  // Another operator imports under the same id meanwhile, and withdraws what they imported.
+  const other = `http://127.0.0.1:${String(port)}/operator/datasets/${dataset}`;
+  const uploaded = await api(request, "POST", `${other}/uploads?extension=csv`, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: Buffer.from("theirs\n1\n") });
+  const { upload } = (await uploaded.json()) as { upload: string };
+  const published = await api(request, "POST", `${other}/import`, { headers: headers(), data: { source: { upload } } });
+  const { manifest } = (await published.json()) as { manifest: string };
+  expect((await api(request, "POST", `${other}/withdraw`, { headers: headers(), data: { release: manifest } })).status()).toBe(200);
+  const answered = page.waitForResponse((response) => response.url().endsWith(made));
+  await button(page, SEND).click();
+  const { refusals } = (await (await answered).json()) as { refusals: { code: string; path: string; message: { text?: string }[] }[] };
+  expect(refusals.map(({ code, path }) => [code, path])).toEqual([["PROTECTION_LOST", "/after_withdrawal"]]);
+  await expect(fate(page)).toContainText("The server refused this import");
+  await expect(fate(page)).toContainText(refusals[0]?.message[0]?.text?.trim() ?? "no words");
+  await expect(fate(page)).not.toContainText(DONE);
+  const state = (await (await api(request, "GET", other, { headers: headers() })).json()) as { labels: { status: string }[] };
+  expect(state.labels.map(({ status }) => status)).toEqual(["withdrawn"]);
+  // Refused, this import made nothing that the list lacks; read again, the list has the id.
+  await list(page).getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(button(page, `Open ${dataset}`)).toBeVisible();
+  await button(page, ENTRY).click();
+  await field(page, "file").setInputFiles({ name: "trees.csv", mimeType: "text/csv", buffer: Buffer.from("tree_id\noak\n") });
+  await field(page, "dataset").fill(dataset);
+  await button(page, "Show what will be sent…").click();
+  await expect(form(page).getByRole("alert")).toContainText("every release of it was withdrawn. Give another id, or import it again from the command line.");
+  watcher.clean();
+});
+
 test("a connection cut as the import is answered: nothing is known of it, the list says that it may lack the dataset, and read again it has it, published once", async ({ page, watcher, request, bundle }) => {
   test.setTimeout(90_000);
   const served = servers().bundles[bundle];

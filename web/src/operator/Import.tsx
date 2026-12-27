@@ -17,7 +17,7 @@
  */
 import { type ReactElement, useRef, useState } from "react";
 
-import { isPositive, Num, type ServerNumber } from "../api";
+import { isPositive, Num, sameText, type ServerNumber } from "../api";
 import { type NotOffered, type Prepared, prepareImport, type Published } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { endingOf, Field, nameOf, type Typed, UNTYPED } from "../layout/Field";
@@ -203,6 +203,7 @@ export const MADE = {
   release: "Published as release",
   noNotes: "The import report has no note.",
   notes: "The import report:",
+  another: "The packs read another release than this one for their proposals: manifest",
   proposals: "The packs made proposals. They wait in the dataset's curation queue.",
   skipped: "Proposals of the packs that were not recorded:",
   why: "why:",
@@ -270,6 +271,11 @@ export function Imported({ published }: { readonly published: Published }): Reac
       <Left count={published.notes_truncated} />
       {proposers === undefined ? null : (
         <>
+          {proposers.release === null || sameText(proposers.release, published.manifest) ? null : (
+            <p>
+              {MADE.another} <Lined value={proposers.release} whole />
+            </p>
+          )}
           {proposers.proposals.length === 0 ? null : <p>{MADE.proposals}</p>}
           {proposers.skipped.length === 0 ? null : (
             <>

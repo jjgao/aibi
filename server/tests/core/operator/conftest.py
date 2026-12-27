@@ -74,6 +74,7 @@ def make_server(tmp_path: Path) -> Iterator[MakeServer]:
         registry: PackRegistry | None = None,
         databases: dict[str, Any] | None = None,
         log: dict[str, Any] | None = None,
+        disclosure: dict[str, Any] | None = None,
         **client: Any,
     ) -> Server:
         root = tmp_path / name
@@ -88,6 +89,7 @@ def make_server(tmp_path: Path) -> Iterator[MakeServer]:
             "imports": imports or {},
             "databases": databases or {},
             **({"log": log} if log is not None else {}),
+            **({"disclosure": disclosure} if disclosure is not None else {}),
         }
         config = ServerConfig.model_validate(written, context={BASE: root})
         store = Store(config.storage.data, clock=_clock(), log=config.log.limits())

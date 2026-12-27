@@ -1837,6 +1837,7 @@
         "CONFLICT",
         "NO_SESSION",
         "NO_CHANGE",
+        "PROTECTION_LOST",
         "UNKNOWN_PROPOSAL",
         "INVALID_EXTENSION",
         "HOST_NOT_ALLOWED",

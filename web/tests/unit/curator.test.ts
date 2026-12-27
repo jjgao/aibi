@@ -43,7 +43,7 @@ const REFUSAL_CODES: readonly components["schemas"]["RefusalCode"][] = [
   "COHORTS_OVERLAP", "AGGREGATE_REQUIRED", "AGGREGATE_NOT_ALLOWED", "OPEN_SCOPE", "UNPARSEABLE_SOURCE", "COLUMNS_CHANGED", "UNKNOWN_RELEASE",
   "RELEASE_WITHDRAWN", "ERASURE_BLOCKED", "KEY_NULL", "KEY_NOT_UNIQUE", "CARDINALITY_VIOLATED", "DANGLING_REFERENCE", "COVERAGE_NULL",
   "COVERAGE_UNKNOWN", "OUTSIDE_RECORD_FILTER", "NOT_APPLICABLE_IN_FILTER", "PATH_NOT_CONFINED", "ARCHIVE_REFUSED", "UNSUPPORTED_FORMAT",
-  "EMPTY_SOURCE", "DATASET_BUSY", "DATASET_EXISTS", "CONFLICT", "NO_SESSION", "NO_CHANGE", "UNKNOWN_PROPOSAL", "INVALID_EXTENSION",
+  "EMPTY_SOURCE", "DATASET_BUSY", "DATASET_EXISTS", "CONFLICT", "NO_SESSION", "NO_CHANGE", "PROTECTION_LOST", "UNKNOWN_PROPOSAL", "INVALID_EXTENSION",
   "HOST_NOT_ALLOWED", "ORIGIN_NOT_ALLOWED", "TOKEN_REQUIRED", "OPERATOR_REQUIRED", "CSRF_REQUIRED", "ALREADY_SENT", "NOT_FOUND", "METHOD_NOT_ALLOWED",
   "UNSUPPORTED_MEDIA_TYPE", "LENGTH_REQUIRED", "INTERNAL_ERROR",
 ];
@@ -218,7 +218,7 @@ async function withSession(): Promise<Rig> {
 async function listing(client: Curator, draft = DRAFT): Promise<JsonOut> {
   routesTo["GET /operator/datasets/d"] = () => json(200, { dataset: "d", latest: 1, labels: [], session: { session: 7, base: MANIFEST, draft, opened_by: "operator:Ada" } });
   routesTo[`GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(draft)}`] = () =>
-    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false });
+    json(200, { dataset: "d", session: 7, base: MANIFEST, draft, state: STATE_OF, start: 0, total: 0, accepted_total: 0, changes: [], accepted: [], cells: [], statistics: [], report: false, other: false, withdrawn: false });
   const state = await client.dataset("d");
   const session = state.kind === "answer" && typeof state.body === "object" && state.body !== null && "session" in state.body ? ((state.body as { readonly session: JsonOut }).session) : null;
   const found = await client.changes(session);

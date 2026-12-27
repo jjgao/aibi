@@ -301,7 +301,7 @@ class Run {
       }
       case "listing": {
         const shown = this.shown;
-        this.answer({ listing: () => reply(200, { dataset: "orchard", ...shown, base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, accepted: [] }) });
+        this.answer({ listing: () => reply(200, { dataset: "orchard", ...shown, base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] }) });
         this.listing = Run.read(await this.client.changes(this.state));
         return "ok";
       }
@@ -470,7 +470,7 @@ describe("while a write is out", () => {
             release = resolve;
           })
         : url.includes("/session/changes")
-          ? reply(200, { dataset: "orchard", ...MINE, base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, accepted: [] })
+          ? reply(200, { dataset: "orchard", ...MINE, base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] })
           : reply(200, { ...(stateBody(MINE) as object), dataset: url.endsWith("meadow") ? "meadow" : "orchard" });
     const read = async (dataset: string): Promise<JsonOut> => {
       const outcome = await client.dataset(dataset);

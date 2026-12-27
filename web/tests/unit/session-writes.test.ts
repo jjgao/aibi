@@ -66,6 +66,7 @@ const FULL = listingOf({
   ],
   cells: ["tab:trees"],
   statistics: ["tab:plots"],
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["tab:plots.c"] },
   report: true,
   accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
 });
@@ -73,6 +74,9 @@ const FULL = listingOf({
 describe("what a discard shows", () => {
   const TABLE = shaped({ t: "ref", n: "DraftChanges" });
   const NOT_SAID = ["state", "total", "next", "next.start", "next.state"];
+  /** What says how a publish of the draft would be served, and whether it can be published at all (D468): a
+   * discard publishes nothing and does nothing to either, so a publish's confirmation says it and this does not. */
+  const OF_A_PUBLISH = (path: string): boolean => path === "withdrawn" || path === "disclosure" || path.startsWith("disclosure.");
 
   it("the listing of this test has every member the table gives one, but those no discard is offered with", () => {
     const own = new Set(leaves(FULL).map(without));
@@ -101,12 +105,13 @@ describe("what a discard shows", () => {
         same.push(name);
       }
     }
-    expect(same.sort()).toEqual(["state"]);
+    expect(same.filter((path) => !OF_A_PUBLISH(path)).sort()).toEqual(["state"]);
+    expect(same.filter(OF_A_PUBLISH)).toHaveLength(12);
   }, 60_000);
 
   it("changes, or is not offered, without each optional member of the listing", async () => {
     const before = JSON.stringify(all(await groupsOf(FULL)));
-    const optional = TABLE.filter((one) => one.optional && !NOT_SAID.includes(one.path) && one.path !== "changes.[].too_large");
+    const optional = TABLE.filter((one) => one.optional && !NOT_SAID.includes(one.path) && !OF_A_PUBLISH(one.path) && one.path !== "changes.[].too_large");
     expect(optional.length).toBe(13);
     for (const { path } of optional) {
       const at = path.split(".").map((step) => (step === "[]" ? 0 : step));
@@ -216,7 +221,7 @@ describe("what a discard shows", () => {
             const path = at === "" ? key : `${at}.${key}`;
             if (key === "value") {
               value(member);
-            } else if (!["state", "total", "report", "other", "changes.happened"].includes(path)) {
+            } else if (!["state", "total", "report", "other", "changes.happened"].includes(path) && !OF_A_PUBLISH(path)) {
               record(member, path);
             }
           });
