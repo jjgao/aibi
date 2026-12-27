@@ -56,6 +56,7 @@ uv run aibi session open library
 uv run aibi session confirm library members /fields/primary_key
 uv run aibi changes library                            # everything the draft changes, and its state
 uv run aibi session publish library --state sha256:…   # refused unless the session is at that state
+uv run aibi replaces library                           # what a re-import would replace, and its settings
 uv run aibi status
 ```
 

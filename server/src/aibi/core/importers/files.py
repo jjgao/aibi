@@ -105,6 +105,8 @@ class _Unit:
     kind: Literal["file", "sheet"]
     original_name: str
     label: str
+    place: tuple[str, ...]
+    """Its file's path in the source and, of a workbook, its sheet."""
     raw: RawSource
     names: tuple[str, ...]
     rows: Sequence[Sequence[SourceValue]]
@@ -144,8 +146,8 @@ class _Reading:
         self.cells = 0
         self.worker = Reader(self.limits)
 
-    def files(self, source: ConfinedPath) -> list[tuple[str, bytes]]:
-        """The files of the source, by name, with their bytes."""
+    def files(self, source: ConfinedPath) -> list[tuple[str, str, bytes]]:
+        """The files of the source: each one's path in it, its name and its bytes."""
         reader = self.options.reader
         name = os.path.basename(source)
         original = self.options.original_name
@@ -154,7 +156,7 @@ class _Reading:
         if original and not os.path.isdir(source):
             name = f"{_stem(original)}.{_extension(name)}"
         if os.path.isdir(source):
-            found: list[tuple[str, bytes]] = []
+            found: list[tuple[str, str, bytes]] = []
             for entry in reader.files(source):
                 if entry.name.startswith("."):
                     self.notes.append(_skipped(entry.name, "a hidden file"))
@@ -165,25 +167,26 @@ class _Reading:
                     self.notes.append(_skipped(entry.name, why))
                 else:
                     text_name(entry.name, "A file's name")
-                    found.append((entry.name, reader.read(entry.path, self.limits.import_bytes)))
+                    content = reader.read(entry.path, self.limits.import_bytes)
+                    found.append((entry.name, entry.name, content))
             return found
         extension = _extension(name)
         if extension == "zip":
             data = reader.read(source, self.limits.import_bytes)
             archived = archives.members(data, self.limits, keep=lambda m: self._skip(m) is None)
-            kept: list[tuple[str, bytes]] = []
+            kept: list[tuple[str, str, bytes]] = []
             for member, content in sorted(archived, key=lambda found: found[0]):
                 if content is None:
                     self.notes.append(_skipped(member, cast(str, self._skip(member))))
                 else:
                     text_name(PurePosixPath(member).name, "A file's name")
-                    kept.append((PurePosixPath(member).name, content))
+                    kept.append((member, PurePosixPath(member).name, content))
             return kept
         if extension in REFUSED:
             raise _refused_kind(name, REFUSED[extension])
         if extension not in READ:
             raise _refused_kind(name, (*READ, "zip"))
-        return [(name, reader.read(source, self.limits.import_bytes))]
+        return [(name, name, reader.read(source, self.limits.import_bytes))]
 
     @staticmethod
     def _skip(name: str) -> str | None:
@@ -232,7 +235,7 @@ class _Reading:
             limit=(IMPORT_CELLS, self.limits.import_cells),
         )
 
-    def read(self, name: str, content: bytes, several: bool) -> None:
+    def read(self, path: str, name: str, content: bytes, several: bool) -> None:
         extension = _extension(name)
         stem = _stem(name)
         if extension in TEXT:
@@ -248,6 +251,7 @@ class _Reading:
                     "file",
                     name,
                     stem,
+                    (path,),
                     TextSource(content),
                     parsed.names,
                     parsed.rows,
@@ -265,18 +269,19 @@ class _Reading:
                     self.notes.append(_skipped(label, _why_skipped(sheet)))
                     continue
                 typed = sheet.source
-                self.add(_Unit("sheet", sheet.name, label, typed, typed.columns, typed.rows))
+                place = (path, sheet.name)
+                self.add(_Unit("sheet", sheet.name, label, place, typed, typed.columns, typed.rows))
         else:
-            self.parquet(name, stem, content)
+            self.parquet(path, name, stem, content)
 
-    def parquet(self, name: str, stem: str, content: bytes) -> None:
+    def parquet(self, path: str, name: str, stem: str, content: bytes) -> None:
         read = self.worker.run(
             read_parquet, content, self.limits, self.limits.import_cells - self.cells
         )
         rows = cast(tuple[tuple[SourceValue, ...], ...], read.rows)
         typed = TypedSource(read.names, rows)
         declared = {i: DECLARED[kind] for i, kind in enumerate(read.kinds) if kind in DECLARED}
-        self.add(_Unit("file", name, stem, typed, read.names, rows, declared=declared))
+        self.add(_Unit("file", name, stem, (path,), typed, read.names, rows, declared=declared))
 
 
 class FileImporter:
@@ -289,19 +294,27 @@ class FileImporter:
         return aibi.__version__
 
     def import_source(self, source: ConfinedPath, options: ImportOptions) -> ImportResult:
+        return self.read_source(source, options)[0]
+
+    def read_source(
+        self, source: ConfinedPath, options: ImportOptions
+    ) -> tuple[ImportResult, dict[str, tuple[str, ...]]]:
+        """The import, and where in the source each table was read, by its id: its file's path
+        (an archive's member with its folders) and, of a workbook, its sheet. No release records
+        the folders, which a table's name leaves out (D226, D472)."""
         named = (
             options.name or _stem(options.original_name or os.path.basename(source)) or "dataset"
         )
         bounded(named, "The dataset's name")
         reading = _Reading(options)
         files = reading.files(source)
-        several = not (len(files) == 1 and _extension(files[0][0]) in WORKBOOKS)
+        several = not (len(files) == 1 and _extension(files[0][1]) in WORKBOOKS)
         with reading.worker:
-            if any(_extension(name) in WORKBOOKS | PARQUET for name, _ in files):
+            if any(_extension(name) in WORKBOOKS | PARQUET for _, name, _ in files):
                 reading.worker.start()
-            for name, content in files:
+            for path, name, content in files:
                 try:
-                    reading.read(name, content, several)
+                    reading.read(path, name, content, several)
                 except ImportRefused as error:
                     raise within(error, name) from None
         if not reading.units:
@@ -342,7 +355,8 @@ class FileImporter:
         descriptors = describe(
             dataset, origins, inferred, by=by_importer(NAME, self.version), at=options.at
         )
-        return ImportResult(sources, layouts, descriptors, [*notes, *inferred.notes])
+        places = {table: unit.place for table, unit in zip(table_ids, units, strict=True)}
+        return ImportResult(sources, layouts, descriptors, [*notes, *inferred.notes]), places
 
 
 def read_parquet(content: bytes, limits: ImportLimits, max_cells: int) -> parquet.ParquetSource:
