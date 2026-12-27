@@ -175,7 +175,8 @@ export const SAID = {
     "The dataset declares no smallest count besides 0 that may be shown (min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld tables and refused memberships among it. Where the server's floor or the latest release's count applies, some numbers that are shown may be hidden.",
   "count-none": "No min_cell_count is declared before or after. Without one, a published release hides nothing for a small count, unless the server has a floor of its own.",
   "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the values of identifier columns may be shown, and used to pick units.",
-  "row-ids-off": "Row ids are not allowed after, and are before (allow_row_ids). Fewer answers may show or use units' keys and the values of identifier columns.",
+  "row-ids-off":
+    "Row ids are not allowed after, and are before (allow_row_ids). Fewer answers may show or use units' keys and the values of identifier columns; this does not hide them from every answer.",
   allowed: "allowed",
   "not-allowed": "not allowed",
   "withheld-off": "These tables are set to be withheld (withhold_under_k) before, and not after. What that hides of them may be shown:",

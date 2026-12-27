@@ -6,10 +6,11 @@
  * The oracle is written by hand from D468's row, member by member: which sentence is said of it, and which of what
  * may show more, what shows less and what stays it is of. The sentences are those of
  * `tests/fixtures/disclosure-words.json`, the command line's too, which `server/tests/core/catalog/test_disclosure_words.py`
- * holds to what the server serves before and after an accept, and to promise no hiding: a sentence changed here alone
- * fails here, and one changed there fails without its claim. The oracle reads neither the page's tables of words nor the seam; it
- * shares with them the shape of the answer alone. Each combination's part is compared whole, so a sentence that
- * stands where it is not true fails, as does one that is missing or out of its order.
+ * holds word for word, each part as a claim that the server's answers before and after an accept bear out, as a phrase
+ * that is allowed with its reason, or as the rest: a sentence changed on the page alone fails here, and one changed in
+ * the file fails there. The oracle reads neither the page's tables of words nor the seam; it shares with them the
+ * shape of the answer alone. Each combination's part is compared whole, so a sentence that stands where it is not
+ * true fails, as does one that is missing or out of its order.
  *
  * Mutants: a list left out, taken for its other side, or named with another's words; a setting's move turned
  * round, or said without both its values; what shows less said first; "nothing is named" beside a name or a

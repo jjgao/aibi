@@ -696,15 +696,27 @@ GO_ON = "Releases that are published already go on serving what they serve now."
 
 
 def printed(change: DisclosureChange) -> list[str]:
-    """The lines of a change after those of its two settings: the sentences that are said of it,
-    each list's with its ids, and what releases go on serving, but where nothing changes."""
+    """The lines of a change: its two settings, each before and after, the sentences that are said
+    of it, each list's with its ids, and what releases go on serving, but where nothing changes."""
+    k, rows = change.min_cell_count, change.allow_row_ids
+    count = {None: "none", 2: "2", 5: "5"}
+    allowed = {True: "true", False: "false"}
+    settings = [
+        f"  {name} is {now}, as before"
+        if was == now
+        else f"  {name} is {was} before and {now} after"
+        for name, was, now in (
+            ("min_cell_count", count[k.before], count[k.after]),
+            ("allow_row_ids", allowed[rows.before], allowed[rows.after]),
+        )
+    ]
     ids: dict[str, list[str]] = {"counted-otherwise": change.counting}
     for name in ("withheld", "identifiers", "memberships"):
         sides = getattr(change, name)
         ids |= {f"{name}-on": sides.on, f"{name}-off": sides.off}
     told = {*said_of(change)}
     assert told <= {*ORDER}
-    lines = [
+    lines = settings + [
         " ".join(["", "", WORDS[word], *([", ".join(ids[word])] if word in ids else [])])
         for word in ORDER
         if word in told
@@ -723,7 +735,7 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         page = A_PAGE.model_copy(update={"disclosure": each})
         listed = cli._changes([page])  # pyright: ignore[reportPrivateUsage]
         assert "\n".join(lines) in "\n".join(listed)
-        assert lines[2:] == printed(each)
+        assert lines == printed(each)
 
 
 def test_the_command_line_and_the_page_have_one_list_of_sentences() -> None:

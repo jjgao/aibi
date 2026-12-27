@@ -13,7 +13,8 @@ say:
    that is said there says that something may be shown. The oracle reads answers alone.
 2. ``CLAIMS``: all that a sentence says *may* be so, each with a **stage** where it is.
 3. ``test_no_sentence_promises_that_something_is_hidden``: no sentence has another word that rules
-   something out (``ABSOLUTE``), but in the phrases of ``ALLOWED``, each with its reason.
+   something out (``ABSOLUTE``), but in the phrases of ``ALLOWED``, each with its reason; and what
+   is left of it then is ``REST``, word for word.
 
 A stage is a real store: an orchard with small cells, a release, a session whose draft is changed,
 and a proposal that is accepted, under a floor of the server's or none. The draft before the accept
@@ -21,8 +22,9 @@ and after it is asked the same ``QUESTIONS`` of ``describe_dataset``, ``describe
 ``count_cohort``, ``run_analysis`` and ``list_analyses``, and an answer is taken apart into the
 numbers it shows, each at its place; what is suppressed, pooled or refused is not there.
 
-Mutants: the false sentences of the three readings, each in the file, in the page and in the command
-line; each claim left out of its sentence; a list or a move that no longer says what may be shown.
+Mutants: the false sentences of the readings, each in the file, in the page and in the command line;
+each claim left out of its sentence; a false statement with none of those words added to a sentence;
+a list or a move that no longer says what may be shown.
 """
 
 import json
@@ -554,6 +556,9 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
         "Fewer answers may show or use units' keys and the values of identifier columns": [
             loses("members"),
             loses("of keys"),
+            loses("varieties"),
+        ],
+        "this does not hide them from every answer": [
             # By a column that is made of an identifier's values, and by a coverage's scope.
             still("varieties", "sorts"),
             still("apples", "covered in x1"),
@@ -662,16 +667,44 @@ ALLOWED: dict[str, dict[str, str]] = {
 }
 """The other phrases of a sentence that have such a word, each with why it promises no hiding."""
 
+REST = {
+    "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. "
+    "….",
+    "accept-serves": "Once this is accepted, whoever asks for the draft is served by what holds "
+    "after, but …. … are served by it …. Releases that are published already go on serving what "
+    "they serve now.",
+    "count-moves": "The dataset's own … changes. …, so …, and ….",
+    "count-on": "The dataset declares a … after, and …. …. …, ….",
+    "count-off": "The dataset … after, and one before. …, …. ….",
+    "count-none": "… before or after. …, ….",
+    "row-ids-on": "Row ids are allowed after, … (allow_row_ids). …, ….",
+    "row-ids-off": "…, and are before (allow_row_ids). …; ….",
+    "withheld-off": "These tables are …. …:",
+    "withheld-on": "These tables are …. …; …:",
+    "identifiers-off": "These columns are identifiers before, …. …:",
+    "identifiers-on": "These columns are identifiers after, …. …; …:",
+    "memberships-off": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows …. …:",
+    "memberships-on": "Under a smallest count, how units spread over the categories of these "
+    "relationships' rows …, …. …; …:",
+    "counted-otherwise": "…, so …. Each is named whatever its rows hold: …:",
+    "hides-same": "…, and ….",
+}
+"""What is left of each sentence, written by hand, with … where a claim or an allowed phrase stood.
+A word list cannot know every way to say something false, so all else that a sentence says is
+here."""
+
 
 def test_no_sentence_promises_that_something_is_hidden() -> None:
     """What a sentence rules out is a setting, a publish or a thing that is tested, and all
-    else that it says may be so is a claim with a stage."""
-    assert {*ALLOWED} == {*WORDS}
+    else that it says may be so is a claim with a stage. The rest is ``REST``, word for word."""
+    assert {*ALLOWED} == {*REST} == {*WORDS}
     for word, sentence in WORDS.items():
         for phrase in (*CLAIMS.get(word, ()), *ALLOWED[word]):
             assert sentence.count(phrase) == 1, (word, phrase)
-            sentence = sentence.replace(phrase, "")
+            sentence = sentence.replace(phrase, "…")
         assert not ABSOLUTE.search(sentence), (word, sentence)
+        assert sentence == REST[word], word
 
 
 def test_who_is_served_what_is_as_it_is_said(stages: list[Stage]) -> None:
