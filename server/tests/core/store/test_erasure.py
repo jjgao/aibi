@@ -17,14 +17,20 @@ from pydantic import JsonValue
 
 import aibi
 from aibi.core.engine import build
-from aibi.core.schema.curation import ChangeRequest
+from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry, Proposal
 from aibi.core.store import parquet, sessions
 from aibi.core.store.build import BuildRefused, Layout
 from aibi.core.store.erasure import Erased, _Person, erase  # pyright: ignore[reportPrivateUsage]
 from aibi.core.store.manifest import hex_of
-from aibi.core.store.proposals import ProposersRun, reject_proposal, run_proposers
+from aibi.core.store.proposals import (
+    ProposersRun,
+    propose_descriptor,
+    reject_proposal,
+    reject_proposals,
+    run_proposers,
+)
 from aibi.core.store.redaction import MARK, Terms
 from aibi.core.store.sources import TypedSource
 from aibi.core.store.store import CHECKPOINT_RETRY, Pin, Store, StoreRefused
@@ -327,12 +333,15 @@ def test_erasure_is_refused_while_a_session_is_open_on_the_dataset(
     assert store.resolve("lib", 1).status == "published"
 
 
-def _erased_while_read(store: Store, library: Library, imported: str) -> tuple[int, Pin]:
+def _erased_while_read(
+    store: Store, library: Library, imported: str, *, background: bool = False
+) -> tuple[int, Pin]:
     """A proposal that names the member, then their erasure, whose redaction a query on the
-    withdrawn release holds off: the proposal's id, and the query's pin."""
+    withdrawn release holds off: the proposal's id, and the query's pin (a tool call's, with
+    ``background``)."""
     _propose(store, imported, "/label", f"Genre, as {KEY} said", "page 2")
     _without_the_member(store, library)
-    query = store.pin()
+    query = store.pin(background=background)
     query.manifest(imported)
     assert not erase(store, "lib", "members", [KEY], "operator:ada").redacted
     return store.db.proposals("lib")[0].id, query
@@ -454,6 +463,72 @@ def test_another_dataset_s_waiting_redaction_holds_up_no_proposal(
     opened = sessions.open_session(store, "annex", "operator:ada")
     sessions.change(store, "annex", opened.handle, opened.draft, _accept(proposal), "operator:ada")
     query.release()
+
+
+def _reject(store: Store, dataset: str, proposal: int, by_proposer: bool) -> None:
+    """Reject ``proposal``, alone or as its proposer's."""
+    if by_proposer:
+        by = store.db.proposals(dataset, ids=[proposal])[0].proposer
+        reject_proposals(store, dataset, "operator:ada", proposer=by)
+    else:
+        reject_proposal(store, dataset, proposal, "operator:ada")
+
+
+@pytest.mark.parametrize("by_proposer", [False, True])
+def test_a_rejection_succeeds_just_after_the_query_that_held_the_redaction_off_ends(
+    store: Store, library: Library, imported: str, by_proposer: bool
+) -> None:
+    """A tool call's pin is dropped at once and its sweep and redaction are left to the
+    housekeeping thread, which the store's lock holds off here: the redaction is due while the
+    rejection's transaction is open. The rejection leaves it to that thread."""
+    proposal, query = _erased_while_read(store, library, imported, background=True)
+    sessions.open_session(store, "lib", "operator:ada")
+    with store.lock:
+        query.release()
+        assert not store.pinned
+        _reject(store, "lib", proposal, by_proposer)
+        assert store.db.proposals("lib") == []
+        assert store.waiting_redactions("lib")
+    assert store.housekept(timeout=30)
+    assert store.waiting_redactions("lib") == []
+    assert _holds(store, KEY) == []
+
+
+@pytest.mark.parametrize("by_proposer", [False, True])
+def test_another_dataset_s_due_redaction_neither_fails_a_rejection_nor_lets_a_held_one_through(
+    store: Store, library: Library, imported: str, by_proposer: bool
+) -> None:
+    """A redaction that is due is run whichever dataset's pin is released, and only another
+    dataset's draft can hold an accepted proposal while it waits (D223, D248)."""
+    with store.pin() as pin:
+        annex = store.import_release(
+            pin, "annex", library.descriptors(), library.sources(), library.layouts
+        )
+        store.publish("annex", annex.manifest.hash, "operator:ada")
+    held, other = (
+        propose_descriptor(
+            store,
+            "annex",
+            ProposalInput(descriptor="books.genre", pointer="/label", value=value, evidence="p. 2"),
+            "agent:helper",
+        )
+        for value in ("Kind", "Sort")
+    )
+    _, query = _erased_while_read(store, library, imported, background=True)
+    opened = sessions.open_session(store, "annex", "operator:ada")
+    sessions.change(store, "annex", opened.handle, opened.draft, _accept(held), "operator:ada")
+    with store.lock:
+        query.release()
+        assert not store.pinned
+        if not by_proposer:
+            with pytest.raises(StoreRefused) as refused:
+                _reject(store, "annex", held, by_proposer)
+            assert refused.value.refusal.code == "CONFLICT"
+        _reject(store, "annex", other, by_proposer)
+        assert [found.id for found in store.db.proposals("annex")] == [held]
+        assert store.waiting_redactions("lib")
+    assert store.housekept(timeout=30)
+    assert store.waiting_redactions("lib") == []
 
 
 def _shelved(library: Library, genre: str) -> list[Descriptor]:
