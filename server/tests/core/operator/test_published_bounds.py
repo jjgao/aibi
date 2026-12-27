@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 import pytest
+from tests.core._segments import validated
 from tests.core.operator.harness import surveys_registry
 
 from aibi.core.importers.run import Published
@@ -35,7 +36,7 @@ from aibi.core.schema.ids import MAX_SAFE_INTEGER
 from aibi.core.schema.jsonio import JsonError, parse_json
 from aibi.core.schema.limits import MAX_IDENTIFIER, MAX_PUBLISHED_BYTES, MAX_QUEUE_ITEMS, MAX_VALUES
 from aibi.core.schema.operator import ImportPublished
-from aibi.core.schema.output import Boundary, Output, admitted_at, data, text
+from aibi.core.schema.output import Output, data, text
 from aibi.core.schema.pack_api import ImportNote, Proposal, ReleaseView
 from aibi.core.store.carry import Change
 from aibi.core.store.proposals import ProposersRun, Skipped
@@ -473,9 +474,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     cut["proposers"] = {**whole["proposers"], "proposals_truncated": 30, "truncated": 40}
 
     def lines(answer: Json) -> list[str]:
-        context = admitted_at(Boundary.CLI_CLIENT)
-        published = ImportPublished.model_validate(answer, context=context)
-        return cli._imported(published)  # pyright: ignore[reportPrivateUsage]
+        return cli._imported(validated(ImportPublished, answer))  # pyright: ignore[reportPrivateUsage]
 
     ran = ["  proposals: 4, 5", "  skipped from shelf: t /x (X)"]
     assert lines(whole) == [
