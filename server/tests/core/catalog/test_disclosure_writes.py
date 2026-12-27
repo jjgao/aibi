@@ -23,7 +23,8 @@ the rule is met by each of them.
 
 Mutants: a table's ``source`` among the words, or its ``parse``, or one member of it; each field a
 column is built from; a range and the declared values; the identifiers left out; ``provenance``
-named; the tables of a release without statistics unnamed.
+named; a delimiter or a format that moves no cell unnamed; the tables of a release without
+statistics unnamed.
 """
 
 import json
@@ -526,6 +527,25 @@ def test_a_table_that_is_made_again_is_never_without_a_word_of_it(
                 assert made.built <= again
                 assert again <= told(made.preview.disclosure), (name, route)
                 assert made.preview.disclosure == made.page.disclosure
+
+
+def test_a_member_inside_a_field_is_told_of_though_nothing_is_made_again(
+    written: dict[str, dict[str, Written]],
+) -> None:
+    """A delimiter that a file of one column has no use for moves no cell of it, and is named."""
+    silent: set[str] = set()
+    for case in WITHIN:
+        [edit] = case.edits
+        given = edit["descriptor"]["id"] if edit["op"] == "put" else edit["descriptor"]
+        made = written[case.name][""]
+        for found in (
+            disclosure_between(made.before, made.after),
+            disclosure_between(made.after, made.before),
+        ):
+            assert found.counting in ([given], []), case.name
+            if not found.counting:
+                silent.add(case.name)
+    assert silent == {"where the files were", "where a table is from"}
 
 
 def test_the_command_line_says_that_nothing_is_named_only_where_nothing_was_made_again(
