@@ -1,7 +1,7 @@
 """A write that arrives more than once (SPEC §14, D477): a browser, or a proxy, sends one request
 again by itself, and the page that asked sees the last answer alone. Whatever becomes of each
 transmission and in whatever order they arrive, that answer never says of a write that was made
-that it was not, and no write is made twice."""
+that it was not, and one process makes no write twice."""
 
 import asyncio
 import json
@@ -396,6 +396,17 @@ def test_a_repeat_is_told_so_with_the_rate_used_up(make_app: MakeApp) -> None:
     assert codes(built.client.post(OPEN, json=BODY, headers=late)) == ["ALREADY_SENT"]
 
 
+def test_a_repeat_takes_a_token_of_the_operators_rate(make_app: MakeApp) -> None:
+    """Three tokens: the CSRF token's, the write's and its repeat's (D259)."""
+    rates = Rates.model_validate({"operator": {"per_minute": 1, "burst": 3}})
+    built = make_app(server={"rates": rates.model_dump()})
+    one = {**browser(built), "Aibi-Attempt": attempt()}
+    assert codes(built.client.post(OPEN, json=BODY, headers=one)) == ["UNKNOWN_DATASET"]
+    assert codes(built.client.post(OPEN, json=BODY, headers=one)) == ["ALREADY_SENT"]
+    late = {**one, "Aibi-Attempt": attempt()}
+    assert codes(built.client.post(OPEN, json=BODY, headers=late)) == ["LIMIT_EXCEEDED"]
+
+
 # --- What is kept -----------------------------------------------------------------------------
 
 
@@ -413,6 +424,20 @@ def test_the_oldest_id_is_dropped_first_and_no_more_than_the_limit_are_kept(limi
                 if one not in expected:
                     expected = [*expected, one][-limit:]
                 assert len(kept) == len(expected) <= limit
+
+
+def test_another_write_between_leaves_the_first_id_kept(built: Built) -> None:
+    """A second tab's write between a write and its repeat."""
+    own = browser(built)
+    first, other = ({**own, "Aibi-Attempt": attempt()} for _ in range(2))
+    for headers in (first, other):
+        assert codes(built.client.post(OPEN, json=BODY, headers=headers)) == ["UNKNOWN_DATASET"]
+    assert codes(built.client.post(OPEN, json=BODY, headers=first)) == ["ALREADY_SENT"]
+
+
+def test_request_protection_keeps_max_attempts(built: Built) -> None:
+    middleware = RequestProtection(built.app, policy=Policy.of(built.config))
+    assert middleware._attempts._limit == MAX_ATTEMPTS
 
 
 def test_the_limit_is_100_000_and_at_least_one() -> None:
