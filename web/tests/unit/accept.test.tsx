@@ -182,7 +182,7 @@ describe("the place of an accept", () => {
       "/label",
       '"Fruit trees"',
       "none given",
-      "The accept writes neither this evidence nor who proposed it into the draft.",
+      "The accept writes neither the proposal's evidence nor its proposer into the draft.",
       "This takes something out of the draft. What it takes out is listed first.",
       "Field: /definition",
       "What happened: removed",

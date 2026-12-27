@@ -3,20 +3,20 @@
  * two of each place, and what a read's outcome shows. The shell mounts it while the operator's client is
  * unlocked and unmounts it on a lock, with everything it read.
  *
- * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone
- * and gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no
- * token and no handle. What a write shows, sends and comes to stands in modules of its own
- * (`Reject.tsx`, `Open.tsx`, `Session.tsx`, `Accept.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467); `Fates` stands above the places, so that
- * what became of a write is told wherever the person has gone since.
+ * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone and
+ * gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no token
+ * and no handle. What a write shows, sends and comes to stands in modules of its own (`Reject.tsx`, `Open.tsx`,
+ * `Session.tsx`, `Accept.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467); `Fates` stands above the places, so
+ * that what became of a write is told wherever the person has gone since.
  *
- * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its
- * queue, its queue as of a release, what its open session's draft changes, or what accepting a proposal into it
- * would change (the release's, the session's or the proposal's own node, which the seam takes and nothing else).
- * Its heading names it before any answer comes, by the nodes the place was opened with: the dataset's id
- * and the release's, the session's or the proposal's number, as the server gave them. One counter keys every read, so that each open,
- * switch and re-read is a mount of its own that starts from nothing: an earlier answer never stands in
- * for one that has not come (React may keep the read before it until the next press; a lock drops all of
- * them, `operator-gc.test.ts`). Nothing reads again by itself. A queue's place reads the dataset's state as
+ * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its queue,
+ * its queue as of a release, what its open session's draft changes, or what accepting a proposal into it would
+ * change (the release's, the session's or the proposal's own node, which the seam takes and nothing else). Its
+ * heading names it before any answer comes, by the nodes the place was opened with: the dataset's id and the
+ * release's, the session's or the proposal's number, as the server gave them. One counter keys every read, so
+ * that each open, switch and re-read is a mount of its own that starts from nothing: an earlier answer never
+ * stands in for one that has not come (React may keep the read before it until the next press; a lock drops all
+ * of them, `operator-gc.test.ts`). Nothing reads again by itself. A queue's place reads the dataset's state as
  * well, for its open session, which says whether a proposal can be accepted from it (D467); each of the two
  * shows its own outcome where it stands, and one press asks for both again, so that neither is older than the
  * last write while the other is not.

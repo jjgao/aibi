@@ -141,7 +141,7 @@ export const SAID = {
   "curation-replaced": "its value stays; who stated it, when and on what evidence is replaced",
   "curation-given": "its value stays; it has no curation entry now, and is given one",
   "holds-it": "The draft holds this already, so nothing in it changes.",
-  "evidence-not-written": "The accept writes neither this evidence nor who proposed it into the draft.",
+  "evidence-not-written": "The accept writes neither the proposal's evidence nor its proposer into the draft.",
   rebuilds: "The cells of these tables are read again from their source. Their values, missing cells and statistics may change:",
   "no-rebuilds": "The cells of no table are read again.",
   "counts-again": "The statistics of these tables are counted again, and which columns show their values may change:",

@@ -4,7 +4,8 @@
  * holds its own handle, and a session this page took over is not the command line's any more, so a way to
  * change or to discard a draft starts with a take-over, whoever held the session: it ends this page's hold,
  * which is said. Every text of these screens that sends a person to a curation session's commands takes them
- * from here; `e2e/session.spec.ts` runs each sentence's commands, in order, against the real server.
+ * from here; `e2e/session.spec.ts` and `e2e/accept.spec.ts` run each sentence's commands, in order, against the
+ * real server.
  */
 import type { ReactElement } from "react";
 

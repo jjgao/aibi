@@ -60,25 +60,26 @@
  * never its label. Upload and erase are not wired.
  *
  * **The ones that send an id or a digest back, by provenance (D425, D465, D467).** `open`, `takeOver`,
- * `rejectProposal`, `preview`, `acceptProposal`, `queueAt`, `changes` and `discard` each take one decoded node, the
- * one the id lives in (a dataset's state, its `session`, a queue's `proposals[]` element, a dataset state's
- * `labels[]` element, a listing of a draft's changes, a preview of an accept), and nothing else: no dataset, no handle, no number. Each reads the node's `Origin` (`origin.ts`,
- * stamped by `send` as the answer was decoded) and refuses, sending nothing, a node without one
- * (`node`: a copy, a literal, a node `exchange` decoded), one of another operation or path
- * (`origin`), or one of an earlier era (`stale`: decoded before a lock, a forget or an unlock, or
- * by another client); then reads the id from the member its feed names (`member`: no box there),
- * through the grammar (`id`: `ids.ts`'s `requestId`, the one maker of a `RequestId`): all of that
- * is `provenance.ts`'s `idAt`, **the one function that gives an id from a box's text** (`digestAt`, a digest),
- * which this module imports and calls alone, with the name of the flow's position (`"path:proposal"`), never a feed
- * (it imports no `textOf`, `requestId` or `originOf`: the lint refuses it, so that no member of this closure, whatever is added, reads a box's digits). The route and the
- * body are built here, under the dataset the node's origin names. An opening's `release` is the manifest of
- * the state's latest release; the take-over's
- * `expected` is the node's own `draft`; a discard's `state` is its listing's, and its handle and
+ * `rejectProposal`, `preview`, `acceptProposal`, `queueAt`, `changes` and `discard` each take one decoded node,
+ * the one the id lives in (a dataset's state, its `session`, a queue's `proposals[]` element, a dataset state's
+ * `labels[]` element, a listing of a draft's changes, a preview of an accept), and nothing else: no dataset, no
+ * handle, no number. Each reads the node's `Origin` (`origin.ts`, stamped by `send` as the answer was decoded)
+ * and refuses, sending nothing, a node without one (`node`: a copy, a literal, a node `exchange` decoded), one
+ * of another operation or path (`origin`), or one of an earlier era (`stale`: decoded before a lock, a forget
+ * or an unlock, or by another client); then reads the id from the member its feed names (`member`: no box
+ * there), through the grammar (`id`: `ids.ts`'s `requestId`, the one maker of a `RequestId`): all of that is
+ * `provenance.ts`'s `idAt`, **the one function that gives an id from a box's text** (`digestAt`, a digest),
+ * which this module imports and calls alone, with the name of the flow's position (`"path:proposal"`), never a
+ * feed (it imports no `textOf`, `requestId` or `originOf`: the lint refuses it, so that no member of this
+ * closure, whatever is added, reads a box's digits). The route and the body are built here, under the dataset
+ * the node's origin names. An opening's `release` is the manifest of the state's latest release; the
+ * take-over's `expected` is the node's own `draft`; a discard's `state` is its listing's, and its handle and
  * `expected` the hold's, which the listing must be of; an accept's proposal, its `content` and what names its
  * edits are its preview's, and its handle and `expected` the hold's, which the preview must be of; a preview's
- * `draft` is the hold's, and an answer of another session, draft or proposal is no answer; a handle goes to the closure in the step of the epoch check, and
- * never to the caller. A write whose outcome is unknown is never sent again. One preview is out at a time in an
- * era: the server works out one at a time for everyone (D466), so that a second would be refused there.
+ * `draft` is the hold's, and an answer of another session, draft or proposal is no answer; a handle goes to the
+ * closure in the step of the epoch check, and never to the caller. A write whose outcome is unknown is never
+ * sent again. One preview is out at a time in an era: the server works out one at a time for everyone (D466),
+ * so that a second would be refused there.
  *
  * **What a write a screen sends answers (D464, D465).** `rejectProposal`, `open`, `takeOver`, `discard` and
  * `acceptProposal` give a
@@ -166,8 +167,8 @@ export type Unlocked =
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
  * carry a JSON value (`DescriptorJson`, which can hold a number taken back from a response) and
- * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4's and -b5's plans (D462, D464), and an accept goes through
- * `acceptProposal` alone, which takes the proposal's node (D425). */
+ * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4's and -b5's plans (D462, D464), and an accept
+ * goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
 export type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | Schemas["RemoveDescriptor"];
 
 /** What the shell shows: whether the client is locked, and why. */

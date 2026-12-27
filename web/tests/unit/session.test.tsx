@@ -243,7 +243,7 @@ describe("a session on the page", () => {
     expect(bare(taking.container.querySelector("legend h3")?.textContent ?? "")).toBe(bare("Take over the session of the dataset orchard?"));
     expect([taking.container.querySelector("legend")?.parentElement?.tagName, said(taking.container).includes("meadow")]).toEqual(["FIELDSET", false]);
     await press(taking.container, "Cancel");
-    expect(bare(document.activeElement?.textContent ?? "")).toBe(bare("Take over the session of the dataset meadow…"));
+    expect([document.activeElement?.tagName, bare(document.activeElement?.textContent ?? "")]).toEqual(["BUTTON", bare("Take over the session of the dataset meadow…")]);
     taking.unmount();
     expect([state.session === null, listing.next]).toEqual([false, undefined]);
 
@@ -253,7 +253,7 @@ describe("a session on the page", () => {
     await open(discarding.container, DISCARD);
     expect(document.activeElement).toBe(discarding.container.querySelector("legend h3"));
     await press(discarding.container, "Cancel");
-    expect([bare(document.activeElement?.textContent ?? ""), names(discarding.container)]).toEqual([DISCARD, [DISCARD]]);
+    expect([document.activeElement?.tagName, bare(document.activeElement?.textContent ?? ""), names(discarding.container)]).toEqual(["BUTTON", DISCARD, [DISCARD]]);
     expect(posts(page).filter((one) => one === "discard")).toEqual([]);
     discarding.unmount();
     page.end();

@@ -614,6 +614,23 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect(sent.at(-1)?.body).toContain(`"expected":"${DRAFT_3}"`);
   });
 
+  it("an answer to a preview that names another dataset, session, draft or proposal than was asked for is no answer (D467)", async () => {
+    const { client } = await unlocked();
+    await holdOn(client, "d");
+    const queue = body(await client.queue("d"));
+    const [first] = RAW_QUEUE.proposals;
+    const key = `GET /operator/datasets/d/session/proposals/${String(first?.id)}?draft=${encodeURIComponent(SESSION_DRAFT)}`;
+    const own = { ...(JSON.parse(PREVIEW.body) as { session: number; proposal: { id: number } }), dataset: "d", draft: SESSION_DRAFT };
+    const asked = { ...own, proposal: { ...own.proposal, id: first?.id ?? 0 } };
+    const others = { dataset: { dataset: "e" }, session: { session: own.session + 1 }, draft: { draft: DRAFT_3 }, proposal: { proposal: { ...own.proposal, id: (first?.id ?? 0) + 1 } } };
+    overrides[key] = () => json(200, asked);
+    expect((await client.preview(pick(queue, "proposals", 0))).kind).toBe("answer");
+    for (const [name, other] of Object.entries(others)) {
+      overrides[key] = () => json(200, { ...asked, ...other });
+      expect(await client.preview(pick(queue, "proposals", 0)), name).toEqual({ kind: "unknown", reason: "undecodable" });
+    }
+  });
+
   it("a preview without a session of the node's dataset sends nothing", async () => {
     const { client } = await unlocked();
     const queue = body(await client.queue("d"));

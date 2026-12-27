@@ -152,7 +152,7 @@ describe("an opening on the page", () => {
     expect(bare(shown.container.querySelector("legend h3")?.textContent ?? "")).toBe(bare("Open a curation session on the dataset orchard?"));
     expect(said(shown.container)).not.toContain("meadow");
     await press(shown.container, "Cancel");
-    expect(bare(document.activeElement?.textContent ?? "")).toBe(bare("Open a curation session on the dataset meadow…"));
+    expect([document.activeElement?.tagName, bare(document.activeElement?.textContent ?? "")]).toEqual(["BUTTON", bare("Open a curation session on the dataset meadow…")]);
     expect([page.sent.filter(({ method }) => method === "POST"), fates.live()]).toEqual([[], []]);
     shown.unmount();
     page.end();

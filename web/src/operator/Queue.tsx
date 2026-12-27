@@ -11,9 +11,9 @@
  * is said there, once every entry before it is shown.
  *
  * An open proposal can be rejected from here (`Reject.tsx`, D464): this module hands it the queue and the
- * proposal, and imports nothing that writes. Where this page holds the dataset's session one can be accepted too
- * (`Accept.tsx`, D467), at a place of its own (`onAccept`); `beside` is the state the queue was read with. `Behind` says of a queue that it was asked for before a write to
- * its dataset ended.
+ * proposal, and imports nothing that writes. Where this page holds the dataset's session one can be accepted
+ * too (`Accept.tsx`, D467), at a place of its own (`onAccept`); `beside` is the state the queue was read with.
+ * `Behind` says of a queue that it was asked for before a write to its dataset ended.
  */
 import type { ReactElement } from "react";
 

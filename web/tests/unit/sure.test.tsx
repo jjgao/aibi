@@ -92,7 +92,7 @@ const MUST = {
     asserts: ["Each value written is recorded as asserted, under the name below, at the time the server writes it: the time shown for it above is that of this reading."],
     // A preview runs neither the build nor the packs' validators (D466).
     "may-refuse": ["The server checks the data, and runs the packs' checks, when this is sent, and may still refuse it.", "If it refuses, the draft stays as it is."],
-    "evidence-not-written": ["The accept writes neither this evidence nor who proposed it into the draft."],
+    "evidence-not-written": ["The accept writes neither the proposal's evidence nor its proposer into the draft."],
     // The next four are D466's lists and flags: each pair, where it names something and where it does not.
     "removes-some": ["This takes something out of the draft.", "What it takes out is listed first."],
     "holds-it": ["The draft holds this already, so nothing in it changes."],

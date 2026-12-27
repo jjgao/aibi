@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { bare, brief, buttons, never, opened, press, queueJson, reply, rereads, server, settle, WITHDRAWN } from "./operator-support";
 import type { Rendered } from "./render";
+import { answers, proposalOf, queueOf, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
@@ -138,6 +139,49 @@ describe("the operator screens, told and not seen", () => {
       if (by.length > 0) {
         await press(shown.container, "All datasets");
       }
+    }
+    page.end();
+  });
+
+  it("the place of an accept, reached from a queue of the session this page holds, is named, told and given the focus as the others are, whatever became of its read (D467)", async () => {
+    const page = server();
+    const given = answers(page);
+    given.queue = () => reply(200, JSON.stringify(queueOf(proposalOf(), proposalOf({ id: 42 }), proposalOf({ id: 43 }))));
+    const answer = given.preview;
+    const shown = await opened();
+    await takeOver();
+    await press(shown.container, "Open orchard");
+    const named = (): void => {
+      const names = [...shown.container.querySelectorAll("button")].map((button) => bare(button.textContent));
+      expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+    };
+    // The line of the places, beside the notice of the take-over.
+    const toldOf = (): Element[] => [...shown.container.querySelectorAll(".told")];
+    const [standing] = toldOf();
+    // The one that never comes, last: the page asks for one preview at a time.
+    // An answer that is not of what was asked is none to the client, before its shape is looked at.
+    const { pending, unreadable, ...others } = OUTCOMES;
+    expect([pending, unreadable].includes(undefined)).toBe(false);
+    const outcomes = { ok: [answer, READ], ...others, "of another": [() => reply(200, "{}"), "no answer to show."], pending: [never, "being read."] } as const;
+    for (const [name, [made, told]] of Object.entries(outcomes)) {
+      await press(shown.container, "Queue");
+      named();
+      given.preview = made;
+      const words = [...shown.container.querySelectorAll("button")].find((button) => bare(button.textContent) === bare("Accept proposal 41…"))?.textContent ?? "no button";
+      buttons(shown.container, words)[0]?.focus();
+      await press(shown.container, words);
+      expect(bare(heading(shown)?.textContent ?? ""), name).toBe(bare("Accept proposal 41 of orchard"));
+      expect(toldOf(), name).toEqual([standing]);
+      expect(bare(standing?.textContent ?? ""), name).toBe(line("What accepting the proposal would change", told));
+      expect(document.activeElement, name).toBe(heading(shown));
+      named();
+      if (name === "ok" || name === "refused") {
+        const sent = page.sent.length;
+        await press(shown.container, AGAIN);
+        expect([page.sent.length - sent, document.activeElement === heading(shown)], name).toEqual([1, true]);
+      }
+      await press(shown.container, "This dataset");
+      expect(document.activeElement, name).toBe(heading(shown));
     }
     page.end();
   });

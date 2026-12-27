@@ -9,13 +9,14 @@
  * a state asked for now and answered later, a state that shows another draft, another session or none, a change
  * of the draft by a write of this page, a lock and an unlock.
  *
- * **Every order of `TAKING`, to length 6, from three starts** (nothing held; another's session shown and nothing
- * held; a session held with a fresh listing), **and of `OPENING`, to length 6, from two** (nothing held; a session
- * held with a fresh preview): the two share the model, and the random orders are of all the steps. Two orders that bring the model to one state are one: each state the
- * model reaches is reached once in the client, by a shortest order, and every step is taken from it, the
- * outcome, the requests (the handle and the digests in each), `held` and `behind` of every node being those of
- * the model. Where the client's own state is finer than the model's, that merging could hide a difference, so
- * 600 random orders of length 12 are run whole besides.
+ * **Every order of `TAKING`, to length 6, from three starts** (nothing held; another's session shown and
+ * nothing held; a session held with a fresh listing), **and of `OPENING`, to length 6, from two** (nothing
+ * held; a session held with a fresh preview): the two share the model, and the random orders are of all the
+ * steps. Two orders that bring the model to one state are one: each state the model reaches is reached once in
+ * the client, by a shortest order, and every step is taken from it, the outcome, the requests (the handle and
+ * the digests in each), `held` and `behind` of every node being those of the model. Where the client's own
+ * state is finer than the model's, that merging could hide a difference, so 600 random orders of length 12 are
+ * run whole besides.
  *
  * Mutants: a hold kept at a lock, at a discard done or unknown, at an unknown take-over, or at a lost session's
  * refusal; one dropped at another refusal, at a write not made, or by a state read; `held` that compares the
