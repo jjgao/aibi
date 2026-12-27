@@ -24,7 +24,9 @@
  *   files' caps rise, to 10 and 14, and the bytes' caps, 446,617 and 476,427, hold; both again at
  *   M5.5-min (D462), whose read-only operator screens are in the operator entry's chunk: prod
  *   437,755 B in 10 files before and 465,466 B in 12 after, e2e 442,863 B in 14 before and 470,244 B
- *   in 14 after, so 535,286 and 14, and 540,781 and 17);
+ *   in 14 after, so 535,286 and 14, and 540,781 and 17; and the bytes of both at M5.5-act-b3 (D467),
+ *   whose screens open a session and accept a proposal: prod 516,020 B before and 539,842 B after, e2e
+ *   521,174 B before and 545,009 B after, both in as many files as before, so 620,819 and 626,761);
  * - the build's own HTML holds no inline script or style (the server never serves it, but a build
  *   that writes one has code the policy would refuse);
  * - the harness's marker is absent from every script of a production build (`--mode prod`) and
