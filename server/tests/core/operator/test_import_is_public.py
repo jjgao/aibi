@@ -9,6 +9,7 @@ catalogue's pages, are asked of it without a token. The marks found are exactly 
 to be served, and each of these is of a kind that the confirmation names (``SAID``). A tool added to
 the public ones has to be classed here (``READS``, ``NOTHING``)."""
 
+import hashlib
 import io
 import json
 import re
@@ -137,6 +138,30 @@ def _workbook() -> bytes:
     )  # fmt: skip
 
 
+def _ods() -> bytes:
+    """A workbook whose first key has a comment, which such a file holds in the cell itself, beside
+    its value; and that keeps a row that was deleted, with who deleted it."""
+    made = build_ods(
+        [
+            ("zz_sheet", [["key", "column_zz_shown"], *_rows("zz_shown")]),
+            ("zz_sheet_empty", []),
+        ]
+    )
+    creator = '<dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">'
+    return _altered(
+        made,
+        {},
+        ("content.xml", "<text:p>id_zz_shown0</text:p>", f"<office:annotation>{creator}"
+         "zz_comment_author</dc:creator><text:p>zz_comment</text:p></office:annotation>"),
+        ("content.xml", "<office:spreadsheet>", '<table:tracked-changes><table:deletion table:id='
+         '"ct1" table:type="row" table:position="1"><office:change-info>' + creator +
+         "zz_deleted_by</dc:creator></office:change-info><table:deletions><table:cell-content-"
+         "deletion><table:change-track-table-cell><text:p>zz_deleted</text:p></table:change-track-"
+         "table-cell></table:cell-content-deletion></table:deletions></table:deletion>"
+         "</table:tracked-changes>"),
+    )  # fmt: skip
+
+
 def _parquet() -> bytes:
     fields = [
         pa.field("key", pa.string()),
@@ -205,12 +230,7 @@ FILES: dict[str, tuple[bytes, dict[str, str], str]] = {
         "names-sheets",
     ),
     "ods": (
-        build_ods(
-            [
-                ("zz_sheet", [["key", "column_zz_shown"], *_rows("zz_shown")]),
-                ("zz_sheet_empty", []),
-            ]
-        ),
+        _ods(),
         {**_CELLS, "zz_sheet": "table", "zz_sheet_empty": "all sheets"},
         "names-sheets",
     ),
@@ -335,6 +355,12 @@ def test_readers_are_given_the_marks_that_the_confirmation_names_and_no_other(
     with TestClient(tools, base_url=BASE_URL) as public:
         text = _public(public, "zz")
     assert uploaded.json()["upload"].partition(".")[0] in text
+    if extension == "zip":  # The confirmation names the SHA-256 of the file sent, and no other.
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            held = [archive.read(member) for member in archive.namelist()]
+        digests = {hashlib.sha256(member).hexdigest() for member in held}
+        assert len(digests) > 1
+        assert [digest for digest in digests if digest in text] == []
     found = _marks(text)
     # A table of a workbook in an archive is named for both, and an id joins the words of a name.
     unknown = {mark for mark in found if mark not in want}
