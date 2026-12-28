@@ -32,7 +32,7 @@ const PLACES = {
   "queue as of a release": { by: ["Open d", "Queue as of release @2"], heading: "Curation queue of d, as of release @2", title: "Curation queue", reads: [AGAIN] },
   "what the draft changes": { by: ["Open d", "What the draft changes"], heading: "What the draft changes in session 2 of d", title: "What the draft changes", reads: [AGAIN] },
   "what the draft holds": { by: ["Open d", "What the draft holds"], heading: "What the draft holds in session 2 of d", title: "What the draft holds", reads: [AGAIN] },
-  "a descriptor of the draft": { by: ["Open d", "What the draft holds", "Next part of the list", "Read sites"], heading: "Descriptor sites in the draft of d", title: "The descriptor", reads: [AGAIN] },
+  "a descriptor of the draft": { by: ["Open d", "What the draft holds", "Next part of the list", "Open sites"], heading: "Descriptor sites in the draft of d", title: "The descriptor", reads: [AGAIN] },
 } as const;
 
 const OUTCOMES: Readonly<Record<string, readonly [() => Response | Promise<Response>, string]>> = {
@@ -55,7 +55,7 @@ const line = (title: string, told: string, session?: string): string => bare(`${
 /** The names that more than one button of a screen has. An entry of a queue or of a draft's changes leads to its descriptor
  * (D481), as every other entry of that descriptor does: those of one name do one thing. */
 const repeated = (container: Element): string[] => {
-  const names = [...container.querySelectorAll("button")].map((button) => bare(button.textContent)).filter((name) => !/^Read.+inthedraft$/u.test(name));
+  const names = [...container.querySelectorAll("button")].map((button) => bare(button.textContent)).filter((name) => !/^Open.+inthedraft$/u.test(name));
   return names.filter((name, index) => names.indexOf(name) !== index);
 };
 
@@ -123,7 +123,7 @@ describe("the operator screens, told and not seen", () => {
     page.answer = brief;
     const shown = await opened();
     expect(document.activeElement).toBe(document.body);
-    const moves = ["Open d", "All datasets", "Open d", "Queue", "This dataset", "Queue as of release @2", "This dataset", "Queue", "This dataset", "What the draft holds", "Next part of the list", "First part of the list", "Read dataset", "Back to what the draft holds", "All datasets"];
+    const moves = ["Open d", "All datasets", "Open d", "Queue", "This dataset", "Queue as of release @2", "This dataset", "Queue", "This dataset", "What the draft holds", "Next part of the list", "First part of the list", "Open dataset", "Back to what the draft holds", "All datasets"];
     for (const words of moves) {
       buttons(shown.container, words)[0]?.focus();
       await press(shown.container, words);
@@ -201,7 +201,7 @@ describe("the operator screens, told and not seen", () => {
     const answer = given.edits;
     const shown = await opened();
     await takeOver();
-    for (const words of ["Open orchard", "What the draft holds", "Read trees"]) {
+    for (const words of ["Open orchard", "What the draft holds", "Open trees"]) {
       await press(shown.container, words);
     }
     const [standing] = shown.container.querySelectorAll(".told");

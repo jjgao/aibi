@@ -22,7 +22,7 @@ const CASES = [
   ...["list", "dataset", "queue", "queue as of a release", "a queue's later entries", "what the draft changes", "what the draft holds", "a descriptor of the draft"].flatMap((place) => [`${place}, read: nothing of an answer is held`, `${place}, with a read pending: nothing of an answer is held`]),
   ...["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `a rejection ${state}: nothing of it is held`),
   ...["done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `a rejection ${state}, dismissed: nothing of it is held`),
-  ...["a take-over", "a discard", "an opening", "an accept"].flatMap((write) => ["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `${write} ${state}: nothing of it is held`)),
+  ...["a take-over", "a discard", "an opening", "an accept", "an edit"].flatMap((write) => ["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `${write} ${state}: nothing of it is held`)),
   "control: an answer kept in a module's variable is held, all of it",
   "control: a heading that took the focus, kept, is held, and let go is gone",
   "control: one release kept is held with its decoded node, and nothing else",
@@ -56,4 +56,4 @@ it("after a lock nothing holds an operator's answer: every case, in a process th
   const ran = report.testResults.flatMap(({ assertionResults }) => assertionResults);
   expect(ran.filter(({ status }) => status !== "passed").map(({ title, failureMessages }) => `${title}: ${failureMessages.join(" ").slice(0, 300)}`)).toEqual([]);
   expect(ran.map(({ title }) => title), report.said).toEqual(CASES);
-}, 260_000); // 59 cases, a collection or more in each: over a minute alone, more on a loaded machine
+}, 260_000); // 66 cases, a collection or more in each: over a minute alone, more on a loaded machine

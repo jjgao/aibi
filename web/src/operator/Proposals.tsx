@@ -30,7 +30,7 @@ export const WORDS = {
   contradicts: "not shown: this proposal contradicts itself",
   stale: "not made against the latest published release",
   accepted: "accepted in the open draft, not published",
-  read: "Read",
+  read: "Open",
   inDraft: "in the draft",
 } as const;
 

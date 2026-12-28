@@ -232,9 +232,9 @@ describe("the fields an edit is offered of", () => {
   it("a removal of those that the server's test finds nothing to read, and of no other; a confirmation of every field with a value and a place for a curation entry; of the three kinds alone", async () => {
     const every = [...new Set(Object.values(FIXTURE).flat())];
     const others = ["/label", "/fields/primary_key", "/fields/maps_to", "/fields/unit", "/fields/definition", "/fields/names", "/extensions/onco/study", "/fields/withhold_under_k"];
-    // What has no entry of its own (§5.1): the descriptor itself, its provenance, the importer's origins, a part of a value, and a pack's
+    // What has no entry of its own (§5.1): the descriptor itself, its provenance, a part of a value, and a pack's
     // whole extension.
-    const bare = ["", "/provenance", "/fields/origin", "/fields/name/0", "/extensions/onco"];
+    const bare = ["", "/provenance", "/fields/name/0", "/extensions/onco"];
     for (const kind of ["dataset", "table", "column", "relationship", "coverage", "endpoint"] as const) {
       const mine = kind in FIXTURE ? FIXTURE[kind] : undefined;
       const shown = await shownWith([...every, ...others, ...bare].flatMap((pointer) => [{ pointer, held: { value: 1 } }, { pointer }]), kind);

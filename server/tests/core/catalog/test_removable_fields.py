@@ -34,6 +34,7 @@ FIXTURE = (
     Path(__file__).resolve().parents[4] / "web" / "tests" / "fixtures" / "removable-fields.json"
 )
 LISTED: dict[str, list[str]] = json.loads(FIXTURE.read_text(encoding="utf-8"))
+SAID: dict[str, str] = json.loads(FIXTURE.with_name("edit-words.json").read_text(encoding="utf-8"))
 KINDS = ("dataset", "table", "column")
 REMOVABLE = [(kind, pointer) for kind in KINDS for pointer in LISTED[kind]]
 
@@ -202,6 +203,13 @@ def test_every_field_is_listed_or_says_what_reads_it(kind: str) -> None:
     assert not set(LISTED[kind]) & set(KEPT[kind])
     assert set(LISTED[kind]) | set(KEPT[kind]) == fields | {"/label", "/definition"}
     assert set(LISTED["searched"]) <= {pointer for _, pointer in REMOVABLE}
+
+
+def test_the_page_says_no_more_of_a_removal_than_is_tested_here() -> None:
+    assert SAID["offered"] == (
+        "A field can be confirmed as it stands, or removed, by the button beside it. A removal is "
+        "offered only where no count, no result and no build reads the field."
+    )
 
 
 @pytest.mark.parametrize(("kind", "pointer"), REMOVABLE)

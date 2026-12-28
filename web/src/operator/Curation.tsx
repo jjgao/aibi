@@ -30,9 +30,10 @@
  *
  * **A read that can only fail again is not offered again** (D480): one table (`FINAL`) says of each place's read which
  * refusals the same request gets for good, since what it was asked of is gone (a draft that moved on, a session that ended,
- * a release that was withdrawn, a proposal that was decided). Beside one of them, beside an answer of another session
- * than the one asked for, and where the client refuses the node a place was opened with, the page offers to read the dataset
- * again in place of "Read again".
+ * a release that was withdrawn, a proposal that was decided, a descriptor that the draft has no more), or since a draft does
+ * not change and the server cannot answer this of it (a 422). Beside one of them, beside an answer of another session than
+ * the one asked for, and where the client refuses the node or the session a place was opened with, the page offers to read
+ * the dataset again in place of "Read again". A refusal that can pass keeps "Read again".
  *
  * **What a read shows** (`Result`) is one `switch` over the seam's outcomes and the queue of calls' own
  * (`../catalogue/load.ts`), so that a new kind, reason or cause does not compile until it has words.
@@ -94,8 +95,8 @@ export const UNSENT_WORDS = {
   id: "Not sent: the release's or the proposal's number is not one the page can ask for.",
 } as const satisfies Readonly<Record<Unsent, string>>;
 
-/** What the client refuses for the node that a place was opened with, or for want of its session, which no second press
- * mends. */
+/** What the client refuses for the node that a place was opened with, or for the session that it was opened in and no longer
+ * holds, which no second press mends. */
 const NODES: readonly Unsent[] = ["node", "origin", "stale", "member", "id", "session"];
 
 /** The other fixed words of a read, and of the places. */
@@ -107,6 +108,7 @@ export const WORDS = {
   unreadable: "The server answered, but this page cannot read the answer, so nothing of it is shown.",
   again: "Read again",
   final: "The same read would only be refused again. Read the dataset again, and go on from there.",
+  same: "The same read would only be refused again, as long as the draft is as it is: the refusal says why.",
   toState: "Read the dataset again",
   datasets: "Datasets",
   dataset: "Dataset",
@@ -149,9 +151,9 @@ export const TOLD = {
 /** What a place's read holds: the queue of calls' own states, and the seam's outcomes. */
 export type Held<T> = Exclude<Loaded<never>, { readonly kind: "done" }> | ReadOutcome<T>;
 
-/** What a read was asked of, where that can be gone: the refusals that say so, and the way to the dataset's state. */
-interface Of {
-  readonly final: readonly Kind<"RefusalCode">[];
+/** What a read was asked of, where that can be gone: the refusals that say so, whether a 422 is for good too, and the way to
+ * the dataset's state. */
+interface Of extends Final {
   readonly onDataset: () => void;
 }
 
@@ -198,12 +200,13 @@ export function Result<T>({
         </>
       );
     case "refused": {
-      const final = of !== null && held.refusals.some(({ code }) => of.final.includes(kindOf(code, "RefusalCode")));
+      const gone = of !== null && held.refusals.some(({ code }) => of.gone.includes(kindOf(code, "RefusalCode")));
+      const final = gone || (of !== null && of.fixed && held.status === 422);
       return (
         <>
           <Refusals refused={held} />
           {beside?.(held.status)}
-          {final ? <p className="state">{WORDS.final}</p> : null}
+          {final ? <p className="state">{gone ? WORDS.final : WORDS.same}</p> : null}
           {final ? toState : again}
         </>
       );
@@ -367,17 +370,26 @@ const toDescriptor = (dataset: DatasetId, name: ServerText, session: OpenSession
 const toEdit = (dataset: DatasetId, name: ServerText, op: Op, shown: ShownDescriptor, field: ShownField, back: () => Place): Place => ({ at: "edit", dataset, name, op, shown, field, back, main: loader(() => readEdit(op, shown, field)) });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
 
-/** Of each place's read, the refusals that the same request gets for good. */
+/** The refusals that the same request gets for good: those that say that what it was asked of is gone, and whether it was asked
+ * of a thing that does not change (`fixed`: a draft, by its digest), so that what the server cannot answer of it once
+ * (422: an answer over the bound, a change that the draft does not admit) it never can. No other refusal is for good: a
+ * place that was taken (503), a limit on requests (429) or a redaction under way (`DATASET_BUSY`) passes. */
+interface Final {
+  readonly gone: readonly Kind<"RefusalCode">[];
+  readonly fixed: boolean;
+}
+
+/** Those of each place's read. */
 export const FINAL = {
-  list: [],
-  dataset: [],
-  queue: ["RELEASE_WITHDRAWN"],
-  draft: ["CONFLICT", "NO_SESSION"],
-  holds: ["CONFLICT", "NO_SESSION"],
-  descriptor: ["CONFLICT", "NO_SESSION", "NOT_FOUND"],
-  edit: ["CONFLICT", "NO_SESSION", "UNKNOWN_DESCRIPTOR", "INVALID_VALUE"],
-  accept: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
-} as const satisfies Readonly<Record<Place["at"], readonly Kind<"RefusalCode">[]>>;
+  list: { gone: [], fixed: false },
+  dataset: { gone: [], fixed: false },
+  queue: { gone: ["RELEASE_WITHDRAWN"], fixed: false },
+  draft: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
+  holds: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
+  descriptor: { gone: ["CONFLICT", "NO_SESSION", "NOT_FOUND"], fixed: true },
+  edit: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
+  accept: { gone: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"], fixed: true },
+} as const satisfies Readonly<Record<Place["at"], Final>>;
 
 /** The place, its reads made anew. */
 function anew(place: Place): Place {
@@ -424,7 +436,7 @@ export function Curation(): ReactElement {
       ? null
       : {
           // A queue that names no release is of the latest one there is then.
-          final: place.at === "queue" && place.release === null ? [] : FINAL[place.at],
+          ...(place.at === "queue" && place.release === null ? FINAL.dataset : FINAL[place.at]),
           onDataset: () => {
             go(toDataset(place.dataset, place.name));
           },

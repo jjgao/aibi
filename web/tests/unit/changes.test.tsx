@@ -89,7 +89,7 @@ describe("what the draft changes", () => {
     expect(section(shown, "discard")).toContain(bare("This page does not hold this session"));
     // Each entry leads to its descriptor, and to that one (D481); nothing else is here to press.
     const buttons = [...shown.container.querySelectorAll("button")];
-    expect(buttons.map((button) => bare(button.textContent)).filter((name) => !/^Read.+inthedraft$/u.test(name))).toEqual([]);
+    expect(buttons.map((button) => bare(button.textContent)).filter((name) => !/^Open.+inthedraft$/u.test(name))).toEqual([]);
     expect(buttons).toHaveLength(shown.container.querySelectorAll(".change, .accepted-proposal").length);
     for (const button of buttons) {
       act(() => {
@@ -97,7 +97,7 @@ describe("what the draft changes", () => {
       });
     }
     expect(named).toEqual(["tab:trees", "tab:gone", "tab:trees", "tab:trees", "tab:trees", "tab:plots", "tab:trees", "tab:x"]);
-    expect(buttons.map((button) => bare(button.textContent))).toEqual(named.map((descriptor) => bare(`Read ${descriptor} in the draft`)));
+    expect(buttons.map((button) => bare(button.textContent))).toEqual(named.map((descriptor) => bare(`Open ${descriptor} in the draft`)));
     shown.unmount();
     page.end();
   });

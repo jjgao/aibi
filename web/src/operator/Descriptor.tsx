@@ -86,13 +86,16 @@ function EditButtons({ shown, field, onEdit }: { readonly shown: ShownDescriptor
   ) : null;
 }
 
-/** What holds of what is hidden where a descriptor of a kind does not declare it, in the words of what an accept or a
- * publish changes (`Sure.tsx`): fixed. */
+/** What holds of what is hidden where a descriptor of a kind does not declare it, and what a declared one needs to hide
+ * anything: fixed. This page reads one descriptor and cannot say what others make of it, so each sentence is true of every
+ * descriptor of its kind. `server/tests/core/catalog/test_undeclared_words.py` holds each to what the server serves. */
 export const UNDECLARED = {
   dataset:
     "A setting that is not listed is not declared. Without a min_cell_count, a published release hides nothing for a small count, unless the server has a floor of its own. Without an allow_row_ids, row ids are allowed: units' keys and the values of identifier columns may be shown, and used to pick units.",
-  table: "A setting that is not listed is not declared. Without a withhold_under_k, the table is not set to be withheld.",
-  column: "A setting that is not listed is not declared. Without an identifier, the column is not an identifier, and its values may be shown.",
+  table:
+    "A setting that is not listed is not declared. A withhold_under_k hides nothing of the table unless it is true and a smallest count applies: the dataset's min_cell_count, a floor of the server's or, for a draft, the min_cell_count of the latest published release.",
+  column:
+    "A setting that is not listed is not declared. Unless its identifier is true, the column counts as an identifier only where it is in the key of its table, in a relationship, on either side, or in a coverage, as a column that names the parent rows. Where it is in none of these, its values may be shown, as far as the settings of its table and of the dataset let them.",
   relationship: null,
   coverage: null,
   endpoint: null,

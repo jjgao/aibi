@@ -150,7 +150,7 @@ describe("the curation queue", () => {
       const led: unknown[][] = [];
       const page = await render(<Queue onDescriptor={(session, { descriptor }) => led.push([session, readText(descriptor)])} answer={answer} asOf={false} beside={beside} onAccept={() => undefined} />);
       for (const button of page.container.querySelectorAll("button")) {
-        if (/^Read .+ in the draft$/u.test(button.textContent)) {
+        if (/^Open .+ in the draft$/u.test(button.textContent)) {
           button.click();
         }
       }

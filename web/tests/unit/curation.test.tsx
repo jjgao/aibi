@@ -41,9 +41,9 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "queue as of a release": ["Open d", "Queue as of release @2"],
   "what the draft changes": ["Open d", "What the draft changes"],
   "what the draft holds": ["Open d", "What the draft holds"],
-  "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Read sites"],
+  "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Open sites"],
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
-  [EDIT]: ["Open d", "What the draft holds", "Next part of the list", "Read sites", "Confirm /definition…"],
+  [EDIT]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition…"],
 };
 
 async function goTo(page: Rendered, place: string): Promise<void> {
@@ -131,12 +131,12 @@ describe("the operator screens", () => {
       expect(asked).toBe(again ? 1 : 0);
       page.unmount();
     }
-    // Where the read was asked of a node of an earlier answer, that node is what is read anew, if it is what failed.
+    // Where the read was asked of a node of an earlier answer, or in a session, that is what is read anew, if it is what failed.
     const anew = new Set(["unknown session", "unsent node", "unsent origin", "unsent stale", "unsent member", "unsent id", "unsent session"]);
     for (const [held, words, again] of cases) {
       const pressed: string[] = [];
       const key = `${held.kind} ${"reason" in held ? held.reason : "what" in held ? held.what : ""}`;
-      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ final: [], onDataset: () => pressed.push("dataset") }} />);
+      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ gone: [], fixed: false, onDataset: () => pressed.push("dataset") }} />);
       expect(page.words(), key).toBe(`${words}${anew.has(key) ? " Read the dataset again" : again ? ` ${AGAIN}` : ""}`);
       for (const button of page.container.querySelectorAll("button")) {
         button.click();
@@ -163,7 +163,7 @@ describe("the operator screens", () => {
       expect(again).toEqual([AGAIN]);
       const reads = place.startsWith("queue") ? 2 : 1;
       // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT ? ["Ada Lovelace", "sha256:"] : [];
+      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT ? ["Ada Lovelace", "sha256:", "importer:aibi"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -201,42 +201,76 @@ describe("the operator screens", () => {
   });
 
   it("a read that would only be refused again is not offered again, at any place: the dataset is read anew in its place (D480)", async () => {
-    // The oracle: what each place's own read is of, and the refusals that say for good that it is gone.
-    const gone: Readonly<Record<string, readonly string[]>> = {
-      list: [],
-      dataset: [],
-      queue: [],
-      "queue as of a release": ["RELEASE_WITHDRAWN"],
-      "what the draft changes": ["CONFLICT", "NO_SESSION"],
-      "what the draft holds": ["CONFLICT", "NO_SESSION"],
-      "a descriptor of the draft": ["CONFLICT", "NO_SESSION", "NOT_FOUND"],
-      [ACCEPT]: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
-      [EDIT]: ["CONFLICT", "NO_SESSION", "UNKNOWN_DESCRIPTOR", "INVALID_VALUE"],
+    // The server's refusals of each read, by status and code (`test_read_refusals.py`), and the oracle: each is of one of
+    // these, and what says that a thing is gone, or that the draft as it is has no such answer, is for good.
+    const GIVEN = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/read-refusals.json"), "utf8")) as Readonly<Record<string, readonly (readonly [number, string])[]>>;
+    const READS: Readonly<Record<string, string>> = {
+      list: "datasets",
+      dataset: "dataset_state",
+      queue: "queue",
+      "queue as of a release": "queue",
+      "what the draft changes": "session_changes",
+      "what the draft holds": "session_descriptors",
+      "a descriptor of the draft": "session_descriptor",
+      [ACCEPT]: "accept_preview",
+      [EDIT]: "edits_preview",
     };
+    const drafts = ["what the draft changes", "what the draft holds", "a descriptor of the draft", ACCEPT, EDIT];
+    const GONE: Readonly<Record<string, readonly string[]>> = {
+      "409 CONFLICT": drafts,
+      "409 NO_SESSION": drafts,
+      "404 UNKNOWN_PROPOSAL": [ACCEPT],
+      "404 NOT_FOUND": ["a descriptor of the draft"],
+      "409 RELEASE_WITHDRAWN": ["queue as of a release"],
+    };
+    // What passes, wherever it comes: the page's own hold on the server, a limit, a place that was taken, work under way, a
+    // failure; what another can still bring about; and what no request of this page's is refused with.
+    const PASSES = ["400 HOST_NOT_ALLOWED", "400 OPERATOR_REQUIRED", "401 TOKEN_REQUIRED", "403 CSRF_REQUIRED", "403 ORIGIN_NOT_ALLOWED", "408 LIMIT_EXCEEDED", "429 LIMIT_EXCEEDED", "503 LIMIT_EXCEEDED", "409 DATASET_BUSY", "500 INTERNAL_ERROR", "404 UNKNOWN_DATASET", "404 UNKNOWN_RELEASE", "405 METHOD_NOT_ALLOWED", "409 ALREADY_SENT", "413 LIMIT_EXCEEDED", "415 UNSUPPORTED_MEDIA_TYPE"];
     const TO_STATE = "Read the dataset again";
-    const FINAL = "The same read would only be refused again. Read the dataset again, and go on from there.";
-    expect(Object.keys(gone).sort()).toEqual(Object.keys(PLACES).sort());
-    for (const [place, final] of Object.entries(gone)) {
-      for (const code of ["CONFLICT", "NO_SESSION", "RELEASE_WITHDRAWN", "UNKNOWN_PROPOSAL", "NOT_FOUND", "UNKNOWN_DESCRIPTOR", "INVALID_VALUE", "DATASET_BUSY", "LIMIT_EXCEEDED"]) {
-        const page = server();
-        page.answer = brief;
-        const shown = await opened();
-        await goTo(shown, place);
-        page.answer = () => reply(409, refusal(code));
+    const WORDS = {
+      gone: "The same read would only be refused again. Read the dataset again, and go on from there.",
+      same: "The same read would only be refused again, as long as the draft is as it is: the refusal says why.",
+    } as const;
+    expect(Object.keys(READS).sort()).toEqual(Object.keys(PLACES).sort());
+    const met = new Set<string>();
+    for (const [place, read] of Object.entries(READS)) {
+      const page = server();
+      page.answer = brief;
+      const shown = await opened();
+      await goTo(shown, place);
+      for (const [status, code] of GIVEN[read] ?? []) {
+        const name = `${String(status)} ${code}`;
+        const gone = GONE[name] ?? [];
+        // A 422 is of what was asked, and a draft's digest is of one content: the same draft gives the same.
+        const wanted = gone.includes(place) ? "gone" : status === 422 && drafts.includes(place) ? "same" : null;
+        expect(wanted !== null || gone.length > 0 || status === 422 || PASSES.includes(name), `${place}: ${name}`).toBe(true);
+        met.add(name);
+        if (status === 401) {
+          // The page locks, and nothing of the place is left (`curation-flow.test.tsx`).
+          continue;
+        }
+        page.answer = () => reply(status, refusal(code));
         await press(shown.container, AGAIN);
-        const is = final.includes(code);
-        expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, shown.words().includes(FINAL)], `${place}: ${code}`).toEqual(is ? [0, 1, true] : [1, 0, false]);
-        if (is) {
-          page.answer = brief;
+        const words = shown.words();
+        expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, words.includes(WORDS.gone), words.includes(WORDS.same)], `${place}: ${name}`).toEqual(
+          wanted === null ? [1, 0, false, false] : [0, 1, wanted === "gone", wanted === "same"],
+        );
+        page.answer = brief;
+        if (wanted !== null) {
           const sent = page.sent.length;
           await press(shown.container, TO_STATE);
           expect(page.sent.slice(sent).map(({ url }) => url)).toEqual(["/operator/datasets/d"]);
           expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? "")).toBe("Datasetd");
           expect(document.activeElement).toBe(shown.container.querySelector(".curation h2"));
+          for (const word of (PLACES[place] ?? []).slice(1)) {
+            await press(shown.container, word);
+          }
         }
-        page.end();
       }
+      page.end();
     }
+    // Every line of the two tables is a refusal that some read has.
+    expect([...Object.keys(GONE), ...PASSES].filter((name) => !met.has(name))).toEqual([]);
   });
 
   it("what was asked of one session and answered of the next one, of the same draft, shows nothing of it, and says that the session has changed (D480)", async () => {
@@ -395,7 +429,7 @@ describe("the operator screens", () => {
     await again();
     await press(page.container, "Next part of the list");
     await press(page.container, "First part of the list");
-    await press(page.container, "Read dataset");
+    await press(page.container, "Open dataset");
     await again();
     await press(page.container, "Confirm /label…");
     await again();

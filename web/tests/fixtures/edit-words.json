@@ -1,0 +1,11 @@
+{
+  "confirms-field": "its value stays, and is recorded as stated by whoever confirms it",
+  "edits": "This is written into the session's draft, and nowhere else: the published release does not change. It is published with the rest of the draft, or deleted if the session is discarded.",
+  "name-replaced": "Somebody stated this value already. Their name is replaced by the one below.",
+  "evidence-dropped": "The evidence it has now is not kept: a confirmation from this page gives none.",
+  "settles": "This descriptor then counts as settled by one field more. Analyses may no longer say that they rest on something unconfirmed.",
+  "maps": "The catalogue uses a confirmed mapping alone: once the draft is published, it uses this one.",
+  "import-replaces": "A re-import whose source gives another value here may replace this one, and its confirmation with it. A dataset's label comes from the name of its file, unless the import gives another.",
+  "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
+  "offered": "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field."
+}
