@@ -233,7 +233,8 @@ npm run build:e2e   # dist-e2e/ (with the harness), then check-bundle --mode e2e
 AIBI_CHROMIUM=/path/to/chrome npm run e2e     # the policy matrix; CI installs its own Chromium
 ```
 
-CI's `web` and `bundles` jobs run these; the `server` job builds nothing of `web/`. A bundle that outgrows
+CI runs these in the `webstatic` job, in `webtests` (`npm test` in three shards, by `--shard`), which
+`Web checks` (`web`) stands for together, and in `bundles`; the `server` job builds nothing of `web/`. A bundle that outgrows
 `web/budget.json` (the measured build and 15%) fails `check-bundle`: measure it again and change
 the budget in the same PR, saying why.
 

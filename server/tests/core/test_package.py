@@ -1104,8 +1104,14 @@ def test_the_server_checks_stand_for_every_server_job() -> None:
 
 
 AGGREGATE_MUTANTS = {
-    "the job is skipped when one it needs failed": ("    if: always()\n", ""),
-    "the job runs on success alone": ("    if: always()\n", "    if: success()\n"),
+    "the job is skipped when one it needs failed": (
+        "genomic]\n    if: always()\n",
+        "genomic]\n",
+    ),
+    "the job runs on success alone": (
+        "genomic]\n    if: always()\n",
+        "genomic]\n    if: success()\n",
+    ),
     "a job is not needed": (
         "needs: [static, core, other, domain, flagsweep, siteclass, histories, genomic]",
         "needs: [static, core, other, domain, flagsweep, siteclass, histories]",
@@ -1127,7 +1133,10 @@ AGGREGATE_MUTANTS = {
         "      - name: Every server job succeeded\n",
         "      - name: Every server job succeeded\n        continue-on-error: true\n",
     ),
-    "the failure branch passes": ("            exit 1\n", "            exit 0\n"),
+    "the failure branch passes": (
+        'genomic ${GENOMIC}"\n            exit 1\n',
+        'genomic ${GENOMIC}"\n            exit 0\n',
+    ),
     "the failure is not annotated": (
         '            echo "::error title=Server checks::static ${STATIC}; core ${CORE}; '
         "other ${OTHER}; domain ${DOMAIN}; flagsweep ${FLAGSWEEP}; siteclass ${SITECLASS}; "
@@ -1136,8 +1145,8 @@ AGGREGATE_MUTANTS = {
     ),
     "the tests run one a line": (' && test "${CORE}"', '\n          test "${CORE}"'),
     "the job's default shell passes everything": (
-        "    timeout-minutes: 5\n",
-        "    timeout-minutes: 5\n    defaults:\n      run:\n        shell: true {0}\n",
+        "    name: Server checks\n",
+        "    name: Server checks\n    defaults:\n      run:\n        shell: true {0}\n",
     ),
     "the workflow's default shell passes everything": (
         "\njobs:\n",

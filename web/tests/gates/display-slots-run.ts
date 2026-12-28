@@ -1,7 +1,7 @@
 /**
  * The run of the slot corpus (R90g, `display-slots-corpus.ts`) and the programs `tests/unit/lint-display-slots.test.ts` reads, built at load, as `display-flow-run.ts` does the
  * rest: one ESLint run through `eslint.config.mjs` over every group, the checker's program of the table of target types (and its diagnostics: the table's types are well formed), and the
- * types `react` and `react-router` export with a signature. The test imports them statically, so the work is the file's collection, not the test's time (a test has 5 s).
+ * types `react` and `react-router` export with a signature. The test imports them statically, so the work is the file's collection, not the test's time (a test has 20 s).
  */
 import ts from "typescript";
 
@@ -53,7 +53,7 @@ function exportsOf(): readonly string[] {
   return names;
 }
 
-/** The types the packages export with a signature, found at collection: building a program is the slow part of the test (a test has 5 s). */
+/** The types the packages export with a signature, found at collection: building a program is the slow part of the test (a test has 20 s). */
 export const FOUND = exportsOf();
 
 
