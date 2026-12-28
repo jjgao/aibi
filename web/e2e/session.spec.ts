@@ -203,6 +203,8 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
   const label = "Things <b>of note</b>\u202e";
   line.run(["session", "open", DATASET]);
   line.run(["session", "set", DATASET, "items", "/label", "--text", label, "--evidence", "Seen in the README"]);
+  const long = `${"Counted twice. ".repeat(600)}The end of it.`;
+  line.run(["session", "set", DATASET, "items", "/definition", "--text", long]);
   const { session } = await stateOf(request, origin);
   const draft = session?.draft ?? "none";
   const holdsAt = `${BASE}/session/descriptors`;
@@ -248,6 +250,12 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
   for (const words of ["Things <b>of note</b>", "Seen in the README", `operator:${CLI}`]) {
     await expect(member).toContainText(words);
   }
+  // A long value is cut here, and the command that the page names prints the whole of it.
+  await expect(shown).not.toContainText("The end of it.");
+  const [show = ""] = await commandsOf(shown);
+  expect(show).toBe(`aibi show ${DATASET} items --release draft`);
+  const printed = line.run(show.split(" ").slice(1));
+  expect((JSON.parse(printed.slice(printed.indexOf("{"))) as { definition: string }).definition).toBe(long);
 
   // By parts: the first is cut here after the dataset, as the server ends a part; the next is asked of the server itself.
   const first = new RegExp(`${holdsAt}\\?draft=[^&]+$`, "u");
@@ -273,9 +281,38 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
   await button(page, "Read again").press("Enter");
   await expect(holds).toContainText("CONFLICT");
   await expect(holds.locator(".held")).toHaveCount(0);
+  // It can only be refused again: the way on is the dataset, and what its draft holds now.
+  await expect(button(page, "Read again")).toHaveCount(0);
+  await button(page, "Read the dataset again").press("Enter");
+  await expect(page.getByRole("heading", { name: `Dataset ${DATASET}` })).toBeFocused();
+  await button(page, "What the draft holds").press("Enter");
+  await expect(holds).toContainText("Moved on");
 
   expect((await recorded.all()).filter(({ method, url }) => method !== "GET" && new URL(url).pathname.startsWith("/operator/")).map(({ url }) => url)).toEqual([]);
-  expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${CLI} open`, `operator:${CLI} change`, `operator:${CLI} change`]);
+  expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${CLI} open`, `operator:${CLI} change`, `operator:${CLI} change`, `operator:${CLI} change`]);
+  watcher.clean();
+});
+
+test("a session that changed nothing ended, and another opened of the same draft: what is read again shows nothing of the new one, and says that the session has changed", async ({ page, context, origin, watcher, request }) => {
+  line.run(["session", "open", DATASET]);
+  const first = (await stateOf(request, origin)).session;
+  expectOperator(watcher, origin, [], routes());
+  listings(watcher, context);
+  await atDataset(page, origin);
+  await button(page, "What the draft holds").click();
+  const holds = page.locator('section[aria-label="what the draft holds"]');
+  await expect(holds.locator(".held").first()).toBeVisible();
+  await ended(request, origin);
+  line.run(["session", "open", DATASET]);
+  const second = (await stateOf(request, origin)).session;
+  expect(second?.draft).toBe(first?.draft);
+  expect(second?.session).not.toBe(first?.session);
+  await button(page, "Read again").click();
+  await expect(holds).toContainText("The session has changed:");
+  await expect(holds.locator(".held")).toHaveCount(0);
+  await button(page, "Read the dataset again").click();
+  await button(page, "What the draft holds").click();
+  await expect(holds.locator(".held").first()).toBeVisible();
   watcher.clean();
 });
 

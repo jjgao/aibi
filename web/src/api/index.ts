@@ -25,8 +25,8 @@
  * (`NUMBER_PINS`, beside the guard): `Num`, which shows one by its source text (`format.tsx`, the one
  * module that shows a number); the sanctioned predicates `isZero`, `isPositive` and `largestOf`
  * (`numbers.ts`), which give a boolean or a key of the map, never a number or its text, and of which
- * none compares two numbers given apart; `listsAll`, whether a page of a draft's changes lists as many as the
- * server counts (D465); `listOf`, a list's shown members and "and N more" for D312's lists alone,
+ * none compares two numbers given apart; `listsAll`, whether a page of a draft's changes, or of what it holds, lists as many as the
+ * server counts (D465, D480); `listOf`, a list's shown members and "and N more" for D312's lists alone,
  * by position; `ChangesHere`, how many changes one page of a draft's lists (D465); `FileSize`, the size of a file a
  * person chose (D473); and `RetryAfter`, a
  * refusal's `Retry-After`. Nothing exported gives a server number's

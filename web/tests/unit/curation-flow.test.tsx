@@ -79,7 +79,7 @@ describe("where the person goes", () => {
     expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}`], ["All datasets", "This dataset", "Read dataset", "Next part of the list", "Read again"]]);
     expect(shown.words()).toContain(HELD.begins);
     await press(shown.container, "Next part of the list");
-    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}&after=dataset`], ["All datasets", "This dataset", "First part of the list", "Read sites", "Next part of the list", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}&after=dataset`], ["All datasets", "This dataset", "First part of the list", "Read sites", "Next part of the list, with any more columns of sites", "Read again"]]);
     expect(shown.words()).toContain(HELD.middle);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${HOLDS}?${DRAFT}&after=dataset`]);

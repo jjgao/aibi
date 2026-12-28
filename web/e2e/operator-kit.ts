@@ -73,11 +73,11 @@ const OF_A_DRAFT = {
 export const SCREENED = ["datasets", "dataset_state", "queue", "session_changes", "session_descriptors", "session_descriptor"] as const;
 
 /** Unlock the page and go to the screen of a read whose answer is `made`'s, of this status. The document, its
- * policy, its styles and the way to the screen are the real server's. What the draft holds is shown only where the answer
- * names what was asked for (D480): those members alone are not `made`'s. */
+ * policy, its styles and the way to the screen are the real server's. What the draft changes and what it holds are shown only where the
+ * answer names what was asked for (D480): those members alone are not `made`'s. */
 export async function injected(page: Page, origin: string, read: (typeof SCREENED)[number], made: Hostile, status = 200): Promise<Locator> {
   const digest = `sha256:${"0".repeat(64)}`;
-  const asked = read === "session_descriptors" ? { dataset: "queued", draft: digest } : read === "session_descriptor" ? { dataset: "queued", draft: digest, descriptor: "items" } : {};
+  const asked = read === "session_changes" || read === "session_descriptors" ? { dataset: "queued", draft: digest } : read === "session_descriptor" ? { dataset: "queued", draft: digest, descriptor: "items" } : {};
   const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
   const answer = async (): Promise<void> => {
     const at = read in OF_A_DRAFT ? OF_A_DRAFT[read as keyof typeof OF_A_DRAFT][0] : `${origin}${PATHS[read as keyof typeof PATHS]}`;

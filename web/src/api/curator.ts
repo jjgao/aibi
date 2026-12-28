@@ -160,8 +160,9 @@ export type LockReason = "start" | "forgotten" | "idle" | "token" | "failures" |
 export type Invalid = "token" | "name" | "dataset" | "manifest" | "edits" | "session" | "busy" | "node" | "origin" | "stale" | "member" | "id";
 
 /** Why the outcome of a request is not known: `client.ts`'s `Unknown`; `stale`, its answer came in a later
- * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477). */
-export type Lost = Unknown | "stale" | "repeated";
+ * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477); `session`, its answer
+ * is of another curation session than the one it was asked of (D480). */
+export type Lost = Unknown | "stale" | "repeated" | "session";
 
 /** What the client refuses of an import before it sends anything (D473): `dataset`, an id not in its form;
  * `extension`, a file whose name ends in no format the server reads; `empty`, one of no bytes; `original`, `label`:
@@ -1026,10 +1027,20 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** A read; an answer that names another of the `asked` members than was asked for is not that read's, and nothing of it
    * is given (one that names none is no answer of its shape, which the walk says). */
-  async function read(make: () => Route, asked: Readonly<Record<string, string>> = {}): Promise<Outcome> {
+  async function read(make: () => Route, asked: Readonly<Record<string, string>> = {}, of: JsonOut = null): Promise<Outcome> {
     const other = (body: JsonOut): boolean => Object.entries(asked).some(([name, value]) => (member(body, name) ?? value) !== value);
+    // Two sessions can have one draft: one that has changed nothing has its base's.
+    const elsewhere = (body: JsonOut): boolean => {
+      const asking = member(of, "session");
+      return asking !== undefined && !sameId(member(body, "session") ?? asking, asking);
+    };
     const route = routed(make);
-    return route === null ? { kind: "invalid", what: "dataset" } : perform(route, outcomes((outcome) => (outcome.kind === "answer" && other(outcome.body) ? { kind: "unknown", reason: "undecodable" } : outcome)));
+    return route === null
+      ? { kind: "invalid", what: "dataset" }
+      : perform(
+          route,
+          outcomes((outcome) => (outcome.kind !== "answer" ? outcome : other(outcome.body) ? { kind: "unknown", reason: "undecodable" } : elsewhere(outcome.body) ? { kind: "unknown", reason: "session" } : outcome)),
+        );
   }
 
   /** The commit of an answer to a change: its draft becomes the session's. */
@@ -1165,7 +1176,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     },
     async changes(session) {
       const found = digestAt(session, "query:draft", era);
-      return typeof found === "string" ? { kind: "invalid", what: found } : read(() => routes.session_changes({ dataset: found.dataset }, { draft: found.digest }));
+      return typeof found === "string" ? { kind: "invalid", what: found } : read(() => routes.session_changes({ dataset: found.dataset }, { draft: found.digest }), { dataset: found.dataset, draft: found.digest }, found.node);
     },
     async descriptors(session, before) {
       const found = digestAt(session, "query:draft", era);
@@ -1181,7 +1192,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         return { kind: "invalid", what: "origin" };
       }
       const query = after === null ? { draft } : { draft, after: after.descriptor };
-      return read(() => routes.session_descriptors({ dataset }, query), { dataset, draft });
+      return read(() => routes.session_descriptors({ dataset }, query), { dataset, draft }, found.node);
     },
     async descriptor(session, listed) {
       const found = digestAt(session, "query:draft", era);
@@ -1197,7 +1208,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (named.dataset !== dataset) {
         return { kind: "invalid", what: "origin" };
       }
-      return read(() => routes.session_descriptor({ dataset, descriptor }, { draft }), { dataset, draft, descriptor });
+      return read(() => routes.session_descriptor({ dataset, descriptor }, { draft }), { dataset, draft, descriptor }, found.node);
     },
     async discard(listing) {
       const end = ending(listing);

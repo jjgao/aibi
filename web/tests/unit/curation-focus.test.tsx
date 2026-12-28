@@ -192,7 +192,7 @@ describe("the operator screens, told and not seen", () => {
     const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
     const session = { session: 3, base: digest("a"), draft: digest("b"), opened_by: "operator:Ada Lovelace" };
     const labels = Array.from({ length: 130 }, (_, index) => ({ label: index + 1, manifest: `sha256:${"e".repeat(64)}`, status: "published" }));
-    const state = (dataset: string) => ({ dataset, latest: 130, labels, session: dataset === "d" ? session : null });
+    const state = (dataset: string, whole: boolean) => ({ dataset, latest: 130, labels: whole ? labels : labels.slice(128), session: dataset === "d" ? session : null });
     const many = Array.from({ length: 21 }, () => ({}));
     const queue = queueJson({
       fields: many.map(() => ({ descriptor: "t", kind: "table", pointer: "/x", status: "proposed", by: "b", at: "a", value: 1 })),
@@ -205,11 +205,15 @@ describe("the operator screens, told and not seen", () => {
     const wide = (table: string): object[] => [{ descriptor: table, kind: "table", label: "T" }, ...Array.from({ length: 101 }, (_, index) => ({ descriptor: `${table}.c${String(index)}`, kind: "column", label: "C" }))];
     const holds = JSON.stringify({ dataset: "d", session: 3, draft: digest("b"), total: 999, descriptors: [...wide("sites"), ...wide("visits"), ...Array.from({ length: 101 }, (_, index) => ({ descriptor: `ep:e${String(index)}`, kind: "endpoint", label: "E" }))], next: "ep:e100" });
     const descriptor = JSON.stringify({ dataset: "d", session: 3, draft: digest("b"), descriptor: "sites", kind: "table", fields: Array.from({ length: 101 }, () => ({ pointer: "/x", held: { value: 1 } })) });
+    // The list and the dataset's releases are long at their own place, and as short as the way through them needs at
+    // every later one: a screen's names stand against each other alone, and a long list is made anew at each way back.
+    let at: string = PLACES.list.title;
     const page = server();
-    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/descriptors?") ? holds : url.includes("/descriptors/") ? descriptor : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`)) }) : JSON.stringify(state("d")));
+    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/descriptors?") ? holds : url.includes("/descriptors/") ? descriptor : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: at === "Datasets" ? 101 : 1 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`, at === "Datasets")) }) : JSON.stringify(state("d", at === "Dataset")));
     const shown = await opened();
     const counted: number[] = [];
-    for (const { by } of Object.values(PLACES)) {
+    for (const { by, title } of Object.values(PLACES)) {
+      at = title;
       for (const words of by) {
         await press(shown.container, words.replace("@2", "@129")); // the newest hundred of 130 releases are the first step
       }
@@ -232,6 +236,7 @@ describe("the operator screens, told and not seen", () => {
         expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
         counted.push(names.length);
       }
+      at = "";
       if (by.length > 0) {
         await press(shown.container, "All datasets");
       }

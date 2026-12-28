@@ -673,7 +673,7 @@ describe("src/api/index.ts", () => {
     ],
     listsAll: [
       "(listing: DraftListing): boolean",
-      "whether a page of a draft's changes is all of them (D465): a boolean of the server's own count, which is shown, and of how many changes the page lists beside it; it takes the listing whole, never a number given apart",
+      "whether a page of a draft's changes, or of the descriptors it holds, is all of them (D465, D480): a boolean of the server's own count, which is shown, and of how many the page lists beside it; it takes the listing whole, never a number given apart",
     ],
     shownWhole: [
       "(whole: WholeValue): WholeShown",
@@ -963,7 +963,7 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "({ listing }: { readonly listing: DraftPage; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
     "how many of a draft's changes one page of the server's answer lists (D465), as an element (a NUMBER_PINS row too): a count, never a text of a change",
   ],
-  listsAll: ["(listing: DraftListing): boolean", "whether a page of a draft's changes is all of them (D465; a NUMBER_PINS row too): a boolean, and it reads no text of a change"],
+  listsAll: ["(listing: DraftListing): boolean", "whether a page of a draft's changes, or of the descriptors it holds, is all of them (D465, D480; a NUMBER_PINS row too): a boolean, and it reads no text of either"],
   shownWhole: [
     "(whole: WholeValue): WholeShown",
     "what a whole value holds (D464), src/layout/'s alone by lint: the boxes the server sent, for Whole.tsx to show uncut (a NUMBER_PINS row too)",

@@ -24,7 +24,9 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   queue: ["queue.notes[].reference"],
   // What a draft changes of disclosure is shown by a publish's confirmation (D479), which this page, that holds no
   // session, does not open; a discard's says none of it (D465, D468).
+  // The dataset and the draft: as below (D480).
   session_changes: [
+    "session_changes.dataset",
     "session_changes.disclosure.counting[]",
     "session_changes.disclosure.identifiers.off[]",
     "session_changes.disclosure.identifiers.on[]",
@@ -32,6 +34,7 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
     "session_changes.disclosure.memberships.on[]",
     "session_changes.disclosure.withheld.off[]",
     "session_changes.disclosure.withheld.on[]",
+    "session_changes.draft",
     "session_changes.next.state",
     "session_changes.state",
   ],
@@ -125,8 +128,10 @@ for (const read of SCREENED) {
     const plain = await ruled(page, [".data { border-bottom: none; }"]);
     expect((await wrong("paper")).filter(({ problems }) => problems.includes("no line under its lines"))).toHaveLength(found.filter(({ data }) => data).length);
     await plain.removed();
-    // (A paragraph of the page's stands in the line too: a screen may have no word of its own in a span.)
-    const ruling = await ruled(page, [".curation span, .curation p { border-bottom: 1px solid black; }", ".curation p { display: inline; }"]);
+    // (The list of what a draft holds has no word of the page's in a span: there, and there alone, a paragraph is set in the
+    // line too.)
+    const inLine = read === "session_descriptors" ? [".curation p { display: inline; }"] : [];
+    const ruling = await ruled(page, [".curation span, .curation p { border-bottom: 1px solid black; }", ...inLine]);
     expect((await wrong("paper")).filter(({ problems }) => problems.some((one) => one.startsWith("a word of the page with a line under it"))).length).toBeGreaterThan(0);
     await ruling.removed();
     await paper.removed();
