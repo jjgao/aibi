@@ -149,6 +149,18 @@ CASES: dict[str, tuple[Ledger, Ledger, tuple[dict[str, JsonValue], ...], Any]] =
 """Each case: the first import, the second, the session's edits between them, and the outcome."""
 
 
+def test_an_identifier_is_asked_for_where_an_assumption_comes(world: World) -> None:
+    """The two do not go together (D450), so the refusal does not say to set one."""
+    world.publish("ledger", replace(OPEN, assumed=None).write(), registry=REGISTRY, pack="ledger")
+    world.curate("ledger", _set("identifier", True))
+    with pytest.raises(ImportRefused) as raised:
+        reimport(world, OPEN)
+    [refusal] = raised.value.refusals
+    said = "".join(getattr(part, "text", "") for part in refusal.message)
+    assert (refusal.code, refusal.path) == ("CURATION_MOVED", f"/descriptors/{COLUMN}")
+    assert "set identifier" not in said
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_an_assumption_across_a_re_import(world: World, case: str) -> None:
     first, second, edits, expected = CASES[case]

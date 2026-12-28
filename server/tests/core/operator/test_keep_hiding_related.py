@@ -9,8 +9,9 @@ was asked, the two have the same descriptors, field by field. Where somebody was
 the settings over the new files, so that nobody is asked for nothing; and once that is given up,
 what ended is as in a release where it was never set.
 
-Mutants: a relationship's fields taken from two hands; a derived column kept over an input that it
-cannot read; a removal of a relationship consumed where what the importer infers of it is new."""
+Mutants: a relationship dropped where the importer proposes it no more; a derived column kept over
+an input that it cannot read; a removal of a relationship consumed where what the importer infers of
+it is new."""
 
 import itertools
 import zipfile
@@ -55,6 +56,7 @@ NEXT: dict[str, dict[str, Table]] = {
     "one visit of nobody": but("visits.csv", "pid", [*marks("p", 8)[:-1], "p99"]),
     "visits of nobody": but("visits.csv", "pid", marks("q", 8)),
     "a visit without a person": but("visits.csv", "pid", [*marks("p", 8)[:-1], ""]),
+    "no visit of a person": but("visits.csv", "pid", [""] * ROWS),
     "a person twice": but("people.csv", "pid", [*marks("p")[:-1], "p0"]),
     "an mrn twice": but("people.csv", "mrn", [*marks("p")[:-1], "p0"]),
     "a visit twice": but("visits.csv", "vid", [*marks("v")[:-1], "v0"]),
@@ -190,6 +192,11 @@ def by_hand(edits: list[Json], were: Mapping[str, Json], now: Mapping[str, Json]
         elif edit["op"] == "remove":
             at = edit["pointer"].removeprefix("/fields/")
             found += [edit] if at in now[name]["fields"] else []
+        elif edit["op"] == "set" and name.startswith("rel:") and name not in now:
+            # What is not proposed any more is put, with what was set on it.
+            at = edit["pointer"].removeprefix("/fields/")
+            fields = {**were[name]["fields"], at: edit["value"]}
+            found.append(put("relationship", name, **fields))
         else:
             found.append(edit)
     return found

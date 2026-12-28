@@ -205,10 +205,11 @@ def test_a_source_keeps_what_was_changed_in_it_and_follows_the_file_in_the_rest(
     changed[1] = asserted(was[1], "/fields/source", mine)
     now = sourced("ascii", ",")
     follows = carry_forward(confirmed, [], now)
-    assert by_id(follows)["p"].fields.source == now[1].fields.source
+    assert by_id(follows)["p"].fields == now[1].fields
     assert follows.changes == (Change("p", "/fields/source", "proposed"),)
     keeps = carry_forward(changed, [], now)
-    parse = by_id(keeps)["p"].fields.source.parse
+    kept: Any = by_id(keeps)["p"].fields
+    parse = kept.source.parse
     assert (parse.encoding, parse.delimiter) == ("ascii", ";")
     assert keeps.changes == (Change("p", "/fields/source", "kept"),)
 
@@ -1082,19 +1083,21 @@ def _v(**given: Any) -> dict[str, Any]:
 @example(_v(coverage=True), [6], _v(), [8])
 @example(_v(coverage=True), [6, 7], _v(coverage=True, coverage_label="Covered"), [9, 8])
 @example(_v(), [7, 10], _v(relationship_label="Linked"), [11, 9])
+@example(_v(coverage=True), [2, 8], _v(), [2])
 def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     first: dict[str, Any], before: list[int], second: dict[str, Any], after: list[int]
 ) -> None:
     """Whatever was curated before and after a re-import, re-importing the same files gives the
     curated release back, byte for byte. The only changes are the importer's proposals dropped
     again, and what an operator set kept where the importer infers nothing, which a re-import
-    reports each time it makes them, and a descriptor the re-import
-    dropped arriving once the curation that kept it out is undone (a coverage whose relationship
-    the operator put back); a dropped descriptor the operator put back is carried like any
-    other. D239's accepted limitation is left out: a field an operator wrote before the importer
-    inferred it, removed after, is proposed again. The explicit examples: a coverage whose
-    inference changed while its relationship's removal stood, and a relationship that returned
-    and was dropped, each put back by the operator."""
+    reports each time it makes them, and a descriptor the re-import dropped arriving once the
+    curation that kept it out is undone (a coverage whose relationship the operator put back); a
+    dropped descriptor the operator put back is carried like any other. One that was kept only for
+    what an operator set on it (D482), and holds none of that any more, goes, as any that the
+    importer infers no longer, and is reported. D239's accepted limitation is left out: a field an
+    operator wrote before the importer inferred it, removed after, is proposed again. The explicit
+    examples: a coverage whose inference changed while its relationship's removal stood, and a
+    relationship that returned and was dropped, each put back by the operator."""
     base = variant(first)
     curated = _curate(*_released(base), before)
     try:
@@ -1107,6 +1110,15 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     unchanged = carry_forward(*again, variant(second))
     dropped = {c.descriptor for c in carried.changes if (c.pointer, c.happened) == ("", "dropped")}
     withheld = dropped - {descriptor.id for descriptor in again[0]}
+    held = {c.descriptor for c in carried.changes if (c.pointer, c.happened) == ("", "kept")}
+    unheld = {
+        each.id
+        for each in again[0]
+        if each.id in held
+        and not any(entry.status == "asserted" for entry in each.curation.values())
+    }
+    assert {Change(identifier, "", "removed") for identifier in unheld} <= {*unchanged.changes}
+    withheld |= unheld
 
     def kept(descriptors: tuple[Descriptor, ...]) -> list[Descriptor]:
         return [descriptor for descriptor in descriptors if descriptor.id not in withheld]

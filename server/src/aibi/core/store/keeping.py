@@ -13,14 +13,15 @@ not allow **ends**: the importer's is taken there, or nothing, and ``asked`` ref
   not list, now or once a later file has few enough of them;
 - missing codes or an assumption, set or removed, where the importer now reads a token as missing
   that neither they nor its inference before had: it would be a value;
-- what a coverage says, or a pack's extension, where the importer says another thing now: nothing
-  here can tell whether it is still true, and rows that are only not there would read as none.
+- what a coverage says, or a pack's extension, where the importer says another thing now, or
+  nothing: whether it is still true cannot be told here, and rows that are only not there would
+  read as none.
 
 ``blamed`` finds the rest, from why a release was refused: the field that a refusal names, where
 something set stands there; else whatever is set on the descriptor and is not what the importer
-infers as well; else all that was kept against
-the importer, without which the release is what the importer's own proposals give. A relationship
-ends whole, since each of its fields is a part of one statement.
+infers as well; else all that was kept against the importer, without which the release is what the
+importer's own proposals give. A relationship ends whole, since each of its fields is a part of one
+statement.
 
 ``lost`` decides, and by no cause: it compares what is set in the release that is replaced with the
 one that was built. So what ends in a way that nobody thought of is asked for too. What is about a
@@ -123,7 +124,7 @@ class Settings:
                 continue
             elif (
                 isinstance(was, CoverageDescriptor) or rest.startswith("extensions/")
-            ) and self._changed(was, now, slash + rest):
+            ) and self._changed(was, now, slash + rest, absent=not self.set[at].removed):
                 self.ends[at] = _CLAIMED
         for identifier, now in self.imported.items():
             was = self.before.get(identifier)
@@ -135,14 +136,18 @@ class Settings:
                 if reason is not None:
                     self.ends[identifier + _DATATYPE] = reason
 
-    def _changed(self, was: Descriptor, now: Descriptor, pointer: str) -> bool:
+    def _changed(
+        self, was: Descriptor, now: Descriptor, pointer: str, *, absent: bool = False
+    ) -> bool:
         """Whether something is set there over what the importer inferred, and it infers another
-        value now."""
+        value now; or none, where that is asked for by ``absent``."""
         removed = (was.id, pointer) in self.tombstones
         entry = was.curation.get(pointer)
         over = removed or (entry is not None and "inferred" in entry.model_fields_set)
-        if was.id + pointer not in self.set or not over or pointer not in now.curation:
+        if was.id + pointer not in self.set or not over:
             return False
+        if pointer not in now.curation:
+            return absent
         return canonical(self._before(was, pointer)) != canonical(_inferred(now, pointer))
 
     def _before(self, was: Descriptor, pointer: str) -> JsonValue:
@@ -319,14 +324,17 @@ def _no_value(pointer: str, value: JsonValue) -> frozenset[str]:
 
 
 def _tokens(count: int) -> Reason:
-    one = count == 1
+    if count == 1:
+        return (
+            text(
+                "the importer reads a new token as missing, which is not among these, and would "
+                "be read as a value"
+            ),
+        )
     return (
         text("the importer reads "),
         data(str(count)),
-        text(
-            f" new token{'' if one else 's'} as missing, which {'is' if one else 'are'} not among "
-            "these, and would be read as a value"
-        ),
+        text(" new tokens as missing, which are not among these, and would be read as values"),
     )
 
 
@@ -339,9 +347,11 @@ def _text(datatype: str) -> Reason:
 
 
 def _cells(count: int, datatype: str) -> Reason:
+    if count == 1:
+        return (text("a cell that the importer reads cannot be read as "), data(datatype))
     return (
         data(str(count)),
-        text(f" cell{'' if count == 1 else 's'} that the importer reads cannot be read as "),
+        text(" cells that the importer reads cannot be read as "),
         data(datatype),
     )
 

@@ -104,13 +104,33 @@ def test_a_column_that_was_hidden_by_its_type_stays_so_whatever_its_cells_are(
     edit = {"op": "remove", "descriptor": "t.code", "pointer": "/fields/datatype"}
     file.import_(code=ZIPS)
     server.curate("d", set_("t.code", "datatype", "string") if how == "set" else edit)
+    # What the importer infers of each: a category twice, text, whole numbers, a category.
+    said = []
     for cells in (ODD, AREAS, TEXT, ZIPS[::-1], AREAS):
         body = file.write(code=cells)
         answer = file.send(body)
-        assert told(answer).get("t.code/fields/datatype") in ("kept", None)
+        said.append(told(answer).get("t.code/fields/datatype"))
         assert field(server, "datatype") == ("string" if how == "set" else None)
         assert not lists(server, *cells)
         assert codes(file.send(body)) == [("NO_CHANGE", None)]
+    # Told once for each inference that is new, and not where the importer agrees with what is set.
+    assert said == ["kept", None, None if how == "set" else "kept", "kept", "kept"]
+
+
+def test_the_codes_that_an_operator_set_are_read_under_the_type(server: Server, file: File) -> None:
+    """The cells that they made missing do not count against the type, nor do those that the
+    importer reads as missing."""
+    file.import_(code=[*ODD[:-3], "NA", "x1", "x2"], more=[*ZIPS[:-1], "NA"])
+    server.curate(
+        "d",
+        set_("t.code", "datatype", "number"),
+        set_("t.code", "missing_codes", {"x1": "UNKNOWN", "x2": "UNKNOWN"}),
+        {"op": "confirm", "descriptor": "t.more", "pointers": ["/fields/datatype"]},
+        set_("t.more", "missing_codes", dict.fromkeys(("NA", "x1", "x2"), "UNKNOWN")),
+    )
+    body = file.write(code=[*ZIPS[:-1], "NA"], more=[*ODD[:-3], "NA", "x1", "x2"])
+    assert codes(file.send(body)) == []
+    assert (field(server, "datatype"), field(server, "datatype", "t.more")) == ("number", "integer")
 
 
 def test_a_column_without_a_value_for_once_is_hidden_when_they_return(
@@ -158,7 +178,7 @@ def test_a_new_missing_token_is_added_and_then_nothing_is_asked(server: Server, 
     refused = file.send(body)
     assert codes(refused) == moved("t.code")
     said = words(refused.json()["refusals"][0])
-    assert "[1] new token as missing" in said
+    assert "a new token as missing" in said
     assert "add what the importer reads as missing to it in a curation session" in said
     server.curate("d", set_("t.code", "missing_codes", {**codes_, "N/A": "UNKNOWN"}))
     assert codes(file.send(body)) == []
@@ -187,6 +207,47 @@ def test_what_is_given_up_is_what_was_asked_for_and_nothing_else(
     for column in ("t.code", "t.more"):
         assert field(server, "datatype", column) == "category"
         assert field(server, "missing_codes", column) == {"10119": "UNKNOWN"}
+
+
+def test_a_check_s_refusal_ends_the_field_that_it_names_alone(server: Server, file: File) -> None:
+    """A key whose rows repeat, beside a role that no file is against."""
+    file.import_(code=TEXT)
+    server.curate("d", set_("t", "primary_key", ["code"]), set_("t", "role", "event"))
+    body = file.write(code=[*TEXT[:-1], "u0"])
+    refused = file.send(body)
+    assert codes(refused) == moved("t")
+    said = words(refused.json()["refusals"][0])
+    assert "[t/fields/primary_key]" in said
+    assert "[t/fields/role]" not in said
+    assert "These columns would be identifiers no more, and their values can be listed" in said
+    assert "[t.code]" in said
+    assert codes(file.send(body, "t")) == []
+    assert (field(server, "primary_key", "t"), field(server, "role", "t")) == (["id"], "event")
+
+
+def test_what_an_operator_made_a_value_is_no_new_token(server: Server, file: File) -> None:
+    """They took ``NA`` out of the missing codes, where it is a value: a file that has it as before
+    beside one spelling fewer asks for nothing."""
+    file.import_(code=[*CODED[:-2], "N/A", "N/A"])
+    server.curate("d", set_("t.code", "missing_codes", {"sec1": "UNKNOWN"}))
+    assert codes(file.send(file.write(code=CODED))) == []
+    assert field(server, "missing_codes") == {"sec1": "UNKNOWN"}
+
+
+def test_a_type_is_read_with_the_codes_that_are_left(server: Server, file: File) -> None:
+    """``x1`` is no number, and an operator made it a missing code: with that code ended, for a
+    token that is new, the cells would be unknown under the type, so both are asked for."""
+    file.import_(code=[*ZIPS[:-1], "NA"])
+    server.curate(
+        "d",
+        {"op": "confirm", "descriptor": "t.code", "pointers": ["/fields/datatype"]},
+        set_("t.code", "missing_codes", {"NA": "UNKNOWN", "x1": "UNKNOWN", "x2": "UNKNOWN"}),
+    )
+    refused = file.send(file.write(code=[*ODD[:-4], "N/A", "NA", "x1", "x2"]))
+    assert codes(refused) == moved("t.code")
+    said = words(refused.json()["refusals"][0])
+    assert "[t.code/fields/datatype]" in said
+    assert "[t.code/fields/missing_codes]" in said
 
 
 def test_what_was_not_asked_for_is_not_given_up(server: Server, file: File) -> None:
@@ -246,7 +307,7 @@ def test_no_cell_is_in_a_refusal_or_a_note(server: Server, file: File) -> None:
     refused = file.send(body)
     assert codes(refused) == moved("t.code", "t.more")
     [first, second] = [words(each) for each in refused.json()["refusals"]]
-    assert "[1] new token" in first
+    assert "a new token" in first
     assert "[2] cells that the importer reads cannot be read as [integer]" in second
     answer = file.send(body, "t.code", "t.more")
     notes = [each for each in answer.json()["notes"] if each["kind"] == "reimported"]
