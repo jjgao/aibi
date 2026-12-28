@@ -12,7 +12,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, listings, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, follow, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, follow, headers, numberOf, sessionsOf } from "./session-kit";
 
 const DATASET = "sessions";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -517,7 +517,7 @@ for (const start of ["the command line opened it, and the page took it over", "t
     listings(watcher, context);
     await atDataset(page, origin);
     await takenOver(page);
-    follow(line, await commandsOf(dataset(page)), DATASET);
+    follow(line, await commandsOf(dataset(page)), DATASET, await numberOf(dataset(page)));
     await dataset(page).getByRole("button", { name: "Read again", exact: true }).click();
     // The page's hold ended, as the sentence says: the session is the command line's, at another draft.
     await expect(askTake(page)).toBeVisible();
@@ -532,8 +532,8 @@ for (const start of ["the command line opened it, and the page took it over", "t
     const elsewhere = changes(page).locator('section[aria-label="discard"]');
     await expect(elsewhere.getByText("Imports into this dataset and withdrawals of its releases wait until the session ends.")).toBeVisible();
     const commands = await commandsOf(elsewhere);
-    expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session discard"].map((command) => `${command} ${DATASET}`));
-    follow(line, commands, DATASET);
+    expect(commands).toEqual(["aibi status", "aibi session take-over", "aibi changes", "aibi session discard"].map((command) => `${command} ${DATASET}`));
+    follow(line, commands, DATASET, await numberOf(elsewhere));
     expect((await stateOf(request, origin)).session).toBeNull();
     watcher.clean();
   });

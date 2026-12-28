@@ -109,11 +109,11 @@ export function AcceptButton({ queue, proposal, onAccept }: { readonly queue: Qu
 }
 
 /** Why the accept is not offered, and the way to it where this page has none. */
-function None({ why }: { readonly why: NotOffered<"accept">["why"] }): ReactElement {
+function None({ why, preview }: { readonly why: NotOffered<"accept">["why"]; readonly preview: Preview }): ReactElement {
   return (
     <>
       <p className="state">{NO_ACCEPT[why]}</p>
-      {why === "not-whole" ? <Way to="accept" /> : null}
+      {why === "not-whole" ? <Way to="accept" session={preview.session} /> : null}
     </>
   );
 }
@@ -125,10 +125,10 @@ export function Accept({ preview, onCancel }: { readonly preview: Preview; reado
   const [asked] = useState<Prepared | NotOffered<"accept">>(() => prepareAccept(preview));
   const [sent, setSent] = useState(false);
   if (!("groups" in asked)) {
-    return <None why={asked.why} />;
+    return <None why={asked.why} preview={preview} />;
   }
   if (sent) {
-    return <None why={behind ? "behind" : "spent"} />;
+    return <None why={behind ? "behind" : "spent"} preview={preview} />;
   }
   return (
     <fieldset className="asking">

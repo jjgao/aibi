@@ -13,7 +13,7 @@ import { CutProxy } from "./cut-proxy";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, listings, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, follow, headers, sessionsOf, type State } from "./session-kit";
+import { CLI, CommandLine, commandsOf, follow, headers, numberOf, sessionsOf, type State } from "./session-kit";
 
 const DATASET = "publishes";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -448,9 +448,10 @@ test("a draft of more than one confirmation shows is not offered, and the way to
   await askPublish(page).click();
   await expect(changes(page).getByRole("alert")).toContainText(TOLD.large);
   await expect(send(page)).toHaveCount(0);
-  const commands = await commandsOf(changes(page).locator('section[aria-label="publish"]'));
-  expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session publish"].map((command) => `${command} ${DATASET}`));
-  follow(line, commands, DATASET);
+  const elsewhere = changes(page).locator('section[aria-label="publish"]');
+  const commands = await commandsOf(elsewhere);
+  expect(commands).toEqual(["aibi status", "aibi session take-over", "aibi changes", "aibi session publish"].map((command) => `${command} ${DATASET}`));
+  follow(line, commands, DATASET, await numberOf(elsewhere));
   const now = await stateOf(request, origin);
   expect([now.session, latestOf(now).manifest]).toEqual([null, session?.draft]);
   // Small again for the tests after this one.

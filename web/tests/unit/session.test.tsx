@@ -33,7 +33,7 @@ const posts = (page: Server): string[] => page.sent.filter(({ method }) => metho
 
 /** Every way's sentence, as the page says it: its words and its commands, in order, each with the dataset but
  * where it needs more than that. */
-const way = (to: keyof typeof CLI_WAYS): string => bare(`${WAYS[to]} ${CLI_WAYS[to].map((command) => (to === "change" ? command : `${command} orchard`)).join(WAYS.then)}.${to === "discard" ? WAYS.printed : to === "publish" ? WAYS.printedHidden : ""}${to === "list" ? "" : WAYS.ends}`);
+const way = (to: keyof typeof CLI_WAYS): string => bare(`${WAYS[to]} ${CLI_WAYS[to].map((command) => (to === "change" ? command : `${command} orchard`)).join(WAYS.then)}.${to === "list" ? "" : `${WAYS.first} ${String(SESSION.session)}${WAYS.whichever}`}${to === "discard" ? WAYS.printed : to === "publish" ? WAYS.printedHidden : ""}${to === "list" ? "" : WAYS.ends}`);
 
 function acts(state: State, onChanges: () => void = () => undefined): Promise<Rendered> {
   if (state.session === null) {
@@ -191,10 +191,11 @@ describe("a session on the page", () => {
     expect(alert(over.container)).toBe(NO_DISCARD["not-whole"]);
     expect(said(over.container)).toContain(bare(WAITS) + way("discard"));
     over.unmount();
-    // Another draft, or another session: not this page's to end.
+    // Another draft, or another session, which is open now: not this page's to end.
     for (const other of [{ draft: digest("e") }, { session: 4 }]) {
+      given.state = () => reply(200, stateJson({ session: { ...SESSION, ...other } }));
       given.listing = () => reply(200, JSON.stringify(listingOf(other)));
-      expect(await shownOf(await readListing(state))).toBe(bare(NO_DISCARD["not-held"]));
+      expect(await shownOf(await readListing(await readState()))).toBe(bare(NO_DISCARD["not-held"]));
     }
     await act(takeOver);
     expect(await shownOf(listing)).toBe(bare(NO_DISCARD.behind));

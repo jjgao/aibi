@@ -1,0 +1,106 @@
+/**
+ * What a notice of a write points to, it shows (D479): every notice there is, by its operation and its state, laid out by the
+ * component that shows them, a state that no answer of a server brings to an unlocked page among them (`not-made`, whose answer
+ * locks it). The states are given to the component as the seam would give them; that they come so is `fate.test.tsx`'s,
+ * `publish.test.tsx`'s and `writes.test.ts`'s to hold.
+ *
+ * Mutants: the session's number left off a take-over that was refused, or not made, or off any write of which nothing is
+ * known; the manifest left off a publish of which nothing is known; a notice that says "below" of something else.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+import { boxText } from "../../src/api/box";
+import type { About, Fate, FateState } from "../../src/api/writes";
+import { EARLY, Fates, TOLD, WITHDRAWN, WORDS } from "../../src/operator/Fate";
+import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { bare, boxed, OPEN, proposal, queueJson, said, STATE } from "./operator-support";
+import { render } from "./render";
+
+const LIVE = vi.hoisted((): { fates: readonly unknown[] } => ({ fates: [] }));
+vi.mock("../../src/api/writes", async (original) => {
+  const real = await original<typeof import("../../src/api/writes")>();
+  return { ...real, fates: { ...real.fates, live: () => LIVE.fates } };
+});
+
+const { session } = boxed("dataset_state", STATE);
+const [asked] = boxed("queue", queueJson({ proposals: [proposal({ id: 41 })] })).proposals;
+if (session === null || asked === undefined) {
+  throw new Error("no session or no proposal in the fixtures");
+}
+const MANIFEST = `sha256:${"c".repeat(64)}`;
+/** One write of every operation. */
+const ABOUT: Readonly<Record<Fate["operation"], About>> = {
+  import_dataset: { operation: "import_dataset" },
+  open: { operation: "open" },
+  accept: { operation: "accept", proposal: asked.id, session: session.session },
+  reject: { operation: "reject", proposal: asked.id },
+  take_over: { operation: "take_over", session: session.session },
+  publish: { operation: "publish", draft: boxText(MANIFEST), session: session.session },
+  discard: { operation: "discard", session: session.session },
+};
+
+const refused = { kind: "refused", status: 409, refusals: [], retryAfter: null } as const;
+const STATES: readonly FateState[] = [
+  { kind: "out", slow: false },
+  { kind: "out", slow: true },
+  { kind: "done" },
+  { ...refused, gone: false },
+  { ...refused, gone: true },
+  { kind: "not-made" },
+  { kind: "unknown" },
+];
+/** An import's, besides: how far it had come, and one whose releases were all withdrawn. */
+const IMPORTS: readonly FateState[] = [
+  ...(["uploading", "uploaded", "importing"] as const).flatMap((phase): readonly FateState[] => [
+    { kind: "out", slow: false, phase },
+    { kind: "out", slow: true, phase },
+    { kind: "unknown", phase },
+  ]),
+  { kind: "unknown", phase: "changed" },
+  { ...refused, gone: true, withdrawn: true },
+];
+
+const NUMBER = bare(`${WORDS.session} ${String(OPEN.session)}`);
+const RELEASE = bare(`${WORDS.manifest} ${MANIFEST}`);
+/** Everything that a notice can point to, by the words that do, and how it stands there. */
+const POINTS: readonly (readonly [words: string, shown: string])[] = [
+  ["the session with the number below", NUMBER],
+  ["with the manifest below", RELEASE],
+];
+
+describe("what a notice says is below", () => {
+  it("R89: every notice that says so shows it, of every write and every state", async () => {
+    const lines = new Set<string>();
+    const pointing: string[] = [];
+    for (const about of Object.values(ABOUT)) {
+      for (const state of [...STATES, ...(about.operation === "import_dataset" ? IMPORTS : [])]) {
+        const fate = { ...about, id: 1, dataset: boxText("orchard"), state } as Fate;
+        LIVE.fates = [fate];
+        const shown = await render(<Fates onAgain={() => undefined} />);
+        const line = shown.container.querySelector('[role="status"]')?.textContent ?? "";
+        const rest = said(shown.container);
+        const name = `${about.operation}, ${JSON.stringify(state)}`;
+        lines.add(line);
+        const points = POINTS.filter(([words]) => line.includes(words));
+        for (const [words, there] of points) {
+          expect(rest.includes(there), `${name}: ${words}`).toBe(true);
+          expect(rest.indexOf(there), `${name}: ${words}`).toBeGreaterThan(rest.indexOf(bare(line)));
+        }
+        // Whatever else is said to be below is of neither kind, and has to be thought about here.
+        expect(/\bbelow\b/u.test(points.reduce((left, [words]) => left.replaceAll(words, ""), line)), name).toBe(false);
+        if (points.length > 0) {
+          pointing.push(`${about.operation} ${state.kind}`);
+        }
+        shown.unmount();
+      }
+    }
+    expect(pointing).toEqual(["accept unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown"]);
+    // Every notice there is was laid out.
+    const all = [...Object.values(TOLD), ...Object.values(EARLY)].flatMap((told): readonly string[] => Object.values(told));
+    expect([...all, WITHDRAWN].filter((text) => !lines.has(text))).toEqual([]);
+  });
+
+  it("R100: after a lock nothing is left to show, and no notice says that something is below", () => {
+    expect(Object.values(LOCKED).flatMap((told): readonly string[] => Object.values(told)).filter((text) => /\bbelow\b/u.test(text))).toEqual([]);
+  });
+});

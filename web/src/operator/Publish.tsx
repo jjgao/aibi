@@ -52,7 +52,7 @@ function known(listing: Listing): Why | null {
 
 /** Where the page cannot offer it whatever is read again, and the command line can: how. */
 function Elsewhere({ why, listing }: { readonly why: Why; readonly listing: Listing }): ReactElement | null {
-  return why === "more" || why === "not-whole" ? <Way to="publish" dataset={listing.dataset} /> : null;
+  return why === "more" || why === "not-whole" ? <Way to="publish" dataset={listing.dataset} session={listing.session} /> : null;
 }
 
 /** The publish of the draft a listing of its changes is of: its button, its confirmation, or why it is not offered. */
