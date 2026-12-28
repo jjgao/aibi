@@ -126,6 +126,8 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "queue as of a release": ["Open d", "Queue as of release @2"],
   "a queue's later entries": ["Open d", "Queue", "Show 20 more open proposals"],
   "what the draft changes": ["Open d", "What the draft changes"],
+  "what the draft holds": ["Open d", "What the draft holds", "Next part of the list"],
+  "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Read sites"],
 };
 
 /** What the server answers each write of dataset `d`, done: a take-over's names the fixture's own session. */

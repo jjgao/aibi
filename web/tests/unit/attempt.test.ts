@@ -86,6 +86,10 @@ function done(request: Request): Response {
       return text(200, STATE);
     case `GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(DRAFT)}`:
       return text(200, LISTING);
+    case `GET /operator/datasets/d/session/descriptors?draft=${encodeURIComponent(DRAFT)}`:
+      return json(200, { dataset: "d", session: 7, draft: DRAFT, total: 1, descriptors: [{ descriptor: "t", kind: "table", label: "T" }] });
+    case `GET /operator/datasets/d/session/descriptors/t?draft=${encodeURIComponent(DRAFT)}`:
+      return json(200, { dataset: "d", session: 7, draft: DRAFT, descriptor: "t", kind: "table", fields: [] });
     case "GET /operator/datasets/d/queue":
     case "GET /operator/datasets/d/queue?release=2":
       return text(200, QUEUE);
@@ -148,6 +152,11 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   queueAt: async (client) => client.queueAt(pick(await client.dataset("d"), "labels", 0)),
   changes: async (client) => client.changes(pick(await client.dataset("d"), "session")),
   preview: async (client) => client.preview(pick(await client.queue("d"), "proposals", 0)),
+  descriptors: async (client) => client.descriptors(pick(await client.dataset("d"), "session"), null),
+  descriptor: async (client) => {
+    const session = pick(await client.dataset("d"), "session");
+    return client.descriptor(session, pick(await client.descriptors(session, null), "descriptors", 0));
+  },
 };
 const QUIET = ["refuses", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
 

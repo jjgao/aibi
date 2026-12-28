@@ -7,7 +7,7 @@ import { act } from "react";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
-import { type ReadAnswer, readChanges, readDataset, readPreview, readQueue } from "../../src/api/reads";
+import { type HeldDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readPreview, readQueue } from "../../src/api/reads";
 import { type DatasetId, idOf } from "../../src/api/text";
 import { type Prepared, prepareTakeOver, sendPrepared } from "../../src/api/writes";
 import { HANDLE, reply, type Server, TOKEN } from "./operator-support";
@@ -15,6 +15,8 @@ import { HANDLE, reply, type Server, TOKEN } from "./operator-support";
 export type State = ReadAnswer<"dataset_state">;
 export type Listing = ReadAnswer<"session_changes">;
 export type Queue = ReadAnswer<"queue">;
+export type Part = ReadAnswer<"session_descriptors">;
+export type Shown = ReadAnswer<"session_descriptor">;
 export type Preview = ReadAnswer<"accept_preview">;
 type Over = Readonly<Record<string, unknown>>;
 
@@ -126,6 +128,20 @@ export const openedJson = (over: Over = {}): string => JSON.stringify({ dataset:
 /** What the server answers a publish of the listing's draft, the packs' proposers run (D468). */
 export const publishedJson = (over: Over = {}): string =>
   JSON.stringify({ dataset: "orchard", session: SESSION.session, label: 3, manifest: SESSION.draft, proposers: { release: SESSION.draft, proposals: [], skipped: [] }, ...over });
+/** A descriptor as the list of what the draft holds names it, and a part of that list (D471). */
+export const held = (descriptor: string, kind: string, label = `The ${descriptor}`): Over => ({ descriptor, kind, label });
+export const partOf = (over: Over = {}): Over => ({ dataset: "orchard", session: SESSION.session, draft: SESSION.draft, total: 4, descriptors: [held("dataset", "dataset"), held("trees", "table"), held("trees.height", "column"), held("trees.id", "column")], ...over });
+/** One descriptor of the draft, whole (D471). */
+export const descriptorOf = (over: Over = {}): Over => ({
+  dataset: "orchard",
+  session: SESSION.session,
+  draft: SESSION.draft,
+  descriptor: "trees",
+  kind: "table",
+  fields: [{ pointer: "/label", held: { value: "Trees", entry: curated() } }],
+  ...over,
+});
+
 export const ENDED = '{"dataset":"orchard","outcome":"discarded"}';
 
 type Given = Response | Promise<Response>;
@@ -141,6 +157,8 @@ export interface Answers {
   queue: () => Given;
   preview: () => Given;
   change: () => Given;
+  descriptors: (after: string | null) => Given;
+  descriptor: (id: string) => Given;
 }
 
 /** Give a fake server these answers. */
@@ -155,6 +173,8 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     queue: () => reply(200, JSON.stringify(queueOf())),
     preview: () => reply(200, JSON.stringify(previewOf())),
     change: () => reply(200, acceptedJson()),
+    descriptors: () => reply(200, JSON.stringify(partOf())),
+    descriptor: (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id }))),
     ...over,
   };
   page.answer = (url) => {
@@ -189,6 +209,10 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     if (/^\/operator\/datasets\/orchard\/session\/proposals\/[0-9]+\?draft=/u.test(at)) {
       return made.preview();
     }
+    const holds = /^\/operator\/datasets\/orchard\/session\/descriptors(?:\/([^?]+))?\?draft=[^&]+(?:&after=(.+))?$/u.exec(at);
+    if (holds !== null) {
+      return holds[1] === undefined ? made.descriptors(holds[2] ?? null) : made.descriptor(holds[1]);
+    }
     throw new Error(`no answer for ${at}`);
   };
   return made;
@@ -212,6 +236,24 @@ export async function readState(): Promise<State> {
   const outcome = await readDataset(orchard());
   if (outcome.kind !== "ok") {
     throw new Error(`no state: ${outcome.kind}`);
+  }
+  return outcome.value;
+}
+
+/** A part of the list of what the draft of a state's session holds: the first, or the one after `before`. */
+export async function readPart(state: State, before: Part | null = null): Promise<Part> {
+  const outcome = state.session === null ? null : await readDescriptors(state.session, before);
+  if (outcome?.kind !== "ok") {
+    throw new Error(`no part: ${outcome?.kind ?? "no session"}`);
+  }
+  return outcome.value;
+}
+
+/** One descriptor of it. */
+export async function readShown(state: State, listed: HeldDescriptor): Promise<Shown> {
+  const outcome = state.session === null ? null : await readDescriptor(state.session, listed);
+  if (outcome?.kind !== "ok") {
+    throw new Error(`no descriptor: ${outcome?.kind ?? "no session"}`);
   }
   return outcome.value;
 }

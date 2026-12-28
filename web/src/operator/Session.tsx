@@ -34,6 +34,7 @@ export const WORDS = {
   discard: "Discard the session and its draft",
   of: "of the dataset",
   changes: "What the draft changes",
+  holds: "What the draft holds",
   held: "This page holds this session. Another may have taken it over since.",
   queue: "To accept a proposal into its draft, go to the queue of the latest release.",
 } as const;
@@ -123,8 +124,18 @@ function TakeOver({ state }: { readonly state: State }): ReactElement | null {
 
 /** What may be done with the open session of a dataset, beside the dataset's own state: nothing beside one
  * asked for before a write ended, which `Session` (`Datasets.tsx`) says of it, and nothing where no session is
- * open. `onChanges` reads what the draft changes. */
-export function SessionActs({ state, session, onChanges }: { readonly state: State; readonly session: NonNullable<State["session"]>; readonly onChanges: () => void }): ReactElement {
+ * open. `onChanges` reads what the draft changes, and `onHolds` which descriptors it holds (D480). */
+export function SessionActs({
+  state,
+  session,
+  onChanges,
+  onHolds,
+}: {
+  readonly state: State;
+  readonly session: NonNullable<State["session"]>;
+  readonly onChanges: () => void;
+  readonly onHolds: () => void;
+}): ReactElement {
   const behind = useBehind(state);
   const held = useHeld(session);
   return (
@@ -133,6 +144,9 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
         <p>
           <button type="button" onClick={onChanges}>
             {WORDS.changes}
+          </button>{" "}
+          <button type="button" onClick={onHolds}>
+            {WORDS.holds}
           </button>
         </p>
       )}

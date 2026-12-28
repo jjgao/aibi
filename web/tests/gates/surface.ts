@@ -107,6 +107,11 @@ const LISTING = `{ readonly accepted: ReadonlyArray<{ readonly descriptor: Serve
 /** What an accept would change of a draft, boxed (D466). */
 const PREVIEW = `{ readonly accepted_again: ReadonlyArray<ServerNumber>; readonly changes: ReadonlyArray<${CHANGE}>; readonly content: ServerText; readonly dataset: ServerText; readonly disclosure: ${DISCLOSURE}; readonly draft: ServerText; readonly edits_content: ServerText; readonly no_longer_accepted: ReadonlyArray<ServerNumber>; readonly other_may_change: false | true; readonly proposal: ${PROPOSAL}; readonly rebuilds: ReadonlyArray<ServerText>; readonly report_may_change: false | true; readonly session: ServerNumber; readonly state: ServerText; readonly statistics: ReadonlyArray<ServerText> }`;
 
+/** A descriptor as the list of what a draft holds names it, a part of that list, and one descriptor whole, boxed (D480). */
+const HELD_DESCRIPTOR = "{ readonly descriptor: ServerText; readonly kind: ServerText; readonly label: ServerText }";
+const HELD_LIST = `{ readonly dataset: ServerText; readonly descriptors: ReadonlyArray<${HELD_DESCRIPTOR}>; readonly draft: ServerText; readonly next?: ServerText | undefined; readonly session: ServerNumber; readonly total: ServerNumber }`;
+const DESCRIPTOR = `{ readonly dataset: ServerText; readonly descriptor: ServerText; readonly draft: ServerText; readonly fields: ReadonlyArray<{ readonly held?: undefined | ${SIDE}; readonly pointer: ServerText; readonly tombstone?: undefined | ${TOMBSTONE} }>; readonly kind: ServerText; readonly session: ServerNumber }`;
+
 /** The roles of what a member of a draft holds in one of the two releases (`writes.ts`' `SideRole`). */
 const SIDES = '"base-by" | "base-evidence" | "base-inferred" | "base-status" | "base-time" | "base-tombstone" | "base-tombstone-version" | "base-value"';
 const DRAFT_SIDES = '"draft-by" | "draft-evidence" | "draft-inferred" | "draft-status" | "draft-time" | "draft-tombstone" | "draft-tombstone-version" | "draft-value"';
@@ -148,6 +153,10 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "operator.open(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D467)" },
   "operator.preview(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D467)" },
   "operator.changes(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D465)" },
+  "operator.descriptors(#0)": { shape: NODE, why: "a decoded node, whose draft is sent back by its origin (D425, D480)" },
+  "operator.descriptors(#1)": { shape: NODE, why: "a decoded node, a part of the list, whose next is sent back by its origin, or null for the first part (D480)" },
+  "operator.descriptor(#0)": { shape: NODE, why: "a decoded node, whose draft is sent back by its origin (D425, D480)" },
+  "operator.descriptor(#1)": { shape: NODE, why: "a decoded node, an element of the list, whose id is sent back by its origin (D480)" },
   "operator.discard(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D465)" },
   "operator.publish(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D479)" },
   "operator.held(#0)": { shape: NODE, why: "a decoded node, known by its origin, whose session's number and draft are compared with those held: a boolean (D465)" },
@@ -160,6 +169,10 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "readQueue(#0)": { shape: "string & { readonly [src/api/text.tsx:datasetBrand]: true }", why: "a dataset's id, as readDataset's" },
   "readQueueAt(#0)": { shape: "{ readonly label: ServerNumber; readonly manifest: ServerText; readonly status: ServerText }", why: "a release of a dataset's state, boxed: the seam reads nothing of it, and asks the link which decoded node it was made from, null for any other value (D462)" },
   "readChanges(#0)": { shape: SESSION, why: "the open session of a dataset's state, boxed: as readQueueAt's release (D465)" },
+  "readDescriptors(#0)": { shape: SESSION, why: "the open session of a dataset's state, boxed: as readChanges' (D480)" },
+  "readDescriptors(#1)": { shape: `null | ${HELD_LIST}`, why: "the part of the list before the one asked for, boxed: as readQueueAt's release; null for the first (D480)" },
+  "readDescriptor(#0)": { shape: SESSION, why: "the open session of a dataset's state, boxed: as readChanges' (D480)" },
+  "readDescriptor(#1)": { shape: HELD_DESCRIPTOR, why: "a descriptor of the list, boxed: as readQueueAt's release (D480)" },
   "readPreview(#0)": { shape: PROPOSAL, why: "an open proposal of a queue, boxed: as readQueueAt's release (D467)" },
   "prepareOpen(#0)": { shape: STATE, why: "a dataset's state, boxed: as prepareTakeOver's, and its latest release's link must be the state's own (D467)" },
   "prepareAccept(#0)": { shape: PREVIEW, why: "what an accept would change, boxed: as the state, and its proposal's link must be the preview's own (D467)" },
@@ -172,7 +185,7 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "prepareReject(#1)": { shape: PROPOSAL, why: "a proposal of that queue, boxed: as the queue, and the link's node of it must be one of the queue's own (D464)" },
   "sendPrepared(#0)": { shape: `{ readonly #groups: ${GROUPS}; readonly #request: { readonly about: { readonly draft: ServerText; readonly operation: "publish"; readonly session: ServerNumber } | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly session: ServerNumber } | { readonly operation: "discard" | "take_over"; readonly session: ServerNumber } | { readonly operation: "open" } | { readonly operation: "reject"; readonly proposal: ServerNumber }; readonly dataset: ServerText; readonly importing?: undefined; readonly node: ${NODE}; readonly of: ${LISTING} | ${PREVIEW} | ${PROPOSAL} | ${SESSION} | ${STATE} } | { readonly about: { readonly operation: "import_dataset" }; readonly by: ${WHOLE}; readonly dataset: ServerText; readonly importing: ${IMPORTING}; readonly of: File }; readonly #serial: number; readonly dataset: ServerText; readonly groups: ${GROUPS}; readonly operation: "accept" | "discard" | "import_dataset" | "open" | "publish" | "reject" | "take_over"; readonly proposal: ServerNumber | null; readonly serial: number }`, why: "a prepared write (D464): a class with private fields that no other module can make, read by its own accessors" },
   "fates.subscribe(#0)": { shape: "() => void", why: "a component's listener (useSyncExternalStore's): the store calls it with nothing and ignores what it returns" },
-  "fates.behind(#0)": { shape: `${LISTING} | ${PREVIEW} | ${QUEUE} | ${STATE}`, why: "a boxed answer: the client is asked of its decoded node, by the link, null for any other value (D465)" },
+  "fates.behind(#0)": { shape: [LISTING, PREVIEW, QUEUE, STATE, HELD_LIST, DESCRIPTOR].sort().join(" | "), why: "a boxed answer: the client is asked of its decoded node, by the link, null for any other value (D465)" },
   "fates.held(#0)": { shape: `${LISTING} | ${PREVIEW} | ${SESSION}`, why: "a session, a listing of its draft's changes, or a preview of an accept into it, boxed: as behind's (D465)" },
   "wordOf(#0)": { shape: "ServerText", why: "a boxed text: compared with the code's own words by memberIn, which gives one of them or null" },
   "createCurator(#0)": {

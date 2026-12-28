@@ -20,7 +20,7 @@ import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, OPEN, press, PREVIEW, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -37,6 +37,8 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   queue: ["Open d", "Queue"],
   "queue as of a release": ["Open d", "Queue as of release @2"],
   "what the draft changes": ["Open d", "What the draft changes"],
+  "what the draft holds": ["Open d", "What the draft holds"],
+  "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Read sites"],
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
 };
 
@@ -87,10 +89,10 @@ describe("the operator screens", () => {
       edits: "Not sent: the edits are not ones this page sends.",
       session: "Not sent: this page holds no curation session on the dataset.",
       busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
-      node: `Not sent: the release, the session or the proposal was not taken from an answer that this page read. ${reopen}`,
-      origin: `Not sent: the release, the session or the proposal was taken from another answer than the one it is chosen in. ${reopen}`,
-      stale: `Not sent: the release, the session or the proposal was read before the last lock. ${reopen}`,
-      member: "Not sent: the release or the proposal has no number, or the session no draft, to ask for.",
+      node: `Not sent: the release, the session, the proposal or the descriptor was not taken from an answer that this page read. ${reopen}`,
+      origin: `Not sent: the release, the session, the proposal or the descriptor was taken from another answer than the one it is chosen in. ${reopen}`,
+      stale: `Not sent: the release, the session, the proposal or the descriptor was read before the last lock. ${reopen}`,
+      member: "Not sent: the release or the proposal has no number, the session no draft, or the descriptor no id that the page can ask for.",
       id: "Not sent: the release's or the proposal's number is not one the page can ask for.",
     };
     // Each outcome alone: its own words, and "Read again" but where that cannot help.
@@ -144,7 +146,7 @@ describe("the operator screens", () => {
       expect(again).toEqual([AGAIN]);
       const reads = place.startsWith("queue") ? 2 : 1;
       // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : place === "what the draft changes" ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : [];
+      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -279,10 +281,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const six: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW) };
+    const eight: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...six, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...eight, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -312,10 +314,18 @@ describe("the operator screens", () => {
     await press(page.container, "What the draft changes");
     await again();
     await press(page.container, "This dataset");
+    await press(page.container, "What the draft holds");
+    await again();
+    await press(page.container, "Next part of the list");
+    await press(page.container, "First part of the list");
+    await press(page.container, "Read dataset");
+    await again();
+    await press(page.container, "Back to what the draft holds");
+    await press(page.container, "This dataset");
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "preview", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -332,7 +342,7 @@ describe("the operator screens", () => {
     // The ten modules of a write (D464, D465, D467, D474, D479), each with the write seam's own names alone (a lint row).
     const writers = new Set(["Accept.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
-    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
+    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");

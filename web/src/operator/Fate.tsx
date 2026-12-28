@@ -168,6 +168,7 @@ export const BEHIND = {
   list: "This list was asked for before the last import sent from this page ended, so it may lack that import's dataset. Read the list again to see whether the dataset is there; another file can be imported from there.",
   sending: "An import sent from this page has not ended yet, so this list may lack its dataset. Its notice above says what is known of it. Once it has ended, read the list again; another file can be imported from there.",
   changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been published or discarded. Read the dataset again before you go on with the session.",
+  descriptors: "This was asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been published or discarded. Read the dataset again, and what its draft holds from there.",
 } as const;
 
 type Early = (typeof EARLY)["uploading" | "uploaded"];

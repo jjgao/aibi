@@ -50,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-c1", "M5.5-act-b4", "M5.5-act-b5", "M5.5-act-c2", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-c1", "M5.5-act-b4a", "M5.5-act-b4b", "M5.5-act-b5", "M5.5-act-c2", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -1084,12 +1084,32 @@ export const ROWS: readonly Row[] = [
     test: "tests/unit/open.test.tsx",
   },
   {
+    id: "R103a",
+    basis: "derived",
+    must: "What an open session's draft holds is listed as the server lists it, a part at a time, and said to be a draft: each descriptor with its kind, its id and its label, a table's columns with that table, how many the draft holds, and whether others stand before or after the part shown (derived from D471's reads and D462's rule that nothing is left out without a word).",
+    screens: ["operator"],
+    spec: ["§12.3", "D462", "D465", "D471", "D480", "A6"],
+    owner: "M5.5-act-b4a",
+    module: "src/operator/Descriptors.tsx",
+    test: "tests/unit/descriptors.test.tsx",
+  },
+  {
+    id: "R103b",
+    basis: "derived",
+    must: "A descriptor of an open session's draft is shown with every member the server gives of it, by its pointer: its value, who gave it, when and with what evidence, or that it has no curation entry, or that the draft holds no value there; the importer's own value beside another; and the tombstone that keeps an importer's value out (derived from D471's reads and D462's rule that nothing is left out without a word).",
+    screens: ["operator"],
+    spec: ["§12.3", "D462", "D465", "D471", "D480", "A6"],
+    owner: "M5.5-act-b4a",
+    module: "src/operator/Descriptor.tsx",
+    test: "tests/unit/descriptor.test.tsx",
+  },
+  {
     id: "R87c",
     basis: "derived",
     must: "An edit of a label or a definition, a confirmation and a removal are shown as changes of the draft, with every field each writes or removes and the value each had, and a field is confirmed only by its pointer and as the value the draft holds and the screen shows, uncut (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
     spec: ["§12.3", "D415", "D423", "D462", "D464"],
-    owner: "M5.5-act-b4",
+    owner: "M5.5-act-b4b",
     module: "src/operator/Edits.tsx",
     test: "tests/unit/edits.test.tsx",
   },
@@ -1269,7 +1289,7 @@ export const EXEMPT: readonly Exemption[] = [
   { module: "src/catalogue/Failure.tsx", reason: "The root error element: fixed words, never the error's message." },
   {
     module: "src/operator/Operator.tsx",
-    reason: "The operator entry's screen: fixed words, what became of the writes sent before a lock (R100), the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R101, R102 to R102b); held by `tests/unit/operator.test.tsx`.",
+    reason: "The operator entry's screen: fixed words, what became of the writes sent before a lock (R100), the shell and, as its children, M5.5's screens, which are rows (R80–R89, R96–R101, R102 to R103b); held by `tests/unit/operator.test.tsx`.",
   },
   {
     module: "src/operator/Shell.tsx",
@@ -1343,7 +1363,7 @@ export const RETIRED: readonly Retired[] = [
   { id: "R31", reason: "Split into a and b by D435 (M5.4-min builds a; M5.C owns b)." },
   { id: "R34", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
   { id: "R37", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
-  { id: "R87", reason: "Split into a, b, c and d by D464, and e out of b by D467 (M5.5-act-b2 owns a, M5.5-act-b3 b and e, M5.5-act-b4 c, M5.5-act-b5 d)." },
+  { id: "R87", reason: "Split into a, b, c and d by D464, and e out of b by D467 (M5.5-act-b2 owns a, M5.5-act-b3 b and e, M5.5-act-b4b c, M5.5-act-b5 d)." },
 ];
 
 /** The server's alone: not display obligations, listed so that none is forgotten. */

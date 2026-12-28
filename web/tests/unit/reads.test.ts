@@ -10,7 +10,9 @@
  *   here), at each of the five reads; every status with every kind of body.
  * - **The link**: every object of every boxed answer, and every way of copying one, handed to
  *   `readQueueAt`: sent from a dataset state's `labels[]` alone, else refused with the client's own
- *   reason, sending nothing.
+ *   reason, sending nothing; and the same, for what a draft holds, handed to `readDescriptors` and `readDescriptor`
+ *   (D480): an id is taken from the list that named it and from no other answer, of the session's own dataset, and an
+ *   answer that is of another dataset, draft or descriptor than was asked for is not shown.
  * - **Nothing writes**: every function the module exports, called, sends `GET`s alone.
  */
 import { readFileSync } from "node:fs";
@@ -20,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Curator, LockReason, Outcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import type { OpenProposal, OpenSession, ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
+import type { HeldDescriptor, HeldList, OpenProposal, OpenSession, ReadOperation, ReadOutcome, ReleaseLabel } from "../../src/api/reads";
 import { hold, type Shown } from "./holds";
 import { walksEveryPlace } from "./time";
 
@@ -53,12 +55,16 @@ const DATASETS = fixture("/operator/datasets");
 const DRAFT = (JSON.parse(STATE) as { session: { draft: string } }).session.draft;
 const CHANGES = fixture(`/operator/datasets/d/session/changes?draft=${DRAFT}`);
 const PREVIEW = fixture(`/operator/datasets/d/session/proposals/2?draft=${DRAFT}`);
+const HOLDS = "/operator/datasets/d/session/descriptors";
+const PART = fixture(`${HOLDS}?draft=${DRAFT}`);
+const PART_AFTER = fixture(`${HOLDS}?draft=${DRAFT}&after=dataset`);
+const DESCRIPTOR = fixture(`${HOLDS}/sites?draft=${DRAFT}`);
 const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
 const HANDLE = `ses_${"h".repeat(43)}`;
 
 /** Each operation's own 200 body. */
-const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW };
+const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW, session_descriptors: PART, session_descriptor: DESCRIPTOR };
 
 // ---------------------------------------------------------------------------------------------
 // The page: its modules, loaded afresh for each test (the client is a module's one).
@@ -129,7 +135,7 @@ async function given(outcome: (loaded: { readonly decode: (text: string) => Json
   vi.resetModules();
   const held: Outcome[] = [];
   const read = (): Promise<Outcome> => (held[0] === undefined ? Promise.reject(new Error("no outcome")) : Promise.resolve(held[0]));
-  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read } }));
+  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read, descriptors: read, descriptor: read } }));
   const loaded = await load();
   held.push(outcome({ decode: (body) => loaded.decoder.decode(body) }));
   return loaded;
@@ -152,7 +158,13 @@ function ok<T>(outcome: ReadOutcome<T>): T {
   return outcome.value;
 }
 
-/** The six reads, by name: each with its operation and a call of it from a fresh page. */
+/** The open session of `d`'s state, as a screen has it. */
+async function sessionOf(loaded: Page): Promise<OpenSession> {
+  const state = await loaded.reads.readDataset(await idOf(loaded));
+  return (state.kind === "ok" && "session" in state.value ? state.value.session : undefined) as OpenSession;
+}
+
+/** The reads, by name: each with its operation and a call of it from a fresh page. */
 const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readonly url: string; readonly call: (loaded: Page) => Promise<ReadOutcome<unknown>> }>> = {
   readDatasets: { operation: "datasets", url: "/operator/datasets", call: ({ reads }) => reads.readDatasets() },
   readDataset: { operation: "dataset_state", url: "/operator/datasets/d", call: async (loaded) => loaded.reads.readDataset(await idOf(loaded)) },
@@ -175,6 +187,36 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       sent = [];
       const session = state.kind === "ok" && "session" in state.value ? state.value.session : undefined;
       return loaded.reads.readChanges(session as OpenSession);
+    },
+  },
+  readDescriptors: {
+    operation: "session_descriptors",
+    url: `${HOLDS}?draft=${encodeURIComponent(DRAFT)}`,
+    call: async (loaded) => {
+      const session = await sessionOf(loaded);
+      sent = [];
+      return loaded.reads.readDescriptors(session, null);
+    },
+  },
+  "readDescriptors, the part after one": {
+    operation: "session_descriptors",
+    url: `${HOLDS}?draft=${encodeURIComponent(DRAFT)}&after=dataset`,
+    call: async (loaded) => {
+      const session = await sessionOf(loaded);
+      const part = await loaded.reads.readDescriptors(session, null);
+      sent = [];
+      return loaded.reads.readDescriptors(session, (part.kind === "ok" ? part.value : undefined) as HeldList);
+    },
+  },
+  readDescriptor: {
+    operation: "session_descriptor",
+    url: `${HOLDS}/sites?draft=${encodeURIComponent(DRAFT)}`,
+    call: async (loaded) => {
+      const session = await sessionOf(loaded);
+      const first = await loaded.reads.readDescriptors(session, null);
+      const part = await loaded.reads.readDescriptors(session, (first.kind === "ok" ? first.value : undefined) as HeldList);
+      sent = [];
+      return loaded.reads.readDescriptor(session, (part.kind === "ok" && "descriptors" in part.value ? part.value.descriptors[0] : undefined) as HeldDescriptor);
     },
   },
   readPreview: {
@@ -233,7 +275,7 @@ describe("a read of the server's own answer (D462)", () => {
     const read = CALLS[name];
     const value = ok(await (read?.call(loaded) ?? Promise.reject(new Error("no read"))));
     expect(sent).toEqual([{ url: read?.url, method: "GET" }]);
-    expect(unboxed(value, loaded)).toEqual(JSON.parse(BODIES[read?.operation ?? "queue"]));
+    expect(unboxed(value, loaded)).toEqual(JSON.parse(read?.url.endsWith("&after=dataset") === true ? PART_AFTER : BODIES[read?.operation ?? "queue"]));
   });
 
   it("the fixtures hold what the reads are for: two labels, an open session, fields, proposals and notes", () => {
@@ -323,7 +365,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
       }
     }
     expect(wrong).toEqual([]);
-    expect(judged).toBe(12 * 24);
+    expect(judged).toBe(14 * 24);
   });
 
   it.each([
@@ -389,6 +431,9 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     "session_changes ": "origin",
     "accept_preview ": "origin",
     "accept_preview proposal": "origin",
+    "session_descriptors ": "origin",
+    "session_descriptors descriptors[]": "origin",
+    "session_descriptor ": "origin",
   };
 
   it.each([
@@ -398,6 +443,8 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     ["readQueueAt", 0, 3],
     ["readChanges", 0, 2],
     ["readPreview", 0, 2],
+    ["readDescriptors", 0, 2],
+    ["readDescriptor", 0, 1],
   ])("every object of %s's answer: %i sent, %i of another origin, every other no node", async (name, ok_, origin) => {
     const loaded = await page();
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
@@ -525,10 +572,112 @@ describe("the link: the queue as of a release is asked with the dataset state's 
   });
 });
 
-describe("nothing the seam exports writes (D462)", () => {
-  it("its run-time exports are six reads and the words' door, and every read, called, sends GETs alone", async () => {
+describe("what a draft holds is asked by the list's own nodes alone (D480, D471)", () => {
+  /** Every object of a value, and the value of each member that is one. */
+  const objects = (value: unknown): readonly object[] =>
+    typeof value !== "object" || value === null ? [] : [value, ...(Array.isArray(value) ? value : Object.values(value)).flatMap((member: unknown) => objects(member))];
+
+  it("of every object of every answer, a part of the list alone is taken for the part after it, and an element of one for a descriptor; any other, and a copy of either, sends nothing", async () => {
     const loaded = await page();
-    expect(Object.keys(loaded.reads).sort()).toEqual([...NAMES, "wordOf"].sort());
+    const session = await sessionOf(loaded);
+    const parts = new Set<object>();
+    const listed = new Set<object>();
+    const last = new Set<object>();
+    const every: object[] = [];
+    for (const name of NAMES) {
+      const value = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read")))) as object;
+      every.push(...objects(value));
+      if (CALLS[name]?.operation === "session_descriptors") {
+        const part = value as HeldList;
+        parts.add(part);
+        part.descriptors.forEach((one) => listed.add(one));
+      }
+    }
+    // The last part has no part after it: nothing is asked for.
+    answer = () => text(200, PART.replace(/,"next":"[^"]*"/u, ""));
+    const end = ok(await loaded.reads.readDescriptors(session, null));
+    last.add(end);
+    every.push(end);
+    answer = served;
+    expect([parts.size, listed.size, every.length > 200]).toEqual([2, 2, true]);
+    const copies = [...parts, ...listed].flatMap((one) => [{ ...one }, Object.freeze({ ...one }), Object.create(one) as object, new Proxy(one, {}), [one], {}]);
+    const wrong: string[] = [];
+    const node = (value: object): boolean => loaded.link.linkedOf(value) !== null;
+    for (const value of [...every, ...copies]) {
+      for (const [taken, own, url, call] of [
+        ["part", parts, `${HOLDS}?draft=${encodeURIComponent(DRAFT)}&after=`, () => loaded.reads.readDescriptors(session, value as HeldList)],
+        ["element", listed, `${HOLDS}/`, () => loaded.reads.readDescriptor(session, value as HeldDescriptor)],
+      ] as const) {
+        sent = [];
+        const outcome = await call();
+        const what = outcome.kind === "unsent" ? outcome.what : outcome.kind;
+        const want = last.has(value) && taken === "part" ? "member" : node(value) ? "origin" : "node";
+        if (own.has(value) ? sent.length !== 1 || sent[0]?.url.startsWith(url) !== true : sent.length !== 0 || what !== want) {
+          wrong.push(`${taken}: ${what}, ${String(sent.length)} sent, not ${want}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("the draft is the session's own, and each id is asked for of the dataset the session is of: one of another dataset's list sends nothing", async () => {
+    const loaded = await page();
+    const session = await sessionOf(loaded);
+    const other = ok(await loaded.reads.readDataset(await idOf(loaded, "e"))).session as OpenSession;
+    answer = () => text(200, PART.replace('"dataset":"d"', '"dataset":"e"'));
+    const theirs = ok(await loaded.reads.readDescriptors(other, null));
+    sent = [];
+    expect(await loaded.reads.readDescriptors(session, theirs)).toEqual({ kind: "unsent", what: "origin" });
+    expect(await loaded.reads.readDescriptor(session, theirs.descriptors[0] as HeldDescriptor)).toEqual({ kind: "unsent", what: "origin" });
+    expect(sent).toEqual([]);
+    await loaded.reads.readDescriptor(other, theirs.descriptors[0] as HeldDescriptor);
+    expect(sent.map(({ url }) => url)).toEqual([`/operator/datasets/e/session/descriptors/dataset?draft=${encodeURIComponent(DRAFT)}`]);
+  });
+
+  it.each([
+    ["another dataset", ['"dataset":"d"', '"dataset":"e"']],
+    ["another draft", [DRAFT, `sha256:${"0".repeat(64)}`]],
+    ["another descriptor", ['"descriptor":"sites"', '"descriptor":"visits"']],
+  ] as const)("an answer that says it is of %s than was asked for is not shown", async (what, [from, to]) => {
+    const loaded = await page();
+    const session = await sessionOf(loaded);
+    const first = ok(await loaded.reads.readDescriptors(session, null));
+    const second = ok(await loaded.reads.readDescriptors(session, first));
+    answer = () => text(200, DESCRIPTOR.replaceAll(from, to));
+    expect(await loaded.reads.readDescriptor(session, second.descriptors[0] as HeldDescriptor)).toEqual({ kind: "unknown", reason: "undecodable" });
+    if (what !== "another descriptor") {
+      answer = () => text(200, PART.replaceAll(from, to));
+      expect(await loaded.reads.readDescriptors(session, null)).toEqual({ kind: "unknown", reason: "undecodable" });
+    }
+  });
+
+  it("an id that is not in the document's form is never sent, wherever the server wrote it", async () => {
+    const loaded = await page();
+    const session = await sessionOf(loaded);
+    const part = (id: string): string => JSON.stringify({ ...(JSON.parse(PART) as object), descriptors: [{ descriptor: id, kind: "table", label: "L" }], next: id });
+    for (const id of ["", "..", "a/b", "a__b", "Sites", "sites ", "sites\n", "rel:", "x:y", `a.${"b".repeat(65)}`, "a.b.c", `rel:a.b${"+c".repeat(600)}`]) {
+      answer = () => text(200, part(id));
+      const found = ok(await loaded.reads.readDescriptors(session, null));
+      sent = [];
+      expect(await loaded.reads.readDescriptors(session, found), id).toEqual({ kind: "unsent", what: "member" });
+      expect(await loaded.reads.readDescriptor(session, found.descriptors[0] as HeldDescriptor), id).toEqual({ kind: "unsent", what: "member" });
+      expect(sent).toEqual([]);
+    }
+    for (const id of ["dataset", "a", "a.b", "rel:a.b", "rel:a.b+c", "cov:a.b", "ep:os_months"]) {
+      answer = () => text(200, part(id));
+      const found = ok(await loaded.reads.readDescriptors(session, null));
+      sent = [];
+      await loaded.reads.readDescriptors(session, found);
+      await loaded.reads.readDescriptor(session, found.descriptors[0] as HeldDescriptor);
+      expect([new URL(sent[0]?.url ?? "", "http://x").searchParams.get("after"), decodeURIComponent(new URL(sent[1]?.url ?? "", "http://x").pathname.split("/").at(-1) ?? "")]).toEqual([id, id]);
+    }
+  });
+});
+
+describe("nothing the seam exports writes (D462)", () => {
+  it("its run-time exports are eight reads and the words' door, and every read, called, sends GETs alone", async () => {
+    const loaded = await page();
+    expect(Object.keys(loaded.reads).sort()).toEqual([...new Set(NAMES.map((name) => name.replace(/,.*$/u, ""))), "wordOf"].sort());
     const urls = new Set<string>();
     for (const name of NAMES) {
       sent = [];
@@ -557,7 +706,7 @@ describe("the operator's closed words (D462)", () => {
         given_ += found === null ? 0 : 1;
       }
     }
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(14);
     expect(given_).toBe(names.reduce((sum, name) => sum + OPERATOR_VOCABULARIES[name].length, 0));
   });
 });

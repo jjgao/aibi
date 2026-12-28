@@ -198,6 +198,87 @@ test("two tabs: the second takes the session over from the first, whose discard 
   watcher.clean();
 });
 
+test("what the draft holds: every descriptor the server lists, by parts of its own list, and one whole, as the command line set it; read by a page that holds no session, with the keyboard alone, and nothing is written; a draft that moved on is not shown", async ({ page, context, origin, bundle, watcher, request }) => {
+  const from = trail(servers().bundles[bundle]).length;
+  const label = "Things <b>of note</b>\u202e";
+  line.run(["session", "open", DATASET]);
+  line.run(["session", "set", DATASET, "items", "/label", "--text", label, "--evidence", "Seen in the README"]);
+  const { session } = await stateOf(request, origin);
+  const draft = session?.draft ?? "none";
+  const holdsAt = `${BASE}/session/descriptors`;
+  const asked = async (path: string): Promise<Record<string, unknown>> => {
+    const answered = await api(request, "GET", `${origin}${path}`, { headers: headers() });
+    expect(answered.status(), (await answered.text()).slice(0, 500)).toBe(200);
+    return (await answered.json()) as Record<string, unknown>;
+  };
+  const list = (await asked(`${holdsAt}?draft=${draft}`)) as unknown as { total: number; descriptors: { descriptor: string; kind: string; label: string }[] };
+  const one = (await asked(`${holdsAt}/items?draft=${draft}`)) as unknown as { fields: { pointer: string }[] };
+  expect(list.descriptors).toHaveLength(list.total);
+  expect(list.descriptors.slice(0, 2).map(({ kind }) => kind)).toEqual(["dataset", "table"]);
+  expectOperator(watcher, origin, [], routes());
+  listings(watcher, context);
+  const recorded = record(context);
+  await atDataset(page, origin);
+
+  // The whole list, a table's columns behind its button; no more is there than the server gave.
+  const holds = page.locator('section[aria-label="what the draft holds"]');
+  await button(page, "What the draft holds").press("Enter");
+  await expect(page.getByRole("heading", { name: /^What the draft holds in session/u })).toBeFocused();
+  await expect(holds).toContainText(`Descriptors in the draft: ${String(list.total)}. This is all of the list.`);
+  await expect(holds).toContainText(draft);
+  const folded = holds.locator('button[aria-expanded="false"]');
+  const tables = list.descriptors.filter(({ kind }) => kind === "table").length;
+  await expect(folded).toHaveCount(tables);
+  for (let left = tables; left > 0; left -= 1) {
+    await folded.first().press("Enter");
+    await expect(folded).toHaveCount(left - 1);
+  }
+  await expect(holds.locator(".held-id")).toHaveText(list.descriptors.map(({ descriptor }) => descriptor));
+  expect(await holds.locator("b").count()).toBe(0);
+  expect(await holds.evaluate((element) => element.textContent)).not.toContain("\u202e");
+  await expect(holds).toContainText("Things <b>of note</b>");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  // One of it, whole: a member for each the server gives, and the evidence beside the value it is of.
+  const shown = page.locator('section[aria-label="a descriptor of the draft"]');
+  await button(page, "Read items").press("Enter");
+  await expect(page.getByRole("heading", { name: `Descriptor items in the draft of ${DATASET}` })).toBeFocused();
+  await expect(shown.locator(".member .place")).toHaveText(one.fields.map(({ pointer }) => pointer));
+  const member = shown.locator(".member").filter({ has: page.locator(".place", { hasText: /^\/label$/u }) });
+  for (const words of ["Things <b>of note</b>", "Seen in the README", `operator:${CLI}`]) {
+    await expect(member).toContainText(words);
+  }
+
+  // By parts: the first is cut here after the dataset, as the server ends a part; the next is asked of the server itself.
+  const first = new RegExp(`${holdsAt}\\?draft=[^&]+$`, "u");
+  await page.route(first, async (route) => {
+    const answered = await route.fetch();
+    await route.fulfill({ response: answered, json: { ...((await answered.json()) as object), descriptors: list.descriptors.slice(0, 1), next: "dataset" } });
+  });
+  await button(page, "Back to what the draft holds").press("Enter");
+  await expect(holds).toContainText("This is the first part of the list; more follow.");
+  await button(page, "Next part of the list").press("Enter");
+  await expect(holds).toContainText("This is the last part of the list; others stand before it.");
+  await folded.first().press("Enter");
+  await expect(holds.locator(".held-id").first()).toHaveText(list.descriptors[1]?.descriptor ?? "none");
+  await page.unroute(first);
+
+  // Another write moves the draft: a place read again is refused, and shows nothing of the draft before it.
+  line.run(["session", "set", DATASET, "items", "/label", "--text", "Moved on"]);
+  const moved = `${origin}${holdsAt}?draft=${encodeURIComponent(draft)}`;
+  for (const url of [moved, `${origin}${holdsAt}?draft=${draft}`]) {
+    watcher.expect(url, 409);
+    watcher.expect(`${url}&after=dataset`, 409);
+  }
+  await button(page, "Read again").press("Enter");
+  await expect(holds).toContainText("CONFLICT");
+  await expect(holds.locator(".held")).toHaveCount(0);
+
+  expect((await recorded.all()).filter(({ method, url }) => method !== "GET" && new URL(url).pathname.startsWith("/operator/")).map(({ url }) => url)).toEqual([]);
+  expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${CLI} open`, `operator:${CLI} change`, `operator:${CLI} change`]);
+  watcher.clean();
+});
+
 /** A session whose draft no longer holds what a proposal it accepted gave: the proposal is open, and may be
  * rejected, which leaves the draft as it is and changes what a discard of it was listed at. Its id. */
 async function acceptedAndSetOver(request: APIRequestContext, origin: string): Promise<number> {

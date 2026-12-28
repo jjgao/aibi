@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 import { operator } from "../../src/api/operator";
 import { readDatasets } from "../../src/api/reads";
 import { DEADLINE_MS } from "../../src/catalogue/load";
+import { WORDS as HELD } from "../../src/operator/Descriptors";
 import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
 import { acceptedJson, answers, digest, previewOf, proposalOf, queueOf, stateJson } from "./session-support";
 import { walksEveryPlace } from "./time";
@@ -26,7 +27,10 @@ const DATASET = "/operator/datasets/d";
 const QUEUE = "/operator/datasets/d/queue";
 const AT = "/operator/datasets/d/queue?release=2";
 /** What the draft changes, asked for with the draft the state's session names. */
-const CHANGES = `/operator/datasets/d/session/changes?draft=${encodeURIComponent((JSON.parse(STATE) as { session: { draft: string } }).session.draft)}`;
+const DRAFT = `draft=${encodeURIComponent((JSON.parse(STATE) as { session: { draft: string } }).session.draft)}`;
+const CHANGES = `/operator/datasets/d/session/changes?${DRAFT}`;
+/** What the draft holds, and one descriptor of it (D480). */
+const HOLDS = "/operator/datasets/d/session/descriptors";
 const BESIDE = bare("The dataset's session Read separately from this queue; it may have changed in between:");
 const SESSION = bare("opened by operator:Ada Lovelace");
 const SHOWN = bare("Its values are this release's, not an open draft's.");
@@ -45,7 +49,7 @@ describe("where the person goes", () => {
     await press(shown.container, "Read again");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
     await press(shown.container, "Open d");
-    expect([at(), asked(), ways()]).toEqual(["Dataset d", [`GET ${DATASET}`], ["All datasets", "Queue", "What the draft changes", "Take over the session of the dataset d…", "Queue as of release @2", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["Dataset d", [`GET ${DATASET}`], ["All datasets", "Queue", "What the draft changes", "What the draft holds", "Take over the session of the dataset d…", "Queue as of release @2", "Read again"]]);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${DATASET}`]);
     await press(shown.container, "Queue");
@@ -68,6 +72,25 @@ describe("where the person goes", () => {
     expect([at(), asked(), ways()]).toEqual(["What the draft changes in session 2 of d", [`GET ${CHANGES}`], ["All datasets", "This dataset", "Read again"]]);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${CHANGES}`]);
+    // What it holds, a part at a time, and one descriptor, from which the way back leads to that part (D480).
+    await press(shown.container, "This dataset");
+    asked();
+    await press(shown.container, "What the draft holds");
+    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}`], ["All datasets", "This dataset", "Read dataset", "Next part of the list", "Read again"]]);
+    expect(shown.words()).toContain(HELD.begins);
+    await press(shown.container, "Next part of the list");
+    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}&after=dataset`], ["All datasets", "This dataset", "First part of the list", "Read sites", "Next part of the list", "Read again"]]);
+    expect(shown.words()).toContain(HELD.middle);
+    await press(shown.container, "Read again");
+    expect(asked()).toEqual([`GET ${HOLDS}?${DRAFT}&after=dataset`]);
+    await press(shown.container, "Read sites");
+    expect([at(), asked(), ways()]).toEqual(["Descriptor sites in the draft of d", [`GET ${HOLDS}/sites?${DRAFT}`], ["All datasets", "This dataset", "Back to what the draft holds", "Read again"]]);
+    await press(shown.container, "Read again");
+    expect(asked()).toEqual([`GET ${HOLDS}/sites?${DRAFT}`]);
+    await press(shown.container, "Back to what the draft holds");
+    expect([at(), asked()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}&after=dataset`]]);
+    await press(shown.container, "First part of the list");
+    expect([at(), asked()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}`]]);
     await press(shown.container, "All datasets");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
     page.end();

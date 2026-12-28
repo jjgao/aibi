@@ -14,7 +14,7 @@
  */
 import { expect, test } from "./fixtures";
 import { hostile, marks, ONE_LINE, ruled, without } from "./marks";
-import { expectOperator, injected, listings, PATHS } from "./operator-kit";
+import { expectOperator, injected, listings, PATHS, SCREENED } from "./operator-kit";
 
 /** The positions of each answer that its screen does not show: a session's two manifests, and a note's
  * statistic reference (R84); the state a listing of a draft's changes was made at, which a discard names (D465). */
@@ -35,9 +35,13 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
     "session_changes.next.state",
     "session_changes.state",
   ],
+  // What was asked for, which the answer must name to be shown at all; and where the next part starts, which the button of
+  // it sends (D480).
+  session_descriptors: ["session_descriptors.dataset", "session_descriptors.draft", "session_descriptors.next"],
+  session_descriptor: ["session_descriptor.dataset", "session_descriptor.descriptor", "session_descriptor.draft"],
 };
 
-for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {
+for (const read of SCREENED) {
   test(`a text that spells the page's lines is told from them at every position of ${read}, on every line`, async ({ page, context, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
     listings(watcher, context);
@@ -78,9 +82,9 @@ for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as 
 }
 
 /** The positions whose text stands in a block whatever it holds. */
-const ALWAYS = ["session_changes.changes[].after.entry.evidence", "session_changes.changes[].before.entry.evidence", "queue.fields[].evidence", "queue.notes[].message{data}", "queue.notes[].message{words}", "queue.proposals[].evidence"];
+const ALWAYS = ["session_changes.changes[].after.entry.evidence", "session_changes.changes[].before.entry.evidence", "queue.fields[].evidence", "queue.notes[].message{data}", "queue.notes[].message{words}", "queue.proposals[].evidence", "session_descriptor.fields[].held.entry.evidence"];
 
-for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {
+for (const read of SCREENED) {
   test(`a text with no line feed is told from the page's words by its mark alone at every position of ${read}, on screen and on paper`, async ({ page, context, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
     listings(watcher, context);
@@ -121,7 +125,8 @@ for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as 
     const plain = await ruled(page, [".data { border-bottom: none; }"]);
     expect((await wrong("paper")).filter(({ problems }) => problems.includes("no line under its lines"))).toHaveLength(found.filter(({ data }) => data).length);
     await plain.removed();
-    const ruling = await ruled(page, [".curation span, .curation p { border-bottom: 1px solid black; }"]);
+    // (A paragraph of the page's stands in the line too: a screen may have no word of its own in a span.)
+    const ruling = await ruled(page, [".curation span, .curation p { border-bottom: 1px solid black; }", ".curation p { display: inline; }"]);
     expect((await wrong("paper")).filter(({ problems }) => problems.some((one) => one.startsWith("a word of the page with a line under it"))).length).toBeGreaterThan(0);
     await ruling.removed();
     await paper.removed();

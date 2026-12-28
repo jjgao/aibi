@@ -33,11 +33,16 @@
 .curation .effect {
   margin: 1em 0;
 }
+/* What a draft holds (D480): an id stands out from its label. Its table's columns stand in from it, as a list does. */
+.curation .held-id {
+  font-weight: bold;
+}
 .json {
   display: inline;
 }
 .json-list,
-.json-map {
+.json-map,
+.curation .columns {
   border-left: 1px solid #767676;
   margin: 0.25em 0 0.25em 0.5em;
   padding-left: 0.75em;

@@ -591,6 +591,7 @@ const API_INTERNALS = [
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's flows' alone (D425)." },
   { module: "provenance", names: ["digestAt", "askedAt"], owners: ["src/api/curator.ts"], message: "digestAt, a request's digest from a node of an answer, and askedAt, the dataset and the turn a node was asked for in, are curator.ts's alone (D425, D465)." },
   { module: "provenance", names: ["uploadAt"], owners: ["src/api/curator.ts"], message: "uploadAt, the name of an upload from the answer that gave it, is curator.ts's alone: an import is sent of nothing else (D473)." },
+  { module: "provenance", names: ["descriptorAt"], owners: ["src/api/curator.ts"], message: "descriptorAt, a descriptor's id from the list of what a draft holds, is curator.ts's alone: a descriptor is asked for by the list that named it (D480)." },
   {
     module: "provenance",
     names: ["extensionOf"],

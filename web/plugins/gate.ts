@@ -389,6 +389,8 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/operator/Proposals.tsx", "reads a descriptor's kind through wordOf (D462)"],
         ["src/operator/Notes.tsx", "reads a note's kind through wordOf (D462)"],
         ["src/operator/Changes.tsx", "reads what happened to a member of a draft through wordOf (D465)"],
+        ["src/operator/Descriptors.tsx", "reads what kind a descriptor of a draft is through wordOf (D480)"],
+        ["src/operator/Descriptor.tsx", "reads what kind a descriptor of a draft is through wordOf (D480)"],
         ["src/api/writes.ts", "reads what happened to a member of a draft, and the status an accept would write, through wordOf (D465, D467)"],
       ]),
     },
