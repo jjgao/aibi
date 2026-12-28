@@ -56,6 +56,7 @@ import path from "node:path";
 
 import ts from "typescript";
 
+import { ordered, printedSignature, printedType } from "./printed";
 import { WEB } from "./program";
 
 /** A place the walk found something at, and what. */
@@ -368,7 +369,7 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
       return `${rest ? "..." : ""}${optional ? "?" : ""}${print(checker.getTypeOfSymbol(parameter))}`;
     });
     const self = found.thisParameter === undefined ? [] : [`this: ${print(checker.getTypeOfSymbol(found.thisParameter))}`];
-    const generics = (found.typeParameters ?? []).map((parameter) => checker.typeToString(parameter));
+    const generics = (found.typeParameters ?? []).map((parameter) => printedType(checker, parameter));
     return `${kind}${generics.length > 0 ? `<${generics.join(", ")}>` : ""}(${[...self, ...parameters].join(", ")}) => ${print(found.getReturnType())}`;
   };
   const print = (found: ts.Type): string => {
@@ -389,7 +390,7 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
       return members.join(found.isUnion() ? " | " : " & ");
     }
     if ((found.flags & ts.TypeFlags.Object) === 0) {
-      const text = checker.typeToString(found, undefined, ts.TypeFormatFlags.NoTruncation);
+      const text = printedType(checker, found);
       const plain = ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | LEAF;
       return (found.flags & ~plain) === 0 ? text : `?${text}`;
     }
@@ -473,7 +474,7 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
   const problem = (at: string, why: string): void => {
     problems.push({ at, why });
   };
-  const text = (type: ts.Type): string => checker.typeToString(type);
+  const text = (type: ts.Type): string => printedType(checker, type);
   // The default library's `Function`, what `typeof r === "function"` narrows to.
   const callableFrom = ((): ts.Type | undefined => {
     const symbol = checker.resolveName("Function", undefined, ts.SymbolFlags.Type, false);
@@ -508,8 +509,8 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
         met.add(at);
         // Pinned whole, by the checker's text, and walked at its constraints: what any caller's
         // instantiation is assignable to. A place without one stays what it is, and is refused below.
-        const printed = checker.signatureToString(found, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call);
-        if (printed !== generic.shape) {
+        const printed = printedSignature(checker, found);
+        if (printed !== ordered(generic.shape)) {
           problem(at, `pinned to ${generic.shape}, is ${printed}`);
         }
         const bound = (type: ts.Type): ts.Type => checker.getBaseConstraintOfType(type) ?? type;

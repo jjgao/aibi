@@ -48,6 +48,7 @@ import path from "node:path";
 
 import ts from "typescript";
 
+import { printedType } from "./printed";
 import { WEB } from "./program";
 import { declarationOf, memberName } from "./surface";
 
@@ -142,7 +143,7 @@ export function draftGate(program: ts.Program, checker: ts.TypeChecker, file = "
   const brands = brandsOf(program, checker);
   const problems: string[] = [];
   const table: string[] = [];
-  const text = (type: ts.Type): string => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
+  const text = (type: ts.Type): string => printedType(checker, type);
 
   const step = (type: ts.Type): Step => {
     if (type === brands.typed) {
@@ -223,7 +224,7 @@ export function draftGate(program: ts.Program, checker: ts.TypeChecker, file = "
     };
   };
 
-  /** A type's own kind, for ordering a union's members (never the checker's ids). */
+  /** A type's own kind, then its text, for ordering a union's members (never the checker's ids). */
   const kindOf = (type: ts.Type): string => step(type).kind;
 
   const walk = (type: ts.Type, at: string, ancestors: readonly ts.Type[]): void => {
@@ -238,7 +239,10 @@ export function draftGate(program: ts.Program, checker: ts.TypeChecker, file = "
     }
     const seen = [...ancestors, type];
     if (type.isUnion()) {
-      const arms = [...type.types].map((member) => [kindOf(member), member] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      const arms = [...type.types].map((member) => [kindOf(member), member] as const).sort(([a, one], [b, other]) => {
+        const [first, second] = a === b ? [text(one), text(other)] : [a, b];
+        return first < second ? -1 : first > second ? 1 : 0;
+      });
       arms.forEach(([, member], index) => {
         walk(member, `${at}|${String(index)}`, seen);
       });
@@ -321,7 +325,7 @@ export const VALUES_ROOT = "valuesOf";
 export function valuesGate(program: ts.Program, checker: ts.TypeChecker, file = "src/api/index.ts"): Omit<DraftWalk, "roots"> {
   const problems: string[] = [];
   const table: string[] = [];
-  const text = (type: ts.Type): string => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation).slice(0, 120);
+  const text = (type: ts.Type): string => printedType(checker, type).slice(0, 120);
   const [run] = checker.getTypeOfSymbol(exportOf(program, checker, "src/api/typed.ts", "runAnalysis")).getCallSignatures();
   const answer = run === undefined ? undefined : okValue(checker, run.getReturnType());
   const results = answer === undefined ? undefined : checker.getPropertyOfType(answer, "results");

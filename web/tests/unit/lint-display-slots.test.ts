@@ -22,6 +22,7 @@ import { leafCases, POSITIONS, SLOT_FILE, SLOTS } from "../gates/display-slots-c
 import { EXPORTS, invalidExports } from "../gates/display-slots-exports";
 import { CHECKED, CODES, ELEMENT_TYPE_AT_COMPONENT, FOUND, INVALID_CODES, SLOT_RUN, VALID_CODES } from "../gates/display-slots-run";
 import { LEAF_KINDS, TARGETS } from "../gates/display-slots-table";
+import { printedType } from "../gates/printed";
 
 /** The kit the predicate reads (the rule's own, as `create` builds it: the checker, the sink's predicate, and `ReactElement`). */
 function kitOf(): Kit {
@@ -69,7 +70,7 @@ const FACTS = (() => {
       wronglyPredicated.push(`${id}: ${String(!target)}, not ${String(target)}`);
     }
   }
-  const returned = (id: string): readonly string[] => targetReturns(kit, types[TARGETS.findIndex((entry) => entry.id === id)] as ts.Type).map((type) => CHECKED.checker.typeToString(type));
+  const returned = (id: string): readonly string[] => targetReturns(kit, types[TARGETS.findIndex((entry) => entry.id === id)] as ts.Type).map((type) => printedType(CHECKED.checker, type));
   const classes: Record<string, number> = {};
   for (const { probe } of SLOT_RUN.outcomes) {
     classes[probe.expected] = (classes[probe.expected] ?? 0) + 1;

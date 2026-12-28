@@ -38,6 +38,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { isTooling } from "../../scripts/tooling.mjs";
 import { BoxedMap, ServerNumber, ServerText } from "../../src/api/box";
+import { ordered, orderedOrNull, printedSignature, printedType } from "./printed";
 import { appOptions, check, WEB } from "./program";
 import { declarationOf, surface } from "./surface";
 import { gives, takes, takesText, type Takes } from "./takers";
@@ -373,7 +374,7 @@ export function okValueOf(chk: ts.TypeChecker, returned: ts.Type): ts.Type | und
   const arms = outcome === undefined ? [] : outcome.isUnion() ? outcome.types : [outcome];
   const ok = arms.find((arm) => {
     const kind = chk.getPropertyOfType(arm, "kind");
-    return kind !== undefined && chk.typeToString(chk.getTypeOfSymbol(kind)) === '"ok"';
+    return kind !== undefined && printedType(chk, chk.getTypeOfSymbol(kind)) === '"ok"';
   });
   const value = ok === undefined ? undefined : chk.getPropertyOfType(ok, "value");
   return value === undefined ? undefined : chk.getTypeOfSymbol(value);
@@ -397,7 +398,7 @@ export function resultOf(prog: ts.Program, chk: ts.TypeChecker): ts.Type | undef
  * checker's text otherwise, which no pin equals.
  */
 export function signatureText(prog: ts.Program, chk: ts.TypeChecker, name: string, signature: ts.Signature): string {
-  const checked = chk.signatureToString(signature, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call);
+  const checked = printedSignature(chk, signature);
   const [parameter, ...more] = signature.getParameters();
   if (parameter === undefined || more.length > 0 || (signature.typeParameters?.length ?? 0) > 0 || signature.thisParameter !== undefined) {
     return checked;
@@ -713,7 +714,7 @@ describe("src/api/index.ts", () => {
       for (const signature of signatures) {
         functions += 1;
         const written = signatureText(prog, chk, name, signature);
-        if (GUARDS[name] === written || NUMBER_PINS[name]?.[0] === written) {
+        if ([GUARDS[name], NUMBER_PINS[name]?.[0]].some((pin) => pin !== undefined && ordered(pin) === written)) {
           guards += 1;
           continue;
         }
@@ -797,6 +798,8 @@ describe("src/api/index.ts", () => {
     const taking = [...numberParameters(program, checker, root)].filter(([, count]) => count > 0);
     expect(taking.map(([name]) => name).sort()).toEqual([...Object.keys(NUMBER_PINS), ...Object.keys(GUARDS)].sort());
     expect(taking.filter(([, count]) => count !== 1)).toEqual([]);
+    // Each pin can be put in the printer's order: one that could not would be compared in the checker's.
+    expect([...Object.values(GUARDS), ...Object.values(NUMBER_PINS).map(([signature]) => signature), ...Object.values(TEXT_PINS).map(([signature]) => signature)].filter((signature) => orderedOrNull(signature) === null)).toEqual([]);
     for (const [name, [signature, reason]] of Object.entries(NUMBER_PINS)) {
       expect(EXPORTS, name).toContain(name);
       expect(signature, name).not.toBe("");
@@ -1022,7 +1025,7 @@ describe("D426: the typed answers' doors", () => {
         }
       }
     }
-    expect(found.sort()).toEqual(Object.entries(TEXT_PINS).map(([name, [signature]]) => `${name} ${signature}`).sort());
+    expect(found.sort()).toEqual(Object.entries(TEXT_PINS).map(([name, [signature]]) => `${name} ${ordered(signature)}`).sort());
   });
 
   it.each([
@@ -1037,7 +1040,7 @@ describe("D426: the typed answers' doors", () => {
     const signature = signatureOf(checked.program, checked.checker, "document.ts", name);
     const written = signatureText(checked.program, checked.checker, name, signature);
     expect(written).not.toBe(TEXT_PINS[name]?.[0]);
-    expect(written).toBe(checked.checker.signatureToString(signature, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call));
+    expect(written).toBe(printedSignature(checked.checker, signature));
     const real = signatureOf(program, checker, "document.ts", name);
     expect(signatureText(program, checker, name, real)).toBe(TEXT_PINS[name]?.[0]);
   });

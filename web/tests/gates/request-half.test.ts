@@ -70,6 +70,7 @@ import { decode } from "../../src/api/decode";
 import * as provenance from "../../src/api/provenance";
 import { FEEDS } from "../../src/api/provenance";
 import { Linter } from "./linter";
+import { ordered, orderedOrNull, printedSignature, printedType } from "./printed";
 import { appOptions, check, type Checked, WEB } from "./program";
 import { BUDGET, entries, GENERICS, PINS, receivers, ROOT_MODULES, surface } from "./surface";
 import { takes } from "./takers";
@@ -136,8 +137,8 @@ function surfaceProblems(checked: Checked): { problems: string[]; members: numbe
   for (const [name, pin] of Object.entries(PINNED)) {
     const property = type.getProperty(name);
     const member = property === undefined ? undefined : checker.getTypeOfSymbol(property);
-    const found = member === undefined ? [] : [...member.getCallSignatures(), ...member.getConstructSignatures()].map((signature) => checker.signatureToString(signature, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call));
-    if (found.length !== 1 || found[0] !== pin.replace(" => ", ": ")) {
+    const found = member === undefined ? [] : [...member.getCallSignatures(), ...member.getConstructSignatures()].map((signature) => printedSignature(checker, signature));
+    if (found.length !== 1 || found[0] !== ordered(pin.replace(" => ", ": "))) {
       problems.push(`${name}: ${property === undefined ? "missing" : found.join(" | ")}`);
     }
   }
@@ -284,7 +285,44 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "wordOf(#0)",
     ]);
     expect(Object.keys(GENERICS)).toEqual(["wordOf"]);
+    // Each pin can be put in the printer's order: one that could not would be compared in the checker's.
+    expect([...Object.values(PINNED).map((pin) => pin.replace(" => ", ": ")), ...Object.values(PINNED_GENERICS)].filter((pin) => orderedOrNull(pin) === null)).toEqual([]);
   });
+
+  // A checker keeps a union by which literal it met first, and the tests of this file share one: each case meets them in both orders.
+  const EDIT = '  readonly previewEdit: (op: "confirm" | "remove", ';
+  it.each([
+    ["CONTROL as it is", '"confirm" | "remove"', []],
+    ["CONTROL written the other way round", '"remove" | "confirm"', []],
+    ["a third literal", '"confirm" | "remove" | "accept"', ["previewEdit"]],
+    ["one literal less", '"confirm"', ["previewEdit"]],
+    ["one literal renamed", '"confirm" | "removes"', ["previewEdit"]],
+    ["nothing at all besides", '"confirm" | "remove" | undefined', ["previewEdit"]],
+  ])("which edit is asked about is pinned by what it can be, whichever the checker met first (D481): %s", (_case, to, wrong) => {
+    expect(CURATOR_TEXT.split(EDIT)).toHaveLength(2);
+    const files = { ...PROBE, [CURATOR]: CURATOR_TEXT.replace(EDIT, EDIT.replace('"confirm" | "remove"', to)), "src/probe-met.ts": 'export type Confirm = "confirm";\nexport type Remove = "remove";\n' };
+    const orders = [false, true].map((turned) => {
+      const checked = check(files);
+      const { checker } = checked;
+      const met = checked.source("src/probe-met.ts").statements.filter(ts.isTypeAliasDeclaration);
+      for (const { type } of turned ? met.reverse() : met) {
+        checker.getTypeFromTypeNode(type);
+      }
+      expect(surfaceProblems(checked).problems.map((problem) => problem.split(":")[0])).toEqual(wrong);
+      const client = exportsOf(checked, "src/api/operator.ts").find(({ name }) => name === "operator");
+      const asks = client === undefined ? undefined : checker.getTypeOfSymbol(client).getProperty("previewEdit");
+      const [op] = asks === undefined ? [] : (checker.getTypeOfSymbol(asks).getCallSignatures()[0]?.getParameters() ?? []);
+      const given = op === undefined ? undefined : checker.getTypeOfSymbol(op);
+      return given?.isUnion() === true ? given.types.flatMap((member) => (member.isStringLiteral() ? [member.value] : [])) : [];
+    });
+    if (wrong.length === 0) {
+      // That the two do differ, without which the case would show nothing.
+      expect(orders).toEqual([
+        ["confirm", "remove"],
+        ["remove", "confirm"],
+      ]);
+    }
+  }, 120_000);
 
   it.each([
     ["the pinned generic with another signature", "vocabulary: K): WordOf<K> | null {", "vocabulary: K, _node?: K): WordOf<K> | null {", "wordOf: pinned to "],
@@ -452,7 +490,7 @@ function instantiations(checked: Checked, generics: readonly { name: string; sig
     const members = constraint.isUnion() ? constraint.types : [constraint];
     const literals = members.map((member) => {
       if (!member.isStringLiteral()) {
-        throw new Error(`${name}: a constraint the gate cannot enumerate: ${checked.checker.typeToString(member)}`);
+        throw new Error(`${name}: a constraint the gate cannot enumerate: ${printedType(checked.checker, member)}`);
       }
       return JSON.stringify(member.value);
     });
@@ -492,7 +530,7 @@ const PINNED_GENERICS: Readonly<Record<string, string>> = {
 describe("(b) every generic the index exports, instantiated at every operation, takes no ServerNumber (m7)", () => {
   it("holds for the real index (kindOf, at every vocabulary; the index exports no exchange, D426)", () => {
     const all = genericExports(real, "src/api/index.ts");
-    const pinned = all.filter(({ name, signature }) => PINNED_GENERICS[name] === real.checker.signatureToString(signature, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call));
+    const pinned = all.filter(({ name, signature }) => ordered(PINNED_GENERICS[name] ?? "") === printedSignature(real.checker, signature));
     expect(pinned.map(({ name }) => name).sort()).toEqual(Object.keys(PINNED_GENERICS).sort());
     const generics = all.filter((generic) => !pinned.includes(generic));
     expect(generics.map(({ name }) => name)).toEqual(["kindOf"]);
