@@ -5,7 +5,7 @@
  * the output, both checked in (and the walks' two tables, `shapes.ts` and `operator-shapes.ts` beside
  * them: `generate-shapes.mjs`, D426, D462; and, from `schemas/visible-form.json`,
  * `src/api/visible-ranges.ts`: `generate-visible.mjs`, D428). `npm run generate` writes them; `npm run generate -- --check`
- * (CI's `web` job) fails, writing nothing, while either differs from what the document gives.
+ * (CI's `webstatic` job) fails, writing nothing, while either differs from what the document gives.
  *
  * **The transform.** The document marks what a code generator cannot say by itself:
  * - `x-aibi-server-number: true` on every `number` or `integer` of a response's JSON body

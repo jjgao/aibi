@@ -4,14 +4,10 @@
  * setting, the deferral words for a number column under one or with a bin index (R34b), the
  * categories, the rows that name none, another kind, and the reads the page did not make.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { VALUE_WORDS } from "../../src/result/Values";
 import { changed, type Json, LIVE, list, liveBody, object, shownOf, words } from "./result-support";
-
-// This file's cells render whole results under the suite's load (D435): its own time per cell, as a
-// row's test takes no options of its own (D427); the unit project's default stays 5 s.
-vi.setConfig({ testTimeout: 20_000 });
 
 /** The columns of a body's first result, shown, in order. */
 async function columnsOf(body: Json): Promise<Element[]> {

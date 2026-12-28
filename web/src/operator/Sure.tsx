@@ -32,6 +32,8 @@ export const TITLES = {
   accepted: "The proposals accepted in it",
   release: "The release it is opened from",
   accepting: "What accepting it changes in the draft",
+  edit: "The field",
+  editing: "What it changes in the draft",
   tables: "What else of the draft it changes",
   disclosure: "What is hidden, before and after",
   others: "The other proposals accepted in this session",
@@ -78,7 +80,7 @@ export const LABELS = {
   "held-again": "Not held by the draft now, and held again afterwards: proposal",
   state: "The session's draft and the proposals accepted in it, as the request names them:",
   content: "What the proposal proposes, as the request names it:",
-  "edits-content": "This accept, as the request names it:",
+  "edits-content": "This change, as the request names it:",
   chosen: "The file you chose:",
   "file-name": "Its name, as the server is given it:",
   format: "Read as:",
@@ -111,14 +113,14 @@ export const LABELS = {
   "now-inferred": "In the draft now, inferred by the importer:",
   "now-tombstone": "In the draft now, a tombstone keeps out:",
   "now-tombstone-version": "In the draft now, the tombstone is of the descriptor's version:",
-  "after-value": "After accepting:",
-  "after-status": "After accepting, its status:",
-  "after-by": "After accepting, set by:",
-  "after-time": "After accepting, set at:",
-  "after-evidence": "After accepting, its evidence:",
-  "after-inferred": "After accepting, inferred by the importer:",
-  "after-tombstone": "After accepting, a tombstone keeps out:",
-  "after-tombstone-version": "After accepting, the tombstone is of the descriptor's version:",
+  "after-value": "Afterwards:",
+  "after-status": "Afterwards, its status:",
+  "after-by": "Afterwards, set by:",
+  "after-time": "Afterwards, set at:",
+  "after-evidence": "Afterwards, its evidence:",
+  "after-inferred": "Afterwards, inferred by the importer:",
+  "after-tombstone": "Afterwards, a tombstone keeps out:",
+  "after-tombstone-version": "Afterwards, the tombstone is of the descriptor's version:",
 } as const satisfies Readonly<Record<Item["role"], string>>;
 
 /** The fixed words an item can be. */
@@ -203,6 +205,9 @@ export const SAID = {
     "The dataset declares a smallest count besides 0 that may be shown (min_cell_count) after, and none before. Some numbers that are shown before may be hidden. Where the server's floor or the latest release's count hid some already, some of those may be shown, since small counts may be pooled otherwise.",
   "count-off":
     "The dataset declares no smallest count besides 0 that may be shown (min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld tables and refused memberships among it. Where the server's floor or the latest release's count applies, some numbers that are shown may be hidden.",
+  "edit-sides": "Before is the draft as it is now, and after is the draft with this change. The change publishes nothing.",
+  "edit-serves":
+    "Once this change is made, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.",
   "publish-sides": "Before is the latest published release, which the session was opened from. After is the draft, as the next release.",
   "publish-serves":
     "Once this is published, readers who name no release are served by what holds after. Releases that are published already go on serving what they serve now.",
@@ -226,6 +231,23 @@ export const SAID = {
     "Under a smallest count, how units spread over the categories of these relationships' rows may be refused after, and not before. Fewer answers may show it; this does not hide it from every answer:",
   "counted-otherwise":
     "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown. Each is named whatever its rows hold: this does not say that one is shown:",
+  "confirms-field": "its value stays, and is recorded as stated by whoever confirms it",
+  edits: "This is written into the session's draft, and nowhere else: the published release does not change. It is published with the rest of the draft, or deleted if the session is discarded.",
+  "name-replaced": "Somebody stated this value already. Their name is replaced by the one below.",
+  "evidence-dropped": "The evidence it has now is not kept: a confirmation from this page gives none.",
+  settles: "This descriptor then counts as settled by one field more. Analyses may no longer say that they rest on something unconfirmed.",
+  maps: "The catalogue finds the dataset by a mapping's concept only once the mapping is confirmed and published. A pack can refuse a question, or answer it otherwise, until the mapping is confirmed: of the draft, it may then answer as soon as this is made.",
+  "import-replaces": "A re-import keeps this value and its confirmation as long as its source gives here what the last import gave. If it gives another value, that may replace this one; if it gives none, this one may be removed. The confirmation then goes too, and what the re-import makes is published at once.",
+  "import-yields": "A re-import keeps this value and its confirmation unless its source gives another one here than the last import gave. That one replaces it, confirmed by nobody, and is published at once.",
+  "import-holds": "A re-import keeps this value, whatever its source gives here, or asks before it ends it: nothing is published until that is answered.",
+  "import-follows": "A re-import takes what its source gives here now, and keeps what an operator has changed in it.",
+  "import-label": "A dataset's label comes from the name of its file, unless the import gives another.",
+  "import-keeps": "A re-import does not replace this value, whatever its source gives. It can end with a table or a column that is no longer in the source, or, once that is asked and answered, where the new data does not allow it.",
+  "import-withholds": "A re-import does not end a withhold_under_k that is true, whatever its source gives; its confirmation goes if the source gives true where the last import did not. Another value than true may be replaced by the source's, and the confirmation then goes too.",
+  "import-returns": "What an import gave here stays out only as long as every re-import gives the same. One that gives another value puts that in, confirmed by nobody, and publishes it at once.",
+  "import-out": "What an import gave here stays out, whatever the source of a re-import gives, until an operator sets a value here.",
+  "import-gives": "No import gave this value, so nothing keeps the field out later: a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at once.",
+  "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
   "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;
 
@@ -234,6 +256,8 @@ export const ACTIONS = {
   import_dataset: { send: "Send the file, import it and publish it", out: "The import is being sent. What becomes of it is told at the top of these screens." },
   open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
   accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
+  confirm: { send: "Confirm this field in the draft", out: "The confirmation is being sent. What becomes of it is told at the top of these screens." },
+  remove: { send: "Remove this field from the draft", out: "The removal is being sent. What becomes of it is told at the top of these screens." },
   publish: { send: "Publish this draft as a release", out: "The publish is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
   discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
@@ -242,6 +266,13 @@ export const ACTIONS = {
 
 const BUSY = "Not sent: another write is still waiting for its answer. What became of it is told at the top of these screens; this one can be sent once that one has ended.";
 const LOCKED = "Not sent: this page is locked.";
+
+const EDIT = {
+  busy: BUSY,
+  spent: "Not sent: this was sent from this reading already. To go on, go back to the descriptor.",
+  locked: LOCKED,
+  refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since this was asked for. Go back to the descriptor.",
+} as const;
 
 /** Why a write did not leave the page, by its operation: fixed. */
 export const UNSENT = {
@@ -269,6 +300,8 @@ export const UNSENT = {
     locked: LOCKED,
     refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
   },
+  confirm: EDIT,
+  remove: EDIT,
   publish: {
     busy: BUSY,
     spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",

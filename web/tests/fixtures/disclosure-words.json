@@ -1,6 +1,8 @@
 {
   "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. The accept publishes nothing.",
   "accept-serves": "Once this is accepted, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.",
+  "edit-sides": "Before is the draft as it is now, and after is the draft with this change. The change publishes nothing.",
+  "edit-serves": "Once this change is made, whoever asks for the draft is served by what holds after, but under no smaller min_cell_count than the latest published release's. Readers who do not ask for it are served by it only if the session is published. Releases that are published already go on serving what they serve now.",
   "publish-sides": "Before is the latest published release, which the session was opened from. After is the draft, as the next release.",
   "publish-serves": "Once this is published, readers who name no release are served by what holds after. Releases that are published already go on serving what they serve now.",
   "count-moves": "The dataset's own smallest count besides 0 that may be shown (min_cell_count) changes. Small counts may be pooled otherwise, so some numbers that are hidden before may be shown, and some that are shown may be hidden.",

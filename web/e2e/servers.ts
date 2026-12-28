@@ -56,6 +56,9 @@ export interface Servers {
   /** Each build's server of `accept.spec.ts` alone, with its one dataset: a server works out one preview of an accept at a
    * time (D466), and `operator.spec.ts` asks for them at the same time. */
   readonly previews: Record<Bundle, Served>;
+  /** Each build's server of `edit.spec.ts` alone, with its one dataset: what an edit would change is worked out in the same
+   * one place (D471, D481). */
+  readonly edits: Record<Bundle, Served>;
   /** Each build's server with one place for uploads and imports, which one test takes (D473); it holds no dataset. */
   readonly full: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they

@@ -33,7 +33,7 @@ const WAY = bare(`${WAYS.accept} ${CLI_WAYS.accept.join(WAYS.then)}.${WAYS.first
 
 /** The queue with the state it was read beside. */
 async function queued(beside: Beside, onAccept: (id: unknown) => void = () => undefined): Promise<Rendered> {
-  return render(<Queue answer={await readTheQueue()} asOf={false} beside={beside} onAccept={onAccept} />);
+  return render(<Queue onDescriptor={() => undefined} answer={await readTheQueue()} asOf={false} beside={beside} onAccept={onAccept} />);
 }
 
 describe("an accept in the queue", () => {
@@ -61,7 +61,7 @@ describe("an accept in the queue", () => {
     await cases(before, [], [NO_OFFER.behind]);
     const old = await readTheQueue();
     await takeOver();
-    const late = await render(<Queue answer={old} asOf={false} beside={await readState()} onAccept={() => undefined} />);
+    const late = await render(<Queue onDescriptor={() => undefined} answer={old} asOf={false} beside={await readState()} onAccept={() => undefined} />);
     expect([accepts(late.container), offers(late.container)]).toEqual([[], [NO_OFFER.behind]]);
     late.unmount();
     await cases(await readState(), [bare("Accept proposal 41…"), bare("Accept proposal 43…")], []);
@@ -120,7 +120,7 @@ describe("an accept in the queue", () => {
     await takeOver();
     const asked: unknown[] = [];
     const queue = await readTheQueue();
-    const shown = await render(<Queue answer={queue} asOf={false} beside={await readState()} onAccept={(proposal) => asked.push(proposal)} />);
+    const shown = await render(<Queue onDescriptor={() => undefined} answer={queue} asOf={false} beside={await readState()} onAccept={(proposal) => asked.push(proposal)} />);
     const sent = page.sent.length;
     const [, second] = [...shown.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith(WORDS.action));
     await press(shown.container, second?.textContent ?? "no button");
@@ -190,15 +190,15 @@ describe("the place of an accept", () => {
       'In the draft now: "Old words"',
       "In the draft now, its status: asserted",
       "In the draft now, set by: operator:Bo",
-      "After accepting: nothing there",
+      "Afterwards: nothing there",
       "Field: /label",
       "What happened: its value is changed",
       'In the draft now: "Trees"',
       "In the draft now, set by: importer:aibi",
-      'After accepting: "Fruit trees"',
-      "After accepting, its status: asserted",
-      "After accepting, set by: operator:Ada",
-      "After accepting, its evidence: none given",
+      'Afterwards: "Fruit trees"',
+      "Afterwards, its status: asserted",
+      "Afterwards, set by: operator:Ada",
+      "Afterwards, its evidence: none given",
       "The cells of these tables are read again from their source. Their values, missing cells and statistics may change:",
       "tab:trees",
       "The statistics of these tables are counted again, and which columns show their values may change:",
@@ -222,7 +222,7 @@ describe("the place of an accept", () => {
       "Held by the draft now, and no longer afterwards: proposal 7",
       "Not held by the draft now, and held again afterwards: proposal 8",
       `What the proposal proposes, as the request names it: ${digest("d")}`,
-      `This accept, as the request names it: ${digest("e")}`,
+      `This change, as the request names it: ${digest("e")}`,
       "This is written into the session's draft, and nowhere else: the published release does not change.",
       "The proposal is marked accepted when the session is published, if the draft still holds it; if the session is discarded, the proposal stays open.",
       "Readers see the draft only if they ask for it (as @draft, or by its hash), from now until the session ends.",

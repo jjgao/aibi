@@ -49,6 +49,7 @@ READS = (
     "session_descriptors",
     "session_descriptor",
     "accept_preview",
+    "edits_preview",
 )
 LINK = "rel:visits.site_id"
 CODES = frozenset(code.name for code in RefusalCode)
@@ -225,6 +226,14 @@ def test_what_the_page_takes_as_for_good_is(
     draft = {"draft": server.change("d", opened, gone).json()["draft"]}
     server.import_("e", sites)
     ended = {"draft": first}
+    confirm = {"op": "confirm", "descriptor": "sites", "pointers": ["/definition"]}
+    of_none = {**confirm, "descriptor": LINK}
+
+    def worked(dataset: str, params: Json, edit: Json) -> tuple[int, list[str]]:
+        body = {**params, "edits": [edit]}
+        response = server.post(f"/operator/datasets/{dataset}/session/preview", body)
+        return response.status_code, [each["code"] for each in response.json()["refusals"]]
+
     session, one, accept = "/session/changes", "/session/descriptors/sites", "/session/proposals"
     cases: list[tuple[str, str, Json, int, str]] = [
         ("d", "/queue", {"release": "1"}, 409, "RELEASE_WITHDRAWN"),
@@ -237,13 +246,21 @@ def test_what_the_page_takes_as_for_good_is(
             for path in (session, "/session/descriptors", one, f"{accept}/{whole}")
         ),
     ]
-    for dataset, path, params, status_, code in cases:
-        assert asked(dataset, path, params) == (status_, [code]), (dataset, path)
-    server.import_("f", sites)
-    for dataset, path, params, status_, code in cases:
-        assert asked(dataset, path, params) == (status_, [code]), (dataset, path)
+    edits: list[tuple[str, Json, Json, int, str]] = [
+        ("d", ended, confirm, 409, "CONFLICT"),
+        ("e", ended, confirm, 409, "NO_SESSION"),
+        ("d", draft, of_none, 422, "UNKNOWN_DESCRIPTOR"),
+        ("d", draft, {**confirm, "pointers": ["/fields/withhold_under_k"]}, 422, "INVALID_VALUE"),
+    ]
+    for others in ("f", "g"):
+        for dataset, path, params, status_, code in cases:
+            assert asked(dataset, path, params) == (status_, [code]), (dataset, path)
+        for dataset, params, edit, status_, code in edits:
+            assert worked(dataset, params, edit) == (status_, [code]), (dataset, edit)
+        server.import_(others, sites)
     # Over the server's bound: of this draft there is no smaller answer.
     monkeypatch.setattr(changes, "MAX_CHANGES_BYTES", 100)
     for path in (one, f"{accept}/{whole}"):
         for _ in range(2):
             assert asked("d", path, draft) == (422, ["LIMIT_EXCEEDED"]), path
+            assert worked("d", draft, {**confirm, "pointers": ["/label"]})[0] == 422

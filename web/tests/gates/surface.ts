@@ -56,6 +56,7 @@ import path from "node:path";
 
 import ts from "typescript";
 
+import { ordered, printedSignature, printedType } from "./printed";
 import { WEB } from "./program";
 
 /** A place the walk found something at, and what. */
@@ -87,8 +88,12 @@ const VALUE = "ReadonlyArray<@src/api/typed.ts:BoxedJson> | ServerNumber | Serve
 /** An open proposal of the queue's answer, boxed (`reads.ts`' `ReadAnswer<"queue">`). */
 const PROPOSAL = `{ readonly accepted_in_draft: false | true; readonly at: ServerText; readonly descriptor: ServerText; readonly evidence?: ServerText | undefined; readonly id: ServerNumber; readonly pointer: ServerText; readonly proposer: ServerText; readonly release: ServerText; readonly remove: false | true; readonly stale: false | true; readonly value: ${VALUE} }`;
 
+/** A curated field of the queue, and a disclosure that it says is not declared. */
+const QUEUE_FIELD = `{ readonly at: ServerText; readonly by: ServerText; readonly descriptor: ServerText; readonly evidence?: ServerText | undefined; readonly kind: ServerText; readonly pointer: ServerText; readonly status: ServerText; readonly value: ${VALUE} }`;
+const UNDECLARED = "{ readonly descriptor: ServerText; readonly kind: ServerText; readonly pointer: ServerText }";
+
 /** The queue's answer, boxed. */
-const QUEUE = `{ readonly dataset: ServerText; readonly fields: ReadonlyArray<{ readonly at: ServerText; readonly by: ServerText; readonly descriptor: ServerText; readonly evidence?: ServerText | undefined; readonly kind: ServerText; readonly pointer: ServerText; readonly status: ServerText; readonly value: ${VALUE} }>; readonly label: ServerNumber; readonly notes: ReadonlyArray<{ readonly count?: ServerNumber | null | undefined; readonly kind: ServerText; readonly message: ReadonlyArray<{ readonly data: ServerText; readonly kind: "data"; readonly truncated: false | true } | { readonly kind: "text"; readonly text: ServerText }>; readonly not_estimable?: undefined | { method [lib.es2015.symbol.wellknown.d.ts:toPrimitive]: () => never; method toJSON: () => never; method toLocaleString: () => never; method toString: () => never; method valueOf: () => never; readonly #entries: ReadonlyArray<readonly [ServerText, ServerText]> }; readonly reference?: ServerText | undefined; readonly rows?: ReadonlyArray<ServerNumber> | undefined; readonly subject?: ServerText | undefined }>; readonly proposals: ReadonlyArray<${PROPOSAL}>; readonly release: ServerText; readonly truncated: ServerNumber; readonly undeclared: ReadonlyArray<{ readonly descriptor: ServerText; readonly kind: ServerText; readonly pointer: ServerText }> }`;
+const QUEUE = `{ readonly dataset: ServerText; readonly fields: ReadonlyArray<${QUEUE_FIELD}>; readonly label: ServerNumber; readonly notes: ReadonlyArray<{ readonly count?: ServerNumber | null | undefined; readonly kind: ServerText; readonly message: ReadonlyArray<{ readonly data: ServerText; readonly kind: "data"; readonly truncated: false | true } | { readonly kind: "text"; readonly text: ServerText }>; readonly not_estimable?: undefined | { method [lib.es2015.symbol.wellknown.d.ts:toPrimitive]: () => never; method toJSON: () => never; method toLocaleString: () => never; method toString: () => never; method valueOf: () => never; readonly #entries: ReadonlyArray<readonly [ServerText, ServerText]> }; readonly reference?: ServerText | undefined; readonly rows?: ReadonlyArray<ServerNumber> | undefined; readonly subject?: ServerText | undefined }>; readonly proposals: ReadonlyArray<${PROPOSAL}>; readonly release: ServerText; readonly truncated: ServerNumber; readonly undeclared: ReadonlyArray<${UNDECLARED}> }`;
 
 /** The open session of a dataset's state, and the state, boxed (`ReadAnswer<"dataset_state">`). */
 const SESSION = "{ readonly base: ServerText; readonly draft: ServerText; readonly opened_by: ServerText; readonly session: ServerNumber }";
@@ -102,7 +107,9 @@ const TOMBSTONE = `{ readonly inferred: { readonly value: ${VALUE} }; readonly v
 const CHANGE = `{ readonly after?: undefined | ${SIDE}; readonly before?: undefined | ${SIDE}; readonly descriptor: ServerText; readonly happened: ServerText; readonly kind?: ServerText | undefined; readonly pointer: ServerText; readonly tombstone_after?: undefined | ${TOMBSTONE}; readonly tombstone_before?: undefined | ${TOMBSTONE}; readonly too_large?: ServerNumber | undefined }`;
 const ON_OFF = "{ readonly off: ReadonlyArray<ServerText>; readonly on: ReadonlyArray<ServerText> }";
 const DISCLOSURE = `{ readonly allow_row_ids: { readonly after: false | true; readonly before: false | true }; readonly counting: ReadonlyArray<ServerText>; readonly identifiers: ${ON_OFF}; readonly memberships: ${ON_OFF}; readonly min_cell_count: { readonly after: ServerNumber | null; readonly before: ServerNumber | null }; readonly withheld: ${ON_OFF} }`;
-const LISTING = `{ readonly accepted: ReadonlyArray<{ readonly descriptor: ServerText; readonly id: ServerNumber; readonly pointer: ServerText }>; readonly base: ServerText; readonly cells?: ReadonlyArray<ServerText> | undefined; readonly changes: ReadonlyArray<${CHANGE}>; readonly dataset: ServerText; readonly disclosure?: undefined | ${DISCLOSURE}; readonly draft: ServerText; readonly next?: undefined | { readonly start: ServerNumber; readonly state: ServerText }; readonly other: false | true; readonly report: false | true; readonly session: ServerNumber; readonly state: ServerText; readonly statistics?: ReadonlyArray<ServerText> | undefined; readonly total: ServerNumber; readonly withdrawn: false | true }`;
+/** A proposal that a draft holds, as a listing names it. */
+const ACCEPTED = "{ readonly descriptor: ServerText; readonly id: ServerNumber; readonly pointer: ServerText }";
+const LISTING = `{ readonly accepted: ReadonlyArray<${ACCEPTED}>; readonly base: ServerText; readonly cells?: ReadonlyArray<ServerText> | undefined; readonly changes: ReadonlyArray<${CHANGE}>; readonly dataset: ServerText; readonly disclosure?: undefined | ${DISCLOSURE}; readonly draft: ServerText; readonly next?: undefined | { readonly start: ServerNumber; readonly state: ServerText }; readonly other: false | true; readonly report: false | true; readonly session: ServerNumber; readonly state: ServerText; readonly statistics?: ReadonlyArray<ServerText> | undefined; readonly total: ServerNumber; readonly withdrawn: false | true }`;
 
 /** What an accept would change of a draft, boxed (D466). */
 const PREVIEW = `{ readonly accepted_again: ReadonlyArray<ServerNumber>; readonly changes: ReadonlyArray<${CHANGE}>; readonly content: ServerText; readonly dataset: ServerText; readonly disclosure: ${DISCLOSURE}; readonly draft: ServerText; readonly edits_content: ServerText; readonly no_longer_accepted: ReadonlyArray<ServerNumber>; readonly other_may_change: false | true; readonly proposal: ${PROPOSAL}; readonly rebuilds: ReadonlyArray<ServerText>; readonly report_may_change: false | true; readonly session: ServerNumber; readonly state: ServerText; readonly statistics: ReadonlyArray<ServerText> }`;
@@ -110,7 +117,14 @@ const PREVIEW = `{ readonly accepted_again: ReadonlyArray<ServerNumber>; readonl
 /** A descriptor as the list of what a draft holds names it, a part of that list, and one descriptor whole, boxed (D480). */
 const HELD_DESCRIPTOR = "{ readonly descriptor: ServerText; readonly kind: ServerText; readonly label: ServerText }";
 const HELD_LIST = `{ readonly dataset: ServerText; readonly descriptors: ReadonlyArray<${HELD_DESCRIPTOR}>; readonly draft: ServerText; readonly next?: ServerText | undefined; readonly session: ServerNumber; readonly total: ServerNumber }`;
-const DESCRIPTOR = `{ readonly dataset: ServerText; readonly descriptor: ServerText; readonly draft: ServerText; readonly fields: ReadonlyArray<{ readonly held?: undefined | ${SIDE}; readonly pointer: ServerText; readonly tombstone?: undefined | ${TOMBSTONE} }>; readonly kind: ServerText; readonly session: ServerNumber }`;
+const SHOWN_FIELD = `{ readonly held?: undefined | ${SIDE}; readonly pointer: ServerText; readonly tombstone?: undefined | ${TOMBSTONE} }`;
+const DESCRIPTOR = `{ readonly dataset: ServerText; readonly descriptor: ServerText; readonly draft: ServerText; readonly fields: ReadonlyArray<${SHOWN_FIELD}>; readonly kind: ServerText; readonly session: ServerNumber }`;
+
+/** What an edit of a draft would change, boxed (D471, D481). */
+const EDIT_PREVIEW = `{ readonly accepted_again: ReadonlyArray<ServerNumber>; readonly changes: ReadonlyArray<${CHANGE}>; readonly dataset: ServerText; readonly disclosure: ${DISCLOSURE}; readonly draft: ServerText; readonly edits: ReadonlyArray<${VALUE}>; readonly edits_content: ServerText; readonly no_longer_accepted: ReadonlyArray<ServerNumber>; readonly other_may_change: false | true; readonly rebuilds: ReadonlyArray<ServerText>; readonly report_may_change: false | true; readonly session: ServerNumber; readonly state: ServerText; readonly statistics: ReadonlyArray<ServerText> }`;
+
+/** What names a descriptor (`reads.ts`' `NamedDescriptor`, D481): an element of the list, of a queue or of what a draft changes. */
+const NAMED = [HELD_DESCRIPTOR, QUEUE_FIELD, UNDECLARED, PROPOSAL, CHANGE, ACCEPTED].sort().join(" | ");
 
 /** The roles of what a member of a draft holds in one of the two releases (`writes.ts`' `SideRole`). */
 const SIDES = '"base-by" | "base-evidence" | "base-inferred" | "base-status" | "base-time" | "base-tombstone" | "base-tombstone-version" | "base-value"';
@@ -125,7 +139,7 @@ const IMPORTING = "{ readonly dataset: string; readonly file: File; readonly nam
 const WHOLE = `{ readonly #shown: { readonly escaped: false | true; readonly kind: "json"; readonly long: false | true; readonly tree: { readonly items: ReadonlyArray<@src/api/text.tsx:JsonShown>; readonly kind: "list"; readonly rest: false | true } | { readonly kind: "false" } | { readonly kind: "map"; readonly members: ReadonlyArray<{ readonly key: ServerText; readonly value: @src/api/text.tsx:__type | null | { readonly items: ReadonlyArray<@src/api/text.tsx:JsonShown>; readonly kind: "list"; readonly rest: false | true } | { readonly kind: "false" } | { readonly kind: "null" } | { readonly kind: "number"; readonly number: ServerNumber } | { readonly kind: "text"; readonly text: ServerText } | { readonly kind: "true" } }>; readonly rest: false | true } | { readonly kind: "null" } | { readonly kind: "number"; readonly number: ServerNumber } | { readonly kind: "text"; readonly text: ServerText } | { readonly kind: "true" } } | { readonly escaped: false | true; readonly kind: "text"; readonly long: false | true; readonly text: ServerText }; readonly #size: { readonly points: number; readonly values: null | number } }`;
 
 /** The parts of a prepared write (`writes.ts`' `Group`, D464, D465). */
-const GROUPS = `ReadonlyArray<{ readonly items: ReadonlyArray<{ readonly kind: "items"; readonly role: "entry"; readonly shown: @lib.es5.d.ts:ReadonlyArray } | { readonly kind: "number"; readonly role: ${AFTER_SIDES} | ${SIDES} | "count-after" | "count-before" | ${DRAFT_SIDES} | "held-again" | "label" | "latest" | ${NOW_SIDES} | "number" | "reopened" | "session"; readonly shown: ServerNumber } | { readonly kind: "size"; readonly role: "size"; readonly shown: { readonly size: number } } | { readonly kind: "whole"; readonly role: ${AFTER_SIDES} | "against" | "base" | ${SIDES} | "cells" | "chosen" | "column" | "content" | "dataset" | "descriptor" | "draft" | ${DRAFT_SIDES} | "edits-content" | "evidence" | "file-name" | "format" | "kind" | "manifest" | ${NOW_SIDES} | "opened-by" | "pointer" | "proposer" | "recorded-as" | "relationship" | "release-name" | "state" | "statistics" | "table" | "time" | "value"; readonly shown: ${WHOLE} } | { readonly kind: "word"; readonly role: ${AFTER_SIDES} | ${SIDES} | "cells" | "contradicts" | "count-after" | "count-before" | ${DRAFT_SIDES} | "effect" | "entry" | "evidence" | "happened" | ${NOW_SIDES} | "other" | "pointer" | "release-name" | "removes" | "report" | "row-ids-after" | "row-ids-before" | "standing" | "statistics"; readonly shown: "accept-serves" | "accept-sides" | "accepts" | "accepts-nothing" | "added" | "allowed" | "asserts" | "changed" | "contradicts" | "count-moves" | "count-none" | "count-off" | "count-on" | "counted-otherwise" | "counts-again" | "curation" | "curation-given" | "curation-replaced" | "current" | "differs" | "ends" | "evidence-not-written" | "file-stays" | "hides-same" | "holds-it" | "identifiers-off" | "identifiers-on" | "imports" | "locks" | "marks-accepted" | "marks-none" | "may-refuse" | "memberships-off" | "memberships-on" | "names-files" | "names-sheets" | "names-table" | "no-counts" | "no-entry" | "no-evidence" | "no-limit" | "no-name" | "no-rebuilds" | "none" | "not-allowed" | "not-there" | "not-undone" | "nothing-changes" | "opens" | "other-may" | "other-same" | "others-change" | "others-stale" | "others-stay" | "proposers-run" | "publish-count-off" | "publish-count-on" | "publish-may-refuse" | "publish-serves" | "publish-sides" | "publishes" | "readers" | "readers-see" | "rebuilds" | "rejection-final" | "removed" | "removes-descriptor" | "removes-field" | "removes-some" | "report-may" | "report-same" | "row-ids-off" | "row-ids-on" | "same" | "stale" | "takes-over" | "the-descriptor" | "tombstone" | "whole-descriptor" | "withheld-off" | "withheld-on" }>; readonly role: "accepted" | "accepting" | "change" | "changes" | "consequence" | "disclosure" | "effect" | "evidence" | "file" | "flags" | "names" | "others" | "proposal" | "release" | "session" | "tables" | "where" }>`;
+const GROUPS = `ReadonlyArray<{ readonly items: ReadonlyArray<{ readonly kind: "items"; readonly role: "entry"; readonly shown: @lib.es5.d.ts:ReadonlyArray } | { readonly kind: "number"; readonly role: ${AFTER_SIDES} | ${SIDES} | "count-after" | "count-before" | ${DRAFT_SIDES} | "held-again" | "label" | "latest" | ${NOW_SIDES} | "number" | "reopened" | "session"; readonly shown: ServerNumber } | { readonly kind: "size"; readonly role: "size"; readonly shown: { readonly size: number } } | { readonly kind: "whole"; readonly role: ${AFTER_SIDES} | "against" | "base" | ${SIDES} | "cells" | "chosen" | "column" | "content" | "dataset" | "descriptor" | "draft" | ${DRAFT_SIDES} | "edits-content" | "evidence" | "file-name" | "format" | "kind" | "manifest" | ${NOW_SIDES} | "opened-by" | "pointer" | "proposer" | "recorded-as" | "relationship" | "release-name" | "state" | "statistics" | "table" | "time" | "value"; readonly shown: ${WHOLE} } | { readonly kind: "word"; readonly role: ${AFTER_SIDES} | ${SIDES} | "cells" | "contradicts" | "count-after" | "count-before" | ${DRAFT_SIDES} | "effect" | "entry" | "evidence" | "happened" | ${NOW_SIDES} | "other" | "pointer" | "release-name" | "removes" | "report" | "row-ids-after" | "row-ids-before" | "standing" | "statistics"; readonly shown: "accept-serves" | "accept-sides" | "accepts" | "accepts-nothing" | "added" | "allowed" | "asserts" | "changed" | "confirms-field" | "contradicts" | "count-moves" | "count-none" | "count-off" | "count-on" | "counted-otherwise" | "counts-again" | "curation" | "curation-given" | "curation-replaced" | "current" | "differs" | "edit-serves" | "edit-sides" | "edits" | "ends" | "evidence-dropped" | "evidence-not-written" | "file-stays" | "hides-same" | "holds-it" | "identifiers-off" | "identifiers-on" | "import-follows" | "import-gives" | "import-holds" | "import-keeps" | "import-label" | "import-out" | "import-replaces" | "import-returns" | "import-withholds" | "import-yields" | "imports" | "locks" | "maps" | "marks-accepted" | "marks-none" | "may-refuse" | "memberships-off" | "memberships-on" | "name-replaced" | "names-files" | "names-sheets" | "names-table" | "no-counts" | "no-entry" | "no-evidence" | "no-limit" | "no-name" | "no-rebuilds" | "none" | "not-allowed" | "not-there" | "not-undone" | "nothing-changes" | "opens" | "other-may" | "other-same" | "others-change" | "others-stale" | "others-stay" | "proposers-run" | "publish-count-off" | "publish-count-on" | "publish-may-refuse" | "publish-serves" | "publish-sides" | "publishes" | "readers" | "readers-see" | "rebuilds" | "rejection-final" | "removed" | "removes-descriptor" | "removes-field" | "removes-some" | "report-may" | "report-same" | "row-ids-off" | "row-ids-on" | "same" | "search-loses" | "settles" | "stale" | "takes-over" | "the-descriptor" | "tombstone" | "whole-descriptor" | "withheld-off" | "withheld-on" }>; readonly role: "accepted" | "accepting" | "change" | "changes" | "consequence" | "disclosure" | "edit" | "editing" | "effect" | "evidence" | "file" | "flags" | "names" | "others" | "proposal" | "release" | "session" | "tables" | "where" }>`;
 
 /** The pinned inputs, derived from the real client's members: each a place (`root.member(#i)`,
  * the i-th parameter) and the exact shape it takes, with why the client takes it. A pin holds at
@@ -143,10 +157,9 @@ export const PINS: Readonly<Record<string, Pin>> = {
     shape: `{ readonly document: ${LISTENS}; readonly window: ${LISTENS} }`,
     why: "the page's addEventListener of the window and the document (D423): the client calls them with its own listeners",
   },
-  "operator.change(#1)": {
-    shape: 'ReadonlyArray<{ readonly descriptor: string; readonly evidence?: string | undefined; readonly op: "confirm"; readonly pointers?: ReadonlyArray<string> | undefined } | { readonly descriptor: string; readonly op: "remove"; readonly pointer: string } | { readonly descriptor: string; readonly op: "remove_descriptor" }>',
-    why: "a change's edits, those with no number in them (D423): the three generated shapes, of strings and literals alone",
-  },
+  "operator.previewEdit(#1)": { shape: NODE, why: "a decoded node, whose dataset, draft and descriptor are sent back by their origin (D425, D481)" },
+  "operator.previewEdit(#2)": { shape: NODE, why: "a decoded node, a field of that descriptor, whose pointer is sent back by its origin (D481)" },
+  "operator.change(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D481)" },
   "operator.takeOver(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425)" },
   "operator.rejectProposal(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425)" },
   "operator.acceptProposal(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425)" },
@@ -156,7 +169,7 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "operator.descriptors(#0)": { shape: NODE, why: "a decoded node, whose draft is sent back by its origin (D425, D480)" },
   "operator.descriptors(#1)": { shape: NODE, why: "a decoded node, a part of the list, whose next is sent back by its origin, or null for the first part (D480)" },
   "operator.descriptor(#0)": { shape: NODE, why: "a decoded node, whose draft is sent back by its origin (D425, D480)" },
-  "operator.descriptor(#1)": { shape: NODE, why: "a decoded node, an element of the list, whose id is sent back by its origin (D480)" },
+  "operator.descriptor(#1)": { shape: NODE, why: "a decoded node, an element of the list, of a queue or of what a draft changes, whose descriptor's id is sent back by its origin (D480, D481)" },
   "operator.discard(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D465)" },
   "operator.publish(#0)": { shape: NODE, why: "a decoded node, sent back by its origin (D425, D479)" },
   "operator.held(#0)": { shape: NODE, why: "a decoded node, known by its origin, whose session's number and draft are compared with those held: a boolean (D465)" },
@@ -172,10 +185,17 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "readDescriptors(#0)": { shape: SESSION, why: "the open session of a dataset's state, boxed: as readChanges' (D480)" },
   "readDescriptors(#1)": { shape: `null | ${HELD_LIST}`, why: "the part of the list before the one asked for, boxed: as readQueueAt's release; null for the first (D480)" },
   "readDescriptor(#0)": { shape: SESSION, why: "the open session of a dataset's state, boxed: as readChanges' (D480)" },
-  "readDescriptor(#1)": { shape: HELD_DESCRIPTOR, why: "a descriptor of the list, boxed: as readQueueAt's release (D480)" },
+  "readDescriptor(#1)": { shape: NAMED, why: "a descriptor of the list, or what names one in a queue or in what a draft changes, boxed: as readQueueAt's release (D480, D481)" },
+  "readEdit(#1)": { shape: DESCRIPTOR, why: "a descriptor of a draft, boxed: as readQueueAt's release (D481)" },
+  "readEdit(#2)": { shape: SHOWN_FIELD, why: "a field of that descriptor, boxed: as readQueueAt's release (D481)" },
+  "editsOf(#0)": { shape: DESCRIPTOR, why: "a descriptor of a draft, boxed: its kind is told among the code's own words, and two booleans are given (D481)" },
+  "editsOf(#1)": { shape: SHOWN_FIELD, why: "a field of it, boxed: its pointer is told among the code's own words, and two booleans are given (D481)" },
+  "editOf(#0)": { shape: EDIT_PREVIEW, why: "what an edit would change, boxed: the edit this seam asked about for that answer, null for any other value (D481)" },
+  "fieldOf(#0)": { shape: "ServerText", why: "a field's pointer, boxed: compared with the code's own words by memberIn, which gives one of them or null (D481)" },
   "readPreview(#0)": { shape: PROPOSAL, why: "an open proposal of a queue, boxed: as readQueueAt's release (D467)" },
   "prepareOpen(#0)": { shape: STATE, why: "a dataset's state, boxed: as prepareTakeOver's, and its latest release's link must be the state's own (D467)" },
   "prepareAccept(#0)": { shape: PREVIEW, why: "what an accept would change, boxed: as the state, and its proposal's link must be the preview's own (D467)" },
+  "prepareEdit(#0)": { shape: EDIT_PREVIEW, why: "what an edit would change, boxed: as the state, and the edit it is of is the one the read seam asked about (D481)" },
   "prepareImport(#0)": { shape: IMPORTING, why: "what a person chose (D473): copied, shown whole, and handed to the client as it was copied" },
   "prepareTakeOver(#0)": { shape: STATE, why: "a dataset's state, boxed: the write seam reads its boxed members to hold them whole, and its session's link must be the state's own (D465)" },
   "prepareDiscard(#0)": { shape: LISTING, why: "a listing of a draft's changes, boxed: as the state (D465)" },
@@ -183,10 +203,10 @@ export const PINS: Readonly<Record<string, Pin>> = {
   "changesNothing(#0)": { shape: LISTING, why: "a listing of a draft's changes, boxed: how many it lists is compared with none, and a boolean is given (D479)" },
   "prepareReject(#0)": { shape: QUEUE, why: "the queue's boxed answer: the write seam reads its boxed members to hold them whole, and asks the link which decoded node it was made from, null for any other value (D464)" },
   "prepareReject(#1)": { shape: PROPOSAL, why: "a proposal of that queue, boxed: as the queue, and the link's node of it must be one of the queue's own (D464)" },
-  "sendPrepared(#0)": { shape: `{ readonly #groups: ${GROUPS}; readonly #request: { readonly about: { readonly draft: ServerText; readonly operation: "publish"; readonly session: ServerNumber } | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly session: ServerNumber } | { readonly operation: "discard" | "take_over"; readonly session: ServerNumber } | { readonly operation: "open" } | { readonly operation: "reject"; readonly proposal: ServerNumber }; readonly dataset: ServerText; readonly importing?: undefined; readonly node: ${NODE}; readonly of: ${LISTING} | ${PREVIEW} | ${PROPOSAL} | ${SESSION} | ${STATE} } | { readonly about: { readonly operation: "import_dataset" }; readonly by: ${WHOLE}; readonly dataset: ServerText; readonly importing: ${IMPORTING}; readonly of: File }; readonly #serial: number; readonly dataset: ServerText; readonly groups: ${GROUPS}; readonly operation: "accept" | "discard" | "import_dataset" | "open" | "publish" | "reject" | "take_over"; readonly proposal: ServerNumber | null; readonly serial: number }`, why: "a prepared write (D464): a class with private fields that no other module can make, read by its own accessors" },
+  "sendPrepared(#0)": { shape: `{ readonly #groups: ${GROUPS}; readonly #request: { readonly about: { readonly descriptor: ServerText; readonly operation: "accept"; readonly proposal: ServerNumber; readonly session: ServerNumber } | { readonly descriptor: ServerText; readonly operation: "confirm" | "remove"; readonly pointer: ServerText; readonly session: ServerNumber } | { readonly descriptor: ServerText; readonly operation: "reject"; readonly proposal: ServerNumber } | { readonly draft: ServerText; readonly operation: "publish"; readonly session: ServerNumber } | { readonly operation: "discard" | "take_over"; readonly session: ServerNumber } | { readonly operation: "open" }; readonly dataset: ServerText; readonly importing?: undefined; readonly node: ${NODE}; readonly of: ${[LISTING, PREVIEW, EDIT_PREVIEW, PROPOSAL, SESSION, STATE].sort().join(" | ")} } | { readonly about: { readonly operation: "import_dataset" }; readonly by: ${WHOLE}; readonly dataset: ServerText; readonly importing: ${IMPORTING}; readonly of: File }; readonly #serial: number; readonly dataset: ServerText; readonly field: null | { readonly descriptor: ServerText; readonly pointer: ServerText }; readonly groups: ${GROUPS}; readonly operation: "accept" | "confirm" | "discard" | "import_dataset" | "open" | "publish" | "reject" | "remove" | "take_over"; readonly proposal: ServerNumber | null; readonly serial: number }`, why: "a prepared write (D464): a class with private fields that no other module can make, read by its own accessors" },
   "fates.subscribe(#0)": { shape: "() => void", why: "a component's listener (useSyncExternalStore's): the store calls it with nothing and ignores what it returns" },
-  "fates.behind(#0)": { shape: [LISTING, PREVIEW, QUEUE, STATE, HELD_LIST, DESCRIPTOR].sort().join(" | "), why: "a boxed answer: the client is asked of its decoded node, by the link, null for any other value (D465)" },
-  "fates.held(#0)": { shape: `${LISTING} | ${PREVIEW} | ${SESSION}`, why: "a session, a listing of its draft's changes, or a preview of an accept into it, boxed: as behind's (D465)" },
+  "fates.behind(#0)": { shape: [LISTING, PREVIEW, EDIT_PREVIEW, QUEUE, STATE, HELD_LIST, DESCRIPTOR].sort().join(" | "), why: "a boxed answer: the client is asked of its decoded node, by the link, null for any other value (D465)" },
+  "fates.held(#0)": { shape: [LISTING, PREVIEW, EDIT_PREVIEW, DESCRIPTOR, SESSION].sort().join(" | "), why: "a session, a listing of its draft's changes, a descriptor of its draft, or a preview of an accept into it or of an edit of it, boxed: as behind's (D465, D481)" },
   "wordOf(#0)": { shape: "ServerText", why: "a boxed text: compared with the code's own words by memberIn, which gives one of them or null" },
   "createCurator(#0)": {
     shape: "{ readonly monotonic: () => number; readonly wall: () => number }",
@@ -349,7 +369,7 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
       return `${rest ? "..." : ""}${optional ? "?" : ""}${print(checker.getTypeOfSymbol(parameter))}`;
     });
     const self = found.thisParameter === undefined ? [] : [`this: ${print(checker.getTypeOfSymbol(found.thisParameter))}`];
-    const generics = (found.typeParameters ?? []).map((parameter) => checker.typeToString(parameter));
+    const generics = (found.typeParameters ?? []).map((parameter) => printedType(checker, parameter));
     return `${kind}${generics.length > 0 ? `<${generics.join(", ")}>` : ""}(${[...self, ...parameters].join(", ")}) => ${print(found.getReturnType())}`;
   };
   const print = (found: ts.Type): string => {
@@ -370,7 +390,7 @@ export function shapeOf(program: ts.Program, checker: ts.TypeChecker, type: ts.T
       return members.join(found.isUnion() ? " | " : " & ");
     }
     if ((found.flags & ts.TypeFlags.Object) === 0) {
-      const text = checker.typeToString(found, undefined, ts.TypeFormatFlags.NoTruncation);
+      const text = printedType(checker, found);
       const plain = ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive | LEAF;
       return (found.flags & ~plain) === 0 ? text : `?${text}`;
     }
@@ -454,7 +474,7 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
   const problem = (at: string, why: string): void => {
     problems.push({ at, why });
   };
-  const text = (type: ts.Type): string => checker.typeToString(type);
+  const text = (type: ts.Type): string => printedType(checker, type);
   // The default library's `Function`, what `typeof r === "function"` narrows to.
   const callableFrom = ((): ts.Type | undefined => {
     const symbol = checker.resolveName("Function", undefined, ts.SymbolFlags.Type, false);
@@ -489,8 +509,8 @@ export function surface(program: ts.Program, checker: ts.TypeChecker, pins: Read
         met.add(at);
         // Pinned whole, by the checker's text, and walked at its constraints: what any caller's
         // instantiation is assignable to. A place without one stays what it is, and is refused below.
-        const printed = checker.signatureToString(found, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call);
-        if (printed !== generic.shape) {
+        const printed = printedSignature(checker, found);
+        if (printed !== ordered(generic.shape)) {
           problem(at, `pinned to ${generic.shape}, is ${printed}`);
         }
         const bound = (type: ts.Type): ts.Type => checker.getBaseConstraintOfType(type) ?? type;

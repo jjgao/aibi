@@ -38,6 +38,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { isTooling } from "../../scripts/tooling.mjs";
 import { BoxedMap, ServerNumber, ServerText } from "../../src/api/box";
+import { ordered, orderedOrNull, printedSignature, printedType } from "./printed";
 import { appOptions, check, WEB } from "./program";
 import { declarationOf, surface } from "./surface";
 import { gives, takes, takesText, type Takes } from "./takers";
@@ -53,7 +54,7 @@ const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
 /** The modules of a write (D464, D465, D467, D474, D479). */
-const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Publish.tsx", "Released.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
+const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Publish.tsx", "Released.tsx", "Edits.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -275,6 +276,7 @@ describe("the internals are named where they belong alone", () => {
     ["provenance.ts", "askedAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "uploadAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "descriptorAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "pointerAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "extensionOf", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/writes.ts"]],
     ["verdict.ts", "publishedOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
     ["text.tsx", "chosenText", ["src/api/text.tsx", "src/api/writes.ts"]],
@@ -319,6 +321,7 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "prepareReject", ["src/api/writes.ts", "src/operator/Reject.tsx"]],
     ["writes.ts", "prepareOpen", ["src/api/writes.ts", "src/operator/Open.tsx"]],
     ["writes.ts", "prepareAccept", ["src/api/writes.ts", "src/operator/Accept.tsx"]],
+    ["writes.ts", "prepareEdit", ["src/api/writes.ts", "src/operator/Edits.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "prepareImport", ["src/api/writes.ts", "src/operator/Import.tsx"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
@@ -371,7 +374,7 @@ export function okValueOf(chk: ts.TypeChecker, returned: ts.Type): ts.Type | und
   const arms = outcome === undefined ? [] : outcome.isUnion() ? outcome.types : [outcome];
   const ok = arms.find((arm) => {
     const kind = chk.getPropertyOfType(arm, "kind");
-    return kind !== undefined && chk.typeToString(chk.getTypeOfSymbol(kind)) === '"ok"';
+    return kind !== undefined && printedType(chk, chk.getTypeOfSymbol(kind)) === '"ok"';
   });
   const value = ok === undefined ? undefined : chk.getPropertyOfType(ok, "value");
   return value === undefined ? undefined : chk.getTypeOfSymbol(value);
@@ -395,7 +398,7 @@ export function resultOf(prog: ts.Program, chk: ts.TypeChecker): ts.Type | undef
  * checker's text otherwise, which no pin equals.
  */
 export function signatureText(prog: ts.Program, chk: ts.TypeChecker, name: string, signature: ts.Signature): string {
-  const checked = chk.signatureToString(signature, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call);
+  const checked = printedSignature(chk, signature);
   const [parameter, ...more] = signature.getParameters();
   if (parameter === undefined || more.length > 0 || (signature.typeParameters?.length ?? 0) > 0 || signature.thisParameter !== undefined) {
     return checked;
@@ -711,7 +714,7 @@ describe("src/api/index.ts", () => {
       for (const signature of signatures) {
         functions += 1;
         const written = signatureText(prog, chk, name, signature);
-        if (GUARDS[name] === written || NUMBER_PINS[name]?.[0] === written) {
+        if ([GUARDS[name], NUMBER_PINS[name]?.[0]].some((pin) => pin !== undefined && ordered(pin) === written)) {
           guards += 1;
           continue;
         }
@@ -795,6 +798,8 @@ describe("src/api/index.ts", () => {
     const taking = [...numberParameters(program, checker, root)].filter(([, count]) => count > 0);
     expect(taking.map(([name]) => name).sort()).toEqual([...Object.keys(NUMBER_PINS), ...Object.keys(GUARDS)].sort());
     expect(taking.filter(([, count]) => count !== 1)).toEqual([]);
+    // Each pin can be put in the printer's order: one that could not would be compared in the checker's.
+    expect([...Object.values(GUARDS), ...Object.values(NUMBER_PINS).map(([signature]) => signature), ...Object.values(TEXT_PINS).map(([signature]) => signature)].filter((signature) => orderedOrNull(signature) === null)).toEqual([]);
     for (const [name, [signature, reason]] of Object.entries(NUMBER_PINS)) {
       expect(EXPORTS, name).toContain(name);
       expect(signature, name).not.toBe("");
@@ -853,10 +858,10 @@ describe("src/api/index.ts", () => {
     if (symbol === undefined) {
       throw new Error("no operator.ts");
     }
-    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
+    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(27);
+    expect(walked.members).toBe(28);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -998,8 +1003,8 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
   ...Object.fromEntries<string>(
-    ["change", "changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
-      // The six writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467, D479): their refusals are boxed.
+    ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+      // The writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467, D479): their refusals are boxed.
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
     ]),
@@ -1020,7 +1025,7 @@ describe("D426: the typed answers' doors", () => {
         }
       }
     }
-    expect(found.sort()).toEqual(Object.entries(TEXT_PINS).map(([name, [signature]]) => `${name} ${signature}`).sort());
+    expect(found.sort()).toEqual(Object.entries(TEXT_PINS).map(([name, [signature]]) => `${name} ${ordered(signature)}`).sort());
   });
 
   it.each([
@@ -1035,7 +1040,7 @@ describe("D426: the typed answers' doors", () => {
     const signature = signatureOf(checked.program, checked.checker, "document.ts", name);
     const written = signatureText(checked.program, checked.checker, name, signature);
     expect(written).not.toBe(TEXT_PINS[name]?.[0]);
-    expect(written).toBe(checked.checker.signatureToString(signature, undefined, ts.TypeFormatFlags.NoTruncation, ts.SignatureKind.Call));
+    expect(written).toBe(printedSignature(checked.checker, signature));
     const real = signatureOf(program, checker, "document.ts", name);
     expect(signatureText(program, checker, name, real)).toBe(TEXT_PINS[name]?.[0]);
   });

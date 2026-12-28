@@ -25,6 +25,7 @@ import path from "node:path";
 import ts from "typescript";
 
 import type { Shape } from "../../src/api/generated/shapes";
+import { printedType } from "./printed";
 import { WEB } from "./program";
 
 /** An export of a module of the program by its project-relative name. */
@@ -274,7 +275,7 @@ export function gives(program: ts.Program, checker: ts.TypeChecker): Gives {
       return;
     }
     if ((type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) {
-      found.push(`${at}: ${checker.typeToString(type)}`);
+      found.push(`${at}: ${printedType(checker, type)}`);
       return;
     }
     if ((type.flags & (NOTHING | ts.TypeFlags.TypeParameter)) !== 0) {
@@ -288,7 +289,7 @@ export function gives(program: ts.Program, checker: ts.TypeChecker): Gives {
     }
     if (type.isIntersection()) {
       if (type.types.some((member) => (member.flags & RAW) !== 0)) {
-        found.push(`${at}: ${checker.typeToString(type)}`);
+        found.push(`${at}: ${printedType(checker, type)}`);
         return;
       }
       type.types.forEach((member) => {
@@ -299,14 +300,14 @@ export function gives(program: ts.Program, checker: ts.TypeChecker): Gives {
     if ((type.flags & (ts.TypeFlags.Conditional | ts.TypeFlags.Substitution | ts.TypeFlags.IndexedAccess)) !== 0) {
       const constraint = checker.getBaseConstraintOfType(type);
       if (constraint === undefined || constraint === type) {
-        found.push(`${at}: ${checker.typeToString(type)}`);
+        found.push(`${at}: ${printedType(checker, type)}`);
         return;
       }
       walk(constraint, at, next, found);
       return;
     }
     if ((type.flags & ts.TypeFlags.Object) === 0) {
-      found.push(`${at}: ${checker.typeToString(type)}`);
+      found.push(`${at}: ${printedType(checker, type)}`);
       return;
     }
     const named = library(type);

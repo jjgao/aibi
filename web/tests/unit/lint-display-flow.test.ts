@@ -4,7 +4,7 @@
  * (the canary that the rule is wired) over the corpora of `tests/gates/display-flow-corpora.ts`: 4,934 probes (4,152 of R90f and the 782 of R90g's: the 734 of its slot corpus and 48 paren twins of the re-classed probes), hand-written data and
  * generators (the twins of every sink, the spread forms, the depth bound crossed with ten entry paths, the paren corpus, the ONCE
  * corpus, one probe for each expression row of `NODE_TABLE`). They are linted once, when `display-flow-run.ts` loads (about 17 s: the
- * unit project's 5 s is a test's, not a collection's), and this test holds what each came to: REFUSED with the reports it pins (a
+ * unit project's 20 s is a test's, not a collection's), and this test holds what each came to: REFUSED with the reports it pins (a
  * probe that stops reporting cannot pass vacuously), ONCE reported once in all, ACCEPTED and
  * RESIDUAL (D419's stated gaps, each a probe) silent for `raw-flow`, REFUSED-BASE reported by R90's own rule and not by `raw-flow`.
  * Changing a RESIDUAL probe's class is a deliberate edit of what the rule leaves open (R90g closed the component slots: the 31 probes that were DEFERRED are REFUSED, and so is D06; the class is deleted).

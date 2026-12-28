@@ -1,10 +1,10 @@
-"""What is said of a change of disclosure, held to what the server serves (SPEC D467, D468, D479).
+"""What is said of a change of disclosure, held to what the server serves (D467, D468, D479, D481).
 
-The web's confirmations of an accept and of a publish and the operator's command line have one list
-of fixed sentences for the moves of a setting and the lists of names,
-``web/tests/fixtures/disclosure-words.json``; four of them are of each write alone (``OWN``). The
-page's test holds the page to it and ``test_changes.py`` the command line; this file holds the
-sentences.
+The web's confirmations of an accept, of an edit and of a publish and the operator's command line
+have one list of fixed sentences for the moves of a setting and the lists of names,
+``web/tests/fixtures/disclosure-words.json``; ``OWN`` has those that are of some writes and not of
+others. The page's test holds the page to it and ``test_changes.py`` the command line; this file
+holds the sentences.
 
 **No sentence promises that something is hidden** from every answer. A setting hides from some, and
 two lists of what it leaves were each found short, so the class is closed by what a sentence may
@@ -34,7 +34,7 @@ a list or a move that no longer says what may be shown.
 import json
 import re
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import batched
 from pathlib import Path
 from typing import Any, Literal
@@ -66,14 +66,14 @@ from aibi.core.catalog.service import Catalog
 from aibi.core.catalog.tools import BY_NAME, call
 from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.limits import MAX_COHORTS
-from aibi.core.schema.operator import DisclosureChange
+from aibi.core.schema.operator import DisclosureChange, DraftChange, EditsPreviewRequest
 from aibi.core.store import sessions
-from aibi.core.store.changes import accept_preview, draft_changes
+from aibi.core.store.changes import accept_preview, draft_changes, edits_preview
 from aibi.core.store.proposals import propose_descriptor
 from aibi.core.store.store import Store
 
-Write = Literal["accept", "publish"]
-WRITES: tuple[Write, ...] = ("accept", "publish")
+Write = Literal["accept", "edit", "publish"]
+WRITES: tuple[Write, ...] = ("accept", "edit", "publish")
 
 FIXTURE = Path(__file__).parents[4] / "web" / "tests" / "fixtures" / "disclosure-words.json"
 WORDS: dict[str, str] = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -351,6 +351,7 @@ class Stage:
     """What a reader who names no release is served after the accept and once the session is
     published; and then what is served of the release from before. Of a publish, this last alone."""
     write: Write = "accept"
+    """An edit's are an accept's: ``staged`` holds the two to change the same."""
 
     @property
     def name(self) -> str:
@@ -370,6 +371,12 @@ class Stage:
     @property
     def less(self) -> set[Place]:
         return self.before.shown.keys() - self.after.shown.keys()
+
+
+def values_of(changes: Sequence[DraftChange]) -> list[tuple[str, str, Json]]:
+    """What is changed, without who stated it and why, which are in no answer that is read here."""
+    given: Json = {"before": {"value"}, "after": {"value"}}
+    return [(one.descriptor, one.pointer, one.model_dump(include=given)) for one in changes]
 
 
 Known = dict[tuple[int | None, int | None, str], Served]
@@ -411,7 +418,13 @@ def staged(store: Store, dataset: str, workers: Kept, setting: Setting, known: K
         proposed = {name: value for name, value in setting.accept.items() if name != "op"}
         wanted = ProposalInput.model_validate(proposed)
         number = propose_descriptor(store, dataset, wanted, "agent:helper", registry=REGISTRY)
-        told = accept_preview(store, dataset, draft, number, ADA, registry=REGISTRY).disclosure
+        shown = accept_preview(store, dataset, draft, number, ADA, registry=REGISTRY)
+        told = shown.disclosure
+        asked = {"draft": draft, "edits": [setting.accept]}
+        edits = EditsPreviewRequest.model_validate(asked).edits
+        edited = edits_preview(store, dataset, draft, edits, ADA, registry=REGISTRY)
+        assert edited.disclosure == told
+        assert values_of(edited.changes) == values_of(shown.changes)
         draft = change(draft, {"op": "accept", "proposal": number})
         after, now = ask("draft"), store.labels(dataset)
         if setting.published:
@@ -463,7 +476,8 @@ def stages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[Stage]]:
                 unset = flagged(False), naming(False)
                 first = [*BASE, *SEASONS, THREE, SORT, SCOPED, *unset, declared(setting.latest)]
                 curated(store, dataset, first)
-            found.append(staged(store, kept[setting.latest], workers, setting, known))
+            stage = staged(store, kept[setting.latest], workers, setting, known)
+            found += [stage, replace(stage, write="edit")]
         for number, setting in enumerate(PUBLISHED):
             dataset = f"plantation{number}"
             world.publish(dataset, files())
@@ -484,14 +498,16 @@ def stages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[Stage]]:
 
 OWN = {
     "accept": {"accept-sides", "accept-serves", "count-on", "count-off"},
+    "edit": {"edit-sides", "edit-serves", "count-on", "count-off"},
     "publish": {"publish-sides", "publish-serves", "publish-count-on", "publish-count-off"},
 }
-"""The sentences of one write alone: what is before and after, who is served, and what else can bind
-where a count is declared on one side alone, of a draft the latest release's too (D275)."""
+"""The sentences of a write that another does not say: what is before and after, who is served, and
+what else can bind where a count is declared on one side alone, of a draft the latest release's
+too (D275)."""
 
 
 def words_of(write: Write) -> dict[str, str]:
-    others = {word for one in WRITES if one != write for word in OWN[one]}
+    others = {word for one in WRITES for word in OWN[one]} - OWN[write]
     return {word: sentence for word, sentence in WORDS.items() if word not in others}
 
 
@@ -691,7 +707,7 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
     },
 }
 """What each sentence says may be so, with checks that each hold at a stage where it is said, of an
-accept and of a publish where both say it."""
+accept, of an edit and of a publish where each says it."""
 
 
 @pytest.mark.parametrize(
@@ -718,6 +734,12 @@ SMALLEST = "smallest count besides 0 that may be shown (min_cell_count)"
 ALLOWED: dict[str, dict[str, str]] = {
     "accept-sides": {"The accept publishes nothing": "of publishing, as tested"},
     "accept-serves": {
+        "under no smaller min_cell_count than the latest published release's": "D275, as tested",
+        "Readers who do not ask for it": "who, not what",
+        "only if the session is published": "of publishing, as tested",
+    },
+    "edit-sides": {"The change publishes nothing": "of publishing, as tested"},
+    "edit-serves": {
         "under no smaller min_cell_count than the latest published release's": "D275, as tested",
         "Readers who do not ask for it": "who, not what",
         "only if the session is published": "of publishing, as tested",
@@ -768,6 +790,10 @@ REST = {
     "accept-sides": "Before is the draft as it is now, and after is the draft with this accepted. "
     "….",
     "accept-serves": "Once this is accepted, whoever asks for the draft is served by what holds "
+    "after, but …. … are served by it …. Releases that are published already go on serving what "
+    "they serve now.",
+    "edit-sides": "Before is the draft as it is now, and after is the draft with this change. ….",
+    "edit-serves": "Once this change is made, whoever asks for the draft is served by what holds "
     "after, but …. … are served by it …. Releases that are published already go on serving what "
     "they serve now.",
     "publish-sides": "Before is the latest published release, which the session was opened from. "

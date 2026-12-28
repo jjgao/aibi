@@ -3,17 +3,13 @@
  * (`result-support.tsx`), on the server's live answers and on bodies changed from them.
  */
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { RunOf } from "../../src/builder/Builder";
 import { FOR_INSPECTION } from "../../src/layout/Caveat";
 import { RESULT_WORDS, Result } from "../../src/result/Figures";
 import { VALUE_WORDS } from "../../src/result/Values";
 import { changed, type Json, LIVE, list, liveBody, object, ran, RUNS, shownOf, words } from "./result-support";
-
-// This file's cells render whole results under the suite's load (D435): its own time per cell, as a
-// row's test takes no options of its own (D427); the unit project's default stays 5 s.
-vi.setConfig({ testTimeout: 20_000 });
 
 /** The words of a list of segments, as the page shows them (each segment a text node of its own). */
 const segmentWords = (segments: unknown): string =>

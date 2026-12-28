@@ -10,20 +10,20 @@
  * its size, with where its values are to be had. The page reads the first page alone, since more than one is
  * over what one confirmation shows.
  *
- * A listing asked for before a write to the dataset ended says so before anything it lists. The publish of the
+ * Each entry leads to its descriptor as the draft holds it (`InDraft`, D481). A listing asked for before a write to the dataset ended says so before anything it lists. The publish of the
  * draft (`Publish.tsx`, D479) and the discard of the session (`Session.tsx`) stand at the end, where the changes have
  * been read.
  */
 import type { ReactElement } from "react";
 
 import { ChangesHere, isWhole, listsAll, Num, type ServerText } from "../api";
-import { type ReadAnswer, wordOf } from "../api/reads";
+import { type NamedDescriptor, type ReadAnswer, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
 import { keyOf } from "../layout/key";
 import { Behind } from "./Fate";
 import { Paged } from "./Paged";
-import { Evidence, Place } from "./Proposals";
+import { Evidence, InDraft, Place } from "./Proposals";
 import { Publish } from "./Publish";
 import { Discard } from "./Session";
 import { SAID } from "./Sure";
@@ -106,7 +106,7 @@ export function TombstoneOf({ title, tombstone }: { readonly title: typeof SIDES
 }
 
 /** One change. */
-function Changed({ value }: { readonly value: Change }): ReactElement {
+function Changed({ value, onDescriptor }: { readonly value: Change; readonly onDescriptor: (named: NamedDescriptor) => void }): ReactElement {
   const happened = wordOf(value.happened, "DraftChange.happened");
   return (
     <div className="entry change">
@@ -138,6 +138,7 @@ function Changed({ value }: { readonly value: Change }): ReactElement {
           <TombstoneOf title={SIDES.draftTombstone} tombstone={value.tombstone_after} />
         </>
       )}
+      <InDraft named={value} onDescriptor={onDescriptor} />
     </div>
   );
 }
@@ -161,7 +162,7 @@ function Tables({ title, tables }: { readonly title: "Tables whose cells differ:
 }
 
 /** What the draft changes, its publish, and the discard of its session. */
-export function Changes({ listing }: { readonly listing: Listing }): ReactElement {
+export function Changes({ listing, onDescriptor }: { readonly listing: Listing; readonly onDescriptor: (named: NamedDescriptor) => void }): ReactElement {
   const more = listing.next !== undefined;
   const all = listsAll(listing);
   return (
@@ -191,7 +192,7 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
         {listing.changes.length === 0 ? (
           <p className="state">{all ? WORDS.none : WORDS.noneHere}</p>
         ) : (
-          <Paged members={listing.changes} step={20} what={<>changes</>} each={(value) => <Changed value={value} />} end={more ? <p className="state">{WORDS.more}</p> : null} />
+          <Paged members={listing.changes} step={20} what={<>changes</>} each={(value) => <Changed value={value} onDescriptor={onDescriptor} />} end={more ? <p className="state">{WORDS.more}</p> : null} />
         )}
       </section>
       <section aria-label="what else differs">
@@ -216,6 +217,7 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
                 <p>
                   proposal <Num value={value.id} />
                 </p>
+                <InDraft named={value} onDescriptor={onDescriptor} />
               </div>
             )}
           />

@@ -530,6 +530,8 @@ describe("what is sent", () => {
     ]);
     // Of two that were done the last is told.
     expect(fates.live().map(({ operation, state }) => [operation, state.kind])).toEqual([["accept", "done"]]);
+    // The descriptor that its notice has a person look at is the proposal's own (D481).
+    expect(fates.live().map((fate) => ("descriptor" in fate ? readText(fate.descriptor) : null))).toEqual(["tab:trees"]);
   });
 
   it("an accept after another names the draft the first gave: the listing of its changes is one the page holds", async () => {

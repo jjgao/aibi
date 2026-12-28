@@ -22,6 +22,7 @@ import { leafCases, POSITIONS, SLOT_FILE, SLOTS } from "../gates/display-slots-c
 import { EXPORTS, invalidExports } from "../gates/display-slots-exports";
 import { CHECKED, CODES, ELEMENT_TYPE_AT_COMPONENT, FOUND, INVALID_CODES, SLOT_RUN, VALID_CODES } from "../gates/display-slots-run";
 import { LEAF_KINDS, TARGETS } from "../gates/display-slots-table";
+import { printedType } from "../gates/printed";
 
 /** The kit the predicate reads (the rule's own, as `create` builds it: the checker, the sink's predicate, and `ReactElement`). */
 function kitOf(): Kit {
@@ -57,8 +58,8 @@ const RECLASSED = [
   "X-ctx/X3", "J-jsx/J11", "A-lazy/A1", "A-lazy/A2", "A-lazy/A2b", "A-lazy/A3", "A-lazy/A4", "A-lazy/A5", "A-lazy/A6", "A-lazy/A7", "A-lazy/A8", "A-lazy/A9", "A-lazy-fn/Z10b", "Q-ctx/Q1", "Q-ctx/Q2", "C-tags/C3", "C-tags/C4",
 ];
 
-/** Everything the test reads, computed at collection: building the checker's programs and reading the corpus is the slow part, and a test has 5 s (the unit project's
- * default) while the other tests of the project run beside it. */
+/** Everything the test reads, computed at collection: building the checker's programs and reading the corpus is the slow part, and a test has 20 s (the unit project's
+ * limit) while the other tests of the project run beside it. */
 const FACTS = (() => {
   const kit = kitOf();
   const types = typesOf();
@@ -69,7 +70,7 @@ const FACTS = (() => {
       wronglyPredicated.push(`${id}: ${String(!target)}, not ${String(target)}`);
     }
   }
-  const returned = (id: string): readonly string[] => targetReturns(kit, types[TARGETS.findIndex((entry) => entry.id === id)] as ts.Type).map((type) => CHECKED.checker.typeToString(type));
+  const returned = (id: string): readonly string[] => targetReturns(kit, types[TARGETS.findIndex((entry) => entry.id === id)] as ts.Type).map((type) => printedType(CHECKED.checker, type));
   const classes: Record<string, number> = {};
   for (const { probe } of SLOT_RUN.outcomes) {
     classes[probe.expected] = (classes[probe.expected] ?? 0) + 1;

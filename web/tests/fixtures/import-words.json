@@ -1,0 +1,48 @@
+{
+  "dataset": {
+    "/label": {"confirm": {"imported": ["import-replaces", "import-label"], "own": ["import-keeps"]}},
+    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/name": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/description": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/domain_tags": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/citation": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/references": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/source": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
+    "/fields/license": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/fields/data_use": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
+    "/fields/disclosure": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
+    "/fields/packs": {"confirm": {"imported": ["import-keeps"], "own": ["import-keeps"]}},
+    "/extensions/giving/part": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}}
+  },
+  "table": {
+    "/label": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
+    "/definition": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}, "remove": {"imported": ["import-out"], "own": ["import-gives"]}},
+    "/fields/grain": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}, "remove": {"imported": ["import-out"], "own": ["import-gives"]}},
+    "/fields/role": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/primary_key": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/maps_to": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
+    "/fields/time_origin": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
+    "/fields/source": {"confirm": {"imported": ["import-follows"], "own": ["import-keeps"]}},
+    "/fields/withhold_under_k": {"confirm": {"imported": ["import-withholds"], "own": ["import-keeps"]}},
+    "/extensions/giving/part": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}}
+  },
+  "column": {
+    "/label": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
+    "/definition": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}, "remove": {"imported": ["import-out"], "own": ["import-gives"]}},
+    "/fields/datatype": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/units": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/range": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/permissible_values": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/missing_codes": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/identifier": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/concepts": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}, "remove": {"imported": ["import-out"], "own": ["import-gives"]}},
+    "/fields/maps_to": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/derived": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/list_syntax": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/completeness": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
+    "/fields/source": {"confirm": {"imported": ["import-follows"], "own": ["import-keeps"]}},
+    "/fields/absent": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/assumed": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/extensions/giving/part": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}}
+  }
+}

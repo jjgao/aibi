@@ -12,12 +12,16 @@
 import { act } from "react";
 import { describe, expect, it } from "vitest";
 
+import { readText } from "../../src/api/box";
 import { Changes, WORDS } from "../../src/operator/Changes";
 import { SAID } from "../../src/operator/Sure";
 import { HOSTILE, leafSweep } from "./injection";
 import { bare, boxed, press, reply, said, type Server, server } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { answers, change, curated, digest, type Listing, listingOf, readListing, readState } from "./session-support";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 async function listing(page: Server, over: Readonly<Record<string, unknown>>): Promise<Listing> {
   const given = answers(page);
@@ -31,8 +35,10 @@ describe("what the draft changes", () => {
   it("R103: every change is shown with both its sides, its entries and its tombstones, with what else differs and the proposals accepted, as a draft against the release it was opened from; and what is not there is said, a change too large by its size", async () => {
     expect.hasAssertions();
     const page = server();
+    const named: string[] = [];
     const shown = await render(
       <Changes
+        onDescriptor={({ descriptor }) => named.push(readText(descriptor))}
         listing={await listing(page, {
           changes: [
             change({ before: { value: { b: 1, a: "x" }, entry: curated({ status: "imported", by: "importer:aibi", inferred: { value: "guess" } }) }, after: { value: "Fruit trees", entry: curated({ evidence: undefined }) } }),
@@ -81,14 +87,24 @@ describe("what the draft changes", () => {
     }
     // Held by nobody here: nothing is offered.
     expect(section(shown, "discard")).toContain(bare("This page does not hold this session"));
-    expect(shown.container.querySelectorAll("button")).toHaveLength(0);
+    // Each entry leads to its descriptor, and to that one (D481); nothing else is here to press.
+    const buttons = [...shown.container.querySelectorAll("button")];
+    expect(buttons.map((button) => bare(button.textContent)).filter((name) => !/^Open.+inthedraft$/u.test(name))).toEqual([]);
+    expect(buttons).toHaveLength(shown.container.querySelectorAll(".change, .accepted-proposal").length);
+    for (const button of buttons) {
+      act(() => {
+        button.click();
+      });
+    }
+    expect(named).toEqual(["tab:trees", "tab:gone", "tab:trees", "tab:trees", "tab:trees", "tab:plots", "tab:trees", "tab:x"]);
+    expect(buttons.map((button) => bare(button.textContent))).toEqual(named.map((descriptor) => bare(`Open ${descriptor} in the draft`)));
     shown.unmount();
     page.end();
   });
 
   it("where the server has more pages it says so, with how many stand here of how many, and says none of a list only where it knows", async () => {
     const page = server();
-    const more = await render(<Changes listing={await listing(page, { total: 5_001, changes: [change(), change({ pointer: "/key" })], cells: undefined, statistics: undefined, next: { state: digest("c"), start: 2 } })} />);
+    const more = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { total: 5_001, changes: [change(), change({ pointer: "/key" })], cells: undefined, statistics: undefined, next: { state: digest("c"), start: 2 } })} />);
     const words = said(more.container);
     expect(words).toContain(bare(`${WORDS.more} This page shows 2 of 5001 changes.`));
     expect(words).toContain(bare("aibi changes orchard"));
@@ -97,12 +113,12 @@ describe("what the draft changes", () => {
     expect(section(more, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.noneHere}`));
     expect(section(more, "what else differs")).toContain(bare(`Tables whose cells differ: ${WORDS.notSent} Tables whose statistics differ: ${WORDS.notSent}`));
     more.unmount();
-    const none = await render(<Changes listing={await listing(page, { changes: [] })} />);
+    const none = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { changes: [] })} />);
     expect(section(none, "changes")).toBe(bare(`${WORDS.changes} ${WORDS.none}`));
     expect(section(none, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.none}`));
     expect(said(none.container)).toContain(bare(`Changes: 0. ${WORDS.all}`));
     none.unmount();
-    const first = await render(<Changes listing={await listing(page, { changes: [], total: 7, next: { state: digest("c"), start: 1 } })} />);
+    const first = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { changes: [], total: 7, next: { state: digest("c"), start: 1 } })} />);
     expect(section(first, "changes")).toBe(bare(`${WORDS.changes} ${WORDS.noneHere}`));
     first.unmount();
     page.end();
@@ -111,7 +127,7 @@ describe("what the draft changes", () => {
   it("where the server counts another number of changes than it listed, no list is said to be all of it", async () => {
     const page = server();
     for (const [listed, total] of [[2, 3], [2, 1], [0, 1], [1, 0]] as const) {
-      const shown = await render(<Changes listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
+      const shown = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
       const words = said(shown.container);
       expect(words, String(total)).toContain(bare(`${WORDS.differs} This page shows ${String(listed)} of ${String(total)} changes.`));
       expect(words, String(total)).toContain(bare("aibi changes orchard"));
@@ -128,7 +144,7 @@ describe("what the draft changes", () => {
     const page = server();
     const count = 45;
     const shown = await render(
-      <Changes listing={await listing(page, { changes: Array.from({ length: count }, (_, index) => change({ pointer: `/fields/f${String(index)}` })), accepted: Array.from({ length: count }, (_, index) => ({ id: index + 1, descriptor: "t", pointer: `/fields/a${String(index)}` })) })} />,
+      <Changes onDescriptor={() => undefined} listing={await listing(page, { changes: Array.from({ length: count }, (_, index) => change({ pointer: `/fields/f${String(index)}` })), accepted: Array.from({ length: count }, (_, index) => ({ id: index + 1, descriptor: "t", pointer: `/fields/a${String(index)}` })) })} />,
     );
     const pointers = (kind: string): string[] => [...shown.container.querySelectorAll(kind)].flatMap((one) => bare(one.textContent).match(/\/fields\/[af][0-9]+/u) ?? []);
     for (const [kind, letter, words] of [
@@ -140,7 +156,7 @@ describe("what the draft changes", () => {
       await press(shown.container, words);
       expect(pointers(kind)).toEqual(Array.from({ length: count }, (_, index) => `/fields/${letter}${String(index)}`));
     }
-    expect(shown.container.querySelectorAll("button")).toHaveLength(0);
+    expect([...shown.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith("Show"))).toHaveLength(0);
     act(() => {
       shown.unmount();
     });
@@ -157,7 +173,7 @@ describe("what the draft changes", () => {
     const answer = boxed("session_changes", JSON.stringify(listingOf({ changes: [change()], total: 1 })));
     const own = ["P", "DIV", "H3", "SECTION", "SPAN", "BUTTON"];
     const classes = ["status", "string", "word", "key", "number", "rest", "block", "command"];
-    const make = (value: Parameters<typeof Changes>[0]["listing"]): React.ReactElement => <Changes listing={value} />;
+    const make = (value: Parameters<typeof Changes>[0]["listing"]): React.ReactElement => <Changes onDescriptor={() => undefined} listing={value} />;
     expect((await leafSweep(answer, make, own, classes, HOSTILE)).problems).toEqual([]);
     const seen = new Set<string>();
     await leafSweep(answer, make, own, classes, [{ name: "a sentinel", text: "SENTINEL-7", raw: false }], (at, row, container) => {

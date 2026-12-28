@@ -295,6 +295,12 @@ export function isWhole(pointer: ServerText): boolean {
   return readText(pointer) === "";
 }
 
+/** Whether a pointer names a field that an edit can be of (§5.1, D245): the label, the definition, a field or an
+ * extension's. The other members of a descriptor have no curation entry. */
+export function isCurated(pointer: ServerText): boolean {
+  return /^\/(?:label|definition|fields\/[^/]+|extensions\/[^/]+\/[^/]+)$/u.test(readText(pointer));
+}
+
 /** Whether a text holds a line feed, which the visible form keeps: one that takes lines of its own. */
 export function holdsLineFeed(text: ServerText): boolean {
   return readText(text).includes("\n");

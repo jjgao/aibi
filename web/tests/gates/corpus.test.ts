@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { box, OPAQUE, type ServerNumber } from "../../src/api/box";
 import { Linter } from "./linter";
+import { printedType } from "./printed";
 import { check, nodeAfter, type Checked, WEB } from "./program";
 
 const eslint = new Linter({
@@ -248,7 +249,7 @@ describe("every launder route is refused", () => {
     }
     if (route.never !== undefined) {
       const node = nodeAfter(checked, file, route.never);
-      expect(checked.checker.typeToString(checked.checker.getTypeAtLocation(node))).toBe("never");
+      expect(printedType(checked.checker, checked.checker.getTypeAtLocation(node))).toBe("never");
       expect(checked.checker.getTypeAtLocation(node).flags & ts.TypeFlags.Never).not.toBe(0);
       refusals.push("never");
     }

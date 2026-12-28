@@ -12,9 +12,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { boxText } from "../../src/api/box";
+import { boxText, readText } from "../../src/api/box";
 import { Queue } from "../../src/operator/Queue";
-import { bare, boxed, press, QUEUE, queueJson, said } from "./operator-support";
+import { bare, boxed, press, QUEUE, queueJson, said, STATE } from "./operator-support";
 import { render } from "./render";
 
 const SECTIONS = ["fields", "undeclared", "proposals", "notes"] as const;
@@ -39,7 +39,7 @@ const FOLLOW = bare("More entries follow");
 const times = (text: string, part: string): number => text.split(part).length - 1;
 
 async function shown(json: string, asOf = false) {
-  const page = await render(<Queue answer={boxed("queue", json)} asOf={asOf} beside={null} onAccept={() => undefined} />);
+  const page = await render(<Queue onDescriptor={() => undefined} answer={boxed("queue", json)} asOf={asOf} beside={null} onAccept={() => undefined} />);
   const section = (name: (typeof SECTIONS)[number]): Element => {
     const found = page.container.querySelector(`section[aria-label="${LABELS[name]}"]`);
     if (found === null) {
@@ -125,7 +125,7 @@ describe("the curation queue", () => {
     }
     const answer = boxed("queue", queueJson({ fields: [field()] }));
     const strange = { ...answer, fields: answer.fields.map((one) => ({ ...one, status: boxText("Proposed") })) };
-    const page = await render(<Queue answer={strange} asOf={false} beside={null} onAccept={() => undefined} />);
+    const page = await render(<Queue onDescriptor={() => undefined} answer={strange} asOf={false} beside={null} onAccept={() => undefined} />);
     expect(said(page.container)).toContain(bare("status not known to this page: Proposed, by importer:x@1"));
     page.unmount();
   });
@@ -134,6 +134,48 @@ describe("the curation queue", () => {
     const { page, section } = await shown(queueJson({ undeclared: [ONE.undeclared, { descriptor: "visits", kind: "table", pointer: "/fields/grain" }] }));
     expect(said(section("undeclared"))).toBe(bare("Not declared coverage cov:visits.site_id: the coverage is not declared nobody declared this table visits: /fields/grain nobody declared this"));
     page.unmount();
+  });
+
+  it("leads from each entry that is of a descriptor to that one in the open session's draft, and from what is no descriptor, or beside no session, to none (D481)", async () => {
+    const fields = [field(), field({ descriptor: "rel:visits.site_id", pointer: "" })];
+    const undeclared = [ONE.undeclared, { descriptor: "visits", kind: "table", pointer: "/fields/grain" }];
+    const answer = boxed("queue", queueJson({ fields, undeclared, proposals: [proposal({ descriptor: "sites.name" })], notes: [ONE.notes] }));
+    const state = boxed("dataset_state", STATE);
+    for (const [beside, leads] of [
+      [state, ["sites", "rel:visits.site_id", "visits", "sites.name"]],
+      [{ ...state, session: null }, []],
+      ["pending", []],
+      [null, []],
+    ] as const) {
+      const led: unknown[][] = [];
+      const page = await render(<Queue onDescriptor={(session, { descriptor }) => led.push([session, readText(descriptor)])} answer={answer} asOf={false} beside={beside} onAccept={() => undefined} />);
+      for (const button of page.container.querySelectorAll("button")) {
+        if (/^Open .+ in the draft$/u.test(button.textContent)) {
+          button.click();
+        }
+      }
+      // The session is the state's own node, which the read of the descriptor is asked with.
+      expect(led).toEqual(leads.map((id) => [state.session, id]));
+      expect(led.every(([session]) => session === state.session)).toBe(true);
+      page.unmount();
+    }
+  });
+
+  it("says of a proposal of a whole descriptor that there may be none until it is accepted, and of no other; and names the descriptor whole on the way to it (D481)", async () => {
+    const adds = "This proposal is of a whole descriptor. If there is none with this id yet, the draft holds it only once the proposal is accepted.";
+    const id = `trees.${"d".repeat(3_000)}e`;
+    const beside = boxed("dataset_state", STATE);
+    for (const [over, wanted] of [
+      [{ pointer: "", value: { id } }, true],
+      [{ pointer: "", value: null, remove: true }, false],
+      [{ pointer: "", value: { id }, accepted_in_draft: true }, false],
+      [{ pointer: "/definition" }, false],
+    ] as const) {
+      const page = await render(<Queue onDescriptor={() => undefined} answer={boxed("queue", queueJson({ proposals: [proposal({ descriptor: id, ...over })] }))} asOf={false} beside={beside} onAccept={() => undefined} />);
+      expect(said(page.container).includes(bare(adds)), JSON.stringify(over).slice(0, 60)).toBe(wanted);
+      expect([...page.container.querySelectorAll("button")].map((button) => bare(button.textContent))).toContain(bare(`Open ${id} in the draft`));
+      page.unmount();
+    }
   });
 
   it("shows a proposal of the value the release holds in both places, and says that this can be", async () => {

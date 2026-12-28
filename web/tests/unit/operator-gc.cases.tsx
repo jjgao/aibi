@@ -21,7 +21,7 @@ import { fates } from "../../src/api/writes";
 import { WORDS } from "../../src/operator/Fate";
 import { WORDS as SESSION } from "../../src/operator/Session";
 import { ACTIONS } from "../../src/operator/Sure";
-import { buttons, CHANGES, clearFates, fixture, HANDLE, never, opened, press, PREVIEW, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
+import { buttons, CHANGES, clearFates, EDIT as EDITING, fixture, HANDLE, never, opened, press, PREVIEW, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -61,7 +61,8 @@ function parts(value: unknown, found = new Set<object>()): Set<object> {
 }
 
 /** The answers the screens of a page were given: what their `answer`, `state`, `listing`, `session`,
- * `value` and `label` props hold, a queue's and a proposal's, what an accept would change (`preview`), and a
+ * `value` and `label` props hold, a queue's and a proposal's, what an accept or an edit would change
+ * (`preview`), what a draft holds (`part`, `shown`, `field`), and a
  * prepared write (`prepared`) and what became of one (`fate`). */
 function answersOf(container: Element): object[] {
   const key = Object.keys(container).find((name) => name.startsWith("__reactContainer$"));
@@ -76,7 +77,7 @@ function answersOf(container: Element): object[] {
     visited.add(fiber);
     const props: unknown = Reflect.get(fiber, "memoizedProps");
     if (typeof props === "object" && props !== null && typeof Reflect.get(fiber, "type") === "function") {
-      for (const name of ["answer", "state", "listing", "session", "value", "label", "prepared", "fate", "preview", "queue", "beside", "proposal"]) {
+      for (const name of ["answer", "state", "listing", "session", "value", "label", "prepared", "fate", "preview", "queue", "beside", "proposal", "part", "shown", "field"]) {
         parts(Reflect.get(props, name), found);
       }
     }
@@ -130,6 +131,9 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Open sites"],
 };
 
+/** Which change of the draft a case sends: an accept, or an edit of one field. */
+let changing: "accept" | "edit" = "accept";
+
 /** What the server answers each write of dataset `d`, done: a take-over's names the fixture's own session. */
 function done(url: string): Response {
   if (url.endsWith("/take-over")) {
@@ -142,8 +146,8 @@ function done(url: string): Response {
     return reply(200, JSON.stringify({ dataset: "d", session: 9, base: release, draft: release, handle: HANDLE }));
   }
   if (url.endsWith("/session/change")) {
-    const { draft, edits_content } = JSON.parse(PREVIEW) as { draft: string; edits_content: string };
-    return reply(200, JSON.stringify({ dataset: "d", draft, accepted: [1], edits_content }));
+    const { draft, edits_content } = JSON.parse(changing === "accept" ? PREVIEW : EDITING) as { draft: string; edits_content: string };
+    return reply(200, JSON.stringify({ dataset: "d", draft, accepted: changing === "accept" ? [1] : [], edits_content }));
   }
   return reply(200, url.endsWith("/discard") ? '{"dataset":"d","outcome":"discarded"}' : '{"dataset":"d","proposal":1}');
 }
@@ -310,11 +314,11 @@ describe("what a lock leaves for the collector", () => {
     });
   }
 
-  /** What the fates say at last: a discard and an accept come after a take-over that is done, which stands until the end of
+  /** What the fates say at last: a discard, an accept and an edit come after a take-over that is done, which stands until the end of
    * another write of which something is known. */
   const lastly = (write: string, state: string): string => {
     const own = REJECTIONS[state]?.state;
-    const before = ["a discard", "an accept"].includes(write) && (own === undefined || own === "out" || own === "unknown") ? ["done"] : [];
+    const before = ["a discard", "an accept", "an edit"].includes(write) && (own === undefined || own === "out" || own === "unknown") ? ["done"] : [];
     return [...before, ...(own === undefined ? [] : [own])].join();
   };
   // A session's writes (D465, D467): the confirmations hold the state's session or its latest release, every
@@ -325,9 +329,11 @@ describe("what a lock leaves for the collector", () => {
     ["a discard", "/discard", [TAKE, ACTIONS.take_over.send, "Read again", SESSION.changes, DISCARD, ACTIONS.discard.send], ["H2", "H3", "H2", "H2", "H2", "H3", "H2"]],
     ["an opening", "/session/open", [OPEN, ACTIONS.open.send], ["H2", "H3", "H2"]],
     ["an accept", "/session/change", [TAKE, ACTIONS.take_over.send, "Read again", "Queue", "Accept proposal 1…", ACTIONS.accept.send], ["H2", "H3", "H2", "H2", "H2", "H2", "H2"]],
+    ["an edit", "/session/change", [TAKE, ACTIONS.take_over.send, "Read again", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition…", ACTIONS.confirm.send], ["H2", "H3", "H2", "H2", "H2", "H2", "H2", "H2", "H2"]],
   ] as const) {
     for (const state of [ASKED, ...Object.keys(REJECTIONS)]) {
       it(`${write} ${state}: nothing of it is held`, async () => {
+        changing = write === "an edit" ? "edit" : "accept";
         const { taken, left, focused, elementsLeft, reached } = await locked("dataset", false, () => undefined, [state, to, ...(state === ASKED ? ways.slice(0, -1) : ways)]);
         // The case is of the state that it names: the last way sends this write.
         expect(reached.at(-1)).toBe(lastly(write, state));

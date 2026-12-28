@@ -529,16 +529,17 @@ const NUMBER_SYNTAX = [
 ];
 
 const SEAM =
-  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the ten modules' that offer, confirm and tell a write (D464, D465, D467, D474, D479).";
+  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the eleven modules' that offer, confirm and tell a write (D464, D465, D467, D474, D479, D481).";
 
 /** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
- * offers a rejection, one an opening, one a take-over and a discard, one a publish, one an accept, one an import (D474), one confirms and sends, three
+ * offers a rejection, one an opening, one a take-over and a discard, one a publish, one an accept, one an edit of a field (D481), one an import (D474), one confirms and sends, three
  * tell what became of it.
  * @type {readonly { readonly file: string, readonly names: string[] }[]} */
 const WRITERS = [
   { file: "src/operator/Reject.tsx", names: ["prepareReject", "NotOffered", "Prepared"] },
   { file: "src/operator/Open.tsx", names: ["prepareOpen", "NotOffered", "Prepared"] },
   { file: "src/operator/Accept.tsx", names: ["prepareAccept", "NotOffered", "Prepared"] },
+  { file: "src/operator/Edits.tsx", names: ["prepareEdit", "NotOffered", "Prepared"] },
   { file: "src/operator/Session.tsx", names: ["prepareDiscard", "prepareTakeOver", "NotOffered", "Prepared"] },
   { file: "src/operator/Publish.tsx", names: ["changesNothing", "preparePublish", "NotOffered", "Prepared"] },
   { file: "src/operator/Import.tsx", names: ["prepareImport", "NotOffered", "Prepared", "Published"] },
@@ -591,7 +592,8 @@ const API_INTERNALS = [
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's flows' alone (D425)." },
   { module: "provenance", names: ["digestAt", "askedAt"], owners: ["src/api/curator.ts"], message: "digestAt, a request's digest from a node of an answer, and askedAt, the dataset and the turn a node was asked for in, are curator.ts's alone (D425, D465)." },
   { module: "provenance", names: ["uploadAt"], owners: ["src/api/curator.ts"], message: "uploadAt, the name of an upload from the answer that gave it, is curator.ts's alone: an import is sent of nothing else (D473)." },
-  { module: "provenance", names: ["descriptorAt"], owners: ["src/api/curator.ts"], message: "descriptorAt, a descriptor's id from the list of what a draft holds, is curator.ts's alone: a descriptor is asked for by the list that named it (D480)." },
+  { module: "provenance", names: ["descriptorAt"], owners: ["src/api/curator.ts"], message: "descriptorAt, a descriptor's id from the answer that named it, is curator.ts's alone: a descriptor is asked for by what named it (D480, D481)." },
+  { module: "provenance", names: ["pointerAt"], owners: ["src/api/curator.ts"], message: "pointerAt, a field's pointer from the descriptor a draft holds, is curator.ts's alone: an edit is of a field that an answer gave (D481)." },
   {
     module: "provenance",
     names: ["extensionOf"],
@@ -736,6 +738,12 @@ const API_INTERNALS = [
     names: ["memberIn"],
     owners: ["src/api/reads.ts"],
     message: "memberIn, the word of a closed list a text is, is kindOf's and reads.ts's wordOf's alone: a screen names a generated vocabulary, never a list of its own (D462).",
+  },
+  {
+    module: "text",
+    names: ["isCurated"],
+    owners: ["src/api/reads.ts"],
+    message: "isCurated, whether a pointer is of a field that an edit can be of, is reads.ts's alone: editsOf asks it (D481).",
   },
   {
     module: "link",

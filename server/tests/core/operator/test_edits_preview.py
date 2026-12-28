@@ -630,6 +630,19 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
             texts.append(text)
 
 
+def test_edits_say_what_is_compared_and_who_is_served_and_an_accept_does_not_here() -> None:
+    """The sentences of an edit (D481) stand in what ``--preview`` prints, each once and whole."""
+    moved = {"disclosure": OTHERWISE["disclosure"][0]}
+    edits, accept = AN_EDITS_PREVIEW.model_copy(update=moved), A_PREVIEW.model_copy(update=moved)
+    of_edits = cli._edits_preview(edits, [])  # pyright: ignore[reportPrivateUsage]
+    of_accept = cli._preview(accept)  # pyright: ignore[reportPrivateUsage]
+    for word in ("edit-sides", "edit-serves"):
+        line = f"  {cli._DISCLOSED[word]}"  # pyright: ignore[reportPrivateUsage]
+        assert (of_edits.count(line), of_accept.count(line)) == (1, 0), word
+    kept = f"  {cli._DISCLOSED['published-keep']}"  # pyright: ignore[reportPrivateUsage]
+    assert (of_edits.count(kept), of_accept.count(kept)) == (0, 1)
+
+
 def test_the_name_of_the_edits_is_the_change_s_own(server: Server, opened: Json) -> None:
     shown = preview(server, opened, {**LABEL, "evidence": None}).json()
     assert shown["edits"] == [LABEL]
