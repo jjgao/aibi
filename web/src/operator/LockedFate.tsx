@@ -43,6 +43,24 @@ export const TOLD = {
     "not-made": "An accept of a proposal was not made: the server refused this page's request before it did anything.",
     unsent: "An accept of a proposal was not sent: this page locked first.",
   },
+  confirm: {
+    interrupted: "A confirmation of a field was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you confirmed it in is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and this confirmation can no longer be made. Another session can be open there: this notice is no reason to take that one over.",
+    unknown: "Nothing is known of a confirmation of a field sent before this page locked: after unlocking, read the dataset again. If the session you confirmed it in is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and this confirmation can no longer be made. Another session can be open there: this notice is no reason to take that one over.",
+    done: "A confirmation of a field sent before this page locked was made: it went into the draft. The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+    refused: "The server refused a confirmation of a field sent before this page locked, so it was not made and the draft was left as it was.",
+    gone: "The server refused a confirmation of a field sent before this page locked, so it was not made: the session or its draft was no longer the one this page showed, or no session was open.",
+    "not-made": "A confirmation of a field was not made: the server refused this page's request before it did anything.",
+    unsent: "A confirmation of a field was not sent: this page locked first.",
+  },
+  remove: {
+    interrupted: "A removal of a field was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you removed it in is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and this removal can no longer be made. Another session can be open there: this notice is no reason to take that one over.",
+    unknown: "Nothing is known of a removal of a field sent before this page locked: after unlocking, read the dataset again. If the session you removed it in is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and this removal can no longer be made. Another session can be open there: this notice is no reason to take that one over.",
+    done: "A removal of a field sent before this page locked was made: it went into the draft. The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+    refused: "The server refused a removal of a field sent before this page locked, so it was not made and the draft was left as it was.",
+    gone: "The server refused a removal of a field sent before this page locked, so it was not made: the session or its draft was no longer the one this page showed, or no session was open.",
+    "not-made": "A removal of a field was not made: the server refused this page's request before it did anything.",
+    unsent: "A removal of a field was not sent: this page locked first.",
+  },
   publish: {
     interrupted:
       "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again, and look at its releases first, whether or not a session is open. A new one may be this publish's or another operator's: if it holds your changes, the draft was published. If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",

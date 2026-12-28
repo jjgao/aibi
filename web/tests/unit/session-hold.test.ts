@@ -6,8 +6,9 @@
  * of its era and of the instant it was asked for. A hold is one session at one draft, given by a take-over or an
  * opening that was done, and moved on by an accept that was; `STEPS` is everything that can happen: each of
  * those, a discard and a publish with each way one can end, a state, a listing and a preview of an accept read at once, or
- * a state asked for now and answered later, a state that shows another draft, another session or none, a change
- * of the draft by a write of this page, a lock and an unlock.
+ * a state asked for now and answered later, a state that shows another draft, another session or none, an edit
+ * of the draft by this page, of an answer read for it, with each way it can end (D481), a lock and an unlock. A listing
+ * asked for by a state of before a write is of the draft held, where the session is.
  *
  * **Every order of `TAKING`, to length 6, from three starts** (nothing held; another's session shown and
  * nothing held; a session held with a fresh listing), **and of `OPENING`, to length 6, from two** (nothing
@@ -24,12 +25,14 @@
  * reading stamped as it is answered and not as it is asked for; `behind` for a reading of an earlier era; a
  * node sent twice; a take-over, a discard, a publish, an opening or an accept sent from a reading of before a write; an
  * opening beside an open session; an accept from a preview at another draft; a hold left at its draft by an
- * accept, or moved by one refused or unknown; a preview asked for with nothing held.
+ * accept or an edit, or moved by one refused or unknown; a preview asked for with nothing held; a state of before a write
+ * read at the draft it shows, or of another session's at the draft held.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
+import { CONFIRM, editedJson, editOf, EDITS } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -81,26 +84,30 @@ const isBehind = (model: Model, reading: Reading): boolean => !model.locked && r
 const isHeld = (model: Model, reading: Reading): boolean =>
   reading.era === model.era && reading.shows !== null && model.hold !== null && reading.shows.session === model.hold.session && reading.shows.draft === model.hold.draft;
 
+/** The draft a state's session is read at: the one it shows, or, of a reading of before a write, of the session held, the
+ * one the hold has now (D481). */
+const draftOf = (model: Model, reading: Reading): string => (model.hold !== null && reading.shows?.session === model.hold.session && isBehind(model, reading) ? model.hold.draft : (reading.shows?.draft ?? ""));
+
 /** How a write can end: the server's answer, and what the page is told. */
 const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET_BUSY: "refused", restarted: "unknown", unknown: "unknown", unanswered: "unknown" } as const;
 type End = keyof typeof ENDS;
 
 type Step =
-  | { readonly step: "take-over" | "discard" | "publish" | "open" | "accept"; readonly end: End }
+  | { readonly step: "take-over" | "discard" | "publish" | "open" | "accept" | "change"; readonly end: End }
   | { readonly step: "state"; readonly shows: keyof typeof SHOWN }
-  | { readonly step: "ask" | "arrive" | "listing" | "preview" | "change" | "lock" | "unlock" };
+  | { readonly step: "ask" | "arrive" | "listing" | "preview" | "lock" | "unlock" };
 
 const ending = (...steps: readonly Extract<Step, { readonly end: End }>["step"][]): readonly Step[] => steps.flatMap((step) => (Object.keys(ENDS) as End[]).map((end) => ({ step, end })));
 const TAKING: readonly Step[] = [
-  ...ending("take-over", "discard", "publish"),
+  ...ending("take-over", "discard", "publish", "change"),
   ...(["same", "other draft", "other session", "none"] as const).map((shows) => ({ step: "state" as const, shows })),
-  ...(["ask", "arrive", "listing", "change", "lock", "unlock"] as const).map((step) => ({ step })),
+  ...(["ask", "arrive", "listing", "lock", "unlock"] as const).map((step) => ({ step })),
 ];
 const OPENING: readonly Step[] = [
-  ...ending("open", "accept"),
+  ...ending("open", "accept", "change"),
   { step: "take-over", end: "done" },
   ...(["same", "none", "opened"] as const).map((shows) => ({ step: "state" as const, shows })),
-  ...(["preview", "change", "lock", "unlock"] as const).map((step) => ({ step })),
+  ...(["preview", "lock", "unlock"] as const).map((step) => ({ step })),
 ];
 const STEPS: readonly Step[] = [...new Map([...TAKING, ...OPENING, { step: "state", shows: "accepted" } as const].map((step) => [JSON.stringify(step), step])).values()];
 
@@ -133,10 +140,18 @@ function told(model: Model, step: Step): Told {
     case "arrive":
       return model.late === null ? none : quiet({ state: model.late, late: null });
     case "listing":
-      return model.locked || model.state === null || model.state.shows === null || model.state.era !== model.era ? none : quiet({ listing: fresh(model.state.shows) });
-    case "change":
-      // Of this page's own hold: it moves its draft on, and nothing is asked of a node.
-      return model.locked || model.hold === null ? none : { model: { ...model, now: model.now + 1, hold: { ...model.hold, draft: digest("d") } }, outcome: "answer", sent: [{ to: "change", body: { handle: model.hold.handle, expected: model.hold.draft } }] };
+      return model.locked || model.state === null || model.state.shows === null || model.state.era !== model.era ? none : quiet({ listing: fresh({ ...model.state.shows, draft: draftOf(model, model.state) }) });
+    case "change": {
+      // An edit of a field, of what it would change, read now at the hold's own draft (D481): it moves that draft on, and
+      // a hold it lost, or of which nothing is known, is dropped.
+      if (model.locked || model.hold === null) {
+        return none;
+      }
+      const { end } = step;
+      const lost = ENDS[end] === "unknown" || end === "CONFLICT" || end === "NO_SESSION";
+      const hold = lost ? null : { ...model.hold, draft: end === "done" ? digest("d") : model.hold.draft };
+      return { model: { ...model, now: model.now + 1, hold }, outcome: ENDS[end], sent: [{ to: "change", body: { handle: model.hold.handle, expected: model.hold.draft, state: EDITS, edits_content: EDITS, edits: [CONFIRM] } }] };
+    }
     case "preview":
       // Of a proposal of a queue read now: asked in the session held, at its draft, whatever any state shows.
       return model.locked ? none : model.hold === null ? quiet({}, "invalid session") : quiet({ preview: fresh({ session: model.hold.session, draft: model.hold.draft }) });
@@ -239,18 +254,15 @@ class Run {
   private given = 0;
   private sent: Sent[] = [];
 
-  private answer(over: Readonly<Record<string, () => Response | Promise<Response>>>): void {
+  private answer(over: Readonly<Record<string, (url: string) => Response | Promise<Response>>>): void {
     server = (url, body) => {
       const to = url.endsWith("/take-over") ? "take-over" : url.endsWith("/discard") ? "discard" : url.endsWith("/publish") ? "publish" : url.endsWith("/change") ? "change" : url.endsWith("/open") ? "open" : null;
       if (to !== null && body !== null) {
         const given = JSON.parse(body) as Record<string, unknown>;
-        if ("edits" in given && !("edits_content" in given)) {
-          delete given["edits"];
-        }
         this.sent.push({ to, body: typeof given["handle"] === "string" ? { ...given, handle: Number(given["handle"].slice(4)) } : given });
       }
       const name = to ?? (url.endsWith("/csrf") ? "csrf" : url.includes("/session/changes") ? "listing" : url.includes("/session/proposals/") ? "preview" : url.endsWith("/queue") ? "queue" : "state");
-      return over[name]?.() ?? (name === "csrf" ? reply(200, { csrf: CSRF }) : reply(500, {}));
+      return over[name]?.(url) ?? (name === "csrf" ? reply(200, { csrf: CSRF }) : reply(500, {}));
     };
   }
 
@@ -303,16 +315,11 @@ class Run {
         return "ok";
       }
       case "listing": {
-        const shown = this.shown;
-        this.listed = shown;
-        this.answer({ listing: () => reply(200, { dataset: "orchard", ...shown, base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] }) });
+        // The server lists the draft it is asked for.
+        this.answer({ listing: (url) => reply(200, { dataset: "orchard", ...(this.listed = this.shown === null ? null : { session: this.shown.session, draft: decodeURIComponent(url.split("?draft=")[1] ?? "") }), base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] }) });
         this.listing = Run.read(await this.client.changes(this.state));
         return "ok";
       }
-      case "change":
-        this.answer({ change: () => reply(200, { dataset: "orchard", session: 3, draft: digest("d") }) });
-        this.mine = this.mine === null ? null : { ...this.mine, draft: digest("d") };
-        return (await this.client.change("orchard", [{ op: "remove_descriptor", descriptor: "t" }])).kind;
       case "preview": {
         this.answer({
           queue: () => reply(200, QUEUE),
@@ -329,10 +336,16 @@ class Run {
       case "take-over":
       case "open":
       case "accept":
+      case "change":
       case "publish":
       case "discard": {
         const { end } = step;
+        const asked = step.step === "change" && this.mine !== null ? await editOf(this.client, "orchard", { ...this.mine, base: BASE }) : null;
         const done = (): Response => {
+          if (step.step === "change") {
+            this.mine = this.mine === null ? null : { ...this.mine, draft: digest("d") };
+            return reply(200, editedJson("orchard", digest("d")));
+          }
           if (step.step === "discard") {
             return reply(200, { dataset: "orchard", outcome: "discarded" });
           }
@@ -347,9 +360,9 @@ class Run {
           return reply(200, { dataset: "orchard", ...this.mine, base: BASE, handle: handleOf((this.given += 1)) });
         };
         const given = (): Response | Promise<Response> => (end === "done" ? done() : end === "unanswered" ? Promise.reject(new TypeError("lost")) : end === "unknown" ? reply(503, {}) : end === "restarted" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
-        this.answer({ "take-over": given, discard: given, publish: given, open: given, ...(step.step === "accept" ? { change: given } : {}), ...(end === "restarted" ? { csrf: () => reply(500, {}) } : {}) });
+        this.answer({ "take-over": given, discard: given, publish: given, open: given, ...(step.step === "accept" || step.step === "change" ? { change: given } : {}), ...(end === "restarted" ? { csrf: () => reply(500, {}) } : {}) });
         const { client } = this;
-        const found = await { discard: () => client.discard(this.listing), publish: () => client.publish(this.listing), "take-over": () => client.takeOver(this.state), open: () => client.open(this.root), accept: () => client.acceptProposal(this.preview) }[step.step]();
+        const found = await { discard: () => client.discard(this.listing), publish: () => client.publish(this.listing), "take-over": () => client.takeOver(this.state), open: () => client.open(this.root), accept: () => client.acceptProposal(this.preview), change: () => client.change(asked) }[step.step]();
         return found.kind === "unsent" ? `unsent ${found.why}` : found.kind;
       }
     }
@@ -391,9 +404,9 @@ const STARTS: Readonly<Record<string, readonly Step[]>> = {
 };
 const HOLDING: readonly Step[] = [{ step: "state", shows: "same" }, { step: "take-over", end: "done" }, { step: "preview" }];
 const ORDERS: readonly (readonly [name: string, start: readonly Step[], steps: readonly Step[], outcomes: readonly string[]])[] = [
-  ...Object.entries(STARTS).map(([name, start]) => [`a take-over, a discard and a publish, from ${name}`, start, TAKING, ["answer", "done", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
+  ...Object.entries(STARTS).map(([name, start]) => [`a take-over, a discard and a publish, from ${name}`, start, TAKING, ["done", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
   ...([["nothing held", []], ["a session held, with a fresh preview", HOLDING]] as const).map(
-    ([name, start]) => [`an opening and an accept, from ${name}`, start, OPENING, ["answer", "done", "invalid session", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent session", "unsent spent", "unsent stale"]] as const,
+    ([name, start]) => [`an opening and an accept, from ${name}`, start, OPENING, ["done", "invalid session", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent session", "unsent spent", "unsent stale"]] as const,
   ),
 ];
 

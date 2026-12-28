@@ -8,7 +8,7 @@
  *   names what the write was of equal to what was shown and sent: the dataset the request named, and of the
  *   node it was sent from a rejection's `proposal`, a take-over's `session`, `base` and `draft`, an opening's
  *   release, which is the new session's `base` and its `draft` alike, and of an accept the one proposal
- *   `accepted` and what names its edits; and of a publish the session of its listing and a `manifest` that is the
+ *   `accepted` and what names its edits; of an edit no proposal `accepted` and what names it (D481); and of a publish the session of its listing and a `manifest` that is the
  *   listing's `draft`, so that a release it did not show is never told as the one it published (D479). A number is compared by `sameId`, which gives a boolean and no digit.
  *   An upload's names the dataset, a name of the extension it was sent with, and as many bytes as the file has
  *   (`isCountOf`, a boolean too). **Of an import only the dataset, the shape and a manifest's form can be held:** its answer names
@@ -40,12 +40,12 @@ import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
 const HANDLE_FORM = /^ses_[A-Za-z0-9_-]{43}$/u;
 
 /** A write a screen can send, by its operation in the document; `accept`, the `change` that accepts one
- * proposal; `import_dataset`, an import with the upload before it, which is no write of its own (D473). */
-export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "upload"> | "accept" | "open" | "take_over";
+ * proposal; `confirm` and `remove`, the `change` by that one edit (D481); `import_dataset`, an import with the upload before it, which is no write of its own (D473). */
+export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "upload"> | "accept" | "confirm" | "remove" | "open" | "take_over";
 
 /** A write as it was sent: its operation, the dataset its route named, and the decoded node it was sent
  * from (a proposal, a dataset state's session or its latest release, a listing of a draft's changes, a preview
- * of an accept, the answer to an import's upload); of an upload, the extension and the size of its file. */
+ * of an accept or an edit, the answer to an import's upload); of an upload, the extension and the size of its file. */
 export type Written =
   | { readonly operation: WriteOperation; readonly dataset: string; readonly node: JsonOut }
   | { readonly operation: "upload"; readonly dataset: string; readonly extension: string; readonly size: number };
@@ -105,12 +105,13 @@ function sameMember(body: JsonOut, node: JsonOut, key: string): boolean {
   return typeof found === "string" && found === member(node, key);
 }
 
-/** Whether a change's answer says that it accepted the one proposal its node is a preview of, by the edits that
- * the node names. */
-function accepted(body: JsonOut, node: JsonOut): boolean {
+/** Whether a change's answer says that it is of the edits its node names, a preview of them, and that it accepted the one
+ * proposal that the preview is of, or, of an edit, none. */
+function changed(body: JsonOut, node: JsonOut, accepts: boolean): boolean {
   const listed = member(body, "accepted");
   const draft = member(body, "draft");
-  return isList(listed) && listed.length === 1 && sameId(member(member(node, "proposal"), "id"), listed[0] ?? null) && sameMember(body, node, "edits_content") && typeof draft === "string" && DIGEST_FORM.test(draft);
+  const same = isList(listed) && (accepts ? listed.length === 1 && sameId(member(member(node, "proposal"), "id"), listed[0] ?? null) : listed.length === 0);
+  return same && sameMember(body, node, "edits_content") && typeof draft === "string" && DIGEST_FORM.test(draft);
 }
 
 /** The seam's unchecked step, as `typed.ts`'s: the walked value as the answer's `Boxed` type. */
@@ -166,7 +167,8 @@ function says(write: Written, status: number, body: JsonOut): boolean {
     const release = member(node, "manifest");
     return status === 200 && holdOf(body) !== null && typeof release === "string" && member(body, "base") === release && member(body, "draft") === release;
   }
-  const own = OPERATOR_WRITES[operation === "accept" ? "change" : operation];
+  const changes = operation === "accept" || operation === "confirm" || operation === "remove";
+  const own = OPERATOR_WRITES[changes ? "change" : operation];
   if (status !== own.status || !walkWith({ shapes: OPERATOR_SHAPES }, own.component, body).ok) {
     return false;
   }
@@ -175,7 +177,7 @@ function says(write: Written, status: number, body: JsonOut): boolean {
     return sameId(member(body, "session"), member(node, "session")) && typeof manifest === "string" && manifest === member(node, "draft");
   }
   // The walk holds a discard's `outcome` to its one word.
-  return operation === "discard" || (operation === "accept" ? accepted(body, node) : sameId(member(body, "proposal"), member(node, "id")));
+  return operation === "discard" || (changes ? changed(body, node, operation === "accept") : sameId(member(body, "proposal"), member(node, "id")));
 }
 
 /** The one refusal at 5xx that the server gives an import before anything of it begins, and never later (D473, D266):

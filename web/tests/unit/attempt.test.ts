@@ -46,6 +46,7 @@ interface Request {
   readonly url: string;
   readonly method: string;
   readonly attempt: string | null;
+  readonly body: string;
 }
 
 let requests: Request[] = [];
@@ -55,7 +56,7 @@ beforeEach(() => {
   requests = [];
   answer = done;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit): Promise<Response> => {
-    const request = { url, method: init?.method ?? "GET", attempt: new Headers(init?.headers).get("aibi-attempt") };
+    const request = { url, method: init?.method ?? "GET", attempt: new Headers(init?.headers).get("aibi-attempt"), body: typeof init?.body === "string" ? init.body : "" };
     requests.push(request);
     return Promise.resolve(answer(request));
   });
@@ -73,7 +74,7 @@ function done(request: Request): Response {
     case "POST /operator/datasets/d/session/open":
       return json(200, { dataset: "d", session: 7, base: MANIFEST, draft: MANIFEST, handle: HANDLE });
     case "POST /operator/datasets/d/session/change":
-      return json(200, { dataset: "d", draft: DRAFT_2, accepted: [4], edits_content: MANIFEST });
+      return json(200, { dataset: "d", draft: DRAFT_2, accepted: request.body.includes('"accept"') ? [4] : [], edits_content: MANIFEST });
     case `GET /operator/datasets/d/session/proposals/4?draft=${encodeURIComponent(DRAFT)}`:
       return text(200, PREVIEW);
     case "POST /operator/datasets/d/session/publish":
@@ -89,7 +90,9 @@ function done(request: Request): Response {
     case `GET /operator/datasets/d/session/descriptors?draft=${encodeURIComponent(DRAFT)}`:
       return json(200, { dataset: "d", session: 7, draft: DRAFT, total: 1, descriptors: [{ descriptor: "t", kind: "table", label: "T" }] });
     case `GET /operator/datasets/d/session/descriptors/t?draft=${encodeURIComponent(DRAFT)}`:
-      return json(200, { dataset: "d", session: 7, draft: DRAFT, descriptor: "t", kind: "table", fields: [] });
+      return json(200, { dataset: "d", session: 7, draft: DRAFT, descriptor: "t", kind: "table", fields: [{ pointer: "/label", held: { value: "T" } }] });
+    case "POST /operator/datasets/d/session/preview":
+      return json(200, { dataset: "d", session: 7, draft: DRAFT, state: DRAFT_2, edits: [{ op: "confirm", descriptor: "t", pointers: ["/label"] }], edits_content: MANIFEST, changes: [] });
     case "GET /operator/datasets/d/queue":
     case "GET /operator/datasets/d/queue?release=2":
       return text(200, QUEUE);
@@ -123,6 +126,17 @@ interface Write {
 
 const state = async (client: Curator): Promise<JsonOut> => pick(await client.dataset("d"));
 
+/** What confirming the label of the draft's one descriptor would change. */
+async function previewEdit(client: Curator): Promise<Outcome> {
+  const shown = await descriptor(client);
+  return client.previewEdit("confirm", pick(shown), pick(shown, "fields", 0));
+}
+
+async function descriptor(client: Curator): Promise<Outcome> {
+  const session = pick(await client.dataset("d"), "session");
+  return client.descriptor(session, pick(await client.descriptors(session, null), "descriptors", 0));
+}
+
 /** Every member that writes. */
 const WRITES: Readonly<Record<string, Write>> = {
   open: { prepare: (client) => stateOf(client, "d", MANIFEST), run: (client, node) => client.open(node) },
@@ -130,7 +144,7 @@ const WRITES: Readonly<Record<string, Write>> = {
   discard: { prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))), run: (client, node) => client.discard(node) },
   acceptProposal: { prepare: async (client) => pick(await client.preview(pick(await client.queue("d"), "proposals", 0))), run: (client, node) => client.acceptProposal(node) },
   rejectProposal: { prepare: async (client) => pick(await client.queue("d"), "proposals", 0), run: (client, node) => client.rejectProposal(node) },
-  change: { prepare: state, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
+  change: { prepare: async (client) => pick(await previewEdit(client)), run: (client, node) => client.change(node) },
   publish: { prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))), run: (client, node) => client.publish(node) },
   withdraw: { prepare: state, run: (client) => client.withdraw("d", MANIFEST) },
   importUploaded: { prepare: async (client) => (await upload(client)).uploaded, run: (client, node) => client.importUploaded(node) },
@@ -153,10 +167,8 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   changes: async (client) => client.changes(pick(await client.dataset("d"), "session")),
   preview: async (client) => client.preview(pick(await client.queue("d"), "proposals", 0)),
   descriptors: async (client) => client.descriptors(pick(await client.dataset("d"), "session"), null),
-  descriptor: async (client) => {
-    const session = pick(await client.dataset("d"), "session");
-    return client.descriptor(session, pick(await client.descriptors(session, null), "descriptors", 0));
-  },
+  descriptor,
+  previewEdit,
 };
 const QUIET = ["refuses", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
 
@@ -222,7 +234,10 @@ describe("a write that may have arrived more than once (D477)", () => {
     for (const [name, read] of Object.entries(READS)) {
       requests = [];
       expect((await read(client)).kind, name).toBe("answer");
-      expect(requests.every(({ method, attempt }) => method === "GET" && attempt === null), name).toBe(true);
+      // One read carries a body, so it is a POST, which the server wants an attempt's id of as of every other (D471, D477).
+      const posted = requests.filter(({ method }) => method !== "GET").map(({ method, url, attempt }) => [method, url, /^[A-Za-z0-9_-]{43}$/u.test(attempt ?? "")]);
+      expect(posted, name).toEqual(name === "previewEdit" ? [["POST", "/operator/datasets/d/session/preview", true]] : []);
+      expect(requests.every(({ method, attempt }) => method !== "GET" || attempt === null), name).toBe(true);
     }
   });
 
@@ -269,7 +284,7 @@ describe("a write that may have arrived more than once (D477)", () => {
       }
       expect(requests.filter(({ method }) => method === "GET").every(({ attempt }) => attempt === null), way).toBe(true);
     }
-    expect([...told].sort()).toEqual(["change", "withdraw"].includes(name) ? ["done", "locked", "refused", "unknown"] : ["done", "not-made", "refused", "unknown"]);
+    expect([...told].sort()).toEqual(name === "withdraw" ? ["done", "locked", "refused", "unknown"] : ["done", "not-made", "refused", "unknown"]);
     // No id was used twice: not for a resend, and not by two pages.
     expect(new Set(ids).size).toBe(ids.length);
   });

@@ -1,9 +1,9 @@
 /**
- * The operator screens' write seam (D464, D465, D467, D473, D479), beside `reads.ts`: what a write would do, made to be shown
+ * The operator screens' write seam (D464, D465, D467, D473, D479, D481), beside `reads.ts`: what a write would do, made to be shown
  * whole before it is sent (`prepareReject`, `prepareOpen`, `prepareTakeOver`, `prepareDiscard`, `preparePublish`,
- * `prepareAccept` and `prepareImport`),
+ * `prepareAccept`, `prepareEdit` and `prepareImport`),
  * the one way to send it (`sendPrepared`), and what became of every write this tab sent (`fates`). Its importers
- * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Publish.tsx`, `Accept.tsx`),
+ * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Publish.tsx`, `Accept.tsx`, `Edits.tsx`),
  * the one that confirms it (`Sure.tsx`) and the two that tell its fate (`Fate.tsx`, `LockedFate.tsx`), each of its
  * own names alone (a lint row, the import-graph test). It gives no client, no raw part of an answer and no
  * number's or text's own characters.
@@ -11,9 +11,9 @@
  * **What a write shows.** A `Prepared` holds, in private fields, its request and its `groups`: every part of
  * what the write would do, the text and the values each a `Whole` (`text.tsx`), so that nothing of it is
  * cut. It is made here alone, from the nodes a read's walk made: a queue and a proposal of it, a dataset's
- * state and its session or its latest release, a listing of a draft's changes, or a preview of an accept
+ * state and its session or its latest release, a listing of a draft's changes, or a preview of an accept or an edit
  * (`linkedOf`: a copy of one, or a proposal of another answer, is `node`). Where a part cannot be shown
- * whole, or all of a discard's, a publish's or an accept's are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`,
+ * whole, or all of a discard's, a publish's, an accept's or an edit's are more than one confirmation shows (`CHANGES_MAX`, `VALUES_MAX`,
  * `POINTS_MAX`), there is no `Prepared` but `not-offered`, with why. What this holds, exactly: no write is sent
  * but one whose groups were given to the component that can send it; `tests/unit/sure.test.tsx` holds that
  * component to show every item of every group before its button.
@@ -64,7 +64,7 @@ import { linkedOf } from "./link";
 import { listsAll, movedOf } from "./numbers";
 import { operator } from "./operator";
 import { extensionOf, latestOf, nodesAt } from "./provenance";
-import { type OpenSession, type ReadAnswer, wordOf } from "./reads";
+import { editOf, fieldOf, type OpenSession, type ReadAnswer, type ShownDescriptor, type ShownField, wordOf } from "./reads";
 import { chosenText, idOf, isWhole, kindOf, sizeOf, type Whole, wholeJson, wholeText } from "./text";
 import type { BoxedJson, BoxedRefusals } from "./typed";
 import type { Published, RefusedWrite, Released, WriteOperation } from "./verdict";
@@ -76,15 +76,16 @@ type Proposal = Queue["proposals"][number];
 type State = ReadAnswer<"dataset_state">;
 type Listing = ReadAnswer<"session_changes">;
 type Preview = ReadAnswer<"accept_preview">;
+type EditPreview = ReadAnswer<"edits_preview">;
 /** What a draft holds: a part of the list, or one descriptor (D480). */
-type Holding = ReadAnswer<"session_descriptors"> | ReadAnswer<"session_descriptor">;
+type Holding = ReadAnswer<"session_descriptors"> | ShownDescriptor;
 type Change = Listing["changes"][number];
 type Side = NonNullable<Change["before"]>;
 /** What one set of descriptors declares of disclosure and another does (D468): of a preview, or of a listing. */
 type Hiding = Preview["disclosure"];
 
-/** The bounds of what the confirmation of a discard, a publish or an accept shows (D465, D467, D479), over all its
- * groups together: the changes and the proposals accepted (of an accept, the tables and the other proposals; of an
+/** The bounds of what the confirmation of a discard, a publish, an accept or an edit shows (D465, D467, D479), over all its
+ * groups together: the changes and the proposals accepted (of an accept and an edit, the tables and the other proposals; of an
  * accept and a publish, what `disclosure` names too), the values of its JSON values (each list and map counted), and the code points of its texts. Measured: at
  * each bound Chromium shows the slowest confirmation tried within four seconds; at twice the points,
  * right-to-left letters and escapes by turns took it over six. The other writes show one thing each, which
@@ -157,12 +158,22 @@ export type Word =
   | "not-undone"
   | "proposers-run"
   | "publish-may-refuse"
+  | "confirms-field"
+  | "edits"
+  | "name-replaced"
+  | "evidence-dropped"
+  | "settles"
+  | "maps"
+  | "import-replaces"
+  | "search-loses"
   | HidingWord;
 
 /** What is said of what is hidden before and after a write (`hidingItems`). */
 type HidingWord =
   | "accept-sides"
   | "accept-serves"
+  | "edit-sides"
+  | "edit-serves"
   | "publish-sides"
   | "publish-serves"
   | "publish-count-on"
@@ -185,7 +196,7 @@ type HidingWord =
   | "hides-same";
 
 /** What a change of a draft stands between, and what is said of a member in each: the release its session was
- * opened from and the draft, or the draft as it is now and as it would be once a proposal is accepted. */
+ * opened from and the draft, or the draft as it is now and as it would be once it is changed. */
 type SideName = "base" | "draft" | "now" | "after";
 type SideRole = `${SideName}-${"value" | "status" | "by" | "time" | "evidence" | "inferred" | "tombstone" | "tombstone-version"}`;
 
@@ -236,12 +247,12 @@ export type Item =
 
 /** The items of one part of a write, in the order they are read. */
 export interface Group {
-  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "tables" | "disclosure" | "others" | "names" | "file" | "consequence";
+  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "edit" | "editing" | "tables" | "disclosure" | "others" | "names" | "file" | "consequence";
   readonly items: readonly Item[];
 }
 
 /** What a write is, and what of the server's its fate names beside the dataset: a rejection's or an accept's
- * proposal, and the draft a publish makes a release of, whose manifest is the release's (D479). */
+ * proposal, the descriptor and the field of an edit (D481), and the draft a publish makes a release of, whose manifest is the release's (D479). */
 export type About = NodeAbout | { readonly operation: "import_dataset" };
 
 /** A write that is of a node of an answer: every one but an import. */
@@ -250,6 +261,7 @@ type NodeAbout =
   | { readonly operation: "open" }
   | { readonly operation: "reject"; readonly proposal: ServerNumber }
   | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly session: ServerNumber }
+  | { readonly operation: "confirm" | "remove"; readonly session: ServerNumber; readonly descriptor: ServerText; readonly pointer: ServerText }
   | { readonly operation: "take_over" | "discard"; readonly session: ServerNumber }
   | { readonly operation: "publish"; readonly draft: ServerText; readonly session: ServerNumber };
 
@@ -258,7 +270,7 @@ type NodeAbout =
  * file (each choice of one gives another), and `by`, the name the unlock it was shown in records it as, binds it to
  * that unlock, as its era binds every other write's node. */
 type Writing =
-  | { readonly about: NodeAbout; readonly dataset: ServerText; readonly of: Proposal | State | OpenSession | Listing | Preview; readonly node: JsonOut; readonly importing?: never }
+  | { readonly about: NodeAbout; readonly dataset: ServerText; readonly of: Proposal | State | OpenSession | Listing | Preview | EditPreview; readonly node: JsonOut; readonly importing?: never }
   | { readonly about: { readonly operation: "import_dataset" }; readonly dataset: ServerText; readonly of: File; readonly importing: Importing; readonly by: Whole };
 
 /** The words of a refused construction: fixed. */
@@ -299,7 +311,7 @@ class PreparedWrite {
     return this.#request.about.operation;
   }
 
-  /** The dataset and, of a rejection or an accept, the proposal it is of, for the confirmation's heading: the
+  /** The dataset and, of a rejection or an accept, the proposal it is of, or, of an edit, the descriptor and the field, for the confirmation's heading: the
    * request's own, whatever is on the page beside it. */
   get dataset(): ServerText {
     return this.#request.dataset;
@@ -308,6 +320,11 @@ class PreparedWrite {
   get proposal(): ServerNumber | null {
     const { about } = this.#request;
     return "proposal" in about ? about.proposal : null;
+  }
+
+  get field(): { readonly descriptor: ServerText; readonly pointer: ServerText } | null {
+    const { about } = this.#request;
+    return "pointer" in about ? about : null;
   }
 
   /** All of what must be shown. */
@@ -343,6 +360,8 @@ interface Whys {
   readonly import_dataset: "not-whole" | "spent" | "locked" | "unlike" | NotImportable;
   readonly open: "not-whole" | "spent" | "locked" | "node" | "behind" | "no-release" | "held-by";
   readonly accept: "not-whole" | "accepted" | "spent" | "locked" | "node" | "behind" | "not-held";
+  readonly confirm: "not-whole" | "spent" | "locked" | "node" | "behind" | "not-held";
+  readonly remove: Whys["confirm"];
   readonly reject: "not-whole" | "accepted" | "spent" | "locked" | "node";
   readonly take_over: "not-whole" | "spent" | "locked" | "node" | "behind";
   readonly discard: "not-whole" | "spent" | "locked" | "node" | "behind" | "not-held" | "more";
@@ -573,7 +592,7 @@ function tombstoneItems(name: SideName, tombstone: Change["tombstone_before"]): 
 /** The field a change or an accepted proposal is of, or that it is of the descriptor itself. */
 const pointerItem = (pointer: ServerText): Item | null => (isWhole(pointer) ? { role: "pointer", kind: "word", shown: "the-descriptor" } : item("pointer", wholeText(pointer)));
 
-/** What happens to a member, in a word: of what an accept would write where the value stays, whether it
+/** What happens to a member, in a word: of what a change would write where the value stays, whether it
  * replaces a curation entry or gives one where there is none. */
 function happenedOf(change: Change, to: SideName): Word | null {
   const happened = wordOf(change.happened, "DraftChange.happened");
@@ -610,6 +629,9 @@ function tableItems(role: "cells" | "statistics", tables: readonly ServerText[] 
   }
   return tables.length === 0 ? [{ role, kind: "word", shown: "none" }] : tables.map((table) => item(role, wholeText(table)));
 }
+
+/** A fixed sentence. */
+const say = (shown: Word): Item => ({ role: "effect", kind: "word", shown });
 
 /** The entries of a list, or that it has none. */
 const listed = (entries: readonly (Item | null)[]): readonly (Item | null)[] => (entries.length === 0 ? [{ role: "entry", kind: "word", shown: "none" }] : entries);
@@ -680,7 +702,7 @@ export function prepareDiscard(listing: Listing): Prepared | NotOffered<"discard
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "discard", session: listing.session }), dataset: listing.dataset, of: listing, node: ending.node });
 }
 
-/** The tables of a list, after the word that says what an accept makes of them, or the word that there is
+/** The tables of a list, after the word that says what a change makes of them, or the word that there is
  * none. */
 const tablesOf = (tables: readonly ServerText[], some: Word, none: Word): readonly (Item | null)[] => [
   { role: "effect", kind: "word", shown: tables.length === 0 ? none : some },
@@ -692,6 +714,7 @@ const tablesOf = (tables: readonly ServerText[], some: Word, none: Word): readon
  * floor and the latest release's count (D275), of a release the floor alone. */
 type Sides = Readonly<Record<"sides" | "serves" | "on" | "off", HidingWord>>;
 const ACCEPT_SIDES: Sides = { sides: "accept-sides", serves: "accept-serves", on: "count-on", off: "count-off" };
+const EDIT_SIDES: Sides = { sides: "edit-sides", serves: "edit-serves", on: "count-on", off: "count-off" };
 const PUBLISH_SIDES: Sides = { sides: "publish-sides", serves: "publish-serves", on: "publish-count-on", off: "publish-count-off" };
 
 /** What a write changes of what is hidden (D468), `before` and `after` being the two sides that `sides` says, and
@@ -705,7 +728,6 @@ function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, ide
   if (moved === null) {
     return [null];
   }
-  const say = (shown: HidingWord): Item => ({ role: "effect", kind: "word", shown });
   const smallest = (role: "count-before" | "count-after", shown: ServerNumber | null): Item => (shown === null ? { role, kind: "word", shown: "none" } : { role, kind: "number", shown });
   const counts = [smallest("count-before", count.before), smallest("count-after", count.after)];
   const allowed = (["before", "after"] as const).map((side): Item => ({ role: `row-ids-${side}`, kind: "word", shown: rows[side] ? "allowed" : "not-allowed" }));
@@ -760,7 +782,6 @@ export function preparePublish(listing: Listing): Prepared | NotOffered<"publish
     return notOffered("not-whole");
   }
   const { session, changes, flags, accepted } = draftGroups(listing);
-  const say = (shown: Word): Item => ({ role: "effect", kind: "word", shown });
   const groups = boundedGroups([
     session,
     { role: "disclosure", items: hidingItems(disclosure, PUBLISH_SIDES) },
@@ -776,13 +797,13 @@ export function preparePublish(listing: Listing): Prepared | NotOffered<"publish
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "publish", draft: listing.draft, session: listing.session }), dataset: listing.dataset, of: listing, node: ending.node });
 }
 
-/** Whether an accept would write a curation entry that says `asserted` at a change. */
+/** Whether a change would write a curation entry that says `asserted` at a change. */
 function asserts(change: Change): boolean {
   const entry = change.after?.entry;
   return entry !== undefined && wordOf(change.happened, "DraftChange.happened") !== "tombstone" && wordOf(entry.status, "DraftEntry.status") === "asserted";
 }
 
-/** What an accept would change of the draft: the removals first, and said, since what goes is what a list of
+/** What a change would do to the draft: the removals first, and said, since what goes is what a list of
  * what comes hides (D467); or that the draft holds all of it already. */
 function acceptingItems(changes: readonly Change[]): readonly (Item | null)[] {
   if (changes.length === 0) {
@@ -794,17 +815,10 @@ function acceptingItems(changes: readonly Change[]): readonly (Item | null)[] {
   return removed.length === 0 ? shown : [{ role: "effect", kind: "word", shown: "removes-some" }, ...shown];
 }
 
-/** The accept of a proposal into the session this page holds, from what it would change (`readPreview`), with
- * all it shows, or why it is not offered (D467). */
-export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept"> {
-  const node = linkedOf(preview);
-  const { proposal, changes, rebuilds, statistics, disclosure, no_longer_accepted: reopened, accepted_again: heldAgain } = preview;
-  if (node === null || !nodesAt(node, "proposal").some((one) => one === linkedOf(proposal))) {
-    return notOffered("node");
-  }
-  if (proposal.accepted_in_draft) {
-    return notOffered("accepted");
-  }
+/** What a change of the draft this page holds shows, whichever it is, from what it would change, the two sides of what is
+ * hidden being `sides`; or why it is not offered. */
+function changingOf(preview: Preview | EditPreview, sides: Sides) {
+  const { changes, rebuilds, statistics, disclosure, no_longer_accepted: reopened, accepted_again: heldAgain } = preview;
   if (SENT.has(preview)) {
     return notOffered("spent");
   }
@@ -821,43 +835,106 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
   if (changes.length + rebuilds.length + statistics.length + reopened.length + heldAgain.length + hidingEntries(disclosure) > CHANGES_MAX) {
     return notOffered("not-whole");
   }
+  return {
+    kind: "changing",
+    name,
+    session: { role: "session", items: sessionItems(preview.dataset, { session: preview.session, draft: preview.draft }) },
+    disclosure: { role: "disclosure", items: hidingItems(disclosure, sides) },
+    changing: acceptingItems(changes),
+    tables: {
+      role: "tables",
+      items: [...tablesOf(rebuilds, "rebuilds", "no-rebuilds"), ...tablesOf(statistics, "counts-again", "no-counts"), say(preview.report_may_change ? "report-may" : "report-same"), say(preview.other_may_change ? "other-may" : "other-same")],
+    },
+    others: [
+      say(reopened.length + heldAgain.length === 0 ? "others-stay" : "others-change"),
+      ...reopened.map((id) => ({ role: "reopened", kind: "number", shown: id }) as const),
+      ...heldAgain.map((id) => ({ role: "held-again", kind: "number", shown: id }) as const),
+    ],
+  } as const;
+}
+
+/** The accept of a proposal into the session this page holds, from what it would change (`readPreview`), with
+ * all it shows, or why it is not offered (D467). */
+export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept"> {
+  const node = linkedOf(preview);
+  const { proposal } = preview;
+  if (node === null || !nodesAt(node, "proposal").some((one) => one === linkedOf(proposal))) {
+    return notOffered("node");
+  }
+  if (proposal.accepted_in_draft) {
+    return notOffered("accepted");
+  }
+  const change = changingOf(preview, ACCEPT_SIDES);
+  if (change.kind === "not-offered") {
+    return change;
+  }
+  const { name, session, changing, tables, disclosure, others } = change;
   const groups = boundedGroups([
-    { role: "session", items: sessionItems(preview.dataset, { session: preview.session, draft: preview.draft }) },
+    session,
     { role: "proposal", items: proposalItems(proposal) },
     { role: "change", items: changeOf(proposal) },
-    { role: "evidence", items: [evidenceItem(proposal), { role: "effect", kind: "word", shown: "evidence-not-written" }] },
-    { role: "accepting", items: acceptingItems(changes) },
-    {
-      role: "tables",
-      items: [
-        ...tablesOf(rebuilds, "rebuilds", "no-rebuilds"),
-        ...tablesOf(statistics, "counts-again", "no-counts"),
-        { role: "effect", kind: "word", shown: preview.report_may_change ? "report-may" : "report-same" },
-        { role: "effect", kind: "word", shown: preview.other_may_change ? "other-may" : "other-same" },
-      ],
-    },
-    { role: "disclosure", items: hidingItems(disclosure, ACCEPT_SIDES) },
-    {
-      role: "others",
-      items: [
-        { role: "effect", kind: "word", shown: reopened.length + heldAgain.length === 0 ? "others-stay" : "others-change" },
-        ...reopened.map((id) => ({ role: "reopened", kind: "number", shown: id }) as const),
-        ...heldAgain.map((id) => ({ role: "held-again", kind: "number", shown: id }) as const),
-      ],
-    },
+    { role: "evidence", items: [evidenceItem(proposal), say("evidence-not-written")] },
+    { role: "accepting", items: changing },
+    tables,
+    disclosure,
+    { role: "others", items: others },
     { role: "names", items: [item("state", wholeText(preview.state)), item("content", wholeText(preview.content)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [
-        { role: "effect", kind: "word", shown: changes.length === 0 ? "accepts-nothing" : "accepts" },
-        { role: "effect", kind: "word", shown: "readers" },
-        ...(changes.some(asserts) ? [{ role: "effect", kind: "word", shown: "asserts" } as const] : []),
-        { role: "effect", kind: "word", shown: "may-refuse" },
-        item("recorded-as", name),
-      ],
+      items: [say(preview.changes.length === 0 ? "accepts-nothing" : "accepts"), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id, session: preview.session }), dataset: preview.dataset, of: preview, node });
+}
+
+/** The fields whose text the catalogue's search reads, but a label, which is never removed. */
+const SEARCHED: readonly (string | null)[] = ["/definition", "/fields/name", "/fields/description", "/fields/domain_tags", "/fields/grain"];
+
+/** What a confirmation or a removal of a field does besides what the server says of the draft (D481): whether the
+ * descriptor counts as settled by one field more, since an analysis asks of every entry of one that it uses whether
+ * somebody stated it; what a confirmation writes over; and what the catalogue makes of the field. */
+function editWords(op: "confirm" | "remove", { pointer, held }: ShownField): readonly Word[] {
+  const entry = held?.entry;
+  const status = entry === undefined ? null : wordOf(entry.status, "DraftEntry.status");
+  const field = fieldOf(pointer);
+  return [
+    ...(op === "confirm" && status === "asserted" ? (["name-replaced"] as const) : []),
+    ...(op === "confirm" && entry?.evidence !== undefined ? (["evidence-dropped"] as const) : []),
+    ...(status === "imported_default" || status === "proposed" ? (["settles"] as const) : []),
+    ...(op === "confirm" && field === "/fields/maps_to" ? (["maps"] as const) : []),
+    ...(op === "confirm" ? (["import-replaces"] as const) : []),
+    ...(op === "remove" && SEARCHED.includes(field) ? (["search-loses"] as const) : []),
+  ];
+}
+
+/** The confirmation or the removal of one field of the draft this page holds, from what it would change (`readEdit`), with
+ * all it shows, or why it is not offered (D481). What it changes of what is hidden stands first. */
+export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove"> {
+  const node = linkedOf(preview);
+  const asked = editOf(preview);
+  if (node === null || asked === null) {
+    return notOffered("node");
+  }
+  const { op, shown, field } = asked;
+  const change = changingOf(preview, EDIT_SIDES);
+  if (change.kind === "not-offered") {
+    return change;
+  }
+  const { name, session, changing, tables, disclosure, others } = change;
+  const groups = boundedGroups([
+    session,
+    disclosure,
+    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), item("pointer", wholeText(field.pointer)), { role: "removes", kind: "word", shown: op === "confirm" ? "confirms-field" : "removes-field" }] },
+    { role: "editing", items: changing },
+    tables,
+    { role: "accepted", items: others },
+    { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
+    {
+      role: "consequence",
+      items: [say("edits"), ...editWords(op, field).map(say), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+    },
+  ]);
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer: field.pointer }), dataset: preview.dataset, of: preview, node });
 }
 
 /** What the names of an import's tables are, by the format the file is read as (D225): the file's own, its sheets', or
@@ -973,8 +1050,8 @@ export interface Fates {
   readonly subscribe: (listener: () => void) => () => void;
   readonly live: () => readonly Fate[];
   readonly past: () => readonly PastFate[];
-  readonly behind: (answer: Queue | State | Listing | Preview | Holding) => boolean;
-  readonly held: (shown: OpenSession | Listing | Preview) => boolean;
+  readonly behind: (answer: Queue | State | Listing | Preview | EditPreview | Holding) => boolean;
+  readonly held: (shown: OpenSession | Listing | Preview | EditPreview | ShownDescriptor) => boolean;
   readonly imports: () => number;
   readonly dismiss: (id: number) => void;
 }
@@ -1102,8 +1179,8 @@ export const fates: Fates = Object.freeze({
   },
   live: () => live,
   past: () => past,
-  behind: (answer: Queue | State | Listing | Preview | Holding) => operator.behind(linkedOf(answer)),
-  held: (shown: OpenSession | Listing | Preview) => operator.held(linkedOf(shown)),
+  behind: (answer: Queue | State | Listing | Preview | EditPreview | Holding) => operator.behind(linkedOf(answer)),
+  held: (shown: OpenSession | Listing | Preview | EditPreview | ShownDescriptor) => operator.held(linkedOf(shown)),
   imports: () => imports,
   dismiss(id: number) {
     if (id === out) {
@@ -1132,6 +1209,8 @@ const GONE = {
   reject: ["UNKNOWN_PROPOSAL"],
   open: ["CONFLICT"],
   accept: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
+  confirm: ["CONFLICT", "NO_SESSION"],
+  remove: ["CONFLICT", "NO_SESSION"],
   take_over: ["CONFLICT", "NO_SESSION"],
   discard: ["CONFLICT", "NO_SESSION"],
   publish: ["CONFLICT", "NO_SESSION"],
@@ -1181,6 +1260,9 @@ function flow(operation: NodeWrite, node: JsonOut): Promise<WriteOutcome | Publi
       return operator.open(node);
     case "accept":
       return operator.acceptProposal(node);
+    case "confirm":
+    case "remove":
+      return operator.change(node);
     case "take_over":
       return operator.takeOver(node);
     case "discard":

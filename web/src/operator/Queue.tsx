@@ -12,26 +12,31 @@
  *
  * An open proposal can be rejected from here (`Reject.tsx`, D464): this module hands it the queue and the
  * proposal, and imports nothing that writes. Where this page holds the dataset's session one can be accepted
- * too (`Accept.tsx`, D467), at a place of its own (`onAccept`); `beside` is the state the queue was read with.
+ * too (`Accept.tsx`, D467), at a place of its own (`onAccept`); `beside` is the state the queue was read with. Where that
+ * has an open session, whoever holds it, an entry that is of a descriptor leads to that one as the session's draft holds it
+ * (`onDescriptor`, D481): the queue is of the release, so the draft may hold none.
  * `Behind` says of a queue that it was asked for before a write to its dataset ended.
  */
-import type { ReactElement } from "react";
+import { type ReactElement, useContext } from "react";
 
-import { isZero, Num } from "../api";
-import { type ReadAnswer, wordOf } from "../api/reads";
+import { isWhole, isZero, Num } from "../api";
+import { type NamedDescriptor, type OpenSession, type ReadAnswer, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Json } from "../layout/Json";
 import { AcceptButton, BESIDE, type Beside, Offer } from "./Accept";
 import { Behind } from "./Fate";
 import { Note } from "./Notes";
 import { Paged } from "./Paged";
-import { Evidence, Place, Proposal } from "./Proposals";
+import { Evidence, InDraft, Place, Proposal } from "./Proposals";
 import { Reject } from "./Reject";
 
 /** The queue, as its read gives it. */
 export type Queued = ReadAnswer<"queue">;
 
 type Field = Queued["fields"][number];
+
+/** Goes to a descriptor as a session's draft holds it. */
+type Lead = (session: OpenSession, named: NamedDescriptor) => void;
 
 /** The fixed words of the queue. */
 export const WORDS = {
@@ -61,7 +66,7 @@ const WHAT = { fields: <>fields not confirmed</>, undeclared: <>items not declar
 const STATUS = { imported_default: "filled in by convention", proposed: "a proposed value the release already carries" } as const;
 
 /** One field of the release that nobody confirmed. */
-function Unconfirmed({ value }: { readonly value: Field }): ReactElement {
+function Unconfirmed({ value, onDescriptor }: { readonly value: Field; readonly onDescriptor: Lead }): ReactElement {
   const status = wordOf(value.status, "QueueField.status");
   return (
     <div className="entry field">
@@ -82,25 +87,42 @@ function Unconfirmed({ value }: { readonly value: Field }): ReactElement {
         Value: <Json value={value.value} />
       </div>
       <Evidence value={value.evidence} />
+      <Leads named={value} onDescriptor={onDescriptor} />
     </div>
   );
 }
 
 /** One field nobody declared. */
-function Undeclared({ value }: { readonly value: Queued["undeclared"][number] }): ReactElement {
+function Undeclared({ value, onDescriptor }: { readonly value: Queued["undeclared"][number]; readonly onDescriptor: Lead }): ReactElement {
   return (
     <div className="entry undeclared">
       <Place kind={value.kind} descriptor={value.descriptor} pointer={value.pointer} whole={WORDS.noCoverage} />
       <p>{WORDS.nobody}</p>
+      {isWhole(value.pointer) ? null : <Leads named={value} onDescriptor={onDescriptor} />}
     </div>
   );
 }
 
+/** The way from an entry to its descriptor in the open session's draft, where there is one. */
+function Leads({ named, onDescriptor }: { readonly named: NamedDescriptor; readonly onDescriptor: Lead }): ReactElement | null {
+  const beside = useContext(BESIDE);
+  const session = beside === null || beside === "pending" ? null : beside.session;
+  return session === null ? null : (
+    <InDraft
+      named={named}
+      onDescriptor={() => {
+        onDescriptor(session, named);
+      }}
+    />
+  );
+}
+
 /** One open proposal, its accept and its rejection. */
-function Open({ queue, value, onAccept }: { readonly queue: Queued; readonly value: Queued["proposals"][number]; readonly onAccept: (proposal: Queued["proposals"][number]) => void }): ReactElement {
+function Open({ queue, value, onAccept, onDescriptor }: { readonly queue: Queued; readonly value: Queued["proposals"][number]; readonly onAccept: (proposal: Queued["proposals"][number]) => void; readonly onDescriptor: Lead }): ReactElement {
   return (
     <>
       <Proposal value={value} />
+      <Leads named={value} onDescriptor={onDescriptor} />
       <AcceptButton queue={queue} proposal={value} onAccept={onAccept} />
       <Reject queue={queue} proposal={value} />
     </>
@@ -119,14 +141,14 @@ function Empty({ sure }: { readonly sure: boolean }): ReactElement {
 }
 
 /** The curation queue; `asOf` for one read as of a chosen release. */
-export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Queued; readonly asOf: boolean; readonly beside: Beside; readonly onAccept: (proposal: Queued["proposals"][number]) => void }): ReactElement {
+export function Queue({ answer, asOf, beside, onAccept, onDescriptor }: { readonly answer: Queued; readonly asOf: boolean; readonly beside: Beside; readonly onAccept: (proposal: Queued["proposals"][number]) => void; readonly onDescriptor: Lead }): ReactElement {
   // Whether each section is complete, from the last one back.
   const whole = isZero(answer.truncated);
   const proposals = whole || answer.notes.length > 0;
   const undeclared = proposals || answer.proposals.length > 0;
   const fields = undeclared || answer.undeclared.length > 0;
   return (
-    <>
+    <BESIDE value={beside}>
       <p className="title">
         Dataset <Lined value={answer.dataset} whole />, release @<Num value={answer.label} />
       </p>
@@ -148,7 +170,7 @@ export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Que
         {answer.fields.length === 0 ? (
           <Empty sure={fields} />
         ) : (
-          <Paged members={answer.fields} step={20} what={WHAT.fields} each={(value) => <Unconfirmed value={value} />} end={breaks(fields)} />
+          <Paged members={answer.fields} step={20} what={WHAT.fields} each={(value) => <Unconfirmed value={value} onDescriptor={onDescriptor} />} end={breaks(fields)} />
         )}
       </section>
       <section aria-label="not declared">
@@ -156,7 +178,7 @@ export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Que
         {answer.undeclared.length === 0 ? (
           <Empty sure={undeclared} />
         ) : (
-          <Paged members={answer.undeclared} step={20} what={WHAT.undeclared} each={(value) => <Undeclared value={value} />} end={breaks(undeclared)} />
+          <Paged members={answer.undeclared} step={20} what={WHAT.undeclared} each={(value) => <Undeclared value={value} onDescriptor={onDescriptor} />} end={breaks(undeclared)} />
         )}
       </section>
       <section aria-label="open proposals">
@@ -166,9 +188,7 @@ export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Que
         {answer.proposals.length === 0 ? (
           <Empty sure={proposals} />
         ) : (
-          <BESIDE value={beside}>
-            <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} onAccept={onAccept} />} end={breaks(proposals)} />
-          </BESIDE>
+          <Paged members={answer.proposals} step={20} what={WHAT.proposals} each={(value) => <Open queue={answer} value={value} onAccept={onAccept} onDescriptor={onDescriptor} />} end={breaks(proposals)} />
         )}
       </section>
       <section aria-label="import report">
@@ -179,6 +199,6 @@ export function Queue({ answer, asOf, beside, onAccept }: { readonly answer: Que
           <Paged members={answer.notes} step={20} what={WHAT.notes} each={(value) => <Note value={value} />} end={breaks(whole)} />
         )}
       </section>
-    </>
+    </BESIDE>
   );
 }

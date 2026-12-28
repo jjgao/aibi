@@ -4,9 +4,10 @@
  * operator's reads alone: the datasets (`readDatasets`), a dataset's state (`readDataset`), its
  * queue (`readQueue`), the queue as of a release (`readQueueAt`), what its open session's draft changes
  * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
- * and what accepting a proposal into it would change (`readPreview`, D467), and the door
- * to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its eight reads
+ * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
+ * (`readEdit`, D481), which fields may be edited so
+ * (`editsOf`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its nine reads
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -26,8 +27,9 @@
  * **The queue as of a release, a draft's changes and a preview of an accept** send an id or a digest back, so
  * each takes the boxed node it is read from and nothing else: an element of a dataset state's `labels[]`, its
  * `session`, and an element of a queue's `proposals[]`; so do the two reads of what a draft holds, which take the state's
- * `session` for the draft and a part of the list, or an element of one, for a descriptor's id. The draft a preview is asked at is the client's own, of
- * the session this page holds: without one nothing is asked (`session`), nor while another preview is out
+ * `session` for the draft and a part of the list, or an element of one, for a descriptor's id, which an entry of a queue or
+ * of a draft's changes gives too (D481). The draft a preview is asked at is the client's own, of
+ * the session this page holds, and an edit's is asked by the descriptor it holds and the field of it: without one nothing is asked (`session`), nor while another preview is out
  * (`busy`). As an
  * answer is walked, each boxed node at a path the client stamps (`provenance.ts`'s `pathsOf`: a feed's,
  * the root, or a dataset of the list) is linked to the decoded node it was made from (`link.ts`), and
@@ -51,7 +53,7 @@ import { link, linkedOf } from "./link";
 import { operator } from "./operator";
 import { nodesAt, pathsOf } from "./provenance";
 import type { ServerText } from "./box";
-import { type DatasetId, memberIn } from "./text";
+import { type DatasetId, isCurated, memberIn } from "./text";
 import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
 
 /** A read of the operator's, by its operation in the document. */
@@ -72,8 +74,18 @@ export type OpenProposal = ReadAnswer<"queue">["proposals"][number];
 /** A part of the list of what a draft holds: what `readDescriptors` takes for the part after it. */
 export type HeldList = ReadAnswer<"session_descriptors">;
 
-/** A descriptor as that list names it: what `readDescriptor` takes. */
+/** A descriptor as that list names it. */
 export type HeldDescriptor = HeldList["descriptors"][number];
+
+/** What names a descriptor, and `readDescriptor` takes: an element of that list, of a queue or of what a draft changes. */
+export type NamedDescriptor =
+  | HeldDescriptor
+  | ReadAnswer<"queue">["fields" | "undeclared" | "proposals"][number]
+  | ReadAnswer<"session_changes">["changes" | "accepted"][number];
+
+/** One of them, whole, and a field of it: what `readEdit` takes. */
+export type ShownDescriptor = ReadAnswer<"session_descriptor">;
+export type ShownField = ShownDescriptor["fields"][number];
 
 /** A read's outcome. */
 export type ReadOutcome<T> =
@@ -158,8 +170,8 @@ export async function readDescriptors(session: OpenSession, before: HeldList | n
   return outcomeOf("session_descriptors", await operator.descriptors(linkedOf(session), before === null ? null : (linkedOf(before) ?? false)));
 }
 
-/** One of them, whole, as the draft holds it (D471): `listed` is an element of a part's `descriptors[]`. */
-export async function readDescriptor(session: OpenSession, listed: HeldDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>> {
+/** One of them, whole, as the draft holds it (D471): `listed` names it. */
+export async function readDescriptor(session: OpenSession, listed: NamedDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>> {
   return outcomeOf("session_descriptor", await operator.descriptor(linkedOf(session), linkedOf(listed)));
 }
 
@@ -167,6 +179,52 @@ export async function readDescriptor(session: OpenSession, listed: HeldDescripto
  * element of a queue's `proposals[]` (`readQueue`'s). */
 export async function readPreview(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>> {
   return outcomeOf("accept_preview", await operator.preview(linkedOf(proposal)));
+}
+
+/** What confirming or removing a field would change of the draft of the session this page holds (D471, D481): `shown` is a
+ * descriptor of it (`readDescriptor`'s), and `field` an element of its `fields[]`. */
+export async function readEdit(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
+  const outcome = outcomeOf("edits_preview", await operator.previewEdit(op, linkedOf(shown), linkedOf(field)));
+  if (outcome.kind === "ok") {
+    ASKED.set(outcome.value, Object.freeze({ op, shown, field }));
+  }
+  return outcome;
+}
+
+/** An edit as it was asked about: what it does, and to which field of what a draft holds. */
+export interface AskedEdit {
+  readonly op: "confirm" | "remove";
+  readonly shown: ShownDescriptor;
+  readonly field: ShownField;
+}
+
+const ASKED = new WeakMap<object, AskedEdit>();
+
+/** The edit an answer of `readEdit` is of, which the client held the answer to; `null` for any other value. */
+export const editOf = (preview: ReadAnswer<"edits_preview">): AskedEdit | null => ASKED.get(preview) ?? null;
+
+/** The fields that a screen tells apart (D481): those that no count, result, build, statistic or rule of disclosure reads,
+ * by the kind of the descriptor, which are the ones this page offers to remove; and a mapping, whose confirmation the
+ * catalogue reads. `tests/core/catalog/test_removable_fields.py` holds the first to the server. */
+export const REMOVABLE = Object.freeze({
+  dataset: ["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"],
+  table: ["/definition", "/fields/grain"],
+  column: ["/definition", "/fields/concepts"],
+} as const);
+type FieldName = (typeof REMOVABLE)[keyof typeof REMOVABLE][number] | "/fields/maps_to";
+const FIELDS: readonly FieldName[] = Object.freeze([...new Set<FieldName>([...Object.values(REMOVABLE).flat(), "/fields/maps_to"])]);
+
+/** Which of them a pointer names, or `null`. */
+export const fieldOf = (pointer: ServerText): FieldName | null => memberIn(pointer, FIELDS);
+
+/** What this page offers to do to a field of a descriptor that a draft holds (D481): to confirm it, where it is a curated
+ * one with a value, and to remove it, where it is one of `REMOVABLE`; neither of a relationship, a coverage or an
+ * endpoint, which are M5.5-act-b5's. */
+export function editsOf({ kind }: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean } {
+  const word = wordOf(kind, "DraftDescriptorShown.kind");
+  const removable: readonly (string | null)[] = word === "dataset" || word === "table" || word === "column" ? REMOVABLE[word] : [];
+  const confirm = removable.length > 0 && held !== undefined && isCurated(pointer);
+  return { confirm, remove: confirm && removable.includes(fieldOf(pointer)) };
 }
 
 /** The name of a closed vocabulary of the reads' answers, by its place in the document. */

@@ -8,12 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isServerNumber } from "../../src/api/box";
 import { type Asked, ClientError, REFUSALS, RESPONSE_CAP_BYTES, send } from "../../src/api/client";
-import { ACTIVITY_EVENTS, createCurator, type Curator, EDIT_LIMIT, type Edit, IDLE_CHECK_MS, IDLE_LIMIT_MS, NAME_LIMIT, type Outcome, type Targets, type WriteOutcome } from "../../src/api/curator";
+import { ACTIVITY_EVENTS, createCurator, type Curator, IDLE_CHECK_MS, IDLE_LIMIT_MS, NAME_LIMIT, type Outcome, type Targets, type WriteOutcome } from "../../src/api/curator";
 import type { components } from "../../src/api/generated/openapi";
 import * as routes from "../../src/api/generated/routes";
 import type { JsonOut } from "../../src/api/json";
 import { route } from "../../src/api/route";
-import { hold, holds, stateOf } from "./holds";
+import { CONFIRM, editedJson, editOf, EDITS, hold, holds, stateOf } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const OTHER_TOKEN = `aibi_${"0therT".repeat(7)}W`;
@@ -213,6 +213,13 @@ async function withSession(): Promise<Rig> {
   return made;
 }
 
+/** The route of a change. */
+const CHANGE = "POST /operator/datasets/d/session/change";
+
+/** What a change is sent from: the answer to what an edit would change of the draft of `d`'s session. */
+const edited = (client: Curator, { draft = DRAFT, session = 7, dataset = "d", edit = CONFIRM, over = {} }: { draft?: string; session?: number; dataset?: string; edit?: Parameters<typeof editOf>[3]; over?: Readonly<Record<string, unknown>> } = {}): Promise<JsonOut> =>
+  editOf(client, dataset, { session, base: MANIFEST, draft }, edit, over);
+
 /** What the server answers a publish of the draft `manifest`. */
 const published = (manifest: string): Record<string, unknown> => ({ dataset: "d", session: 7, label: 2, manifest, proposers: { release: null, proposals: [], skipped: [] } });
 
@@ -332,13 +339,13 @@ describe("unlock", () => {
 describe("what each operation sends, and where", () => {
   it("sends each operation to its route with the token, the name and the CSRF token, a write's attempt id, and its body alone", async () => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
+    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, editedJson("d", DRAFT_2));
     routesTo["POST /operator/datasets/d/session/publish"] = () => json(200, published(DRAFT_2));
     routesTo["POST /operator/datasets/d/withdraw"] = () => json(200, { dataset: "d", labels: [] });
     await client.datasets();
     await client.dataset("d");
     await client.queue("d");
-    await client.change("d", [{ op: "confirm", descriptor: "t" }]);
+    await client.change(await edited(client));
     // What a screen reads before a publish, which is no part of what this test lists.
     const read = sent.length;
     const listed = await listing(client, DRAFT_2);
@@ -352,7 +359,7 @@ describe("what each operation sends, and where", () => {
       ["GET", "/operator/datasets", null],
       ["GET", "/operator/datasets/d", null],
       ["GET", "/operator/datasets/d/queue", null],
-      ["POST", "/operator/datasets/d/session/change", `{"handle":"${HANDLE}","expected":"${DRAFT}","edits":[{"op":"confirm","descriptor":"t"}]}`],
+      ["POST", "/operator/datasets/d/session/change", `{"handle":"${HANDLE}","expected":"${DRAFT}","state":"${EDITS}","edits_content":"${EDITS}","edits":[${JSON.stringify(CONFIRM)}]}`],
       ["POST", "/operator/datasets/d/session/publish", `{"handle":"${HANDLE}","expected":"${DRAFT_2}","state":"${STATE_OF}"}`],
       ["POST", "/operator/datasets/d/withdraw", `{"release":"${MANIFEST}"}`],
       ["POST", "/operator/datasets/e/session/open", `{"release":"${MANIFEST}"}`],
@@ -402,7 +409,6 @@ describe("what each operation sends, and where", () => {
     for (const outcome of [
       await client.dataset(dataset),
       await client.queue(dataset),
-      await client.change(dataset, [{ op: "confirm", descriptor: "t" }]),
       await client.withdraw(dataset, MANIFEST),
     ]) {
       expect(outcome).toEqual({ kind: "invalid", what: "dataset" });
@@ -431,7 +437,7 @@ describe("the secrets", () => {
     routesTo["POST /operator/datasets/d/session/open"] = () => json(200, { dataset: "d", session: 7, base: MANIFEST, draft: MANIFEST, handle: HANDLE });
     routesTo["POST /operator/datasets/d/session/change"] = () => json(409, refusal("CONFLICT"));
     const opened = await client.open(await stateOf(client, "d", MANIFEST));
-    outcomes.push(opened, await client.change("d", [{ op: "confirm", descriptor: "t" }]), await client.datasets(), client.view());
+    outcomes.push(opened, await client.change(await edited(client, { draft: MANIFEST })), await client.datasets(), client.view());
     expect(opened).toEqual({ kind: "done" });
     expect(occurrences(outcomes)).toBe(0);
     expect(log.mock.calls.length + warn.mock.calls.length + error.mock.calls.length).toBe(0);
@@ -439,9 +445,9 @@ describe("the secrets", () => {
 
   it("travel where they belong alone: the token and the CSRF token in their headers, the handle in the bodies of change, publish and discard", async () => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
+    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, editedJson("d", DRAFT_2));
     routesTo["POST /operator/datasets/d/session/discard"] = () => json(200, { dataset: "d", outcome: "discarded" });
-    await client.change("d", [{ op: "remove", descriptor: "t", pointer: "/label" }]);
+    await client.change(await edited(client, { edit: { op: "remove", descriptor: "t", pointer: "/label" } }));
     expect(await client.discard(await listing(client, DRAFT_2))).toEqual({ kind: "done" });
     await client.datasets();
     for (const request of sent) {
@@ -462,12 +468,13 @@ describe("the handle rules", () => {
         sent = [];
         const { client } = await withSession();
         routesTo[`POST /operator/datasets/d/session/${operation}`] = () => json(409, refusal(code, message));
-        const outcome = operation === "change" ? await client.change("d", [{ op: "confirm", descriptor: "t" }]) : await client[operation](await listing(client));
-        // A discard's and a publish's refusals are given boxed, as a screen shows them (D465, D479).
-        expect(outcome).toMatchObject(operation !== "change" ? { kind: "refused", status: 409 } : { kind: "refused", status: 409, codes: [code] });
+        const spare = await edited(client);
+        const outcome = operation === "change" ? await client.change(await edited(client)) : await client[operation](await listing(client));
+        // The refusals are given boxed, as a screen shows them (D465, D479, D481).
+        expect(outcome).toMatchObject({ kind: "refused", status: 409 });
         expect(await holds(client, "d")).toBe(false);
         sent = [];
-        expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "invalid", what: "session" });
+        expect(await client.change(spare)).toEqual({ kind: "unsent", why: "not-held" });
         expect(sent).toEqual([]);
       }
     }
@@ -482,11 +489,11 @@ describe("the handle rules", () => {
         asked += 1;
         return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : json(409, refusal(code));
       };
-      const outcome = operation === "change" ? await client.change("d", [{ op: "confirm", descriptor: "t" }]) : await client[operation](await listing(client));
+      const outcome = operation === "change" ? await client.change(await edited(client)) : await client[operation](await listing(client));
       expect(asked, code).toBe(2);
       expect(outcome, code).toMatchObject({ kind: "unknown" });
-      // A discard or a publish of which nothing is known drops the handle whatever the answer (D465, D479).
-      expect(await holds(client, "d"), code).toBe(!(dropped || operation !== "change"));
+      // A write of which nothing is known drops the handle whatever the answer (D465, D479, D481).
+      expect([dropped, await holds(client, "d")], code).toEqual([dropped, false]);
     }
   });
 
@@ -495,8 +502,8 @@ describe("the handle rules", () => {
     async (code) => {
       const { client } = await withSession();
       routesTo["POST /operator/datasets/d/session/change"] = () => json(422, refusal(code, "CONFLICT NO_SESSION: the handle is stale"));
-      const outcome = await client.change("d", [{ op: "confirm", descriptor: "t" }]);
-      expect(outcome).toMatchObject({ kind: "refused", codes: [code] });
+      const outcome = await client.change(await edited(client));
+      expect(outcome).toMatchObject({ kind: "refused", status: 422 });
       expect(await holds(client, "d")).toBe(true);
     },
   );
@@ -505,8 +512,8 @@ describe("the handle rules", () => {
     for (const end of ["publish", "discard"] as const) {
       const { client } = await withSession();
       routesTo[`POST /operator/datasets/d/session/${end}`] = () => json(200, end === "publish" ? published(DRAFT_2) : { dataset: "d", outcome: "discarded" });
-      routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
-      expect((await client.change("d", [{ op: "confirm", descriptor: "t" }])).kind).toBe("answer");
+      routesTo["POST /operator/datasets/d/session/change"] = () => json(200, editedJson("d", DRAFT_2));
+      expect((await client.change(await edited(client))).kind).toBe("done");
       expect(await holds(client, "d")).toBe(true);
       expect((await client[end](await listing(client, DRAFT_2))).kind).toBe("done");
       expect(await holds(client, "d")).toBe(false);
@@ -523,7 +530,7 @@ describe("the handle rules", () => {
     }
     const other = await withSession();
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: 5 });
-    expect(await other.client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "undecodable" });
+    expect(await other.client.change(await edited(other.client))).toEqual({ kind: "unknown" });
     expect(await holds(other.client, "d")).toBe(false);
   });
 
@@ -531,7 +538,7 @@ describe("the handle rules", () => {
     const { client } = await unlocked();
     const node = await listing(client);
     sent = [];
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "invalid", what: "session" });
+    expect(await edited(client)).toBeNull();
     expect(await client.publish(node)).toEqual({ kind: "unsent", why: "not-held" });
     expect(await client.discard(node)).toEqual({ kind: "unsent", why: "not-held" });
     expect(sent).toEqual([]);
@@ -545,7 +552,7 @@ describe("the handle rules", () => {
         release = resolve;
       });
     const listed = await listing(client);
-    const pending = client.change("d", [{ op: "confirm", descriptor: "t" }]);
+    const pending = client.change(await edited(client));
     await vi.waitFor(() => {
       expect(release).toBeDefined();
     });
@@ -558,12 +565,12 @@ describe("the handle rules", () => {
     expect(await client.open(none)).toEqual({ kind: "unsent", why: "behind" });
     expect(sent).toEqual([]);
     release?.(json(409, refusal("CONFLICT")));
-    expect(await pending).toMatchObject({ kind: "refused", codes: ["CONFLICT"] });
+    expect(await pending).toMatchObject({ kind: "refused", status: 409 });
     await hold(client, "d", { session: 8, base: MANIFEST, draft: DRAFT_2 }, HANDLE_2);
     expect(await holds(client, "d")).toBe(true);
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT });
+    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, editedJson("d", DRAFT));
     sent = [];
-    await client.change("d", [{ op: "confirm", descriptor: "t" }]);
+    await client.change(await edited(client, { session: 8, draft: DRAFT_2 }));
     expect(sent[0]?.body?.includes(HANDLE_2)).toBe(true);
   });
 
@@ -571,79 +578,60 @@ describe("the handle rules", () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/e/session/change"] = () => json(409, refusal("CONFLICT"));
     await hold(client, "e", { session: 8, base: MANIFEST, draft: DRAFT_2 }, HANDLE_2);
-    await client.change("e", [{ op: "confirm", descriptor: "t" }]);
+    await client.change(await edited(client, { dataset: "e", session: 8, draft: DRAFT_2 }));
     expect([await holds(client, "d"), await holds(client, "e")]).toEqual([true, false]);
   });
 });
 
-describe("the edits a change carries", () => {
-  const change = async (edits: unknown): Promise<{ outcome: Outcome; body: string | null }> => {
+describe("the edit a change carries (D481)", () => {
+  it.each([
+    ["remove", { op: "remove", descriptor: "t", pointer: "/fields/grain" }],
+    ["confirm", CONFIRM],
+  ] as const)("sends %s as it was asked about, of the session held, by the digests of the answer", async (_case, edit) => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
+    const node = await edited(client, { edit });
+    routesTo[CHANGE] = () => json(200, editedJson("d", DRAFT_2));
     sent = [];
-    const outcome = await client.change("d", edits as readonly Edit[]);
-    return { outcome, body: sent[0]?.body ?? null };
-  };
-
-  it.each([
-    ["remove", { op: "remove", descriptor: "t", pointer: "/label" }],
-    ["confirm", { op: "confirm", descriptor: "t" }],
-    ["confirm with evidence and pointers", { op: "confirm", descriptor: "t", evidence: "seen", pointers: ["/a", "/b"] }],
-    ["confirm with no pointers", { op: "confirm", descriptor: "t", pointers: [] }],
-    ["remove_descriptor", { op: "remove_descriptor", descriptor: "t.r" }],
-  ])("sends %s as it is", async (_case, edit) => {
-    const { outcome, body } = await change([edit]);
-    expect(outcome.kind).toBe("answer");
-    expect(body).toBe(`{"handle":"${HANDLE}","expected":"${DRAFT}","edits":[${JSON.stringify(edit)}]}`);
+    expect(await client.change(node)).toEqual({ kind: "done" });
+    expect(sent.map(({ body }) => body)).toEqual([`{"handle":"${HANDLE}","expected":"${DRAFT}","state":"${EDITS}","edits_content":"${EDITS}","edits":[${JSON.stringify(edit)}]}`]);
+    // Once, whatever comes of it.
+    expect(await client.change(node)).toEqual({ kind: "unsent", why: "spent" });
+    expect(sent.length).toBe(1);
   });
 
-  it.each([
-    ["set", { op: "set", descriptor: "t", pointer: "/label", value: 1 }],
-    ["put", { op: "put", descriptor: { id: "t" } }],
-    ["accept", { op: "accept", proposal: 1 }],
-    ["an unknown kind", { op: "drop", descriptor: "t" }],
-    ["no kind", { descriptor: "t" }],
-    ["a number for a string", { op: "remove_descriptor", descriptor: 1 }],
-    ["a number for a pointer", { op: "remove", descriptor: "t", pointer: 1 }],
-    ["a box for a pointer", { op: "remove", descriptor: "t", pointer: Object.freeze({}) }],
-    ["a number for the kind", { op: 1, descriptor: "t" }],
-    ["a box for a string", { op: "remove_descriptor", descriptor: Object.freeze({}) }],
-    ["a member of another kind", { op: "remove_descriptor", descriptor: "t", pointer: "/a" }],
-    ["a member no kind has", { op: "confirm", descriptor: "t", proposal: 1 }],
-    ["a number among the pointers", { op: "confirm", descriptor: "t", pointers: ["/a", 1] }],
-    ["pointers that are no list", { op: "confirm", descriptor: "t", pointers: "/a" }],
-    ["evidence that is no string", { op: "confirm", descriptor: "t", evidence: 1 }],
-    ["a missing pointer", { op: "remove", descriptor: "t" }],
-    ["a missing descriptor", { op: "confirm" }],
-    ["null", null],
-    ["a list", ["confirm"]],
-  ])("refuses %s, sending nothing", async (_case, edit) => {
-    const { outcome, body } = await change([edit]);
-    expect(outcome).toEqual({ kind: "invalid", what: "edits" });
-    expect(body).toBeNull();
+  const OTHERS: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
+    ["another dataset", { dataset: "e" }],
+    ["another session", { session: 8 }],
+    ["another draft", { draft: DRAFT_2 }],
+    ["no edit", { edits: [] }],
+    ["the edit twice", { edits: [CONFIRM, CONFIRM] }],
+    ["an edit beside it", { edits: [CONFIRM, { op: "remove", descriptor: "t", pointer: "/label" }] }],
+    ["another kind", { edits: [{ op: "remove", descriptor: "t", pointer: "/label" }] }],
+    ["another descriptor", { edits: [{ ...CONFIRM, descriptor: "u" }] }],
+    ["another field", { edits: [{ ...CONFIRM, pointers: ["/definition"] }] }],
+    ["a field more", { edits: [{ ...CONFIRM, pointers: ["/label", "/definition"] }] }],
+    ["no field, which is every field", { edits: [{ op: "confirm", descriptor: "t" }] }],
+    ["fields that are no list", { edits: [{ ...CONFIRM, pointers: "/label" }] }],
+    ["evidence that nobody gave", { edits: [{ ...CONFIRM, evidence: "seen" }] }],
+    ["edits that are no list", { edits: CONFIRM }],
+    ["null for the edit", { edits: [null] }],
+  ];
+  it.each(OTHERS)("an answer of %s is no answer to what was asked", async (_case, over) => {
+    const { client } = await withSession();
+    expect(await edited(client, { over })).toBeNull();
+    // The one that is: the control.
+    expect(await edited(client)).not.toBeNull();
   });
 
-  it("refuses no edit and more than 256, and sends exactly 256", async () => {
-    const edit = { op: "confirm", descriptor: "t" };
-    expect(EDIT_LIMIT).toBe(256);
-    expect((await change([])).outcome).toEqual({ kind: "invalid", what: "edits" });
-    expect((await change(Array.from({ length: 257 }, () => edit))).outcome).toEqual({ kind: "invalid", what: "edits" });
-    expect((await change("confirm")).outcome).toEqual({ kind: "invalid", what: "edits" });
-    expect((await change(Array.from({ length: 256 }, () => edit))).outcome.kind).toBe("answer");
-  });
-
-  it("reads each member once, and sends the copy (a getter that changes is read once)", async () => {
-    let reads = 0;
-    const edit = {
-      op: "remove_descriptor",
-      get descriptor(): string {
-        reads += 1;
-        return reads === 1 ? "t" : "changed";
-      },
-    };
-    const { body } = await change([edit]);
-    expect(reads).toBe(1);
-    expect(body).toContain('"descriptor":"t"');
+  it("sends no change from any other node: the descriptor, a preview of an accept, a copy of the answer", async () => {
+    const { client } = await withSession();
+    const node = await edited(client);
+    sent = [];
+    expect(await client.change({ ...(node as Readonly<Record<string, JsonOut>>) })).toEqual({ kind: "unsent", why: "node" });
+    expect(await client.change(null)).toEqual({ kind: "unsent", why: "node" });
+    expect(await client.change(await stateOf(client, "d", MANIFEST))).toEqual({ kind: "unsent", why: "origin" });
+    expect(await client.acceptProposal(node)).toMatchObject({ kind: "unsent" });
+    expect(sent).toEqual([]);
   });
 });
 
@@ -653,11 +641,11 @@ describe("CSRF", () => {
     let changes = 0;
     routesTo["POST /operator/datasets/d/session/change"] = () => {
       changes += 1;
-      return changes === 1 ? json(403, refusal("CSRF_REQUIRED")) : json(200, { draft: DRAFT_2 });
+      return changes === 1 ? json(403, refusal("CSRF_REQUIRED")) : json(200, editedJson("d", DRAFT_2));
     };
     routesTo["GET /operator/csrf"] = () => json(200, { csrf: CSRF_2 });
     sent = [];
-    expect((await client.change("d", [{ op: "confirm", descriptor: "t" }])).kind).toBe("answer");
+    expect((await client.change(await edited(client))).kind).toBe("done");
     expect(sent.map((request) => [request.method, request.url, request.headers["aibi-csrf"] ?? null])).toEqual([
       ["POST", "/operator/datasets/d/session/change", CSRF],
       ["GET", "/operator/csrf", null],
@@ -669,12 +657,12 @@ describe("CSRF", () => {
     expect(sent[0]?.headers["aibi-csrf"]).toBe(CSRF_2);
   });
 
-  it("sends it once more only: after a second CSRF_REQUIRED nothing is known of a change, and a read is refused (D477)", async () => {
+  it("sends it once more only: after a second CSRF_REQUIRED nothing is known of a write, and a read is refused (D477)", async () => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     sent = [];
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "repeated" });
-    expect(sent.map((request) => request.url)).toEqual(["/operator/datasets/d/session/change", "/operator/csrf", "/operator/datasets/d/session/change"]);
+    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(sent.map((request) => request.url)).toEqual(["/operator/datasets/d/withdraw", "/operator/csrf", "/operator/datasets/d/withdraw"]);
     expect(await holds(client, "d")).toBe(true);
     routesTo["GET /operator/datasets"] = () => json(403, refusal("CSRF_REQUIRED"));
     sent = [];
@@ -700,10 +688,10 @@ describe("CSRF", () => {
 
   it("a refused token while the CSRF token is fetched again locks, and sends nothing more", async () => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = () => json(401, refusal("TOKEN_REQUIRED"));
     sent = [];
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(sent.length).toBe(2);
     expect(await holds(client, "d")).toBe(false);
@@ -711,13 +699,13 @@ describe("CSRF", () => {
 
   it("a forget while the CSRF token is fetched again drops the retry", async () => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = () => {
       client.forget();
       return json(200, { csrf: CSRF_2 });
     };
     sent = [];
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "stale" });
+    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "stale" });
     expect(sent.length).toBe(2);
   });
 
@@ -833,10 +821,10 @@ describe("statuses and limits", () => {
   it.each(UNREADABLE)("a body %s: a 401 locks, and any other status is unknown, once, with nothing thrown", async (_case, reply, reason) => {
     for (const status of [200, 400, 401, 403, 407, 409, 429, 500, 502, 503]) {
       const { client } = await withSession();
-      routesTo["POST /operator/datasets/d/session/change"] = () => reply(status);
+      routesTo["POST /operator/datasets/d/withdraw"] = () => reply(status);
       sent = [];
       const locks = status === 401;
-      expect(await client.change("d", [{ op: "confirm", descriptor: "t" }]), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
+      expect(await client.withdraw("d", MANIFEST), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
       expect(client.view().locked).toBe(locks);
       expect(await holds(client, "d")).toBe(!locks);
       expect(sent.length).toBe(1);
@@ -846,9 +834,9 @@ describe("statuses and limits", () => {
   it("a 401 that cannot be read, to the CSRF token's request, locks: at a refetch and at an unlock", async () => {
     const html = (): Response => new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(403, refusal("CSRF_REQUIRED"));
+    routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = html;
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(await holds(client, "d")).toBe(false);
     expect(await client.unlock(TOKEN, "Ada")).toEqual({ kind: "locked", reason: "token" });
@@ -884,18 +872,18 @@ describe("statuses and limits", () => {
   it("a 401 to the request sent again after CSRF_REQUIRED locks", async () => {
     const { client } = await withSession();
     let asked = 0;
-    routesTo["POST /operator/datasets/d/session/change"] = () => {
+    routesTo["POST /operator/datasets/d/withdraw"] = () => {
       asked += 1;
       return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
     };
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
     expect(asked).toBe(2);
     expect(client.view()).toEqual({ locked: true, reason: "token" });
   });
 
   it("a fault of the page's own at reading an answer is `failed`, never thrown and never a cut-off answer", async () => {
     const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => {
+    routesTo["POST /operator/datasets/d/withdraw"] = () => {
       const answer = json(200, {});
       Object.defineProperty(answer, "headers", {
         get() {
@@ -904,7 +892,7 @@ describe("statuses and limits", () => {
       });
       return answer;
     };
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "unknown", reason: "failed" });
+    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "failed" });
     expect(client.view().locked).toBe(false);
   });
 
@@ -933,13 +921,14 @@ describe("statuses and limits", () => {
 
   it("a 401 locks: the token, the CSRF token and the handles are gone, and nothing more is sent", async () => {
     const { client } = await withSession();
+    const node = await edited(client);
     routesTo["GET /operator/datasets"] = () => json(401, refusal("TOKEN_REQUIRED"), { "WWW-Authenticate": 'Bearer realm="aibi-operator"' });
     expect(await client.datasets()).toEqual({ kind: "locked", reason: "token" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(await holds(client, "d")).toBe(false);
     sent = [];
     expect(await client.dataset("d")).toEqual({ kind: "locked", reason: "token" });
-    expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toEqual({ kind: "invalid", what: "session" });
+    expect(await client.change(node)).toEqual({ kind: "unsent", why: "stale" });
     expect(sent).toEqual([]);
   });
 
@@ -948,7 +937,7 @@ describe("statuses and limits", () => {
       const { client } = await withSession();
       routesTo["POST /operator/datasets/d/session/change"] = () => json(status, refusal("LIMIT_EXCEEDED", "", { limit: { name, max: 2 } }), { "Retry-After": "1" });
       sent = [];
-      expect(await client.change("d", [{ op: "confirm", descriptor: "t" }])).toMatchObject({ kind: "refused", status });
+      expect(await client.change(await edited(client))).toMatchObject(status === 503 ? { kind: "unknown" } : { kind: "refused", status });
       expect(sent.length).toBe(1);
     }
   });
@@ -968,23 +957,24 @@ describe("unknown outcomes are never sent again", () => {
   it.each(cases.flatMap(([name, reply, reason]) => operations.map((operation) => [name, operation, reply, reason] as const)))("%s, for %s", async (_name, operation, reply, reason) => {
     const { client } = await withSession();
     const node = await listing(client);
+    const change = await edited(client);
     const state = await stateOf(client, "e", MANIFEST);
     handler = (request) => (request.url === "/operator/csrf" ? json(200, { csrf: CSRF }) : reply());
     sent = [];
     const run = {
       datasets: () => client.datasets(),
       open: () => client.open(state),
-      change: () => client.change("d", [{ op: "confirm", descriptor: "t" }]),
+      change: () => client.change(change),
       publish: () => client.publish(node),
       discard: () => client.discard(node),
       withdraw: () => client.withdraw("d", MANIFEST),
     }[operation];
     // Of a write a screen sent the client says that nothing is known, and gives no reason (`WriteOutcome`).
-    expect(await run()).toEqual(operation === "discard" || operation === "publish" || operation === "open" ? { kind: "unknown" } : { kind: "unknown", reason });
+    expect(await run()).toEqual(["discard", "publish", "open", "change"].includes(operation) ? { kind: "unknown" } : { kind: "unknown", reason });
     expect(sent.length).toBe(1);
     expect(client.view().locked).toBe(false);
-    if (operation === "discard" || operation === "publish") {
-      // It may have ended the session: the hold is dropped, and a session still open is taken over (D465).
+    if (operation === "discard" || operation === "publish" || operation === "change") {
+      // It may have ended the session, or moved its draft: the hold is dropped, and a session still open is taken over (D465).
       expect(await holds(client, "d")).toBe(false);
     } else {
       expect([await holds(client, "d"), await holds(client, "e")]).toEqual([true, false]);
@@ -1001,12 +991,12 @@ describe("unknown outcomes are never sent again", () => {
         });
         release = () => undefined;
       });
-    const pending = client.change("d", [{ op: "confirm", descriptor: "t" }]);
+    const pending = client.change(await edited(client));
     await vi.waitFor(() => {
       expect(release).toBeDefined();
     });
     client.forget();
-    expect(await pending).toEqual({ kind: "unknown", reason: "aborted" });
+    expect(await pending).toEqual({ kind: "unknown" });
     expect(sent.at(-1)?.signal?.aborted).toBe(true);
     expect(sent.filter((request) => request.url.endsWith("/change")).length).toBe(1);
   });
@@ -1138,14 +1128,14 @@ describe("the epoch", () => {
     const { client } = await withSession();
     const late = deferred();
     routesTo["POST /operator/datasets/d/session/change"] = late.reply;
-    const pending = client.change("d", [{ op: "confirm", descriptor: "t" }]);
+    const pending = client.change(await edited(client));
     await vi.waitFor(() => {
       expect(late.asked()).toBe(true);
     });
     client.forget();
     await client.unlock(TOKEN, NAME);
     late.resolve(json(409, refusal("CONFLICT")));
-    expect(await pending).toEqual({ kind: "unknown", reason: "stale" });
+    expect(await pending).toEqual({ kind: "unknown" });
     await hold(client, "d", { session: 9, base: MANIFEST, draft: DRAFT_2 }, HANDLE_2);
     expect(await holds(client, "d")).toBe(true);
   });
@@ -1318,41 +1308,6 @@ describe("REFUSALS", () => {
 // ---------------------------------------------------------------------------------------------
 // Cold code round 1 (PR #107).
 
-describe("a change mixing valid and invalid edits is refused whole (m1)", () => {
-  const good = (index: number): Edit => ({ op: "confirm", descriptor: `t${String(index)}` });
-  const INVALID: readonly (readonly [string, unknown])[] = [
-    ["a set", { op: "set", descriptor: "t", pointer: "/label", value: 1 }],
-    ["a put", { op: "put", descriptor: { id: "t" } }],
-    ["an accept", { op: "accept", proposal: 1 }],
-    ["an extra member", { op: "remove_descriptor", descriptor: "t", pointer: "/a" }],
-    ["a number", 1],
-    ["null", null],
-    ["a number for a string", { op: "remove_descriptor", descriptor: 1 }],
-  ];
-  const cells = [1, 2, 3, 4].flatMap((valid) => Array.from({ length: valid + 1 }, (_, position) => [valid, position] as const));
-
-  it.each(INVALID.flatMap(([kind, edit]) => cells.map(([valid, position]) => [kind, valid, position, edit] as const)))(
-    "%s among %i valid edits, at position %i, is refused, and not even the valid ones are sent",
-    async (_kind, valid, position, edit) => {
-      const { client } = await withSession();
-      routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
-      const edits: unknown[] = Array.from({ length: valid }, (_, index) => good(index));
-      edits.splice(position, 0, edit);
-      sent = [];
-      expect(await client.change("d", edits as readonly Edit[])).toEqual({ kind: "invalid", what: "edits" });
-      expect(sent).toEqual([]);
-    },
-  );
-
-  it("sends the same valid edits when none is invalid", async () => {
-    const { client } = await withSession();
-    routesTo["POST /operator/datasets/d/session/change"] = () => json(200, { draft: DRAFT_2 });
-    sent = [];
-    expect((await client.change("d", [good(0), good(1), good(2)])).kind).toBe("answer");
-    expect(JSON.parse(sent[0]?.body ?? "{}")).toMatchObject({ edits: [good(0), good(1), good(2)] });
-  });
-});
-
 describe("send sends to a URL under /operator/ that no parser can move (m2)", () => {
   const credentials = { token: TOKEN, operator: "Ada", csrf: null };
   const signal = new AbortController().signal;
@@ -1440,7 +1395,7 @@ describe("an opening is held from its own answer alone, and nothing of that answ
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "publish", "queue", "queueAt", "recordedAs", "refuses", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "publish", "queue", "queueAt", "recordedAs", "refuses", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();

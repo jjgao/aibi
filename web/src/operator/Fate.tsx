@@ -65,6 +65,26 @@ export const TOLD = {
     unknown:
       "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
   },
+  confirm: {
+    out: "The confirmation is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this confirmation yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the confirmation then, and the dataset has to be read again after unlocking.",
+    done: "The draft holds the field as confirmed now. What is published does not change before the session is published.",
+    refused: "The server refused this confirmation, so it was not made and the draft is as it was. This page still holds the session. To try again, read the descriptor again and confirm the field from there.",
+    gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made": "The confirmation was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and confirm the field from there.",
+    unknown:
+      "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and this confirmation can no longer be made. Another session can be open there: this notice is no reason to take that one over.",
+  },
+  remove: {
+    out: "The removal is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this removal yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the removal then, and the dataset has to be read again after unlocking.",
+    done: "The draft no longer holds the field. What is published does not change before the session is published.",
+    refused: "The server refused this removal, so it was not made and the draft is as it was. This page still holds the session. To try again, read the descriptor again and remove the field from there.",
+    gone: "The server refused this removal, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made": "The removal was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and remove the field from there.",
+    unknown:
+      "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and this removal can no longer be made. Another session can be open there: this notice is no reason to take that one over.",
+  },
   publish: {
     out: "The publish is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this publish yet. The release may be published already: the server answers only once the packs' proposers have run. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the publish then, and the dataset has to be read again after unlocking.",
@@ -139,6 +159,7 @@ export const OWN = "If the server names no open session above, what holds the da
 /** The other fixed words. */
 export const WORDS = {
   of: "of the dataset",
+  field: "of",
   dismiss: "Dismiss this notice",
   dismissed: "The notice was dismissed.",
   manifest: "The release has this manifest, if it is published:",
@@ -146,7 +167,7 @@ export const WORDS = {
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -211,6 +232,11 @@ function Told({
           {"proposal" in fate ? (
             <>
               <Num value={fate.proposal} />{" "}
+            </>
+          ) : null}
+          {"pointer" in fate ? (
+            <>
+              <Lined value={fate.pointer} whole /> {WORDS.field} <Lined value={fate.descriptor} whole />{" "}
             </>
           ) : null}
           {WORDS.of} <Lined value={dataset} whole />

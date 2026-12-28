@@ -1,0 +1,98 @@
+/**
+ * The confirmation of a field of a session's draft as it stands, and the removal of one (D481; D427's R87c). It is the only
+ * module that prepares either (`prepareEdit`; a lint row), and it prepares it from the server's own answer to what the edit
+ * would change (`readEdit`, D471), read at a place of its own, which shows that answer whole with its button or offers
+ * nothing.
+ *
+ * The buttons that go there stand on the fields of a descriptor (`Descriptor.tsx`).
+ *
+ * - `Edit`, that place's: the confirmation, or why there is none.
+ * - `Edited`, what an edit is of, for the place's heading and the confirmation's.
+ * - `EditRefused`, what is said beside the server's own words where it refuses to work the answer out.
+ */
+import { type ReactElement, useState } from "react";
+
+import type { ServerText } from "../api";
+import { type NotOffered, type Prepared, prepareEdit } from "../api/writes";
+import { Lined } from "../layout/Block";
+import { REFUSED as ACCEPT } from "./Accept";
+import { useBehind } from "./Fate";
+import { Heading } from "./Focus";
+import { Sure } from "./Sure";
+import { Way } from "./Ways";
+
+/** What is done to a field. */
+export type Op = "confirm" | "remove";
+
+/** The fixed words. */
+export const WORDS = { confirm: "Confirm", remove: "Remove", of: "of", in: "in the draft of the dataset" } as const;
+
+/** Why the edit is not offered: fixed. */
+export const NO_EDIT = {
+  "not-whole": "What this would change is more than this page shows for one confirmation, or a part of it cannot be shown whole, so this page does not offer it.",
+  spent: "This was sent from this reading already. To go on, go back to the descriptor.",
+  locked: "Not offered: this page is locked.",
+  node: "Not offered: this is not an answer that this page can send back. Go back to the descriptor, and choose the field there.",
+  behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended, or one is out, and the draft can have changed since. Go back to the descriptor.",
+  "not-held": "Not offered: this page does not hold the session this was worked out for, at that draft. Read the dataset again.",
+} as const satisfies Readonly<Record<NotOffered<Op>["why"], string>>;
+
+/** What is said beside a refusal of the server's to work out what an edit would change: fixed. */
+export const REFUSED = { busy: ACCEPT.busy, no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on." } as const;
+
+/** What an edit is of: the field, the descriptor and the dataset. */
+export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Op; readonly pointer: ServerText; readonly descriptor: ServerText; readonly dataset: ServerText }): ReactElement {
+  return (
+    <>
+      {WORDS[op]} <Lined value={pointer} whole /> {WORDS.of} <Lined value={descriptor} whole /> {WORDS.in} <Lined value={dataset} whole />
+    </>
+  );
+}
+
+/** Why the edit is not offered, and the way to it where this page has none. */
+function None({ why }: { readonly why: NotOffered<Op>["why"] }): ReactElement {
+  return (
+    <>
+      <p className="state">{NO_EDIT[why]}</p>
+      {why === "not-whole" ? <Way to="change" /> : null}
+    </>
+  );
+}
+
+/** What an edit would change, whole, and its button; or why it is not offered. `onCancel` goes back to the descriptor. */
+export function Edit({ preview, onCancel }: { readonly preview: Parameters<typeof prepareEdit>[0]; readonly onCancel: () => void }): ReactElement {
+  const behind = useBehind(preview);
+  const [asked] = useState<Prepared | NotOffered<Op>>(() => prepareEdit(preview));
+  const [sent, setSent] = useState(false);
+  if (!("groups" in asked)) {
+    return <None why={asked.why} />;
+  }
+  if (sent) {
+    return <None why={behind ? "behind" : "spent"} />;
+  }
+  const { operation, field, dataset } = asked;
+  return (
+    <fieldset className="asking">
+      <legend>
+        <Heading level={3} taken={false}>
+          {field === null || (operation !== "confirm" && operation !== "remove") ? null : <Edited op={operation} pointer={field.pointer} descriptor={field.descriptor} dataset={dataset} />}?
+        </Heading>
+      </legend>
+      <Sure
+        prepared={asked}
+        onClose={(gone) => {
+          if (gone) {
+            setSent(true);
+          } else {
+            onCancel();
+          }
+        }}
+      />
+    </fieldset>
+  );
+}
+
+/** What is said beside the server's refusal to work out what an edit would change; `busy`, it had no place. */
+export function EditRefused({ busy }: { readonly busy: boolean }): ReactElement {
+  return <p className="state">{busy ? REFUSED.busy : REFUSED.no}</p>;
+}

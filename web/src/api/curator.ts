@@ -16,11 +16,11 @@
  *
  * **The hold (D465).** Of a session this client was given it keeps, by dataset, the handle, the session's
  * number and its draft (`verdict.ts`'s `Hold`). It is made from the `done` of an opening or a take-over; its
- * draft becomes the answer's at the `done` of an accept (D467); and it is dropped at a lock, at the `done` or
- * `unknown` of a discard or a publish, at the `unknown` of an accept, or of an opening or a take-over of its dataset, and at a
+ * draft becomes the answer's at the `done` of an accept (D467) or an edit (D481); and it is dropped at a lock, at the `done` or
+ * `unknown` of a discard or a publish, at the `unknown` of an accept or an edit, or of an opening or a take-over of its dataset, and at a
  * `CONFLICT` or `NO_SESSION` to a write that carried it; every other refusal keeps it, and so does whatever
  * becomes of a preview. `held` says of a node of this era, a dataset state's session, a listing of a draft's
- * changes or a preview of an accept, whether it is the session and the draft held. Whether another
+ * changes, a descriptor of it or a preview of an accept or an edit, whether it is the session and the draft held. Whether another
  * has taken the session over since is not known here: the server refuses the next write then.
  *
  * **The clock (D465).** A turn is counted at the end of each write that may have changed something (every
@@ -65,9 +65,14 @@
  *   preview change nothing, and keep the answer they are given.
  *
  * **The requests.** Typed per operation, and none takes a number from its caller (D423, D425):
- * `change` takes the three edits that carry no number (`remove`, `confirm`, `remove_descriptor`),
- * checked again at run time, member by member, and rebuilt; `withdraw` takes a release's manifest,
- * never its label. Erase is not wired.
+ * `withdraw` takes a release's manifest, never its label. Erase is not wired.
+ *
+ * **An edit (D481)** is two requests, each a member of its own. `previewEdit` asks what confirming or removing one field
+ * would change of the draft held, by the nodes of what that draft holds of its descriptor (`descriptor`), and is given an
+ * answer only where it is of that dataset, session, draft and edit; the edit is kept here, frozen, beside the answer's node.
+ * `change` takes that node and nothing else, once, and sends the edit kept for it, so that what is sent is what the answer
+ * is of. No caller gives a pointer, an id or a value. A session's node read before a write of this page's to the held session
+ * ended is read at the draft which that write left (`draftAt`), so that a person goes on from where they are.
  *
  * **An import (D473)** is two requests, each a member of its own. `upload` sends a chosen `File` to a dataset's
  * upload area, once for one `Importing`, after it fetched a CSRF token, so that a token the server drew anew does
@@ -80,9 +85,9 @@
  * clock; an import is.
  *
  * **The ones that send an id or a digest back, by provenance (D425, D465, D467).** `open`, `takeOver`,
- * `rejectProposal`, `preview`, `acceptProposal`, `queueAt`, `changes`, `publish` and `discard` each take one decoded node,
+ * `rejectProposal`, `preview`, `acceptProposal`, `change`, `queueAt`, `changes`, `publish` and `discard` each take one decoded node,
  * the one the id lives in (a dataset's state, its `session`, a queue's `proposals[]` element, a dataset state's
- * `labels[]` element, a listing of a draft's changes, a preview of an accept), and nothing else: no dataset, no
+ * `labels[]` element, a listing of a draft's changes, a preview of an accept or an edit), and nothing else: no dataset, no
  * handle, no number. Each reads the node's `Origin` (`origin.ts`, stamped by `send` as the answer was decoded)
  * and refuses, sending nothing, a node without one (`node`: a copy, a literal, a node `exchange` decoded), one
  * of another operation or path (`origin`), or one of an earlier era (`stale`: decoded before a lock, a forget
@@ -101,15 +106,14 @@
  * sent again. One preview is out at a time in an era: the server works out one at a time for everyone (D466),
  * so that a second would be refused there.
  *
- * **What a write a screen sends answers (D464, D465).** `rejectProposal`, `open`, `takeOver`, `discard`, `publish` and
- * `acceptProposal` give a
+ * **What a write a screen sends answers (D464, D465).** `rejectProposal`, `open`, `takeOver`, `discard`, `publish`,
+ * `change` and `acceptProposal` give a
  * `WriteOutcome`, whose words say what is known of the write itself and never of the client alone: `done`,
  * `refused`, `unknown` (`verdict.ts` judges the answer), `not-made`, `unsent`. No body of one is given. An import's
  * `done` and a publish's (D479) give besides the release it published, boxed by the walk; an upload's its answer's node (D473).
- * Each sends its node once at most in an era (`spent`): one more attempt needs a node of a later read. The
- * other writes keep `Outcome`, and no screen reaches them until the PR that shows what they do gives them
- * this one (D464's split of M5.5-act): `change` with M5.5-act-b4b,
- * `withdraw` with M5.5-act-c2 (`tests/gates/operator-seam.test.ts` holds the list).
+ * Each sends its node once at most in an era (`spent`): one more attempt needs a node of a later read. `withdraw` keeps
+ * `Outcome`, and no screen reaches it until M5.5-act-c2 gives it this one (D464's split of M5.5-act;
+ * `tests/gates/operator-seam.test.ts` holds the list).
  *
  * **The operator's name** is held as it was typed too, to be shown before a write that records it
  * (`recordedAs`): a `Whole`, made by `text.tsx`'s `wholeName`, dropped at a lock with the token.
@@ -119,7 +123,7 @@ import { type Carried, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM,
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
-import { askedAt, descriptorAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, sameId, uploadAt } from "./provenance";
+import { askedAt, descriptorAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, nodesAt, pointerAt, sameId, uploadAt } from "./provenance";
 import type { OperationId, Route } from "./route";
 import { idOfAddress, kindOf, type Whole, wholeName } from "./text";
 import { type Hold, holdOf, type Published, publishedOf, type Released, releasedOf, UNKNOWN, type Verdict, verdictOf, type Written } from "./verdict";
@@ -136,9 +140,6 @@ export const IDLE_CHECK_MS = 15 * 1000;
 
 /** The longest operator name, in code points (§5.1, D262). */
 export const NAME_LIMIT = 200;
-
-/** The most edits a change carries (the server's `MAX_CHANGE_EDITS`). */
-export const EDIT_LIMIT = 256;
 
 /** The longest name an import carries, the file's or the release's, in code points (the server's
  * `ImportRequest`). */
@@ -220,11 +221,10 @@ export type Unlocked =
   | { readonly kind: "unknown"; readonly reason: Lost }
   | { readonly kind: "invalid"; readonly what: Invalid };
 
-/** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
- * carry a JSON value (`DescriptorJson`, which can hold a number taken back from a response) and
- * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4t's and -b5's plans (D462, D464), and an accept
- * goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
-export type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | Schemas["RemoveDescriptor"];
+/** The edits a browser's change carries (D481), one at a time and each made here alone, from what a draft holds: a removal
+ * and a confirmation of one field. `set` waits for M5.5-act-b4t and `put` and `remove_descriptor` for M5.5-act-b5
+ * (D462, D464), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
+type Edit = Schemas["RemoveField"] | (Schemas["Confirm"] & { readonly pointers: readonly string[] });
 
 /** What the shell shows: whether the client is locked, and why. */
 export interface View {
@@ -495,65 +495,6 @@ function refusals(body: JsonOut): { readonly codes: readonly string[]; readonly 
   return { codes, limits };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Edits: the three kinds without a number, member by member, rebuilt.
-
-/** The members each kind of edit may have: every one a string, but `confirm`'s `pointers`, a list
- * of strings. */
-const EDIT_MEMBERS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["remove", ["op", "descriptor", "pointer"]],
-  ["confirm", ["op", "descriptor", "evidence", "pointers"]],
-  ["remove_descriptor", ["op", "descriptor"]],
-]);
-
-/** A list of strings, copied, or `null`. */
-function strings(value: unknown): readonly string[] | null {
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  const list: readonly unknown[] = value;
-  const found = list.filter((item): item is string => typeof item === "string");
-  return found.length === list.length ? Object.freeze(found) : null;
-}
-
-/** An edit rebuilt from its own enumerable members, each read once (`Object.entries`), `null` if
- * it is not one of the three kinds exactly: a member its kind does not have, a value that is not
- * a string (or, for `pointers`, a list of strings), a required member missing. A number, a box or
- * any other value never reaches the request. */
-function rebuilt(edit: unknown): Edit | null {
-  if (typeof edit !== "object" || edit === null || Array.isArray(edit)) {
-    return null;
-  }
-  const members = new Map<string, unknown>(Object.entries(edit));
-  const op = members.get("op");
-  const allowed = typeof op === "string" ? EDIT_MEMBERS.get(op) : undefined;
-  if (allowed === undefined || [...members.keys()].some((key) => !allowed.includes(key))) {
-    return null;
-  }
-  const descriptor = members.get("descriptor");
-  if (typeof descriptor !== "string") {
-    return null;
-  }
-  if (op === "remove") {
-    const pointer = members.get("pointer");
-    return typeof pointer === "string" ? Object.freeze({ op, descriptor, pointer }) : null;
-  }
-  if (op === "remove_descriptor") {
-    return Object.freeze({ op, descriptor });
-  }
-  const evidence = members.get("evidence");
-  const pointers = members.has("pointers") ? strings(members.get("pointers")) : undefined;
-  if ((evidence !== undefined && typeof evidence !== "string") || pointers === null) {
-    return null;
-  }
-  return Object.freeze({
-    op: "confirm",
-    descriptor,
-    ...(evidence === undefined ? {} : { evidence }),
-    ...(pointers === undefined ? {} : { pointers }),
-  });
-}
-
 /** Whether a value is a string: for a check at run time of what the types already say. */
 function isText(value: unknown): value is string {
   return typeof value === "string";
@@ -579,6 +520,14 @@ const asIs: Commit = (outcome) => outcome;
 
 /** Whether a verdict says that a hold its write carried is the session's no more, or may not be. */
 const loses = (verdict: Verdict): boolean => verdict.kind === "unknown" || (verdict.kind === "refused" && verdict.refusals.some((refusal) => LOST.includes(kindOf(refusal.code, "RefusalCode"))));
+
+/** Whether the edits that an answer is of are this one alone, member for member. */
+function isOf(edit: Edit, listed: JsonOut | undefined): boolean {
+  const [only = null] = isList(listed) && listed.length === 1 ? listed : [];
+  const asked = Object.entries(edit);
+  const same = (given: JsonOut | undefined, value: string | readonly string[]): boolean => (typeof value === "string" ? given === value : isList(given) && given.length === value.length && value.every((one, index) => given[index] === one));
+  return typeof only === "object" && only !== null && Object.keys(only).length === asked.length && asked.every(([name, value]) => same(member(only, name), value));
+}
 
 /** That nothing was sent, and why. */
 const unsent = <Why extends Extract<WriteOutcome, { readonly kind: "unsent" }>["why"]>(why: Why): { readonly kind: "unsent"; readonly why: Why } => ({ kind: "unsent", why });
@@ -625,7 +574,8 @@ export interface Curator {
   /** Listen for a change of `view`; gives the function that stops listening. */
   readonly subscribe: (listener: () => void) => () => void;
   /** Whether the client holds the session a node shows, at the draft it shows (never the handle): the
-   * `session` of a dataset state, a listing of a draft's changes or a preview of an accept, of this era (D465). */
+   * `session` of a dataset state, a listing of a draft's changes, a descriptor of it or a preview of an accept or an edit,
+   * of this era (D465, D481). */
   readonly held: (node: JsonOut) => boolean;
   /** Whether a write to a node's dataset ended after the node was asked for, or is out (D465); `false` for a
    * value that is no node of this era. */
@@ -638,14 +588,14 @@ export interface Curator {
   /** Open a curation session on a dataset (D467): `state` is a dataset state this client read (`dataset`) that
    * shows no session, once in an era; the request names the manifest of its latest release. */
   readonly open: (state: JsonOut) => Promise<WriteOutcome>;
-  readonly change: (dataset: string, edits: readonly Edit[]) => Promise<Outcome>;
   /** Read what the open session's draft changes (D463), its first page: `session` is the `session` node of a
    * dataset state this client read. */
   readonly changes: (session: JsonOut) => Promise<Outcome>;
   /** Read which descriptors the open session's draft holds (D471, D480): the first part of the list, or the one after
    * `before`, a part this client read; `session` as `changes` takes it. */
   readonly descriptors: (session: JsonOut, before: JsonOut) => Promise<Outcome>;
-  /** Read one of them, whole (D471, D480): `listed` is an element of the `descriptors` of a part this client read. */
+  /** Read one of them, whole (D471, D480): `listed` is an element of the `descriptors` of a part this client read, or one of a
+   * queue or of a draft's changes that names a descriptor (D481). */
   readonly descriptor: (session: JsonOut, listed: JsonOut) => Promise<Outcome>;
   /** End the session this client holds, publishing nothing (D465): `listing` is a listing of its draft's
    * changes this client read (`changes`), once in an era. */
@@ -667,6 +617,13 @@ export interface Curator {
   /** Accept a proposal into the session this client holds (D467): `preview` is what `preview` gave, once in an
    * era, of the session and the draft held. */
   readonly acceptProposal: (preview: JsonOut) => Promise<WriteOutcome>;
+  /** Read what confirming or removing a field would change of the draft of the session this client holds (D471, D481):
+   * `shown` is a descriptor of that draft this client read (`descriptor`), and `field` an element of its `fields`. One at
+   * a time, with `preview`. */
+  readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut) => Promise<Outcome>;
+  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit` gave, once in an era, of
+   * the session and the draft held. */
+  readonly change: (preview: JsonOut) => Promise<WriteOutcome>;
   /** What the client would refuse of an import before it sends anything, `null` for nothing (D473): `upload` asks the
    * same. */
   readonly refuses: (importing: Importing) => NotImportable | null;
@@ -696,6 +653,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   let spent = new WeakSet();
   // The names each upload of this era was sent with, by its answer's node.
   let uploads = new WeakMap<object, Pick<Importing, "original" | "name">>();
+  // The edit each answer of this era to what one would change is of, by the answer's node.
+  let previewed = new WeakMap<object, Edit>();
   // The preview that is out in this era, by a mark of its own.
   let previewing: object | null = null;
   // The clock (module docstring): the turn, each write that is out, and the turn of the last end of a write
@@ -723,6 +682,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     era = Object.freeze({});
     spent = new WeakSet();
     uploads = new WeakMap();
+    previewed = new WeakMap();
     previewing = null;
     controller.abort();
     controller = new AbortController();
@@ -973,7 +933,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
 
   /** The hold a node shows, by its session's number and its draft, or `null` (`held`). */
   function holding(node: JsonOut): Hold | null {
-    const positions = ["TakeOver.expected", "SessionEnd.expected", "SessionChange.expected"] as const;
+    const positions = ["TakeOver.expected", "SessionEnd.expected", "SessionChange.expected", "EditsPreviewRequest.draft"] as const;
     for (const position of positions) {
       const shown = digestAt(node, position, era);
       if (typeof shown !== "string") {
@@ -988,14 +948,6 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   function isBehind(node: JsonOut): boolean {
     const asked = askedAt(node, era);
     return asked !== null && ((ended.get(asked.dataset) ?? 0) > asked.turn || [...outs].some((one) => one.dataset === asked.dataset));
-  }
-
-  /** After a change: a `CONFLICT` or `NO_SESSION` drops the handle. */
-  function dropOnConflict(dataset: string, session: Hold, outcome: Outcome): Outcome {
-    if (outcome.kind === "refused" && (outcome.codes.includes("CONFLICT") || outcome.codes.includes("NO_SESSION"))) {
-      drop(dataset, session);
-    }
-    return outcome;
   }
 
   /** What a write that ends the session held is sent with, from a listing of its draft's changes: the dataset and the
@@ -1032,17 +984,69 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     return route === null ? { kind: "invalid", what: "dataset" } : perform(route, outcomes((outcome) => (outcome.kind === "answer" && other(outcome.body) ? { kind: "unknown", reason: "undecodable" } : outcome)));
   }
 
-  /** The commit of an answer to a change: its draft becomes the session's. */
-  function changed(dataset: string, session: Hold, outcome: Outcome): Outcome {
-    if (outcome.kind === "answer") {
-      const draft = text(outcome.body, "draft", DIGEST_FORM);
-      if (draft === null) {
-        drop(dataset, session);
-        return { kind: "unknown", reason: "undecodable" };
-      }
-      session.draft = draft;
+  /** What a change of the draft held is sent with, from a preview of it: the dataset and the node it is of, the digests it
+   * names, the hold, and what its verdict makes of that: a change that was made gives the hold its draft; or why nothing
+   * is sent. */
+  function changing(preview: JsonOut) {
+    const edits = digestAt(preview, "SessionChange.edits_content", era);
+    const state = digestAt(preview, "SessionChange.state", era);
+    if (typeof edits === "string") {
+      return unsent(edits);
     }
-    return dropOnConflict(dataset, session, outcome);
+    if (typeof state === "string") {
+      return unsent(state);
+    }
+    const { dataset, node } = state;
+    if (spent.has(node)) {
+      return unsent("spent");
+    }
+    const hold = holding(preview);
+    if (hold === null) {
+      return unsent("not-held");
+    }
+    if (isBehind(preview)) {
+      return unsent("behind");
+    }
+    const route = routed(() => routes.change({ dataset }));
+    if (route === null) {
+      return unsent("dataset");
+    }
+    const settle = (verdict: Verdict, body: JsonOut): void => {
+      const draft = verdict.kind === "done" ? text(body, "draft", DIGEST_FORM) : null;
+      if (draft !== null) {
+        hold.draft = draft;
+      } else if (loses(verdict)) {
+        drop(dataset, hold);
+      }
+    };
+    return { kind: "changing", dataset, node, route, settle, body: { handle: hold.handle, expected: hold.draft, state: state.digest, edits_content: edits.digest } } as const;
+  }
+
+  /** Ask what a change would do to the draft held, one such question at a time; an answer that is not `same` as was asked
+   * is no answer. */
+  async function ask<O extends "accept_preview" | "edits_preview">(route: Route<O> | null, same: (body: JsonOut) => boolean, ...given: Carried<O>): Promise<Outcome> {
+    if (previewing !== null) {
+      return { kind: "invalid", what: "busy" };
+    }
+    if (route === null) {
+      return { kind: "invalid", what: "dataset" };
+    }
+    const mark = Object.freeze({});
+    previewing = mark;
+    try {
+      return await perform(route, outcomes((outcome) => (outcome.kind === "answer" && !same(outcome.body) ? { kind: "unknown", reason: "undecodable" } : outcome)), ...given);
+    } finally {
+      if (previewing === mark) {
+        previewing = null;
+      }
+    }
+  }
+
+  /** The draft a session's node is read at: the one it shows, or, where this page holds that session and a write of its own
+   * ended since, the one that write left, so that a person goes on from there (D481). */
+  function draftAt(found: { readonly dataset: string; readonly digest: string; readonly node: JsonOut }): string {
+    const hold = sessions.get(found.dataset);
+    return hold !== undefined && isBehind(found.node) && sameId(member(found.node, "session") ?? null, hold.session) ? hold.draft : found.digest;
   }
 
   /** What the verdict on an opening or a take-over makes of a dataset's hold: the one its answer gives; none
@@ -1145,27 +1149,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       spent.add(node);
       return write(route, dataset, written({ operation: "open", dataset, node }, handed(dataset)), { release: digest });
     },
-    async change(dataset, edits) {
-      const route = routed(() => routes.change({ dataset }));
-      if (route === null) {
-        return { kind: "invalid", what: "dataset" };
-      }
-      const given: unknown = edits;
-      const list: readonly unknown[] = Array.isArray(given) ? given : [];
-      const kept = list.map(rebuilt);
-      const valid = kept.filter((edit) => edit !== null);
-      if (valid.length < 1 || valid.length > EDIT_LIMIT || valid.length !== kept.length) {
-        return { kind: "invalid", what: "edits" };
-      }
-      const session = sessions.get(dataset);
-      if (session === undefined) {
-        return { kind: "invalid", what: "session" };
-      }
-      return write(route, dataset, outcomes((outcome) => changed(dataset, session, outcome)), { handle: session.handle, expected: session.draft, edits: valid });
-    },
     async changes(session) {
       const found = digestAt(session, "query:draft", era);
-      return typeof found === "string" ? { kind: "invalid", what: found } : read(() => routes.session_changes({ dataset: found.dataset }, { draft: found.digest }));
+      return typeof found === "string" ? { kind: "invalid", what: found } : read(() => routes.session_changes({ dataset: found.dataset }, { draft: draftAt(found) }));
     },
     async descriptors(session, before) {
       const found = digestAt(session, "query:draft", era);
@@ -1176,7 +1162,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (typeof after === "string") {
         return { kind: "invalid", what: after };
       }
-      const { dataset, digest: draft } = found;
+      const { dataset } = found;
+      const draft = draftAt(found);
       if (after !== null && after.dataset !== dataset) {
         return { kind: "invalid", what: "origin" };
       }
@@ -1192,7 +1179,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (typeof named === "string") {
         return { kind: "invalid", what: named };
       }
-      const { dataset, digest: draft } = found;
+      const { dataset } = found;
+      const draft = draftAt(found);
       const { descriptor } = named;
       if (named.dataset !== dataset) {
         return { kind: "invalid", what: "origin" };
@@ -1293,74 +1281,77 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (hold === undefined) {
         return { kind: "invalid", what: "session" };
       }
-      if (previewing !== null) {
-        return { kind: "invalid", what: "busy" };
-      }
       const { session, draft } = hold;
-      const route = routed(() => routes.accept_preview({ dataset, proposal: id }, { draft }));
-      if (route === null) {
-        return { kind: "invalid", what: "dataset" };
-      }
-      const mark = Object.freeze({});
-      previewing = mark;
-      const same = (body: JsonOut): boolean =>
-        member(body, "dataset") === dataset && member(body, "draft") === draft && sameId(member(body, "session") ?? null, session) && sameId(member(member(body, "proposal"), "id") ?? null, node["id"] ?? null);
-      try {
-        return await perform(route, outcomes((outcome) => (outcome.kind === "answer" && !same(outcome.body) ? { kind: "unknown", reason: "undecodable" } : outcome)));
-      } finally {
-        if (previewing === mark) {
-          previewing = null;
-        }
-      }
+      return ask(
+        routed(() => routes.accept_preview({ dataset, proposal: id }, { draft })),
+        (body) => member(body, "dataset") === dataset && member(body, "draft") === draft && sameId(member(body, "session") ?? null, session) && sameId(member(member(body, "proposal"), "id") ?? null, node["id"] ?? null),
+      );
     },
     async acceptProposal(preview) {
       const found = idAt(member(preview, "proposal") ?? null, "Accept.proposal", era);
       const content = digestAt(preview, "Accept.content", era);
-      const edits = digestAt(preview, "SessionChange.edits_content", era);
-      const state = digestAt(preview, "SessionChange.state", era);
       if (typeof found === "string") {
-        return { kind: "unsent", why: found };
+        return unsent(found);
       }
       if (typeof content === "string") {
-        return { kind: "unsent", why: content };
+        return unsent(content);
       }
-      if (typeof edits === "string") {
-        return { kind: "unsent", why: edits };
+      const change = changing(preview);
+      if (change.kind === "unsent") {
+        return change;
       }
-      if (typeof state === "string") {
-        return { kind: "unsent", why: state };
+      const { dataset, node, route, settle, body } = change;
+      spent.add(node);
+      return write(route, dataset, written({ operation: "accept", dataset, node }, settle), { ...body, edits: [{ op: "accept", proposal: found.id, content: content.digest }] });
+    },
+    async previewEdit(op, shown, field) {
+      const of = descriptorAt(shown, "Edit.descriptor", era);
+      const at = pointerAt(field, era);
+      const drafted = digestAt(shown, "EditsPreviewRequest.draft", era);
+      if (typeof of === "string") {
+        return { kind: "invalid", what: of };
       }
-      const { dataset, node } = content;
-      if (spent.has(node)) {
-        return { kind: "unsent", why: "spent" };
+      if (typeof at === "string") {
+        return { kind: "invalid", what: at };
       }
-      const hold = holding(preview);
+      if (typeof drafted === "string") {
+        return { kind: "invalid", what: drafted };
+      }
+      if (!nodesAt(shown, "fields[]").includes(at.node)) {
+        return { kind: "invalid", what: "origin" };
+      }
+      const hold = holding(shown);
       if (hold === null) {
-        return { kind: "unsent", why: "not-held" };
+        return { kind: "invalid", what: "session" };
       }
-      if (isBehind(preview)) {
-        return { kind: "unsent", why: "behind" };
+      const { dataset, descriptor } = of;
+      const { session, draft } = hold;
+      const edit: Edit = op === "confirm" ? Object.freeze({ op: "confirm", descriptor, pointers: Object.freeze([at.pointer]) }) : Object.freeze({ op: "remove", descriptor, pointer: at.pointer });
+      const outcome = await ask(
+        routed(() => routes.edits_preview({ dataset })),
+        (body) => {
+          const same = member(body, "dataset") === dataset && member(body, "draft") === draft && sameId(member(body, "session") ?? null, session) && isOf(edit, member(body, "edits"));
+          if (same && typeof body === "object" && body !== null) {
+            previewed.set(body, edit);
+          }
+          return same;
+        },
+        { draft, edits: [edit] },
+      );
+      return outcome;
+    },
+    async change(preview) {
+      const change = changing(preview);
+      if (change.kind === "unsent") {
+        return change;
       }
-      const route = routed(() => routes.change({ dataset }));
-      if (route === null) {
-        return { kind: "unsent", why: "dataset" };
+      const { dataset, node, route, settle, body } = change;
+      const edit = previewed.get(node);
+      if (edit === undefined) {
+        return unsent("origin");
       }
       spent.add(node);
-      const commit = (verdict: Verdict, body: JsonOut): void => {
-        const draft = verdict.kind === "done" ? text(body, "draft", DIGEST_FORM) : null;
-        if (draft !== null) {
-          hold.draft = draft;
-        } else if (loses(verdict)) {
-          drop(dataset, hold);
-        }
-      };
-      return write(route, dataset, written({ operation: "accept", dataset, node }, commit), {
-        handle: hold.handle,
-        expected: hold.draft,
-        state: state.digest,
-        edits_content: edits.digest,
-        edits: [{ op: "accept", proposal: found.id, content: content.digest }],
-      });
+      return write(route, dataset, written({ operation: edit.op, dataset, node }, settle), { ...body, edits: [edit] });
     },
     refuses: (importing) => refusedOf(importing, held?.token ?? null),
     async upload(importing) {

@@ -21,28 +21,53 @@
       "path": "",
       "read": "content"
     },
-    "EditsPreviewRequest.draft": null,
+    "EditsPreviewRequest.draft": {
+      "operation": "session_descriptor",
+      "path": "",
+      "read": "draft"
+    },
     "OpenRequest.release": {
       "operation": "dataset_state",
       "path": "labels[]",
       "read": "manifest"
     },
     "ReimportRequest.expected": null,
-    "SessionChange.edits_content": {
-      "operation": "accept_preview",
-      "path": "",
-      "read": "edits_content"
-    },
-    "SessionChange.expected": {
-      "operation": "accept_preview",
-      "path": "",
-      "read": "draft"
-    },
-    "SessionChange.state": {
-      "operation": "accept_preview",
-      "path": "",
-      "read": "state"
-    },
+    "SessionChange.edits_content": [
+      {
+        "operation": "accept_preview",
+        "path": "",
+        "read": "edits_content"
+      },
+      {
+        "operation": "edits_preview",
+        "path": "",
+        "read": "edits_content"
+      }
+    ],
+    "SessionChange.expected": [
+      {
+        "operation": "accept_preview",
+        "path": "",
+        "read": "draft"
+      },
+      {
+        "operation": "edits_preview",
+        "path": "",
+        "read": "draft"
+      }
+    ],
+    "SessionChange.state": [
+      {
+        "operation": "accept_preview",
+        "path": "",
+        "read": "state"
+      },
+      {
+        "operation": "edits_preview",
+        "path": "",
+        "read": "state"
+      }
+    ],
     "SessionEnd.expected": {
       "operation": "session_changes",
       "path": "",
@@ -67,7 +92,6 @@
     "query:state": null
   },
   "until": {
-    "EditsPreviewRequest.draft": "a screen edits a draft (M5.5): the held session's draft (D471)",
     "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"

@@ -86,8 +86,17 @@ async function upload({ dataset, file }: Fields): Promise<UploadOutcome> {
   return outcome;
 }
 
+/** Confirm or remove one field of a descriptor of the open session's draft. */
+function edited(op: "confirm" | "remove", pointer: string, { dataset, descriptor }: Fields): Promise<Answered> {
+  return read(operator.dataset(dataset), (state) =>
+    read(operator.descriptors(member(state, "session"), null), (part) =>
+      read(operator.descriptor(member(state, "session"), first(part, "descriptors", "descriptor", descriptor)), (shown) => read(operator.previewEdit(op, shown, first(shown, "fields", "pointer", pointer)), (preview) => operator.change(preview))),
+    ),
+  );
+}
+
 /** The names of the operations the harness drives: its buttons' keys and labels, literals (D429). */
-const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove_descriptor", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy", "held", "upload", "import_uploaded", "import"] as const;
+const OPERATION_NAMES = ["datasets", "dataset", "queue", "open", "confirm", "remove", "publish", "discard", "withdraw", "take_over", "reject", "accept", "queue_at", "take_over_copy", "held", "upload", "import_uploaded", "import"] as const;
 
 /** The operations the harness drives, by the name of their button. */
 const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fields) => Promise<Answered>>> = {
@@ -95,8 +104,9 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   dataset: ({ dataset }) => operator.dataset(dataset),
   queue: ({ dataset }) => operator.queue(dataset),
   open: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.open(state)),
-  confirm: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "confirm", descriptor }]),
-  remove_descriptor: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "remove_descriptor", descriptor }]),
+  // What the edit would change, asked of the descriptor as the draft holds it, and then the edit (D481).
+  confirm: (fields) => edited("confirm", "/label", fields),
+  remove: (fields) => edited("remove", "/definition", fields),
   // The state, then its draft's changes, whose listing the discard, or the publish, is sent from (D465, D479).
   discard: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.discard(listing))),
   publish: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.publish(listing))),
