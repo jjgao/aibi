@@ -222,8 +222,8 @@ test("the confirmations of a take-over and of a discard, and what became of them
   expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
   await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
   await expect(page.locator(".held")).toBeVisible();
-  // The way to the command line is among what is shown.
-  expect(await page.locator(".command").count()).toBe(2);
+  // The way to the command line is among what is shown: which session is open, the take-over, the change.
+  expect(await page.locator(".command").count()).toBe(3);
   expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
   await page.getByRole("button", { name: "What the draft changes", exact: true }).click();
   await page.getByRole("button", { name: "Discard the session and its draft of the dataset queued…", exact: true }).click();

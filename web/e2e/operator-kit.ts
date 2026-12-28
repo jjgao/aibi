@@ -323,11 +323,13 @@ type ApiOptions = NonNullable<Parameters<APIRequestContext["fetch"]>[1]>;
 
 /** A request of the matrix's own through Playwright's API context (the CLI's stand-in, a client
  * that is no browser): a failure is rethrown with its message and its stack redacted (the call
- * log holds the `Authorization` header), and nothing else changed. Every such call goes through
- * here. */
+ * log holds the `Authorization` header). Each has a connection of its own, closed after the answer:
+ * the tests' workers share one address and so the server's cap on its idle connections (D254), and
+ * a request on a kept one that the server is closing fails with a reset. Every such call goes
+ * through here. */
 export async function api(request: APIRequestContext, method: "GET" | "POST", url: string, options: ApiOptions = {}): Promise<APIResponse> {
   try {
-    return await request.fetch(url, { ...options, method });
+    return await request.fetch(url, { ...options, method, headers: { ...options.headers, connection: "close" } });
   } catch (error) {
     const failure = new Error(redacted(error instanceof Error ? error.message : "the request failed"));
     failure.name = error instanceof Error ? error.name : "Error";
