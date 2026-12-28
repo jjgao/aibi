@@ -115,10 +115,16 @@ export async function commandsOf(place: Locator): Promise<string[]> {
   return words.map((one) => one.replace(/\s+/gu, " ").trim());
 }
 
-/** Run a way's commands, in order, as its sentence tells: each with the dataset, which the page gives with it but in the way
+/** The number of the session that a way is of, as its sentence gives it. */
+export async function numberOf(place: Locator): Promise<string> {
+  const said = (await place.locator(".way").innerText()).replace(/\s+/gu, " ");
+  return /Go on only if it is still the one with the number ([0-9]+): /u.exec(said)?.[1] ?? "none";
+}
+
+/** Run a way's commands, in order, as its sentence tells: the first shows the session of that `number` open; each with the dataset, which the page gives with it but in the way
  * to change a draft, whose edits come from standard input; and the one that ends the session as the listing before it
  * prints it. */
-export function follow(line: CommandLine, commands: readonly string[], dataset: string): string {
+export function follow(line: CommandLine, commands: readonly string[], dataset: string, number: string): string {
   let printed = "";
   const bare = commands.includes("aibi session change");
   for (const command of commands) {
@@ -134,6 +140,9 @@ export function follow(line: CommandLine, commands: readonly string[], dataset: 
       printed = line.run(line.ending(printed, `${command} --state`, ends[1] === "publish" ? 2 : 1));
     } else {
       printed = line.run(args);
+    }
+    if (command.startsWith("aibi status")) {
+      expect(printed).toContain(`  session ${number}, opened by `);
     }
   }
   return printed;

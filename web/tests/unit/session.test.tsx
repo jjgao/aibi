@@ -33,7 +33,7 @@ const posts = (page: Server): string[] => page.sent.filter(({ method }) => metho
 
 /** Every way's sentence, as the page says it: its words and its commands, in order, each with the dataset but
  * where it needs more than that. */
-const way = (to: keyof typeof CLI_WAYS): string => bare(`${WAYS[to]} ${CLI_WAYS[to].map((command) => (to === "change" ? command : `${command} orchard`)).join(WAYS.then)}.${to === "discard" ? WAYS.printed : to === "publish" ? WAYS.printedHidden : ""}${to === "list" ? "" : WAYS.ends}`);
+const way = (to: keyof typeof CLI_WAYS): string => bare(`${WAYS[to]} ${CLI_WAYS[to].map((command) => (to === "change" ? command : `${command} orchard`)).join(WAYS.then)}.${to === "list" ? "" : `${WAYS.first} ${String(SESSION.session)}${WAYS.whichever}`}${to === "discard" ? WAYS.printed : to === "publish" ? WAYS.printedHidden : ""}${to === "list" ? "" : WAYS.ends}`);
 
 function acts(state: State, onChanges: () => void = () => undefined): Promise<Rendered> {
   if (state.session === null) {

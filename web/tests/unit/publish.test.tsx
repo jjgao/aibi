@@ -30,7 +30,7 @@ const SAYS = TOLD.publish;
 const names = (container: Element): string[] => [...container.querySelectorAll("button")].map((button) => bare(button.textContent));
 const posts = (page: Server): string[] => page.sent.filter(({ method }) => method === "POST").map(({ url }) => url.slice(url.lastIndexOf("/") + 1));
 /** The way at the command line, each command given the dataset. */
-const WAY = bare(`${WAYS.publish} ${CLI_WAYS.publish.map((command) => `${command} orchard`).join(WAYS.then)}.${WAYS.printedHidden}${WAYS.ends}`);
+const WAY = bare(`${WAYS.publish} ${CLI_WAYS.publish.map((command) => `${command} orchard`).join(WAYS.then)}.${WAYS.first} ${String(SESSION.session)}${WAYS.whichever}${WAYS.printedHidden}${WAYS.ends}`);
 
 async function open(container: Element, words = PUBLISH): Promise<void> {
   const found = [...container.querySelectorAll("button")].filter((button) => bare(button.textContent) === words);

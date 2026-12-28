@@ -140,7 +140,7 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
         <>
           <p className="held">{WORDS.held}</p>
           <p>{WORDS.queue}</p>
-          <Way to="change" />
+          <Way to="change" session={session.session} />
         </>
       ) : (
         <TakeOver state={state} />
@@ -151,21 +151,21 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
 
 /** Where the page cannot offer a discard whatever is read again: what waits for the session, and the way to end
  * it at the command line. */
-function Elsewhere({ dataset }: { readonly dataset: ServerText }): ReactElement {
+function Elsewhere({ listing }: { readonly listing: Listing }): ReactElement {
   return (
     <>
       <p>{WAITS}</p>
-      <Way to="discard" dataset={dataset} />
+      <Way to="discard" dataset={listing.dataset} session={listing.session} />
     </>
   );
 }
 
 /** Why a discard is not offered, and what to do. */
-function NoDiscard({ why, dataset }: { readonly why: NotOffered<"discard">["why"]; readonly dataset: ServerText }): ReactElement {
+function NoDiscard({ why, listing }: { readonly why: NotOffered<"discard">["why"]; readonly listing: Listing }): ReactElement {
   return (
     <>
       <p role="alert">{NO_DISCARD[why]}</p>
-      {why === "more" || why === "not-whole" ? <Elsewhere dataset={dataset} /> : null}
+      {why === "more" || why === "not-whole" ? <Elsewhere listing={listing} /> : null}
     </>
   );
 }
@@ -202,7 +202,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
       {known !== null ? (
         <>
           <p className="state">{NO_DISCARD[known]}</p>
-          <Elsewhere dataset={listing.dataset} />
+          <Elsewhere listing={listing} />
         </>
       ) : (
         <Ask
@@ -213,7 +213,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
             setAsked(prepareDiscard(listing));
           }}
         >
-          {asked === null ? null : <NoDiscard why={asked.why} dataset={listing.dataset} />}
+          {asked === null ? null : <NoDiscard why={asked.why} listing={listing} />}
         </Ask>
       )}
     </>

@@ -1309,7 +1309,7 @@ export const HELPERS: readonly Helper[] = [
   {
     module: "src/operator/Ways.tsx",
     reason:
-      "What a person does at the command line where the page does not do it (D465): fixed words and the names of the command line's commands, from one table; no data. `e2e/session.spec.ts` runs every one of its ways.",
+      "What a person does at the command line where the page does not do it (D465, D479): fixed words and the names of the command line's commands, from one table, with the dataset's id and the session's number, which the unit tests of the three screens that show a way hold. `e2e/session.spec.ts`, `e2e/publish.spec.ts` and `e2e/accept.spec.ts` run each way.",
   },
   { module: "src/operator/url.ts", reason: "Forgets the operator entry's address (its hash and query) without reading it: no data." },
   {
