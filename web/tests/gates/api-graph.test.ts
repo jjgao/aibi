@@ -53,7 +53,7 @@ const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
 /** The modules of a write (D464, D465, D467, D474, D479). */
-const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Publish.tsx", "Released.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
+const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Publish.tsx", "Released.tsx", "Edits.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -275,6 +275,7 @@ describe("the internals are named where they belong alone", () => {
     ["provenance.ts", "askedAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "uploadAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "descriptorAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "pointerAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "extensionOf", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/writes.ts"]],
     ["verdict.ts", "publishedOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
     ["text.tsx", "chosenText", ["src/api/text.tsx", "src/api/writes.ts"]],
@@ -319,6 +320,7 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "prepareReject", ["src/api/writes.ts", "src/operator/Reject.tsx"]],
     ["writes.ts", "prepareOpen", ["src/api/writes.ts", "src/operator/Open.tsx"]],
     ["writes.ts", "prepareAccept", ["src/api/writes.ts", "src/operator/Accept.tsx"]],
+    ["writes.ts", "prepareEdit", ["src/api/writes.ts", "src/operator/Edits.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "prepareImport", ["src/api/writes.ts", "src/operator/Import.tsx"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
@@ -853,10 +855,10 @@ describe("src/api/index.ts", () => {
     if (symbol === undefined) {
       throw new Error("no operator.ts");
     }
-    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
+    expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(27);
+    expect(walked.members).toBe(28);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -998,8 +1000,8 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
   ...Object.fromEntries<string>(
-    ["change", "changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
-      // The six writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467, D479): their refusals are boxed.
+    ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+      // The writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467, D479): their refusals are boxed.
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
     ]),
