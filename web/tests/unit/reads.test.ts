@@ -309,7 +309,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
   type Reason = Extract<Outcome, { readonly kind: "unknown" }>["reason"];
   type What = Extract<Outcome, { readonly kind: "invalid" }>["what"];
   const LOCKS: Readonly<Record<LockReason, true>> = { start: true, forgotten: true, idle: true, token: true, failures: true, page: true, restored: true };
-  const REASONS: Readonly<Record<Reason, true>> = { network: true, aborted: true, interrupted: true, tooLarge: true, notJson: true, notUtf8: true, undecodable: true, failed: true, stale: true, repeated: true };
+  const REASONS: Readonly<Record<Reason, true>> = { network: true, aborted: true, interrupted: true, tooLarge: true, notJson: true, notUtf8: true, undecodable: true, failed: true, stale: true, repeated: true, session: true };
   const WHATS: Readonly<Record<What, true>> = { token: true, name: true, dataset: true, manifest: true, edits: true, session: true, node: true, origin: true, stale: true, member: true, id: true, busy: true };
   /** How each kind of the client's outcomes but an answer and a refusal comes to a screen. */
   const KINDS: Readonly<Record<Exclude<Outcome["kind"], "answer" | "refused">, readonly (readonly [Outcome, ReadOutcome<never>])[]>> = {
@@ -648,6 +648,34 @@ describe("what a draft holds is asked by the list's own nodes alone (D480, D471)
     if (what !== "another descriptor") {
       answer = () => text(200, PART.replaceAll(from, to));
       expect(await loaded.reads.readDescriptors(session, null)).toEqual({ kind: "unknown", reason: "undecodable" });
+    }
+  });
+
+  it("an answer of another session with the very same draft is not shown, and is told from one of no session: what the draft changes, what it holds and a descriptor alike", async () => {
+    const loaded = await page();
+    const session = await sessionOf(loaded);
+    const first = ok(await loaded.reads.readDescriptors(session, null));
+    const listed = ok(await loaded.reads.readDescriptors(session, first)).descriptors[0] as HeldDescriptor;
+    const reads = [
+      [CHANGES, () => loaded.reads.readChanges(session)],
+      [PART, () => loaded.reads.readDescriptors(session, null)],
+      [DESCRIPTOR, () => loaded.reads.readDescriptor(session, listed)],
+    ] as const;
+    for (const [body, read] of reads) {
+      expect(body).toContain('"session":2,');
+      for (const [to, want] of [
+        ['"session":2,', { kind: "ok" }],
+        ['"session":3,', { kind: "unknown", reason: "session" }],
+        ['"session":20,', { kind: "unknown", reason: "session" }],
+        ['"session":"2",', { kind: "unknown", reason: "session" }],
+        ["", { kind: "unreadable" }],
+      ] as const) {
+        answer = () => text(200, body.replace('"session":2,', to));
+        expect(await read(), to).toMatchObject(want);
+      }
+      // Another draft too: it is no answer to this read, whichever session it is of.
+      answer = () => text(200, body.replace('"session":2,', '"session":3,').replaceAll(DRAFT, `sha256:${"0".repeat(64)}`));
+      expect(await read()).toEqual({ kind: "unknown", reason: "undecodable" });
     }
   });
 

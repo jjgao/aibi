@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 
 import { Changes, WORDS } from "../../src/operator/Changes";
 import { SAID } from "../../src/operator/Sure";
-import { bare, press, reply, said, type Server, server } from "./operator-support";
+import { HOSTILE, leafSweep } from "./injection";
+import { bare, boxed, press, reply, said, type Server, server } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { answers, change, curated, digest, type Listing, listingOf, readListing, readState } from "./session-support";
 
@@ -150,5 +151,21 @@ describe("what the draft changes", () => {
     expect(WORDS.draft).toContain("not a release");
     expect(WORDS.draft).toContain("a reader reads it only by asking for the draft");
     expect(Object.values(WORDS).filter((text) => /publish|no reader|cannot see|hidden/iu.test(text))).toEqual([]);
+  });
+
+  it("no text of the answer is ever more than text, the dataset's and the draft's too, which the page is given only as it asked for them (D480)", async () => {
+    const answer = boxed("session_changes", JSON.stringify(listingOf({ changes: [change()], total: 1 })));
+    const own = ["P", "DIV", "H3", "SECTION", "SPAN", "BUTTON"];
+    const classes = ["status", "string", "word", "key", "number", "rest", "block", "command"];
+    const make = (value: Parameters<typeof Changes>[0]["listing"]): React.ReactElement => <Changes listing={value} />;
+    expect((await leafSweep(answer, make, own, classes, HOSTILE)).problems).toEqual([]);
+    const seen = new Set<string>();
+    await leafSweep(answer, make, own, classes, [{ name: "a sentinel", text: "SENTINEL-7", raw: false }], (at, row, container) => {
+      if (container.textContent.includes(row.text)) {
+        seen.add(at.join("/"));
+      }
+      return [];
+    });
+    expect(["dataset", "draft"].filter((one) => !seen.has(one))).toEqual([]);
   });
 });

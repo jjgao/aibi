@@ -14,7 +14,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, headers, numberOf, sessionsOf } from "./session-kit";
 
 const DATASET = "accepts";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -486,11 +486,12 @@ test("an accept of more than one confirmation shows is not offered, and the way 
   await expect(place(page)).toContainText(TOLD.large);
   await expect(sendAccept(page)).toHaveCount(0);
   const commands = await commandsOf(place(page));
-  expect(commands).toEqual(["aibi session take-over", "aibi session preview", "aibi session accept"]);
-  const [take, preview] = commands.map((command) => command.split(" ").slice(1));
+  expect(commands).toEqual(["aibi status", "aibi session take-over", "aibi session preview", "aibi session accept"]);
+  const [status, take, preview] = commands.map((command) => command.split(" ").slice(1));
+  expect(line.run([...(status ?? []), DATASET])).toContain(`  session ${await numberOf(place(page))}, opened by `);
   line.run([...(take ?? []), DATASET]);
   const printed = line.run([...(preview ?? []), DATASET, String(id)]);
-  line.run(line.ending(printed, `${commands[2] ?? ""} ${DATASET} ${String(id)} --expected`));
+  line.run(line.ending(printed, `${commands[3] ?? ""} ${DATASET} ${String(id)} --expected`));
   expect((await heldBy(request, origin)).accepted).toEqual([id]);
   watcher.clean();
 });

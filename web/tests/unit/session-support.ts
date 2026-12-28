@@ -343,6 +343,20 @@ export async function takeOver(): Promise<void> {
   });
 }
 
+/** The page holding the session, and a listing read of the one that is open by then: the listing's own session and draft,
+ * whichever they are, since no other's is given (D480). */
+export async function listingAfter(given: Answers, listing: Over): Promise<Listing> {
+  given.listing = () => reply(200, JSON.stringify(listing));
+  given.state = () => reply(200, stateJson());
+  await takeOver();
+  given.state = () => reply(200, stateJson({ session: { ...SESSION, session: listing["session"], draft: listing["draft"] } }));
+  try {
+    return await readListing(await readState());
+  } finally {
+    given.state = () => reply(200, stateJson());
+  }
+}
+
 /** The page holding the session, with its dataset's state and what its draft changes read after that. */
 export async function holding(): Promise<{ readonly state: State; readonly listing: Listing }> {
   await takeOver();

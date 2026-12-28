@@ -12,7 +12,7 @@
  */
 import { type ReactElement, useState } from "react";
 
-import type { ServerText } from "../api";
+import type { ServerNumber, ServerText } from "../api";
 import { type NotOffered, type Prepared, prepareEdit } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { REFUSED as ACCEPT } from "./Accept";
@@ -50,11 +50,11 @@ export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Op; 
 }
 
 /** Why the edit is not offered, and the way to it where this page has none. */
-function None({ why }: { readonly why: NotOffered<Op>["why"] }): ReactElement {
+function None({ why, session }: { readonly why: NotOffered<Op>["why"]; readonly session: ServerNumber }): ReactElement {
   return (
     <>
       <p className="state">{NO_EDIT[why]}</p>
-      {why === "not-whole" ? <Way to="change" /> : null}
+      {why === "not-whole" ? <Way to="change" session={session} /> : null}
     </>
   );
 }
@@ -65,10 +65,10 @@ export function Edit({ preview, onCancel }: { readonly preview: Parameters<typeo
   const [asked] = useState<Prepared | NotOffered<Op>>(() => prepareEdit(preview));
   const [sent, setSent] = useState(false);
   if (!("groups" in asked)) {
-    return <None why={asked.why} />;
+    return <None why={asked.why} session={preview.session} />;
   }
   if (sent) {
-    return <None why={behind ? "behind" : "spent"} />;
+    return <None why={behind ? "behind" : "spent"} session={preview.session} />;
   }
   const { operation, field, dataset } = asked;
   return (

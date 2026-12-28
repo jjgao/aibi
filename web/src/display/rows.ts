@@ -1086,7 +1086,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R103a",
     basis: "derived",
-    must: "What an open session's draft holds is listed as the server lists it, a part at a time, and said to be a draft: each descriptor with its kind, its id and its label, a table's columns with that table, how many the draft holds, and whether others stand before or after the part shown (derived from D471's reads and D462's rule that nothing is left out without a word).",
+    must: "What an open session's draft holds is listed as the server lists it, a part at a time, and said to be a draft: each descriptor with its kind, its id and its label, a table's columns with that table, how many the draft holds, and whether others stand before or after the part shown; a table that a part ends with, or that was begun in an earlier one, is said to be so, and all of the list is said only where the server counts as many as it sent (derived from D471's reads and D462's rule that nothing is left out without a word).",
     screens: ["operator"],
     spec: ["§12.3", "D462", "D465", "D471", "D480", "A6"],
     owner: "M5.5-act-b4a",
@@ -1339,7 +1339,7 @@ export const HELPERS: readonly Helper[] = [
   {
     module: "src/operator/Ways.tsx",
     reason:
-      "What a person does at the command line where the page does not do it (D465): fixed words and the names of the command line's commands, from one table; no data. `e2e/session.spec.ts` runs every one of its ways.",
+      "What a person does at the command line where the page does not do it (D465, D479): fixed words and the names of the command line's commands, from one table, with the dataset's id and the session's number, which the unit tests of the three screens that show a way hold. `e2e/session.spec.ts`, `e2e/publish.spec.ts` and `e2e/accept.spec.ts` run each way.",
   },
   { module: "src/operator/url.ts", reason: "Forgets the operator entry's address (its hash and query) without reading it: no data." },
   {

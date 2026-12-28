@@ -22,7 +22,7 @@ import { operator } from "../../src/api/operator";
 import { CHANGES_MAX, fates, type Group, prepareDiscard, preparePublish, sendPrepared } from "../../src/api/writes";
 import { all, another, leaves, put, shaped, why, without } from "./groups-support";
 import { HANDLE, refusal, reply, type Server, server } from "./operator-support";
-import { answers, type Answers, digest, disclosureOf, FULL_LISTING as FULL, holding, listingOf, offered, publishedJson, readListing, readState, SESSION, takeOver } from "./session-support";
+import { answers, type Answers, digest, disclosureOf, FULL_LISTING as FULL, holding, listingAfter, listingOf, offered, publishedJson, readListing, readState, SESSION, takeOver } from "./session-support";
 
 type Json = Readonly<Record<string, unknown>>;
 
@@ -39,8 +39,7 @@ afterEach(() => {
 });
 
 async function publishOf(listing: Json): Promise<ReturnType<typeof preparePublish>> {
-  given.listing = () => reply(200, JSON.stringify(listing));
-  return preparePublish((await holding()).listing);
+  return preparePublish(await listingAfter(given, listing));
 }
 
 const groupsOf = async (listing: Json): Promise<readonly Group[]> => offered(await publishOf(listing)).groups;
@@ -54,13 +53,18 @@ describe("what a publish shows", () => {
     const outcomes: Record<string, number> = {};
     for (const path of leaves(FULL)) {
       const name = without(path);
+      if (name === "dataset") {
+        // Another dataset's is not given at all (D480).
+        await expect(publishOf(put(FULL, path, { to: "plots" }) as Json)).rejects.toThrow("no listing: unknown");
+        continue;
+      }
       const found = TABLE.find((one) => one.path === name) ?? null;
       const old = path.reduce<unknown>((value, step) => (value as Record<string | number, unknown>)[step], FULL);
       const made = await publishOf(put(FULL, path, { to: ["session", "draft", "state"].includes(name) ? (name === "session" ? 4 : digest("d")) : another(found?.shape ?? null, old) }) as Json);
       const outcome = "why" in made ? made.why : JSON.stringify(all(made.groups)) === before ? `the same after ${path.join("/")}` : "shown";
       outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
       if (outcome !== "shown") {
-        expect([name, outcome]).toEqual([name, { session: "not-held", draft: "not-held", total: "not-whole", withdrawn: "withdrawn", dataset: "not-held" }[name]]);
+        expect([name, outcome]).toEqual([name, { session: "not-held", draft: "not-held", total: "not-whole", withdrawn: "withdrawn" }[name]]);
       }
     }
     expect(outcomes["shown"]).toBeGreaterThan(40);

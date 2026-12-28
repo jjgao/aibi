@@ -20,7 +20,7 @@ import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -79,6 +79,7 @@ describe("the operator screens", () => {
       failed: "Nothing is known of this read: this page failed at reading what came back.",
       stale: "Nothing is known of this read: its answer came after the token was forgotten or locked.",
       repeated: "Nothing is known of this read: the server says that it was sent before, and does not answer it again.",
+      session: "The session has changed: the server answered of another curation session on the dataset than the one this was asked of. Nothing of the answer is shown.",
     };
     const reopen = "Open the dataset again and choose it there.";
     const unsent: Readonly<Record<Unsent, string>> = {
@@ -127,14 +128,27 @@ describe("the operator screens", () => {
       expect(asked).toBe(again ? 1 : 0);
       page.unmount();
     }
+    // Where the read was asked of a node of an earlier answer, that node is what is read anew, if it is what failed.
+    const anew = new Set(["unknown session", "unsent node", "unsent origin", "unsent stale", "unsent member", "unsent id"]);
+    for (const [held, words, again] of cases) {
+      const pressed: string[] = [];
+      const key = `${held.kind} ${"reason" in held ? held.reason : "what" in held ? held.what : ""}`;
+      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ final: [], onDataset: () => pressed.push("dataset") }} />);
+      expect(page.words(), key).toBe(`${words}${anew.has(key) ? " Read the dataset again" : again ? ` ${AGAIN}` : ""}`);
+      for (const button of page.container.querySelectorAll("button")) {
+        button.click();
+      }
+      expect(pressed, key).toEqual(anew.has(key) ? ["dataset"] : again ? ["again"] : []);
+      page.unmount();
+    }
     // At every place, through the client: what comes back instead of an answer, asked once; and an
     // answer that was there is gone while the next one is awaited, and after it fails.
     const replies: readonly (readonly [string, () => Response | Promise<Response>, string])[] = [
       ["a dropped connection", () => Promise.reject(new TypeError("Failed to fetch")), unknown.network],
       ["a page of HTML", () => new Response("<html>", { status: 502, headers: { "Content-Type": "text/html" } }), unknown.notJson],
       ["another answer's shape", () => reply(200, '{"datasets":7}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
-      ["a refusal", () => reply(409, WITHDRAWN), "The request was refused. RELEASE_WITHDRAWN at the document as a whole : Release @1 was withdrawn"],
-      ["a refusal that says when", () => reply(503, WITHDRAWN, { "Retry-After": "7" }), "The request was refused. RELEASE_WITHDRAWN at the document as a whole : Release @1 was withdrawn"],
+      ["a refusal", () => reply(404, refusal("NOT_FOUND")), "The request was refused. NOT_FOUND at the document as a whole : The server's words."],
+      ["a refusal that says when", () => reply(503, refusal("LIMIT_EXCEEDED"), { "Retry-After": "7" }), "The request was refused. LIMIT_EXCEEDED at the document as a whole : The server's words."],
       ["a body of no refusal", () => reply(409, '{"refusals":[]}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
     ];
     for (const place of Object.keys(PLACES)) {
@@ -179,6 +193,65 @@ describe("the operator screens", () => {
       await settle();
       expect(still(shown), `${place}, awaited`).toEqual(chosen);
       expect(shown.container.textContent.split("Reading…").length - 1, place).toBe(reads);
+      page.end();
+    }
+  });
+
+  it("a read that would only be refused again is not offered again, at any place: the dataset is read anew in its place (D480)", async () => {
+    // The oracle: what each place's own read is of, and the refusals that say for good that it is gone.
+    const gone: Readonly<Record<string, readonly string[]>> = {
+      list: [],
+      dataset: [],
+      queue: [],
+      "queue as of a release": ["RELEASE_WITHDRAWN"],
+      "what the draft changes": ["CONFLICT", "NO_SESSION"],
+      "what the draft holds": ["CONFLICT", "NO_SESSION"],
+      "a descriptor of the draft": ["CONFLICT", "NO_SESSION"],
+      [ACCEPT]: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
+    };
+    const TO_STATE = "Read the dataset again";
+    const FINAL = "The same read would only be refused again. Read the dataset again, and go on from there.";
+    expect(Object.keys(gone).sort()).toEqual(Object.keys(PLACES).sort());
+    for (const [place, final] of Object.entries(gone)) {
+      for (const code of ["CONFLICT", "NO_SESSION", "RELEASE_WITHDRAWN", "UNKNOWN_PROPOSAL", "DATASET_BUSY", "LIMIT_EXCEEDED"]) {
+        const page = server();
+        page.answer = brief;
+        const shown = await opened();
+        await goTo(shown, place);
+        page.answer = () => reply(409, refusal(code));
+        await press(shown.container, AGAIN);
+        const is = final.includes(code);
+        expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, shown.words().includes(FINAL)], `${place}: ${code}`).toEqual(is ? [0, 1, true] : [1, 0, false]);
+        if (is) {
+          page.answer = brief;
+          const sent = page.sent.length;
+          await press(shown.container, TO_STATE);
+          expect(page.sent.slice(sent).map(({ url }) => url)).toEqual(["/operator/datasets/d"]);
+          expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? "")).toBe("Datasetd");
+          expect(document.activeElement).toBe(shown.container.querySelector(".curation h2"));
+        }
+        page.end();
+      }
+    }
+  });
+
+  it("what was asked of one session and answered of the next one, of the same draft, shows nothing of it, and says that the session has changed (D480)", async () => {
+    for (const place of ["what the draft changes", "what the draft holds", "a descriptor of the draft"]) {
+      const page = server();
+      page.answer = brief;
+      const shown = await opened();
+      await goTo(shown, place);
+      const before = still(shown).length;
+      page.answer = async (url) => {
+        const answer = brief(url);
+        return reply(answer.status, (await answer.text()).replace('"session":2,', '"session":4,'));
+      };
+      await press(shown.container, AGAIN);
+      expect(shown.words(), place).toContain("The session has changed: the server answered of another curation session on the dataset");
+      expect([buttons(shown.container, AGAIN).length, buttons(shown.container, "Read the dataset again").length], place).toEqual([0, 1]);
+      // The place's own nodes alone are left: the state's session, and what was chosen in the list.
+      expect(shown.container.querySelector(".curation .title, .curation .meta"), place).toBeNull();
+      expect(before).toBeGreaterThan(0);
       page.end();
     }
   });

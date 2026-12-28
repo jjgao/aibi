@@ -12,7 +12,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, listings, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, follow, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, follow, headers, numberOf, sessionsOf } from "./session-kit";
 
 const DATASET = "sessions";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -203,6 +203,8 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
   const label = "Things <b>of note</b>\u202e";
   line.run(["session", "open", DATASET]);
   line.run(["session", "set", DATASET, "items", "/label", "--text", label, "--evidence", "Seen in the README"]);
+  const long = `${"Counted twice. ".repeat(600)}The end of it.`;
+  line.run(["session", "set", DATASET, "items", "/definition", "--text", long]);
   const { session } = await stateOf(request, origin);
   const draft = session?.draft ?? "none";
   const holdsAt = `${BASE}/session/descriptors`;
@@ -248,6 +250,12 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
   for (const words of ["Things <b>of note</b>", "Seen in the README", `operator:${CLI}`]) {
     await expect(member).toContainText(words);
   }
+  // A long value is cut here, and the command that the page names prints the whole of it.
+  await expect(shown).not.toContainText("The end of it.");
+  const [show = ""] = await commandsOf(shown);
+  expect(show).toBe(`aibi show ${DATASET} items --release draft`);
+  const printed = line.run(show.split(" ").slice(1));
+  expect((JSON.parse(printed.slice(printed.indexOf("{"))) as { definition: string }).definition).toBe(long);
 
   // By parts: the first is cut here after the dataset, as the server ends a part; the next is asked of the server itself.
   const first = new RegExp(`${holdsAt}\\?draft=[^&]+$`, "u");
@@ -273,9 +281,38 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
   await button(page, "Read again").press("Enter");
   await expect(holds).toContainText("CONFLICT");
   await expect(holds.locator(".held")).toHaveCount(0);
+  // It can only be refused again: the way on is the dataset, and what its draft holds now.
+  await expect(button(page, "Read again")).toHaveCount(0);
+  await button(page, "Read the dataset again").press("Enter");
+  await expect(page.getByRole("heading", { name: `Dataset ${DATASET}` })).toBeFocused();
+  await button(page, "What the draft holds").press("Enter");
+  await expect(holds).toContainText("Moved on");
 
   expect((await recorded.all()).filter(({ method, url }) => method !== "GET" && new URL(url).pathname.startsWith("/operator/")).map(({ url }) => url)).toEqual([]);
-  expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${CLI} open`, `operator:${CLI} change`, `operator:${CLI} change`]);
+  expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${CLI} open`, `operator:${CLI} change`, `operator:${CLI} change`, `operator:${CLI} change`]);
+  watcher.clean();
+});
+
+test("a session that changed nothing ended, and another opened of the same draft: what is read again shows nothing of the new one, and says that the session has changed", async ({ page, context, origin, watcher, request }) => {
+  line.run(["session", "open", DATASET]);
+  const first = (await stateOf(request, origin)).session;
+  expectOperator(watcher, origin, [], routes());
+  listings(watcher, context);
+  await atDataset(page, origin);
+  await button(page, "What the draft holds").click();
+  const holds = page.locator('section[aria-label="what the draft holds"]');
+  await expect(holds.locator(".held").first()).toBeVisible();
+  await ended(request, origin);
+  line.run(["session", "open", DATASET]);
+  const second = (await stateOf(request, origin)).session;
+  expect(second?.draft).toBe(first?.draft);
+  expect(second?.session).not.toBe(first?.session);
+  await button(page, "Read again").click();
+  await expect(holds).toContainText("The session has changed:");
+  await expect(holds.locator(".held")).toHaveCount(0);
+  await button(page, "Read the dataset again").click();
+  await button(page, "What the draft holds").click();
+  await expect(holds.locator(".held").first()).toBeVisible();
   watcher.clean();
 });
 
@@ -480,7 +517,7 @@ for (const start of ["the command line opened it, and the page took it over", "t
     listings(watcher, context);
     await atDataset(page, origin);
     await takenOver(page);
-    follow(line, await commandsOf(dataset(page)), DATASET);
+    follow(line, await commandsOf(dataset(page)), DATASET, await numberOf(dataset(page)));
     await dataset(page).getByRole("button", { name: "Read again", exact: true }).click();
     // The page's hold ended, as the sentence says: the session is the command line's, at another draft.
     await expect(askTake(page)).toBeVisible();
@@ -495,8 +532,8 @@ for (const start of ["the command line opened it, and the page took it over", "t
     const elsewhere = changes(page).locator('section[aria-label="discard"]');
     await expect(elsewhere.getByText("Imports into this dataset and withdrawals of its releases wait until the session ends.")).toBeVisible();
     const commands = await commandsOf(elsewhere);
-    expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session discard"].map((command) => `${command} ${DATASET}`));
-    follow(line, commands, DATASET);
+    expect(commands).toEqual(["aibi status", "aibi session take-over", "aibi changes", "aibi session discard"].map((command) => `${command} ${DATASET}`));
+    follow(line, commands, DATASET, await numberOf(elsewhere));
     expect((await stateOf(request, origin)).session).toBeNull();
     watcher.clean();
   });

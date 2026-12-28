@@ -7,16 +7,22 @@
  * Mutants: a column with another table than the one before it, or with none said; a kind the page does not know left out, or
  * taken for a column; columns shown before they are asked for, or not at all where they have no table; a part said to be all
  * of the list where others stand before or after it; the button of the next part offered at the end; a button that reads
- * another descriptor than it names; a draft called a release; an answer behind a write not said to be.
+ * another descriptor than it names; a draft called a release; an answer behind a write not said to be; a table that a part
+ * ends with not said to go on, or only where this part has a column of it, or where it is known to be whole; a table
+ * begun two parts before said to stand in the last one, or another table named; all of the list said against the count; the
+ * way back to a folded table, or to its first step alone.
+ *
+ * **The list cut anywhere** is an enumerated domain: one list with tables of none, one and three columns, whole and
+ * ended after its last table and after its last column, cut at every position and every two and three positions; the oracle is the uncut list, and reads nothing of how a part is grouped.
  */
 import { describe, expect, it } from "vitest";
 
-import { boxText } from "../../src/api/box";
+import { boxText, readText } from "../../src/api/box";
 import type { HeldDescriptor } from "../../src/api/reads";
-import { Descriptors, WORDS } from "../../src/operator/Descriptors";
+import { Descriptors, openOf, WORDS } from "../../src/operator/Descriptors";
 import { BEHIND } from "../../src/operator/Fate";
 import { HOSTILE, leafSweep, leavesOf } from "./injection";
-import { bare, boxed, press, reply, said, server } from "./operator-support";
+import { bare, boxed, opened, press, reply, said, server } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { answers, digest, held, type Part, partOf, readPart, readState, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
@@ -24,7 +30,7 @@ import { walksEveryPlace } from "./time";
 walksEveryPlace();
 
 const nothing = (): void => undefined;
-const shows = (part: Part, first = true, onOpen: (listed: HeldDescriptor) => void = nothing, onNext: () => void = nothing): Promise<Rendered> => render(<Descriptors part={part} first={first} onOpen={onOpen} onNext={onNext} />);
+const shows = (part: Part, first = true, onOpen: (listed: HeldDescriptor) => void = nothing, onNext: () => void = nothing): Promise<Rendered> => render(<Descriptors part={part} first={first} carried={null} stood={null} onOpen={onOpen} onNext={onNext} />);
 const partWith = (over: Readonly<Record<string, unknown>>): Part => boxed("session_descriptors", JSON.stringify(partOf(over)));
 
 /** The ids that stand on the page, each table's columns in a list after it. */
@@ -95,10 +101,11 @@ describe("what the draft holds", () => {
     });
     const every = [WORDS.all, WORDS.begins, WORDS.middle, WORDS.ends];
     expect(every.filter((one) => said(shown.container).includes(bare(one)))).toEqual([words]);
-    const found = [...shown.container.querySelectorAll("button")].filter((one) => one.textContent === WORDS.next);
-    expect(found).toHaveLength(more ? 1 : 0);
+    // The part of the support ends inside `trees`, which the button names.
+    const found = [...shown.container.querySelectorAll("button")].map((one) => one.textContent).filter((one) => one.startsWith(WORDS.next));
+    expect(found.map(bare)).toEqual(more ? [bare(`${WORDS.next}, ${WORDS.onward} trees`)] : []);
     if (more) {
-      await press(shown.container, WORDS.next);
+      await press(shown.container, found[0] ?? "");
     }
     expect(next).toBe(more ? 1 : 0);
     shown.unmount();
@@ -113,7 +120,7 @@ describe("what the draft holds", () => {
     expect(shown.container.querySelector(".behind")).toBeNull();
     await takeOver();
     expect([shown.container.querySelector(".behind")?.textContent]).toEqual([BEHIND.descriptors]);
-    const after = await render(<Descriptors part={await readPart(await readState())} first onOpen={nothing} onNext={nothing} />);
+    const after = await render(<Descriptors part={await readPart(await readState())} first carried={null} stood={null} onOpen={nothing} onNext={nothing} />);
     expect(after.container.querySelector(".behind")).toBeNull();
     after.unmount();
     shown.unmount();
@@ -130,7 +137,125 @@ describe("what the draft holds", () => {
     shown.unmount();
   });
 
-  it("a part that begins with columns shows them, and says that their table stands in the part before; one of nothing says none", async () => {
+  it("all of the list is said only where the server counts as many as it sent", async () => {
+    for (const [total, words] of [[4, WORDS.all], [3, WORDS.differs], [9, WORDS.differs], [0, WORDS.differs]] as const) {
+      const shown = await shows(partWith({ total }));
+      expect([WORDS.all, WORDS.differs].filter((one) => said(shown.container).includes(bare(one))), String(total)).toEqual([words]);
+      shown.unmount();
+    }
+  });
+
+  it.each([
+    ["relationships, coverages and endpoints after its tables", 0, 11 + 55 + 165],
+    ["a table last, with no column", 3, 8 + 28 + 56],
+    ["a table's column last", 4, 7 + 21 + 35],
+  ])("R103a: a list with %s, cut anywhere, into two, three or four parts: no part shows a table as whole that is not, each names the table it goes on with, and the parts together give the whole list once", async (_, without, ways) => {
+    const of = (table: string, columns: readonly string[]): object[] => [held(table, "table"), ...columns.map((one) => held(`${table}.${one}`, "column"))];
+    const whole = [held("dataset", "dataset"), ...of("bare", []), ...of("one", ["a"]), ...of("wide", ["a", "b", "c"]), ...of("last", []), held("rel:a", "relationship"), held("cov:a", "coverage"), held("ep:a", "endpoint")].slice(0, 12 - without) as { descriptor: string; kind: string }[];
+    const names = whole.map((one) => one.descriptor);
+    /** The table at a place of the list, or the one its column is of; `null` for another descriptor. */
+    const tableAt = (at: number): string | null => {
+      const one = whole[at];
+      return one?.kind === "table" ? one.descriptor : one?.kind === "column" ? (one.descriptor.split(".")[0] ?? null) : null;
+    };
+    const part = (from: number, to: number): Part => partWith({ descriptors: whole.slice(from, to), total: whole.length, ...(to < whole.length ? { next: names[to - 1] } : {}) });
+    const cuts = [...names.keys()].slice(1);
+    const cut: number[][] = cuts.flatMap((a) => [[a], ...cuts.filter((b) => b > a).flatMap((b) => [[a, b], ...cuts.filter((c) => c > b).map((c) => [a, b, c])])]);
+    expect(cut).toHaveLength(ways);
+    // What the parts before one hand on of the table it begins inside, whatever the cuts before it.
+    const stands = new Map<string, readonly [Part, Part["dataset"] | null]>();
+    for (const ends of cut) {
+      let carried: Part["dataset"] | null = null;
+      for (const [index, to] of [...ends, whole.length].entries()) {
+        const from = ends[index - 1] ?? 0;
+        const made = part(from, to);
+        expect(carried === null ? null : readText(carried), `${String(ends)}: ${String(from)}`).toBe(from === 0 ? null : tableAt(from - 1));
+        stands.set(`${String(from)} ${String(to)}`, [made, carried]);
+        carried = openOf(made, carried);
+      }
+    }
+    // Every part that any of the cuts gives, shown once.
+    const seen = new Map<string, readonly string[]>();
+    for (const [key, [made, carried]] of stands) {
+      const [from = 0, to = 0] = key.split(" ").map(Number);
+      const shown = await render(<Descriptors part={made} first={from === 0} carried={carried} stood={null} onOpen={nothing} onNext={nothing} />);
+      const open = to < whole.length ? tableAt(to - 1) : null;
+      const goesOn = bare(WORDS.goesOn);
+      for (const folded of [true, false]) {
+        const entries = [...shown.container.querySelectorAll(".held")];
+        for (const entry of entries) {
+          const head = entry.querySelector(":scope > p .held-id");
+          const table = head === null ? tableAt(from) : bare(head.textContent);
+          const text = bare(entry.textContent);
+          const later = names.slice(to).some((one) => one.startsWith(`${String(table)}.`));
+          // What is not here is said, and nothing of a table that is known to be whole.
+          expect(text.includes(goesOn) || !later, `${key}: ${String(table)}`).toBe(true);
+          expect(text.includes(goesOn), `${key}: ${String(table)}, ${folded ? "folded" : "shown"}`).toBe(table === open);
+          if (head === null) {
+            expect(text, key).toContain(bare(`${WORDS.carriedOf} ${String(table)}, ${WORDS.carriedFrom}`));
+          }
+        }
+        if (folded) {
+          for (const words of [...shown.container.querySelectorAll('button[aria-expanded="false"]')].map((one) => one.textContent)) {
+            await press(shown.container, words);
+          }
+        }
+      }
+      const next = [...shown.container.querySelectorAll("button")].map((one) => bare(one.textContent)).filter((one) => one.startsWith(bare(WORDS.next)));
+      expect(next, key).toEqual(to === whole.length ? [] : [bare(open === null ? WORDS.next : `${WORDS.next}, ${WORDS.onward} ${open}`)]);
+      expect(said(shown.container).includes(bare(WORDS.all)), key).toBe(false);
+      seen.set(key, ids(shown).flat());
+      shown.unmount();
+    }
+    for (const ends of cut) {
+      expect([...ends, whole.length].flatMap((to, index) => seen.get(`${String(ends[index - 1] ?? 0)} ${String(to)}`) ?? []), String(ends)).toEqual(names);
+    }
+  });
+
+  it("through the screens: a table over three parts is named in each, and the way back from a column leads to it, its table and its steps shown as they were left", async () => {
+    const page = server();
+    const given = answers(page);
+    const columns = Array.from({ length: 330 }, (_, index) => held(`wide.c${String(index)}`, "column"));
+    const list = [held("dataset", "dataset"), held("other", "table"), held("other.a", "column"), held("wide", "table"), ...columns, held("ep:e", "endpoint")];
+    const ends = [234, 236, list.length];
+    given.descriptors = (after) => {
+      const from = after === null ? 0 : list.findIndex((one) => one["descriptor"] === after) + 1;
+      const to = ends.find((end) => end > from) ?? list.length;
+      return reply(200, JSON.stringify(partOf({ descriptors: list.slice(from, to), total: list.length, ...(to < list.length ? { next: list[to - 1]?.["descriptor"] } : {}) })));
+    };
+    const shown = await opened();
+    await press(shown.container, "Open orchard");
+    await press(shown.container, "What the draft holds");
+    await press(shown.container, button(shown, `${WORDS.show} wide`));
+    await press(shown.container, button(shown, "Show 100 more columns of wide"));
+    const before = ids(shown);
+    expect(before[3]).toHaveLength(200);
+    await press(shown.container, button(shown, "Read wide.c150"));
+    await press(shown.container, "Back to what the draft holds");
+    expect(ids(shown)).toEqual(before);
+    // The first of a step, and the last of one: the step it stands in, and no more.
+    for (const [column, steps] of [["wide.c100", 200], ["wide.c99", 100]] as const) {
+      await press(shown.container, button(shown, `Read ${column}`));
+      await press(shown.container, "Back to what the draft holds");
+      expect(ids(shown)[3], column).toHaveLength(steps);
+    }
+    const onward = button(shown, `${WORDS.next}, ${WORDS.onward} wide`);
+    for (const count of [2, 98]) {
+      await press(shown.container, onward);
+      expect(said(shown.container)).toContain(bare(`${WORDS.carriedOf} wide, ${WORDS.carriedFrom}`));
+      expect(ids(shown)[0]).toHaveLength(count);
+      // Gone and come back, the part still knows whose columns they are.
+      const first = (ids(shown)[0] as string[])[0] ?? "";
+      await press(shown.container, button(shown, `Read ${first}`));
+      await press(shown.container, "Back to what the draft holds");
+      expect(said(shown.container)).toContain(bare(`${WORDS.carriedOf} wide, ${WORDS.carriedFrom}`));
+    }
+    expect(said(shown.container)).toContain(bare(WORDS.ends));
+    shown.unmount();
+    page.end();
+  });
+
+  it("a part that begins with columns shows them, and says that their table stands in an earlier part; one of nothing says none", async () => {
     const shown = await shows(partWith({ descriptors: [held("plots.id", "column"), held("plots.size", "column"), held("trees", "table"), held("trees.id", "column")] }), false);
     expect(ids(shown)).toEqual([["plots.id", "plots.size"], "trees"]);
     expect(said(shown.container)).toContain(bare(WORDS.carried));
@@ -162,7 +287,7 @@ describe("what the draft holds", () => {
   it("no text of the answer is ever more than text, and each is shown", async () => {
     // Its first is a column, so that all of the part stands on the page at once.
     const answer = partWith({ descriptors: [held("a.b", "column", "One"), held("t", "table", "Two")], next: "t" });
-    const make = (value: Part): React.ReactElement => <Descriptors part={value} first={false} onOpen={nothing} onNext={nothing} />;
+    const make = (value: Part): React.ReactElement => <Descriptors part={value} first={false} carried={null} stood={null} onOpen={nothing} onNext={nothing} />;
     const SENTINEL = { name: "a sentinel", text: "SENTINEL-7", raw: false };
     const own = ["P", "DIV", "BUTTON", "SPAN"];
     const classes = ["held-id", "block"];

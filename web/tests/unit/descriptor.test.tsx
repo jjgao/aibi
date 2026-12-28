@@ -5,15 +5,17 @@
  *
  * Mutants: a member left out, or its value, status, author, time, evidence, inference or tombstone; one member's shown at
  * another's; a member without an entry, without evidence or without a value not said to be; a descriptor called a release's;
- * a button that would change something.
+ * a button that would change something; a long value cut with no word of where the whole of it is; a pointer cut; what holds
+ * of a setting that is not declared left out, or said of another kind.
  */
 import { describe, expect, it } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import { WORDS as CHANGES } from "../../src/operator/Changes";
-import { Descriptor, WORDS } from "../../src/operator/Descriptor";
+import { Descriptor, UNDECLARED, WORDS } from "../../src/operator/Descriptor";
 import { WORDS as LIST } from "../../src/operator/Descriptors";
 import { BEHIND } from "../../src/operator/Fate";
+import { CLI_SHOW, WHOLE } from "../../src/operator/Ways";
 import { HOSTILE, leafSweep, leavesOf } from "./injection";
 import { bare, boxed, press, reply, said, server } from "./operator-support";
 import { render } from "./render";
@@ -48,7 +50,7 @@ describe("a descriptor of the draft", () => {
     }
     const shown = await render(<Descriptor shown={await readShown(state, listed)} />);
     const words = said(shown.container);
-    for (const one of ["Dataset orchard, session 3, table trees", `Draft ${digest("b")}`, LIST.draft, WORDS.whole]) {
+    for (const one of ["Dataset orchard, session 3, table trees", `Draft ${digest("b")}`, LIST.draft, WORDS.every, `${WHOLE.before} ${CLI_SHOW[0]} orchard trees ${CLI_SHOW[1]}. ${WHOLE.after}`]) {
       expect(words, one).toContain(bare(one));
     }
     expect([...shown.container.querySelectorAll(".member")].map((one) => bare(one.textContent))).toEqual(
@@ -99,11 +101,34 @@ describe("a descriptor of the draft", () => {
     many.unmount();
   });
 
+  it("a pointer is shown whole however long it is, and a long value is cut", async () => {
+    // The longest a pointer may be (`MAX_POINTER`); a value of as many characters is cut, and marked.
+    const pointer = `/fields/${"p".repeat(16_376)}`;
+    const shown = await render(<Descriptor shown={shownWith({ fields: [{ pointer, held: { value: "v".repeat(16_384) } }] })} />);
+    expect(shown.container.querySelector(".member .place")?.textContent.replaceAll("\u200b", "")).toBe(pointer);
+    const text = shown.container.querySelector(".member")?.textContent ?? "";
+    expect(text).not.toContain("v".repeat(16_384));
+    expect(text).toContain("…");
+    shown.unmount();
+  });
+
+  it("says of each kind what holds of what is hidden where it is not declared, and of no other", async () => {
+    // The oracle: the settings of what is hidden, by the kind that can declare each (`Disclosure`, `TableFields`, `ColumnFields`).
+    const settings = { dataset: ["min_cell_count", "allow_row_ids"], table: ["withhold_under_k"], column: ["identifier"], relationship: [], coverage: [], endpoint: [] } as const;
+    const every = Object.values(settings).flat();
+    for (const [kind, own] of Object.entries(settings)) {
+      const shown = await render(<Descriptor shown={shownWith({ kind, fields: [] })} />);
+      expect(every.filter((one) => said(shown.container).includes(bare(`Without a${one === "allow_row_ids" || one === "identifier" ? "n" : ""} ${one}`))), kind).toEqual(own);
+      expect(said(shown.container).includes(bare(UNDECLARED[kind as keyof typeof UNDECLARED] ?? "is not declared"))).toBe(own.length > 0);
+      shown.unmount();
+    }
+  });
+
   it("no text of the answer is ever more than text, and each is shown", async () => {
     const answer = shownWith({ fields: [{ pointer: "/fields/role", held: { value: { list: ["one", 2], text: "two" }, entry: curated({ inferred: { value: "three" } }) }, tombstone: { version: 1, inferred: { value: "four" } } }] });
     const make = (value: Shown): React.ReactElement => <Descriptor shown={value} />;
     const own = ["P", "DIV", "H3", "SECTION", "SPAN"];
-    const classes = ["status", "string", "word", "key", "number", "rest", "block"];
+    const classes = ["status", "string", "word", "key", "number", "rest", "block", "command"];
     expect((await leafSweep(answer, make, own, classes, HOSTILE)).problems).toEqual([]);
     const seen = new Set<string>();
     await leafSweep(answer, make, own, classes, [{ name: "a sentinel", text: "SENTINEL-7", raw: false }], (at, row, container) => {

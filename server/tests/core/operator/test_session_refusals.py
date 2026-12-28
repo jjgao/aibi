@@ -15,16 +15,17 @@ The class is read from the code, three ways, none of which is a list of the refu
   helpers that call it, by the syntax tree) says ``Store.whose``, or is one that only the holder
   of its handle, or an asker with no session to speak of, can get, and is named here as that
   (``SETTLED``);
-- **every sentence of the server's source** that tells to take over, publish, discard or end a
-  session is named here with why (``WAYS``), so that a new one anywhere fails until it is thought
-  about.
+- **every string of the server's source** that tells to take over, publish, discard or end a
+  session, or names the command that does, is named here with where it stands and why (``WAYS``),
+  so that a new one anywhere fails until it is thought about.
 
 ``web/tests/fixtures/session-refusals.json`` is what the first gives for the writes a page sends;
 ``fate-orders.test.ts`` reads each beside the notice that shows it. ``AIBI_WRITE_GOLDEN=1`` writes
 it.
 
 Mutants: the old words of the opening, the import, the erasure and the rejection; ``whose``
-without who, without since when or without who took it over last.
+without who, without since when or without who took it over last; a refusal that names the commands
+`session take-over` and `session discard`, in the erasure or in a module that looked for no session.
 """
 
 import ast
@@ -54,10 +55,12 @@ TELLS = re.compile(
     r"|\b(?:publish|discard|end|close|finish)\b (?:it|them|one|that|this|the (?:open |curation )?"
     r"(?:session|draft))\b"
     r"|\b(?:publish|discard) or (?:publish|discard)\b"
-    r"|\b(?:change|edit) the draft\b",
+    r"|\b(?:change|edit) the draft\b"
+    r"|\btake-over\b|\bsession (?:publish|discard)\b",
     re.IGNORECASE,
 )
-"""Words that tell of taking a session over, or of ending it or changing its draft."""
+"""Words that tell of taking a session over, or of ending it or changing its draft, the commands
+that do so among them, with ``aibi`` before them or not."""
 
 
 # --- Every write, by the router's routes ----------------------------------------------------------
@@ -263,8 +266,7 @@ def test_the_command_lines_hint_shows_whose_session_is_open(
         ran = run_cli(*argv)
         assert ran.code == 1
         assert f"last taken over by operator:{BEA} at " in ran.err.replace('"', "")
-        assert TELLS.search(ran.err.partition("hint:")[0]) is None, ran.err
-        assert "take-over" not in ran.err
+        assert TELLS.search(ran.err) is None, ran.err
     hint = f"`aibi --server {BASE_URL} --operator '{ADA}' status d` shows who opened it"
     assert hint in ran.err
     assert server.get("/operator/datasets/d").json()["session"]["session"] == taken["session"]
@@ -272,8 +274,9 @@ def test_the_command_lines_hint_shows_whose_session_is_open(
 
 # --- Every refusal of the source ------------------------------------------------------------------
 
-FINDS = {"open_session_of", "_open"}
-"""What finds the open session: the query, and the helpers of its name around it."""
+FINDS = {"open_session_of", "sessions", "_open"}
+"""What finds the open session, anywhere in the core: the two queries, and the helpers of that name
+around them."""
 CHECKED = "_checked"
 """``sessions._checked``: what comes after it is for one who gave the open session's handle."""
 
@@ -312,20 +315,46 @@ SETTLED = {
 """The refusals of the functions that look for the open session which do not say whose it is, and
 why they need not: a new one fails until it stands here or says it."""
 
-WAYS = {
+CLI, CLIENT, ROUTER = (f"core/operator/{name}.py" for name in ("cli", "client", "router"))
+WAYS: dict[str, tuple[tuple[str, ...], str]] = {
     "  the draft is a release that was withdrawn, which is never published again: whoever holds "
-    "the session can change the draft, or discard it": "`aibi changes`: a fact, of who holds it",
+    "the session can change the draft, or discard it": (
+        (f"{CLI}:_changes",),
+        "`aibi changes`: a fact, of who holds it",
+    ),
     "A browser's publish or discard names the state the draft's changes were listed at (GET "
-    "/operator/datasets/<dataset>/session/changes)": "what a request holds, for who sends one",
-    "publish the draft": "the help of `aibi session publish`",
-    "discard the draft": "the help of `aibi session discard`",
-    "take the session over with a new handle": "the help of `aibi session take-over`",
-    "publish or discard": "`aibi changes`, before the commands for each, which need its handle",
+    "/operator/datasets/<dataset>/session/changes)": (
+        (f"{ROUTER}:_listed_to_a_browser",),
+        "what a request holds, for who sends one",
+    ),
+    "A take-over names the session and the draft it was shown (GET /operator/datasets/<dataset>), "
+    "both or neither, and a browser's names both": (
+        (f"{ROUTER}:take_over",),
+        "what a request holds, for who sends one",
+    ),
+    "/datasets/{dataset}/session/take-over": ((f"{ROUTER}:take_over",), "the route"),
+    "take-over": (
+        (f"{CLI}:_parser", f"{CLI}:session", f"{CLIENT}:take_over"),
+        "the command's name where it is declared and dispatched, and the route's last part",
+    ),
+    "publish the draft": ((f"{CLI}:_parser",), "the help of `aibi session publish`"),
+    "discard the draft": ((f"{CLI}:_parser",), "the help of `aibi session discard`"),
+    "take the session over with a new handle": (
+        (f"{CLI}:_parser",),
+        "the help of `aibi session take-over`",
+    ),
+    "publish or discard": (
+        (f"{CLI}:_changes",),
+        "`aibi changes`, before the commands for each, which need its handle",
+    ),
     "; or, where this one has none of the withheld rows, publish it without the setting. ": (
-        "a re-import's refusal: the table, not a session"
+        ("core/store/protection.py:_shown_alike",),
+        "a re-import's refusal: the table, not a session",
     ),
 }
-"""Every other string of the server that has the words of ``TELLS``, and why it may."""
+"""Every other string of the server that has the words of ``TELLS``: each function that holds it,
+once for each time, and why it may. A command's name put into a hint by another function, or a
+second time by one of these, is not among them."""
 
 
 def _said(node: ast.AST) -> str | None:
@@ -337,8 +366,9 @@ def _said(node: ast.AST) -> str | None:
     return None
 
 
-def _strings(tree: ast.AST) -> Iterator[str]:
-    """Every string but the docstrings and those that stand alone, as a comment does."""
+def _written(tree: ast.AST) -> dict[int, str]:
+    """Every string but the docstrings and those that stand alone, as a comment does, by the id of
+    its node."""
     left = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
     left |= {
         id(part)
@@ -346,10 +376,12 @@ def _strings(tree: ast.AST) -> Iterator[str]:
         if isinstance(node, ast.JoinedStr)
         for part in node.values
     }
-    for node in ast.walk(tree):
-        said = None if id(node) in left else _said(node)
-        if said is not None:
-            yield said
+    found = {id(node): _said(node) for node in ast.walk(tree) if id(node) not in left}
+    return {at: said for at, said in found.items() if said is not None}
+
+
+def _strings(tree: ast.AST) -> Iterator[str]:
+    yield from _written(tree).values()
 
 
 def _called(node: ast.AST) -> str:
@@ -369,15 +401,12 @@ def _refusals_of_a_session() -> Iterator[tuple[str, bool, tuple[str, ...]]]:
     """Each refusal of a function that finds the open session, or that is given it by
     ``_checked``: where, whether it says ``whose``, and its strings."""
     for module, tree in _modules("core"):
-        if not module.startswith(("core/store", "core/operator")):
-            continue
         for function in ast.walk(tree):
             if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
                 continue
             calls = {_called(node) for node in ast.walk(function)}
             of_sessions = module == "core/store/sessions.py" and CHECKED in calls
-            resolves = module == "core/store/store.py" and "sessions" in calls
-            if not (calls & FINDS or of_sessions or resolves):
+            if not (calls & FINDS or of_sessions):
                 continue
             for node in ast.walk(function):
                 if isinstance(node, ast.Raise) and node.exc is not None:
@@ -407,11 +436,25 @@ def test_every_refusal_that_an_open_session_causes_says_whose_it_is() -> None:
     assert others.keys() == SETTLED.keys(), others
 
 
+def _placed(tree: ast.AST, name: str = "") -> Iterator[tuple[str, ast.AST]]:
+    """Every node, with the name of the innermost function that holds it."""
+    for node in ast.iter_child_nodes(tree):
+        inner = node.name if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) else name
+        yield inner, node
+        yield from _placed(node, inner)
+
+
 def test_every_sentence_that_tells_of_ending_or_taking_a_session_is_known() -> None:
-    found = {
-        said for _, tree in _modules() for said in _strings(tree) if TELLS.search(said) is not None
+    found: dict[str, list[str]] = {}
+    for module, tree in _modules():
+        written = _written(tree)
+        for name, node in _placed(tree):
+            said = written.get(id(node))
+            if said is not None and TELLS.search(said) is not None:
+                found.setdefault(said, []).append(f"{module}:{name}")
+    assert {said: tuple(sorted(at)) for said, at in found.items()} == {
+        said: at for said, (at, _) in WAYS.items()
     }
-    assert found == WAYS.keys()
 
 
 @pytest.mark.parametrize(
@@ -421,7 +464,12 @@ def test_every_sentence_that_tells_of_ending_or_taking_a_session_is_known() -> N
         "Curation session 3 is open on the dataset; publish or discard it first",
         "its draft may hold the row; end it first",
         "discard the session, or change the draft away from the proposal, first",
-        "`aibi session take-over d` continues from it: take the session over",
+        "hint: the session was taken over, or changed elsewhere; `aibi changes d` lists its "
+        "current draft, and `aibi session take-over d` continues from it",
+        "Its draft may hold the row: run `aibi session take-over`, then `aibi session discard`",
+        "session take-over",
+        "Run aibi session publish",
+        "give session discard",
         "Take over the open session",
     ],
 )

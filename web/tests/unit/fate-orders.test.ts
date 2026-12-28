@@ -16,7 +16,8 @@
  *
  * Mutants: the open session asked for before the releases; "the session" for the one the write was sent for; a sentence
  * left out, so that an order has no answer; a write that can still arrive said to be over, or one that was made; the server's
- * old words of a refused opening; a take-over told of without its condition.
+ * old words of a refused opening; a take-over told of without its condition; a command that takes a session over or ends one
+ * named outside the ways, or a way that does so without `aibi status` before it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +27,7 @@ import { describe, expect, it } from "vitest";
 
 import { OWN, TOLD } from "../../src/operator/Fate";
 import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
 
 const EVENTS = ["made", "not arrived", "running"] as const;
 const SESSIONS = ["none", "the same", "another's"] as const;
@@ -270,23 +272,48 @@ describe("what to do about a write of which nothing is known", () => {
 type Refused = Readonly<Record<string, Readonly<Record<string, { readonly refusals: readonly { readonly message: readonly { readonly text?: string; readonly data?: string }[] }[] }>>>>;
 const REFUSED = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/session-refusals.json"), "utf8")) as Refused;
 
-const TAKES = /\btak(?:e|es|ing) (?:(?:it|that|this|one|the|a|an|open|curation|session) )*over\b|\bcan be taken over\b|\b(?:publish|discard|end) (?:it|that one|the (?:open )?session)\b/i;
+/** Words that have a person take a session over or end one, the commands that do among them. */
+const TAKES = /\btak(?:e|es|ing) (?:(?:it|that|this|one|the|a|an|open|curation|session) )*over\b|\bcan be taken over\b|\b(?:publish|discard|end) (?:it|that one|the (?:open )?session)\b|\btake-over\b|\bsession (?:publish|discard)\b/i;
 /** What ties such a sentence to a session: the one the write, the reading or the notice is of, and that it is still open. */
 const TIED = /^If (?:this|that) session is still open|[;,] if (?:this|that) session is still open|[;:] if this session is still open|^If the session (?:with the number below|you \w+(?: \w+)*) is still open|^If there is none, and the session (?:with the number below|you published from) is still open|^A session shown there under your name|: to go on with that session, take it over (?:again )?if it is still open/;
 const AGAINST = /this notice is no reason to take/;
 
-/** The others that have such words, and why they send nobody anywhere. */
-const KNOWN: Readonly<Record<string, string>> = {
-  "To try again, read the dataset again and what the draft changes, and discard it from there.": "offered there only while this page holds the session",
-  "To try again, read the dataset again and what the draft changes, and publish it from there.": "offered there only while this page holds the session",
-  "If it is no longer open, it has ended, and there is nothing to take over.": "says that nothing is",
-  "Take over the session": "a button beside who opened it, before its confirmation",
-  "Take over this session": "the confirmation's button, below who opened it",
-  "Discard the session and its draft": "a button of the page that holds it",
-  "This page cannot show all of what taking this session over asserts, so it does not offer it.": "says why it is not offered",
-  "This page does not hold this session, so it cannot discard it.": "says why it is not offered",
-  "Whoever holds the session now can no longer change, publish or discard it.": "what a take-over does to them, before its button",
-  "Send the file, import it and publish it": "the button of an import",
+/** The others that have such words: each module that holds one, once for each time, and why it sends nobody anywhere. The
+ * same words in another module, or a second time in one, are not among them. */
+const STATES = "says what became of a take-over, or why there was none, and not to make one";
+const OF_A_WAY = "a command of a way, which begins with `aibi status` and says to go on only while its session is the one open";
+const KNOWN: Readonly<Record<string, readonly [where: string, why: string]>> = {
+  "To try again, read the dataset again and what the draft changes, and discard it from there.": ["Fate.tsx, Fate.tsx", "offered there only while this page holds the session"],
+  "To try again, read the dataset again and what the draft changes, and publish it from there.": ["Fate.tsx, Fate.tsx", "offered there only while this page holds the session"],
+  "If it is no longer open, it has ended, and there is nothing to take over.": ["Fate.tsx, LockedFate.tsx, LockedFate.tsx", "says that nothing is"],
+  "Take over the session": ["Session.tsx", "a button beside who opened it, before its confirmation"],
+  "Take over this session": ["Sure.tsx", "the confirmation's button, below who opened it"],
+  "Discard the session and its draft": ["Session.tsx", "a button of the page that holds it"],
+  "This page cannot show all of what taking this session over asserts, so it does not offer it.": ["Session.tsx", "says why it is not offered"],
+  "This page does not hold this session, so it cannot discard it.": ["Session.tsx", "says why it is not offered"],
+  "Whoever holds the session now can no longer change, publish or discard it.": ["Sure.tsx", "what a take-over does to them, before its button"],
+  "Send the file, import it and publish it": ["Sure.tsx", "the button of an import"],
+  "The take-over is being sent.": ["Fate.tsx, Sure.tsx", STATES],
+  "No answer has come in 45 seconds, and nothing is known of this take-over yet.": ["Fate.tsx", STATES],
+  "Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.": ["Fate.tsx", STATES],
+  "The server refused this take-over, so it was not made.": ["Fate.tsx", STATES],
+  "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open.": ["Fate.tsx", STATES],
+  "The take-over was not made: the server refused this page's request before it did anything.": ["Fate.tsx", STATES],
+  "Take-over of the session": ["Fate.tsx", "the title of its notice"],
+  "A take-over of a session was being sent when this page locked.": ["LockedFate.tsx", STATES],
+  "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again.": ["LockedFate.tsx", STATES],
+  "A take-over of a session sent before this page locked was made.": ["LockedFate.tsx", STATES],
+  "The server refused a take-over of a session sent before this page locked, so it was not made.": ["LockedFate.tsx", STATES],
+  "The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open.": ["LockedFate.tsx", STATES],
+  "A take-over of a session was not made: the server refused this page's request before it did anything.": ["LockedFate.tsx", STATES],
+  "A take-over of a session was not sent: this page locked first.": ["LockedFate.tsx", STATES],
+  "A take-over was sent from this reading of the dataset already.": ["Session.tsx", STATES],
+  "Not sent: a take-over was sent from this reading of the dataset already.": ["Sure.tsx", STATES],
+  "aibi session take-over": ["Ways.tsx, Ways.tsx, Ways.tsx, Ways.tsx", OF_A_WAY],
+  "aibi session discard": ["Ways.tsx", OF_A_WAY],
+  "aibi session publish": ["Ways.tsx", OF_A_WAY],
+  ": the second takes over whichever is open.": ["Ways.tsx", "why the way says to go on only while the session with the number is the one open"],
+  "The take-over ends this page's hold.": ["Ways.tsx", "what the way's take-over does to this page"],
 };
 
 const sentences = (text: string): readonly string[] => text.split(/(?<=\.) (?=[A-Z])/);
@@ -328,10 +355,20 @@ describe("whose session a person is sent to", () => {
     const root = path.join(import.meta.dirname, "../../src/operator");
     const files = readdirSync(root).filter((name) => /\.tsx?$/.test(name));
     expect(files.length).toBeGreaterThan(15);
-    const all = files.flatMap((name) => strings(path.join(root, name)));
-    expect(all.flatMap((text) => loose(text))).toEqual([]);
-    const said = new Set(all.flatMap((text) => sentences(text)));
-    expect(Object.keys(KNOWN).filter((known) => !said.has(known))).toEqual([]);
+    const all = files.flatMap((name) => strings(path.join(root, name)).flatMap((text) => sentences(text)).map((said) => ({ name, said })));
+    expect(all.flatMap(({ said }) => loose(said))).toEqual([]);
+    const where = (known: string): string => all.filter(({ said }) => said === known).map(({ name }) => name).sort().join(", ");
+    expect(Object.fromEntries(Object.keys(KNOWN).map((known) => [known, where(known)]))).toEqual(Object.fromEntries(Object.entries(KNOWN).map(([known, [at]]) => [known, at])));
+  });
+
+  it("a way to the command line takes over whichever session is open, so it begins by showing which is, and goes on only for the one it is of", () => {
+    const taking = Object.entries(CLI_WAYS).filter(([, commands]) => commands.some((command) => TAKES.test(command)));
+    expect(taking.map(([to]) => to).sort()).toEqual(["accept", "change", "discard", "publish"]);
+    for (const [to, commands] of taking) {
+      expect(commands.slice(0, 2), to).toEqual(["aibi status", "aibi session take-over"]);
+    }
+    expect(`${WAYS.first} 3${WAYS.whichever} ${WAYS.ends}`).toBe("The first shows which session is open. Go on only if it is still the one with the number 3: the second takes over whichever is open. The take-over ends this page's hold.");
+    expect([WAYS.printed, WAYS.printedHidden, WAYS.shown].map((text) => text.slice(0, 15))).toEqual(["The third lists", "The third lists", "The third lists"]);
   });
 
   it("the words that did are met", () => {
@@ -341,6 +378,10 @@ describe("whose session a person is sent to", () => {
       "To accept a proposal, take the open session over first, on this dataset's own page.",
       "Read the dataset again, and take the session over from there.",
       "Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
+      "`aibi session take-over d` continues from it",
+      "Run aibi session take-over, then aibi session discard.",
+      "session take-over",
+      "Give session publish.",
     ]) {
       expect(loose(old), old).toHaveLength(1);
     }

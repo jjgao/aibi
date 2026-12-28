@@ -29,7 +29,7 @@ const names = (container: Element): string[] => [...container.querySelectorAll("
 const posts = (page: Server): string[] => page.sent.filter(({ method }) => method === "POST").map(({ url }) => url.slice(url.lastIndexOf("/") + 1));
 const accepts = (container: Element): string[] => names(container).filter((name) => name.startsWith(bare(WORDS.action)));
 const offers = (container: Element): string[] => [...container.querySelectorAll(".offer")].map((one) => one.textContent);
-const WAY = bare(`${WAYS.accept} ${CLI_WAYS.accept.join(WAYS.then)}.${WAYS.shown}${WAYS.ends}`);
+const WAY = bare(`${WAYS.accept} ${CLI_WAYS.accept.join(WAYS.then)}.${WAYS.first} ${String(SESSION.session)}${WAYS.whichever}${WAYS.shown}${WAYS.ends}`);
 
 /** The queue with the state it was read beside. */
 async function queued(beside: Beside, onAccept: (id: unknown) => void = () => undefined): Promise<Rendered> {
@@ -306,7 +306,13 @@ describe("the place of an accept", () => {
       [500, "INTERNAL_ERROR"],
     ] as const) {
       given.preview = () => reply(status, refusal(code));
-      await press(shown.container, "Read again");
+      if (shown.container.textContent.includes("Read again")) {
+        await press(shown.container, "Read again");
+      } else {
+        // The last refusal was for good (D480): the way on is the dataset.
+        await press(shown.container, "All datasets");
+        await go(shown);
+      }
       expect([said(shown.container).includes(bare(REFUSED.busy)), said(shown.container).includes(bare(REFUSED.no)), shown.container.textContent.includes(code)], code).toEqual([false, true, true]);
       expect(names(shown.container)).not.toContain(bare(ACTIONS.accept.send));
     }

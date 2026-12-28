@@ -30,7 +30,7 @@ import { idOf } from "../../src/api/text";
 import { CHANGES_MAX, fates, type Group, POINTS_MAX, type Prepared, prepareDiscard, prepareTakeOver, sendPrepared, VALUES_MAX } from "../../src/api/writes";
 import { all, another, leaves, leavesSaid, put, shaped, why, without } from "./groups-support";
 import { CSRF, HANDLE, refusal, reply, type Server, server } from "./operator-support";
-import { answers, type Answers, change, curated, digest, ENDED, FULL_LISTING as FULL, holding, type Listing, listingOf, offered, openedJson, readListing, readState, SESSION, stateJson, takeOver } from "./session-support";
+import { answers, type Answers, change, curated, digest, ENDED, FULL_LISTING as FULL, holding, type Listing, listingAfter, listingOf, offered, openedJson, readListing, readState, SESSION, stateJson, takeOver } from "./session-support";
 
 let page: Server;
 let given: Answers;
@@ -373,8 +373,7 @@ describe("why a discard is not offered", () => {
     expect(why(prepareDiscard(listing))).toBe("offered");
     expect([why(prepareDiscard({ ...listing })), why(prepareDiscard(new Proxy(listing, {})))]).toEqual(["node", "node"]);
     for (const over of [{ session: 4 }, { draft: digest("e") }]) {
-      given.listing = () => reply(200, JSON.stringify(listingOf(over)));
-      expect(why(prepareDiscard((await holding()).listing)), JSON.stringify(over)).toBe("not-held");
+      expect(why(prepareDiscard(await listingAfter(given, listingOf(over)))), JSON.stringify(over)).toBe("not-held");
     }
     given.listing = () => reply(200, JSON.stringify(listingOf()));
     operator.forget();

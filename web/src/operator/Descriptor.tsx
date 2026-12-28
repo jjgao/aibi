@@ -2,7 +2,10 @@
  * One descriptor as the draft of an open curation session holds it (D480, D471; D427's R103b): every member that the server
  * gives of it, by pointer, each with its value and its curation entry, or that it has none, and with the tombstone that
  * keeps an importer's value out, where the draft has one. Every text is data, in the cut form of the other operator
- * screens.
+ * screens: no member is left out, a long value is cut and marked, and the page says so and which command prints it whole.
+ *
+ * **What is not declared is not listed**, and silence about a setting that hides something could be read either way: so
+ * each kind that can declare one (`UNDECLARED`) says what holds without it, whatever is listed.
  *
  * A field can be confirmed or removed from here (`Edits.tsx`, D481), at a place of its own (`onEdit`): this module hands
  * that one the descriptor and the field, and imports nothing that writes. The buttons (`EditButtons`) stand on a field only
@@ -21,7 +24,7 @@ import { type Op, WORDS as EDIT } from "./Edits";
 import { Behind, useBehind, useHeld } from "./Fate";
 import { Paged } from "./Paged";
 import { KINDS, WORDS as SHARED } from "./Proposals";
-import { Way } from "./Ways";
+import { Way, Whole } from "./Ways";
 
 /** What is said beside the server's refusal of a descriptor that the draft does not hold: fixed. */
 export const GONE = "The draft holds no such descriptor: it was removed in this session, or it is only in the release.";
@@ -29,7 +32,7 @@ export const GONE = "The draft holds no such descriptor: it was removed in this 
 /** The fixed words. */
 export const WORDS = {
   fields: "What the draft holds of it",
-  whole: "Each value stands with who gave it and when, where the draft has that. The server gives a descriptor whole or not at all.",
+  every: "Every field that the draft holds of it is listed, each with who gave it and when, where the draft has that.",
   gone: "The draft holds no value here.",
   none: "None.",
 } as const;
@@ -56,7 +59,7 @@ function EditOffer({ shown }: { readonly shown: ShownDescriptor }): ReactElement
   return (
     <>
       <p className="offer">{OFFERS[offer]}</p>
-      {offer === "offered" || offer === "other" ? <Way to="change" /> : null}
+      {offer === "offered" || offer === "other" ? <Way to="change" session={shown.session} /> : null}
     </>
   );
 }
@@ -83,6 +86,18 @@ function EditButtons({ shown, field, onEdit }: { readonly shown: ShownDescriptor
   ) : null;
 }
 
+/** What holds of what is hidden where a descriptor of a kind does not declare it, in the words of what an accept or a
+ * publish changes (`Sure.tsx`): fixed. */
+export const UNDECLARED = {
+  dataset:
+    "A setting that is not listed is not declared. Without a min_cell_count, a published release hides nothing for a small count, unless the server has a floor of its own. Without an allow_row_ids, row ids are allowed: units' keys and the values of identifier columns may be shown, and used to pick units.",
+  table: "A setting that is not listed is not declared. Without a withhold_under_k, the table is not set to be withheld.",
+  column: "A setting that is not listed is not declared. Without an identifier, the column is not an identifier, and its values may be shown.",
+  relationship: null,
+  coverage: null,
+  endpoint: null,
+} as const satisfies Readonly<Record<keyof typeof KINDS, string | null>>;
+
 /** One member. */
 function Member({ shown, value, onEdit }: { readonly shown: ShownDescriptor; readonly value: ShownField; readonly onEdit: (op: Op, field: ShownField) => void }): ReactElement {
   return (
@@ -100,6 +115,7 @@ function Member({ shown, value, onEdit }: { readonly shown: ShownDescriptor; rea
 /** The descriptor. */
 export function Descriptor({ shown, onEdit }: { readonly shown: ShownDescriptor; readonly onEdit: (op: Op, field: ShownField) => void }): ReactElement {
   const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
+  const undeclared = kind === null ? null : UNDECLARED[kind];
   return (
     <>
       <p className="title">
@@ -120,7 +136,9 @@ export function Descriptor({ shown, onEdit }: { readonly shown: ShownDescriptor;
       <p>{LIST.draft}</p>
       <section aria-label="what the draft holds of it">
         <h3>{WORDS.fields}</h3>
-        <p>{WORDS.whole}</p>
+        <p>{WORDS.every}</p>
+        <Whole dataset={shown.dataset} descriptor={shown.descriptor} />
+        {undeclared === null ? null : <p>{undeclared}</p>}
         <EditOffer shown={shown} />
         {shown.fields.length === 0 ? <p className="state">{WORDS.none}</p> : <Paged members={shown.fields} step={100} what={<>fields</>} each={(value) => <Member shown={shown} value={value} onEdit={onEdit} />} />}
       </section>
