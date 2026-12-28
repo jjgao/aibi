@@ -43,6 +43,7 @@ from aibi.core.schema.descriptors import (
 from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry
+from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import sessions
 
 Json = dict[str, Any]
@@ -284,15 +285,19 @@ def reimport(
     gives: Mapping[tuple[str, str], Any],
     rows: int,
     gives_up: GivesUp | None = None,
+    source_files: Mapping[str, bytes] | None = None,
 ) -> None:
-    world.write("orchard", files(rows))
+    world.write("orchard", source_files or files(rows))
     confinement = Confinement.of(world.root / "imports")
     source = confinement.confine(world.root / "imports" / "orchard")
     options = ImportOptions(
         dataset="orchard", reader=confinement, limits=ImportLimits(), at=world.store.now()
     )
+    packs = registry(gives)
+    shown = world.store.resolve("orchard").manifest
+    more: Any = {} if gives_up is None else {"gives_up": gives_up, "expected": shown}
     given = (world.store, source, options, ADA)
-    reimport_dataset(*given, registry=registry(gives), pack="giving", gives_up=gives_up)
+    reimport_dataset(*given, registry=packs, pack="giving", **more)
 
 
 def stands(world: World, kind: str, pointer: str) -> tuple[Stands, str | None]:
@@ -420,3 +425,47 @@ def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world:
     assert SAID["column"]["/fields/derived"]["confirm"]["own"] == ["import-keeps"]
     reimport(world, {cell: value for cell, (_, value, _) in VALUES.items()}, 25)
     assert held() == before
+
+
+@pytest.mark.parametrize("gone", ["the columns", "the table"])
+@pytest.mark.parametrize("op", ["confirm", "remove"])
+def test_what_is_on_a_table_or_a_column_ends_with_it_and_is_asked_for_first_where_it_hides(
+    world: World, op: str, gone: str
+) -> None:
+    """ "It can end with a table or a column that is no longer in the source": a re-import whose
+    source has it no more is refused at the id while anything is set there that can hide (D476),
+    as a removal and most settings are, and once the request gives that up it ends."""
+    kinds = ("column",) if gone == "the columns" else ("table", "column")
+    first = {cell: VALUES[cell][1] for cell in VALUES}
+    world.publish("orchard", files(24), registry=registry(first), pack="giving")
+    cells = [cell for cell in _cells(op, "imported") if cell[0] in kinds]
+    edits: list[Json] = [
+        {"op": "confirm", "descriptor": VALUES[(kind, pointer)][0], "pointers": [pointer]}
+        if op == "confirm"
+        else {"op": "remove", "descriptor": VALUES[(kind, pointer)][0], "pointer": pointer}
+        for kind, pointer in cells
+    ]
+    curate(world, registry(first), edits)
+    rows = files(25)["trees.csv"].decode().splitlines()
+    if gone == "the columns":
+        # Of the ids alone; the columns that nothing was done to.
+        kept = [",".join(row.split(",")[:2]) for row in rows]
+        source = {"trees.csv": ("\n".join(kept) + "\n").encode()}
+    else:
+        source = {"woods.csv": files(25)["trees.csv"]}
+    with pytest.raises(ImportRefused) as refused:
+        reimport(world, first, 25, None, source)
+    asked: dict[RefusalCode | str, set[str]] = {}
+    for one in refused.value.refusals:
+        asked.setdefault(one.code, set()).add(str(one.path).split("/")[2])
+    # A withheld table's rows are asked for besides, whatever an operator did (D472).
+    withheld = {RefusalCode.PROTECTION_LOST} if gone == "the table" else set[RefusalCode]()
+    assert set(asked) == {RefusalCode.CURATION_MOVED} | withheld
+    up = GivesUp(
+        settings=sorted(asked[RefusalCode.CURATION_MOVED]),
+        tables=["trees", "woods"] if withheld else [],
+    )
+    reimport(world, first, 25, up, source)
+    manifest = world.store.resolve("orchard").manifest
+    left = {one.id for one in world.store.descriptors(manifest)}
+    assert left & {VALUES[cell][0] for cell in cells} == set()

@@ -42,6 +42,9 @@ COMMANDS = {
     "an accept among the edits": "session preview",
     "the notes of an import": "queue",
     "proposers not known": "queue",
+    "a re-import that asks": "reimport",
+    "what a re-import ended": "queue",
+    "the columns that a re-import has new": "queue",
     "a conflict, to list": "changes",
     "a conflict, to see whose": "status",
 }
@@ -111,6 +114,17 @@ def every_line(
     with monkeypatch.context() as patched:
         patched.setattr(sessions, "run_proposers", refused)
         [found["proposers not known"]] = read(out("session", "publish", "d"))
+    out("session", "open", "d")
+    out("session", "set", "d", "marks", "/fields/primary_key", '["mark_id", "at"]')
+    out("session", "publish", "d")
+    (sites / "marks.csv").write_bytes(b"mark_id,day\n1,2020-01-01\n2,2020-01-01\n3,soon\n")
+    [found["a re-import that asks"]] = read(out("reimport", "d", str(sites), code=1))
+    latest = server.store.latest("d")
+    assert latest is not None
+    release = str(latest.manifest)
+    gives_up = ("--gives-up-settings", "marks.at", "--expected", release)
+    lines = read(out("reimport", "d", str(sites), *gives_up))
+    found["what a re-import ended"], found["the columns that a re-import has new"], _ = lines
     return found
 
 
@@ -334,7 +348,8 @@ def test_where_who_asks_cannot_be_printed_no_command_line_is(
         if place == "a preview of edits":
             assert said.startswith("the same command, with the same input, without --preview")
         else:
-            assert said.startswith(f"(the command {command} d"), (place, said)
+            begins = "--expected=" if place == "a re-import that asks" else "d"
+            assert said.startswith(f"(the command {command} {begins}"), (place, said)
             assert f"{words} this one, not printed here)" in said
         for word in re.findall(r"[\w-]+", said):
             (where / word).touch()

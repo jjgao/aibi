@@ -39,6 +39,7 @@ def refusal(code: str, limit: str | None = None) -> Refusal:
         ("NO_SESSION", 409),
         ("NO_CHANGE", 409),
         ("PROTECTION_LOST", 409),
+        ("CURATION_MOVED", 409),
         ("DATASET_EXISTS", 409),
         ("RELEASE_WITHDRAWN", 409),
         ("ERASURE_BLOCKED", 409),

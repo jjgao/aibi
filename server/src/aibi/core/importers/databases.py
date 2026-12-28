@@ -20,7 +20,8 @@ names the connection and the variable, never the URL.
 ``DatabaseImporter.import_database`` reads the snapshot in the import's worker process
 (``snapshot.read_snapshot``, under ``reader_memory``, ``reader_seconds`` and ``decoded_bytes``)
 and describes it as the file importer describes its tables: ids normalised from the tables' and
-columns' names, the *k*-th occurrence of a name keeping its id on a re-import (D238), each table
+columns' names, the *k*-th occurrence of a column's name keeping its id on a re-import, and a table
+the id of its rows, first, where the release before has several of its name (D238), each table
 a typed raw snapshot named by its id, and the proposals of ``infer`` (D227–D229). What the
 database declares is ``imported`` (D307): a column type DuckDB reads as Arrow (as a Parquet file's
 is, D227; SQLite declares none a cell keeps), a table's and a column's comment as its
@@ -56,7 +57,7 @@ from aibi.core.importers import urls
 from aibi.core.importers.confine import Confinement
 from aibi.core.importers.describe import DatasetOrigin, TableOrigin, by_importer, describe
 from aibi.core.importers.errors import ImportRefused, refused, text_name
-from aibi.core.importers.files import DECLARED, bounded, renamed
+from aibi.core.importers.files import DECLARED, bounded, read_from, renamed
 from aibi.core.importers.infer import Datatype, ForeignKey, SourceTable, Status, infer
 from aibi.core.importers.snapshot import (
     SERVERS,
@@ -68,7 +69,7 @@ from aibi.core.importers.snapshot import (
     read_snapshot,
 )
 from aibi.core.importers.worker import Reader, ReaderError
-from aibi.core.schema.ids import normalise_names
+from aibi.core.schema.ids import Rows, kept_ids, normalise_names
 from aibi.core.schema.jsonio import is_text
 from aibi.core.schema.limits import MAX_TEXT, TEXT_CHARACTERS
 from aibi.core.schema.output import Segment, TextSegment, data, text
@@ -388,6 +389,21 @@ def _foreign_keys(
     return tuple(kept)
 
 
+def _typed(read: SnapshotTable) -> TypedSource:
+    """A table's rows as its raw snapshot has them."""
+    rows = cast(tuple[tuple[SourceValue, ...], ...], read.rows)
+    try:
+        return TypedSource(read.columns, rows)
+    except SourceError as error:
+        raise refused(
+            RefusalCode.UNPARSEABLE_SOURCE,
+            "The table ",
+            data(read.name),
+            " holds a value that is not read: ",
+            *error.message,
+        ) from None
+
+
 class DatabaseImporter:
     """The core's importer of database snapshots (``aibi.databases``, D305)."""
 
@@ -407,11 +423,16 @@ class DatabaseImporter:
             raise refused(RefusalCode.EMPTY_SOURCE, "The database holds no base table")
         notes = _skipped(snapshot)
         previous = options.previous
-        table_ids = normalise_names(
-            [table.name for table in snapshot.tables],
-            "table",
-            previous.tables if previous is not None else None,
-        )
+        raws = [_typed(read) for read in snapshot.tables]
+        names = [read.name for read in snapshot.tables]
+        kept = None
+        if previous is not None:
+
+            def rows(index: int) -> Rows:
+                return read_from(raws[index], raws[index].columns)
+
+            kept = kept_ids(names, previous.tables, previous.rows, rows)
+        table_ids = normalise_names(names, "table", kept=kept)
         tables: dict[str, _Table] = {}
         for table_id, read in zip(table_ids, snapshot.tables, strict=True):
             if table_id != read.name:
@@ -422,23 +443,12 @@ class DatabaseImporter:
                 if column != original:
                     notes.append(renamed(f"{table_id}.{column}", original))
             tables[read.name] = _Table(read, table_id, columns)
-        sources: dict[str, RawSource] = {}
+        sources: dict[str, RawSource] = dict(zip(table_ids, raws, strict=True))
         layouts: dict[str, Layout] = {}
         origins: dict[str, TableOrigin] = {}
         described: list[SourceTable] = []
-        for table in tables.values():
+        for table, raw in zip(tables.values(), raws, strict=True):
             read = table.read
-            rows = cast(tuple[tuple[SourceValue, ...], ...], read.rows)
-            try:
-                sources[table.id] = TypedSource(read.columns, rows)
-            except SourceError as error:
-                raise refused(
-                    RefusalCode.UNPARSEABLE_SOURCE,
-                    "The table ",
-                    data(read.name),
-                    " holds a value that is not read: ",
-                    *error.message,
-                ) from None
             layouts[table.id] = Layout(
                 table.id, tuple(zip(table.columns, read.columns, strict=True))
             )
@@ -462,7 +472,7 @@ class DatabaseImporter:
                 SourceTable(
                     table.id,
                     table.columns,
-                    rows,
+                    raw.rows,
                     declared,
                     primary,
                     _foreign_keys(table, tables, notes),

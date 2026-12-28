@@ -13,10 +13,11 @@ tried, naming the identifier limit (``IDENTIFIER_PARTS``); the form as a whole i
 reference limit.
 """
 
+import itertools
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
-from typing import Annotated, Any, Literal
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 from pydantic_core import PydanticCustomError
@@ -39,6 +40,7 @@ _COLUMNS = rf"{IDENT}(?:\+{IDENT})*"
 
 IDENTIFIER_RE = re.compile(rf"^{IDENT}$")
 COLUMN_REF_RE = re.compile(rf"^{IDENT}\.{IDENT}$")
+SOURCE_REF_RE = re.compile(rf"^{IDENT}(?:\.{IDENT})?$")
 CONCEPT_ID_RE = re.compile(rf"^{IDENT}:{IDENT}(?:\.{IDENT})*$")
 RELATIONSHIP_ID_RE = re.compile(rf"^rel:{IDENT}\.{_COLUMNS}$")
 COVERAGE_ID_RE = re.compile(rf"^cov:{IDENT}\.{_COLUMNS}$")
@@ -204,6 +206,15 @@ ColumnRef = Annotated[
     NO_DOUBLE_UNDERSCORE_SCHEMA,
 ]
 """``<table>.<column>``: a column's descriptor id."""
+SourceRef = Annotated[
+    str,
+    _form(SOURCE_REF_RE, _COMPOUND),
+    _REFERENCE_LIMIT,
+    IDENTIFIER_PARTS,
+    NO_DOUBLE_UNDERSCORE,
+    NO_DOUBLE_UNDERSCORE_SCHEMA,
+]
+"""The descriptor id of a table or of a column."""
 ConceptId = Annotated[
     str,
     _form(CONCEPT_ID_RE, _CONCEPT),
@@ -347,23 +358,103 @@ def _base(name: str, kind: Literal["table", "column"], position: int | None) -> 
     return base
 
 
-_SUFFIXED = re.compile(r"^(.*)_([0-9]+)$")
+def _numbered(base: str, n: int) -> str:
+    """``base``, cut to leave room for it, and ``_<n>``."""
+    suffix = f"_{n}"
+    return _cut(base, MAX_IDENTIFIER - len(suffix)) + suffix
 
 
-def assignment_order(name: str, identifier: str, kind: Literal["table", "column"]) -> int:
-    """Where ``identifier`` comes among the ids ``normalise_names`` assigns to the occurrences of
-    the source name ``name`` (D238): the id without a collision suffix first, then the others by
-    their suffix ``_<n>`` as a number, the order in which suffixes are assigned."""
-    if identifier == _base(name, kind, None):
-        return 0
+_SUFFIXED = re.compile(r"^.*_([0-9]{1,9})$")
+_POSITIONED = re.compile(r"^[tc]_([0-9]{1,9})(?:_([0-9]{1,9}))?$")
+"""A number of more digits is none of ours, whatever gave the id: counting on from it could leave
+no room for a name."""
+
+
+def _suffix(name: str, identifier: str, kind: Literal["table", "column"]) -> int:
+    """The number that ``identifier`` ends in, and 0 for the name's id without a suffix."""
     found = _SUFFIXED.fullmatch(identifier)
-    return int(found[2]) if found else 0
+    return int(found[1]) if found and identifier != _base(name, kind, None) else 0
+
+
+def assignment_order(
+    name: str, identifier: str, kind: Literal["table", "column"]
+) -> tuple[int, int]:
+    """Where ``identifier`` comes among the ids of the occurrences of the source name ``name``
+    (D238), as (position, suffix), the suffix 0 for an id without one.
+
+    The position is the one in the id of a name without an ASCII letter or digit (``t_5_2`` is
+    (5, 2)). It is 0 for any other name, and for an id of another form, a pack's own say."""
+    if not _base(name, kind, None) and (found := _POSITIONED.fullmatch(identifier)):
+        return int(found[1]), int(found[2] or 0)
+    return 0, _suffix(name, identifier, kind)
+
+
+class Rows(NamedTuple):
+    """What a table was read from: its raw snapshot's kind and hash, and its source columns' names,
+    in order, since the same bytes can be read as other columns."""
+
+    kind: str
+    hash: str
+    columns: tuple[str, ...]
+
+
+def kept_ids(
+    names: Sequence[str],
+    previous: Sequence[tuple[str, str]],
+    held: Mapping[str, Rows],
+    rows: Callable[[int], Rows],
+) -> list[str | None]:
+    """The id that each table of ``names`` keeps from the release before, by what it was read
+    from, and ``None`` for a further one (D238): the ``kept`` of ``normalise_names``.
+
+    ``previous`` is ``Previous.tables`` and ``held`` its ``rows``; ``rows`` is what the table at an
+    index of ``names`` is read from now, asked only where a name has an id, and more than one id
+    or table. Among the tables of one name, those read from the same rows take the ids of these
+    rows, where there are as many of each. The rest take the ids left in order, which is a guess.
+
+    The order is ``assignment_order``, or that of the suffixes alone where more tables are in
+    their places by that one: a re-import read it so, and gave ids so, before D238 was amended."""
+    places_of: dict[str, list[int]] = {}
+    for index, name in enumerate(names):
+        places_of.setdefault(name, []).append(index)
+    ids_of: dict[str, list[str]] = {}
+    for name, identifier in previous:
+        ids_of.setdefault(name, []).append(identifier)
+    kept: dict[int, str] = {}
+    for name, places in places_of.items():
+        order = ids_of.get(name, [])
+        if order and (len(places) > 1 or len(order) > 1):
+            now = {index: rows(index) for index in places}
+            older = sorted(order, key=lambda found: (_suffix(name, found, "table"), found))
+            here, there = (
+                sum(held[found] == now[index] for found, index in zip(by, places, strict=False))
+                for by in (order, older)
+            )
+            order = older if there > here else order
+            alike: dict[Rows, tuple[list[int], list[str]]] = {}
+            for index in places:
+                alike.setdefault(now[index], ([], []))[0].append(index)
+            for found in order:
+                alike.setdefault(held[found], ([], []))[1].append(found)
+            same = {
+                index: found
+                for tables, theirs in alike.values()
+                if len(tables) == len(theirs)
+                for index, found in zip(tables, theirs, strict=True)
+            }
+            kept.update(same)
+            given = set(same.values())
+            places = [index for index in places if index not in same]
+            order = [found for found in order if found not in given]
+        kept.update(zip(places, order, strict=False))
+    return [kept.get(index) for index in range(len(names))]
 
 
 def normalise_names(
     names: Iterable[str],
     kind: Literal["table", "column"],
     previous: Sequence[tuple[str, str]] | None = None,
+    kept: Sequence[str | None] | None = None,
 ) -> list[str]:
     """Derive unique ids from source names, in source order (SPEC §5.1).
 
@@ -376,33 +467,45 @@ def normalise_names(
     On re-import, ``previous`` holds the previous release's (original name, id) pairs in source
     order. The k-th occurrence of a name keeps the id of its k-th occurrence there, so duplicate
     and empty names keep their ids too; the other names are assigned around the kept ids.
+
+    ``kept`` says instead which id each name keeps, if any (``kept_ids``).
+
+    A further table of a name gets an id after those of its earlier ones in ``assignment_order``,
+    also where a smaller one is free, because the next re-import has only the ids to tell their
+    order (D238). Where the name keeps an id, it has a greater suffix than theirs too, so that it
+    comes after them by the suffixes alone. A column's order is in the manifest, so its id is the
+    smallest free one.
     """
     names = list(names)
-    earlier: dict[str, list[str]] = {}
-    for name, assigned in previous or ():
-        earlier.setdefault(name, []).append(assigned)
-    occurrence: dict[str, int] = {}
-    kept: list[str | None] = []
-    for name in names:
-        index = occurrence.get(name, 0)
-        occurrence[name] = index + 1
-        ids_of_name = earlier.get(name, [])
-        kept.append(ids_of_name[index] if index < len(ids_of_name) else None)
+    if kept is None:
+        earlier: dict[str, list[str]] = {}
+        for name, assigned in reversed(previous or ()):
+            earlier.setdefault(name, []).append(assigned)
+        kept = [earlier[name].pop() if earlier.get(name) else None for name in names]
 
     taken: set[str] = {DATASET_DESCRIPTOR_ID} if kind == "table" else set()
-    taken.update(assigned for assigned in kept if assigned is not None)
+    greatest: dict[str, tuple[int, int]] = {}
+    """The greatest position, and the greatest suffix, in the ids of a table name that keeps one."""
+    for name, assigned in zip(names, kept, strict=True):
+        if assigned is not None:
+            taken.add(assigned)
+            if kind == "table":
+                place, _ = assignment_order(name, assigned, kind)
+                last, most = greatest.get(name, (0, 0))
+                greatest[name] = max(place, last), max(_suffix(name, assigned, kind), most)
     ids: list[str] = []
     for position, (name, assigned) in enumerate(zip(names, kept, strict=True), start=1):
-        if assigned is not None:
-            ids.append(assigned)
-            continue
-        base = _base(name, kind, position)
-        candidate = base
-        n = 2
-        while candidate in taken:
-            suffix = f"_{n}"
-            candidate = _cut(base, MAX_IDENTIFIER - len(suffix)) + suffix
-            n += 1
-        taken.add(candidate)
-        ids.append(candidate)
+        if assigned is None:
+            place = 0 if _base(name, kind, None) else position
+            last, most = greatest.get(name, (-1, -1))
+            base = _base(name, kind, max(place, last))
+            numbered = (_numbered(base, m) for m in itertools.count(max(2, most + 1)))
+            # A suffix can give back a base of 64 characters that ends in it.
+            free = (found for found in numbered if found not in taken and found != base)
+            bare = place > max(last, most) and base not in taken
+            assigned = base if bare else next(free)
+            taken.add(assigned)
+            if name in greatest:
+                greatest[name] = last, _suffix(name, assigned, kind)
+        ids.append(assigned)
     return ids

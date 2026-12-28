@@ -365,6 +365,14 @@ WAYS: dict[str, tuple[tuple[str, ...], str]] = {
         ("core/store/protection.py:_shown_alike",),
         "a re-import's refusal: the table, not a session",
     ),
+    ", publish it without the setting. ": (
+        ("core/store/protection.py:_later",),
+        "a re-import's refusal: the table, not a session",
+    ),
+    ", set the setting on it in a curation session to hide it too, or publish it without. ": (
+        ("core/store/protection.py:_later",),
+        "a re-import's refusal: the table, whose setting one's own session gives it",
+    ),
 }
 """Every other string of the server that has the words of ``TELLS``: each function that holds it,
 once for each time, and why it may. A command's name put into a hint by another function, or a

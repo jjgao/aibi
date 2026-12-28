@@ -7,6 +7,7 @@ interpreters (``in_duckdb``), never in the tests' own process, as it never runs 
 
 import dataclasses
 import hashlib
+import io
 import json
 import os
 import secrets
@@ -22,6 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
@@ -298,6 +301,28 @@ def test_a_virtual_table_whose_root_page_is_forged_is_still_noted_with_its_shado
         part.data for note in done.notes for part in note.message if isinstance(part, DataSegment)
     }
     assert {"g", "g_content", "g_segdir", "g_segments"} <= noted
+
+
+def test_a_table_keeps_the_id_its_rows_had_among_files_of_one_name(
+    roots: Any, store: Store, connect: Any, make_zip: Any, entry: Any
+) -> None:
+    """D238: a dataset of two files ``a`` is re-imported from a database that has one of them."""
+
+    def file(at: str, mark: str) -> Any:
+        sink = io.BytesIO()
+        pq.write_table(pa.table({"id": ["r1", "r2"], "mark": [mark] * 2}), sink)
+        return entry(at, sink.getvalue())
+
+    path = roots.write(
+        "two.zip", make_zip([file("1/a.parquet", "ash"), file("2/a.parquet", "elm")])
+    )
+    source = roots.confinement.confine(path)
+    import_dataset(store, source, roots.options("library"), "operator:a")
+    script = "CREATE TABLE a (id TEXT, mark TEXT); INSERT INTO a VALUES ('r1','elm'),('r2','elm');"
+    held = connect("sqlite", sqlite_file(roots.inside, script))
+    after = reimport_dataset(store, held, roots.options("library"), "operator:a")
+    [(name, table)] = store.load(after.manifest).tables.items()
+    assert (name, table.rows[0]["mark"].value) == ("a_2", "elm")
 
 
 def test_a_blob_in_a_sqlite_file_is_refused_listing_what_is_read(

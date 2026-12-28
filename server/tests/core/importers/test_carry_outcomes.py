@@ -56,9 +56,10 @@ the table in words, with the operator's remedy for each outcome.
 """
 
 import itertools
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from itertools import product
 from pathlib import Path
 from typing import Any, cast
@@ -74,6 +75,7 @@ from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import _OPS as MODEL_OPS  # the model's derive operations
 from aibi.core.schema.descriptors import ColumnFields, ConceptDescriptor, ConceptFields
 from aibi.core.schema.limits import MAX_CHANGE_EDITS, ImportLimits
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry
 from aibi.core.store import sessions
 from aibi.core.store.edits import EditRefused
@@ -352,11 +354,32 @@ class Orchard:
         path = self.confinement.confine(self.write(dataset, columns, round))
         return import_dataset(self.store, path, self.options(dataset), ADA, registry=self.registry)
 
-    def reimport(self, dataset: str, columns: Mapping[str, Sequence[str]]) -> Published:
+    def reimport(
+        self,
+        dataset: str,
+        columns: Mapping[str, Sequence[str]],
+        renamed: Set[str] = frozenset(),
+        gone: Set[str] = frozenset(),
+    ) -> Published:
+        """A column of ``renamed`` keeps its id under another header, which D476 asks about last of
+        all, where something is set on it: it is said to be the same. What is set on one of
+        ``gone`` is given up."""
         path = self.confinement.confine(self.write(dataset, columns, "second"))
-        return reimport_dataset(
-            self.store, path, self.options(dataset), ADA, registry=self.registry
+        send = partial(
+            reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
         )
+        try:
+            return send()
+        except ImportRefused as error:
+            asked = {str(at).removeprefix("/descriptors/") for _, at in _refusals(error)}
+            if {code for code, _ in _refusals(error)} != {"CURATION_MOVED"}:
+                raise
+            if not asked <= renamed | gone:
+                raise
+        latest = self.store.latest(dataset)
+        assert latest is not None
+        given_up = GivesUp(settings=sorted(asked & gone))
+        return send(same=sorted(asked - gone), gives_up=given_up, expected=latest.manifest)
 
     def curate(self, dataset: str, *groups: Sequence[dict[str, JsonValue]]) -> None:
         """Changes of at most ``MAX_CHANGE_EDITS`` edits in one real session, published, each
@@ -476,7 +499,8 @@ def run(orchard: Orchard, dataset: str, group: Mapping[str, Cell]) -> dict[Cell,
         found = curated[identifier]
         states[column] = state_of(found, cell[0], (identifier, pointer) in tombstones)
     try:
-        published = orchard.reimport(dataset, second)
+        renamed = {f"{TABLE}.{column}" for column, s in built.items() if s.renamed}
+        published = orchard.reimport(dataset, second, renamed)
     except ImportRefused as error:
         refused = ("refused", "reimport", _refusals(error))
         return {cell: Seen(refused, states[c], *claimed[c]) for c, cell in group.items()}
@@ -593,7 +617,8 @@ def run_derived(
     assert latest is not None
     before = orchard.columns(latest.manifest)
     try:
-        published = orchard.reimport(dataset, {"planted": PLANTED, **second})
+        gone = {f"{TABLE}.{input}" for input in first.keys() - second.keys()}
+        published = orchard.reimport(dataset, {"planted": PLANTED, **second}, gone=gone)
     except ImportRefused as error:
         refused = ("refused", "reimport", _refusals(error))
         return dict.fromkeys(group.values(), refused)

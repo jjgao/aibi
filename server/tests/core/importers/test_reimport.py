@@ -3,16 +3,24 @@ importer's inferences, removals stand until the evidence changes, and an unchang
 publishes nothing. The lending library of ``fixtures/library`` is re-imported as its next
 export, ``fixtures/library_next``."""
 
+import io
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
+from tests.core.importers import older
 
 import aibi
+from aibi.core.importers import files
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.curation import ChangeRequest
+from aibi.core.schema.ids import normalise_names
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.store import sessions
 from aibi.core.store.carry import Change
@@ -190,7 +198,11 @@ def test_a_table_that_is_gone_takes_what_names_it_with_it(
         "fields": {"table": "copies"},
     }
     curate(store, {"op": "put", "descriptor": endpoint})
-    published = lifecycle.reimport(library_variant(without=["copies.csv"]))
+    without = library_variant(without=["copies.csv"])
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(without)
+    assert codes(refused) == [("CURATION_MOVED", "/descriptors/copies")]
+    published = lifecycle.reimport(without, gives_up=GivesUp(settings=["copies"]))
     found = descriptors(store, published.manifest)
     assert not [identifier for identifier in found if "copies" in identifier]
     assert "ep:copied" not in found
@@ -314,7 +326,11 @@ def test_a_derived_column_whose_input_is_gone_goes_with_it(
     at = header.index("age")
     rows = [",".join(v for i, v in enumerate(line.split(",")) if i != at) for line in members[1:]]
     without = "\n".join([members[0], *rows]) + "\n"
-    published = lifecycle.reimport(library_variant(files={"members.csv": without.encode()}))
+    variant = library_variant(files={"members.csv": without.encode()})
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(variant)
+    assert codes(refused) == [("CURATION_MOVED", "/descriptors/members.age")]
+    published = lifecycle.reimport(variant, gives_up=GivesUp(settings=["members.age"]))
     assert "members.age2" not in descriptors(store, published.manifest)
     assert Change("members.age2", "", "gone") in published.changes
 
@@ -499,6 +515,207 @@ def test_a_carried_extension_the_pack_s_schema_refuses_points_into_the_descripto
     assert codes(refused) == [
         ("INVALID_EXTENSION", "/descriptors/dataset/extensions/birds/protocol")
     ]
+
+
+def _named_alike(make_zip: Any, entry: Any, files: dict[str, str]) -> bytes:
+    """An archive of tables of a key and a ``mark``, the same in every row of a file."""
+    return make_zip(
+        [
+            entry(name, ("id,mark\n" + "".join(f"{n},{mark}\n" for n in range(1, 25))).encode())
+            for name, mark in files.items()
+        ]
+    )
+
+
+def _marks(store: Store, manifest: str) -> dict[str, set[str]]:
+    """What each table's rows are marked with."""
+    tables = store.load(manifest).tables
+    return {name: {str(row["mark"].value) for row in table.rows} for name, table in tables.items()}
+
+
+def _hide(store: Store, manifest: str, mark: str, kind: str) -> tuple[str, str]:
+    """What an operator sets to hide the rows marked ``mark``: the descriptor, and the release."""
+    [table] = [name for name, held in _marks(store, manifest).items() if held == {mark}]
+    descriptor = f"{table}.mark" if kind == "identifier" else table
+    edit = {"op": "set", "descriptor": descriptor, "pointer": f"/fields/{kind}", "value": True}
+    return descriptor, curate(store, edit)
+
+
+HIDES = pytest.mark.parametrize("hide", ["identifier", "withhold_under_k"])
+
+
+@HIDES
+@pytest.mark.parametrize(
+    ("first", "source", "hidden"),
+    [
+        pytest.param(
+            {"0/a_2.csv": "gone", "1/a.csv": "ash", "2/a.csv": "elm"},
+            {"1/a.csv": "ash", "2/a.csv": "elm", "3/a.csv": "fir"},
+            "elm",
+            id="a suffix freed by a name that has gone",
+        ),
+        pytest.param(
+            None,
+            {
+                "0/t_5.csv": "ash",
+                "1/y.csv": "elm",
+                "2/患.csv": "fir",
+                "3/z.csv": "oak",
+                "4/患.csv": "yew",
+            },
+            "fir",
+            id="names without a letter or digit",
+        ),
+    ],
+)
+def test_the_same_source_again_leaves_curation_on_its_rows(
+    lifecycle: Lifecycle,
+    roots: Roots,
+    store: Store,
+    make_zip: Any,
+    entry: Any,
+    first: dict[str, str] | None,
+    source: dict[str, str],
+    hidden: str,
+    hide: str,
+) -> None:
+    """D238: tables of one name keep their order when the same files are sent again, so what an
+    operator set on one stays on its rows."""
+    if first is not None:
+        lifecycle.import_(roots.write("first.zip", _named_alike(make_zip, entry, first)))
+    path = roots.write("source.zip", _named_alike(make_zip, entry, source))
+    published = lifecycle.import_(path) if first is None else lifecycle.reimport(path)
+    before = _marks(store, published.manifest)
+    assert sorted(mark for held in before.values() for mark in held) == sorted(source.values())
+    descriptor, release = _hide(store, published.manifest, hidden, hide)
+    # The same files are the same release, so there is nothing to publish.
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(path)
+    assert codes(refused) == [("NO_CHANGE", None)]
+    # With one more file, one is published.
+    more = roots.write("more.zip", _named_alike(make_zip, entry, {**source, "9/more.csv": "bay"}))
+    after = lifecycle.reimport(more).manifest
+    assert _marks(store, after) == {**before, "more": {"bay"}}
+    assert descriptors(store, after)[descriptor] == descriptors(store, release)[descriptor]
+
+
+def _parquet(rows: Sequence[Sequence[str]]) -> bytes:
+    sink = io.BytesIO()
+    pq.write_table(pa.table(dict(zip(rows[0], zip(*rows[1:], strict=True), strict=True))), sink)
+    return sink.getvalue()
+
+
+@HIDES
+@pytest.mark.parametrize("written", ["csv", "parquet", "xlsx"])
+def test_a_release_of_the_older_code_leaves_curation_on_its_rows(
+    lifecycle: Lifecycle,
+    roots: Roots,
+    store: Store,
+    make_zip: Any,
+    make_xlsx: Any,
+    entry: Any,
+    hide: str,
+    written: str,
+) -> None:
+    """D238: the ids of ``患`` are ``t_3_2`` and then ``t_3`` in a release that the older code
+    re-imported, and stay so by the files' hashes, whichever file changes, comes or goes. Text and
+    typed files alike; a header is not its column's id. An archive's release does not say where a
+    table was, so that where another file of the name is new or has changed, the operator is asked
+    whether the hidden one is still the same, or the other is not it (D472, D476)."""
+
+    def write(name: str, held: dict[str, str]) -> Path:
+        entries: list[Any] = []
+        for path, mark in held.items():
+            rows = [["Row No", "Mark"], *([str(n), mark] for n in range(1, 25))]
+            content = {
+                "csv": lambda rows=rows: "".join(",".join(row) + "\n" for row in rows).encode(),
+                "parquet": lambda rows=rows: _parquet(rows),
+                "xlsx": lambda rows=rows: make_xlsx([("\u60a3", rows)]),
+            }[written]()
+            entries.append(entry(path.replace(".csv", f".{written}"), content))
+        return roots.write(name, make_zip(entries))
+
+    source = {"1/患.csv": "fir", "2/b.csv": "elm", "2/患.csv": "yew"}
+    with pytest.MonkeyPatch.context() as patch:
+        older.install(patch)
+        lifecycle.import_(write("1.zip", {"1/a.csv": "ash", "1/b.csv": "elm", "1/患.csv": "fir"}))
+        lifecycle.reimport(write("2.zip", source))
+        released = lifecycle.reimport(write("3.zip", source)).manifest
+        assert _marks(store, released) == {"t_3_2": {"fir"}, "b": {"elm"}, "t_3": {"yew"}}
+        descriptor, release = _hide(store, released, "fir", hide)
+        with pytest.raises(ImportRefused) as refused:
+            lifecycle.reimport(roots.inside / "3.zip")
+        assert codes(refused) == [("NO_CHANGE", None)]
+    kept = descriptors(store, release)[descriptor]
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(roots.inside / "3.zip")
+    assert codes(refused) == [("NO_CHANGE", None)]
+    for step, (change, expected) in enumerate(
+        [
+            ({"2/患.csv": "oak"}, {"t_3": {"oak"}}),
+            ({"0/more.csv": "bay"}, {"more": {"bay"}}),
+            ({"3/患.csv": "ivy"}, {"t_5": {"ivy"}}),
+            ({"2/b.csv": None}, {}),
+            ({"3/患.csv": None}, {}),
+        ]
+    ):
+        gone = {name for name, mark in change.items() if mark is None}
+        source = {name: mark for name, mark in {**source, **change}.items() if name not in gone}
+        path, given = write(f"next-{step}.zip", source), dict[str, Any]()
+        if set(change.values()) & {"oak", "ivy"}:
+            with pytest.raises(ImportRefused) as refused:
+                lifecycle.reimport(path)
+            if hide == "identifier":
+                assert codes(refused) == [("CURATION_MOVED", "/descriptors/t_3_2")]
+                given = {"same": ["t_3_2"]}
+            else:
+                [other] = expected
+                at = f"/descriptors/{other}/fields/withhold_under_k"
+                assert codes(refused) == [("PROTECTION_LOST", at)]
+                given = {"gives_up": GivesUp(tables=[other])}
+        after = lifecycle.reimport(path, **given).manifest
+        found = _marks(store, after)
+        assert found["t_3_2"] == {"fir"}, step
+        assert expected.items() <= found.items(), step
+        assert sorted(m for held in found.values() for m in held) == sorted(source.values())
+        assert descriptors(store, after)[descriptor] == kept, step
+
+
+def test_equal_bytes_that_are_read_as_other_columns_are_not_equal(
+    lifecycle: Lifecycle, roots: Roots, store: Store, make_zip: Any, entry: Any
+) -> None:
+    """One content as ``.csv`` and as ``.tsv`` is two tables, and each keeps its id."""
+    content = ("a,b\tmark\n" + "".join(f"{n},x\ty\n" for n in range(1, 25))).encode()
+    comma, tab = entry("1/x.csv", content), entry("2/x.tsv", content)
+
+    def read(manifest: str) -> dict[str, list[str]]:
+        tables = store.manifest(manifest).tables
+        return {table.id: [column.name for column in table.columns] for table in tables}
+
+    found = lifecycle.import_(roots.write("1.zip", make_zip([comma, tab]))).manifest
+    expected = {"x": ["a", "b\tmark"], "x_2": ["a,b", "mark"]}
+    assert read(found) == expected
+    swapped = [entry("1/x.tsv", content), entry("2/x.csv", content)]
+    more = entry("3/y.csv", b"id\n1\n")
+    after = lifecycle.reimport(roots.write("2.zip", make_zip([*swapped, more]))).manifest
+    assert read(after) == {**expected, "y": ["id"]}
+
+
+def test_an_id_with_a_number_that_leaves_no_room_is_re_imported(
+    lifecycle: Lifecycle, roots: Roots, store: Store, make_zip: Any, entry: Any
+) -> None:
+    """An importer may give a table an id that ends in more digits than can be counted on."""
+    kept = "x_" + "9" * 62
+    with pytest.MonkeyPatch.context() as patch:
+
+        def given(names: list[str], kind: str, previous: Any = None, **_: Any) -> list[str]:
+            return [kept] if kind == "table" else normalise_names(names, "column", previous)
+
+        patch.setattr(files, "normalise_names", given)
+        lifecycle.import_(roots.write("1.zip", _named_alike(make_zip, entry, {"1/x.csv": "ash"})))
+    both = _named_alike(make_zip, entry, {"1/x.csv": "ash", "2/x.csv": "elm"})
+    after = lifecycle.reimport(roots.write("2.zip", both)).manifest
+    assert _marks(store, after) == {kept: {"ash"}, "x_2": {"elm"}}
 
 
 def read_as(store: Store, table: str, encoding: str) -> dict[str, Any]:

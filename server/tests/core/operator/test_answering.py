@@ -1,0 +1,169 @@
+"""The command that the CLI prints where a re-import asks (SPEC D476), read back by the CLI's own
+parser: whatever was given is in it, so that it sends the same request with the answers added; but
+``--json``, which no line that is printed repeats (D471). Where a word that was given is not printed
+as it is, no command is, and it says what to add to the one that was run, and what to leave out.
+
+The options are those of ``aibi reimport``, by its parser, so that one that is added is here at
+once; each is given alone, with every other, and with values that begin with a dash, are a dash or
+two, or hold what a shell or the parser would read. Those of ``aibi`` are in ``test_command_lines``.
+
+Mutants: any one option left out; a value after its option as a word of its own; the source before
+the options, or without ``--``; an id that was refused as not asked for kept, or one that was not
+dropped."""
+
+import argparse
+import subprocess
+from typing import Any
+
+import pytest
+
+from aibi.core.operator import cli
+from aibi.core.schema.output import data, text
+from aibi.core.schema.refusals import Refusal, RefusalCode
+
+RELEASE = "sha256:" + "0" * 64
+ODD = ("plain", "-dash", "--json", "--", "-", "a b", "a=b", "=", "it's; $(x) \\", "")
+UNSAFE = ("a\u202eb", "a\x9bb", "a\nb")
+"""What a terminal would not show as it is."""
+PARSER = cli._parser()  # pyright: ignore[reportPrivateUsage]
+
+
+def _reimport() -> argparse.ArgumentParser:
+    [commands] = [
+        each
+        for each in PARSER._actions  # pyright: ignore[reportPrivateUsage]
+        if isinstance(each, argparse._SubParsersAction)  # pyright: ignore[reportPrivateUsage]
+    ]
+    found: argparse.ArgumentParser = commands.choices["reimport"]
+    return found
+
+
+def _options() -> list[argparse.Action]:
+    return [
+        each
+        for each in _reimport()._actions  # pyright: ignore[reportPrivateUsage]
+        if each.option_strings and each.dest != "help"
+    ]
+
+
+OPTIONS = {each.dest: each for each in _options()}
+IDS = {"gives_up": "gives_up/tables", "same": "same", "gives_up_settings": "gives_up/settings"}
+"""The options that name ids, with their members of the request."""
+
+
+def test_the_options_are_those_that_are_known_here() -> None:
+    """One that is added is given a value here by what it is, and is in the command or fails."""
+    assert {*OPTIONS} == {
+        *("upload", "connection", "pack", "expected"),
+        *("gives_up", "gives_up_disclosure", "same", "gives_up_settings"),
+    }
+
+
+def _args(given: dict[str, Any], source: str) -> argparse.Namespace:
+    every = {name: action.default for name, action in OPTIONS.items()}
+    return argparse.Namespace(
+        **{"command": "reimport", "dataset": "d", "source": source, **every, **given}
+    )
+
+
+def _asked(code: RefusalCode, path: str, member: str = "") -> Refusal:
+    said = [text("asked of "), data(RELEASE)]
+    return Refusal(
+        code=code, path=path, message=said, alternatives=[text(member)] if member else []
+    )
+
+
+SAME = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t", "same")
+LEFT = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t.c", "gives_up.settings")
+
+
+def _printed(args: argparse.Namespace, *refusals: Refusal) -> dict[str, Any]:
+    """The command as a shell reads it, and then the parser."""
+    lines = cli._answering(args, refusals)  # pyright: ignore[reportPrivateUsage]
+    [line] = [each for each in lines if each.startswith("    aibi ")]
+    read = subprocess.run(
+        ["bash", "-c", f"printf '%s\\0' {line.strip()}"],
+        capture_output=True,
+        check=True,
+        env={"LC_ALL": "C.UTF-8"},
+    )
+    [name, *words, _] = read.stdout.decode().split("\0")
+    assert name == "aibi"
+    found = vars(PARSER.parse_args(words))
+    return {name: each for name, each in found.items() if name in vars(args)}
+
+
+def _given(name: str, value: str) -> Any:
+    action = OPTIONS[name]
+    if action.nargs == 0:
+        return True
+    typed = action.type(value) if callable(action.type) else value
+    return [typed, "other"] if name in IDS else typed
+
+
+@pytest.mark.parametrize("value", ODD)
+def test_every_option_that_was_given_is_in_the_command(value: str) -> None:
+    alone = [{name: _given(name, value)} for name in OPTIONS]
+    every = {name: _given(name, value) for name in OPTIONS}
+    together = [{**every, "upload": False}, {**every, "connection": False}]
+    for given in ({}, *alone, *together):
+        args = _args(given, value or "x")
+        expected = {
+            **vars(args),
+            "expected": RELEASE,
+            "same": [*(args.same or []), "t"],
+            "gives_up_settings": [*(args.gives_up_settings or []), "t.c"],
+        }
+        assert _printed(args, SAME, LEFT) == expected, given
+
+
+@pytest.mark.parametrize("name", IDS)
+def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
+    """Of each option alone, and the others keep what they were given."""
+    ids = {each: ["a", "-b", "c"] for each in IDS}
+    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/1")
+    found = _printed(_args({**ids, "gives_up_disclosure": True}, "x"), SAME, refused)
+    left = {each: [one for one in ids[each] if each != name or one != "-b"] for each in IDS}
+    assert found["gives_up_disclosure"]
+    assert {each: found[each] for each in IDS} == {**left, "same": [*left["same"], "t"]}
+    of = _asked(RefusalCode.INVALID_VALUE, "/gives_up/disclosure")
+    found = _printed(_args({**ids, "gives_up_disclosure": True}, "x"), SAME, of)
+    assert not found["gives_up_disclosure"]
+    assert {each: found[each] for each in IDS} == {**ids, "same": [*ids["same"], "t"]}
+
+
+@pytest.mark.parametrize("value", UNSAFE)
+@pytest.mark.parametrize("where", ["source", "pack"])
+def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: str) -> None:
+    """But what to add to the one that was run, and what to leave out."""
+    given = {"same": ["a", "b"], "gives_up_disclosure": True}
+    hostile: dict[str, Any] = {"pack": value} if where == "pack" else {}
+    args = _args({**given, **hostile}, value if where == "source" else "x")
+    of = [SAME, LEFT, _asked(RefusalCode.INVALID_VALUE, "/same/1")]
+    lines = cli._answering(args, of)  # pyright: ignore[reportPrivateUsage]
+    said = f"    the same command, with --expected={RELEASE} --same=t --gives-up-settings=t.c"
+    assert lines[1:] == [f"{said}, and without --same=b"]
+    of = [SAME, _asked(RefusalCode.INVALID_VALUE, "/gives_up/disclosure")]
+    [_, line] = cli._answering(args, of)  # pyright: ignore[reportPrivateUsage]
+    said = f"    the same command, with --expected={RELEASE} --same=t"
+    assert line == f"{said}, and without --gives-up-disclosure"
+    [_, line] = cli._answering(args, [SAME])  # pyright: ignore[reportPrivateUsage]
+    assert line == said
+
+
+@pytest.mark.parametrize("value", UNSAFE)
+@pytest.mark.parametrize("name", IDS)
+def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
+    """Where no command is printed, the ids to leave out are words that the terminal is given."""
+    args = _args({name: ["a", value]}, value)
+    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/1")
+    [_, line] = cli._answering(args, [SAME, refused])  # pyright: ignore[reportPrivateUsage]
+    assert value not in line
+    option = OPTIONS[name].option_strings[0]
+    assert line.endswith(f", and without {option}={cli.escaped(value)}")
+
+
+def test_the_help_says_what_is_not_asked_about() -> None:
+    said = " ".join(_reimport().format_help().split())
+    assert "It does not ask of a column that is still there: hide postcode, and send" in said
+    assert "as zip, a copy of it, and zip is shown." in said

@@ -278,8 +278,9 @@ jobs:
     name: The sweep of a table withheld under k
     # Every journal of up to four transactions, its entries withheld under k, swept through the
     # tools at floors 2 to 5 with its control (D451): 11.3 minutes locally, so about 7.5 to 9.5
-    # on CI (main's domain step ran at 0.65 to 0.84 of the local time), on a runner of its own;
-    # the step has 25 minutes and the job 30 (D340).
+    # on CI (main's domain step ran at 0.65 to 0.84 of the local time), and the wide enumeration
+    # of the ids that move (D476), 1.5 minutes locally, on a runner of its own; the step has 25
+    # minutes and the job 30 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:

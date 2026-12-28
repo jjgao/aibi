@@ -37,7 +37,11 @@ before anything of the source is read where the latest is another (D470). A rele
 what keeps small counts hidden is refused (``PROTECTION_LOST``) unless ``gives_up`` names exactly
 what is lost (``store.protection``, D472): judged last of all, of the release built, so that nobody
 is asked to give anything up for a release that would not be published, and only what the release
-replaced can never lose is refused before the source is read. Both hold the dataset's operation slot
+replaced can never lose is refused before the source is read. At the same place, and in one answer
+with that, it is refused (``CURATION_MOVED``) where an id that something is set on would go to a
+table or a column that is not known to be the same, unless ``same`` names it, or where what hides
+values would leave with a table or a column that is gone, unless ``gives_up.settings`` names that
+(``store.moves``, D476). Both hold the dataset's operation slot
 throughout, refused while another operation runs or a session is open (D236), audit themselves as
 ``import`` and ``reimport``, and then run the curation proposers of the dataset's packs (D249).
 Every refusal is raised as ``ImportRefused``. The server running out of memory (a ``MemoryError``)
@@ -67,7 +71,7 @@ from aibi.core.importers.reshaped import notes as reshaped_notes
 from aibi.core.schema.copiers import pack_refusals
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.guards import Hook, PackFailed
-from aibi.core.schema.ids import assignment_order
+from aibi.core.schema.ids import Rows, assignment_order
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.limits import DECODED_BYTES, IMPORT_BYTES
 from aibi.core.schema.operator import GivesUp
@@ -90,6 +94,7 @@ from aibi.core.store.build import BuildRefused, Built
 from aibi.core.store.carry import CarryRefused, Change, carry_forward, with_inferences
 from aibi.core.store.identity import Held
 from aibi.core.store.manifest import Manifest
+from aibi.core.store.moves import moves, unanswered
 from aibi.core.store.proposals import ProposersRun, run_proposers
 from aibi.core.store.protection import impossible, unsaid
 from aibi.core.store.sessions import operator
@@ -156,8 +161,8 @@ def reimported_notes(changes: Sequence[Change]) -> list[ImportNote]:
 
 def previous_names(descriptors: Sequence[Descriptor], manifest: Manifest) -> Previous:
     """The names a re-import keeps the ids of (D238): each table's ``/label`` inference, ordered
-    by that name and, within one name, in the order its ids were assigned (the id without a
-    suffix first, then by numeric suffix), and each table's source columns."""
+    by that name and, within one name, in the order its ids were assigned
+    (``ids.assignment_order``), each table's source columns, and what each was read from."""
     tables: list[tuple[str, str]] = []
     for descriptor in descriptors:
         if not isinstance(descriptor, TableDescriptor):
@@ -170,7 +175,12 @@ def previous_names(descriptors: Sequence[Descriptor], manifest: Manifest) -> Pre
         entry.id: tuple((column.name, column.id) for column in entry.columns)
         for entry in manifest.tables
     }
-    return Previous(tuple(tables), columns)
+    sources = {source.name: (source.kind, source.hash) for source in manifest.sources}
+    rows = {
+        entry.id: Rows(*sources[entry.source], tuple(column.name for column in entry.columns))
+        for entry in manifest.tables
+    }
+    return Previous(tuple(tables), columns, rows)
 
 
 @contextmanager
@@ -437,6 +447,22 @@ def _compared(manifest: Manifest) -> Manifest:
     return manifest.model_copy(update={"report": None, "statistics": None, "tables": tables})
 
 
+def _unbound(latest: str) -> Refusal:
+    """The refusal of an answer that does not say which release it was asked about (D476)."""
+    return Refusal(
+        code=RefusalCode.INVALID_VALUE,
+        path="/expected",
+        message=[
+            text(
+                "same and gives_up.settings answer what was asked about one release: give its "
+                "manifest, which the refusal that asked names, as expected. The latest is now "
+            ),
+            data(latest),
+            text(". If another was asked about, ask again without them. Nothing was published"),
+        ],
+    )
+
+
 def reimport_dataset(
     store: Store,
     source: ConfinedPath | Resolved,
@@ -447,12 +473,15 @@ def reimport_dataset(
     pack: str | None = None,
     expected: str | None = None,
     gives_up: GivesUp | None = None,
+    same: Sequence[str] = (),
 ) -> Published:
     """Re-import ``source`` as the dataset's next release, carrying its curation forward, as the
     operator ``by`` (§12.3, D238–D242), over the latest release, whose manifest is ``expected``
     where that is given (D470). ``gives_up`` names what the new release loses of what keeps small
-    counts hidden: any other loss, and a name that loses nothing, is refused (D472). Raises
-    ``ImportRefused``."""
+    counts hidden: any other loss, and a name that loses nothing, is refused (D472). ``same`` names
+    the ids that the re-import would otherwise refuse to give what is set on them, and
+    ``gives_up.settings`` those whose settings it would refuse to lose: any other name is refused,
+    and either is without ``expected`` (D476). Raises ``ImportRefused``."""
     _by(by)
     giving = gives_up or GivesUp()
     dataset = options.dataset
@@ -469,6 +498,8 @@ def reimport_dataset(
                 "The latest published release is not the one named: it is now "
                 f"@{latest.label}. Nothing was published",
             )
+        if expected is None and (same or giving.settings):
+            raise ImportRefused([_unbound(latest.manifest)])
         base = pin.manifest(latest.manifest)
         before = store.descriptors(latest.manifest)
         if refusals := impossible(before, giving):
@@ -523,13 +554,27 @@ def reimport_dataset(
                 "The re-import gives the latest published release again: nothing changed",
             )
         _check(store, dataset, built, validators, operation)
-        replaces = Held(before, base, partial(store.empty, latest.manifest))
-        builds = Held(built.descriptors, built.manifest)
-        if refusals := unsaid(replaces, builds, giving, places):
+        replaces = Held(
+            before,
+            base,
+            partial(store.empty, latest.manifest),
+            partial(store.rows, latest.manifest),
+        )
+        builds = Held(
+            built.descriptors, built.manifest, rows=partial(store.rows, built.manifest.hash)
+        )
+        moved = moves(replaces, builds, places, tombstones, result.descriptors, same)
+        refusals = [
+            *unsaid(replaces, builds, giving, places, moved.withheld(same)),
+            *unanswered(moved, same, giving),
+        ]
+        if refusals:
             raise ImportRefused(refusals)
         detail: dict[str, JsonValue] = {"base": latest.manifest}
         if giving != GivesUp():
             detail["gives_up"] = giving.model_dump(mode="json")
+        if same:
+            detail["same"] = [*same]
         label = _publish(store, dataset, built, by, "reimport", detail)
     proposers = _proposers(store, dataset, registry, operation)
     return Published(label, built.manifest.hash, built.notes, carried.changes, proposers)

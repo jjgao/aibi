@@ -20,10 +20,11 @@ sees. Whatever is not withheld, and has the bytes that a withheld table had or t
 now, has to be asked for. It lets three things pass: bytes that the release showed; a table that is
 the same as before and had the withheld one's bytes then, shown, as it has them now; and bytes that
 no withheld table has on either side, once every withheld table is accounted for, among them those
-of a release before the latest. The last is the limit that D472 states. The ids are the importer's
-own (``previous_names``, ``normalise_names``). ``at_home`` says by the places, from the sentence of
-D472, when changed rows are taken for the same table: that is what the rule cannot see, and the
-only thing that the two share.
+of a release before the latest; but for a table of its name, where the withheld one's bytes are not
+known to be where they were (``later``). The last is the limit that D472 states. The ids are the
+importer's own (``previous_names``, ``kept_ids``, ``normalise_names``). ``at_home`` says by the
+places, from the sentence of D472, when changed rows are taken for the same table: that is what the
+rule cannot see, and the only thing that the two share.
 
 Mutants: a table held to the set of what the release had and not to the one of its id; names
 compared after normalising; a name that occurs twice known; the empty one too; a file for a sheet
@@ -43,14 +44,27 @@ from typing import Any, Literal
 import pytest
 
 from aibi.core.importers.run import previous_names
-from aibi.core.schema.descriptors import DatasetDescriptor, TableDescriptor
-from aibi.core.schema.ids import normalise_names
+from aibi.core.schema.descriptors import CurationStatus, DatasetDescriptor, TableDescriptor
+from aibi.core.schema.ids import Rows, kept_ids, normalise_names
 from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.output import DataSegment
+from aibi.core.schema.pack_api import Previous
 from aibi.core.schema.refusals import Refusal
-from aibi.core.store.identity import Held, Traits, known, traits
+from aibi.core.store.identity import (
+    Cells,
+    Held,
+    Traits,
+    beside,
+    cells,
+    columns_elsewhere,
+    known,
+    told_by_values,
+    traits,
+)
 from aibi.core.store.manifest import Manifest, SourceColumn, SourceEntry, TableEntry
+from aibi.core.store.moves import moves
 from aibi.core.store.protection import unsaid
+from aibi.core.store.sources import Parsed
 
 Kind = Literal["file", "sheet"]
 ENTRY = {"status": "imported", "by": "importer:files@1.0.0", "at": "2026-01-01T00:00:00Z"}
@@ -124,6 +138,10 @@ FAMILIES: dict[str, Family] = {
     ),
 }
 Source = tuple[Table, ...]
+FLAG = "/fields/withhold_under_k"
+OPERATOR = CurationStatus.model_validate(
+    {"status": "asserted", "by": "operator:Ada", "at": "2026-01-02T00:00:00Z"}
+)
 
 
 # --- Two releases, as the importer and the carry make them ---------------------------------------
@@ -203,13 +221,13 @@ class Step:
 @functools.lru_cache(maxsize=4)
 def based(
     archive: bool, base: Source, marks: frozenset[str]
-) -> tuple[Held, tuple[str, ...], frozenset[str], Sequence[tuple[str, str]]]:
+) -> tuple[Held, tuple[str, ...], frozenset[str], Previous]:
     """The release, its ids, those of the tables of ``marks``, withheld, and what an importer is
     told of its names."""
     ids = tuple(normalise_names([each.slot.name for each in base], "table"))
     withheld = frozenset(i for i, each in zip(ids, base, strict=True) if each.mark in marks)
     held = release(archive, ids, base, withheld)
-    return held, ids, withheld, previous_names(held.descriptors, held.manifest).tables
+    return held, ids, withheld, previous_names(held.descriptors, held.manifest)
 
 
 def step(archive: bool, base: Source, new: Source, marks: frozenset[str]) -> Step:
@@ -225,8 +243,8 @@ def then(found: Step, new: Source) -> Step:
 
 def _published(
     found: Step,
-) -> tuple[Held, tuple[str, ...], frozenset[str], Sequence[tuple[str, str]]]:
-    previous = previous_names(found.built.descriptors, found.built.manifest).tables
+) -> tuple[Held, tuple[str, ...], frozenset[str], Previous]:
+    previous = previous_names(found.built.descriptors, found.built.manifest)
     return found.built, found.ids, found.withheld.intersection(found.ids), previous
 
 
@@ -234,11 +252,14 @@ def _over(
     archive: bool,
     base: Source,
     new: Source,
-    of: tuple[Held, tuple[str, ...], frozenset[str], Sequence[tuple[str, str]]],
+    of: tuple[Held, tuple[str, ...], frozenset[str], Previous],
 ) -> Step:
     """An id that both releases have keeps its flag (D239)."""
     before, were, withheld, previous = of
-    ids = tuple(normalise_names([each.slot.name for each in new], "table", previous))
+    names = [each.slot.name for each in new]
+    rows = [Rows("text", f"{each.mark}{each.edited}", ("n",)) for each in new]
+    kept = kept_ids(names, previous.tables, previous.rows, rows.__getitem__)
+    ids = tuple(normalise_names(names, "table", kept=kept))
     built = release(archive, ids, new, withheld)
     refusals = tuple(unsaid(before, built, GivesUp(), _places(ids, new)))
     return Step(archive, base, new, were, ids, withheld, before, built, refusals)
@@ -279,6 +300,31 @@ def same(found: Step, table: str) -> bool:
     return rows_of(now, was) or at_home(found, was, now)
 
 
+def at_place(found: Step, table: str) -> bool:
+    """Whether a table that has its rows is where it was, by a place that the release records."""
+    was, now = found.base[found.were.index(table)], found.new[found.ids.index(table)]
+    return not found.archive and was.slot.kind == "file" and now.slot == was.slot
+
+
+def later(found: Step) -> set[str]:
+    """The tables that may be a withheld one as it is now, whose old rows are there too: under its
+    name, new or changed, where nothing says that the one with the old rows is where it was."""
+    held = [
+        found.base[found.were.index(table)].slot.name
+        for table in found.withheld.intersection(found.ids)
+        if rows_of(found.new[found.ids.index(table)], found.base[found.were.index(table)])
+        and not at_place(found, table)
+    ]
+    return {
+        table
+        for table, each in zip(found.ids, found.new, strict=True)
+        if table not in found.withheld
+        and each.slot.name in held
+        and not any(rows_of(each, one) for one in found.base)
+        and not (table in found.were and same(found, table))
+    }
+
+
 def wrong(found: Step) -> Iterator[str]:
     """What is amiss with a re-import, by whose rows each table has."""
     base = dict(zip(found.were, found.base, strict=True))
@@ -308,7 +354,10 @@ def wrong(found: Step) -> Iterator[str]:
             yield "they are shown, changed, and nobody was asked"
     if not {table for table in found.withheld if table not in new} <= found.named:
         yield "a withheld table is gone and nobody was asked"
-    if accounted and found.named != copies:
+    may_be = later(found)
+    if any(new[table].mark in marks and table not in found.named for table in may_be):
+        yield "a withheld table was changed, and is shown beside a copy, and nobody was asked"
+    if accounted and found.named != copies | may_be:
         yield "an ordinary re-import is refused"
     if any(table in new and table in found.withheld for table in found.named):
         yield "a table that is withheld is asked for"
@@ -537,7 +586,7 @@ def test_the_names_reach_each_way_in_which_an_id_is_given() -> None:
     for family, given in FAMILIES.items():
         for one, two in itertools.permutations(given.slots, 2):
             before, _, _, previous = based(given.archive, (Table(one, "a"),), frozenset("a"))
-            [table] = normalise_names([two.name], "table", previous)
+            [table] = normalise_names([two.name], "table", previous.tables)
             if table == before.descriptors[1].id and one.name != two.name:
                 freed.setdefault(family, []).append((one.name, two.name))
     assert ("visits", "Visits") in freed["one name in an archive"]
@@ -545,6 +594,97 @@ def test_the_names_reach_each_way_in_which_an_id_is_given() -> None:
     assert ("Caf\u00e9", "Cafe\u0301") in freed["without a Latin letter"]
     assert ("\u60a3\u8005", "\u75c5\u4eba") in freed["without a Latin letter"]
     assert (f"{LONG}a", f"{LONG}b") in freed["cut and empty"]
+
+
+# --- An update beside a copy of the old rows ------------------------------------------------------
+
+BESIDE: dict[str, Family] = {
+    "an archive": Family(True, tuple(Slot(f"{at}/t.csv", "t") for at in "01234")),
+    "a folder": Family(False, tuple(Slot(f"t.{at}", "t") for at in ("a", "b", "c", "d", "e"))),
+    "workbooks": Family(False, tuple(Slot(f"t.{at}", "t", "sheet") for at in ("a", "b", "c", "d"))),
+    "workbooks in an archive": Family(
+        True, tuple(Slot(f"{at}/t.xlsx", "t p", "sheet") for at in "01234")
+    ),
+}
+
+
+def besides(family: Family) -> Iterator[tuple[Source, frozenset[str], Source]]:
+    """Two or three tables of a name, one or two of them withheld; and in the new source each as it
+    was, changed or gone, with or without a copy of one's rows as they were and a new file, before
+    all others or after them."""
+    first, *middle, last = family.slots
+    for size in (2, 3) if len(middle) > 2 else (2,):
+        base = tuple(Table(slot, mark) for slot, mark in zip(middle, "abc"[:size], strict=False))
+        for hidden in ("a", "b", "ab"):
+            for became in itertools.product((0, 1, None), repeat=size):
+                stay = [
+                    Table(each.slot, each.mark, edited)
+                    for each, edited in zip(base, became, strict=True)
+                    if edited is not None
+                ]
+                for one, two in itertools.product((None, "a", "b", "new"), repeat=2):
+                    new = [
+                        *([Table(first, one)] if one else ()),
+                        *stay,
+                        *([Table(last, two)] if two else ()),
+                    ]
+                    if new:
+                        yield base, frozenset(hidden), tuple(new)
+
+
+def unasked(found: Step, marks: frozenset[str]) -> set[str]:
+    """The tables with a withheld one's rows, as they were or as they are at its own place, that are
+    shown with nobody asked: ``D472`` alone, and no matter which other table has the id."""
+    return {
+        table
+        for table, each in zip(found.ids, found.new, strict=True)
+        if each.mark in marks and table not in found.withheld and table not in found.named
+    }
+
+
+@pytest.mark.parametrize("source", BESIDE)
+def test_a_setting_on_every_table_of_a_name_is_not_asked_for_and_hides_as_much(source: str) -> None:
+    """D476 asks for a withheld table's id where another has it, but not where every table of the
+    name was withheld, whoever set it: here a pack set the one and an operator the other. The number
+    of tables grows, shrinks and stays; each that is shown without a word has no withheld rows."""
+    family = BESIDE[source]
+    asked = every = 0
+    for base, marks, new in besides(family):
+        found = step(family.archive, base, new, marks)
+        first = min(found.withheld)
+        given = [
+            item
+            if item.id == first or item.id not in found.withheld
+            else item.model_copy(update={"curation": {**item.curation, FLAG: OPERATOR}})
+            for item in found.before.descriptors
+        ]
+        before = replace(found.before, descriptors=given)
+        ids = {*moves(before, found.built, _places(found.ids, new), [], []).asked}
+        if len(marks) == len(base):
+            every += 1
+            assert not ids, (base, new, marks)
+        else:
+            assert ids == {i for i in found.withheld if i in found.ids and not same(found, i)}
+        asked += bool(ids)
+        if not ids and not found.named:
+            assert not unasked(found, marks)
+    assert asked > 0 < every
+
+
+@pytest.mark.parametrize("source", BESIDE)
+def test_an_update_is_never_shown_beside_a_copy_of_the_rows_it_had(source: str) -> None:
+    family = BESIDE[source]
+    asked = 0
+    for base, marks, new in besides(family):
+        found = step(family.archive, base, new, marks)
+        assert not unasked(found, marks), (found.base, found.new, found.ids, marks)
+        asked += bool(found.named)
+        # The words of such a refusal: without the copies, what is hidden stays so, or is asked for.
+        without = tuple(each for each in new if each.edited or each.slot in {b.slot for b in base})
+        if without and without != new:
+            then_ = step(family.archive, base, without, marks)
+            assert not unasked(then_, marks), (found.base, without, then_.ids, marks)
+    assert asked
 
 
 # --- What a refusal says to do -------------------------------------------------------------------
@@ -632,12 +772,36 @@ def test_a_table_without_a_name_is_known_by_its_rows_alone() -> None:
     assert known(was, {"u": was["t"]}) == {}
 
 
-def test_a_name_that_is_there_under_another_id_makes_no_id_known() -> None:
+@pytest.mark.parametrize("b", ["b", "A"])
+def test_a_name_that_is_there_under_another_id_makes_no_id_known(b: str) -> None:
     """The core's importer gives a name its id back (D238), and a pack's may not: two that
     exchange their names, their rows changed, are neither of them what their ids were."""
-    was = {"t": Traits("a", "file", ("x",), ("1",)), "u": Traits("b", "file", ("y",), ("2",))}
-    now = {"t": Traits("b", "file", ("x",), ("3",)), "u": Traits("a", "file", ("y",), ("4",))}
+    was = {"t": Traits("a", "file", ("x",), ("1",)), "u": Traits(b, "file", ("y",), ("2",))}
+    now = {"t": Traits(b, "file", ("x",), ("3",)), "u": Traits("a", "file", ("y",), ("4",))}
     assert known(was, now) == {"t": False, "u": False}
+
+
+def test_only_a_table_that_may_be_the_one_that_moved_is_beside_it() -> None:
+    """Of an id that has its rows and not its place: another name's table, one whose place says that
+    it is the same, and a copy of what the release had are not it as it is now."""
+
+    def at(name: str, place: str | None, rows: str) -> Traits:
+        return Traits(name, "file", None if place is None else (place,), ("text", rows, "h"))
+
+    before = {"a": at("a", "1/a", "ash"), "a_2": at("a", "2/a", "oak"), "b": at("b", "b", "elm")}
+    moved = {"a": at("a", "3/a", "ash")}
+    for others, found in (
+        ({"a_2": at("a", "2/a", "yew")}, {}),
+        ({"a_2": at("a", "4/a", "yew")}, {"a": ["a_2"]}),
+        ({"a_3": at("a", "1/a", "yew")}, {"a": ["a_3"]}),
+        ({"a_3": at("a", "1/a", "oak")}, {}),
+        ({"c": at("c", "1/c", "yew")}, {}),
+        ({"b": at("b", "b", "yew")}, {}),
+    ):
+        assert beside(before, moved | others) == found, others
+        assert beside(before, {"a": before["a"], **others}) == {}, others
+    nowhere = {"a": at("a", None, "ash")}
+    assert beside(nowhere, {**nowhere, "a_2": at("a", None, "yew")}) == {"a": ["a_2"]}
 
 
 def test_two_places_that_nobody_recorded_are_not_one() -> None:
@@ -672,3 +836,66 @@ def test_two_tables_of_one_snapshot_are_told_apart_by_their_columns() -> None:
     assert known({"t": Traits("a", None, None, None)}, {"t": Traits("b", None, None, None)}) == {
         "t": False
     }
+
+
+Sheet = tuple[str, list[tuple[Any, ...]]]
+"""Headers, and rows."""
+
+
+def test_the_values_of_a_column_tell_where_it_is_and_the_others_whether_the_rows_are_kept() -> None:
+    """By cell and by row, in a workbook as in a text file; a column that comes twice is the same
+    only where both are."""
+    was: Sheet = ("id a a gone", [(1, "x", "y", 2.5), (2, "x", "z", None), (3, "", "z", "n")])
+
+    def told(now: Sheet, before: Sheet = was, of: str = "gone") -> tuple[bool, list[str] | None]:
+        def side(sheet: Sheet) -> Cells:
+            names = sheet[0].split()
+            columns = [(name, f"{name}{at}") for at, name in enumerate(names)]
+            return cells(columns, Parsed(tuple(names), sheet[1]))
+
+        gone = f"{of}{before[0].split().index(of)}"
+        found = told_by_values(side(before), side(now), [gone])
+        return found.kept, found.holders.get(gone)
+
+    text = [("1", "x", "y", "2.5"), ("2", "x", "z", None), ("3", "", "z", "n")]
+    assert told(("id a a new", text)) == (True, ["new3"])
+    more = [(*row, row[3]) for row in text]
+    assert told(("id a a new own", more)) == (True, ["new3", "own4"])
+    assert told(("id a a new", [(*row[:3], "2.5") for row in text])) == (True, [])
+    # Another column's cells, and another order of the two of one header.
+    assert told(("id a a new", [("9", *row[1:]) for row in text])) == (False, ["new3"])
+    assert told(("id a a new", [(a, c, b, d) for a, b, c, d in text])) == (False, ["new3"])
+    # An edit in the first of one header alone.
+    assert told(("id a a new", [(a, "q", c, d) for a, _, c, d in text])) == (False, ["new3"])
+    assert told(("id a new", [(a, b, d) for a, b, _, d in text])) == (False, ["new2"])
+    # Fewer rows, and another order of them.
+    assert told(("id a a new", text[:2])) == (False, [])
+    assert told(("id a a new", text[::-1])) == (False, [])
+    # No header is there still, so that nothing says that the rows are the same ones.
+    assert told(("new", [("x",)]), ("gone", [("x",)])) == (False, ["new0"])
+    # Without a value nothing is told, and one that had the same values is not where they went.
+    assert told(("id new", [("1", ""), ("2", None)]), ("id gone", [(1, None), (2, "")])) == (
+        True,
+        None,
+    )
+    # Where one cell ends and the next begins, and an empty cell and none, are told apart.
+    ends: Sheet = ("id gone", [("1", "ab"), ("2", "c")])
+    assert told(("id new", [("1", "a"), ("2", "bc")]), ends) == (True, [])
+    assert told(("id new", [("1", "ab"), ("2", "c")]), ends) == (True, ["new1"])
+    none: Sheet = ("id gone", [("1", "x"), ("2", None)])
+    assert told(("id new", [("1", "x"), ("2", "")]), none) == (True, [])
+    twice: Sheet = ("id too gone", [("1", "x", "x")])
+    assert told(("id too new", [("1", "x", "x")]), twice) == (True, ["new2"])
+    assert told(("id too", [("1", "x")]), twice) == (True, [])
+    # One that is there still has its own values, or they are elsewhere.
+    assert told(("id a a new", text), of="id") == (True, ["id0"])
+    swapped = [("7", *row[1:3], row[0]) for row in text]
+    assert told(("id a a new", swapped), of="id") == (False, ["new3"])
+
+
+def test_a_column_is_new_by_its_header_or_by_its_id() -> None:
+    before = [("key", "key"), ("zip", "zip")]
+    assert columns_elsewhere(before, before) == []
+    # Another header that gives an id that was there, and the old header under another id.
+    assert columns_elsewhere(before, [("key", "key"), ("Zip", "zip")]) == ["zip"]
+    assert columns_elsewhere(before, [("zip", "zip"), ("zip", "zip_2")]) == ["zip_2"]

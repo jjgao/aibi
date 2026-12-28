@@ -17,6 +17,7 @@ from tests.core.catalog import test_grouped_sources as grouped
 from aibi.core.importers.run import Published
 from aibi.core.operator import router
 from aibi.core.schema.curation import ChangeRequest
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.pack_api import NoteKind
 from aibi.core.store import sessions
 from aibi.core.store.carry import Happened
@@ -54,7 +55,9 @@ def libraries(lifecycle: Lifecycle, library_variant: Variant, store: Store) -> l
     )
     found.append(lifecycle.reimport(library_variant(source="library_next"), dataset="lib"))
     without = library_variant(without=["copies.csv"])
-    return [*found, lifecycle.reimport(without, dataset="lib")]
+    # What was removed on the copies is left behind with them, which has to be said (D476).
+    gone = GivesUp(settings=["copies"])
+    return [*found, lifecycle.reimport(without, dataset="lib", gives_up=gone)]
 
 
 def ledgers(lifecycle: Lifecycle, roots: Roots) -> list[Published]:
