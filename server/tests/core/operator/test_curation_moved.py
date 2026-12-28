@@ -1250,9 +1250,9 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     ]
     assert (
         "This says that every id after --same is of the same table or column still (its values are "
-        "shown where they come under another id too), and leaves behind what is set on every id "
-        "after --gives-up-settings, so that what it hid can be shown, now or in a later release:\n"
-        in refused.err
+        "shown where they come under another id too), and gives up, on every id after "
+        "--gives-up-settings, what is set there and would be left behind or end, so that what it "
+        "hid can be shown, now or in a later release:\n" in refused.err
     )
     assert "it does not give up" not in refused.err
     # What was given and is asked for stays in it, and what is not goes.
@@ -1264,7 +1264,7 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     done = run_cli(*command(refused.err))
     assert done.code == 0, done.err
     assert "the same still, as said: visits, visits.code" in done.out
-    assert "given up, as asked: what was set on t.code" in done.out
+    assert "given up, as asked: what was set and could not be kept, on t.code" in done.out
     again = run_cli(*command(refused.err))
     assert again.code != 0
     assert "CONFLICT" in again.err
@@ -1281,7 +1281,7 @@ def test_the_command_keeps_what_was_given_and_quotes_it(
     file.write_bytes(written.read_bytes())
     by = ("--operator", "Grace Hopper")
     refused = run_cli(*by, "reimport", "d", str(file), "--upload", "--gives-up", "seen")
-    assert "This leaves behind what is set on every id after --gives-up-settings, " in refused.err
+    assert "This gives up, on every id after --gives-up-settings, what is set there" in refused.err
     found = command(refused.err)
     assert found[:7] == ["--server", BASE_URL, *by, "reimport", "--upload", "--gives-up=seen"]
     assert found[-3:] == ["--", "d", str(file)]

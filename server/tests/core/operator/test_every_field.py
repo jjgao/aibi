@@ -211,10 +211,20 @@ def run(catalog: Catalog, dataset: str, headers: Sequence[str], tool: str) -> di
     return {}
 
 
-def served(server: Server, dataset: str, headers: Sequence[str]) -> dict[str, set[Fact]]:
+TOOLS = (("count_cohort", MAX_COHORTS), ("run_analysis", MAX_VIEWS))
+"""The tools that serve a column's values besides ``describe_column``, and how many each takes."""
+
+
+def served(
+    server: Server,
+    dataset: str,
+    headers: Sequence[str],
+    floors: Sequence[int | None] = FLOORS,
+    tools: Sequence[tuple[str, int]] = TOOLS,
+) -> dict[str, set[Fact]]:
     """By header, every fact that the tools serve of its values."""
     found: dict[str, set[Fact]] = {header: set() for header in headers}
-    for floor in FLOORS:
+    for floor in floors:
         catalog = Catalog(server.store, registry=None, floor=floor, workers=WORKERS)
         for header in headers:
             asked = DescribeColumn(dataset=dataset, column=f"p.{header}")
@@ -223,7 +233,7 @@ def served(server: Server, dataset: str, headers: Sequence[str]) -> dict[str, se
             except ToolRefused:
                 continue
             found[header] |= {*facts((floor, "describe"), json.loads(said.model_dump_json()))}
-        for tool, size in (("count_cohort", MAX_COHORTS), ("run_analysis", MAX_VIEWS)):
+        for tool, size in tools:
             for start in range(0, len(headers), size):
                 gave = run(catalog, dataset, headers[start : start + size], tool)
                 for header, said in gave.items():

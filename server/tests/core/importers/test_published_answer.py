@@ -49,7 +49,6 @@ def libraries(lifecycle: Lifecycle, library_variant: Variant, store: Store) -> l
     curate(
         store,
         "lib",
-        {"op": "remove", "descriptor": "members.age", "pointer": "/fields/datatype"},
         {"op": "set", "descriptor": "books", "pointer": "/fields/primary_key", "value": key},
         *removed,
     )
@@ -58,6 +57,22 @@ def libraries(lifecycle: Lifecycle, library_variant: Variant, store: Store) -> l
     # What was removed on the copies is left behind with them, which has to be said (D476).
     gone = GivesUp(settings=["copies"])
     return [*found, lifecycle.reimport(without, dataset="lib", gives_up=gone)]
+
+
+def tokens(lifecycle: Lifecycle, roots: Roots, store: Store) -> list[Published]:
+    """A column whose missing codes were removed, and then has a new one, which has to be said:
+    the removal is given up, and the codes return (D482)."""
+
+    def written(*cells: str) -> Path:
+        rows = "".join(f"{n},{cell}\n" for n, cell in enumerate(cells))
+        return roots.write("tokens/t.csv", f"id,v\n{rows}".encode())
+
+    found = [lifecycle.import_(written("a", "b", "a", "NA"), dataset="tokens")]
+    codes = {"op": "remove", "descriptor": "t.v", "pointer": "/fields/missing_codes"}
+    curate(store, "tokens", codes)
+    again = written("a", "b", "a", "NA", "N/A")
+    given = GivesUp(settings=["t.v"])
+    return [*found, lifecycle.reimport(again, dataset="tokens", gives_up=given)]
 
 
 def ledgers(lifecycle: Lifecycle, roots: Roots) -> list[Published]:
@@ -109,6 +124,7 @@ def test_a_note_of_every_kind_and_a_change_of_every_sort_is_answered(
     )
     published = [
         *libraries(lifecycle, library_variant, store),
+        *tokens(lifecycle, roots, store),
         *ledgers(lifecycle, roots),
         *plots(lifecycle, roots),
         lifecycle.import_(orchard, registry=grid.registry, pack="grid", dataset="orchard"),

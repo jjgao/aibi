@@ -33,6 +33,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import given_up
 
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.descriptors import (
@@ -2454,8 +2455,8 @@ def test_the_carry_of_the_filter(world: Any, registry: PackRegistry) -> None:
     edit narrowing it below the classes the rows hold is refused (``OUTSIDE_RECORD_FILTER``, the
     gate's check run on the draft); one widening it publishes, and the operator's filter is carried
     by a re-import of a file of the same classes; a re-import whose file holds a class the
-    carried filter lacks takes the importer's new filter (its inference changed, D239), noted
-    ``reimported``: no refusal, and the operator's widening is gone."""
+    carried filter lacks asks (D482), and once the operator's widening is given up it takes the
+    importer's new filter, noted ``reimported``."""
     from aibi.core.store.edits import EditRefused
 
     s2 = {"Tumor_Sample_Barcode": "S2"}
@@ -2494,7 +2495,11 @@ def test_the_carry_of_the_filter(world: Any, registry: PackRegistry) -> None:
             row(Variant_Classification="Splice_Site", **s2),
         )
     )
-    last = world.reimport("f", rewritten(world, "f", held), registry, pack="onco")
+    send = functools.partial(
+        world.reimport, "f", rewritten(world, "f", held), registry, pack="onco"
+    )
+    last, ended = given_up(world.store, "f", send)
+    assert ended == {COVERAGE: {"record_filter"}}
     found = descriptors(world, last.manifest)[COVERAGE]
     assert found.model_dump(mode="json")["fields"]["record_filter"] == {
         "variant_classification": ["Missense_Mutation", "Silent", "Splice_Site"],
@@ -2507,6 +2512,6 @@ def test_the_carry_of_the_filter(world: Any, registry: PackRegistry) -> None:
         if n.kind == "reimported" and n.subject == f"{COVERAGE}/fields/record_filter"
     ]
     assert said == [
-        "The field takes the importer's new proposal: its inference changed, or the guess "
-        "carried from the previous release no longer holds"
+        "What was set here did not hold with the new data, and was given up, as the request says: "
+        "the importer's proposal is taken, or nothing where it has none"
     ]

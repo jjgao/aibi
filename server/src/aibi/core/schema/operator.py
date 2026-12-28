@@ -80,6 +80,7 @@ from aibi.core.schema.ids import (
     IssuanceId,
     PackId,
     RelationshipId,
+    SettingRef,
     Sha256,
     SourceRef,
     TableId,
@@ -202,10 +203,12 @@ class GivesUp(_Request):
     """What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
     ``withhold_under_k`` it drops, or lets go to another table (D476), and those that are not
     withheld and may have a withheld one's rows, by id and each once, and, with ``disclosure``, the
-    dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids of
-    the tables and columns that are gone and that the re-import asks about: whatever is set on one,
-    on a column of it, or names it, is left behind, which can show what it hid, now or in a later
-    release (D476). It names exactly what is lost."""
+    dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids
+    that the re-import asks about: of a table or a column that is gone, whatever is set on it, on a
+    column of it, or names it, is left behind (D476); of what is there still, a relationship, a
+    coverage or an endpoint too, what was set on it and does not hold with the new data ends, and
+    nothing else (D482). Either can show what it hid, now or in a later release. It names exactly
+    what is lost."""
 
     tables: Annotated[
         list[TableId],
@@ -214,10 +217,10 @@ class GivesUp(_Request):
     ] = Field(default_factory=list[TableId])
     disclosure: StrictBool = False
     settings: Annotated[
-        list[SourceRef],
+        list[SettingRef],
         Field(max_length=MAX_GIVEN_UP, json_schema_extra={"uniqueItems": True}),
         LimitName(GIVEN_UP),
-    ] = Field(default_factory=list[SourceRef])
+    ] = Field(default_factory=list[SettingRef])
 
     @model_validator(mode="after")
     def _check(self) -> Self:

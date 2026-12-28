@@ -36,6 +36,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import given_up
 
 from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.pack_api import PackRegistry
@@ -582,8 +583,6 @@ def carried(
     """A study of ``shape`` published as 0.10.0 read it and curated with each of ``sessions``,
     then re-imported by the pack as it is: its directory and the re-import's result, or its
     refusal."""
-    from aibi.core.importers.errors import ImportRefused
-
     directory = put_study(world, "c", shape, definitions)
     with monkeypatch.context() as patched:
         as_pack_0100(patched)
@@ -593,29 +592,25 @@ def carried(
         assert len(before[STATUS].fields.missing_codes or {}) == len(FAMILY)
     for edits in sessions:
         world.curate("c", registry, *edits)
-    try:
-        return directory, world.reimport("c", directory, registry, pack="onco")
-    except ImportRefused as refused:
-        return directory, refused
+    again = functools.partial(world.reimport, "c", directory, registry, pack="onco")
+    found, ENDED["last"] = given_up(world.store, "c", again)
+    return directory, found
+
+
+ENDED: dict[str, Any] = {}
+"""What the last re-import of ``carried`` asked for and was given up (D482)."""
 
 
 def summary(world: Any, found: Any) -> dict[str, Any]:
     """What a re-import made of the status: its datatype, codes (their number), assumption, the
-    curation status of each, the changes reported of it and its cells; or the refusal, each
-    ``(code, path, whether the message names a spelling)``."""
-    from aibi.core.importers.errors import ImportRefused
-
-    if isinstance(found, ImportRefused):
-        refused = []
-        for r in found.refusals:
-            said = "".join(getattr(s, "text", None) or getattr(s, "data", "") for s in r.message)
-            refused.append((str(r.code), r.path, any(t in said.split() for t in TOKENS[1:])))
-        return {"refused": refused}
+    curation status of each, the changes reported of it and its cells; and what the re-import asked
+    for first, which was given up."""
     descriptor = {d.id: d for d in world.store.descriptors(found.manifest)}[STATUS]
     fields = descriptor.fields
     table = world.store.load(found.manifest).rows("mutations")
     assumed = fields.assumed
     return {
+        **({"ended": ENDED["last"]} if ENDED["last"] else {}),
         "datatype": (fields.datatype, descriptor.curation["/fields/datatype"].status),
         "codes": (
             len(fields.missing_codes or {}),
@@ -631,7 +626,6 @@ def summary(world: Any, found: Any) -> dict[str, Any]:
     }
 
 
-ASSUMED_PATH = f"/descriptors/{STATUS}/fields/assumed"
 OPERATOR_ASSUMED = (
     set_field("datatype", "category"),
     set_field("assumed", {"value": "Somatic", "tokens": [""]}),
@@ -650,7 +644,15 @@ CARRIES: Mapping[str, tuple[str, tuple[tuple[Mapping[str, Any], ...], ...], Any]
     "asserted string": (
         "somatic",
         ((set_field("datatype", "string"),),),
-        {"refused": [("INVALID_VALUE", ASSUMED_PATH, False)]},
+        {
+            **PLAIN,
+            "ended": {STATUS: {"datatype"}},
+            "changes": [
+                "/fields/assumed proposed",
+                "/fields/datatype proposed",
+                "/fields/missing_codes proposed",
+            ],
+        },
     ),
     "permissible values without the value": (
         "none",
@@ -662,22 +664,40 @@ CARRIES: Mapping[str, tuple[str, tuple[tuple[Mapping[str, Any], ...], ...], Any]
                 ),
             ),
         ),
-        {"refused": [("INVALID_VALUE", ASSUMED_PATH + "/value", False)]},
+        {
+            **PLAIN,
+            "ended": {STATUS: {"permissible_values"}},
+            "datatype": ("category", "asserted"),
+            "changes": [
+                "/fields/assumed proposed",
+                "/fields/missing_codes proposed",
+                "/fields/permissible_values removed",
+            ],
+            "cells": ["Germline"] * 3 + ["LOH"] * 3 + ["Somatic", "Somatic"],
+        },
     ),
     "identifier": (
         "somatic",
         ((set_field("identifier", True),),),
-        {"refused": [("INVALID_VALUE", ASSUMED_PATH, False)]},
+        {
+            **PLAIN,
+            "ended": {STATUS: {"identifier"}},
+            "changes": [
+                "/fields/assumed proposed",
+                "/fields/identifier removed",
+                "/fields/missing_codes proposed",
+            ],
+        },
     ),
     "asserted 152 codes": (
         "somatic",
         ((set_field("missing_codes", dict.fromkeys(sorted(FAMILY), "UNKNOWN")),),),
-        {**PLAIN, "changes": ["/fields/assumed proposed", "/fields/missing_codes proposed"]},
+        {**PLAIN, "ended": {STATUS: {"missing_codes"}}},
     ),
     "operator's assumption": (
         "somatic",
         (OPERATOR_ASSUMED,),
-        {"refused": [("INVALID_VALUE", ASSUMED_PATH, False)]},
+        {**PLAIN, "ended": {STATUS: {"assumed"}}, "datatype": ("category", "asserted")},
     ),
     "operator's assumption, removed before the re-import": (
         "somatic",
@@ -696,21 +716,19 @@ CARRIES: Mapping[str, tuple[str, tuple[tuple[Mapping[str, Any], ...], ...], Any]
         {
             **PLAIN,
             "datatype": ("category", "asserted"),
-            "codes": (148, "imported"),
+            "codes": (148, "asserted"),
             "assumed": ("Somatic", "asserted"),
-            "changes": ["/fields/missing_codes proposed"],
+            "changes": [],
         },
     ),
 }
 """D241's cases of the upgrade, each outcome a literal: with no curation the re-import takes the
 codes' and the assumption's proposals; an operator's ``string``, permissible values without the
-assumed value, or ``identifier`` refuse it at the assumption (``check_release``: remedy, remove the
-assertion in a session on the 0.10.0 release and re-import); an operator's asserted 152 codes are
-replaced by the importer's changed inference (D241 (b)); an operator's own assumption of the empty
-cell, carried over the pack's while the codes shrink, would make ``NA`` and ``na`` plain values,
-which slice C1b refuses, naming their count and no spelling; removed in a session first, the
-re-import takes the pack's; re-tokened first (the four moved from the codes into the tokens in
-one session), it publishes."""
+assumed value, ``identifier`` or asserted 152 codes, of which four are tokens now, do not hold with
+the assumption, and are asked for and given up (``ended``, D482); so is an operator's own assumption
+of the empty cell, which, carried over the pack's while the codes shrink, would make ``NA`` and
+``na`` plain values (slice C1b); removed in a session first, the re-import takes the pack's;
+re-tokened first (the four moved from the codes into the tokens in one session), it publishes."""
 
 
 @pytest.mark.parametrize("case", list(CARRIES))
@@ -724,13 +742,13 @@ def test_a_0_10_0_release_re_imported(
     assert summary(world, found) == wanted
 
 
-def test_an_operator_s_assumption_refuses_before_the_gate_with_a_coverage(
+def test_an_operator_s_assumption_is_asked_for_before_the_gate_with_a_coverage(
     world: Any, registry: PackRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With the definition and the coverage built, the operator's assumption of the empty cell
-    refuses the re-import at the assumption (slice C1b), before the gate's record filter."""
+    is asked for (slice C1b), before the gate's record filter: nothing else ends."""
     _, found = carried(world, registry, monkeypatch, "somatic", OPERATOR_ASSUMED, definitions=True)
-    assert summary(world, found) == {"refused": [("INVALID_VALUE", ASSUMED_PATH, False)]}
+    assert summary(world, found)["ended"] == {STATUS: {"assumed"}}
 
 
 def test_no_assumption_after_the_upgrade_is_stable(

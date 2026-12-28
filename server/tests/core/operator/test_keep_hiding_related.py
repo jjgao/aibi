@@ -1,0 +1,238 @@
+"""What an operator set on tables, and between them, is in the next release too, or the re-import
+asks (SPEC D482): keys, relationships, coverages, endpoints, derived columns, and a table's own
+fields. ``test_keep_hiding.py`` has a column's.
+
+**The domain.** ``SET``, each in every way it is set (over what is inferred, where nothing is,
+confirmed, removed), under each of ``NEXT``, the next files. **The oracle** is the same release
+made by hand: the new files imported on their own, and the same settings made there. Where nobody
+was asked, the two have the same descriptors, field by field. Where somebody was, a session refuses
+the settings over the new files, so that nobody is asked for nothing; and once that is given up,
+what ended is as in a release where it was never set.
+
+Mutants: a relationship's fields taken from two hands; a derived column kept over an input that it
+cannot read; a removal of a relationship consumed where what the importer infers of it is new."""
+
+import itertools
+import zipfile
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+from tests.core.operator.test_curation_moved import codes, descriptors, set_
+
+Json = dict[str, Any]
+Server = Any
+Table = Mapping[str, list[Any]]
+ROWS = 24
+REL, COV = "rel:visits.pid", "cov:visits.pid"
+
+
+def marks(mark: str, among: int = ROWS) -> list[Any]:
+    return [f"{mark}{row % among}" for row in range(ROWS)]
+
+
+PEOPLE: Table = {"pid": marks("p"), "mrn": marks("p"), "kind": marks("k", 3)}
+VISITS: Table = {
+    "vid": marks("v"),
+    "code": marks("c"),
+    "pid": marks("p", 8),
+    "days": [row % 6 for row in range(ROWS)],
+    "state": marks("s", 2),
+    "when": [f"2024-01-{row % 9 + 1:02}" for row in range(ROWS)],
+}
+FIRST = {"people.csv": PEOPLE, "visits.csv": VISITS}
+
+
+def but(table: str, column: str, cells: list[Any]) -> dict[str, Table]:
+    """The files with other cells in a column."""
+    return {**FIRST, table: {**FIRST[table], column: cells}}
+
+
+NEXT: dict[str, dict[str, Table]] = {
+    "in another order": {
+        path: {name: cells[::-1] for name, cells in table.items()} for path, table in FIRST.items()
+    },
+    "one visit of nobody": but("visits.csv", "pid", [*marks("p", 8)[:-1], "p99"]),
+    "visits of nobody": but("visits.csv", "pid", marks("q", 8)),
+    "a visit without a person": but("visits.csv", "pid", [*marks("p", 8)[:-1], ""]),
+    "a person twice": but("people.csv", "pid", [*marks("p")[:-1], "p0"]),
+    "an mrn twice": but("people.csv", "mrn", [*marks("p")[:-1], "p0"]),
+    "a visit twice": but("visits.csv", "vid", [*marks("v")[:-1], "v0"]),
+    "a code twice": but("visits.csv", "code", [*marks("c")[:-1], "c0"]),
+    "days in words": but("visits.csv", "days", [*VISITS["days"][:-1], "some"]),
+    "days in halves": but("visits.csv", "days", [*VISITS["days"][:-1], 1.5]),
+    "a time in words": but("visits.csv", "when", [*VISITS["when"][:-1], "soon"]),
+}
+
+
+def confirm(descriptor: str) -> Json:
+    return {"op": "confirm", "descriptor": descriptor}
+
+
+def put(kind: str, identifier: str, **fields: Any) -> Json:
+    given = {"kind": kind, "id": identifier, "label": identifier, "fields": fields}
+    return {"op": "put", "descriptor": given}
+
+
+def remove(descriptor: str, *fields: str) -> list[Json]:
+    if not fields:
+        return [{"op": "remove_descriptor", "descriptor": descriptor}]
+    return [
+        {"op": "remove", "descriptor": descriptor, "pointer": f"/fields/{field}"}
+        for field in fields
+    ]
+
+
+def derived(identifier: str, operation: Json) -> Json:
+    return put("column", identifier, derived=operation)
+
+
+TO_MRN = [set_("people", "primary_key", ["mrn"]), set_(REL, "parent_columns", ["mrn"])]
+COVERED = put("coverage", COV, relationship=REL, parents="all")
+SET: dict[str, list[Json]] = {
+    "a key confirmed": [{**confirm("visits"), "pointers": ["/fields/primary_key"]}],
+    "a key set over another": [set_("visits", "primary_key", ["code"])],
+    "a key of two": [set_("visits", "primary_key", ["code", "pid"])],
+    "a key removed": remove("visits", "primary_key"),
+    "a role": [set_("visits", "role", "event")],
+    "a table confirmed": [confirm("visits")],
+    "a relationship confirmed": [confirm(REL)],
+    "a relationship to another key": TO_MRN,
+    "a relationship and all it needs": [confirm(REL), confirm("people"), confirm("visits")],
+    "a relationship removed": remove(REL),
+    "a coverage": [confirm(REL), COVERED],
+    "a coverage of what is inferred": [COVERED],
+    "a relationship of the operator's": [
+        remove(REL)[0],
+        put(
+            "relationship",
+            "rel:visits.by",
+            child_table="visits",
+            child_columns=["pid"],
+            parent_table="people",
+            parent_columns=["pid"],
+            cardinality="many-to-one",
+            role="by",
+        ),
+    ],
+    "an endpoint": [
+        set_("visits.days", "datatype", "time_offset"),
+        set_("visits.days", "units", "d"),
+        put("endpoint", "ep:last", table="visits", time_column="days", status_column="state"),
+    ],
+    "a derived column": [
+        derived("visits.later", {"op": "arith", "operator": "+", "args": ["days", 1]})
+    ],
+    "a derived date": [
+        derived("visits.since", {"op": "date_diff", "from": "when", "to": "when", "units": "d"})
+    ],
+}
+
+
+class Files:
+    def __init__(self, server: Server) -> None:
+        self.server = server
+        self.turns = itertools.count(1)
+        self.said = ""
+
+    def write(self, files: Mapping[str, Table]) -> Json:
+        at = self.server.imports / f"r{next(self.turns)}.zip"
+        with zipfile.ZipFile(at, "w") as written:
+            for path, table in files.items():
+                rows = zip(*table.values(), strict=True)
+                lines = [",".join(table), *(",".join(map(str, row)) for row in rows), ""]
+                written.writestr(path, "\n".join(lines))
+        return {"source": {"path": str(at)}}
+
+    def import_(self, dataset: str, files: Mapping[str, Table]) -> None:
+        answer = self.server.post(f"/operator/datasets/{dataset}/import", self.write(files))
+        assert answer.status_code == 200, answer.text
+
+    def takes(self, dataset: str, edits: list[Json]) -> bool:
+        """Whether a session takes the edits, and publishes them."""
+        opened = self.server.open(dataset)
+        changed = self.server.change(dataset, opened, *edits)
+        draft, how = opened["draft"], "discard"
+        if changed.status_code == 200:
+            draft, how = changed.json()["draft"], "publish"
+        ended = self.server.end(dataset, opened, draft, how)
+        assert ended.status_code == 200, ended.text
+        self.said = changed.text
+        return changed.status_code == 200
+
+
+def said(server: Server, dataset: str) -> dict[str, Json]:
+    """What the latest release says, but who said it."""
+    latest = server.store.latest(dataset).manifest
+    left = {"curation", "version", "label"}
+    return {
+        each.id: each.model_dump(mode="json", exclude=left, exclude_none=True)
+        for each in server.store.descriptors(latest)
+        if each.kind != "dataset"
+    }
+
+
+def by_hand(edits: list[Json], were: Mapping[str, Json], now: Mapping[str, Json]) -> list[Json]:
+    """The settings made over the new files: what was confirmed is put as it was, and what is not
+    there is not removed."""
+    found: list[Json] = []
+    for edit in edits:
+        name = edit["descriptor"]
+        if edit["op"] == "confirm":
+            if name.startswith("rel:"):
+                found.append(put("relationship", name, **were[name]["fields"]))
+                continue
+            pointers = [each.removeprefix("/fields/") for each in edit.get("pointers", ())]
+            some = {k: v for k, v in were[name]["fields"].items() if k != "source"}
+            found += [set_(name, each, some[each]) for each in pointers or some]
+        elif edit["op"] == "remove_descriptor":
+            found += [edit] if name in now else []
+        elif edit["op"] == "remove":
+            at = edit["pointer"].removeprefix("/fields/")
+            found += [edit] if at in now[name]["fields"] else []
+        else:
+            found.append(edit)
+    return found
+
+
+@pytest.mark.parametrize("next_", NEXT)
+def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: str) -> None:
+    files = Files(server)
+    made = NEXT[next_]
+    for at, (name, edits) in enumerate(SET.items()):
+        dataset, anew, plain = f"d{at}", f"anew{at}", f"plain{at}"
+        files.import_(dataset, FIRST)
+        were = said(server, dataset)
+        assert files.takes(dataset, edits), (name, files.said)
+        body = files.write(made)
+        answer = server.post(f"/operator/datasets/{dataset}/reimport", body)
+        files.import_(anew, made)
+        now = said(server, anew)
+        again = by_hand(edits, were, now)
+        fits = not again or files.takes(anew, again)
+        if answer.status_code == 200:
+            assert fits, f"{name}: kept what no session takes"
+            assert said(server, dataset) == said(server, anew), name
+            continue
+        assert {code for code, _ in codes(answer)} == {"CURATION_MOVED"}, (name, answer.text)
+        assert not fits, f"{name}: asked for nothing"
+        ids = [path.removeprefix("/descriptors/") for _, path in codes(answer)]
+        given = {"gives_up": {"settings": ids}, "expected": server.store.latest(dataset).manifest}
+        answer = server.post(f"/operator/datasets/{dataset}/reimport", {**body, **given})
+        assert answer.status_code == 200, (name, answer.text)
+        files.import_(plain, made)
+        after = said(server, dataset)
+        for each in ids:
+            assert after.get(each) == said(server, plain).get(each), (name, each)
+
+
+def test_descriptors_are_read(server: Server) -> None:
+    """The first files have what the settings are made of."""
+    files = Files(server)
+    files.import_("d", FIRST)
+    found = descriptors(server)
+    assert {REL, "visits.days"} <= found.keys()
+    assert (found["people"].fields.primary_key, found["visits"].fields.primary_key) == (
+        ["pid"],
+        ["vid"],
+    )

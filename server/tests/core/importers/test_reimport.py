@@ -7,6 +7,7 @@ import io
 import json
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from tests.core.importers import older
+from tests.core.importers.asking import given_up
 
 import aibi
 from aibi.core.importers import files
@@ -85,7 +87,7 @@ def test_a_changed_field_is_listed_in_the_queue(
     assert {"members.age/fields/datatype", "members.branch", "reviews"} <= reimported
 
 
-def test_a_removed_proposal_stays_removed_while_its_inference_is_the_same(
+def test_a_removed_proposal_stays_removed_whatever_is_inferred(
     lifecycle: Lifecycle, library_variant: Variant, store: Store
 ) -> None:
     lifecycle.import_(library_variant())
@@ -94,12 +96,12 @@ def test_a_removed_proposal_stays_removed_while_its_inference_is_the_same(
     kept = lifecycle.reimport(library_variant(files={"reviews.csv": reviews}))
     assert descriptors(store, kept.manifest)["members.age"].fields.datatype is None
     assert [t.key for t in store.tombstones(kept.manifest)] == [("members.age", "/fields/datatype")]
-    back = lifecycle.reimport(library_variant(source="library_next"))
-    age = descriptors(store, back.manifest)["members.age"]
-    assert age.fields.datatype == "number"
-    assert store.tombstones(back.manifest) == ()
-    assert ("members.age", "/fields/datatype", "returned") in [
-        (c.descriptor, c.pointer, c.happened) for c in back.changes
+    other = lifecycle.reimport(library_variant(source="library_next"))
+    assert descriptors(store, other.manifest)["members.age"].fields.datatype is None
+    [standing] = store.tombstones(other.manifest)
+    assert (standing.key, standing.inferred) == (("members.age", "/fields/datatype"), "number")
+    assert ("members.age", "/fields/datatype", "kept") in [
+        (c.descriptor, c.pointer, c.happened) for c in other.changes
     ]
 
 
@@ -151,7 +153,7 @@ def test_a_re_import_needs_a_published_release(
     assert codes(refused) == [("UNKNOWN_RELEASE", None)]
 
 
-def test_a_carried_asserted_key_that_the_new_data_break_refuses_the_re_import(
+def test_a_carried_asserted_key_that_the_new_data_break_is_asked_for(
     lifecycle: Lifecycle, roots: Roots, store: Store
 ) -> None:
     path = roots.write("people.csv", b"id,name\np1,Ada\np2,Grace\n")
@@ -163,7 +165,10 @@ def test_a_carried_asserted_key_that_the_new_data_break_refuses_the_re_import(
     path.write_bytes(b"id,name\np1,Ada\np2,Grace\np3,Ada\n")
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(path)
-    assert codes(refused) == [("KEY_NOT_UNIQUE", "/descriptors/people/fields/primary_key")]
+    assert codes(refused) == [("CURATION_MOVED", "/descriptors/people")]
+    published, ended = given_up(store, "d", partial(lifecycle.reimport, path))
+    assert ended == {"people": {"primary_key"}}
+    assert descriptors(store, published.manifest)["people"].fields.primary_key == ["id"]
 
 
 def test_a_carried_proposed_key_that_the_new_data_break_is_dropped_and_noted(
@@ -462,13 +467,12 @@ def _birds_coverage_changed(birds: Birds, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(birds.importer, "import_source", import_source)
 
 
-def test_a_pack_s_changed_coverage_of_a_relationship_whose_removal_stands_is_dropped(
+def test_a_pack_s_changed_coverage_of_a_relationship_whose_removal_stands_stays_removed(
     lifecycle: Lifecycle, roots: Roots, birds: Birds, store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D240: the coverage's inference changed but its relationship's did not, so the
-    relationship's removal stands and the coverage's tombstone goes; the coverage, naming a
-    removed relationship, is dropped, although the pack imports its fields rather than proposing
-    them. Re-importing the same survey again changes nothing."""
+    """D240, D482: the coverage's inference changed but its relationship's did not; both removals
+    stand, the coverage's with its new inference. Re-importing the same survey again changes
+    nothing."""
 
     def survey(**changes: Any) -> Path:
         return roots.write("survey.json", json.dumps(birds.survey(**changes)).encode())
@@ -492,10 +496,13 @@ def test_a_pack_s_changed_coverage_of_a_relationship_whose_removal_stands_is_dro
     published = lifecycle.reimport(survey(), registry=birds.registry, pack="birds")
     found = descriptors(store, published.manifest)
     assert not {"cov:counts.checklist_id", "rel:counts.checklist_id"} & found.keys()
-    kept = [t for t in removed if t.descriptor == "rel:counts.checklist_id"]
-    assert list(store.tombstones(published.manifest)) == kept
+    coverage, relationship = store.tombstones(published.manifest)
+    assert relationship in removed
+    assert coverage.key == ("cov:counts.checklist_id", "")
+    assert isinstance(coverage.inferred, dict)
+    assert coverage.inferred["/fields/parents"] == "all"
     assert [(c.descriptor, c.pointer, c.happened) for c in published.changes] == [
-        ("cov:counts.checklist_id", "", "dropped")
+        ("cov:counts.checklist_id", "", "kept")
     ]
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(survey(), registry=birds.registry, pack="birds")
@@ -748,12 +755,15 @@ def test_a_change_to_an_encoding_that_reads_a_lone_surrogate_is_refused(
     ]
 
 
-def test_a_re_import_of_a_file_that_is_read_as_a_lone_surrogate_is_refused(
+def test_a_re_import_of_a_file_that_is_read_as_a_lone_surrogate_is_asked_for(
     lifecycle: Lifecycle, library_variant: Variant, store: Store
 ) -> None:
     lifecycle.import_(library_variant(source="library_next"))
     curate(store, read_as(store, "reviews", "utf-7"))
+    path = surrogate(library_variant)
     with pytest.raises(ImportRefused) as refused:
-        lifecycle.reimport(surrogate(library_variant))
-    assert [code for code, _ in codes(refused)] == ["UNPARSEABLE_SOURCE"]
+        lifecycle.reimport(path)
+    assert codes(refused) == [("CURATION_MOVED", "/descriptors/reviews")]
     assert [label.label for label in store.labels("d")] == [1, 2]
+    published, ended = given_up(store, "d", partial(lifecycle.reimport, path))
+    assert (published.label, ended) == (3, {"reviews": {"source"}})

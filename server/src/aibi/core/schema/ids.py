@@ -41,6 +41,9 @@ _COLUMNS = rf"{IDENT}(?:\+{IDENT})*"
 IDENTIFIER_RE = re.compile(rf"^{IDENT}$")
 COLUMN_REF_RE = re.compile(rf"^{IDENT}\.{IDENT}$")
 SOURCE_REF_RE = re.compile(rf"^{IDENT}(?:\.{IDENT})?$")
+SETTING_REF_RE = re.compile(
+    rf"^(?:{IDENT}(?:\.{IDENT})?|(?:rel|cov):{IDENT}\.{_COLUMNS}|ep:{IDENT})$"
+)
 CONCEPT_ID_RE = re.compile(rf"^{IDENT}:{IDENT}(?:\.{IDENT})*$")
 RELATIONSHIP_ID_RE = re.compile(rf"^rel:{IDENT}\.{_COLUMNS}$")
 COVERAGE_ID_RE = re.compile(rf"^cov:{IDENT}\.{_COLUMNS}$")
@@ -215,6 +218,15 @@ SourceRef = Annotated[
     NO_DOUBLE_UNDERSCORE_SCHEMA,
 ]
 """The descriptor id of a table or of a column."""
+SettingRef = Annotated[
+    str,
+    _form(SETTING_REF_RE, _KEYED),
+    _REFERENCE_LIMIT,
+    IDENTIFIER_PARTS,
+    NO_DOUBLE_UNDERSCORE,
+    NO_DOUBLE_UNDERSCORE_SCHEMA,
+]
+"""The descriptor id of whatever something can be set on, but the dataset."""
 ConceptId = Annotated[
     str,
     _form(CONCEPT_ID_RE, _CONCEPT),

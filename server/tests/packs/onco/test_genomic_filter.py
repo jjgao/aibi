@@ -26,6 +26,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import given_up
 
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.document import PackLeaf
@@ -811,8 +812,9 @@ def test_every_required_member_through_every_state(
     a re-import whose inference is unchanged does not restore it (a tombstone, D240) while one
     whose inference changed does; a session re-adds it; a session refuses an invalid value and the
     member on another table; an operator's value is carried through a re-import while the
-    importer's inference is unchanged, and replaced where it changes (and stays the importer's
-    after: a second change brings the inference back)."""
+    importer's inference is unchanged, and asked for and replaced where it changes (what is set
+    there claims that the data hold what is not there, D482; and it stays the importer's after:
+    a second change brings the inference back)."""
     from aibi.packs.onco import required
 
     assert set(STATES) == {(r.table, r.member) for r in required.REQUIRED}
@@ -872,9 +874,15 @@ def _through_every_state(
         assert all(isinstance(o, dict) for o in others), others
         return found
 
+    asked: list[dict[str, set[str]]] = []
+    """What each re-import asked for and was given up (D482)."""
+    ended = {entry.table: {f"extensions/onco/{entry.member}"}}
+
     def reimport(dataset: str, files: Mapping[str, Any]) -> Any:
         directory = oracle().write(world, f"{dataset}_{len(list(world.root.iterdir()))}", files)
-        world.reimport(dataset, directory, registry, pack="onco")
+        again = functools.partial(world.reimport, dataset, directory, registry, pack="onco")
+        _, found = given_up(world.store, dataset, again)
+        asked.append(found)
         return latest(dataset)
 
     def refused_edit(dataset: str, edit: Mapping[str, Any]) -> list[str]:
@@ -926,7 +934,9 @@ def _through_every_state(
     assert outcome(latest(fresh_name)) == code
     assert value(reimport(fresh_name, unchanged)) == "absent"
     assert outcome(latest(fresh_name)) == code
+    assert asked == [{}] * len(asked)
     assert value(reimport(fresh_name, changed)) == changed_value
+    assert asked[-1] == ended
     outcome(latest(fresh_name))
     # Removed again, then re-added by a session.
     world.curate(
@@ -956,6 +966,9 @@ def _through_every_state(
             value(reimport(carried, _files(study, **{**base, **state["moved"]}))) == state["other"]
         )
         outcome(latest(carried))
+        assert asked[-1] == {}
     assert value(reimport(carried, changed)) == changed_value
+    assert asked[-1] == ended
     assert value(reimport(carried, unchanged)) == state["fresh"]
+    assert asked[-1] == {}
     outcome(latest(carried))

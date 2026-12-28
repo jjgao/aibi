@@ -5892,7 +5892,7 @@
       },
       "GivesUp": {
         "additionalProperties": false,
-        "description": "What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose\n``withhold_under_k`` it drops, or lets go to another table (D476), and those that are not\nwithheld and may have a withheld one's rows, by id and each once, and, with ``disclosure``, the\ndataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids of\nthe tables and columns that are gone and that the re-import asks about: whatever is set on one,\non a column of it, or names it, is left behind, which can show what it hid, now or in a later\nrelease (D476). It names exactly what is lost.",
+        "description": "What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose\n``withhold_under_k`` it drops, or lets go to another table (D476), and those that are not\nwithheld and may have a withheld one's rows, by id and each once, and, with ``disclosure``, the\ndataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids\nthat the re-import asks about: of a table or a column that is gone, whatever is set on it, on a\ncolumn of it, or names it, is left behind (D476); of what is there still, a relationship, a\ncoverage or an endpoint too, what was set on it and does not hold with the new data ends, and\nnothing else (D482). Either can show what it hid, now or in a later release. It names exactly\nwhat is lost.",
         "properties": {
           "disclosure": {
             "default": false,
@@ -5901,11 +5901,11 @@
           },
           "settings": {
             "items": {
-              "maxLength": 129,
+              "maxLength": 1108,
               "not": {
                 "pattern": "__"
               },
-              "pattern": "^[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?$",
+              "pattern": "^(?:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$",
               "type": "string"
             },
             "maxItems": 10000,

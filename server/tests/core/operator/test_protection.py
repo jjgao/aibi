@@ -792,7 +792,8 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_each_refusal_of_a_re_import_stands_before_the_next(desk: Desk, reads: list[str]) -> None:
     """Two of each neighbouring pair hold at once, and the first is the one that is told: the
     conflict; what the base alone makes false; the source; the carry; ``NO_CHANGE``; the packs'
-    validators; what is lost; then the commit (D470's list before the first)."""
+    validators; what is lost; then the commit (D470's list before the first). What the carry cannot
+    keep of what an operator set is told with what is lost, in one answer (D482)."""
     based(desk, "asserted", "pack's 5")
     server = desk.server
     other = "sha256:" + "0" * 64
@@ -805,7 +806,7 @@ def test_each_refusal_of_a_re_import_stands_before_the_next(desk: Desk, reads: l
     assert reads == []
     assert codes(desk.send({**unreadable, **named})) == [("UNSUPPORTED_FORMAT", None)]
     assert reads == ["d"]
-    # The carry refuses a column whose id a source column takes, and the table's flag is lost.
+    # The carry cannot keep a column whose id a source column takes, and the table's flag is lost.
     derived = {
         "op": "put",
         "descriptor": {
@@ -822,7 +823,10 @@ def test_each_refusal_of_a_re_import_stands_before_the_next(desk: Desk, reads: l
     taken = desk.source()
     directory = Path(taken["source"]["path"])
     (directory / "sites.csv").write_text("site_id,name,plots,size\ns1,North,3,6\n")
-    assert codes(desk.send(taken)) == [("INVALID_VALUE", "/descriptors/sites.size/fields/derived")]
+    assert codes(desk.send(taken)) == [
+        ("CURATION_MOVED", "/descriptors/sites.size"),
+        ("PROTECTION_LOST", "/descriptors/visits/fields/withhold_under_k"),
+    ]
     assert server.post(route("withdraw"), {"release": made}).status_code == 200
 
 

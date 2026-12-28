@@ -4,20 +4,24 @@ importer would (``tests.core.ledger``; the core's own importer never infers it, 
 reaches only an operator's).
 
 Each case is a first import, an optional session, and a re-import; its outcome is what the
-re-import reported for ``invoices.paid``'s ``assumed`` (value and status), or the refusal. The
+re-import reported for ``invoices.paid``'s ``assumed`` (value and status), after the fields that it
+asked for and that were given up (D482), if any; or the refusal. The
 cross-field cases change another field the admission reads (``datatype``, ``missing_codes``,
 ``identifier``, ``permissible_values``, the record filter) beside the assumption, so that the
-refused combinations and their remedy (D241) are pinned, every refusal at ``/fields/assumed``.
+refused combinations and their remedy (D241) are pinned, every refusal at ``/fields/assumed``; an
+operator's assumption that the new data does not allow is asked for instead.
 """
 
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import JsonValue
 from tests.core.catalog.world import World, ticking_clock
+from tests.core.importers.asking import given_up
 from tests.core.ledger import ASSUMED, PAID, REGISTRY, Ledger
 
 from aibi.core.importers.errors import ImportRefused
@@ -42,13 +46,13 @@ def world(tmp_path: Path) -> Iterator[World]:
     found.store.close()
 
 
-def reimport(world: World, ledger: Ledger) -> Any:
+def reimport(world: World, ledger: Ledger, **answer: Any) -> Any:
     source, confinement = world._source("ledger", ledger.write())
     options = ImportOptions(
         dataset="ledger", reader=confinement, limits=ImportLimits(), at=world.store.now()
     )
     return reimport_dataset(
-        world.store, source, options, "operator:Ada", registry=REGISTRY, pack="ledger"
+        world.store, source, options, "operator:Ada", registry=REGISTRY, pack="ledger", **answer
     )
 
 
@@ -74,10 +78,11 @@ def outcome(
         except EditRefused as refused:
             return ("refused", "curation", [(str(r.code), r.path) for r in refused.refusals])
     try:
-        reimport(world, second)
+        _, ended = given_up(world.store, "ledger", partial(reimport, world, second))
     except ImportRefused as refused:
         return ("refused", "reimport", [(str(r.code), r.path) for r in refused.refusals])
-    return ("published", *paid(world))
+    asked = [("asked", ended[COLUMN])] if ended else []
+    return (*asked, "published", *paid(world))
 
 
 def _set(field: str, value: JsonValue) -> dict[str, JsonValue]:
@@ -97,7 +102,7 @@ CASES: dict[str, tuple[Ledger, Ledger, tuple[dict[str, JsonValue], ...], Any]] =
     "gone": (OPEN, replace(OPEN, assumed=None), (), ("published", None, None)),
     "asserted over an inference, different": (
         OPEN, replace(OPEN, assumed=TOKENS), (_set("assumed", {"value": "yes", "tokens": [""]}),),
-        ("published", TOKENS, "imported"),
+        ("published", {"value": "yes", "tokens": [""]}, "asserted"),
     ),
     "asserted, no inference": (
         replace(OPEN, assumed=None), replace(NEXT, assumed=None), (_set("assumed", TOKENS),),
@@ -111,13 +116,13 @@ CASES: dict[str, tuple[Ledger, Ledger, tuple[dict[str, JsonValue], ...], Any]] =
         replace(OPEN, assumed=None),
         replace(OPEN, assumed=None, missing_codes={"NA": "UNKNOWN", "n.a.": "UNKNOWN"}),
         (_set("assumed", dict(ASSUMED)),),
-        ("refused", "reimport", [("INVALID_VALUE", f"{AT_ASSUMED}/tokens/1")]),
+        (("asked", {"assumed"}), "published", None, None),
     ),
     "asserted, and a new datatype": (
         replace(OPEN, assumed=None),
         replace(OPEN, assumed=None, datatype="string", permissible=None),
         (_set("assumed", TOKENS),),
-        ("refused", "reimport", [("INVALID_VALUE", AT_ASSUMED)]),
+        (("asked", {"assumed"}), "published", None, None),
     ),
     "imported, and a new identifier": (
         OPEN, replace(OPEN, identifier=True), (),

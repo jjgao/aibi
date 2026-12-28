@@ -34,10 +34,10 @@ so the server process stays the only writer of the store.
 - **What a re-import would replace** (``aibi replaces``, D472) is the latest release with the names
   its tables' sources had. ``aibi reimport`` sends what its flags give up of what keeps small counts
   hidden (``--gives-up TABLE``, ``--gives-up-disclosure``) and the ids that are of the same table or
-  column still (``--same ID``) or whose settings are left behind (``--gives-up-settings ID``), both
-  of the release that asked (``--expected``, D476), and ``aibi import`` whether it starts
-  anew (``--after-withdrawal``): the server refuses what is lost and not named, and the CLI never
-  tries again with a flag by itself.
+  column still (``--same ID``) or on which what is set is left behind, or ends
+  (``--gives-up-settings ID``), both of the release that asked (``--expected``, D476, D482), and
+  ``aibi import`` whether it starts anew (``--after-withdrawal``): the server refuses what is lost
+  and not named, and the CLI never tries again with a flag by itself.
 - **What other edits would change** (``--preview`` on the six commands that make them, D471) is
   printed the same way, after the edits in their order: of the draft ``--expected`` names, or else
   of the one that is open now. It needs no handle and leaves the state file as it is. It ends with
@@ -462,8 +462,10 @@ def _parser() -> _Parser:
                 "--gives-up-settings",
                 action="append",
                 metavar="ID",
-                help="a table (TABLE) or column (TABLE.COLUMN) that is gone and that the server "
-                "asks about: what is set on it, or names it, is left behind, and what that kept "
+                help="what the server asks about: a table (TABLE) or column (TABLE.COLUMN) that "
+                "is gone, so that what is set on it, or names it, is left behind; or one that is "
+                "there, or a relationship, coverage or endpoint (rel:…, cov:…, ep:…), on which "
+                "something set does not hold with the new data, so that this ends. What it kept "
                 "from being shown can be shown (gives_up.settings); once for each",
             )
             importing.add_argument(
@@ -1464,7 +1466,10 @@ def _given_up(
     if disclosure:
         lines.append(f"{_GIVEN_UP}: the dataset's disclosure setting")
     if settings:
-        lines.append(f"{_GIVEN_UP}: what was set on {', '.join(map(escaped, settings))}")
+        lines.append(
+            f"{_GIVEN_UP}: what was set and could not be kept, on "
+            f"{', '.join(map(escaped, settings))}"
+        )
     if same:
         lines.append(f"  the same still, as said: {', '.join(map(escaped, same))}")
     return lines
@@ -1476,8 +1481,8 @@ _GIVEN_UP = "  given up, as asked"
 _SAYS = {
     "same": "says that every id after --same is of the same table or column still (its values are "
     "shown where they come under another id too)",
-    "gives_up_settings": "leaves behind what is set on every id after --gives-up-settings, so that "
-    "what it hid can be shown, now or in a later release",
+    "gives_up_settings": "gives up, on every id after --gives-up-settings, what is set there and "
+    "would be left behind or end, so that what it hid can be shown, now or in a later release",
 }
 """What the command of ``_answering`` states, by the option that states it."""
 
@@ -1621,9 +1626,9 @@ def _imported(published: ImportPublished, given_up: Sequence[str] = ()) -> list[
 
 
 def _ended(published: ImportPublished) -> list[str]:
-    """What ended or was read anew, whatever an operator had set on it, and the columns that are new
-    in a table that was there (D476): a line for each, where there is any, by the changes that the
-    answer lists, which are not all where it was cut."""
+    """What ended or was read anew, whatever an operator had set on it; what was kept against the
+    importer (D482); and the columns that are new in a table that was there (D476): a line for each,
+    where there is any, by the changes that the answer lists, which are not all where it was cut."""
     of = {each.descriptor for each in published.changes if each.happened == "added"}
     ended = [
         each.descriptor + each.pointer
@@ -1643,6 +1648,15 @@ def _ended(published: ImportPublished) -> list[str]:
         lines.append(
             f"  {least}{len(ended)} ended or read anew by the importer, whatever was set on "
             f"{'it' if len(ended) == 1 and not least else 'them'}: {_first(ended)} {where}"
+        )
+    if kept := [
+        each.descriptor + each.pointer
+        for each in published.changes
+        if each.happened == "kept" and each.descriptor != "dataset"
+    ]:
+        lines.append(
+            f"  {least}{len(kept)} kept as set, though the importer reads the new data otherwise: "
+            f"{_first(kept)} {where}"
         )
     if beside:
         one = len(beside) == 1 and not least

@@ -16,6 +16,7 @@ importer inferred comes back with a new id, and is served again."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from pydantic import JsonValue
 
@@ -80,6 +81,42 @@ ALIKE: Mapping[str, Mapping[str, str]] = {
 """By the kind of a descriptor, the pointers of what is set there that makes no public tool serve
 less, each with the reason: a closed list. Whatever is not on it hides, an extension's members
 among it, which a pack reads as it likes."""
+
+
+def hides(kind: str, pointer: str) -> bool:
+    """Whether what an operator set there can keep anything from being served. What is set on the
+    dataset is D472's."""
+    return kind in ALIKE and pointer not in ALIKE[kind]
+
+
+def followed(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    """What an operator set, ``value``, over what the importer inferred ``before``, where it infers
+    ``now``: as it is, but of a ``source``, which says how the file is read, what they changed in
+    it alone. What they left as it was follows the file."""
+    if pointer != "/fields/source":
+        return value
+    return _changed(value, before, now)
+
+
+def _changed(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    if not (isinstance(value, dict) and isinstance(before, dict) and isinstance(now, dict)):
+        return now if canonical(value) == canonical(before) else value
+    absent = object()
+    found: dict[str, JsonValue] = {}
+    for name in {**now, **value}:
+        mine, was, new = (side.get(name, absent) for side in (value, before, now))
+        if mine is absent or was is absent or new is absent:
+            same = (mine is was) or (
+                mine is not absent
+                and was is not absent
+                and canonical(cast(JsonValue, mine)) == canonical(cast(JsonValue, was))
+            )
+            chosen = new if same else mine
+        else:
+            chosen = _changed(*(cast(JsonValue, each) for each in (mine, was, new)))
+        if chosen is not absent:
+            found[name] = cast(JsonValue, chosen)
+    return found
 
 
 def _whole(tombstone: Tombstone) -> Descriptor | None:
@@ -217,4 +254,4 @@ def _of(item: Descriptor, about: _About, *, imports: bool) -> list[Set]:
     return found
 
 
-__all__ = ["ALIKE", "FLAG", "KEY", "KINDS", "Set", "set_in"]
+__all__ = ["ALIKE", "FLAG", "KEY", "KINDS", "Set", "followed", "hides", "set_in"]

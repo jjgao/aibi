@@ -171,10 +171,11 @@ class World:
         registry: PackRegistry | None = None,
         *,
         pack: str | None = None,
-        gives_up: Sequence[str] = (),
+        gives_up: Sequence[str] | GivesUp = (),
+        expected: str | None = None,
     ) -> Published:
         """``directory`` re-imported as ``dataset``'s next release (D238-D242), giving up the
-        tables ``gives_up`` (D472)."""
+        tables ``gives_up`` (D472), or what it says."""
         confinement = Confinement.of(directory.parent)
         options = ImportOptions(
             dataset=dataset, reader=confinement, limits=ImportLimits(), at=self.store.now()
@@ -187,7 +188,8 @@ class World:
             ADA,
             registry=registry,
             pack=pack,
-            gives_up=GivesUp(tables=list(gives_up)),
+            gives_up=gives_up if isinstance(gives_up, GivesUp) else GivesUp(tables=list(gives_up)),
+            expected=expected,
         )
 
     def write(self, dataset: str, files: Mapping[str, bytes]) -> Path:

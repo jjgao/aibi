@@ -235,12 +235,14 @@ class Lifecycle:
         pack: str | None = None,
         gives_up: GivesUp | None = None,
         same: Sequence[str] = (),
+        expected: str | None = None,
         **options: Any,
     ) -> Published:
         latest = self.store.latest(dataset)
         # These answer the release that asked, which is the latest here; D472's members need none.
         answers = bool(same or (gives_up is not None and gives_up.settings))
-        expected = latest.manifest if latest is not None and answers else None
+        if expected is None and latest is not None and answers:
+            expected = latest.manifest
         run = partial(reimport_dataset, gives_up=gives_up, same=same, expected=expected)
         return self.run(run, path, dataset, by, registry, pack, options)
 

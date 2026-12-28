@@ -5,11 +5,13 @@ concept was written; what a re-import repairs, and what it refuses whole; and th
 
 import json
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import TypeAdapter
+from tests.core.importers.asking import given_up
 
 import aibi
 from aibi.core.importers.errors import ImportRefused
@@ -356,14 +358,17 @@ def test_a_re_import_alone_repairs_what_the_importer_inferred(
     lifecycle: Lifecycle, roots: Roots, birds: Birds, store: Store
 ) -> None:
     """(a) A concept renamed, and no reference without an importer's inference: the importer's
-    field, confirmed by an operator or not, takes the importer's new proposal."""
+    field takes the importer's new proposal; one that an operator confirmed is asked for (D482),
+    and takes it once given up."""
     v1 = packs(birds, V1)
     lifecycle.import_(survey(roots, birds), registry=v1, pack="birds")
     confirm = {"op": "confirm", "descriptor": "sites.habitat", "pointers": ["/fields/maps_to"]}
     handle, draft = change(store, v1, confirm)
     assert publish(store, v1, handle, draft) == 2
     v2 = packs(birds, V2, maps="birds:habitat_type", version="2.0.0")
-    assert lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds").label == 3
+    again = partial(lifecycle.reimport, survey(roots, birds), registry=v2, pack="birds")
+    published, ended = given_up(store, "d", again)
+    assert (published.label, ended) == (3, {"sites.habitat": {"maps_to"}})
     assert maps_to(store, "sites.habitat")["concept"] == "birds:habitat_type"
 
 

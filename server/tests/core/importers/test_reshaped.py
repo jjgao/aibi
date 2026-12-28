@@ -6,10 +6,12 @@ they are, in the reference evaluator and in SQL alike."""
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from functools import partial
 from typing import Any, ClassVar, cast
 
 import pytest
 from pydantic import TypeAdapter
+from tests.core.importers.asking import given_up
 from tests.core.store.desk import moved
 
 from aibi.core.engine.evaluate import evaluate
@@ -1392,7 +1394,7 @@ def test_a_reimport_that_first_reshapes_a_table_takes_the_importer_s_fields(
 ) -> None:
     """``owned``: the operator keyed the table by its grade while it was no unpivot; when the
     pack first declares it, the importer's key replaces the operator's, which would hold the
-    value column (rule 4 (d))."""
+    value column (rule 4 (d)): so what the operator set there ends, and is asked for (D482)."""
     path = _orchard(grid)
     first = lifecycle.import_(
         path, registry=grid.with_change(lambda r: replace(r, reshaped={})), pack="grid"
@@ -1404,7 +1406,9 @@ def test_a_reimport_that_first_reshapes_a_table_takes_the_importer_s_fields(
     draft = change(store, "d", opened.handle, opened.draft, request, ADA)
     publish(store, "d", opened.handle, draft, ADA)
     assert first.manifest != draft
-    published = lifecycle.reimport(path, registry=grid.registry, pack="grid")
+    again = partial(lifecycle.reimport, path, registry=grid.registry, pack="grid")
+    published, ended = given_up(store, "d", again)
+    assert ended == {"yields": {"primary_key"}}
     descriptors: dict[str, Any] = {d.id: d for d in store.descriptors(published.manifest)}
     assert descriptors["yields"].fields.primary_key == ["tree_id", "season"]
     assert descriptors["yields.grade"].fields.absent == ["0"]
@@ -1877,8 +1881,8 @@ def test_a_reimport_notes_and_drops_the_tombstones_of_the_importer_s_fields(
     roots: Roots, lifecycle: Lifecycle, grid: Grid, store: Store
 ) -> None:
     """RS10, RS11: when a pack first reshapes a table, the operator's removal of its key is no
-    longer kept (its tombstone goes), and each field the import changed has a ``reimported``
-    note."""
+    longer kept (it is asked for, D482, and its tombstone goes), and each field the import changed
+    has a ``reimported`` note."""
     path = _orchard(grid)
     lifecycle.import_(
         path, registry=grid.with_change(lambda r: replace(r, reshaped={})), pack="grid"
@@ -1890,7 +1894,9 @@ def test_a_reimport_notes_and_drops_the_tombstones_of_the_importer_s_fields(
     draft = change(store, "d", opened.handle, opened.draft, request, ADA)
     publish(store, "d", opened.handle, draft, ADA)
     assert any(t.pointer == "/fields/primary_key" for t in store.tombstones(draft))
-    published = lifecycle.reimport(path, registry=grid.registry, pack="grid")
+    again = partial(lifecycle.reimport, path, registry=grid.registry, pack="grid")
+    published, ended = given_up(store, "d", again)
+    assert ended == {"yields": {"primary_key"}}
     kept = store.tombstones(published.manifest)
     assert not any((t.descriptor, t.pointer) == ("yields", "/fields/primary_key") for t in kept)
     notes = {(n.kind, n.subject) for n in published.notes}

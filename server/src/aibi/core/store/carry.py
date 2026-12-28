@@ -12,24 +12,27 @@ proposes now, and gives the descriptors to import, by descriptor id:
   that does, which is one statement), ends with it: the importer's proposal is taken, or the field
   is removed, so that nothing said of one table stands on another. The re-import publishes that
   only where the request says so, at the id that is gone (D476);
-- a descriptor the importer no longer proposes, and whose fields it had inferred, is removed; one
-  an operator added (no field of it inferred), a derived column among them, is carried as it is,
+- a descriptor the importer no longer proposes, and whose fields it had inferred, is removed,
+  unless an operator set or confirmed something on it that hides, when it is kept whole (D482);
+  one an operator added (no field of it inferred), a derived column among them, is carried as it is,
   unless it is about such a table or source column (a coverage is about both ends of its
   relationship);
-- a descriptor new to the release is added as the importer proposes it, unless a tombstone of it
-  holds the same inferences, when it stays removed; if they differ, the tombstone is consumed and
-  the whole new descriptor returns, unless it names a descriptor whose removal stands, when it is
-  dropped, as one without a tombstone that names such a descriptor is, whatever the statuses of
-  its fields;
+- a descriptor new to the release is added as the importer proposes it, unless a tombstone is of
+  it, when it stays removed; or it names a descriptor whose removal stands, when it is dropped,
+  whatever the statuses of its fields;
 - for a descriptor in both, the dataset's included, each field is compared by its inferences, as
   RFC 8785 bytes: the previous one is the base entry's ``inferred`` (present when the member is
   set, ``null`` included) or a field tombstone's, and the new one the importer's, or *absent*
   when it no longer sets the field. Equal, the base's value and entry are carried verbatim, and a
-  tombstoned field stays absent. Different, the field takes the importer's new proposal and entry,
-  or is removed when the new inference is absent. A field with no previous inference that has a
-  value is an operator's, and is carried; the importer's new inference is not written into it, so
+  tombstoned field stays absent. Different, what an operator set there is kept (``kept``) where
+  it can hide anything (``curated.hides``, D482), and whatever it is where the new inference is
+  absent: the value and the entry, whose ``inferred`` is the new one where there is one, and of a
+  ``source`` the members that they changed (``curated.followed``). Any other field takes the
+  importer's new proposal and entry, or is removed when the new inference is absent. A field with
+  no previous inference that has a value is an operator's, and is carried; the importer's new
+  inference is not written into it, so
   that an unchanged re-import changes nothing (D241). A field with no value and no previous
-  inference takes the new proposal. The one exception is by field (D451, D241): a narrowing
+  inference takes the new proposal. One exception is by field (D451, D241): a narrowing
   field (``NARROWING_FIELDS``) whose base value is its narrowing value is kept, value and entry
   verbatim (its ``inferred`` the base's), when the importer's inference differs and its proposal
   is absent or another value (``kept``), so that only an operator's edit clears it. The
@@ -38,19 +41,24 @@ proposes now, and gives the descriptors to import, by descriptor id:
   import's when it has one, else the base's, so that an operator's ``put`` of it survives an
   importer that sets none;
 - a field tombstone of a descriptor new to the release (one the gate dropped from the base, say)
-  keeps the field out of it while the importer's inference is the same, as for a descriptor in
-  both, unless the descriptor does not hold without the field, when it returns.
+  keeps the field out of it, as for a descriptor in both, unless the descriptor does not hold
+  without the field, when it returns.
 
-A tombstone is kept only while the importer's inference equals it: one that differs, or is absent
-(the importer no longer infers the field, or no longer proposes the descriptor), consumes it
-(D240), whether the descriptor enters the release or not (a descriptor dropped, or one returning
-that a check drops, keeps no tombstone of other inferences). So every tombstone a release keeps
-holds the latest import's inference, which an edit that lifts it records in its entry (D245); a
-removal that survived an import without the inference would record a stale one there, which the
-next re-import would read as a change. A kept narrowing value is the one exception: its entry keeps
-the inference of the import that set it, so an operator's removal after a ``kept`` leaves a
-tombstone of that inference, not the latest import's (D240, D451), which keeps the importer from
-bringing the value back while it infers it again, and is consumed as any by an absent one.
+What an operator set does not always hold with the new data. ``ends`` names what does not, a
+descriptor's id or with a pointer: it ends, and the importer's is taken there, or nothing.
+``keeping`` finds it, and the re-import publishes without it only where the request says so (D482).
+
+A removal is an operator's word, as a value is: its tombstone is kept, whatever the importer infers
+now, also when it infers nothing, or does not propose the descriptor (D240, D482). It goes where
+what it is of is gone from the source, where the descriptor is added without the field's removal
+(above), and where it ends. A tombstone holds the latest inference that any import had of it, which
+an edit that lifts it records in its entry (D245), so that the next re-import does not read a stale
+one as a change (``kept`` is reported where it comes to hold another).
+
+A narrowing field is the exception (D451): its removal, and another value than its narrowing one,
+are what shows, so they go where the inference differs or is absent, and the tombstone is consumed.
+A narrowing value kept against the importer has the inference of the import that set it, and so has
+the tombstone of its removal.
 
 A carried value that no longer holds against the new descriptors (its model, or
 ``check_release``) is replaced by the new proposal when its status is ``proposed`` or
@@ -79,7 +87,7 @@ Versions are the caller's (``writes.versions``, D243).
 """
 
 from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 from pydantic import JsonValue, TypeAdapter
@@ -90,7 +98,7 @@ from aibi.core.schema.loading import load_descriptor
 from aibi.core.schema.output import TextSegment, text
 from aibi.core.schema.refusals import Refusal, RefusalCode, finish_refusals
 from aibi.core.schema.release import check_release
-from aibi.core.store.curated import set_in
+from aibi.core.store.curated import followed, hides, set_in
 from aibi.core.store.edits import curated_pointers, remove_field
 from aibi.core.store.tombstones import Tombstone, ordered
 
@@ -123,9 +131,11 @@ class Carried:
 
 
 class CarryRefused(Exception):  # noqa: N818 - the spec's word
-    def __init__(self, refusals: Sequence[Refusal]) -> None:
+    def __init__(self, refusals: Sequence[Refusal], changes: Sequence[Change] = ()) -> None:
         super().__init__("; ".join(f"{refusal.code} at {refusal.path}" for refusal in refusals))
         self.refusals = tuple(finish_refusals(list(refusals)))
+        self.changes = changes
+        """What the carry had changed or kept when it was refused."""
 
 
 def _tokens(written: str) -> list[str]:
@@ -159,6 +169,13 @@ def _narrowed(before: Json, written: str, value: JsonValue, has: bool, proposal:
         return False
     narrowing = NARROWING_FIELDS[key]
     return _same(value, narrowing) and not (has and _same(proposal, narrowing))
+
+
+def _operators(kind: str, written: str) -> bool:
+    """Whether what an operator set or removed there is theirs whatever is inferred (D482). It is
+    not of the dataset (D472), nor of a narrowing field: a removal of that, or another value, shows
+    what the importer now hides (D451)."""
+    return kind != "dataset" and (kind, written) not in NARROWING_FIELDS
 
 
 def _same(left: JsonValue, right: JsonValue) -> bool:
@@ -213,6 +230,7 @@ class _Carrying:
         tombstones: Sequence[Tombstone],
         new: Sequence[Descriptor],
         left: Set[str],
+        ends: Set[str],
     ) -> None:
         self.base = {descriptor.id: descriptor for descriptor in base}
         self.new = {descriptor.id: descriptor for descriptor in new}
@@ -241,20 +259,15 @@ class _Carrying:
         self.changes: dict[tuple[str, str], Happened] = {}
         self.left = left
         """What is left behind (``_left_behind``)."""
-        self.standing = self._standing()
-        """Descriptors the importer proposes whose removal stands: a tombstone of the same
-        inferences, of nothing that is left behind."""
-
-    def _standing(self) -> set[str]:
-        return {
-            tombstone.descriptor
-            for tombstone in self.tombstones.values()
-            if tombstone.pointer == ""
-            and tombstone.descriptor in self.new
-            and tombstone.descriptor not in self.base
-            and tombstone.descriptor not in self.left
-            and _same(tombstone.inferred, _inferences(self.dump(tombstone.descriptor, new=True)))
+        self.ends = ends
+        """What is set and cannot be kept (``keeping``): a descriptor's id, or with a pointer."""
+        self.standing = {
+            descriptor
+            for descriptor, written in self.tombstones
+            if written == "" and descriptor in self.new and descriptor not in self.base
+            if not self.leaves(descriptor, "")
         }
+        """Descriptors the importer proposes whose removal stands."""
 
     def dump(self, identifier: str, *, new: bool) -> Json:
         cache, source = (self.new_dumps, self.new) if new else (self.base_dumps, self.base)
@@ -269,22 +282,44 @@ class _Carrying:
                 self.out[identifier] = self.dump(identifier, new=False)
             elif after is None:
                 assert before is not None
-                if _source(self.dump(identifier, new=False)) or self.leaves(identifier, ""):
+                inferred = any("inferred" in e.model_fields_set for e in before.curation.values())
+                if _source(self.dump(identifier, new=False)) or identifier in self.left:
                     self.changes[(identifier, "")] = "gone"
-                elif any("inferred" in e.model_fields_set for e in before.curation.values()):
+                elif self.leaves(identifier, "") or (inferred and not self.held(before)):
                     self.changes[(identifier, "")] = "removed"
                 else:
                     self.out[identifier] = self.dump(identifier, new=False)
+                    if inferred:
+                        self.changes[(identifier, "")] = "kept"
             elif before is None:
                 self.arrive(identifier)
             else:
                 self.merge(identifier)
 
+    def held(self, item: Descriptor) -> bool:
+        """Whether an operator set anything on it that hides and does not end."""
+        return any(
+            entry.status == "asserted" and hides(item.kind, written)
+            for written, entry in item.curation.items()
+            if not self.leaves(item.id, written)
+        )
+
+    def stands(self, tombstone: Tombstone, inferred: JsonValue) -> None:
+        """A removal the importer proposes ``inferred`` over: it holds that from now on. That of a
+        descriptor may hold more, of a field that is inferred no longer."""
+        held = tombstone.inferred
+        if tombstone.pointer == "" and isinstance(held, dict) and isinstance(inferred, dict):
+            held = {written: held[written] for written in inferred if written in held}
+        if not _same(held, inferred):
+            self.tombstones[tombstone.key] = replace(tombstone, inferred=inferred)
+            self.changes[tombstone.key] = "kept"
+
     def arrive(self, identifier: str) -> None:
         new = self.dump(identifier, new=True)
         whole = self.tombstones.get((identifier, ""))
         if identifier in self.standing:
-            return
+            assert whole is not None
+            return self.stands(whole, _inferences(new))
         if whole is not None:
             del self.tombstones[whole.key]
         if _names(new.get("fields"), self.standing):
@@ -300,9 +335,8 @@ class _Carrying:
             self.changes[(identifier, "")] = "added"
 
     def without_removed(self, identifier: str, new: Json) -> Json:
-        """A descriptor new to the release without the fields whose tombstones hold the importer's
-        inference, and the other field tombstones consumed; all of them consumed when it does not
-        hold without those fields."""
+        """A descriptor new to the release without the fields whose tombstones stand; all of them
+        consumed when it does not hold without those fields."""
         tombstones = [
             tombstone
             for (owner, written), tombstone in sorted(self.tombstones.items())
@@ -314,16 +348,25 @@ class _Carrying:
         standing: list[Tombstone] = []
         for tombstone in tombstones:
             has, proposal = _field(found, tombstone.pointer)
+            if self.leaves(identifier, tombstone.pointer):
+                continue
             entry = _curation(found).get(tombstone.pointer, {})
-            if has and _same(tombstone.inferred, entry.get("inferred", proposal)):
+            same = has and _same(tombstone.inferred, entry.get("inferred", proposal))
+            if not same and not _operators(cast(str, new["kind"]), tombstone.pointer):
+                continue
+            standing.append(tombstone)
+            if has:
                 remove_field(found, tombstone.pointer)
                 del _curation(found)[tombstone.pointer]
-                standing.append(tombstone)
         if standing and load_descriptor(canonical(found)).refusals:
             self.lifted[identifier] = standing
             found, standing = new, []
         for tombstone in tombstones:
             if tombstone in standing:
+                has, proposal = _field(new, tombstone.pointer)
+                if has:
+                    entry = _curation(new).get(tombstone.pointer, {})
+                    self.stands(tombstone, entry.get("inferred", proposal))
                 continue
             del self.tombstones[tombstone.key]
             if _field(found, tombstone.pointer)[0]:
@@ -364,8 +407,8 @@ class _Carrying:
         self.out[identifier] = merged
 
     def leaves(self, identifier: str, written: str) -> bool:
-        """Whether what an operator set there is left behind."""
-        return bool({identifier, identifier + written} & self.left)
+        """Whether what an operator set there is left behind, or cannot be kept."""
+        return any(at in self.left or at in self.ends for at in (identifier, identifier + written))
 
     def field(
         self, identifier: str, written: str, before: Json, after: Json
@@ -409,6 +452,22 @@ class _Carrying:
         if not from_tombstone and _narrowed(before, written, value, has, proposal):
             self.changes[(identifier, written)] = "kept"
             return ("base", value, cast(JsonValue, entry))
+        kind = cast(str, before["kind"])
+        if from_tombstone and _operators(kind, written):
+            if inferred is not None:
+                self.stands(cast(Tombstone, tombstone), inferred[0])
+            return None
+        said = entry is not None and entry["status"] == "asserted" and _operators(kind, written)
+        if said and (inferred is None or hides(kind, written)):
+            assert entry is not None
+            now = {**entry, **({} if inferred is None else {"inferred": inferred[0]})}
+            kept = value if inferred is None else followed(written, value, inference, inferred[0])
+            if inferred is None or not _same(kept, proposal):
+                self.changes[(identifier, written)] = "kept"
+            elif not _same(kept, value):
+                self.changes[(identifier, written)] = "proposed"
+                return ("new", proposal, cast(JsonValue, proposed))
+            return ("base", kept, cast(JsonValue, now))
         if from_tombstone:
             del self.tombstones[(identifier, written)]
             if not has:
@@ -420,16 +479,6 @@ class _Carrying:
         return None
 
     # --- Checks on what was carried --------------------------------------------------------------
-
-    def inferred_still(self, tombstone: Tombstone) -> bool:
-        """Whether the importer infers what a tombstone of a descriptor it proposes holds, the
-        descriptor staying out of the release (its removal standing, or dropped)."""
-        new = self.dump(tombstone.descriptor, new=True)
-        if tombstone.pointer == "":
-            return _same(tombstone.inferred, _inferences(new))
-        has, proposal = _field(new, tombstone.pointer)
-        entry = _curation(new).get(tombstone.pointer, {})
-        return has and _same(tombstone.inferred, entry.get("inferred", proposal))
 
     def replace(self, identifier: str, written: str) -> bool:
         """Replace a carried guess (``proposed`` or ``imported_default``) with the new proposal;
@@ -580,7 +629,9 @@ class _Carrying:
             resolved = [self.resolve(refusal, by_position=ids) for refusal in refusals]
             if not any(resolved):
                 shown = refusals if ids is None else [_by_id(refusal, ids) for refusal in refusals]
-                raise CarryRefused([_rooted(self.answerable(refusal)) for refusal in shown])
+                raise CarryRefused(
+                    [_rooted(self.answerable(refusal)) for refusal in shown], self.changed()
+                )
 
     def answerable(self, refusal: Refusal) -> Refusal:
         """The refusal, by its descriptor's id, of a field that the base holds, with the way on."""
@@ -588,7 +639,7 @@ class _Carrying:
         written = _pointer_of(rest)
         if written is None or (identifier, written) not in self.carried:
             return refusal
-        return refusal.model_copy(update={"message": [*refusal.message, text(_WAY_ON)]})
+        return refusal.model_copy(update={"message": [*refusal.message, WAY_ON]})
 
     def resolve(self, refusal: Refusal, *, by_position: Sequence[str] | None) -> bool:
         tokens = _tokens(refusal.path or "")
@@ -639,24 +690,25 @@ class _Carrying:
                     )
                 )
         if refusals:
-            raise CarryRefused(refusals)
+            raise CarryRefused(refusals, self.changed())
+
+    def changed(self) -> tuple[Change, ...]:
+        return tuple(
+            Change(identifier, written, happened)
+            for (identifier, written), happened in sorted(self.changes.items())
+        )
 
     def result(self, descriptors: Sequence[Descriptor]) -> Carried:
         kept = [
             tombstone
             for tombstone in self.tombstones.values()
-            if tombstone.descriptor in self.new
+            if not self.leaves(*tombstone.key)
             and (tombstone.pointer != "" or tombstone.descriptor not in self.out)
-            and (tombstone.descriptor in self.out or self.inferred_still(tombstone))
         ]
-        changes = tuple(
-            Change(identifier, written, happened)
-            for (identifier, written), happened in sorted(self.changes.items())
-        )
-        return Carried(tuple(descriptors), ordered(kept), changes)
+        return Carried(tuple(descriptors), ordered(kept), self.changed())
 
 
-_WAY_ON = (
+WAY_ON = text(
     ". The latest release holds this. To go on, change or remove it there in a curation session, "
     "and re-import once that is published"
 )
@@ -752,11 +804,15 @@ def _left_behind(
 
 
 def carry_forward(
-    base: Sequence[Descriptor], tombstones: Sequence[Tombstone], new: Sequence[Descriptor]
+    base: Sequence[Descriptor],
+    tombstones: Sequence[Tombstone],
+    new: Sequence[Descriptor],
+    ends: Set[str] = frozenset(),
 ) -> Carried:
     """The descriptors a re-import writes, from the latest release's ``base`` and ``tombstones``
-    and the importer's ``new`` descriptors (D239). Raises ``CarryRefused``."""
-    carrying = _Carrying(base, tombstones, new, _left_behind(base, tombstones, new))
+    and the importer's ``new`` descriptors (D239). ``ends`` is what is set and the new data does
+    not allow (``keeping``, D482): the importer's is taken there. Raises ``CarryRefused``."""
+    carrying = _Carrying(base, tombstones, new, _left_behind(base, tombstones, new), ends)
     carrying.run()
     settled = carrying.settle()
     carrying.no_value_kept()
@@ -764,6 +820,7 @@ def carry_forward(
 
 
 __all__ = [
+    "WAY_ON",
     "Carried",
     "CarryRefused",
     "Change",

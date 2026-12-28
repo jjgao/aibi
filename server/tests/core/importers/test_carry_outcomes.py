@@ -35,7 +35,8 @@ inferred a string or none, and the removal of ``list_syntax`` where a datatype o
 ``list<category>`` is asserted on a list), and its expected outcome is a literal of ``EXPECTED``:
 what the re-import reported for the field (a ``carry.Happened``, or ``carried`` when it reported
 nothing), with the field's value, its entry's status and whether a tombstone of it stands after;
-or ``refused`` at the session or at the re-import, with the refusals' codes and paths. Every run
+``asked`` where what is set ends and the re-import asks (D482), with what the field has once that
+is given up; or ``refused`` at the session, with the refusals' codes and paths. Every run
 checks that the field reached the cell's state before the re-import, and that the two imports'
 inferences are the cell's relation and pair. Every other cell is matched by a pattern of
 ``UNREACHABLE``, whose reason is a fact that ``test_the_importer_s_facts_over_every_small_column``
@@ -46,11 +47,10 @@ gives; ``test_the_table_covers_the_generator_exactly`` holds the two to the gene
 test-only pack, ``orchard``, that registers one value concept and nothing else.
 
 The cells reach D239's ``field()`` in every branch, and ``settle()`` where a carried field fails
-the model against the new datatype (a refusal) and where a new proposal fails against a carried
-tombstone (``dropped``: a list's ``list_syntax`` returning while its removed datatype stays
-removed). ``settle()`` is not characterised in full here: replacing a carried guess, and sending a
-failing new proposal back to the base's value, are reached by no column field through a session
-and a core import; ``tests/core/store/test_carry.py`` covers them.
+the model against the new datatype (it ends). ``settle()`` is not characterised in full here:
+replacing a carried guess, and sending a failing new proposal back to the base's value, are reached
+by no column field through a session and a core import: ``tests/core/store/test_carry.py`` covers
+them.
 The literals were read off the real run and checked against ``carry.py`` by hand; SPEC D241 states
 the table in words, with the operator's remedy for each outcome.
 """
@@ -66,6 +66,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue
+from tests.core.importers.asking import fields
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -76,6 +77,7 @@ from aibi.core.schema.descriptors import _OPS as MODEL_OPS  # the model's derive
 from aibi.core.schema.descriptors import ColumnFields, ConceptDescriptor, ConceptFields
 from aibi.core.schema.limits import MAX_CHANGE_EDITS, ImportLimits
 from aibi.core.schema.operator import GivesUp
+from aibi.core.schema.output import text
 from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry
 from aibi.core.store import sessions
 from aibi.core.store.edits import EditRefused
@@ -300,8 +302,9 @@ def scenario(cell: Cell, column: str) -> Scenario:
 # --- Running the cells ----------------------------------------------------------------------------
 
 Outcome = tuple[Any, ...]
-"""``(happened, value, status, tombstone)``, ``happened`` a ``carry.Happened`` or ``carried``;
-or ``("refused", "curation" | "reimport", ((code, path), …))``."""
+"""``(happened, value, status, tombstone)``, ``happened`` a ``carry.Happened``, ``carried`` or
+``asked`` (what is set ends, D482: what the field has once it is given up);
+or ``("refused", "curation", ((code, path), …))``."""
 
 
 def registry() -> PackRegistry:
@@ -333,6 +336,8 @@ class Orchard:
         start = datetime(2026, 1, 1, tzinfo=UTC)
         self.store = Store(root / "store", clock=lambda: start + timedelta(seconds=next(ticks)))
         self.registry = registry()
+        self.ended: dict[str, set[str]] = {}
+        """By column, the fields that the last re-import asked about and that were given up."""
 
     def write(self, dataset: str, columns: Mapping[str, Sequence[str]], round: str) -> Path:
         """``trees.csv`` of ``dataset``: a key, a column ``round`` (so that no re-import is
@@ -363,7 +368,8 @@ class Orchard:
     ) -> Published:
         """A column of ``renamed`` keeps its id under another header, which D476 asks about last of
         all, where something is set on it: it is said to be the same. What is set on one of
-        ``gone`` is given up."""
+        ``gone`` is given up, and what ends on any other (D482): ``self.ended`` has its fields."""
+        self.ended = {}
         path = self.confinement.confine(self.write(dataset, columns, "second"))
         send = partial(
             reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
@@ -371,15 +377,16 @@ class Orchard:
         try:
             return send()
         except ImportRefused as error:
-            asked = {str(at).removeprefix("/descriptors/") for _, at in _refusals(error)}
             if {code for code, _ in _refusals(error)} != {"CURATION_MOVED"}:
                 raise
-            if not asked <= renamed | gone:
-                raise
+            asked = {str(each.path).removeprefix("/descriptors/"): each for each in error.refusals}
+        same = {at for at, each in asked.items() if each.alternatives == [text("same")]}
+        assert same <= renamed
         latest = self.store.latest(dataset)
         assert latest is not None
-        given_up = GivesUp(settings=sorted(asked & gone))
-        return send(same=sorted(asked - gone), gives_up=given_up, expected=latest.manifest)
+        self.ended = {at: fields(each) for at, each in asked.items() if at not in {*same, *gone}}
+        given_up = GivesUp(settings=sorted(asked.keys() - same))
+        return send(same=sorted(same), gives_up=given_up, expected=latest.manifest)
 
     def curate(self, dataset: str, *groups: Sequence[dict[str, JsonValue]]) -> None:
         """Changes of at most ``MAX_CHANGE_EDITS`` edits in one real session, published, each
@@ -523,8 +530,9 @@ def run(orchard: Orchard, dataset: str, group: Mapping[str, Cell]) -> dict[Cell,
             name = cast(str, cast(dict[str, Any], value).get("original_name"))
             spelled = {column: ALONE, column.capitalize(): ALONE.capitalize()}
             value = {**cast(dict[str, Any], value), "original_name": spelled.get(name, name)}
+        ended = orchard.ended.get(identifier, set())
         outcome = (
-            happened[0] if happened else "carried",
+            "asked" if cell[0] in ended else happened[0] if happened else "carried",
             value,
             None if entry is None else entry["status"],
             (identifier, pointer) in tombstones,
@@ -627,6 +635,9 @@ def run_derived(
     for (_, derived), cell in group.items():
         identifier = f"{TABLE}.{derived}"
         reported = [c.happened for c in published.changes if c.descriptor == identifier]
+        if ended := {at: sorted(each) for at, each in orchard.ended.items()}:
+            found[cell] = ("asked", ended, "gone" if identifier not in after else "carried")
+            continue
         if identifier not in after:
             found[cell] = ("gone", reported)
             continue
@@ -638,11 +649,11 @@ def run_derived(
 @pytest.fixture(scope="module")
 def derived_seen(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[DerivedCell, Outcome]]:
     """Every derived cell's run: those the table expects carried as columns of one table, each
-    one it expects refused alone."""
+    one it expects asked about alone."""
     orchard = Orchard(tmp_path_factory.mktemp("derived"))
     found: dict[DerivedCell, Outcome] = {}
-    carried = [c for c in sorted(DERIVED_EXPECTED) if DERIVED_EXPECTED[c][0] != "refused"]
-    alone = [c for c in sorted(DERIVED_EXPECTED) if DERIVED_EXPECTED[c][0] == "refused"]
+    carried = [c for c in sorted(DERIVED_EXPECTED) if DERIVED_EXPECTED[c][0] != "asked"]
+    alone = [c for c in sorted(DERIVED_EXPECTED) if DERIVED_EXPECTED[c][0] == "asked"]
     group = {(f"i{n:02d}", f"d{n:02d}"): cell for n, cell in enumerate(carried)}
     found.update(run_derived(orchard, "batch", group))
     for index, cell in enumerate(alone):
@@ -687,6 +698,20 @@ def returned(value: JsonValue, status: str) -> Outcome:
     return ("returned", value, status, False)
 
 
+def kept(value: JsonValue) -> Outcome:
+    """Reported ``kept``: the operator's value over another inference, or none (D482)."""
+    return ("kept", value, ASSERTED, False)
+
+
+def asked(value: JsonValue, status: str) -> Outcome:
+    """The re-import asks for what is set; given up, the importer's new proposal is there."""
+    return ("asked", value, status, False)
+
+
+ENDED: Outcome = ("asked", None, None, False)
+"""The re-import asks for what is set; given up, the field is gone."""
+OUT: Outcome = ("kept", None, None, True)
+"""Reported ``kept``: the tombstone stands, over another inference, which it now holds."""
 ABSENT: Outcome = ("carried", None, None, False)
 """Nothing reported, no value and no tombstone."""
 STANDING: Outcome = ("carried", None, None, True)
@@ -699,12 +724,6 @@ def at_curation(*refusals: tuple[str, str]) -> Outcome:
     return ("refused", "curation", refusals)
 
 
-def at_reimport(*refusals: tuple[str, str]) -> Outcome:
-    return ("refused", "reimport", refusals)
-
-
-DROPPED: Outcome = ("dropped", None, None, False)
-"""Reported ``dropped``: the new proposal failed against the carried descriptor (D241)."""
 NOT_DERIVED = at_curation(("INVALID_VALUE", f"{DRAFT}/fields/derived"))
 """A source column is not derived (``check_release``)."""
 NOT_DERIVED_LIST = at_curation(
@@ -717,9 +736,6 @@ NO_ABSENT = at_curation(
 )
 """D401's rule: a column with absent values declares permissible values, in a table of source kind
 ``pack``, which only a pack's importer lays out."""
-NOT_A_CATEGORY = at_reimport(("INVALID_VALUE", f"{CARRIED}/fields/assumed"))
-"""D450's rule: a declared assumption is on a category column; the importer's new datatype, or
-the inference that replaced an operator's ``category``, is not one."""
 ASSUMED_CARRIED = carried(ASSUMED, ASSERTED)
 NO_ABSENT_UNLESS_CATEGORY = at_curation(
     ("INVALID_VALUE", f"{DRAFT}/fields/datatype"), *cast(Any, NO_ABSENT)[2]
@@ -752,16 +768,18 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>list": carried(STR, ASSERTED),
     },
     ("datatype", "asserted", "different"): {
-        "cat>str": proposed(STR, PROP), "cat>list": proposed(LIST, PROP),
-        "str>cat": proposed(CAT, PROP), "str>list": proposed(LIST, PROP),
-        "list>cat": proposed(CAT, PROP), "list>str": proposed(STR, PROP),
+        "cat>str": carried(STR, ASSERTED), "cat>list": kept(STR),
+        "str>cat": carried(CAT, ASSERTED), "str>list": kept(CAT),
+        "list>cat": kept(STR), "list>str": carried(STR, ASSERTED),
     },
     ("datatype", "asserted", "new"): {
         "none>cat": carried(STR, ASSERTED), "none>str": carried(STR, ASSERTED),
         "none>list": carried(STR, ASSERTED),
     },
     ("datatype", "asserted", "gone"): {
-        "cat>none": REMOVED, "str>none": REMOVED, "list>none": REMOVED,
+        "cat>none": kept(STR),
+        "str>none": kept(CAT),
+        "list>none": kept(STR),
     },
     ("datatype", "asserted", "none"): {
         "none>none": carried(STR, ASSERTED),
@@ -771,23 +789,27 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>list": carried(LIST, ASSERTED),
     },
     ("datatype", "confirmed", "different"): {
-        "cat>str": proposed(STR, PROP), "cat>list": proposed(LIST, PROP),
-        "str>cat": proposed(CAT, PROP), "str>list": proposed(LIST, PROP),
-        "list>cat": proposed(CAT, PROP), "list>str": proposed(STR, PROP),
+        "cat>str": asked(STR, PROP), "cat>list": kept(CAT),
+        "str>cat": kept(STR), "str>list": kept(STR),
+        "list>cat": asked(CAT, PROP), "list>str": asked(STR, PROP),
     },
     ("datatype", "confirmed", "gone"): {
-        "cat>none": REMOVED, "str>none": REMOVED, "list>none": REMOVED,
+        "cat>none": kept(CAT),
+        "str>none": kept(STR),
+        "list>none": ENDED,
     },
     ("datatype", "tombstoned", "equal"): {
         "cat>cat": STANDING, "str>str": STANDING, "list>list": STANDING,
     },
     ("datatype", "tombstoned", "different"): {
-        "cat>str": returned(STR, PROP), "cat>list": returned(LIST, PROP),
-        "str>cat": returned(CAT, PROP), "str>list": returned(LIST, PROP),
-        "list>cat": returned(CAT, PROP), "list>str": returned(STR, PROP),
+        "cat>str": OUT, "cat>list": OUT,
+        "str>cat": OUT, "str>list": OUT,
+        "list>cat": OUT, "list>str": OUT,
     },
     ("datatype", "tombstoned", "gone"): {
-        "cat>none": ABSENT, "str>none": ABSENT, "list>none": ABSENT,
+        "cat>none": STANDING,
+        "str>none": STANDING,
+        "list>none": STANDING,
     },
     ("units", "absent", "none"): {
         "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
@@ -798,17 +820,11 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("units", "asserted", "none"): {
         "none>none": carried("1", ASSERTED), "none>cat": carried("1", ASSERTED),
         "none>str": carried("1", ASSERTED), "none>list": carried("1", ASSERTED),
-        "cat>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "cat>cat": carried("1", ASSERTED),
-        "cat>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "cat>list": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "str>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "str>cat": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "str>str": carried("1", ASSERTED),
-        "str>list": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "list>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "list>cat": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-        "list>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
+        "cat>none": carried("1", ASSERTED), "cat>cat": carried("1", ASSERTED), "cat>str": ENDED,
+        "cat>list": ENDED,
+        "str>none": carried("1", ASSERTED), "str>cat": ENDED, "str>str": carried("1", ASSERTED),
+        "str>list": ENDED,
+        "list>none": carried("1", ASSERTED), "list>cat": ENDED, "list>str": ENDED,
         "list>list": carried("1", ASSERTED),
     },
     ("range", "absent", "none"): {
@@ -820,17 +836,11 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("range", "asserted", "none"): {
         "none>none": carried(RANGE, ASSERTED), "none>cat": carried(RANGE, ASSERTED),
         "none>str": carried(RANGE, ASSERTED), "none>list": carried(RANGE, ASSERTED),
-        "cat>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "cat>cat": carried(RANGE, ASSERTED),
-        "cat>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "cat>list": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "str>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "str>cat": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "str>str": carried(RANGE, ASSERTED),
-        "str>list": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "list>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "list>cat": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-        "list>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
+        "cat>none": carried(RANGE, ASSERTED), "cat>cat": carried(RANGE, ASSERTED), "cat>str": ENDED,
+        "cat>list": ENDED,
+        "str>none": carried(RANGE, ASSERTED), "str>cat": ENDED, "str>str": carried(RANGE, ASSERTED),
+        "str>list": ENDED,
+        "list>none": carried(RANGE, ASSERTED), "list>cat": ENDED, "list>str": ENDED,
         "list>list": carried(RANGE, ASSERTED),
     },
     ("permissible_values", "absent", "none"): {
@@ -842,16 +852,11 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("permissible_values", "asserted", "none"): {
         "none>none": carried(LISTED, ASSERTED), "none>cat": carried(LISTED, ASSERTED),
         "none>str": carried(LISTED, ASSERTED), "none>list": carried(LISTED, ASSERTED),
-        "cat>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-        "cat>cat": carried(LISTED, ASSERTED),
-        "cat>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
+        "cat>none": ENDED, "cat>cat": carried(LISTED, ASSERTED), "cat>str": ENDED,
         "cat>list": carried(LISTED, ASSERTED),
-        "str>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-        "str>cat": carried(LISTED, ASSERTED), "str>str": carried(LISTED, ASSERTED),
-        "str>list": carried(LISTED, ASSERTED),
-        "list>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-        "list>cat": carried(LISTED, ASSERTED),
-        "list>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
+        "str>none": carried(LISTED, ASSERTED), "str>cat": carried(LISTED, ASSERTED),
+        "str>str": carried(LISTED, ASSERTED), "str>list": carried(LISTED, ASSERTED),
+        "list>none": ENDED, "list>cat": carried(LISTED, ASSERTED), "list>str": ENDED,
         "list>list": carried(LISTED, ASSERTED),
     },
     ("missing_codes", "absent", "new"): {
@@ -915,14 +920,14 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>list": carried(NA_NOT_APPLICABLE, ASSERTED),
     },
     ("missing_codes", "asserted", "different"): {
-        "none>none": proposed(BOTH, DEFAULT), "none>cat": proposed(BOTH, DEFAULT),
-        "none>str": proposed(BOTH, DEFAULT), "none>list": proposed(BOTH, DEFAULT),
-        "cat>none": proposed(BOTH, DEFAULT), "cat>cat": proposed(BOTH, DEFAULT),
-        "cat>str": proposed(BOTH, DEFAULT), "cat>list": proposed(BOTH, DEFAULT),
-        "str>none": proposed(BOTH, DEFAULT), "str>cat": proposed(BOTH, DEFAULT),
-        "str>str": proposed(BOTH, DEFAULT), "str>list": proposed(BOTH, DEFAULT),
-        "list>none": proposed(BOTH, DEFAULT), "list>cat": proposed(BOTH, DEFAULT),
-        "list>str": proposed(BOTH, DEFAULT), "list>list": proposed(BOTH, DEFAULT),
+        "none>none": asked(BOTH, DEFAULT), "none>cat": asked(BOTH, DEFAULT),
+        "none>str": asked(BOTH, DEFAULT), "none>list": asked(BOTH, DEFAULT),
+        "cat>none": asked(BOTH, DEFAULT), "cat>cat": asked(BOTH, DEFAULT),
+        "cat>str": asked(BOTH, DEFAULT), "cat>list": asked(BOTH, DEFAULT),
+        "str>none": asked(BOTH, DEFAULT), "str>cat": asked(BOTH, DEFAULT),
+        "str>str": asked(BOTH, DEFAULT), "str>list": asked(BOTH, DEFAULT),
+        "list>none": asked(BOTH, DEFAULT), "list>cat": asked(BOTH, DEFAULT),
+        "list>str": asked(BOTH, DEFAULT), "list>list": asked(BOTH, DEFAULT),
     },
     ("missing_codes", "asserted", "new"): {
         "none>none": carried(DASH, ASSERTED), "none>cat": carried(DASH, ASSERTED),
@@ -935,10 +940,14 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>str": carried(DASH, ASSERTED), "list>list": carried(DASH, ASSERTED),
     },
     ("missing_codes", "asserted", "gone"): {
-        "none>none": REMOVED, "none>cat": REMOVED, "none>str": REMOVED, "none>list": REMOVED,
-        "cat>none": REMOVED, "cat>cat": REMOVED, "cat>str": REMOVED, "cat>list": REMOVED,
-        "str>none": REMOVED, "str>cat": REMOVED, "str>str": REMOVED, "str>list": REMOVED,
-        "list>none": REMOVED, "list>cat": REMOVED, "list>str": REMOVED, "list>list": REMOVED,
+        "none>none": kept(NA_NOT_APPLICABLE), "none>cat": kept(NA_NOT_APPLICABLE),
+        "none>str": kept(NA_NOT_APPLICABLE), "none>list": kept(NA_NOT_APPLICABLE),
+        "cat>none": kept(NA_NOT_APPLICABLE), "cat>cat": kept(NA_NOT_APPLICABLE),
+        "cat>str": kept(NA_NOT_APPLICABLE), "cat>list": kept(NA_NOT_APPLICABLE),
+        "str>none": kept(NA_NOT_APPLICABLE), "str>cat": kept(NA_NOT_APPLICABLE),
+        "str>str": kept(NA_NOT_APPLICABLE), "str>list": kept(NA_NOT_APPLICABLE),
+        "list>none": kept(NA_NOT_APPLICABLE), "list>cat": kept(NA_NOT_APPLICABLE),
+        "list>str": kept(NA_NOT_APPLICABLE), "list>list": kept(NA_NOT_APPLICABLE),
     },
     ("missing_codes", "asserted", "none"): {
         "none>none": carried(DASH, ASSERTED), "none>cat": carried(DASH, ASSERTED),
@@ -961,20 +970,20 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>str": carried(NA, ASSERTED), "list>list": carried(NA, ASSERTED),
     },
     ("missing_codes", "confirmed", "different"): {
-        "none>none": proposed(BOTH, DEFAULT), "none>cat": proposed(BOTH, DEFAULT),
-        "none>str": proposed(BOTH, DEFAULT), "none>list": proposed(BOTH, DEFAULT),
-        "cat>none": proposed(BOTH, DEFAULT), "cat>cat": proposed(BOTH, DEFAULT),
-        "cat>str": proposed(BOTH, DEFAULT), "cat>list": proposed(BOTH, DEFAULT),
-        "str>none": proposed(BOTH, DEFAULT), "str>cat": proposed(BOTH, DEFAULT),
-        "str>str": proposed(BOTH, DEFAULT), "str>list": proposed(BOTH, DEFAULT),
-        "list>none": proposed(BOTH, DEFAULT), "list>cat": proposed(BOTH, DEFAULT),
-        "list>str": proposed(BOTH, DEFAULT), "list>list": proposed(BOTH, DEFAULT),
+        "none>none": asked(BOTH, DEFAULT), "none>cat": asked(BOTH, DEFAULT),
+        "none>str": asked(BOTH, DEFAULT), "none>list": asked(BOTH, DEFAULT),
+        "cat>none": asked(BOTH, DEFAULT), "cat>cat": asked(BOTH, DEFAULT),
+        "cat>str": asked(BOTH, DEFAULT), "cat>list": asked(BOTH, DEFAULT),
+        "str>none": asked(BOTH, DEFAULT), "str>cat": asked(BOTH, DEFAULT),
+        "str>str": asked(BOTH, DEFAULT), "str>list": asked(BOTH, DEFAULT),
+        "list>none": asked(BOTH, DEFAULT), "list>cat": asked(BOTH, DEFAULT),
+        "list>str": asked(BOTH, DEFAULT), "list>list": asked(BOTH, DEFAULT),
     },
     ("missing_codes", "confirmed", "gone"): {
-        "none>none": REMOVED, "none>cat": REMOVED, "none>str": REMOVED, "none>list": REMOVED,
-        "cat>none": REMOVED, "cat>cat": REMOVED, "cat>str": REMOVED, "cat>list": REMOVED,
-        "str>none": REMOVED, "str>cat": REMOVED, "str>str": REMOVED, "str>list": REMOVED,
-        "list>none": REMOVED, "list>cat": REMOVED, "list>str": REMOVED, "list>list": REMOVED,
+        "none>none": kept(NA), "none>cat": kept(NA), "none>str": kept(NA), "none>list": kept(NA),
+        "cat>none": kept(NA), "cat>cat": kept(NA), "cat>str": kept(NA), "cat>list": kept(NA),
+        "str>none": kept(NA), "str>cat": kept(NA), "str>str": kept(NA), "str>list": kept(NA),
+        "list>none": kept(NA), "list>cat": kept(NA), "list>str": kept(NA), "list>list": kept(NA),
     },
     ("missing_codes", "tombstoned", "equal"): {
         "none>none": STANDING, "none>cat": STANDING, "none>str": STANDING, "none>list": STANDING,
@@ -983,20 +992,20 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>none": STANDING, "list>cat": STANDING, "list>str": STANDING, "list>list": STANDING,
     },
     ("missing_codes", "tombstoned", "different"): {
-        "none>none": returned(BOTH, DEFAULT), "none>cat": returned(BOTH, DEFAULT),
-        "none>str": returned(BOTH, DEFAULT), "none>list": returned(BOTH, DEFAULT),
-        "cat>none": returned(BOTH, DEFAULT), "cat>cat": returned(BOTH, DEFAULT),
-        "cat>str": returned(BOTH, DEFAULT), "cat>list": returned(BOTH, DEFAULT),
-        "str>none": returned(BOTH, DEFAULT), "str>cat": returned(BOTH, DEFAULT),
-        "str>str": returned(BOTH, DEFAULT), "str>list": returned(BOTH, DEFAULT),
-        "list>none": returned(BOTH, DEFAULT), "list>cat": returned(BOTH, DEFAULT),
-        "list>str": returned(BOTH, DEFAULT), "list>list": returned(BOTH, DEFAULT),
+        "none>none": asked(BOTH, DEFAULT), "none>cat": asked(BOTH, DEFAULT),
+        "none>str": asked(BOTH, DEFAULT), "none>list": asked(BOTH, DEFAULT),
+        "cat>none": asked(BOTH, DEFAULT), "cat>cat": asked(BOTH, DEFAULT),
+        "cat>str": asked(BOTH, DEFAULT), "cat>list": asked(BOTH, DEFAULT),
+        "str>none": asked(BOTH, DEFAULT), "str>cat": asked(BOTH, DEFAULT),
+        "str>str": asked(BOTH, DEFAULT), "str>list": asked(BOTH, DEFAULT),
+        "list>none": asked(BOTH, DEFAULT), "list>cat": asked(BOTH, DEFAULT),
+        "list>str": asked(BOTH, DEFAULT), "list>list": asked(BOTH, DEFAULT),
     },
     ("missing_codes", "tombstoned", "gone"): {
-        "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
-        "cat>none": ABSENT, "cat>cat": ABSENT, "cat>str": ABSENT, "cat>list": ABSENT,
-        "str>none": ABSENT, "str>cat": ABSENT, "str>str": ABSENT, "str>list": ABSENT,
-        "list>none": ABSENT, "list>cat": ABSENT, "list>str": ABSENT, "list>list": ABSENT,
+        "none>none": STANDING, "none>cat": STANDING, "none>str": STANDING, "none>list": STANDING,
+        "cat>none": STANDING, "cat>cat": STANDING, "cat>str": STANDING, "cat>list": STANDING,
+        "str>none": STANDING, "str>cat": STANDING, "str>str": STANDING, "str>list": STANDING,
+        "list>none": STANDING, "list>cat": STANDING, "list>str": STANDING, "list>list": STANDING,
     },
     ("identifier", "absent", "new"): {
         "none>str": proposed(True, PROP), "cat>str": proposed(True, PROP),
@@ -1022,7 +1031,8 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "str>str": carried(True, ASSERTED), "list>str": carried(True, ASSERTED),
     },
     ("identifier", "asserted", "gone"): {
-        "str>none": REMOVED, "str>cat": REMOVED, "str>str": REMOVED, "str>list": REMOVED,
+        "str>none": kept(False), "str>cat": kept(False), "str>str": kept(False),
+        "str>list": kept(False),
     },
     ("identifier", "asserted", "none"): {
         "none>none": carried(True, ASSERTED), "none>cat": carried(True, ASSERTED),
@@ -1038,13 +1048,14 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "str>str": carried(True, ASSERTED),
     },
     ("identifier", "confirmed", "gone"): {
-        "str>none": REMOVED, "str>cat": REMOVED, "str>str": REMOVED, "str>list": REMOVED,
+        "str>none": kept(True), "str>cat": kept(True), "str>str": kept(True),
+        "str>list": kept(True),
     },
     ("identifier", "tombstoned", "equal"): {
         "str>str": STANDING,
     },
     ("identifier", "tombstoned", "gone"): {
-        "str>none": ABSENT, "str>cat": ABSENT, "str>str": ABSENT, "str>list": ABSENT,
+        "str>none": STANDING, "str>cat": STANDING, "str>str": STANDING, "str>list": STANDING,
     },
     ("concepts", "absent", "none"): {
         "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
@@ -1114,42 +1125,40 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>list": carried(PIPED, ASSERTED),
     },
     ("list_syntax", "asserted", "different"): {
-        "list>list": proposed(PIPED, PROP),
+        "list>list": carried(PIPED, ASSERTED),
     },
     ("list_syntax", "asserted", "new"): {
         "none>list": carried(SYNTAX, ASSERTED), "cat>list": carried(SYNTAX, ASSERTED),
         "str>list": carried(SYNTAX, ASSERTED),
     },
     ("list_syntax", "asserted", "gone"): {
-        "list>none": REMOVED, "list>cat": REMOVED, "list>str": REMOVED,
+        "list>none": ENDED, "list>cat": ENDED, "list>str": ENDED,
     },
     ("list_syntax", "asserted", "none"): {
         "none>none": carried(SYNTAX, ASSERTED), "none>cat": carried(SYNTAX, ASSERTED),
         "none>str": carried(SYNTAX, ASSERTED),
-        "cat>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
-        "cat>cat": carried(SYNTAX, ASSERTED),
-        "cat>str": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
-        "str>none": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
-        "str>cat": at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+        "cat>none": carried(SYNTAX, ASSERTED), "cat>cat": carried(SYNTAX, ASSERTED),
+        "cat>str": ENDED,
+        "str>none": carried(SYNTAX, ASSERTED), "str>cat": carried(SYNTAX, ASSERTED),
         "str>str": carried(SYNTAX, ASSERTED),
     },
     ("list_syntax", "confirmed", "equal"): {
         "list>list": carried(SYNTAX, ASSERTED),
     },
     ("list_syntax", "confirmed", "different"): {
-        "list>list": proposed(PIPED, PROP),
+        "list>list": kept(SYNTAX),
     },
     ("list_syntax", "confirmed", "gone"): {
-        "list>none": REMOVED, "list>cat": REMOVED, "list>str": REMOVED,
+        "list>none": ENDED, "list>cat": ENDED, "list>str": ENDED,
     },
     ("list_syntax", "tombstoned", "equal"): {
         "list>list": STANDING,
     },
     ("list_syntax", "tombstoned", "different"): {
-        "list>list": DROPPED,
+        "list>list": OUT,
     },
     ("list_syntax", "tombstoned", "gone"): {
-        "list>none": ABSENT, "list>cat": ABSENT, "list>str": ABSENT,
+        "list>none": STANDING, "list>cat": STANDING, "list>str": STANDING,
     },
     ("completeness", "absent", "none"): {
         "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
@@ -1198,14 +1207,12 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>str": carried(HUE, ASSERTED), "list>list": carried(HUE, ASSERTED),
     },
     ("source", "asserted", "different"): {
-        "none>none": proposed(RENAMED, IMPORTED), "none>cat": proposed(RENAMED, IMPORTED),
-        "none>str": proposed(RENAMED, IMPORTED), "none>list": proposed(RENAMED, IMPORTED),
-        "cat>none": proposed(RENAMED, IMPORTED), "cat>cat": proposed(RENAMED, IMPORTED),
-        "cat>str": proposed(RENAMED, IMPORTED), "cat>list": proposed(RENAMED, IMPORTED),
-        "str>none": proposed(RENAMED, IMPORTED), "str>cat": proposed(RENAMED, IMPORTED),
-        "str>str": proposed(RENAMED, IMPORTED), "str>list": proposed(RENAMED, IMPORTED),
-        "list>none": proposed(RENAMED, IMPORTED), "list>cat": proposed(RENAMED, IMPORTED),
-        "list>str": proposed(RENAMED, IMPORTED), "list>list": proposed(RENAMED, IMPORTED),
+        "none>none": kept(HUE), "none>cat": kept(HUE), "none>str": kept(HUE),
+        "none>list": kept(HUE),
+        "cat>none": kept(HUE), "cat>cat": kept(HUE), "cat>str": kept(HUE), "cat>list": kept(HUE),
+        "str>none": kept(HUE), "str>cat": kept(HUE), "str>str": kept(HUE), "str>list": kept(HUE),
+        "list>none": kept(HUE), "list>cat": kept(HUE), "list>str": kept(HUE),
+        "list>list": kept(HUE),
     },
     ("source", "confirmed", "equal"): {
         "none>none": carried(HEADER, ASSERTED), "none>cat": carried(HEADER, ASSERTED),
@@ -1234,14 +1241,10 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>none": STANDING, "list>cat": STANDING, "list>str": STANDING, "list>list": STANDING,
     },
     ("source", "tombstoned", "different"): {
-        "none>none": returned(RENAMED, IMPORTED), "none>cat": returned(RENAMED, IMPORTED),
-        "none>str": returned(RENAMED, IMPORTED), "none>list": returned(RENAMED, IMPORTED),
-        "cat>none": returned(RENAMED, IMPORTED), "cat>cat": returned(RENAMED, IMPORTED),
-        "cat>str": returned(RENAMED, IMPORTED), "cat>list": returned(RENAMED, IMPORTED),
-        "str>none": returned(RENAMED, IMPORTED), "str>cat": returned(RENAMED, IMPORTED),
-        "str>str": returned(RENAMED, IMPORTED), "str>list": returned(RENAMED, IMPORTED),
-        "list>none": returned(RENAMED, IMPORTED), "list>cat": returned(RENAMED, IMPORTED),
-        "list>str": returned(RENAMED, IMPORTED), "list>list": returned(RENAMED, IMPORTED),
+        "none>none": OUT, "none>cat": OUT, "none>str": OUT, "none>list": OUT,
+        "cat>none": OUT, "cat>cat": OUT, "cat>str": OUT, "cat>list": OUT,
+        "str>none": OUT, "str>cat": OUT, "str>str": OUT, "str>list": OUT,
+        "list>none": OUT, "list>cat": OUT, "list>str": OUT, "list>list": OUT,
     },
     ("absent", "absent", "none"): {
         "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
@@ -1265,13 +1268,12 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>none": ABSENT, "list>cat": ABSENT, "list>str": ABSENT, "list>list": ABSENT,
     },
     ("assumed", "asserted", "none"): {
-        "none>none": ASSUMED_CARRIED, "none>cat": ASSUMED_CARRIED,
-        "none>str": ASSUMED_CARRIED, "none>list": ASSUMED_CARRIED,
-        "cat>none": NOT_A_CATEGORY, "cat>cat": ASSUMED_CARRIED, "cat>str": NOT_A_CATEGORY,
-        "cat>list": NOT_A_CATEGORY,
-        "str>none": NOT_A_CATEGORY, "str>cat": ASSUMED_CARRIED, "str>str": ASSUMED_CARRIED,
-        "str>list": NOT_A_CATEGORY,
-        "list>none": NOT_A_CATEGORY, "list>cat": ASSUMED_CARRIED, "list>str": NOT_A_CATEGORY,
+        "none>none": ASSUMED_CARRIED, "none>cat": ASSUMED_CARRIED, "none>str": ASSUMED_CARRIED,
+        "none>list": ASSUMED_CARRIED,
+        "cat>none": ENDED, "cat>cat": ASSUMED_CARRIED, "cat>str": ENDED, "cat>list": ENDED,
+        "str>none": ASSUMED_CARRIED, "str>cat": ASSUMED_CARRIED, "str>str": ASSUMED_CARRIED,
+        "str>list": ASSUMED_CARRIED,
+        "list>none": ASSUMED_CARRIED, "list>cat": ASSUMED_CARRIED, "list>str": ENDED,
         "list>list": ASSUMED_CARRIED,
     },
 }
@@ -1282,11 +1284,6 @@ run and checked against ``carry.py``."""
 EXPECTED: dict[Cell, Outcome] = {
     (*key, pair): outcome for key, row in ROWS.items() for pair, outcome in row.items()
 }
-
-UNDATED_RANGE = at_reimport(
-    ("WRONG_TYPE", f"{CARRIED}/fields/range/max"), ("WRONG_TYPE", f"{CARRIED}/fields/range/min")
-)
-"""A range of integers over a column re-imported as dates: its bounds are not dates."""
 
 # fmt: off
 TYPED_EXPECTED: dict[Cell, Outcome] = {
@@ -1316,129 +1313,100 @@ TYPED_EXPECTED: dict[Cell, Outcome] = {
     ("datatype", "asserted", "new", "none>bool"): carried(STR, ASSERTED),
     ("units", "asserted", "none", "cat>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "cat>int"): carried(RANGE, ASSERTED),
-    ("permissible_values", "asserted", "none", "cat>int"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "cat>int"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("permissible_values", "asserted", "none", "cat>int"): ENDED,
+    ("list_syntax", "asserted", "none", "cat>int"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "cat>int"): proposed("integer", PROP),
-    ("datatype", "asserted", "different", "cat>int"): proposed("integer", PROP),
-    ("datatype", "confirmed", "different", "cat>int"): proposed("integer", PROP),
-    ("datatype", "tombstoned", "different", "cat>int"): returned("integer", PROP),
+    ("datatype", "asserted", "different", "cat>int"): kept(STR),
+    ("datatype", "confirmed", "different", "cat>int"): kept(CAT),
+    ("datatype", "tombstoned", "different", "cat>int"): OUT,
     ("units", "asserted", "none", "cat>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "cat>num"): carried(RANGE, ASSERTED),
-    ("permissible_values", "asserted", "none", "cat>num"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "cat>num"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("permissible_values", "asserted", "none", "cat>num"): ENDED,
+    ("list_syntax", "asserted", "none", "cat>num"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "cat>num"): proposed("number", PROP),
-    ("datatype", "asserted", "different", "cat>num"): proposed("number", PROP),
-    ("datatype", "confirmed", "different", "cat>num"): proposed("number", PROP),
-    ("datatype", "tombstoned", "different", "cat>num"): returned("number", PROP),
-    ("units", "asserted", "none", "cat>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-    ("range", "asserted", "none", "cat>date"): UNDATED_RANGE,
-    ("permissible_values", "asserted", "none", "cat>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "cat>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("datatype", "asserted", "different", "cat>num"): kept(STR),
+    ("datatype", "confirmed", "different", "cat>num"): kept(CAT),
+    ("datatype", "tombstoned", "different", "cat>num"): OUT,
+    ("units", "asserted", "none", "cat>date"): ENDED,
+    ("range", "asserted", "none", "cat>date"): ENDED,
+    ("permissible_values", "asserted", "none", "cat>date"): ENDED,
+    ("list_syntax", "asserted", "none", "cat>date"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "cat>date"): proposed("date", PROP),
-    ("datatype", "asserted", "different", "cat>date"): proposed("date", PROP),
-    ("datatype", "confirmed", "different", "cat>date"): proposed("date", PROP),
-    ("datatype", "tombstoned", "different", "cat>date"): returned("date", PROP),
-    ("units", "asserted", "none", "cat>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-    ("range", "asserted", "none", "cat>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-    ("permissible_values", "asserted", "none", "cat>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "cat>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("datatype", "asserted", "different", "cat>date"): kept(STR),
+    ("datatype", "confirmed", "different", "cat>date"): kept(CAT),
+    ("datatype", "tombstoned", "different", "cat>date"): OUT,
+    ("units", "asserted", "none", "cat>bool"): ENDED,
+    ("range", "asserted", "none", "cat>bool"): ENDED,
+    ("permissible_values", "asserted", "none", "cat>bool"): ENDED,
+    ("list_syntax", "asserted", "none", "cat>bool"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "cat>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "different", "cat>bool"): proposed("boolean", PROP),
-    ("datatype", "confirmed", "different", "cat>bool"): proposed("boolean", PROP),
-    ("datatype", "tombstoned", "different", "cat>bool"): returned("boolean", PROP),
+    ("datatype", "asserted", "different", "cat>bool"): kept(STR),
+    ("datatype", "confirmed", "different", "cat>bool"): kept(CAT),
+    ("datatype", "tombstoned", "different", "cat>bool"): OUT,
     ("units", "asserted", "none", "str>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "str>int"): carried(RANGE, ASSERTED),
-    ("permissible_values", "asserted", "none", "str>int"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "str>int"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("permissible_values", "asserted", "none", "str>int"): carried(LISTED, ASSERTED),
+    ("list_syntax", "asserted", "none", "str>int"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "str>int"): proposed("integer", PROP),
-    ("datatype", "asserted", "different", "str>int"): proposed("integer", PROP),
-    ("datatype", "confirmed", "different", "str>int"): proposed("integer", PROP),
-    ("datatype", "tombstoned", "different", "str>int"): returned("integer", PROP),
+    ("datatype", "asserted", "different", "str>int"): kept(CAT),
+    ("datatype", "confirmed", "different", "str>int"): kept(STR),
+    ("datatype", "tombstoned", "different", "str>int"): OUT,
     ("units", "asserted", "none", "str>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "str>num"): carried(RANGE, ASSERTED),
-    ("permissible_values", "asserted", "none", "str>num"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "str>num"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("permissible_values", "asserted", "none", "str>num"): carried(LISTED, ASSERTED),
+    ("list_syntax", "asserted", "none", "str>num"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "str>num"): proposed("number", PROP),
-    ("datatype", "asserted", "different", "str>num"): proposed("number", PROP),
-    ("datatype", "confirmed", "different", "str>num"): proposed("number", PROP),
-    ("datatype", "tombstoned", "different", "str>num"): returned("number", PROP),
-    ("units", "asserted", "none", "str>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-    ("range", "asserted", "none", "str>date"): UNDATED_RANGE,
-    ("permissible_values", "asserted", "none", "str>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "str>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("datatype", "asserted", "different", "str>num"): kept(CAT),
+    ("datatype", "confirmed", "different", "str>num"): kept(STR),
+    ("datatype", "tombstoned", "different", "str>num"): OUT,
+    ("units", "asserted", "none", "str>date"): ENDED,
+    ("range", "asserted", "none", "str>date"): ENDED,
+    ("permissible_values", "asserted", "none", "str>date"): carried(LISTED, ASSERTED),
+    ("list_syntax", "asserted", "none", "str>date"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "str>date"): proposed("date", PROP),
-    ("datatype", "asserted", "different", "str>date"): proposed("date", PROP),
-    ("datatype", "confirmed", "different", "str>date"): proposed("date", PROP),
-    ("datatype", "tombstoned", "different", "str>date"): returned("date", PROP),
-    ("units", "asserted", "none", "str>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-    ("range", "asserted", "none", "str>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-    ("permissible_values", "asserted", "none", "str>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "none", "str>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/list_syntax")),
+    ("datatype", "asserted", "different", "str>date"): kept(CAT),
+    ("datatype", "confirmed", "different", "str>date"): kept(STR),
+    ("datatype", "tombstoned", "different", "str>date"): OUT,
+    ("units", "asserted", "none", "str>bool"): ENDED,
+    ("range", "asserted", "none", "str>bool"): ENDED,
+    ("permissible_values", "asserted", "none", "str>bool"): carried(LISTED, ASSERTED),
+    ("list_syntax", "asserted", "none", "str>bool"): carried(SYNTAX, ASSERTED),
     ("datatype", "proposed", "different", "str>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "different", "str>bool"): proposed("boolean", PROP),
-    ("datatype", "confirmed", "different", "str>bool"): proposed("boolean", PROP),
-    ("datatype", "tombstoned", "different", "str>bool"): returned("boolean", PROP),
+    ("datatype", "asserted", "different", "str>bool"): kept(CAT),
+    ("datatype", "confirmed", "different", "str>bool"): kept(STR),
+    ("datatype", "tombstoned", "different", "str>bool"): OUT,
     ("units", "asserted", "none", "list>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "list>int"): carried(RANGE, ASSERTED),
-    ("permissible_values", "asserted", "none", "list>int"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "gone", "list>int"): REMOVED,
+    ("permissible_values", "asserted", "none", "list>int"): ENDED,
+    ("list_syntax", "asserted", "gone", "list>int"): ENDED,
     ("datatype", "proposed", "different", "list>int"): proposed("integer", PROP),
-    ("datatype", "asserted", "different", "list>int"): proposed("integer", PROP),
-    ("datatype", "confirmed", "different", "list>int"): proposed("integer", PROP),
-    ("datatype", "tombstoned", "different", "list>int"): returned("integer", PROP),
+    ("datatype", "asserted", "different", "list>int"): kept(STR),
+    ("datatype", "confirmed", "different", "list>int"): asked("integer", PROP),
+    ("datatype", "tombstoned", "different", "list>int"): OUT,
     ("units", "asserted", "none", "list>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "list>num"): carried(RANGE, ASSERTED),
-    ("permissible_values", "asserted", "none", "list>num"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "gone", "list>num"): REMOVED,
+    ("permissible_values", "asserted", "none", "list>num"): ENDED,
+    ("list_syntax", "asserted", "gone", "list>num"): ENDED,
     ("datatype", "proposed", "different", "list>num"): proposed("number", PROP),
-    ("datatype", "asserted", "different", "list>num"): proposed("number", PROP),
-    ("datatype", "confirmed", "different", "list>num"): proposed("number", PROP),
-    ("datatype", "tombstoned", "different", "list>num"): returned("number", PROP),
-    ("units", "asserted", "none", "list>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-    ("range", "asserted", "none", "list>date"): UNDATED_RANGE,
-    ("permissible_values", "asserted", "none", "list>date"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "gone", "list>date"): REMOVED,
+    ("datatype", "asserted", "different", "list>num"): kept(STR),
+    ("datatype", "confirmed", "different", "list>num"): asked("number", PROP),
+    ("datatype", "tombstoned", "different", "list>num"): OUT,
+    ("units", "asserted", "none", "list>date"): ENDED,
+    ("range", "asserted", "none", "list>date"): ENDED,
+    ("permissible_values", "asserted", "none", "list>date"): ENDED,
+    ("list_syntax", "asserted", "gone", "list>date"): ENDED,
     ("datatype", "proposed", "different", "list>date"): proposed("date", PROP),
-    ("datatype", "asserted", "different", "list>date"): proposed("date", PROP),
-    ("datatype", "confirmed", "different", "list>date"): proposed("date", PROP),
-    ("datatype", "tombstoned", "different", "list>date"): returned("date", PROP),
-    ("units", "asserted", "none", "list>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/units")),
-    ("range", "asserted", "none", "list>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/range")),
-    ("permissible_values", "asserted", "none", "list>bool"):
-        at_reimport(("CONFLICTING_MEMBERS", CARRIED + "/fields/permissible_values")),
-    ("list_syntax", "asserted", "gone", "list>bool"): REMOVED,
+    ("datatype", "asserted", "different", "list>date"): kept(STR),
+    ("datatype", "confirmed", "different", "list>date"): asked("date", PROP),
+    ("datatype", "tombstoned", "different", "list>date"): OUT,
+    ("units", "asserted", "none", "list>bool"): ENDED,
+    ("range", "asserted", "none", "list>bool"): ENDED,
+    ("permissible_values", "asserted", "none", "list>bool"): ENDED,
+    ("list_syntax", "asserted", "gone", "list>bool"): ENDED,
     ("datatype", "proposed", "different", "list>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "different", "list>bool"): proposed("boolean", PROP),
-    ("datatype", "confirmed", "different", "list>bool"): proposed("boolean", PROP),
-    ("datatype", "tombstoned", "different", "list>bool"): returned("boolean", PROP),
+    ("datatype", "asserted", "different", "list>bool"): kept(STR),
+    ("datatype", "confirmed", "different", "list>bool"): asked("boolean", PROP),
+    ("datatype", "tombstoned", "different", "list>bool"): OUT,
 }
 # fmt: on
 """Every typed cell's outcome, read off the real run and checked against ``carry.py``."""
@@ -1447,44 +1415,50 @@ CARRIED_AS: Outcome = ("carried",)
 GONE_WITH_INPUT: Outcome = ("gone", ["gone"])
 """A derived column whose input is gone, reported ``gone`` with it (D239)."""
 """A derived column carried as written, nothing reported of it."""
-DERIVED = f"/descriptors/{TABLE}.derived/fields/derived"
-"""The prefix of a refusal's path at a derived column's operation, at the re-import."""
+DERIVED_ENDS: Outcome = ("asked", {f"{TABLE}.derived": ["*"]}, "gone")
+"""The re-import asks for the derived column, whole; given up, it is gone."""
+DERIVED_ENDS_WITH_UNITS: Outcome = (
+    "asked",
+    {COLUMN: ["units"], f"{TABLE}.derived": ["*"]},
+    "gone",
+)
+"""And for its input's ``units``."""
 # fmt: off
 DERIVED_EXPECTED: dict[DerivedCell, Outcome] = {
-    ("arith", "none"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
-    ("arith", "cat"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
-    ("arith", "str"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
-    ("arith", "list"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
+    ("arith", "none"): DERIVED_ENDS,
+    ("arith", "cat"): DERIVED_ENDS,
+    ("arith", "str"): DERIVED_ENDS,
+    ("arith", "list"): DERIVED_ENDS,
     ("arith", "int"): CARRIED_AS,
     ("arith", "num"): CARRIED_AS,
-    ("arith", "date"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
-    ("arith", "datetime"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
-    ("arith", "bool"): at_reimport(("INVALID_VALUE", f"{DERIVED}/args/0")),
+    ("arith", "date"): DERIVED_ENDS,
+    ("arith", "datetime"): DERIVED_ENDS,
+    ("arith", "bool"): DERIVED_ENDS,
     ("arith", "gone"): GONE_WITH_INPUT,
-    ("date_diff", "none"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
-    ("date_diff", "cat"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
-    ("date_diff", "str"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
-    ("date_diff", "list"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
-    ("date_diff", "int"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
-    ("date_diff", "num"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
+    ("date_diff", "none"): DERIVED_ENDS,
+    ("date_diff", "cat"): DERIVED_ENDS,
+    ("date_diff", "str"): DERIVED_ENDS,
+    ("date_diff", "list"): DERIVED_ENDS,
+    ("date_diff", "int"): DERIVED_ENDS,
+    ("date_diff", "num"): DERIVED_ENDS,
     ("date_diff", "date"): CARRIED_AS,
     ("date_diff", "datetime"): CARRIED_AS,
-    ("date_diff", "bool"): at_reimport(("INVALID_VALUE", f"{DERIVED}/from")),
+    ("date_diff", "bool"): DERIVED_ENDS,
     ("date_diff", "gone"): GONE_WITH_INPUT,
-    ("unit_convert", "none"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
-    ("unit_convert", "cat"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
-    ("unit_convert", "str"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
-    ("unit_convert", "list"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
+    ("unit_convert", "none"): DERIVED_ENDS_WITH_UNITS,
+    ("unit_convert", "cat"): DERIVED_ENDS_WITH_UNITS,
+    ("unit_convert", "str"): DERIVED_ENDS_WITH_UNITS,
+    ("unit_convert", "list"): DERIVED_ENDS_WITH_UNITS,
     ("unit_convert", "int"): CARRIED_AS,
     ("unit_convert", "num"): CARRIED_AS,
-    ("unit_convert", "date"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
-    ("unit_convert", "datetime"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
-    ("unit_convert", "bool"): at_reimport(("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")),
+    ("unit_convert", "date"): DERIVED_ENDS_WITH_UNITS,
+    ("unit_convert", "datetime"): DERIVED_ENDS_WITH_UNITS,
+    ("unit_convert", "bool"): DERIVED_ENDS_WITH_UNITS,
     ("unit_convert", "gone"): GONE_WITH_INPUT,
     ("value_map", "none"): CARRIED_AS,
     ("value_map", "cat"): CARRIED_AS,
     ("value_map", "str"): CARRIED_AS,
-    ("value_map", "list"): at_reimport(("INVALID_VALUE", f"{DERIVED}/input")),
+    ("value_map", "list"): DERIVED_ENDS,
     ("value_map", "int"): CARRIED_AS,
     ("value_map", "num"): CARRIED_AS,
     ("value_map", "date"): CARRIED_AS,
@@ -1723,8 +1697,8 @@ def test_a_derived_column_s_outcome_is_the_table_s(
     cell: DerivedCell, derived_seen: dict[DerivedCell, Outcome]
 ) -> None:
     """Each operation, its input re-imported as each of D228's kinds: carried as written when the
-    operation reads the input's new datatype; else refused, at the operation's input
-    (``INVALID_VALUE``), or, for a ``unit_convert``, first at the input's ``units`` (D241(c))."""
+    operation reads the input's new datatype; else it ends whole, and is asked for, and with a
+    ``unit_convert`` the input's ``units`` too (D241(c), D482)."""
     op, kind = cell
     expected = DERIVED_EXPECTED[cell]
     if kind == "gone":
@@ -1732,12 +1706,7 @@ def test_a_derived_column_s_outcome_is_the_table_s(
     else:
         assert (expected == CARRIED_AS) == reads(op, kind)
     if expected not in (CARRIED_AS, GONE_WITH_INPUT):
-        [(code, path)] = expected[2]
-        if op == "unit_convert":
-            assert (code, path) == ("CONFLICTING_MEMBERS", f"{CARRIED}/fields/units")
-        else:
-            assert code == "INVALID_VALUE"
-            assert path.startswith(f"{DERIVED}/")
+        assert expected == (DERIVED_ENDS_WITH_UNITS if op == "unit_convert" else DERIVED_ENDS)
     assert derived_seen[cell] == expected
 
 
@@ -2013,21 +1982,20 @@ def test_permissible_values_the_new_cells_outgrow_are_carried(orchard: Orchard) 
     assert column["curation"]["/fields/permissible_values"]["status"] == "asserted"
 
 
-def test_permissible_values_naming_a_code_the_cells_bring_refuse_the_re_import(
+def test_permissible_values_naming_a_code_the_cells_bring_are_asked_for(
     orchard: Orchard,
 ) -> None:
     """An operator's permissible values naming a value the re-import's cells make a missing code
-    refuse the re-import: a permissible value is not also a missing code (the model's rule), the
-    path naming the value. So the cells (permissible_values, asserted, none, cat>cat) and
+    end: a permissible value is not also a missing code (the model's rule). So the cells
+    (permissible_values, asserted, none, cat>cat) and
     (missing_codes, absent, new, *) hold as the table says only while no curated value names the
     new code."""
     orchard.import_("d", {ALONE: CATEGORY}, "first")
     listed: JsonValue = {"values": [{"value": "red"}, {"value": "green"}, {"value": "NA"}]}
     orchard.curate("d", [_set(COLUMN, "permissible_values", listed)])
-    with pytest.raises(ImportRefused) as error:
-        orchard.reimport("d", {ALONE: (*CATEGORY_AGAIN, "NA")})
-    path = f"{CARRIED}/fields/permissible_values/values/2/value"
-    assert _refusals(error.value) == (("CONFLICTING_MEMBERS", path),)
+    second = orchard.reimport("d", {ALONE: (*CATEGORY_AGAIN, "NA")})
+    assert orchard.ended == {COLUMN: {"permissible_values"}}
+    assert "permissible_values" not in orchard.columns(second.manifest)[COLUMN]["fields"]
 
 
 def test_maps_to_refuses_the_re_import_once_its_pack_is_gone(orchard: Orchard) -> None:
@@ -2042,9 +2010,9 @@ def test_maps_to_refuses_the_re_import_once_its_pack_is_gone(orchard: Orchard) -
     assert _refusals(error.value) == (("UNKNOWN_DESCRIPTOR", path),)
 
 
-def test_a_nested_operand_is_refused_where_it_sits(orchard: Orchard) -> None:
-    """An ``arith`` nested in another refuses the re-import at the nested input's place, when the
-    re-import infers that input a datatype it does not read (D241(g))."""
+def test_a_nested_operand_ends_its_derived_column(orchard: Orchard) -> None:
+    """An ``arith`` nested in another ends the derived column, when the re-import infers the nested
+    input a datatype it does not read (D241(g))."""
     integers = ("1", "2", "3", "4")
     orchard.import_("d", {"a": integers, "b": integers}, "first")
     nested: JsonValue = {"op": "arith", "operator": "*", "args": ["b", 2]}
@@ -2056,17 +2024,17 @@ def test_a_nested_operand_is_refused_where_it_sits(orchard: Orchard) -> None:
         "fields": {"derived": operation},
     }
     orchard.curate("d", [{"op": "put", "descriptor": descriptor}])
-    with pytest.raises(ImportRefused) as error:
-        orchard.reimport("d", {"a": tuple(reversed(integers)), "b": STRING})
-    assert _refusals(error.value) == (("INVALID_VALUE", f"{DERIVED}/args/1/args/0"),)
+    second = orchard.reimport("d", {"a": tuple(reversed(integers)), "b": STRING})
+    assert orchard.ended == {f"{TABLE}.derived": {"*"}}
+    assert f"{TABLE}.derived" not in orchard.columns(second.manifest)
 
 
 def test_a_value_map_keyed_on_a_value_that_becomes_missing_is_a_dead_key(orchard: Orchard) -> None:
     """An operator removes the column's missing codes, so that ``NA`` is a value, and keys a
-    derived column's value map and the column's ``maps_to`` value map on it; a re-import whose
-    inference of the codes differs returns them, and both maps are carried with nothing reported
-    of them, their ``NA`` key now meeting only missing cells (D219): dead keys, which the operator
-    re-keys."""
+    derived column's value map and the column's ``maps_to`` value map on it; a re-import with
+    another code asks, and returns them once the removal is given up, and both maps are carried with
+    nothing reported of them, their ``NA`` key now meeting only missing cells (D219): dead keys,
+    which the operator re-keys."""
     orchard.import_("d", {ALONE: (*CATEGORY, "NA")}, "first")
     derived = {
         "kind": "column",
@@ -2146,22 +2114,27 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     "operator, carried": (
         "b",
         "An operator's value over an inference** (asserted, or confirmed, either keeping the "
-        "inference in its entry, D245) is carried while the inference holds.",
+        "inference in its entry, D245) is carried while the inference holds, and once it is "
+        "that very value.",
     ),
-    "operator, proposed": (
+    "operator, kept": (
         "b",
-        "When the inference differs, the field takes the new proposal and its status (`proposed`), "
-        "whether that is another value (replaced: a confirmed `category` becomes `string`, or "
-        "`integer` when the cells are whole numbers) or the same one (demoted: an asserted "
-        "`string` on a column inferred a category stays `string`, at `proposed`, when the column "
-        "is inferred a string); an asserted `missing_codes`, `source` or `list_syntax` takes the "
-        "importer's likewise.",
+        "When the inference differs, the value is kept (`kept`), its entry holding the new "
+        "inference: of a `source`, what the operator left as the importer had it follows the "
+        "new proposal.",
     ),
-    "operator, removed": (
+    "operator, kept without": (
         "b",
-        "When the inference goes, the field is removed (`removed`: an asserted datatype when the "
-        "column has no PRESENT cell left, an asserted `identifier: false`, `missing_codes` of "
-        "another reason). Remedy: assert the value again in a session after the re-import.",
+        "When the inference goes, the value is kept too, with the inference it held.",
+    ),
+    "operator, ended": (
+        "b",
+        "It ends, and is asked for, where the new data does not allow it: a typed `datatype` that "
+        "cannot read a cell which is a value to the importer; a `category` or a list where the "
+        "importer reads text; `missing_codes` over which it reads a new token as missing; and a "
+        "list's `datatype` or `list_syntax` where the importer infers no list, since neither holds "
+        "without the other. Remedy: set `identifier`, which no file ends, before giving it up; or "
+        "set the value again after that.",
     ),
     "uninferred, carried": (
         "c",
@@ -2173,30 +2146,24 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "uninferred, refused": (
         "c",
-        "Then it refuses the re-import with the model's code and path: `CONFLICTING_MEMBERS` at "
-        "`/descriptors/<column>/fields/<field>`, or `WRONG_TYPE` at each bound of a `range` that "
-        "the new datatype types otherwise (`/fields/range/min` and `/fields/range/max`: a range "
-        "of integers over a column re-imported as dates); its companion datatype, the importer's "
-        "or an operator's over an inference, was replaced or removed by (a) or (b), and the "
-        "field, asserted, is never dropped.",
+        "Then the field ends, and is asked for, in the words of the model's refusal (D482).",
     ),
     "units, range": (
         "c",
-        "So `units` (with `datatype: number`) and `range` (with `datatype: integer`) refuse it "
-        "whenever the column's datatype inference differs or goes, unless the cells become "
-        "numbers (`integer` or `number`, which admit both).",
+        "So `units` (with `datatype: number`) and `range` (with `datatype: integer`) end with"
+        " their companion, wherever it cannot read the new cells: they are carried over cells"
+        " that are numbers, and over none.",
     ),
     "list_syntax": (
         "c",
-        "`list_syntax` (with `datatype: list<category>`) refuses it when a column inferred a "
-        "category or a string is inferred another kind but a list.",
+        "`list_syntax` (with `datatype: list<category>`) ends with its companion where the "
+        "importer reads text, over a column inferred a category before.",
     ),
     "permissible_values": (
         "c",
-        "`permissible_values` refuses it when its datatype gives way to one that admits none: a "
-        "category inferred a string, none or a typed datatype; a list inferred a string, none or a "
-        "typed datatype; an asserted `category` over a string that the column then has no "
-        "PRESENT cell for, or that it is inferred a typed datatype.",
+        "`permissible_values` end where the datatype gives way to one that admits none: the "
+        "importer's own `category` or list, inferred a string, none or a typed datatype; an "
+        "asserted `category` stays, and they with it.",
     ),
     "admitted": (
         "c",
@@ -2205,10 +2172,8 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "new code": (
         "c",
-        "A permissible value that the re-import's cells make a missing code refuses it too "
-        "(`CONFLICTING_MEMBERS` at "
-        "`/descriptors/<column>/fields/permissible_values/values/<i>/value`: a permissible value "
-        "is not also a missing code).",
+        "A permissible value that the re-import's cells make a missing code ends them too, "
+        "all of them (a permissible value is not also a missing code).",
     ),
     "outgrown": (
         "c",
@@ -2218,27 +2183,25 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "uninferred, remedy": (
         "c",
-        "Remedy: drop the curated value and its companion in a session, re-import, then assert "
-        "them again where they still apply; drop a permissible value the cells now make missing; "
-        "widen permissible values the cells outgrow.",
+        "Remedy: give up what ends, and assert it again in a session where it still applies; "
+        "or, before the re-import, drop a permissible value the cells now make missing; widen"
+        " permissible values the cells outgrow.",
     ),
     "tombstone": (
         "d",
-        "A tombstone** stands while the inference holds (a removed `datatype` publishes the "
-        "column with none), returns the field when the inference differs (`returned`), and is "
-        "consumed with nothing reported when it goes (D240); a list's `list_syntax` that returns "
-        "while the list's removed datatype stays removed fails against it and is dropped "
-        "(`dropped`), its tombstone consumed. Remedy: remove the field again.",
+        "A tombstone** stands, whatever the importer infers (a removed `datatype` publishes "
+        "the column with none): where the inference differs it holds the new one (`kept`), "
+        "and where it goes, the one it held (D240). But a removal of `missing_codes` ends, "
+        "and is asked for, where the importer reads a token as missing that it did not "
+        "(`returned`, once given up).",
     ),
     "assumed": (
         "c",
-        "An operator's `assumed` (D450, with its companion `datatype: category` where the column "
-        "was not inferred one) refuses it, `INVALID_VALUE` at "
-        "`/descriptors/<column>/fields/assumed`, whenever the column's datatype is no longer a "
-        "category after (a) or (b): the importer's category inferred a string, a list or none, or "
-        "an asserted `category` replaced by an inference of a list or removed with the column's "
-        "last PRESENT cell; it is carried while the column stays a category, an asserted one "
-        "with no inference before included.",
+        "An operator's `assumed` (D450, with its companion `datatype: category` where the "
+        "column was not inferred one) ends whenever the column's datatype is no longer a "
+        "category after (a) or (b): the importer's category inferred a string, a list or "
+        "none, or an asserted `category` that ends where the importer reads text; it is "
+        "carried while the column stays a category, an asserted one included.",
     ),
     "absent": (
         "e",
@@ -2277,13 +2240,13 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "dead key": (
         "f",
-        "Keys the cells no longer hold:** a derived column's `value_map`, or a `maps_to` value "
-        "map, keyed on a value the re-imported cells no longer hold is carried with no change "
-        "reported of it: a dead key. One keyed on a value that a re-import makes missing (an "
-        "operator removed the column's `missing_codes`, so that `NA` was a value, and the "
-        "importer's inference of them changed, returning them) reports only the input's "
-        "`missing_codes` `returned`; the key then meets only missing cells, whose derived value "
-        "is UNKNOWN (D219), never a closed answer. Remedy: re-key it.",
+        "Keys the cells no longer hold:** a derived column's `value_map`, or a `maps_to` "
+        "value map, keyed on a value the re-imported cells no longer hold is carried with no "
+        "change reported of it: a dead key. One keyed on a value that a re-import makes "
+        "missing (an operator removed the column's `missing_codes`, so that `NA` was a value,"
+        " and gave that up when a new token came) reports only the input's `missing_codes` "
+        "`returned`; the key then meets only missing cells, whose derived value is UNKNOWN "
+        "(D219), never a closed answer. Remedy: re-key it.",
     ),
     "derived column": (
         "g",
@@ -2297,14 +2260,13 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "derived column, refused": (
         "g",
-        ": no operation reads a list; `arith` and `unit_convert` read `integer`, `number` and "
-        "`time_offset`; `date_diff` reads `date` and `datetime`; `value_map` reads any other, no "
-        "datatype included. Otherwise it refuses the re-import, `INVALID_VALUE` at "
-        "`/descriptors/<derived column>/fields/derived/<the input's place>` (`args/<i>`, nested "
-        "as `args/<i>/args/<j>`, `input`, `from`, `to`); a `unit_convert`'s input, whose `units` "
-        "it needs, refuses first by (c) (`CONFLICTING_MEMBERS` at "
-        "`/descriptors/<input>/fields/units`). Remedy: re-point the derived column at an input its "
-        "operation reads, or remove it, in a session, then re-import.",
+        ": no operation reads a list; `arith` and `unit_convert` read `integer`, `number` and"
+        " `time_offset`; `date_diff` reads `date` and `datetime`; `value_map` reads any "
+        "other, no datatype included. Otherwise it ends whole, and is asked for "
+        "(`CURATION_MOVED` at `/descriptors/<derived column>`, D482); with a `unit_convert`, "
+        "the `units` of its input, which it needs, are asked for too, by (c). Remedy: "
+        "re-point the derived column at an input its operation reads, or remove it, in a "
+        "session, then re-import; or give it up.",
     ),
     "session": (
         "e",
@@ -2341,18 +2303,21 @@ D239_ATTRIBUTION = (
 def statement_of(cell: Cell, outcome: Outcome) -> str:
     """The statement of D241 that gives a cell's outcome."""
     field, state, relation, _ = cell
-    if outcome[:2] == ("refused", "reimport"):
-        return {"units": "units, range", "range": "units, range"}.get(field, field)
     if outcome[:2] == ("refused", "curation"):
         return field
     if state == "tombstoned":
         return "tombstone"
+    if state == "asserted" and relation == "none" and outcome == ENDED:
+        return {"units": "units, range", "range": "units, range"}.get(field, field)
     if state in ("imported", DEFAULT, "proposed") or (state == "absent" and relation == "new"):
         return "importer"
     if state in ("asserted", "confirmed") and relation in ("equal", "different", "gone"):
-        return {"carried": "operator, carried", "removed": "operator, removed"}.get(
-            outcome[0], "operator, proposed"
-        )
+        kept = "operator, kept without" if relation == "gone" else "operator, kept"
+        if (field, state, outcome[0]) == ("source", "confirmed", "proposed"):
+            return kept
+        return {"carried": "operator, carried", "asked": "operator, ended", "kept": kept}[
+            outcome[0]
+        ]
     if state == "asserted":
         return "admitted" if outcome[0] == "carried" else "uninferred, carried"
     assert (state, outcome) == ("absent", ABSENT), (cell, outcome)
@@ -2393,7 +2358,7 @@ def statement_of_derived(cell: DerivedCell, outcome: Outcome) -> str:
     op, kind = cell
     if outcome == GONE_WITH_INPUT:
         return "derived column, gone"
-    if outcome[0] == "refused":
+    if outcome[0] == "asked":
         return "derived column, refused"
     if op == "value_map" and kind != INPUT_BEFORE[op]:
         return "dead key"

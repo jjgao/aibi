@@ -1581,16 +1581,17 @@ def _level(world: Any, published: Any) -> tuple[Any, ...]:
 FIVE = {"-1": "-1", "-1.5": "-2", "-2": "-2", "1": "1", "2": "2"}
 FOUR = {"-1": "-1", "-2": "-2", "1": "1", "2": "2"}
 PROPOSED = ["/fields/maps_to proposed", "/fields/permissible_values proposed"]
+KEPT = ["/fields/maps_to kept", "/fields/permissible_values proposed"]
 UPGRADES: Mapping[tuple[bool, bool], tuple[Any, ...]] = {
     (True, True): (["-2", "-1.5", "-1", "1", "2"], FIVE, "asserted", "operator:Ada", []),
     (True, False): (["-2", "-1.5", "-1", "1", "2"], FIVE, "imported", "importer:onco@0.13.0", []),
-    (False, True): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.18.0", PROPOSED),
+    (False, True): (["-2", "-1", "1", "2"], FIVE, "asserted", "operator:Ada", KEPT),
     (False, False): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.18.0", PROPOSED),
 }
 """By (the new file holds ``-1.5``, the curator asserted the map on the 0.13.0 release): the level
 column after the re-import by 0.14.0 or later. The assertion carries where ``-1.5`` remains (the
-inference is the same); where it is gone the inference changed, so the new map is proposed
-(D241 (b)) and the curator asserts it again."""
+inference is the same), and where it is gone too, though the importer maps four now (D241 (b)): the
+key that no cell has any more is a dead one (D241 (f))."""
 
 
 @pytest.mark.parametrize(("half", "asserted"), list(UPGRADES))

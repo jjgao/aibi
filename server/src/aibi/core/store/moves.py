@@ -46,9 +46,11 @@ same, the source says so, by the names in it, and each refusal says how. ``same`
 ``gives_up.settings`` are of one release, which each refusal names and the request gives as
 ``expected``.
 
-What is not seen here: a column or a table that is there still under its id, while its values, or a
-copy of them, come under another; content that changes under an unchanged name or header; proposals
-that are open, which name an id until they are accepted; and an id in a pack's extension.
+What is set on what is there still, and does not hold with the new data, is ``keeping``'s to ask
+for (D482). What is not seen here: a column or a table that is there still under its id, while its
+values, or a copy of them, come under another; content that changes under an unchanged name or
+header; proposals that are open, which name an id until they are accepted; and an id in a pack's
+extension.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -388,10 +390,12 @@ def _by_values(
     return under, taken
 
 
-def unanswered(found: Moves, same: Sequence[str], given: GivesUp) -> list[Refusal]:
+def unanswered(
+    found: Moves, same: Sequence[str], given: GivesUp, lost: Collection[str] = ()
+) -> list[Refusal]:
     """Why a request that says ``same`` and gives up ``given`` may not publish: each moved id that
     ``same`` does not answer for, each that is gone and that ``gives_up.settings`` does not, and
-    each id of either that it is not asked for."""
+    each id of either that it is not asked for. ``lost`` are the ids that ``keeping`` asks for."""
     said, given_up = set(same), set(given.tables)
     refusals = [
         Refusal(
@@ -417,7 +421,7 @@ def unanswered(found: Moves, same: Sequence[str], given: GivesUp) -> list[Refusa
             ],
         )
         for index, each in enumerate(given.settings)
-        if each not in found.gone
+        if each not in found.gone and each not in lost
     ]
     open_: set[str] = set()
     for each, moved in sorted(found.asked.items()):
