@@ -16,10 +16,12 @@ test process); their descriptors are a small release's."""
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -208,21 +210,44 @@ def _leaves(values: Sequence[str], cohort: int, leaves: int, each: int) -> list[
     ]
 
 
-def _children_rss() -> int:
-    """The resident memory of this process's children, in bytes (the query worker)."""
-    me, total = os.getpid(), 0
+def _children_peaks() -> dict[int, int]:
+    """The peak resident memory so far of each of this process's children, in bytes, as the
+    kernel keeps it for the program the child runs (``VmHWM``)."""
+    me, peaks = os.getpid(), dict[int, int]()
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue
         try:
-            with open(f"/proc/{entry}/stat") as stat:
-                if int(stat.read().split()[3]) != me:
-                    continue
-            with open(f"/proc/{entry}/statm") as statm:
-                total += int(statm.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
-        except (OSError, ValueError, IndexError):
+            with open(f"/proc/{entry}/status") as status:
+                said = dict(line.split(":", 1) for line in status if ":" in line)
+            if int(said["PPid"]) == me:
+                peaks[int(entry)] = int(said["VmHWM"].split()[0]) * 1024
+        except (OSError, ValueError, KeyError):  # gone, or ended and not yet waited for
             continue
-    return total
+    return peaks
+
+
+@contextmanager
+def watched() -> Iterator[dict[int, int]]:
+    """The peak of each child of this process while the block runs, by its process id: the last
+    look at each, never the largest. A child just forked, before it starts its own program, is
+    a copy of this process with this process's memory (hundreds of MiB after a few releases),
+    and that is no memory of the query worker's; once the program starts, the kernel counts its
+    peak anew, and a peak between two looks is in the next."""
+    peaks, stop = dict[int, int](), threading.Event()
+
+    def poll() -> None:
+        while not stop.is_set():
+            peaks.update(_children_peaks())
+            time.sleep(0.02)
+
+    watcher = threading.Thread(target=poll)
+    watcher.start()
+    try:
+        yield peaks
+    finally:
+        stop.set()
+        watcher.join()
 
 
 @dataclass(frozen=True)
@@ -250,38 +275,67 @@ def ran(
             super().__init__(*arguments, **keywords)
             made.append(self)
 
-    peak, stop = [0], threading.Event()
-
-    def poll() -> None:
-        while not stop.is_set():
-            peak[0] = max(peak[0], _children_rss())
-            time.sleep(0.02)
-
     compiler._Compiler = Forced  # pyright: ignore[reportPrivateUsage]
-    watcher = threading.Thread(target=poll)
-    watcher.start()
-    started = time.monotonic()
     found: list[Any] | None = None
-    try:
-        found = run_cohorts(
-            parts,
-            {parts[0].release.manifest: sources},
-            Workers(QueryLimits(query_threads=threads)),
-        )
-    except QueryRefused:
-        pass
-    finally:
-        wall = time.monotonic() - started
-        stop.set()
-        watcher.join()
-        compiler._Compiler = given  # pyright: ignore[reportPrivateUsage]
+    with watched() as peaks:
+        started = time.monotonic()
+        try:
+            found = run_cohorts(
+                parts,
+                {parts[0].release.manifest: sources},
+                Workers(QueryLimits(query_threads=threads)),
+            )
+        except QueryRefused:
+            pass
+        finally:
+            wall = time.monotonic() - started
+            compiler._Compiler = given  # pyright: ignore[reportPrivateUsage]
     answer = (
         None
         if found is None
         else hashlib.sha256(repr([one.accounting for one in found]).encode()).hexdigest()
     )
     assert made, "no compiler was made"
-    return Ran(answer, wall, peak[0], all(one.admitted == {KIDS} for one in made))
+    assert peaks, "no worker was seen"
+    return Ran(answer, wall, max(peaks.values()), all(one.admitted == {KIDS} for one in made))
+
+
+def test_a_childs_peak_is_its_own_programs() -> None:
+    """A child seen while it is still a copy of this process is not counted by the copy's
+    memory, and a peak that is over before the next look is counted."""
+    ballast = bytearray(b"x") * (300 * MIB)
+    program = (
+        "import os, sys; held = bytearray(b'x') * (120 << 20); del held; "
+        "os.write(int(sys.argv[2]), b'x'); os.read(int(sys.argv[1]), 1)"
+    )
+    go, told = os.pipe()
+    freed, says = os.pipe()
+    for end in (go, says):
+        os.set_inheritable(end, True)
+
+    def seen(child: int, low: int, high: int) -> bool:
+        until = time.monotonic() + 30
+        while time.monotonic() < until:
+            if low * MIB <= peaks.get(child, 0) < high * MIB:
+                return True
+            time.sleep(0.01)
+        return False
+
+    with watched() as peaks:
+        child = os.fork()
+        if child == 0:
+            os.read(go, 1)
+            os.execv(sys.executable, [sys.executable, "-c", program, str(go), str(says)])
+        try:
+            assert seen(child, len(ballast) // MIB, 1 << 20), "the copy was not looked at"
+            os.write(told, b"x")
+            os.read(freed, 1)  # what the program held is freed: its peak is over
+            assert seen(child, 120, 200), (peaks[child] / MIB, "MiB")
+        finally:
+            os.write(told, b"xx")
+            os.waitpid(child, 0)
+            for end in (go, told, freed, says):
+                os.close(end)
 
 
 @pytest.fixture(scope="module")
