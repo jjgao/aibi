@@ -205,7 +205,7 @@ describe("the operator screens, told and not seen", () => {
     const counted: number[] = [];
     for (const { by } of Object.values(PLACES)) {
       for (const words of by) {
-        await press(shown.container, words);
+        await press(shown.container, words.replace("@2", "@129")); // the newest hundred of 130 releases are the first step
       }
       for (const outcome of [null, () => reply(409, WITHDRAWN)]) {
         const before = page.answer;

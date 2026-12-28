@@ -1016,9 +1016,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R96",
     basis: "spec statement",
-    must: "Every dataset is shown with its releases, each with its label and whether it is published or withdrawn, the latest published one, or that there is none, and an open session with who opened it, as data.",
+    must: "Every dataset is shown with its releases, the newest first, each with its label and whether it is published or withdrawn, the latest published one, or that there is none, and an open session with who opened it, as data.",
     screens: ["operator"],
-    spec: ["§11.2", "§12.3", "A6"],
+    spec: ["§11.2", "§12.3", "A6", "D479"],
     owner: "M5.5-min",
     module: "src/operator/Datasets.tsx",
     test: "tests/unit/datasets.test.tsx",
@@ -1136,7 +1136,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R89",
     basis: "derived",
-    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included (but a file's sending refused at 5xx, which imports nothing), is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue, for an opening, a take-over, an accept, a discard or a publish the dataset, and for an import the datasets; an import of which nothing is known and whose request had not left, its file sent or not, is told as nothing imported; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal, session or, for a publish, manifest; one the server refused, with its refusals as data; one that was not made or not sent, as such. Where nothing is known, what it says to do holds in whatever order things happened: a publish's releases are looked at before its session, and no session but the one the write was sent for is to be taken over because of it. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
+    must: "What became of a write is told wherever the person has gone since: each of which nothing is known until they dismiss it, and of the others the latest until they do. One whose fate is unknown, a 500, any answer the seam cannot read and a write that may have arrived more than once included (but a file's sending refused at 5xx, which imports nothing), is reported as unknown and never as done, as failed or as not sent, and the screen says what to read again, for a rejection the queue, for an opening, a take-over, an accept, a discard or a publish the dataset, and for an import the datasets; an import of which nothing is known and whose request had not left, its file sent or not, is told as nothing imported; none is told as done but on the server's own answer that names the dataset shown and, where it names one, the same proposal, session or, for a publish, manifest; one the server refused, with its refusals as data; one that was not made or not sent, as such. Where nothing is known, what it says to do holds in whatever order things happened: a publish's releases are looked at before its session, and no session but the one the write was sent for is to be taken over because of it, a refusal's own words included. An answer that was asked for before a write to its dataset ended says so (derived from D423's outcomes and D462).",
     screens: ["operator"],
     spec: ["D423", "D462", "D464", "D467", "D473", "D477", "D479", "A6"],
     owner: "M5.5-act-b1",

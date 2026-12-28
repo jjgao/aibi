@@ -41,10 +41,10 @@ export const WORDS = {
 /** Why a take-over is not offered: fixed. */
 export const NO_TAKE_OVER = {
   "not-whole": "This page cannot show all of what taking this session over asserts, so it does not offer it.",
-  spent: "A take-over was sent from this reading of the dataset already. Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
+  spent: "A take-over was sent from this reading of the dataset already. Read the dataset again; if this session is still open and this page does not hold it, it can be taken over from there.",
   locked: "Not offered: this page is locked.",
-  node: "Not offered: this session is not one of the dataset's state on this page. Read the dataset again, and take the session over from there.",
-  behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended. Read the dataset again, and take the session over from there.",
+  node: "Not offered: this session is not one of the dataset's state on this page. Read the dataset again; if this session is still open, it can be taken over from there.",
+  behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended. Read the dataset again; if this session is still open, it can be taken over from there.",
 } as const satisfies Readonly<Record<NotOffered<"take_over">["why"], string>>;
 
 /** Why a discard is not offered: fixed. `more` and `not-whole` are followed by what waits until the session
@@ -52,7 +52,7 @@ export const NO_TAKE_OVER = {
 export const NO_DISCARD = {
   "not-whole": "The draft's changes are more than this page shows for one confirmation, or not as many as the server counts, or a part of them cannot be shown whole, so it does not offer to discard them.",
   more: "This page has not read all of the draft's changes, so it does not offer to discard them.",
-  "not-held": "This page does not hold this session, so it cannot discard it. Open the dataset, take the session over there, and read what the draft changes again.",
+  "not-held": "This page does not hold this session, so it cannot discard it. Open the dataset; if this session is still open, take it over there, and read what the draft changes again.",
   spent: "The discard is not offered: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
   locked: "The discard is not offered: this page is locked.",
   node: "The discard is not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",

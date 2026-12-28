@@ -227,7 +227,7 @@ def test_an_open_session_refuses_before_the_uploads_are_deleted(
     response = server.post("/operator/datasets/lib/erase", AGAIN)
     [found] = response.json()["refusals"]
     assert found["code"] == "ERASURE_BLOCKED"
-    assert "session is open" in response.text
+    assert "nothing is erased until it has ended" in response.text
     assert "delet" not in response.text
     assert (kept.exists(), server.store.db.upload_pending("lib")) == (True, True)
 

@@ -43,7 +43,7 @@ COMMANDS = {
     "the notes of an import": "queue",
     "proposers not known": "queue",
     "a conflict, to list": "changes",
-    "a conflict, to take over": "session take-over",
+    "a conflict, to see whose": "status",
 }
 """Every command line that is printed, by where, and the command that it is of."""
 LINE = re.compile(
@@ -103,7 +103,7 @@ def every_line(
     )
     stale = ("session", "publish", "d", "--expected", "sha256:" + "0" * 64)
     conflict = read(out(*stale, code=1))
-    found["a conflict, to list"], found["a conflict, to take over"] = conflict
+    found["a conflict, to see whose"], found["a conflict, to list"] = conflict
 
     def refused(*given: Any, **named: Any) -> Any:
         raise StoreRefused(RefusalCode.DATASET_BUSY, "Busy")

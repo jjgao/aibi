@@ -27,7 +27,7 @@ export const NO_PUBLISH = {
   "not-whole":
     "The draft's changes are more than this page shows for one confirmation, or not as many as the server counts, or a part of them cannot be shown whole, so it does not offer to publish them.",
   more: "This page has not read all of the draft's changes, so it does not offer to publish them.",
-  "not-held": "This page does not hold this session, so it cannot publish its draft. Open the dataset, take the session over there, and read what the draft changes again.",
+  "not-held": "This page does not hold this session, so it cannot publish its draft. Open the dataset; if this session is still open, take it over there, and read what the draft changes again.",
   withdrawn: "The draft is the same, byte for byte, as a release that was withdrawn, which is never published again. It has to be changed before it can be published, or discarded.",
   "no-change": "The draft is the same as the release it was opened from, so there is nothing to publish.",
   spent: "The publish is not offered: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",

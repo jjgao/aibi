@@ -26,10 +26,11 @@ const NAME = "e2e accept operator";
 const TOLD = {
   opened: "The session is open, and this page holds it. Read the dataset again to go on with it.",
   openOut: "The opening is being sent. Nothing is known of it yet.",
-  openUnknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown, the request may still arrive and open one.",
+  openUnknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
+  openRefused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there, once none is open.",
   openGone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
   openLocked:
-    "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown, the request may still arrive and open one.",
+    "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
   accepted: "The draft holds the proposal now. It is marked accepted when the session is published. Read the queue again to go on.",
   acceptUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
   acceptGone:
@@ -223,6 +224,28 @@ test("an opening from a release that is no longer the latest is refused, and say
   await askOpen(page).click();
   await sendOpen(page).click();
   await expect(fate(page, "Opening").last().getByRole("status")).toHaveText(TOLD.opened);
+  watcher.clean();
+});
+
+test("an opening that a colleague's session comes before is refused: the notice says whose session is open and since when, and tells nobody to take it over or to end it, and the colleague goes on", async ({ page, origin, watcher, request }) => {
+  expectOperator(watcher, origin, [[OPEN, 409]], routes());
+  await atDataset(page, origin);
+  await askOpen(page).click();
+  line.run(["session", "open", DATASET]);
+  line.run(["session", "set", DATASET, "items", "/definition", "--text", `A colleague's ${String(Date.now())}`]);
+  const before = await stateOf(request, origin);
+  await sendOpen(page).click();
+  const notice = fate(page, "Opening");
+  await expect(notice.getByRole("status")).toHaveText(TOLD.openRefused);
+  const told = (await notice.innerText()).replace(/\s+/gu, " ");
+  expect(told).toMatch(new RegExp(`Curation session ${String(before.session?.session)} is open on the dataset, opened by operator:${CLI} at 20\\d\\d-\\d\\d-\\d\\dT[\\d:.]+Z\\. It may be a colleague's, with work in it that is not published\\. No other is opened until it has ended`, "u"));
+  expect(told).not.toMatch(/\btake (?:it|that|the)\b|\bpublish or\b|\bdiscard\b/iu);
+  expect(await stateOf(request, origin)).toEqual(before);
+  // What the notice offers is the dataset, which says who opened the session; the colleague's own command still publishes it.
+  await notice.getByRole("button", { name: "Read the dataset again" }).click();
+  await expect(dataset(page)).toContainText(`opened by operator:${CLI}`);
+  line.run(["session", "publish", DATASET]);
+  expect((await stateOf(request, origin)).session).toBeNull();
   watcher.clean();
 });
 

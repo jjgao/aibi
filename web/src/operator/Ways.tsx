@@ -28,7 +28,7 @@ export const WAITS = "Imports into this dataset and withdrawals of its releases 
 
 /** The words around them: fixed. */
 export const WORDS = {
-  change: "To change the draft in any other way, take the session over from the command line:",
+  change: "To change the draft in any other way, use the command line:",
   discard: "To discard the draft, use the command line:",
   publish: "To publish the draft, use the command line:",
   list: "To read all of it, use the command line:",

@@ -13,7 +13,8 @@
  * Of a publish the notice names the manifest that its release has if it is made, by which a person can tell from the
  * dataset whether it was, and once it is done what the server says it published (`Released.tsx`, D479). Of a write of a
  * session of which nothing is known it gives the session's number: another can be open by then, and is never to be taken
- * over because of the notice (`tests/unit/fate-orders.test.ts` holds each notice to every order of events).
+ * over because of the notice (`tests/unit/fate-orders.test.ts` holds each notice to every order of events). The words of a
+ * refusal say whose session is open, and since when, where one is why (`Store.whose`): they too send nobody to it.
  * A fate is a group named by its heading, which is its legend. The heading takes the focus as the write
  * goes out, and its one line (`role="status"`, the same node throughout) says each change after it.
  */
@@ -48,11 +49,11 @@ export const TOLD = {
     out: "The opening is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this opening yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the opening then, and the dataset has to be read again after unlocking.",
     done: "The session is open, and this page holds it. Read the dataset again to go on with it.",
-    refused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there.",
+    refused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there, once none is open.",
     gone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
     "not-made": "No session was opened: the server refused this page's request before it did anything. To try again, read the dataset again and open a session from there.",
     unknown:
-      "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown, the request may still arrive and open one.",
+      "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
   },
   accept: {
     out: "The accept is being sent. Nothing is known of it yet.",
@@ -89,10 +90,10 @@ export const TOLD = {
     out: "The take-over is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this take-over yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.",
     done: "This page took over the session. Read the dataset again to go on with it.",
-    refused: "The server refused this take-over, so it was not made. To try again, read the dataset again and take the session over from there.",
+    refused: "The server refused this take-over, so it was not made. To try again, read the dataset again. If the session with the number below is still open there, it can be taken over from there. Another session can be open there: this notice is no reason to take that one over.",
     gone: "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. Read the dataset again.",
     "not-made":
-      "The take-over was not made: the server refused this page's request before it did anything. To try again, read the dataset again and take the session over from there.",
+      "The take-over was not made: the server refused this page's request before it did anything. To try again, read the dataset again. If the session with the number below is still open there, it can be taken over from there. Another session can be open there: this notice is no reason to take that one over.",
     unknown:
       "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
   },
@@ -133,7 +134,7 @@ export const WITHDRAWN =
   "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server stays there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
 
 /** What is said besides of an import refused since the dataset was busy, where an import of this page's may be why. */
-export const OWN = "What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
+export const OWN = "If the server names no open session above, what holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
 
 /** The other fixed words. */
 export const WORDS = {
@@ -220,7 +221,7 @@ function Told({
           {WORDS.manifest} <Lined value={fate.draft} whole />
         </p>
       ) : null}
-      {"session" in fate && state.kind === "unknown" ? (
+      {"session" in fate && (state.kind === "unknown" || (fate.operation === "take_over" && (state.kind === "refused" || state.kind === "not-made"))) ? (
         <p>
           {WORDS.session} <Num value={fate.session} />
         </p>

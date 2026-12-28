@@ -30,7 +30,7 @@ const TOLD = {
   unknown:
     "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it. Read the dataset again, and look at its releases first. If a new one with the manifest below is listed there, the draft was published. If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If there is neither that release nor that session, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
   locked:
-    "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again, and look at its releases first, whether or not a session is open. A new one may be this publish's or another operator's: see whether it holds your changes. If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If there is neither a new release nor that session, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
+    "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again, and look at its releases first, whether or not a session is open. A new one may be this publish's or another operator's: if it holds your changes, the draft was published. If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
   large: "The draft's changes are more than this page shows for one confirmation",
 } as const;
 
@@ -386,12 +386,20 @@ test("a double press sends one publish, and its second click presses nothing tha
   await expect(fate(page).getByRole("status")).toHaveText(TOLD.done);
   expect(trail(servers().bundles[bundle], from)).toEqual([`operator:${NAME} take_over`, MADE]);
   await expect(changes(page)).toBeVisible();
-  // The second click of a double, put on each button in turn: none is pressed, and a first click presses it.
+  // Its second press gave no button and no link that came under the pointer the focus, so the next key presses nothing. (On a text
+  // it leaves the focus on nothing, which D479 states.)
+  await expect(page.locator("button:focus, a:focus")).toHaveCount(0);
+  await page.keyboard.press("Space");
+  await expect(changes(page)).toBeVisible();
+  // The second click of a double, put on each button in turn: none is pressed or focused, and a first click presses it.
+  await button(page, "This dataset").focus();
   for (const name of ["Forget the token", "Dismiss this notice", "Read the dataset again"]) {
+    await button(page, name).last().scrollIntoViewIfNeeded();
     const box = await button(page, name).last().boundingBox();
     await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
     await page.mouse.down({ clickCount: 2 });
     await page.mouse.up({ clickCount: 2 });
+    await expect(button(page, "This dataset"), name).toBeFocused();
   }
   await expect(changes(page)).toBeVisible();
   await expect(fate(page)).toBeVisible();

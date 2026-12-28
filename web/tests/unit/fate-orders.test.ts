@@ -5,14 +5,26 @@
  *
  * Each notice is written out here as its sentences, each with when a person takes it to speak of what they see (`when`) and
  * what it has them believe or do; the sentences are the notice, word for word and in its order. What is true comes from the
- * order of events alone: whether the write was made, whether it can still be, and whose session is open.
+ * order of events alone: whether the write was made, whether it can still be, and whose session is open. A sentence that
+ * says only that something may be so is right where it is so in some order that the person cannot tell from this one; and
+ * every order ends in more than "nothing is known": the write was made, can still be, or can no longer be.
+ *
+ * The notice of a write that was refused holds the server's own words too, which are its own (`session-refusals.json`, written
+ * by `server/tests/core/operator/test_session_refusals.py` from each write sent while another operator's session is open), and
+ * every other sentence of the operator's screens is read from their source: none sends a person to a session but the one that
+ * the write, the reading or the notice is of.
  *
  * Mutants: the open session asked for before the releases; "the session" for the one the write was sent for; a sentence
- * left out, so that an order has no answer; a write that can still arrive said to be over, or one that was made.
+ * left out, so that an order has no answer; a write that can still arrive said to be over, or one that was made; the server's
+ * old words of a refused opening; a take-over told of without its condition.
  */
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { TOLD } from "../../src/operator/Fate";
+import { OWN, TOLD } from "../../src/operator/Fate";
 import { TOLD as LOCKED } from "../../src/operator/LockedFate";
 
 const EVENTS = ["made", "not arrived", "running"] as const;
@@ -52,7 +64,6 @@ interface Sentence {
 const same = ({ session }: World): boolean => session === "the same";
 const other = ({ session }: World): boolean => session === "another's";
 const over = ({ session }: World): boolean => session !== "the same";
-const none = ({ session }: World): boolean => session === "none";
 
 const known = (...texts: readonly string[]): readonly Sentence[] => texts.map((text) => ({ text, says: "nothing is known" }));
 const LEAVE: Sentence = { text: "Another session can be open there: this notice is no reason to take that one over.", says: "leave the other session", when: other };
@@ -64,7 +75,7 @@ const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
     { text: "Read the dataset again.", says: "read the dataset" },
     { text: "A session shown there under your name may be the one: take it over to go on.", says: "take the session over", when: same },
     { text: "One opened under another name is another operator's: this notice is no reason to take it over.", says: "leave the other session", when: other },
-    { text: "If none is shown, the request may still arrive and open one.", says: "it may still be made", when: none },
+    { text: "If none is shown under your name, the request may still arrive and open one.", says: "it may still be made", when: over },
   ],
   accept: [
     ...known("Nothing is known of this."),
@@ -104,10 +115,10 @@ const locked: Readonly<Record<Operation, readonly Sentence[]>> = {
   open: unlocked.open.slice(2),
   accept: [{ text: "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.", says: "take the session over", when: same }, ...unlocked.accept.slice(3)],
   publish: [
-    { text: "A new one may be this publish's or another operator's: see whether it holds your changes.", says: "it may have been made", when: ({ release }) => release !== "none" },
+    { text: "A new one may be this publish's or another operator's: if it holds your changes, the draft was published.", says: "it was made", when: ({ release }) => release === "its own" },
     { text: "If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.", says: "take the session over", when: (world) => world.release === "none" && same(world) },
     { text: "If the server says that the dataset is busy, the publish may be running: read the dataset again.", says: "read the dataset" },
-    { text: "If there is neither a new release nor that session, the publish was not made, and can no longer be.", says: "it can no longer be made", when: (world) => world.release === "none" && over(world) },
+    { text: "If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be.", says: "it can no longer be made", when: (world) => world.release !== "its own" && over(world) },
     LEAVE,
   ],
   take_over: [{ text: "If the session you took over is still open there, take it over again before you go on.", says: "take the session over", when: same }, ...unlocked.take_over.slice(3)],
@@ -162,9 +173,16 @@ function possible(operation: Operation, { event, session, release }: World): boo
 const worlds = (operation: Operation): readonly World[] =>
   EVENTS.flatMap((event) => SESSIONS.flatMap((session) => RELEASES.map((release) => ({ event, session, release })))).filter((world) => possible(operation, world));
 
+/** Whether the write can still be made: an opening whenever no session is open, as it is again once another's has ended, and
+ * any other while its own session is open. */
+const arrives = (operation: Operation, { event, session }: World): boolean => event !== "made" && (operation === "open" || session === "the same");
+
+/** Whether something is so in some order that looks to the person as this one does. */
+const mayBe = (operation: Operation, world: World, so: (other: World) => boolean): boolean =>
+  worlds(operation).some((one) => one.session === world.session && one.release === world.release && so(one));
+
 /** Whether what a sentence has a person believe or do is right in a world. */
 function right(says: Says, operation: Operation, world: World): boolean {
-  const arrives = world.event !== "made" && (operation === "open" ? world.session === "none" : world.session === "the same");
   switch (says) {
     case "take the session over":
       return world.session === "the same";
@@ -174,18 +192,24 @@ function right(says: Says, operation: Operation, world: World): boolean {
       return world.event === "made";
     case "it can no longer be made":
       // Of an accept, whether it was made is another question, which the queue answers.
-      return !arrives && (operation === "accept" || world.event !== "made");
+      return !arrives(operation, world) && (operation === "accept" || world.event !== "made");
     case "its session has ended":
       return world.session !== "the same";
-    // None of these says more than that it may be: right of orders that the person cannot tell apart.
+    case "it may have been made":
+      return mayBe(operation, world, ({ event }) => event === "made");
+    case "it may still be made":
+      return mayBe(operation, world, (one) => arrives(operation, one));
+    // What is said of every order, before the person has looked.
     case "nothing is known":
     case "read the dataset":
-    case "it may have been made":
-    case "it may still be made":
     case "it was made before the lock":
       return true;
   }
 }
+
+/** What an order can end in: the write was made, can still be made, or can no longer be, as it can't once its session has ended
+ * or, as the notice says with it, once that is taken over. */
+const ENDINGS: readonly Says[] = ["it was made", "it may still be made", "it can no longer be made", "its session has ended", "take the session over"];
 
 const OPERATIONS = Object.keys(unlocked) as Operation[];
 const joined = (sentences: readonly Sentence[]): string => sentences.map(({ text }) => text).join(" ");
@@ -195,7 +219,7 @@ function wrong(operation: Operation, notice: readonly Sentence[]): string[] {
   return worlds(operation).flatMap((world) => {
     const at = `${operation}: ${world.event}, session ${world.session}, release ${world.release}`;
     const spoken = notice.filter(({ when }) => when?.(world) === true);
-    return [...spoken.filter(({ says }) => !right(says, operation, world)).map(({ says }) => `${at}: ${says}`), ...(spoken.length === 0 ? [`${at}: no answer`] : [])];
+    return [...spoken.filter(({ says }) => !right(says, operation, world)).map(({ says }) => `${at}: ${says}`), ...(spoken.some(({ says }) => ENDINGS.includes(says)) ? [] : [`${at}: no answer`])];
   });
 }
 
@@ -238,6 +262,87 @@ describe("what to do about a write of which nothing is known", () => {
     for (const text of [TOLD.publish.unknown, LOCKED.publish.interrupted, LOCKED.publish.unknown]) {
       expect(text.indexOf("look at its releases first")).toBeGreaterThan(0);
       expect(text.indexOf("look at its releases first")).toBeLessThan(text.indexOf("take that one over"));
+    }
+  });
+});
+
+/** The refusals that the server gives each write of a page while another operator's session is open. */
+type Refused = Readonly<Record<string, Readonly<Record<string, { readonly refusals: readonly { readonly message: readonly { readonly text?: string; readonly data?: string }[] }[] }>>>>;
+const REFUSED = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/session-refusals.json"), "utf8")) as Refused;
+
+const TAKES = /\btak(?:e|es|ing) (?:(?:it|that|this|one|the|a|an|open|curation|session) )*over\b|\bcan be taken over\b|\b(?:publish|discard|end) (?:it|that one|the (?:open )?session)\b/i;
+/** What ties such a sentence to a session: the one the write, the reading or the notice is of, and that it is still open. */
+const TIED = /^If (?:this|that) session is still open|[;,] if (?:this|that) session is still open|[;:] if this session is still open|^If the session (?:with the number below|you \w+(?: \w+)*) is still open|^If there is none, and the session (?:with the number below|you published from) is still open|^A session shown there under your name|: to go on with that session, take it over (?:again )?if it is still open/;
+const AGAINST = /this notice is no reason to take/;
+
+/** The others that have such words, and why they send nobody anywhere. */
+const KNOWN: Readonly<Record<string, string>> = {
+  "To try again, read the dataset again and what the draft changes, and discard it from there.": "offered there only while this page holds the session",
+  "To try again, read the dataset again and what the draft changes, and publish it from there.": "offered there only while this page holds the session",
+  "If it is no longer open, it has ended, and there is nothing to take over.": "says that nothing is",
+  "Take over the session": "a button beside who opened it, before its confirmation",
+  "Take over this session": "the confirmation's button, below who opened it",
+  "Discard the session and its draft": "a button of the page that holds it",
+  "This page cannot show all of what taking this session over asserts, so it does not offer it.": "says why it is not offered",
+  "This page does not hold this session, so it cannot discard it.": "says why it is not offered",
+  "Whoever holds the session now can no longer change, publish or discard it.": "what a take-over does to them, before its button",
+  "Send the file, import it and publish it": "the button of an import",
+};
+
+const sentences = (text: string): readonly string[] => text.split(/(?<=\.) (?=[A-Z])/);
+/** The sentences of a text that send a person to a session without saying that it is the one this is about. */
+const loose = (text: string): readonly string[] => sentences(text).filter((one) => TAKES.test(one) && !TIED.test(one) && !AGAINST.test(one) && !Object.hasOwn(KNOWN, one));
+
+/** Every string of a module, but its comments. */
+function strings(file: string): readonly string[] {
+  const found: string[] = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      found.push(node.text);
+    }
+    node.forEachChild(walk);
+  };
+  walk(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ESNext, true, ts.ScriptKind.TSX));
+  return found;
+}
+
+describe("whose session a person is sent to", () => {
+  it("the notice of a write that was refused while another's session is open says whose it is and since when, and sends nobody to it", () => {
+    const { import_dataset, reject } = TOLD;
+    const told: Readonly<Record<string, Readonly<Record<"refused" | "gone", string>>>> = { ...TOLD, import_dataset, reject };
+    expect(Object.keys(REFUSED).sort()).toEqual(Object.keys(TOLD).sort());
+    for (const [operation, worlds] of Object.entries(REFUSED)) {
+      expect(Object.keys(worlds).sort(), operation).toEqual(["ended", "none", "taken over"]);
+      for (const [world, { refusals }] of Object.entries(worlds)) {
+        const server = refusals.flatMap(({ message }) => message.map((part) => part.text ?? part.data ?? "")).join("");
+        expect(server, `${operation}, ${world}`).toMatch(/^Curation session \d+ is open on the dataset, opened by operator:(?:Ada Lovelace|Bea Example) at 2026-/);
+        expect(server, `${operation}, ${world}`).toContain("It may be a colleague's, with work in it that is not published.");
+        for (const said of [told[operation]?.refused ?? "none", told[operation]?.gone ?? "none", server, OWN]) {
+          expect(loose(said), `${operation}, ${world}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("no sentence of the operator's screens has a person take a session over, or end one, but the one it is about, while it is open", () => {
+    const root = path.join(import.meta.dirname, "../../src/operator");
+    const files = readdirSync(root).filter((name) => /\.tsx?$/.test(name));
+    expect(files.length).toBeGreaterThan(15);
+    const all = files.flatMap((name) => strings(path.join(root, name)));
+    expect(all.flatMap((text) => loose(text))).toEqual([]);
+    const said = new Set(all.flatMap((text) => sentences(text)));
+    expect(Object.keys(KNOWN).filter((known) => !said.has(known))).toEqual([]);
+  });
+
+  it("the words that did are met", () => {
+    for (const old of [
+      "A curation session is open on the dataset: take it over, publish or discard it",
+      "Curation session 3 is open on the dataset; publish or discard it first",
+      "To accept a proposal, take the open session over first, on this dataset's own page.",
+      "Read the dataset again, and take the session over from there.",
+      "Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
+    ]) {
+      expect(loose(old), old).toHaveLength(1);
     }
   });
 });

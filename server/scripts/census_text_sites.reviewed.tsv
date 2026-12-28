@@ -243,7 +243,7 @@ core/store/sources.py	parse_text	text	skipped	a number, a literal sentence, or a
 core/store/sources.py	parse_text	text	skipped + reader.line_num	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/store.py	Store._whole	StoreRefused	missing[0]	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/store.py	Store.exclusive	StoreRefused	running	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
-core/store/store.py	Store.exclusive	StoreRefused	session.id	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
+core/store/store.py	Store.whose	text	session.id	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/store.py	Store.resolve	StoreRefused	pin	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/tables.py	build_table	text	len(layout)	a number (a length)
 core/store/tables.py	build_table	text	len(parsed.names)	a number (a length)

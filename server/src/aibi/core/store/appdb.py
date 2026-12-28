@@ -727,6 +727,7 @@ class Session:
     open: bool
     handle_hash: str = field(default="", repr=False)
     opened_by: str = ""
+    opened_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -943,15 +944,25 @@ class AppDB:
     def sessions(self, dataset: str) -> list[Session]:
         with self.lock:
             rows = self.connection.execute(
-                "SELECT id, dataset, base, draft, ended_at IS NULL, handle_hash, opened_by"
-                " FROM sessions WHERE dataset = ? ORDER BY id",
+                "SELECT id, dataset, base, draft, ended_at IS NULL, handle_hash, opened_by,"
+                " opened_at FROM sessions WHERE dataset = ? ORDER BY id",
                 (dataset,),
             ).fetchall()
-        return [Session(int(r[0]), r[1], r[2], r[3], bool(r[4]), r[5], r[6]) for r in rows]
+        return [Session(int(r[0]), r[1], r[2], r[3], bool(r[4]), *r[5:8]) for r in rows]
 
     def open_session_of(self, dataset: str) -> Session | None:
         """The dataset's open session, if any."""
         return next((session for session in self.sessions(dataset) if session.open), None)
+
+    def last_take_over(self, session: Session) -> tuple[str, str] | None:
+        """Who took the session over last, and when; ``None`` if nobody has."""
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT actor, at FROM audit WHERE dataset = ? AND session = ?"
+                " AND action = 'take_over' ORDER BY id DESC LIMIT 1",
+                (session.dataset, session.id),
+            ).fetchone()
+        return None if row is None else (str(row[0]), str(row[1]))
 
     def set_handle(self, db: sqlite3.Connection, session: int, handle_hash: str) -> None:
         db.execute(
