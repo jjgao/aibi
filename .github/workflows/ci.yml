@@ -518,14 +518,55 @@ jobs:
           OUTCOMES: "Mutation tests, shard ${{ matrix.shard }}=${{ steps.mutation.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
-  web:
-    name: Web checks
+  webstatic:
+    name: Web static checks
     # The web package (D418, D419): its licences and advisories, the generated API types against
-    # the checked-in OpenAPI document, types, lint and tests. What runs the built bundles is
-    # the bundles job's, side by side: in one job they took 17 to 27 minutes of its 30 on 2026-12-26,
-    # `npm test` alone 13 to 18, and ran over it once (D340).
+    # the checked-in OpenAPI document, types and lint, once, beside the tests: about two and a half
+    # minutes on CI on 2026-12-28, npm ci a minute of it. Nothing here starts the server.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
+      - name: Licences, from the committed lockfile
+        run: npm run licenses
+      - name: Advisories in the runtime closure
+        run: npm audit --omit=dev --audit-level=high
+      - name: The generated API types are those of schemas/openapi.json, and SPEC's Appendix C is the display table's (D427)
+        run: npm run generate:check
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+
+  webtests:
+    name: Web tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+    # `npm test`, both of vitest's projects, in three shards of whole files: vitest orders the files
+    # by the SHA-1 of their paths and gives each shard its third by count, so each file runs in
+    # exactly one. As a step of the one web job it took 22 and 23 minutes of that job's 30 in two slow
+    # runs on CI on 2026-12-28. By the files' times of one of those runs the shards hold 41, 21
+    # and 37 per cent of 2,940 s,
+    # the first with tests/gates/display.test.ts (332 s), so about 10 minutes for the longest at
+    # that runner's pace; the step has 20 minutes and the job 25 (D340). The tests of check-bundle
+    # run the server's real loader (`uv run aibi-server check`), and the files of a shard move as
+    # files are added, so each shard installs Python and the server.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: web
@@ -543,25 +584,41 @@ jobs:
           version: "0.12.18"
           enable-cache: true
           cache-dependency-glob: server/uv.lock
-      - name: Install Python and the server, which check-bundle and the matrix run
+      - name: Install Python and the server, which check-bundle's tests run
         working-directory: server
         run: |
           uv python install
           uv sync --locked
       - name: Install dependencies (no install scripts)
         run: npm ci --ignore-scripts
-      - name: Licences, from the committed lockfile
-        run: npm run licenses
-      - name: Advisories in the runtime closure
-        run: npm audit --omit=dev --audit-level=high
-      - name: The generated API types are those of schemas/openapi.json, and SPEC's Appendix C is the display table's (D427)
-        run: npm run generate:check
-      - name: Type check
-        run: npm run typecheck
-      - name: Lint
-        run: npm run lint
       - name: Unit and build tests
-        run: npm test
+        id: vitest
+        timeout-minutes: 20
+        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  web:
+    name: Web checks
+    # One check for the web package's static checks and its tests' shards, under the name the
+    # single job had: it runs whatever they did (a failed job would otherwise skip it, and a
+    # skipped check passes) and fails unless each of them succeeded; tests/core/test_ci.py holds it
+    # to that. What runs the built bundles is the bundles job's, side by side.
+    needs: [webstatic, webtests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every web check succeeded
+        env:
+          WEBSTATIC: ${{ needs.webstatic.result }}
+          WEBTESTS: ${{ needs.webtests.result }}
+        # As Server checks' step (D334): it fails, with an annotation naming each job's result,
+        # unless both succeeded, with or without the shell's -e. The results are GitHub's own words.
+        run: |
+          echo "webstatic: ${WEBSTATIC}; webtests: ${WEBTESTS}"
+          test "${WEBSTATIC}" = success && test "${WEBTESTS}" = success || {
+            echo "::error title=Web checks::webstatic ${WEBSTATIC}; webtests ${WEBTESTS}"
+            exit 1
+          }
 
   bundles:
     name: Web bundles

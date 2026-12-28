@@ -10,7 +10,7 @@
  * read it through `readTable`, and so does the generator.
  *
  * `npm run generate` writes the appendix between its two markers in SPEC.md; `npm run
- * generate:check` (CI's `web` job) fails, writing nothing, while SPEC.md's text differs from the
+ * generate:check` (CI's `webstatic` job) fails, writing nothing, while SPEC.md's text differs from the
  * table's rendering. **Ids are pinned in a file of their own** (`scripts/display-ids.json`: every id
  * the table ever held, rows and retired alike), and both modes fail while the file and the table
  * disagree: a row that is in the file and is neither a row nor in `RETIRED` (with a reason that is
