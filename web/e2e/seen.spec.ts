@@ -12,7 +12,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { type Hostile, hostile, ruled } from "./marks";
-import { expectOperator, injected, listings, PATHS } from "./operator-kit";
+import { expectOperator, injected, listings, PATHS, SCREENED } from "./operator-kit";
 import { type Entry, seenLayers, seenProblems, taken, takenAway } from "./seen";
 
 /** Rules whose every declaration is one that any selector may have, and which change the visible form's own
@@ -85,7 +85,7 @@ async function missedBy(page: Page, screen: Locator, rule: string, layers: reado
   return layers.filter((layer) => found[layer].length === 0).map((layer) => `${layer}: ${rule}`);
 }
 
-for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as const) {
+for (const read of SCREENED) {
   test(`the screen of ${read} shows every word its DOM holds, at its size, in its colour and in its place`, async ({ page, context, origin, watcher }) => {
     expectOperator(watcher, origin, [], Object.values(PATHS));
     listings(watcher, context);
@@ -98,8 +98,8 @@ for (const read of ["datasets", "dataset_state", "queue", "session_changes"] as 
     expect(await seenProblems(screen, ENTRY)).toEqual([]);
     const missed: string[] = [];
     for (const rule of HIDING) {
-      // A rule of the queue's parts alone hides nothing of the other screens.
-      if (read !== "queue" && rule.startsWith(".token")) {
+      // A rule of the queue's parts alone hides nothing of the other screens; a list of descriptors holds no status.
+      if ((read !== "queue" && rule.startsWith(".token")) || (read === "session_descriptors" && rule.startsWith(".curation .status"))) {
         continue;
       }
       missed.push(...(await missedBy(page, screen, rule, ["declared", "laid"])));

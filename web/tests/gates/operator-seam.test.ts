@@ -5,7 +5,7 @@
  *
  * (a) **`src/api/reads.ts` is held exactly.** Its run-time exports are a reviewed list, each function
  *     by its exact signature, as it is written (the boxed types it names are held by the conformance of
- *     (c)); it names the client only as the callee of a call of one of the six reads, so no export, however it is
+ *     (c)); it names the client only as the callee of a call of one of the eight reads, so no export, however it is
  *     written, hands the client on or calls a method that writes. The allowed members are a list of
  *     what reads, so a method added to the client is refused here until someone adds it. At run time
  *     each exported read is called and sends a `GET`, and nothing else (`tests/unit/reads.test.ts`).
@@ -45,12 +45,14 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readQueue: '(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"queue">>>',
   readQueueAt: '(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"queue">>>',
   readChanges: '(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>>',
+  readDescriptors: '(session: OpenSession, before: HeldList | null): Promise<ReadOutcome<ReadAnswer<"session_descriptors">>>',
+  readDescriptor: '(session: OpenSession, listed: HeldDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
   readPreview: '(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>>',
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's members the seam may call: the six reads (D462, D465, D467). */
-const READING = ["changes", "dataset", "datasets", "preview", "queue", "queueAt"];
+/** The client's members the seam may call: the eight reads (D462, D465, D467, D480). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt"];
 
 /** The client's members the shell may call: to unlock and to forget, and to know which (D462). */
 const SHELL_CALLS = ["forget", "subscribe", "unlock", "view"];
@@ -245,7 +247,7 @@ const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "subscr
 /** The client's methods that write and that no screen reaches yet, by the part that gives each one its
  * screen (D464): until then none is called from `src/` but by the harness. */
 const WAITING: Readonly<Record<string, string>> = {
-  change: "M5.5-act-b4",
+  change: "M5.5-act-b4b",
   withdraw: "M5.5-act-c2",
 };
 
@@ -353,8 +355,10 @@ describe("(c) the operator's table (D462)", () => {
       ["queue", "/operator/datasets/{dataset}/queue"],
       ["session_changes", "/operator/datasets/{dataset}/session/changes"],
       ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
+      ["session_descriptors", "/operator/datasets/{dataset}/session/descriptors"],
+      ["session_descriptor", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"],
     ]);
-    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview" });
+    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
     // The writes (D464, D465, D467, D473, D479): each a POST, with the one status whose body says it was done. An opening
     // and a take-over are not among them: their answer holds the handle, so no walk boxes it (`verdict.ts`).
@@ -379,7 +383,7 @@ describe("(c) the operator's table (D462)", () => {
     // Every enum of the table, wherever it stands, and every const, is a vocabulary of the same words, and there is no other.
     const enums = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"enum","v":(\[[^\]]*\])/gu)].map(([, words]) => words);
     const consts = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"const","v":("[^"]*")/gu)].map(([, word]) => `[${String(word)}]`);
-    expect([enums.length, consts.length]).toEqual([11, 1]);
+    expect([enums.length, consts.length]).toEqual([13, 1]);
     expect(Object.values(table.OPERATOR_VOCABULARIES).map((words) => JSON.stringify(words)).sort()).toEqual([...enums, ...consts].sort());
   });
 
@@ -393,7 +397,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(35);
+    expect(COMPONENTS).toHaveLength(39);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -406,7 +410,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(33);
+    expect(own).toHaveLength(37);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

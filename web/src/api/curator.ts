@@ -108,7 +108,7 @@
  * `done` and a publish's (D479) give besides the release it published, boxed by the walk; an upload's its answer's node (D473).
  * Each sends its node once at most in an era (`spent`): one more attempt needs a node of a later read. The
  * other writes keep `Outcome`, and no screen reaches them until the PR that shows what they do gives them
- * this one (D464's split of M5.5-act): `change` with M5.5-act-b4,
+ * this one (D464's split of M5.5-act): `change` with M5.5-act-b4b,
  * `withdraw` with M5.5-act-c2 (`tests/gates/operator-seam.test.ts` holds the list).
  *
  * **The operator's name** is held as it was typed too, to be shown before a write that records it
@@ -119,7 +119,7 @@ import { type Carried, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM,
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
-import { askedAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, sameId, uploadAt } from "./provenance";
+import { askedAt, descriptorAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, sameId, uploadAt } from "./provenance";
 import type { OperationId, Route } from "./route";
 import { idOfAddress, kindOf, type Whole, wholeName } from "./text";
 import { type Hold, holdOf, type Published, publishedOf, type Released, releasedOf, UNKNOWN, type Verdict, verdictOf, type Written } from "./verdict";
@@ -160,8 +160,9 @@ export type LockReason = "start" | "forgotten" | "idle" | "token" | "failures" |
 export type Invalid = "token" | "name" | "dataset" | "manifest" | "edits" | "session" | "busy" | "node" | "origin" | "stale" | "member" | "id";
 
 /** Why the outcome of a request is not known: `client.ts`'s `Unknown`; `stale`, its answer came in a later
- * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477). */
-export type Lost = Unknown | "stale" | "repeated";
+ * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477); `session`, its answer
+ * is of another curation session than the one it was asked of (D480). */
+export type Lost = Unknown | "stale" | "repeated" | "session";
 
 /** What the client refuses of an import before it sends anything (D473): `dataset`, an id not in its form;
  * `extension`, a file whose name ends in no format the server reads; `empty`, one of no bytes; `original`, `label`:
@@ -222,7 +223,7 @@ export type Unlocked =
 
 /** The edits a browser's change carries: those with no number in them (D423). `set` and `put`
  * carry a JSON value (`DescriptorJson`, which can hold a number taken back from a response) and
- * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4's and -b5's plans (D462, D464), and an accept
+ * `accept` a proposal's id: `set` and `put` wait for M5.5-act-b4t's and -b5's plans (D462, D464), and an accept
  * goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
 export type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | Schemas["RemoveDescriptor"];
 
@@ -642,6 +643,11 @@ export interface Curator {
   /** Read what the open session's draft changes (D463), its first page: `session` is the `session` node of a
    * dataset state this client read. */
   readonly changes: (session: JsonOut) => Promise<Outcome>;
+  /** Read which descriptors the open session's draft holds (D471, D480): the first part of the list, or the one after
+   * `before`, a part this client read; `session` as `changes` takes it. */
+  readonly descriptors: (session: JsonOut, before: JsonOut) => Promise<Outcome>;
+  /** Read one of them, whole (D471, D480): `listed` is an element of the `descriptors` of a part this client read. */
+  readonly descriptor: (session: JsonOut, listed: JsonOut) => Promise<Outcome>;
   /** End the session this client holds, publishing nothing (D465): `listing` is a listing of its draft's
    * changes this client read (`changes`), once in an era. */
   readonly discard: (listing: JsonOut) => Promise<WriteOutcome>;
@@ -1019,9 +1025,22 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     return { kind: "ending", dataset, node, settle, body: { handle: hold.handle, expected: hold.draft, state } } as const;
   }
 
-  async function read(make: () => Route): Promise<Outcome> {
+  /** A read; an answer that names another of the `asked` members than was asked for is not that read's, and nothing of it
+   * is given (one that names none is no answer of its shape, which the walk says). */
+  async function read(make: () => Route, asked: Readonly<Record<string, string>> = {}, of: JsonOut = null): Promise<Outcome> {
+    const other = (body: JsonOut): boolean => Object.entries(asked).some(([name, value]) => (member(body, name) ?? value) !== value);
+    // Two sessions can have one draft: one that has changed nothing has its base's.
+    const elsewhere = (body: JsonOut): boolean => {
+      const asking = member(of, "session");
+      return asking !== undefined && !sameId(member(body, "session") ?? asking, asking);
+    };
     const route = routed(make);
-    return route === null ? { kind: "invalid", what: "dataset" } : perform(route, outcomes(asIs));
+    return route === null
+      ? { kind: "invalid", what: "dataset" }
+      : perform(
+          route,
+          outcomes((outcome) => (outcome.kind !== "answer" ? outcome : other(outcome.body) ? { kind: "unknown", reason: "undecodable" } : elsewhere(outcome.body) ? { kind: "unknown", reason: "session" } : outcome)),
+        );
   }
 
   /** The commit of an answer to a change: its draft becomes the session's. */
@@ -1157,7 +1176,39 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     },
     async changes(session) {
       const found = digestAt(session, "query:draft", era);
-      return typeof found === "string" ? { kind: "invalid", what: found } : read(() => routes.session_changes({ dataset: found.dataset }, { draft: found.digest }));
+      return typeof found === "string" ? { kind: "invalid", what: found } : read(() => routes.session_changes({ dataset: found.dataset }, { draft: found.digest }), { dataset: found.dataset, draft: found.digest }, found.node);
+    },
+    async descriptors(session, before) {
+      const found = digestAt(session, "query:draft", era);
+      if (typeof found === "string") {
+        return { kind: "invalid", what: found };
+      }
+      const after = before === null ? null : descriptorAt(before, "query:after", era);
+      if (typeof after === "string") {
+        return { kind: "invalid", what: after };
+      }
+      const { dataset, digest: draft } = found;
+      if (after !== null && after.dataset !== dataset) {
+        return { kind: "invalid", what: "origin" };
+      }
+      const query = after === null ? { draft } : { draft, after: after.descriptor };
+      return read(() => routes.session_descriptors({ dataset }, query), { dataset, draft }, found.node);
+    },
+    async descriptor(session, listed) {
+      const found = digestAt(session, "query:draft", era);
+      if (typeof found === "string") {
+        return { kind: "invalid", what: found };
+      }
+      const named = descriptorAt(listed, "path:descriptor", era);
+      if (typeof named === "string") {
+        return { kind: "invalid", what: named };
+      }
+      const { dataset, digest: draft } = found;
+      const { descriptor } = named;
+      if (named.dataset !== dataset) {
+        return { kind: "invalid", what: "origin" };
+      }
+      return read(() => routes.session_descriptor({ dataset, descriptor }, { draft }), { dataset, draft, descriptor }, found.node);
     },
     async discard(listing) {
       const end = ending(listing);

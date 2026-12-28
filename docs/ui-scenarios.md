@@ -72,8 +72,8 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S34 | settings.spec.ts: view preference (chart/table) toggles and persists | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no such setting | none | | | |
 | S35 | spreadsheet-import.spec.ts: sheet preview | out | none | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | no preview: each non-empty sheet becomes a table at import | none | | | |
 | S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5-import-new | R88 | |
-| S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5-act-b4, M5.5-act-c1 | R87c, R102 | |
-| S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5-act-b4, M5.5-act-c1 | R87c, R102 | |
+| S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5-act-b4b, M5.5-act-c1 | R87c, R102 | |
+| S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5-act-b4b, M5.5-act-c1 | R87c, R102 | |
 | S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5-act-b5, M5.5-act-c1 | R87d, R102 | |
 | S40 | table-management.spec.ts: delete table | adapted | D239, D245 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5-import-again | R88a | |
 

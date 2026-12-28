@@ -274,6 +274,7 @@ describe("the internals are named where they belong alone", () => {
     ["provenance.ts", "digestAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "askedAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "uploadAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "descriptorAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "extensionOf", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/writes.ts"]],
     ["verdict.ts", "publishedOf", ["src/api/curator.ts", "src/api/verdict.ts"]],
     ["text.tsx", "chosenText", ["src/api/text.tsx", "src/api/writes.ts"]],
@@ -672,7 +673,7 @@ describe("src/api/index.ts", () => {
     ],
     listsAll: [
       "(listing: DraftListing): boolean",
-      "whether a page of a draft's changes is all of them (D465): a boolean of the server's own count, which is shown, and of how many changes the page lists beside it; it takes the listing whole, never a number given apart",
+      "whether a page of a draft's changes, or of the descriptors it holds, is all of them (D465, D480): a boolean of the server's own count, which is shown, and of how many the page lists beside it; it takes the listing whole, never a number given apart",
     ],
     shownWhole: [
       "(whole: WholeValue): WholeShown",
@@ -855,7 +856,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["Edit", "IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(25);
+    expect(walked.members).toBe(27);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -962,7 +963,7 @@ const TEXT_PINS: Readonly<Record<string, readonly [string, string]>> = {
     "({ listing }: { readonly listing: DraftPage; }): ReactElement<unknown, string | JSXElementConstructor<any>>",
     "how many of a draft's changes one page of the server's answer lists (D465), as an element (a NUMBER_PINS row too): a count, never a text of a change",
   ],
-  listsAll: ["(listing: DraftListing): boolean", "whether a page of a draft's changes is all of them (D465; a NUMBER_PINS row too): a boolean, and it reads no text of a change"],
+  listsAll: ["(listing: DraftListing): boolean", "whether a page of a draft's changes, or of the descriptors it holds, is all of them (D465, D480; a NUMBER_PINS row too): a boolean, and it reads no text of either"],
   shownWhole: [
     "(whole: WholeValue): WholeShown",
     "what a whole value holds (D464), src/layout/'s alone by lint: the boxes the server sent, for Whole.tsx to show uncut (a NUMBER_PINS row too)",
@@ -997,7 +998,7 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
   ...Object.fromEntries<string>(
-    ["change", "changes", "dataset", "datasets", "preview", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+    ["change", "changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
       // The six writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467, D479): their refusals are boxed.
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],

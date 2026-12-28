@@ -7,7 +7,7 @@
  * `aibi status` stands before it, and the way says to go on only while the session it is of, by its number, is still the one
  * open (D479). Every text of these screens that sends a person to a curation session's commands takes them
  * from here; `e2e/session.spec.ts` and `e2e/accept.spec.ts` run each sentence's commands, in order, against the
- * real server.
+ * real server. `Whole` is the one that takes no session: how a descriptor of the draft is read whole.
  */
 import type { ReactElement } from "react";
 
@@ -43,6 +43,28 @@ export const WORDS = {
   shown: "The third lists what the accept would change, and ends with the last as it is to be given; one too large for the server to list is too large for the command line too.",
   ends: "The take-over ends this page's hold.",
 } as const;
+
+/** The command that prints a descriptor of a dataset's draft whole, before and after the two ids: fixed. */
+export const CLI_SHOW = ["aibi show", "--release draft"] as const;
+
+/** Its words: fixed. */
+export const WHOLE = {
+  before: "A long value is cut here, and marked where it is. To read each value whole, use the command line:",
+  after: "It leaves out the tombstones.",
+} as const;
+
+/** Where the whole of a descriptor's values can be read. */
+export function Whole({ dataset, descriptor }: { readonly dataset: ServerText; readonly descriptor: ServerText }): ReactElement {
+  return (
+    <p className="way">
+      {WHOLE.before}{" "}
+      <span className="command">
+        {CLI_SHOW[0]} <Lined value={dataset} whole /> <Lined value={descriptor} whole /> {CLI_SHOW[1]}
+      </span>
+      . {WHOLE.after}
+    </p>
+  );
+}
 
 /** One command. */
 function Command({ way, at, dataset }: { readonly way: keyof typeof CLI_WAYS; readonly at: 0 | 1 | 2 | 3; readonly dataset: ServerText | null }): ReactElement | null {

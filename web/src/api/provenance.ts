@@ -31,8 +31,8 @@
  * path, in the caller's era, from the member the feed names: an id, or where the next page starts,
  * never a count of data. `idAt` takes a position's name (`FeedName`) and looks its feed up in
  * `FEEDS`, which is frozen, so no caller names the member read. `digestAt` does the same for `TEXT_FEEDS`, and
- * `uploadAt` for the one name of an upload (`UPLOAD_FEEDS`, D473).
- * `curator.ts`'s flows are the only importers of either, and each is given a
+ * `uploadAt` for the one name of an upload (`UPLOAD_FEEDS`, D473), and `descriptorAt` for a descriptor's id
+ * (`DESCRIPTOR_FEEDS`, D480). `curator.ts`'s flows are the only importers of any of them, and each is given a
  * decoded node and nothing else. `sameId` compares two boxes' ids and gives a boolean
  * (`curator.ts`'s and `verdict.ts`'s, D464, D465); `latestOf` gives a state's node of its latest release, and
  * no text of it (`curator.ts`'s and `writes.ts`'s, D467); `askedAt` gives what a node's request was of and when it
@@ -104,6 +104,21 @@ export const UPLOAD_FEEDS = Object.freeze({
  * read as. */
 export const UPLOAD_FORM = Object.freeze(/^[0-9a-f]{64}\.(?:csv|tsv|txt|xlsx|xlsm|ods|parquet|zip)$/u);
 
+/** The feeds of a descriptor's id (D480), from the list of what a draft holds alone: which of them is asked for, from the
+ * element that names it, and which part of the list follows, from the part before. It is neither a digest nor a number, so
+ * it has a table and a grammar of its own, held to the document (`request-half.test.ts`), as an upload's name has. */
+export const DESCRIPTOR_FEEDS = Object.freeze({
+  "path:descriptor": Object.freeze({ operation: "session_descriptors", path: "descriptors[]", read: "descriptor" }),
+  "query:after": Object.freeze({ operation: "session_descriptors", path: "", read: "next" }),
+} as const satisfies Readonly<Record<string, Feed>>);
+
+/** A descriptor's id (`DescriptorId`): its pattern, what it may not hold, and its longest. */
+export const DESCRIPTOR_FORM = Object.freeze({
+  pattern: Object.freeze(/^(?:[a-z][a-z0-9_]{0,63}(?:\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\.[a-z][a-z0-9_]{0,63}(?:\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$/u),
+  not: "__",
+  longest: 1109,
+});
+
 /** The extension a file is uploaded with: its name's last, in lower case, or `null` where that is none the server
  * reads (`UPLOAD_FORM`, the one list of them). */
 export function extensionOf(name: string): string | null {
@@ -150,13 +165,17 @@ export function nodesAt(root: JsonOut, path: string): JsonRecord[] {
   return current.filter(isRecord);
 }
 
-/** The paths an operation's answer is stamped at, each once: its feeds', of the three tables, and its root; of the
- * list of datasets each element, which feeds nothing; none for any other operation that feeds nothing. */
+/** The paths an operation's answer is stamped at, each once: its feeds', of the four tables, and its root; of the
+ * list of datasets each element, and of one descriptor its root, which feed nothing and are asked whether they are behind
+ * a write; none for any other operation that feeds nothing. */
 export function pathsOf(operation: OperationId): readonly string[] {
   if (operation === "datasets") {
     return ["datasets[]"];
   }
-  const feeds: readonly Feed[] = [...Object.values(FEEDS), ...Object.values(TEXT_FEEDS), ...Object.values(UPLOAD_FEEDS)];
+  if (operation === "session_descriptor") {
+    return [""];
+  }
+  const feeds: readonly Feed[] = [FEEDS, TEXT_FEEDS, UPLOAD_FEEDS, DESCRIPTOR_FEEDS].flatMap((table) => Object.values<Feed>(table));
   const paths = feeds.filter((feed) => feed.operation === operation).map((feed) => feed.path);
   return paths.length === 0 ? [] : [...new Set(["", ...paths])];
 }
@@ -281,6 +300,17 @@ export function uploadAt(node: JsonOut, era: object): { readonly dataset: string
   }
   const { dataset, found } = fed;
   return typeof found === "string" && UPLOAD_FORM.test(found) ? { dataset, upload: found, node: fed.node } : "member";
+}
+
+/** A descriptor's id, from the list that named it, in an era (D480), refused as `idAt` refuses. */
+export function descriptorAt(node: JsonOut, position: keyof typeof DESCRIPTOR_FEEDS, era: object): { readonly dataset: string; readonly descriptor: string; readonly node: JsonRecord } | Refusal {
+  const fed = fedBy(node, DESCRIPTOR_FEEDS[position], era);
+  if (typeof fed === "string") {
+    return fed;
+  }
+  const { dataset, found } = fed;
+  const { pattern, not, longest } = DESCRIPTOR_FORM;
+  return typeof found === "string" && found.length <= longest && pattern.test(found) && !found.includes(not) ? { dataset, descriptor: found, node: fed.node } : "member";
 }
 
 /** The node of a dataset's latest published release in its state, `null` where it has none or the state does not

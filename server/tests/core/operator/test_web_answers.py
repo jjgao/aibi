@@ -2,7 +2,8 @@
 the server's own answers, as the text it wrote, for the reads the browser's four flows take an id
 back from (a dataset's state, its queue, its queue as of a release), the page of a draft's changes
 whose ``next`` M5.5-act takes back (D463), what accepting the second proposal would change of that
-draft (D466), which an accept is sent from, and their look-alikes (the
+draft (D466), which an accept is sent from, the parts of the list of what that draft holds and one
+descriptor of it (D471, D480), and their look-alikes (the
 datasets list, the public ``curation_queue`` tool, a refusal): the web package's tests decode each
 one and hold that every node of every answer is sent back only from its feed (``classes.json``'s
 ``from``). The state is made here, on a server whose clock ticks from a fixed start, so that the
@@ -13,7 +14,7 @@ is written again, so that the client's tests see it in the same change (from ``s
 The state: a dataset ``d`` of sites and visits with two releases, label 1 withdrawn and label 2
 published; three proposals, the first rejected, the third accepted in the open session's draft;
 the session open, its draft changed (so that its ``base`` and ``draft`` differ), whose changes are
-read one item a page, so that the page has a ``next``."""
+read one item a page, so that the page has a ``next``, as are the draft's descriptors."""
 
 import json
 import os
@@ -57,6 +58,7 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
     )
     assert accepted.status_code == 200, accepted.text
     draft = accepted.json()["draft"]
+    held = "/operator/datasets/d/session/descriptors"
     reads = [
         ("dataset_state", "GET", "/operator/datasets/d", None),
         ("queue", "GET", "/operator/datasets/d/queue", None),
@@ -71,6 +73,9 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
             f"/operator/datasets/d/session/proposals/{ids[1]}?draft={draft}",
             None,
         ),
+        ("session_descriptors", "GET", f"{held}?draft={draft}", None),
+        ("session_descriptors", "GET", f"{held}?draft={draft}&after=dataset", None),
+        ("session_descriptor", "GET", f"{held}/sites?draft={draft}", None),
     ]
     # The public tools are served beside the operator router on a server with tool calls: the
     # same store, an application with them.
@@ -126,6 +131,9 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
         ("curation_queue", 200),
         ("session_changes", 200),
         ("accept_preview", 200),
+        ("session_descriptors", 200),
+        ("session_descriptors", 200),
+        ("session_descriptor", 200),
     ]
     state = json.loads(answers[0]["body"])
     assert state["session"]["base"] != state["session"]["draft"]
@@ -148,3 +156,9 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
     assert (shown["session"], shown["draft"]) == (page["session"], page["draft"])
     assert shown["changes"]
     assert shown["no_longer_accepted"], "the third proposal, accepted for the same field"
+    first, second, one = (json.loads(found["body"]) for found in answers[8:])
+    assert [part["next"] for part in (first, second)] == ["dataset", "sites"]
+    assert [part["descriptors"][0]["kind"] for part in (first, second)] == ["dataset", "table"]
+    assert {part["draft"] for part in (first, second, one)} == {page["draft"]}
+    assert one["descriptor"] == second["descriptors"][0]["descriptor"] == "sites"
+    assert any("held" in field and "entry" in field["held"] for field in one["fields"])

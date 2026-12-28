@@ -23,7 +23,7 @@ import { ACTIONS, SAID } from "../../src/operator/Sure";
 import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
 import { bare, HANDLE, holding as holds, press, refusal, reply, said, type Server, server, settle } from "./operator-support";
 import { render } from "./render";
-import { answers, change, digest, holding, type Listing, listingOf, publishedJson, readListing, readState, SESSION, takeOver } from "./session-support";
+import { answers, change, digest, holding, type Listing, listingOf, publishedJson, readListing, readState, SESSION, stateJson, takeOver } from "./session-support";
 
 const PUBLISH = bare("Publish the draft of the dataset orchard…");
 const SAYS = TOLD.publish;
@@ -140,8 +140,10 @@ describe("a publish on the page", () => {
       [{ draft: digest("e") }, "not-held", false],
       [{ session: 4 }, "not-held", false],
     ] as const) {
+      // Another draft, or another session, is the one that is open now.
+      given.state = () => reply(200, why === "not-held" ? stateJson({ session: { ...SESSION, ...over } }) : stateJson());
       given.listing = () => reply(200, JSON.stringify(listingOf(over)));
-      expect(await shownOf(await readListing(state)), why).toBe(bare(NO_PUBLISH[why]) + (way ? WAY : ""));
+      expect(await shownOf(await readListing(await readState())), why).toBe(bare(NO_PUBLISH[why]) + (way ? WAY : ""));
     }
     // Over the bound of a confirmation, which is known once it is prepared: the button stands.
     given.listing = () => reply(200, JSON.stringify(listingOf({ cells: Array.from({ length: 3 }, () => "c".repeat(60_000)) })));

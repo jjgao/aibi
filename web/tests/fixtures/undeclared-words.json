@@ -1,0 +1,6 @@
+{
+  "dataset": "A setting that is not listed is not declared. Without a min_cell_count, a published release hides nothing for a small count, unless the server has a floor of its own. Without an allow_row_ids, row ids are allowed: units' keys and the values of identifier columns may be shown, and used to pick units.",
+  "table": "A setting that is not listed is not declared. A withhold_under_k hides nothing of the table unless it is true and a smallest count applies: the dataset's min_cell_count, a floor of the server's or, for a draft, the min_cell_count of the latest published release.",
+  "column": "A setting that is not listed is not declared. Unless its identifier is true, the column counts as an identifier only where it is in the key of its table, in a relationship, on either side, or in a coverage, as a column that names the parent rows. Where it is in none of these, its values may be shown, as far as the settings of its table and of the dataset let them.",
+  "draft": "This is a draft, not a release: a reader reads it only by asking for the draft."
+}

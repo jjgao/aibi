@@ -306,7 +306,13 @@ describe("the place of an accept", () => {
       [500, "INTERNAL_ERROR"],
     ] as const) {
       given.preview = () => reply(status, refusal(code));
-      await press(shown.container, "Read again");
+      if (shown.container.textContent.includes("Read again")) {
+        await press(shown.container, "Read again");
+      } else {
+        // The last refusal was for good (D480): the way on is the dataset.
+        await press(shown.container, "All datasets");
+        await go(shown);
+      }
       expect([said(shown.container).includes(bare(REFUSED.busy)), said(shown.container).includes(bare(REFUSED.no)), shown.container.textContent.includes(code)], code).toEqual([false, true, true]);
       expect(names(shown.container)).not.toContain(bare(ACTIONS.accept.send));
     }

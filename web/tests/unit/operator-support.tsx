@@ -53,6 +53,9 @@ export const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
 /** What accepting the queue's first proposal into the session's draft would change, as the server answers it (D466). */
 export const PREVIEW = fixture(`/operator/datasets/d/session/proposals/2?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
+/** The first part of the list of what that draft holds, and one descriptor of it, as the server answers them (D471). */
+export const PART = fixture(`/operator/datasets/d/session/descriptors?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
+export const DESCRIPTOR = fixture(`/operator/datasets/d/session/descriptors/sites?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
 /** The session the state shows open, for a test that brings the page to hold it (`holds.ts`). */
 export const OPEN = (JSON.parse(STATE) as { session: { session: number; base: string; draft: string } }).session;
 

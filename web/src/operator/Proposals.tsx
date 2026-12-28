@@ -32,7 +32,7 @@ export const WORDS = {
 } as const;
 
 /** The words of a descriptor's kind. */
-const KINDS = { dataset: "dataset", table: "table", column: "column", relationship: "relationship", coverage: "coverage", endpoint: "endpoint" } as const;
+export const KINDS = { dataset: "dataset", table: "table", column: "column", relationship: "relationship", coverage: "coverage", endpoint: "endpoint" } as const;
 
 /** What an entry is of: its descriptor, with its kind where the entry says it, and the field its
  * pointer names. A pointer that names none is `whole`'s words: shown as a text it would be nothing. */

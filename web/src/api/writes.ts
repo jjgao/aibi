@@ -76,6 +76,8 @@ type Proposal = Queue["proposals"][number];
 type State = ReadAnswer<"dataset_state">;
 type Listing = ReadAnswer<"session_changes">;
 type Preview = ReadAnswer<"accept_preview">;
+/** What a draft holds: a part of the list, or one descriptor (D480). */
+type Holding = ReadAnswer<"session_descriptors"> | ReadAnswer<"session_descriptor">;
 type Change = Listing["changes"][number];
 type Side = NonNullable<Change["before"]>;
 /** What one set of descriptors declares of disclosure and another does (D468): of a preview, or of a listing. */
@@ -971,7 +973,7 @@ export interface Fates {
   readonly subscribe: (listener: () => void) => () => void;
   readonly live: () => readonly Fate[];
   readonly past: () => readonly PastFate[];
-  readonly behind: (answer: Queue | State | Listing | Preview) => boolean;
+  readonly behind: (answer: Queue | State | Listing | Preview | Holding) => boolean;
   readonly held: (shown: OpenSession | Listing | Preview) => boolean;
   readonly imports: () => number;
   readonly dismiss: (id: number) => void;
@@ -1100,7 +1102,7 @@ export const fates: Fates = Object.freeze({
   },
   live: () => live,
   past: () => past,
-  behind: (answer: Queue | State | Listing | Preview) => operator.behind(linkedOf(answer)),
+  behind: (answer: Queue | State | Listing | Preview | Holding) => operator.behind(linkedOf(answer)),
   held: (shown: OpenSession | Listing | Preview) => operator.held(linkedOf(shown)),
   imports: () => imports,
   dismiss(id: number) {

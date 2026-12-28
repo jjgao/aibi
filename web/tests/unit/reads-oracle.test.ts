@@ -100,6 +100,23 @@ const FULL: readonly (readonly [string, unknown])[] = [
       accepted_again: [3],
     },
   ],
+  // What a draft holds (D480), and one descriptor of it.
+  ["DraftDescriptors", { dataset: "d", session: 1, draft: DIGEST, total: 2, descriptors: [{ descriptor: "dataset", kind: "dataset", label: "D" }], next: "dataset" }],
+  [
+    "DraftDescriptorShown",
+    {
+      dataset: "d",
+      session: 1,
+      draft: DIGEST,
+      descriptor: "t",
+      kind: "table",
+      fields: [
+        { pointer: "/label", held: { value: "T", entry: { status: "asserted", by: "b", at: "2026-01-01T00:00:00Z", evidence: "e", inferred: { value: "t" } } } },
+        { pointer: "/definition", tombstone: { version: 1, inferred: { value: null } } },
+      ],
+    },
+  ],
+  ["DraftDescriptorShown", { dataset: "d", session: 1, draft: DIGEST, descriptor: "t", kind: "table", fields: [{ pointer: "", held: { value: null } }] }],
   ["DraftChanged", { dataset: "d", draft: DIGEST, accepted: [1], edits_content: DIGEST }],
   ["Rejected", { dataset: "d", proposal: 1 }],
   ["SessionEnded", { dataset: "d", outcome: "discarded" }],
@@ -220,7 +237,7 @@ const disagree = (shapes: Table): boolean => {
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(18);
+    expect(BODIES).toHaveLength(24);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

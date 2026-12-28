@@ -88,6 +88,8 @@ export const OPERATOR_READS = new Map([
   ["queue", "/operator/datasets/{dataset}/queue"],
   ["session_changes", "/operator/datasets/{dataset}/session/changes"],
   ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
+  ["session_descriptors", "/operator/datasets/{dataset}/session/descriptors"],
+  ["session_descriptor", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"],
 ]);
 
 /** The operator's writes the web sends and whose answer it walks (D464, D465, D467, D473, D479), each a `POST` at its

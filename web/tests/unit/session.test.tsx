@@ -39,7 +39,7 @@ function acts(state: State, onChanges: () => void = () => undefined): Promise<Re
   if (state.session === null) {
     throw new Error("no session");
   }
-  return render(<SessionActs state={state} session={state.session} onChanges={onChanges} />);
+  return render(<SessionActs state={state} session={state.session} onChanges={onChanges} onHolds={() => undefined} />);
 }
 
 /** Press the button whose words start so. */
@@ -58,7 +58,7 @@ describe("a session on the page", () => {
     // Not held: the take-over is offered, and nothing is discarded from here.
     const state = await readState();
     const shown = await acts(state);
-    expect(names(shown.container)).toEqual([bare(WORDS.changes), TAKE]);
+    expect(names(shown.container)).toEqual([bare(WORDS.changes), bare(WORDS.holds), TAKE]);
     const early = await render(<Discard listing={await readListing(state)} />);
     expect([early.container.textContent, names(early.container)]).toEqual([NO_DISCARD["not-held"], []]);
     early.unmount();
@@ -76,8 +76,8 @@ describe("a session on the page", () => {
     // Held: said, with what is not known of it; the discard is offered from a listing read now.
     const now = await readState();
     const held = await acts(now);
-    expect(names(held.container)).toEqual([bare(WORDS.changes)]);
-    expect(said(held.container)).toBe(bare(`${WORDS.changes}${WORDS.held}${WORDS.queue}`) + way("change"));
+    expect(names(held.container)).toEqual([bare(WORDS.changes), bare(WORDS.holds)]);
+    expect(said(held.container)).toBe(bare(`${WORDS.changes}${WORDS.holds}${WORDS.held}${WORDS.queue}`) + way("change"));
     held.unmount();
     const discard = await render(<Discard listing={await readListing(now)} />);
     expect([said(discard.container), names(discard.container)]).toEqual([bare(WORDS.held) + DISCARD, [DISCARD]]);
@@ -138,7 +138,7 @@ describe("a session on the page", () => {
     given.state = () => reply(200, stateJson({ session: { ...SESSION, opened_by: "o".repeat(65_537) } }));
     const long = await acts(await readState());
     await open(long.container, TAKE);
-    expect([alert(long.container), names(long.container)]).toEqual([NO_TAKE_OVER["not-whole"], [bare(WORDS.changes), TAKE]]);
+    expect([alert(long.container), names(long.container)]).toEqual([NO_TAKE_OVER["not-whole"], [bare(WORDS.changes), bare(WORDS.holds), TAKE]]);
     long.unmount();
     // Tried from this reading already, and refused by the client (an answer of another dataset than was asked
     // for): after Cancel the button stands, and says so.
@@ -191,10 +191,11 @@ describe("a session on the page", () => {
     expect(alert(over.container)).toBe(NO_DISCARD["not-whole"]);
     expect(said(over.container)).toContain(bare(WAITS) + way("discard"));
     over.unmount();
-    // Another draft, or another session: not this page's to end.
+    // Another draft, or another session, which is open now: not this page's to end.
     for (const other of [{ draft: digest("e") }, { session: 4 }]) {
+      given.state = () => reply(200, stateJson({ session: { ...SESSION, ...other } }));
       given.listing = () => reply(200, JSON.stringify(listingOf(other)));
-      expect(await shownOf(await readListing(state))).toBe(bare(NO_DISCARD["not-held"]));
+      expect(await shownOf(await readListing(await readState()))).toBe(bare(NO_DISCARD["not-held"]));
     }
     await act(takeOver);
     expect(await shownOf(listing)).toBe(bare(NO_DISCARD.behind));
@@ -239,7 +240,7 @@ describe("a session on the page", () => {
     await open(taking.container, TAKE);
     expect(document.activeElement).toBe(taking.container.querySelector("legend h3"));
     await act(async () => {
-      taking.root.render(<SessionActs state={{ ...again, dataset: boxText("meadow") }} session={again.session ?? (() => { throw new Error("no session"); })()} onChanges={() => undefined} />);
+      taking.root.render(<SessionActs state={{ ...again, dataset: boxText("meadow") }} session={again.session ?? (() => { throw new Error("no session"); })()} onChanges={() => undefined} onHolds={() => undefined} />);
       await Promise.resolve();
     });
     expect(bare(taking.container.querySelector("legend h3")?.textContent ?? "")).toBe(bare("Take over the session of the dataset orchard?"));
