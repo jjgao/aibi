@@ -2,14 +2,10 @@
  * `Analysed` (D435; D427's R19; §6.6, §8.1): each position's analysed counts on the live answers,
  * through the real seam, and their variables labelled and unlabelled.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { ANALYSED_WORDS } from "../../src/result/Analysed";
 import { changed, type Json, LIVE, list, liveBody, object, shownOf, words } from "./result-support";
-
-// This file's cells render whole results under the suite's load (D435): its own time per cell, as a
-// row's test takes no options of its own (D427); the unit project's default stays 5 s.
-vi.setConfig({ testTimeout: 20_000 });
 
 /** The words the page gives one analysed entry's three counts. */
 function threeOf(entry: Json): string {

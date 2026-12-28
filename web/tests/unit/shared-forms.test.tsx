@@ -52,7 +52,7 @@ const COMPONENTS: readonly (readonly [string, () => ReactElement])[] = [
 const FORMS: readonly Form[] = ["cut", "whole", "flat"];
 
 describe("the shared components set their own forms", () => {
-  // Four renders of up to 70 members: 5 s on a CI runner is not enough under the default timeout.
+  // Four renders of up to 70 members: 5 s on a CI runner is not enough under vitest's default timeout.
   it.each(COMPONENTS)("%s shows the same under each ancestor form", { timeout: 60_000 }, async (_name, make) => {
     const alone = await render(make());
     const expected = alone.container.innerHTML;

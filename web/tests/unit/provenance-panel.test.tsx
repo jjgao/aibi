@@ -3,14 +3,10 @@
  * (a), computed for its request, and (b), its re-run served from the result cache, through the real
  * seam.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { PROVENANCE_WORDS } from "../../src/result/Provenance";
 import { type Json, LIVE, list, liveBody, object, RUNS, shownOf, words } from "./result-support";
-
-// This file's cells render whole results under the suite's load (D435): its own time per cell, as a
-// row's test takes no options of its own (D427); the unit project's default stays 5 s.
-vi.setConfig({ testTimeout: 20_000 });
 
 const panelOf = async (body: Json): Promise<string[]> => [...(await shownOf(body)).querySelectorAll('[aria-label="provenance"]')].map(words);
 

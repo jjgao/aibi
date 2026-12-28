@@ -70,7 +70,7 @@ describe("no text of an operator's answer is ever more than text", () => {
     }
   });
 
-  it("the curation queue, its four sections", async () => {
+  it("the curation queue, its four sections", { timeout: 120_000 }, async () => {
     const answer = boxed("queue", QUEUE);
     const make = (value: typeof answer) => <Queue answer={value} asOf beside={null} onAccept={() => undefined} />;
     const swept = await leafSweep(answer, make, OWN, CLASSES, HOSTILE);

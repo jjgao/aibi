@@ -348,12 +348,13 @@ describe("what is sent", () => {
 
   it("of all code points, a name may hold any but the surrogates and the 66 noncharacters: what the server's `is_text` takes", async () => {
     await unlock();
+    const file = csv(); // one for the 1.1 million names: making a file of jsdom's for each took most of the time
     const refused: number[] = [];
     for (let point = 0; point <= 0x10ffff; point += 1) {
       const text = `a${String.fromCodePoint(point)}b`;
-      if (operator.refuses(of(csv(), { original: text })) !== null) {
+      if (operator.refuses(of(file, { original: text })) !== null) {
         refused.push(point);
-        expect(operator.refuses(of(csv(), { name: text })), point.toString(16)).toBe("label");
+        expect(operator.refuses(of(file, { name: text })), point.toString(16)).toBe("label");
       }
     }
     const noncharacters = [...Array.from({ length: 32 }, (_, index) => 0xfdd0 + index), ...Array.from({ length: 17 }, (_, plane) => [plane * 0x10000 + 0xfffe, plane * 0x10000 + 0xffff]).flat()];
