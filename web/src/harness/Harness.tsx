@@ -28,7 +28,7 @@
  */
 import { useRef, useState } from "react";
 
-import { type BoxedSegment, isServerNumber } from "../api";
+import { type BoxedSegment, isServerNumber, kindOf } from "../api";
 import { corpus, decodedCount, exercise } from "../api/oracle";
 import { type ImportOutcome, operator, type Outcome, type UploadOutcome, type WriteOutcome } from "../api/operator";
 import { keyOf } from "../layout/key";
@@ -149,6 +149,14 @@ function Corpus({ segments }: { readonly segments: readonly BoxedSegment[] }) {
   );
 }
 
+/** The codes of a refusal: a write's are in its answer's refusals, as the walk boxed them (D464). */
+function codesOf(outcome: Answered | undefined): string {
+  if (outcome === undefined) {
+    return "";
+  }
+  return "refusals" in outcome ? outcome.refusals.map((refusal) => kindOf(refusal.code, "RefusalCode") ?? "").join(" ") : "codes" in outcome ? outcome.codes.join(" ") : "";
+}
+
 interface Shown {
   readonly outcome: Answered;
   readonly holds: boolean | null;
@@ -209,7 +217,7 @@ export default function Harness() {
         data-runs={shown?.runs ?? 0}
         data-kind={outcome?.kind ?? ""}
         data-status={outcome !== undefined && "status" in outcome ? outcome.status : ""}
-        data-codes={outcome !== undefined && "codes" in outcome ? outcome.codes.join(" ") : ""}
+        data-codes={codesOf(outcome)}
         data-reason={outcome !== undefined && "reason" in outcome ? outcome.reason : ""}
         data-what={outcome?.kind === "invalid" ? outcome.what : ""}
         data-why={outcome !== undefined && "why" in outcome ? outcome.why : ""}

@@ -271,9 +271,7 @@ test.describe("the operator client, driven by the harness", () => {
     expect(await held(second)).toBe("yes");
     const takeOvers = (await recorded.all()).filter((found) => found.url === `${origin}${base}/session/take-over`);
     expect(takeOvers.map((found) => [found.method, found.body])).toEqual([["POST", JSON.stringify({ session: shown.session, expected: shown.draft })]]);
-    const answered = page.waitForResponse(`${origin}${base}/session/change`);
-    expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "refused", status: "409" });
-    expect(((await (await answered).json()) as { refusals: { code: string }[] }).refusals.map(({ code }) => code)).toEqual(["CONFLICT"]);
+    expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "refused", status: "409", codes: "CONFLICT" });
     expect(await held(page)).toBe("no");
     expect(await run(second, "discard", { dataset: "takeover" })).toMatchObject({ kind: "done" });
     expect(await held(second)).toBe("no");
@@ -334,6 +332,7 @@ test.describe("the operator client, driven by the harness", () => {
     const recorded = record(context);
     const base = "/operator/datasets/conflict";
     expectOperator(watcher, origin, [[`${base}/session/change`, 409]], [base, `${base}/session/open`]);
+    listings(watcher, context);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
@@ -344,9 +343,7 @@ test.describe("the operator client, driven by the harness", () => {
     expect(taken.status()).toBe(200);
     const { handle } = (await taken.json()) as { handle: string };
     remember(handle);
-    const answered = page.waitForResponse(`${origin}${base}/session/change`);
-    expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "refused", status: "409" });
-    expect(((await (await answered).json()) as { refusals: { code: string }[] }).refusals.map(({ code }) => code)).toEqual(["CONFLICT"]);
+    expect(await run(page, "confirm", { descriptor: "items" })).toMatchObject({ kind: "refused", status: "409", codes: "CONFLICT" });
     expect(await held(page)).toBe("no");
     const before = posts(await recorded.all());
     expect(await run(page, "confirm")).toMatchObject({ kind: "invalid", what: "session" });
