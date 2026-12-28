@@ -100,6 +100,26 @@ const FULL: readonly (readonly [string, unknown])[] = [
       accepted_again: [3],
     },
   ],
+  // An edit's (D471): one body holds every form of an edit, though this page sends two of them (D481).
+  [
+    "EditsPreview",
+    {
+      dataset: "d",
+      session: 1,
+      draft: DIGEST,
+      state: DIGEST,
+      edits: [{ op: "confirm", descriptor: "t", pointers: ["/a"] }, { op: "remove", descriptor: "t", pointer: "/a" }],
+      edits_content: DIGEST,
+      changes: [{ descriptor: "t", pointer: "/a", kind: "table", happened: "curation", before: { value: 1 }, after: { value: 1 } }],
+      rebuilds: ["t"],
+      statistics: ["t"],
+      report_may_change: true,
+      other_may_change: false,
+      disclosure: { min_cell_count: { before: null, after: 5 }, allow_row_ids: { before: true, after: false }, withheld: { on: ["t"], off: ["u"] }, identifiers: { on: ["t.a"], off: ["t.b"] }, memberships: { on: ["rel:t.a"], off: ["rel:t.b"] }, counting: [] },
+      no_longer_accepted: [2],
+      accepted_again: [3],
+    },
+  ],
   // What a draft holds (D480), and one descriptor of it.
   ["DraftDescriptors", { dataset: "d", session: 1, draft: DIGEST, total: 2, descriptors: [{ descriptor: "dataset", kind: "dataset", label: "D" }], next: "dataset" }],
   [
@@ -237,7 +257,7 @@ const disagree = (shapes: Table): boolean => {
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(24);
+    expect(BODIES).toHaveLength(26);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

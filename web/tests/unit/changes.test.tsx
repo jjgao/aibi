@@ -33,6 +33,7 @@ describe("what the draft changes", () => {
     const page = server();
     const shown = await render(
       <Changes
+        onDescriptor={() => undefined}
         listing={await listing(page, {
           changes: [
             change({ before: { value: { b: 1, a: "x" }, entry: curated({ status: "imported", by: "importer:aibi", inferred: { value: "guess" } }) }, after: { value: "Fruit trees", entry: curated({ evidence: undefined }) } }),
@@ -88,7 +89,7 @@ describe("what the draft changes", () => {
 
   it("where the server has more pages it says so, with how many stand here of how many, and says none of a list only where it knows", async () => {
     const page = server();
-    const more = await render(<Changes listing={await listing(page, { total: 5_001, changes: [change(), change({ pointer: "/key" })], cells: undefined, statistics: undefined, next: { state: digest("c"), start: 2 } })} />);
+    const more = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { total: 5_001, changes: [change(), change({ pointer: "/key" })], cells: undefined, statistics: undefined, next: { state: digest("c"), start: 2 } })} />);
     const words = said(more.container);
     expect(words).toContain(bare(`${WORDS.more} This page shows 2 of 5001 changes.`));
     expect(words).toContain(bare("aibi changes orchard"));
@@ -97,12 +98,12 @@ describe("what the draft changes", () => {
     expect(section(more, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.noneHere}`));
     expect(section(more, "what else differs")).toContain(bare(`Tables whose cells differ: ${WORDS.notSent} Tables whose statistics differ: ${WORDS.notSent}`));
     more.unmount();
-    const none = await render(<Changes listing={await listing(page, { changes: [] })} />);
+    const none = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { changes: [] })} />);
     expect(section(none, "changes")).toBe(bare(`${WORDS.changes} ${WORDS.none}`));
     expect(section(none, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.none}`));
     expect(said(none.container)).toContain(bare(`Changes: 0. ${WORDS.all}`));
     none.unmount();
-    const first = await render(<Changes listing={await listing(page, { changes: [], total: 7, next: { state: digest("c"), start: 1 } })} />);
+    const first = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { changes: [], total: 7, next: { state: digest("c"), start: 1 } })} />);
     expect(section(first, "changes")).toBe(bare(`${WORDS.changes} ${WORDS.noneHere}`));
     first.unmount();
     page.end();
@@ -111,7 +112,7 @@ describe("what the draft changes", () => {
   it("where the server counts another number of changes than it listed, no list is said to be all of it", async () => {
     const page = server();
     for (const [listed, total] of [[2, 3], [2, 1], [0, 1], [1, 0]] as const) {
-      const shown = await render(<Changes listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
+      const shown = await render(<Changes onDescriptor={() => undefined} listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
       const words = said(shown.container);
       expect(words, String(total)).toContain(bare(`${WORDS.differs} This page shows ${String(listed)} of ${String(total)} changes.`));
       expect(words, String(total)).toContain(bare("aibi changes orchard"));
@@ -128,7 +129,7 @@ describe("what the draft changes", () => {
     const page = server();
     const count = 45;
     const shown = await render(
-      <Changes listing={await listing(page, { changes: Array.from({ length: count }, (_, index) => change({ pointer: `/fields/f${String(index)}` })), accepted: Array.from({ length: count }, (_, index) => ({ id: index + 1, descriptor: "t", pointer: `/fields/a${String(index)}` })) })} />,
+      <Changes onDescriptor={() => undefined} listing={await listing(page, { changes: Array.from({ length: count }, (_, index) => change({ pointer: `/fields/f${String(index)}` })), accepted: Array.from({ length: count }, (_, index) => ({ id: index + 1, descriptor: "t", pointer: `/fields/a${String(index)}` })) })} />,
     );
     const pointers = (kind: string): string[] => [...shown.container.querySelectorAll(kind)].flatMap((one) => bare(one.textContent).match(/\/fields\/[af][0-9]+/u) ?? []);
     for (const [kind, letter, words] of [
@@ -157,7 +158,7 @@ describe("what the draft changes", () => {
     const answer = boxed("session_changes", JSON.stringify(listingOf({ changes: [change()], total: 1 })));
     const own = ["P", "DIV", "H3", "SECTION", "SPAN", "BUTTON"];
     const classes = ["status", "string", "word", "key", "number", "rest", "block", "command"];
-    const make = (value: Parameters<typeof Changes>[0]["listing"]): React.ReactElement => <Changes listing={value} />;
+    const make = (value: Parameters<typeof Changes>[0]["listing"]): React.ReactElement => <Changes onDescriptor={() => undefined} listing={value} />;
     expect((await leafSweep(answer, make, own, classes, HOSTILE)).problems).toEqual([]);
     const seen = new Set<string>();
     await leafSweep(answer, make, own, classes, [{ name: "a sentinel", text: "SENTINEL-7", raw: false }], (at, row, container) => {

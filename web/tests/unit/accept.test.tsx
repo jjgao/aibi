@@ -33,7 +33,7 @@ const WAY = bare(`${WAYS.accept} ${CLI_WAYS.accept.join(WAYS.then)}.${WAYS.first
 
 /** The queue with the state it was read beside. */
 async function queued(beside: Beside, onAccept: (id: unknown) => void = () => undefined): Promise<Rendered> {
-  return render(<Queue answer={await readTheQueue()} asOf={false} beside={beside} onAccept={onAccept} />);
+  return render(<Queue onDescriptor={() => undefined} answer={await readTheQueue()} asOf={false} beside={beside} onAccept={onAccept} />);
 }
 
 describe("an accept in the queue", () => {
@@ -61,7 +61,7 @@ describe("an accept in the queue", () => {
     await cases(before, [], [NO_OFFER.behind]);
     const old = await readTheQueue();
     await takeOver();
-    const late = await render(<Queue answer={old} asOf={false} beside={await readState()} onAccept={() => undefined} />);
+    const late = await render(<Queue onDescriptor={() => undefined} answer={old} asOf={false} beside={await readState()} onAccept={() => undefined} />);
     expect([accepts(late.container), offers(late.container)]).toEqual([[], [NO_OFFER.behind]]);
     late.unmount();
     await cases(await readState(), [bare("Accept proposal 41…"), bare("Accept proposal 43…")], []);
@@ -120,7 +120,7 @@ describe("an accept in the queue", () => {
     await takeOver();
     const asked: unknown[] = [];
     const queue = await readTheQueue();
-    const shown = await render(<Queue answer={queue} asOf={false} beside={await readState()} onAccept={(proposal) => asked.push(proposal)} />);
+    const shown = await render(<Queue onDescriptor={() => undefined} answer={queue} asOf={false} beside={await readState()} onAccept={(proposal) => asked.push(proposal)} />);
     const sent = page.sent.length;
     const [, second] = [...shown.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith(WORDS.action));
     await press(shown.container, second?.textContent ?? "no button");

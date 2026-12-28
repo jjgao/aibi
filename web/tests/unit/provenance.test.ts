@@ -613,7 +613,7 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect(sent.at(-1)?.body).toContain(`"expected":"${DRAFT_3}"`);
   });
 
-  it("an answer to a preview that names another dataset, session, draft or proposal than was asked for is no answer (D467)", async () => {
+  it("an answer to a preview that names another dataset, draft or proposal than was asked for is no answer (D467), and one of another session is told as one", async () => {
     const { client } = await unlocked();
     await holdOn(client, "d");
     const queue = body(await client.queue("d"));
@@ -626,7 +626,7 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect((await client.preview(pick(queue, "proposals", 0))).kind).toBe("answer");
     for (const [name, other] of Object.entries(others)) {
       overrides[key] = () => json(200, { ...asked, ...other });
-      expect(await client.preview(pick(queue, "proposals", 0)), name).toEqual({ kind: "unknown", reason: "undecodable" });
+      expect(await client.preview(pick(queue, "proposals", 0)), name).toEqual({ kind: "unknown", reason: name === "session" ? "session" : "undecodable" });
     }
   });
 

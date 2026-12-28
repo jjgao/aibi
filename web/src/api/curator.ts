@@ -1045,7 +1045,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     const mark = Object.freeze({});
     previewing = mark;
     try {
-      return await perform(route, outcomes((outcome) => (outcome.kind !== "answer" ? outcome : !same(outcome.body) ? { kind: "unknown", reason: "undecodable" } : sameId(member(outcome.body, "session") ?? null, session) ? outcome : { kind: "unknown", reason: "session" })), ...given);
+      return await perform(route, outcomes((outcome) => (outcome.kind !== "answer" ? outcome : !same(outcome.body) || member(outcome.body, "session") === undefined ? { kind: "unknown", reason: "undecodable" } : sameId(member(outcome.body, "session") ?? null, session) ? outcome : { kind: "unknown", reason: "session" })), ...given);
     } finally {
       if (previewing === mark) {
         previewing = null;

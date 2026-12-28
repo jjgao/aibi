@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isServerNumber } from "../../src/api/box";
 import { type Asked, ClientError, REFUSALS, RESPONSE_CAP_BYTES, send } from "../../src/api/client";
-import { ACTIVITY_EVENTS, createCurator, type Curator, IDLE_CHECK_MS, IDLE_LIMIT_MS, NAME_LIMIT, type Outcome, type Targets, type WriteOutcome } from "../../src/api/curator";
+import { ACTIVITY_EVENTS, createCurator, type Curator, IDLE_CHECK_MS, IDLE_LIMIT_MS, NAME_LIMIT, type Targets, type WriteOutcome } from "../../src/api/curator";
 import type { components } from "../../src/api/generated/openapi";
 import * as routes from "../../src/api/generated/routes";
 import type { JsonOut } from "../../src/api/json";

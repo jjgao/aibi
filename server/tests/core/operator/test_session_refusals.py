@@ -71,16 +71,25 @@ LABEL = {"op": "set", "descriptor": "sites", "pointer": "/label", "value": "Fiel
 PAGE = {
     "import_dataset": "import_dataset",
     "open_session": "open",
-    "change": "accept",
+    "accept": "accept",
+    "confirm": "confirm",
+    "remove": "remove",
     "reject": "reject",
     "take_over": "take_over",
     "publish": "publish",
     "discard": "discard",
 }
-"""The writes that a page sends, by the route's operation, as the page names them."""
+"""The writes that a page sends, by the route's operation, as the page names them; its changes by
+the edit of each (``EDITS``)."""
+EDITS = {
+    "accept": {"op": "accept", "proposal": 1},
+    "confirm": {"op": "confirm", "descriptor": "sites", "pointers": ["/label"]},
+    "remove": {"op": "remove", "descriptor": "sites", "pointer": "/definition"},
+}
+"""The changes that a page sends, each of one edit (D467, D481)."""
 AFTER = {"import_dataset", "reimport", "withdraw", "erase_dataset", "open_session", "reject"}
 """The operations that Bea's session refuses to one who names no session of their own."""
-BY_HANDLE = {"change", "publish", "discard", "take_over"}
+BY_HANDLE = {"change", *EDITS, "publish", "discard", "take_over"}
 """Those that name a session: refused, since the one Ada names is not open or not Ada's."""
 LEFT = {"proposers", "reject_all", "issuance", "prune", "edits_preview", router.UPLOAD_OPERATION}
 """Those that no open session stops, and that end or take none."""
@@ -185,6 +194,11 @@ def _asked(server: Server, sites: Path, world: str) -> Asked:
         refused = answer.status_code >= 400
         found[operation] = (answer.status_code, answer.json()["refusals"] if refused else [])
         assert server.get("/operator/datasets/d").json()["session"] == before, operation
+    for name, edit in EDITS.items():
+        body = {**bodies["change"], "edits": [edit]}
+        answer = server.post(writes["change"].format(dataset="d"), body)
+        found[name] = (answer.status_code, answer.json()["refusals"])
+        assert server.get("/operator/datasets/d").json()["session"] == before, name
     return found
 
 
