@@ -11,7 +11,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, headers, sessionsOf } from "./session-kit";
 
 const DATASET = "amends";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -29,7 +29,7 @@ const TOLD = {
   gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
   unknown: "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over:",
   locked: "A confirmation of a field was being sent when this page locked. Nothing is known of it:",
-  over: "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (aibi show). If it says there that you stated the field, and at the time you sent this, it was made and published.",
+  over: "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated the field, and at the time you sent this, it was made and published.",
   no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on.",
   notHeld: "To confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
 } as const;
@@ -309,7 +309,7 @@ test("the queue and what the draft changes lead to the descriptor as the draft h
   watcher.clean();
 });
 
-test("a confirmation whose answer is lost and whose draft another operator then publishes: the notice says that it may have been made, and where it is seen", async ({ page, origin, watcher, request }) => {
+test("a confirmation whose answer is lost and whose draft another operator then publishes, and withdraws: the notice says that it may have been made, where it is seen, and why it may not be", async ({ page, origin, watcher, request }) => {
   expectOperator(watcher, origin, [], routes());
   await atDataset(page, origin);
   await takenOver(page);
@@ -326,17 +326,26 @@ test("a confirmation whose answer is lost and whose draft another operator then 
   line.run(["session", "take-over", DATASET]);
   line.run(line.ending(line.run(["changes", DATASET]), `aibi session publish ${DATASET} --state`, 2));
   const { session, labels } = await stateOf(request, origin);
+  // The command as the notice gives it, which is of the descriptor that was written.
+  const [show = ""] = await commandsOf(fate(page, "Confirmation"));
+  expect(show).toBe(`aibi show ${DATASET} items`);
+  const stated = (): readonly unknown[] => {
+    const said = line.run(show.split(" ").slice(1));
+    const { curation } = JSON.parse(said.slice(said.indexOf("{"))) as { curation: Readonly<Record<string, Held["entry"]>> };
+    return [curation["/label"]?.status, curation["/label"]?.by];
+  };
   try {
     await fate(page, "Confirmation").getByRole("button", { name: "Read the dataset again" }).click();
     await expect(dataset(page).locator(".release")).toHaveCount(labels.length);
     expect(session).toBeNull();
     await expect(fate(page, "Confirmation").getByRole("status")).toContainText(TOLD.over);
-    const said = line.run(["show", DATASET, "items"]);
-    const { curation } = JSON.parse(said.slice(said.indexOf("{"))) as { curation: Readonly<Record<string, Held["entry"]>> };
-    expect([curation["/label"]?.status, curation["/label"]?.by]).toEqual(["asserted", `operator:${NAME}`]);
+    expect(stated()).toEqual(["asserted", `operator:${NAME}`]);
   } finally {
     // The other tests begin from the release that was the latest before.
     line.run(["withdraw", DATASET, String(Math.max(...labels.map(({ label }) => label)))]);
   }
+  // Then the latest release has nothing of it, though it was made and published.
+  expect(stated()).not.toEqual(["asserted", `operator:${NAME}`]);
+  await expect(fate(page, "Confirmation").getByRole("status")).toContainText("If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.");
   watcher.clean();
 });

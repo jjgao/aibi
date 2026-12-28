@@ -336,6 +336,18 @@ def replaced(scene: Scene) -> None:
     assert imported_again(scene, 26, "Otherwords") == ("Otherwords", "proposed")
 
 
+def kept_over_an_import_s(scene: Scene) -> None:
+    """What the source gives is compared with what the last import gave, and not with the value
+    that stands: a value stated over the import's stays, with its confirmation, while the source
+    gives the import's, and one that comes to give the stated value itself ends the confirmation."""
+    scene.curate(STATED)
+    scene.curate(confirm(VARIETY, "/definition"), by=BO)
+    assert imported_again(scene, 25, GUESSED) == ("Statedwords", "asserted")
+    assert imported_again(scene, 26, "Statedwords") == ("Statedwords", "proposed")
+    scene.curate(confirm(VARIETY, "/definition"))
+    assert imported_again(scene, 27, "Statedwords") == ("Statedwords", "asserted")
+
+
 def ended(scene: Scene) -> None:
     scene.curate(confirm(VARIETY, "/definition"))
     assert imported_again(scene, 25, None) == (None, None)
@@ -364,12 +376,14 @@ def goes_with_its_column(scene: Scene) -> None:
     assert VARIETY not in {one.id for one in scene.store.descriptors(manifest)}
 
 
-def withheld(scene: Scene, first: bool, then: bool | None, rows: int) -> tuple[Any, str]:
-    """The trees' ``withhold_under_k`` confirmed as the importer gave it, and what a re-import that
-    gives another leaves of it."""
+def withheld(
+    scene: Scene, first: bool, then: bool | None, rows: int, stated: Json | None = None
+) -> tuple[Any, str]:
+    """The trees' ``withhold_under_k`` confirmed as the importer gave it, or as ``stated`` sets it,
+    and what a re-import that gives ``then`` leaves of it."""
     scene.registry = guessing(GUESSED, first)
     scene.reimport(orchard_files(rows))
-    scene.curate(confirm("trees", "/fields/withhold_under_k"))
+    scene.curate(stated or confirm("trees", "/fields/withhold_under_k"))
     scene.registry = guessing(GUESSED, then)
     scene.reimport(orchard_files(rows + 1))
     manifest = scene.store.resolve("orchard").manifest
@@ -385,6 +399,12 @@ def stays_withheld(scene: Scene) -> None:
 def stays_withheld_without_one(scene: Scene) -> None:
     assert withheld(scene, True, None, 25) == (True, "asserted")
     stays_withheld(scene)
+
+
+def withheld_by_the_source_too(scene: Scene) -> None:
+    true = {**remove("trees", "/fields/withhold_under_k"), "op": "set", "value": True}
+    assert withheld(scene, False, True, 25, true) == (True, "proposed")
+    assert withheld(scene, False, False, 27, true) == (True, "asserted")
 
 
 def is_withheld(scene: Scene) -> None:
@@ -476,10 +496,13 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         "confirmed: of the draft, it may then answer as soon as this is made.": answered_by_mapping,
     },
     "import-replaces": {
-        "A re-import publishes what it makes at once.": published_at_once,
-        "If its source gives another value here, that may replace this one;": replaced,
+        "A re-import keeps this value and its confirmation as long as its source gives here what "
+        "the last import gave.": kept_over_an_import_s,
+        "If it gives another value, that may replace this one;": replaced,
         "if it gives none, this one may be removed.": ended,
-        "The confirmation then goes too.": replaced,
+        "The confirmation then goes too, and what the re-import makes is published at once.": (
+            published_at_once
+        ),
     },
     "import-label": {
         "A dataset's label comes from the name of its file, unless the import gives another.": (
@@ -493,8 +516,11 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         ),
     },
     "import-withholds": {
-        "A re-import does not end a withhold_under_k that is true, whatever its source gives.": (
+        "A re-import does not end a withhold_under_k that is true, whatever its source gives;": (
             stays_withheld_without_one
+        ),
+        "its confirmation goes if the source gives true where the last import did not.": (
+            withheld_by_the_source_too
         ),
         "Another value than true may be replaced by the source's, and the confirmation "
         "then goes too.": is_withheld,

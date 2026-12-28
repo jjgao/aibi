@@ -28,6 +28,7 @@ import { Refusals } from "../layout/Refusal";
 import { Heading, Line } from "./Focus";
 import { Imported } from "./Import";
 import { Released } from "./Released";
+import { Latest } from "./Ways";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -63,7 +64,7 @@ export const TOLD = {
     gone: "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
     "not-made": "The accept was not made: the server refused this page's request before it did anything. To try again, read the queue again and accept the proposal from there.",
     unknown:
-      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and nothing more can go into its draft; but this accept may have been made before that. Read the queue then. If it still lists the proposal, this was not made, or the draft was discarded, or it was published without it. If it no longer lists the proposal, that was accepted and published, or rejected, by you or by another operator: if it was accepted, the latest release (aibi show) says who stated what was proposed, and when. Another session can be open there: this notice is no reason to take that one over.",
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and nothing more can go into its draft; but this accept may have been made before that. Read the queue then. If it still lists the proposal, this was not made, or the draft was discarded, or it was published without it. If it no longer lists the proposal, that was accepted and published, or rejected, by you or by another operator. If it was accepted, the latest release (the command below) says who stated what was proposed, and when, unless that was changed after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
   },
   confirm: {
     out: "The confirmation is being sent. Nothing is known of it yet.",
@@ -73,7 +74,7 @@ export const TOLD = {
     gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
     "not-made": "The confirmation was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and confirm the field from there.",
     unknown:
-      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (aibi show). If it says there that you stated the field, and at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it. Another session can be open there: this notice is no reason to take that one over.",
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated the field, and at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
   },
   remove: {
     out: "The removal is being sent. Nothing is known of it yet.",
@@ -83,7 +84,7 @@ export const TOLD = {
     gone: "The server refused this removal, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
     "not-made": "The removal was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and remove the field from there.",
     unknown:
-      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that. Look at the latest release then (aibi show). If it holds no value for the field, that was removed and published, by you or by another operator. If it holds one, this was not made, or the draft was discarded, or the field was given a value after it. Another session can be open there: this notice is no reason to take that one over.",
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that. Look at the latest release then (the command below). If it holds no value for the field, that was removed and published, by you or by another operator. If it holds one, this was not made, or the draft was discarded, or the field was given a value after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
   },
   publish: {
     out: "The publish is being sent. Nothing is known of it yet.",
@@ -104,7 +105,8 @@ export const TOLD = {
     gone: "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why.",
     "not-made":
       "The rejection was not made: the server refused this page's request before it did anything. To try again, read the queue again and reject the proposal from there.",
-    unknown: "Nothing is known of this rejection. Read the queue again; if the proposal is still listed, a late answer can still follow.",
+    unknown:
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the queue again. If it still lists the proposal, this was not made so far, and can still be. If it no longer lists the proposal, that was rejected, or accepted and published, by you or by another operator. If it was accepted, the latest release (the command below) says who stated what was proposed, and when, unless that was changed after it, or the release that held it was withdrawn.",
   },
   take_over: {
     out: "The take-over is being sent. Nothing is known of it yet.",
@@ -253,6 +255,7 @@ function Told({
           {WORDS.session} <Num value={fate.session} />
         </p>
       ) : null}
+      {"descriptor" in fate && state.kind === "unknown" ? <Latest dataset={dataset} descriptor={fate.descriptor} /> : null}
       {state.kind === "done" && state.released !== undefined ? <Released release={state.released} /> : null}
       {state.kind === "done" && state.published !== undefined ? <Imported published={state.published} /> : null}
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
