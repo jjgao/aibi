@@ -243,7 +243,7 @@ test("what the draft holds: every descriptor the server lists, by parts of its o
 
   // One of it, whole: a member for each the server gives, and the evidence beside the value it is of.
   const shown = page.locator('section[aria-label="a descriptor of the draft"]');
-  await button(page, "Read items").press("Enter");
+  await button(page, "Open items").press("Enter");
   await expect(page.getByRole("heading", { name: `Descriptor items in the draft of ${DATASET}` })).toBeFocused();
   await expect(shown.locator(".member .place")).toHaveText(one.fields.map(({ pointer }) => pointer));
   const member = shown.locator(".member").filter({ has: page.locator(".place", { hasText: /^\/label$/u }) });

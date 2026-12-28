@@ -76,14 +76,14 @@ describe("where the person goes", () => {
     await press(shown.container, "This dataset");
     asked();
     await press(shown.container, "What the draft holds");
-    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}`], ["All datasets", "This dataset", "Read dataset", "Next part of the list", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}`], ["All datasets", "This dataset", "Open dataset", "Next part of the list", "Read again"]]);
     expect(shown.words()).toContain(HELD.begins);
     await press(shown.container, "Next part of the list");
-    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}&after=dataset`], ["All datasets", "This dataset", "First part of the list", "Read sites", "Next part of the list, with any more columns of sites", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["What the draft holds in session 2 of d", [`GET ${HOLDS}?${DRAFT}&after=dataset`], ["All datasets", "This dataset", "First part of the list", "Open sites", "Next part of the list, with any more columns of sites", "Read again"]]);
     expect(shown.words()).toContain(HELD.middle);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${HOLDS}?${DRAFT}&after=dataset`]);
-    await press(shown.container, "Read sites");
+    await press(shown.container, "Open sites");
     expect([at(), asked(), ways()]).toEqual(["Descriptor sites in the draft of d", [`GET ${HOLDS}/sites?${DRAFT}`], ["All datasets", "This dataset", "Back to what the draft holds", "Read again"]]);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${HOLDS}/sites?${DRAFT}`]);

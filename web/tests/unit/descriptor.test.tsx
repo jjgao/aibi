@@ -8,6 +8,9 @@
  * a button that would change something; a long value cut with no word of where the whole of it is; a pointer cut; what holds
  * of a setting that is not declared left out, or said of another kind.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { boxText } from "../../src/api/box";
@@ -112,16 +115,23 @@ describe("a descriptor of the draft", () => {
     shown.unmount();
   });
 
-  it("says of each kind what holds of what is hidden where it is not declared, and of no other", async () => {
-    // The oracle: the settings of what is hidden, by the kind that can declare each (`Disclosure`, `TableFields`, `ColumnFields`).
-    const settings = { dataset: ["min_cell_count", "allow_row_ids"], table: ["withhold_under_k"], column: ["identifier"], relationship: [], coverage: [], endpoint: [] } as const;
-    const every = Object.values(settings).flat();
-    for (const [kind, own] of Object.entries(settings)) {
-      const shown = await render(<Descriptor shown={shownWith({ kind, fields: [] })} />);
-      expect(every.filter((one) => said(shown.container).includes(bare(`Without a${one === "allow_row_ids" || one === "identifier" ? "n" : ""} ${one}`))), kind).toEqual(own);
-      expect(said(shown.container).includes(bare(UNDECLARED[kind as keyof typeof UNDECLARED] ?? "is not declared"))).toBe(own.length > 0);
-      shown.unmount();
+  it("says of each kind what the server does where a setting of what is hidden is not declared, and nothing else of it, whatever is listed", async () => {
+    // Word for word what `server/tests/core/catalog/test_undeclared_words.py` holds to the server's tools.
+    const HELD = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/undeclared-words.json"), "utf8")) as Readonly<Record<string, string>>;
+    // A kind that declares no such setting has no sentence.
+    expect(Object.entries(UNDECLARED).filter(([, words]) => words !== null)).toEqual(Object.entries(HELD).filter(([kind]) => kind !== "draft"));
+    const fields = [{ pointer: "/fields/identifier", held: { value: false } }, { pointer: "/fields/withhold_under_k", held: { value: true } }];
+    for (const kind of Object.keys(UNDECLARED)) {
+      for (const listed of [[], fields]) {
+        const shown = await render(<Descriptor shown={shownWith({ kind, fields: listed })} />);
+        const words = said(shown.container);
+        expect(Object.entries(HELD).filter(([, one]) => words.includes(bare(one))).map(([one]) => one), kind).toEqual([kind, "draft"].filter((one) => one in HELD));
+        shown.unmount();
+      }
     }
+    // The two screens' other fixed words say nothing of what is hidden or read by others; one folds a table's columns.
+    const others = [...Object.values(WORDS), ...Object.values(LIST)].filter((one) => one !== HELD["draft"] && one !== LIST.hide);
+    expect(others.filter((one) => /hid|withh|identifier|row ids|smallest|reader|release/iu.test(one))).toEqual([]);
   });
 
   it("no text of the answer is ever more than text, and each is shown", async () => {

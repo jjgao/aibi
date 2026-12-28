@@ -66,7 +66,7 @@ export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator
 const OF_A_DRAFT = {
   session_changes: [/\/operator\/datasets\/queued\/session\/changes\?draft=/u, "What the draft changes"],
   session_descriptors: [/\/operator\/datasets\/queued\/session\/descriptors\?draft=/u, "What the draft holds"],
-  session_descriptor: [/\/operator\/datasets\/queued\/session\/descriptors\/items\?draft=/u, "Read items"],
+  session_descriptor: [/\/operator\/datasets\/queued\/session\/descriptors\/items\?draft=/u, "Open items"],
 } as const;
 
 /** The reads whose screens the tests of marks and of what is seen walk. */

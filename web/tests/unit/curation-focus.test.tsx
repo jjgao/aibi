@@ -31,7 +31,7 @@ const PLACES = {
   "queue as of a release": { by: ["Open d", "Queue as of release @2"], heading: "Curation queue of d, as of release @2", title: "Curation queue", reads: [AGAIN] },
   "what the draft changes": { by: ["Open d", "What the draft changes"], heading: "What the draft changes in session 2 of d", title: "What the draft changes", reads: [AGAIN] },
   "what the draft holds": { by: ["Open d", "What the draft holds"], heading: "What the draft holds in session 2 of d", title: "What the draft holds", reads: [AGAIN] },
-  "a descriptor of the draft": { by: ["Open d", "What the draft holds", "Next part of the list", "Read sites"], heading: "Descriptor sites in the draft of d", title: "The descriptor", reads: [AGAIN] },
+  "a descriptor of the draft": { by: ["Open d", "What the draft holds", "Next part of the list", "Open sites"], heading: "Descriptor sites in the draft of d", title: "The descriptor", reads: [AGAIN] },
 } as const;
 
 const OUTCOMES: Readonly<Record<string, readonly [() => Response | Promise<Response>, string]>> = {
@@ -115,7 +115,7 @@ describe("the operator screens, told and not seen", () => {
     page.answer = brief;
     const shown = await opened();
     expect(document.activeElement).toBe(document.body);
-    const moves = ["Open d", "All datasets", "Open d", "Queue", "This dataset", "Queue as of release @2", "This dataset", "Queue", "This dataset", "What the draft holds", "Next part of the list", "First part of the list", "Read dataset", "Back to what the draft holds", "All datasets"];
+    const moves = ["Open d", "All datasets", "Open d", "Queue", "This dataset", "Queue as of release @2", "This dataset", "Queue", "This dataset", "What the draft holds", "Next part of the list", "First part of the list", "Open dataset", "Back to what the draft holds", "All datasets"];
     for (const words of moves) {
       buttons(shown.container, words)[0]?.focus();
       await press(shown.container, words);

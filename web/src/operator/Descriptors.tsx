@@ -37,7 +37,7 @@ export const WORDS = {
   next: "Next part of the list",
   onward: "with any more columns of",
   none: "None.",
-  open: "Read",
+  open: "Open",
   show: "Show the columns of",
   hide: "Hide the columns of",
   carried: "Columns of a table that was begun in an earlier part of the list:",

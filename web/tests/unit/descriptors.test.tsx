@@ -10,7 +10,8 @@
  * another descriptor than it names; a draft called a release; an answer behind a write not said to be; a table that a part
  * ends with not said to go on, or only where this part has a column of it, or where it is known to be whole; a table
  * begun two parts before said to stand in the last one, or another table named; all of the list said against the count; the
- * way back to a folded table, or to its first step alone.
+ * way back to a folded table, or to its first step alone; the way back to a list of the first tables alone; a table before a
+ * kind the page does not know not said to go on; a button that has another's name for one table's id.
  *
  * **The list cut anywhere** is an enumerated domain: one list with tables of none, one and three columns, whole and
  * ended after its last table and after its last column, cut at every position and every two and three positions; the oracle is the uncut list, and reads nothing of how a part is grouped.
@@ -81,7 +82,7 @@ describe("what the draft holds", () => {
     await press(shown.container, button(shown, `${WORDS.show} trees`));
     // Each button hands on the node of the descriptor it names, and no other.
     for (const [index, one] of listed.entries()) {
-      await press(shown.container, button(shown, `Read ${String(one["descriptor"])}`));
+      await press(shown.container, button(shown, `Open ${String(one["descriptor"])}`));
       expect(opened[index]).toBe(part.descriptors[index]);
     }
     expect(opened).toHaveLength(listed.length);
@@ -135,6 +136,14 @@ describe("what the draft holds", () => {
     await press(shown.container, button(shown, `${WORDS.show} trees`));
     expect(ids(shown)).toEqual(["trees", ["trees.id"], "odd"]);
     shown.unmount();
+    // Last in a part, it does not say that the table before it is whole: only a kind that is known to be none of a table's does.
+    for (const [kind, goesOn] of [[boxText("sort"), true], [boxText("endpoint"), false]] as const) {
+      const ends = partWith({ descriptors: [held("trees", "table"), held("odd", "endpoint")], total: 9, next: "odd" });
+      const last = await shows({ ...ends, descriptors: ends.descriptors.map((one, index) => (index === 1 ? { ...one, kind } : one)) });
+      expect(said(last.container).includes(bare(WORDS.goesOn))).toBe(goesOn);
+      expect([...last.container.querySelectorAll("button")].map((one) => bare(one.textContent)).at(-1)).toBe(bare(goesOn ? `${WORDS.next}, ${WORDS.onward} trees` : WORDS.next));
+      last.unmount();
+    }
   });
 
   it("all of the list is said only where the server counts as many as it sent", async () => {
@@ -230,12 +239,12 @@ describe("what the draft holds", () => {
     await press(shown.container, button(shown, "Show 100 more columns of wide"));
     const before = ids(shown);
     expect(before[3]).toHaveLength(200);
-    await press(shown.container, button(shown, "Read wide.c150"));
+    await press(shown.container, button(shown, "Open wide.c150"));
     await press(shown.container, "Back to what the draft holds");
     expect(ids(shown)).toEqual(before);
     // The first of a step, and the last of one: the step it stands in, and no more.
     for (const [column, steps] of [["wide.c100", 200], ["wide.c99", 100]] as const) {
-      await press(shown.container, button(shown, `Read ${column}`));
+      await press(shown.container, button(shown, `Open ${column}`));
       await press(shown.container, "Back to what the draft holds");
       expect(ids(shown)[3], column).toHaveLength(steps);
     }
@@ -246,11 +255,66 @@ describe("what the draft holds", () => {
       expect(ids(shown)[0]).toHaveLength(count);
       // Gone and come back, the part still knows whose columns they are.
       const first = (ids(shown)[0] as string[])[0] ?? "";
-      await press(shown.container, button(shown, `Read ${first}`));
+      await press(shown.container, button(shown, `Open ${first}`));
       await press(shown.container, "Back to what the draft holds");
       expect(said(shown.container)).toContain(bare(`${WORDS.carriedOf} wide, ${WORDS.carriedFrom}`));
     }
     expect(said(shown.container)).toContain(bare(WORDS.ends));
+    shown.unmount();
+    page.end();
+  });
+
+  it("through the screens: the way back to one of more than a hundred tables, or to a column of one, shows as many steps of the tables as it takes, and no more", async () => {
+    const page = server();
+    const given = answers(page);
+    const tables = Array.from({ length: 330 }, (_, index) => `t${String(index)}`);
+    const list = tables.flatMap((name) => [held(name, "table"), held(`${name}.id`, "column")]);
+    given.descriptors = () => reply(200, JSON.stringify(partOf({ descriptors: list, total: list.length })));
+    const shown = await opened();
+    await press(shown.container, "Open orchard");
+    await press(shown.container, "What the draft holds");
+    const heads = (): string[] => ids(shown).filter((one) => typeof one === "string");
+    expect(heads()).toEqual(tables.slice(0, 100));
+    await press(shown.container, button(shown, "Show 100 more descriptors"));
+    await press(shown.container, button(shown, "Show 100 more descriptors"));
+    // The last of a step, the first of one and one inside it: by the table's own row, and by a column of it.
+    for (const [table, steps] of [["t299", 300], ["t200", 300], ["t150", 200], ["t100", 200], ["t99", 100]] as const) {
+      for (const column of [true, false]) {
+        const open = shown.container.querySelector('button[aria-expanded="true"]')?.textContent;
+        if (open !== undefined) {
+          await press(shown.container, open);
+        }
+        if (column) {
+          await press(shown.container, button(shown, `${WORDS.show} ${table}`));
+        }
+        await press(shown.container, button(shown, column ? `Open ${table}.id` : `Open ${table}`));
+        await press(shown.container, "Back to what the draft holds");
+        expect(heads(), table).toEqual(tables.slice(0, steps));
+        expect(ids(shown).filter((one) => typeof one !== "string"), table).toEqual(column ? [[`${table}.id`]] : []);
+      }
+    }
+    shown.unmount();
+    page.end();
+  });
+
+  it("no two buttons have one name, whatever a table's id is: each word that a button of the page ends with is one", async () => {
+    const page = server();
+    const given = answers(page);
+    const names = (shown: Rendered): string[] => [...shown.container.querySelectorAll("button")].map((one) => bare(one.textContent));
+    const shown = await opened();
+    await press(shown.container, "Open orchard");
+    await press(shown.container, "What the draft holds");
+    // An id has no space, so it can end a button's words as their last one alone.
+    const last = [...shown.container.querySelectorAll("button")].map((one) => one.textContent.split(" ").at(-1) ?? "").filter((one) => /^[a-z_]+$/u.test(one));
+    const tables = [...new Set([...last, "again", "dataset", "columns"])];
+    expect(tables.length).toBeGreaterThan(4);
+    given.descriptors = () => reply(200, JSON.stringify(partOf({ descriptors: tables.flatMap((name) => [held(name, "table"), held(`${name}.${name}`, "column")]), total: 99, next: `${tables.at(-1) ?? ""}.${tables.at(-1) ?? ""}` })));
+    await press(shown.container, "Read again");
+    for (const folded of shown.container.querySelectorAll('button[aria-expanded="false"]')) {
+      await press(shown.container, folded.textContent);
+    }
+    expect(names(shown).length).toBeGreaterThan(3 * tables.length);
+    expect(names(shown).filter((name, index) => names(shown).indexOf(name) !== index)).toEqual([]);
     shown.unmount();
     page.end();
   });
