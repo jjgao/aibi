@@ -612,6 +612,18 @@ describe("the confirmation of a write", () => {
         locked,
         refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
       },
+      confirm: {
+        busy,
+        spent: "Not sent: this was sent from this reading already. To go on, go back to the descriptor.",
+        locked,
+        refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since this was asked for. Go back to the descriptor.",
+      },
+      remove: {
+        busy,
+        spent: "Not sent: this was sent from this reading already. To go on, go back to the descriptor.",
+        locked,
+        refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since this was asked for. Go back to the descriptor.",
+      },
       publish: {
         busy,
         spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",

@@ -12,12 +12,16 @@
 import { act } from "react";
 import { describe, expect, it } from "vitest";
 
+import { readText } from "../../src/api/box";
 import { Changes, WORDS } from "../../src/operator/Changes";
 import { SAID } from "../../src/operator/Sure";
 import { HOSTILE, leafSweep } from "./injection";
 import { bare, boxed, press, reply, said, type Server, server } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { answers, change, curated, digest, type Listing, listingOf, readListing, readState } from "./session-support";
+import { walksEveryPlace } from "./time";
+
+walksEveryPlace();
 
 async function listing(page: Server, over: Readonly<Record<string, unknown>>): Promise<Listing> {
   const given = answers(page);
@@ -31,9 +35,10 @@ describe("what the draft changes", () => {
   it("R103: every change is shown with both its sides, its entries and its tombstones, with what else differs and the proposals accepted, as a draft against the release it was opened from; and what is not there is said, a change too large by its size", async () => {
     expect.hasAssertions();
     const page = server();
+    const named: string[] = [];
     const shown = await render(
       <Changes
-        onDescriptor={() => undefined}
+        onDescriptor={({ descriptor }) => named.push(readText(descriptor))}
         listing={await listing(page, {
           changes: [
             change({ before: { value: { b: 1, a: "x" }, entry: curated({ status: "imported", by: "importer:aibi", inferred: { value: "guess" } }) }, after: { value: "Fruit trees", entry: curated({ evidence: undefined }) } }),
@@ -82,7 +87,17 @@ describe("what the draft changes", () => {
     }
     // Held by nobody here: nothing is offered.
     expect(section(shown, "discard")).toContain(bare("This page does not hold this session"));
-    expect(shown.container.querySelectorAll("button")).toHaveLength(0);
+    // Each entry leads to its descriptor, and to that one (D481); nothing else is here to press.
+    const buttons = [...shown.container.querySelectorAll("button")];
+    expect(buttons.map((button) => bare(button.textContent)).filter((name) => !/^Read.+inthedraft$/u.test(name))).toEqual([]);
+    expect(buttons).toHaveLength(shown.container.querySelectorAll(".change, .accepted-proposal").length);
+    for (const button of buttons) {
+      act(() => {
+        button.click();
+      });
+    }
+    expect(named).toEqual(["tab:trees", "tab:gone", "tab:trees", "tab:trees", "tab:trees", "tab:plots", "tab:trees", "tab:x"]);
+    expect(buttons.map((button) => bare(button.textContent))).toEqual(named.map((descriptor) => bare(`Read ${descriptor} in the draft`)));
     shown.unmount();
     page.end();
   });
@@ -141,7 +156,7 @@ describe("what the draft changes", () => {
       await press(shown.container, words);
       expect(pointers(kind)).toEqual(Array.from({ length: count }, (_, index) => `/fields/${letter}${String(index)}`));
     }
-    expect(shown.container.querySelectorAll("button")).toHaveLength(0);
+    expect([...shown.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith("Show"))).toHaveLength(0);
     act(() => {
       shown.unmount();
     });

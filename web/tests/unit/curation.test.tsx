@@ -20,7 +20,7 @@ import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -29,6 +29,9 @@ walksEveryPlace();
 const AGAIN = "Read again";
 
 const ACCEPT = "what accepting a proposal would change";
+const EDIT = "what an edit of the draft would change";
+/** The places that show what a change would do: they are offered to the page that holds the session alone. */
+const HOLDING = [ACCEPT, EDIT];
 
 /** The places a person can stand in, each with the presses that lead to it from the list. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
@@ -40,11 +43,11 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "what the draft holds": ["Open d", "What the draft holds"],
   "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Read sites"],
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
+  [EDIT]: ["Open d", "What the draft holds", "Next part of the list", "Read sites", "Confirm /definition…"],
 };
 
 async function goTo(page: Rendered, place: string): Promise<void> {
-  if (place === ACCEPT) {
-    // It is offered to the page that holds the session alone.
+  if (HOLDING.includes(place)) {
     await act(async () => {
       await hold(operator, "d", { session: OPEN.session, base: OPEN.base, draft: OPEN.draft }, HANDLE);
     });
@@ -88,12 +91,12 @@ describe("the operator screens", () => {
       dataset: "Not sent: the dataset's id is not in its form.",
       manifest: "Not sent: the release's manifest is not in its form.",
       edits: "Not sent: the edits are not ones this page sends.",
-      session: "Not sent: this page holds no curation session on the dataset.",
+      session: "Not sent: this page holds no curation session on the dataset, or holds it at another draft than the one shown. Open the dataset again.",
       busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
-      node: `Not sent: the release, the session, the proposal or the descriptor was not taken from an answer that this page read. ${reopen}`,
-      origin: `Not sent: the release, the session, the proposal or the descriptor was taken from another answer than the one it is chosen in. ${reopen}`,
-      stale: `Not sent: the release, the session, the proposal or the descriptor was read before the last lock. ${reopen}`,
-      member: "Not sent: the release or the proposal has no number, the session no draft, or the descriptor no id that the page can ask for.",
+      node: `Not sent: the release, the session, the proposal, the descriptor or its field was not taken from an answer that this page read. ${reopen}`,
+      origin: `Not sent: the release, the session, the proposal, the descriptor or its field was taken from another answer than the one it is chosen in. ${reopen}`,
+      stale: `Not sent: the release, the session, the proposal, the descriptor or its field was read before the last lock. ${reopen}`,
+      member: "Not sent: the release or the proposal has no number, the session no draft, the descriptor no id, or its field no pointer that the page can ask for.",
       id: "Not sent: the release's or the proposal's number is not one the page can ask for.",
     };
     // Each outcome alone: its own words, and "Read again" but where that cannot help.
@@ -129,7 +132,7 @@ describe("the operator screens", () => {
       page.unmount();
     }
     // Where the read was asked of a node of an earlier answer, that node is what is read anew, if it is what failed.
-    const anew = new Set(["unknown session", "unsent node", "unsent origin", "unsent stale", "unsent member", "unsent id"]);
+    const anew = new Set(["unknown session", "unsent node", "unsent origin", "unsent stale", "unsent member", "unsent id", "unsent session"]);
     for (const [held, words, again] of cases) {
       const pressed: string[] = [];
       const key = `${held.kind} ${"reason" in held ? held.reason : "what" in held ? held.what : ""}`;
@@ -147,7 +150,7 @@ describe("the operator screens", () => {
       ["a dropped connection", () => Promise.reject(new TypeError("Failed to fetch")), unknown.network],
       ["a page of HTML", () => new Response("<html>", { status: 502, headers: { "Content-Type": "text/html" } }), unknown.notJson],
       ["another answer's shape", () => reply(200, '{"datasets":7}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
-      ["a refusal", () => reply(404, refusal("NOT_FOUND")), "The request was refused. NOT_FOUND at the document as a whole : The server's words."],
+      ["a refusal", () => reply(409, refusal("DATASET_BUSY")), "The request was refused. DATASET_BUSY at the document as a whole : The server's words."],
       ["a refusal that says when", () => reply(503, refusal("LIMIT_EXCEEDED"), { "Retry-After": "7" }), "The request was refused. LIMIT_EXCEEDED at the document as a whole : The server's words."],
       ["a body of no refusal", () => reply(409, '{"refusals":[]}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
     ];
@@ -160,7 +163,7 @@ describe("the operator screens", () => {
       expect(again).toEqual([AGAIN]);
       const reads = place.startsWith("queue") ? 2 : 1;
       // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : [];
+      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT ? ["Ada Lovelace", "sha256:"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -176,8 +179,8 @@ describe("the operator screens", () => {
         await settle();
         expect(page.sent.length - sent, `${place}: ${name}, sent`).toBe(reads);
         expect(still(shown), `${place}: ${name}`).toEqual(chosen);
-        // An answer that is not of the proposal, the session and the draft a preview was asked for is none (D467).
-        const said = place === ACCEPT && name === "another answer's shape" ? unknown.undecodable : words;
+        // An answer that is not of the change, the session and the draft a preview was asked for is none (D467, D481).
+        const said = HOLDING.includes(place) && name === "another answer's shape" ? unknown.undecodable : words;
         expect(bare(shown.container.textContent).split(bare(said)).length - 1, `${place}: ${name}`).toBe(reads);
       }
       page.answer = brief;
@@ -206,14 +209,15 @@ describe("the operator screens", () => {
       "queue as of a release": ["RELEASE_WITHDRAWN"],
       "what the draft changes": ["CONFLICT", "NO_SESSION"],
       "what the draft holds": ["CONFLICT", "NO_SESSION"],
-      "a descriptor of the draft": ["CONFLICT", "NO_SESSION"],
+      "a descriptor of the draft": ["CONFLICT", "NO_SESSION", "NOT_FOUND"],
       [ACCEPT]: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
+      [EDIT]: ["CONFLICT", "NO_SESSION", "UNKNOWN_DESCRIPTOR", "INVALID_VALUE"],
     };
     const TO_STATE = "Read the dataset again";
     const FINAL = "The same read would only be refused again. Read the dataset again, and go on from there.";
     expect(Object.keys(gone).sort()).toEqual(Object.keys(PLACES).sort());
     for (const [place, final] of Object.entries(gone)) {
-      for (const code of ["CONFLICT", "NO_SESSION", "RELEASE_WITHDRAWN", "UNKNOWN_PROPOSAL", "DATASET_BUSY", "LIMIT_EXCEEDED"]) {
+      for (const code of ["CONFLICT", "NO_SESSION", "RELEASE_WITHDRAWN", "UNKNOWN_PROPOSAL", "NOT_FOUND", "UNKNOWN_DESCRIPTOR", "INVALID_VALUE", "DATASET_BUSY", "LIMIT_EXCEEDED"]) {
         const page = server();
         page.answer = brief;
         const shown = await opened();
@@ -236,7 +240,7 @@ describe("the operator screens", () => {
   });
 
   it("what was asked of one session and answered of the next one, of the same draft, shows nothing of it, and says that the session has changed (D480)", async () => {
-    for (const place of ["what the draft changes", "what the draft holds", "a descriptor of the draft"]) {
+    for (const place of ["what the draft changes", "what the draft holds", "a descriptor of the draft", ...HOLDING]) {
       const page = server();
       page.answer = brief;
       const shown = await opened();
@@ -354,10 +358,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const eight: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR) };
+    const nine: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR), previewEdit: reader("previewEdit", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...eight, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...nine, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -393,12 +397,15 @@ describe("the operator screens", () => {
     await press(page.container, "First part of the list");
     await press(page.container, "Read dataset");
     await again();
+    await press(page.container, "Confirm /label…");
+    await again();
+    await press(page.container, "Back to the descriptor");
     await press(page.container, "Back to what the draft holds");
     await press(page.container, "This dataset");
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -412,8 +419,8 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The ten modules of a write (D464, D465, D467, D474, D479), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Accept.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
+    // The eleven modules of a write (D464, D465, D467, D474, D479, D481), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
     expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
     for (const name of screens) {

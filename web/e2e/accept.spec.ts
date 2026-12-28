@@ -161,7 +161,7 @@ test("a session is opened and two proposals are accepted into it, by the keyboar
   await atAccept(page, first);
   await expect(place(page).getByRole("heading", { level: 2 })).toBeFocused();
   const asked = confirmation(page);
-  for (const words of ["Things <b>of note</b>", "Seen in the README", "agent:e2e", session?.draft ?? "none", NAME, "In the draft now:", "After accepting:"]) {
+  for (const words of ["Things <b>of note</b>", "Seen in the README", "agent:e2e", session?.draft ?? "none", NAME, "In the draft now:", "Afterwards:"]) {
     await expect(asked).toContainText(words);
   }
   expect(await asked.locator("b").count()).toBe(0);

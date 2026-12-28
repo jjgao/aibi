@@ -41,7 +41,7 @@ interface World {
   readonly release: (typeof RELEASES)[number];
 }
 
-type Operation = "open" | "accept" | "publish" | "take_over" | "discard";
+type Operation = "open" | "accept" | "confirm" | "remove" | "publish" | "take_over" | "discard";
 
 /** What a sentence has a person believe or do, where it speaks of what they see. */
 type Says =
@@ -70,6 +70,17 @@ const over = ({ session }: World): boolean => session !== "the same";
 const known = (...texts: readonly string[]): readonly Sentence[] => texts.map((text) => ({ text, says: "nothing is known" }));
 const LEAVE: Sentence = { text: "Another session can be open there: this notice is no reason to take that one over.", says: "leave the other session", when: other };
 
+/** Of an edit (D481): whether it was made is read from the field that its session's draft holds. */
+const edited = (what: string, holds: string): readonly Sentence[] => [
+  { text: `Then read what its draft holds: ${holds}`, says: "it may have been made", when: same },
+  { text: `If that session is no longer open, it has ended, and this ${what} can no longer be made.`, says: "it can no longer be made", when: over },
+  LEAVE,
+];
+const CONFIRMED = edited("confirmation", "it says there that you stated the field, and when, if this was made.");
+const REMOVED = edited("removal", "it holds no value for the field if this was made.");
+const taken = (session: string, what: string): Sentence => ({ text: `If the session ${session} is still open there, take it over: once the server says that it is taken over, this ${what} can no longer be made.`, says: "take the session over", when: same });
+const STILL = [...known("Nothing is known of this."), { text: "Read the dataset again.", says: "read the dataset" }] as const;
+
 /** What a page still unlocked says, which names the session by its number and a publish's release by its manifest. */
 const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
   open: [
@@ -87,6 +98,8 @@ const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
     { text: "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.", says: "it can no longer be made", when: over },
     LEAVE,
   ],
+  confirm: [...STILL, taken("with the number below", "confirmation"), ...CONFIRMED],
+  remove: [...STILL, taken("with the number below", "removal"), ...REMOVED],
   publish: [
     ...known("Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it."),
     { text: "Read the dataset again, and look at its releases first.", says: "read the dataset" },
@@ -116,6 +129,8 @@ const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
 const locked: Readonly<Record<Operation, readonly Sentence[]>> = {
   open: unlocked.open.slice(2),
   accept: [{ text: "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.", says: "take the session over", when: same }, ...unlocked.accept.slice(3)],
+  confirm: [taken("you confirmed it in", "confirmation"), ...CONFIRMED],
+  remove: [taken("you removed it in", "removal"), ...REMOVED],
   publish: [
     { text: "A new one may be this publish's or another operator's: if it holds your changes, the draft was published.", says: "it was made", when: ({ release }) => release === "its own" },
     { text: "If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.", says: "take the session over", when: (world) => world.release === "none" && same(world) },
@@ -133,19 +148,29 @@ const MADE_LATE = "it may have been made, and if not, the request may still arri
 const BEGINS: Readonly<Record<Operation, Readonly<Record<"interrupted" | "unknown", string>>>> = {
   open: { interrupted: "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again." },
   accept: { interrupted: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again." },
+  confirm: { interrupted: "A confirmation of a field was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a confirmation of a field sent before this page locked: after unlocking, read the dataset again." },
+  remove: { interrupted: "A removal of a field was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a removal of a field sent before this page locked: after unlocking, read the dataset again." },
   publish: { interrupted: `A publish of a draft was being sent when this page locked. Nothing is known of it: ${MADE_LATE} ${READ}`, unknown: `Nothing is known of a publish of a draft sent before this page locked: ${MADE_LATE} ${READ}` },
   take_over: { interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again." },
   discard: { interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again." },
 };
 
 /** What is said after a lock of a write that was made: the hold it gave, or that it was made under, is gone. */
-const done: Readonly<Record<"open" | "accept" | "take_over", readonly Sentence[]>> = {
+const done: Readonly<Record<"open" | "accept" | "confirm" | "remove" | "take_over", readonly Sentence[]>> = {
   open: [
     { text: "An opening sent before this page locked was made: it opened a session.", says: "it was made before the lock" },
     { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
   ],
   accept: [
     { text: "An accept of a proposal sent before this page locked was made: the proposal went into the draft.", says: "it was made before the lock" },
+    { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
+  ],
+  confirm: [
+    { text: "A confirmation of a field sent before this page locked was made: it went into the draft.", says: "it was made before the lock" },
+    { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
+  ],
+  remove: [
+    { text: "A removal of a field sent before this page locked was made: it went into the draft.", says: "it was made before the lock" },
     { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
   ],
   take_over: [
@@ -155,6 +180,7 @@ const done: Readonly<Record<"open" | "accept" | "take_over", readonly Sentence[]
 };
 
 const ENDS: readonly Operation[] = ["publish", "discard"];
+const CHANGES: readonly Operation[] = ["accept", "confirm", "remove"];
 
 /** Whether the server lets this order be: a publish and a discard end their session, an operation holds the dataset while it
  * runs, one opening goes before the session it opens, and a release of the session's own needs the publish. */
@@ -193,8 +219,9 @@ function right(says: Says, operation: Operation, world: World): boolean {
     case "it was made":
       return world.event === "made";
     case "it can no longer be made":
-      // Of an accept, whether it was made is another question, which the queue answers.
-      return !arrives(operation, world) && (operation === "accept" || world.event !== "made");
+      // Of an accept, whether it was made is another question, which the queue answers; of an edit too, which nothing
+      // does once its session has ended but what was published.
+      return !arrives(operation, world) && (CHANGES.includes(operation) || world.event !== "made");
     case "its session has ended":
       return world.session !== "the same";
     case "it may have been made":
@@ -231,7 +258,9 @@ describe("what to do about a write of which nothing is known", () => {
     const ending = ["made, another's", "made, none", "not arrived, another's", "not arrived, none", "not arrived, the same", "running, the same"];
     expect(met("publish")).toEqual(ending);
     expect(met("discard")).toEqual(ending);
-    expect(met("accept")).toEqual([...ending, "made, the same"].sort());
+    for (const operation of CHANGES) {
+      expect(met(operation)).toEqual([...ending, "made, the same"].sort());
+    }
     expect(met("take_over")).toEqual([...ending, "made, the same"].sort());
     expect(met("open")).toEqual(["made, another's", "made, none", "made, the same", "not arrived, another's", "not arrived, none", "running, none"]);
   });
@@ -253,7 +282,7 @@ describe("what to do about a write of which nothing is known", () => {
   });
 
   it("R100: one that was made before a lock has its own session taken over again, and no other", () => {
-    for (const operation of ["open", "accept", "take_over"] as const) {
+    for (const operation of ["open", "accept", "confirm", "remove", "take_over"] as const) {
       expect(LOCKED[operation].done, operation).toBe(joined(done[operation]));
       const said = worlds(operation).filter(({ event }) => event === "made").flatMap((world) => done[operation].filter(({ says, when }) => when?.(world) === true && !right(says, operation, world)));
       expect(said, operation).toEqual([]);

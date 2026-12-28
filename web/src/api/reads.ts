@@ -207,9 +207,9 @@ export const editOf = (preview: ReadAnswer<"edits_preview">): AskedEdit | null =
  * by the kind of the descriptor, which are the ones this page offers to remove; and a mapping, whose confirmation the
  * catalogue reads. `tests/core/catalog/test_removable_fields.py` holds the first to the server. */
 export const REMOVABLE = Object.freeze({
-  dataset: ["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"],
-  table: ["/definition", "/fields/grain"],
-  column: ["/definition", "/fields/concepts"],
+  dataset: Object.freeze(["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"] as const),
+  table: Object.freeze(["/definition", "/fields/grain"] as const),
+  column: Object.freeze(["/definition", "/fields/concepts"] as const),
 } as const);
 type FieldName = (typeof REMOVABLE)[keyof typeof REMOVABLE][number] | "/fields/maps_to";
 const FIELDS: readonly FieldName[] = Object.freeze([...new Set<FieldName>([...Object.values(REMOVABLE).flat(), "/fields/maps_to"])]);

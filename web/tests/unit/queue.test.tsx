@@ -12,9 +12,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { boxText } from "../../src/api/box";
+import { boxText, readText } from "../../src/api/box";
 import { Queue } from "../../src/operator/Queue";
-import { bare, boxed, press, QUEUE, queueJson, said } from "./operator-support";
+import { bare, boxed, press, QUEUE, queueJson, said, STATE } from "./operator-support";
 import { render } from "./render";
 
 const SECTIONS = ["fields", "undeclared", "proposals", "notes"] as const;
@@ -134,6 +134,31 @@ describe("the curation queue", () => {
     const { page, section } = await shown(queueJson({ undeclared: [ONE.undeclared, { descriptor: "visits", kind: "table", pointer: "/fields/grain" }] }));
     expect(said(section("undeclared"))).toBe(bare("Not declared coverage cov:visits.site_id: the coverage is not declared nobody declared this table visits: /fields/grain nobody declared this"));
     page.unmount();
+  });
+
+  it("leads from each entry that is of a descriptor to that one in the open session's draft, and from what is no descriptor, or beside no session, to none (D481)", async () => {
+    const fields = [field(), field({ descriptor: "rel:visits.site_id", pointer: "" })];
+    const undeclared = [ONE.undeclared, { descriptor: "visits", kind: "table", pointer: "/fields/grain" }];
+    const answer = boxed("queue", queueJson({ fields, undeclared, proposals: [proposal({ descriptor: "sites.name" })], notes: [ONE.notes] }));
+    const state = boxed("dataset_state", STATE);
+    for (const [beside, leads] of [
+      [state, ["sites", "rel:visits.site_id", "visits", "sites.name"]],
+      [{ ...state, session: null }, []],
+      ["pending", []],
+      [null, []],
+    ] as const) {
+      const led: unknown[][] = [];
+      const page = await render(<Queue onDescriptor={(session, { descriptor }) => led.push([session, readText(descriptor)])} answer={answer} asOf={false} beside={beside} onAccept={() => undefined} />);
+      for (const button of page.container.querySelectorAll("button")) {
+        if (/^Read .+ in the draft$/u.test(button.textContent)) {
+          button.click();
+        }
+      }
+      // The session is the state's own node, which the read of the descriptor is asked with.
+      expect(led).toEqual(leads.map((id) => [state.session, id]));
+      expect(led.every(([session]) => session === state.session)).toBe(true);
+      page.unmount();
+    }
   });
 
   it("shows a proposal of the value the release holds in both places, and says that this can be", async () => {
