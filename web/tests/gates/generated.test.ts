@@ -42,6 +42,7 @@ import {
   renderTypes,
   templateParts,
 } from "../../scripts/generate-types.mjs";
+import { ordered, printedType } from "./printed";
 import { appOptions, check, type Checked, WEB } from "./program";
 
 type Json = Record<string, unknown>;
@@ -186,9 +187,9 @@ describe("(b) where an unknown may stand, and every property typed", () => {
 
   it("types the properties the conjuncts would have erased, by the checker on the resolved property", () => {
     const { checker } = real;
-    const show = (type: ts.Type): string => checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
-    expect(show(property(real, component(real, "Analysed"), "not_estimable"))).toBe('{ readonly [key: string]: "suppressed"; } | undefined');
-    expect(show(property(real, component(real, "AnalysedVariable"), "not_estimable"))).toBe('{ readonly [key: string]: "suppressed"; } | undefined');
+    const show = (type: ts.Type): string => printedType(checker, type);
+    expect(show(property(real, component(real, "Analysed"), "not_estimable"))).toBe(ordered('{ readonly [key: string]: "suppressed"; } | undefined'));
+    expect(show(property(real, component(real, "AnalysedVariable"), "not_estimable"))).toBe(ordered('{ readonly [key: string]: "suppressed"; } | undefined'));
     const code = property(real, component(real, "Caveat"), "code");
     expect((code.flags & ts.TypeFlags.StringLike) !== 0 || (code.isUnion() && code.types.every((member) => (member.flags & ts.TypeFlags.StringLike) !== 0))).toBe(true);
     const leaf = component(real, "ValueLeaf");
@@ -423,7 +424,7 @@ describe("(e) every mark reached, no numeric literal left", () => {
     const probe = check({ "src/probe-position.ts": `${HEAD}export type P = S["ResultEnvelope"]["cohorts"][number]["position"];\nexport const p: P = n;\nexport const q: P = 0;\n` });
     expect(probe.codes("src/probe-position.ts")).toEqual([2322]);
     const alias = probe.source("src/probe-position.ts").statements.find((statement) => ts.isTypeAliasDeclaration(statement) && statement.name.text === "P");
-    expect(alias === undefined ? "" : probe.checker.typeToString(probe.checker.getTypeAtLocation(alias))).toBe("ServerNumber");
+    expect(alias === undefined ? "" : printedType(probe.checker, probe.checker.getTypeAtLocation(alias))).toBe("ServerNumber");
   });
 
   it("fails the generation for a mark the renderer never reaches (under a conjunct's prefixItems)", async () => {

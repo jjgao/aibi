@@ -3,9 +3,10 @@ the server's own answers, as the text it wrote, for the reads the browser's four
 back from (a dataset's state, its queue, its queue as of a release), the page of a draft's changes
 whose ``next`` M5.5-act takes back (D463), what accepting the second proposal would change of that
 draft (D466), which an accept is sent from, the parts of the list of what that draft holds and one
-descriptor of it (D471, D480), and their look-alikes (the
-datasets list, the public ``curation_queue`` tool, a refusal): the web package's tests decode each
-one and hold that every node of every answer is sent back only from its feed (``classes.json``'s
+descriptor of it (D471, D480), what a confirmation of its definition would change (D471), which that
+confirmation is sent from (D481), and their look-alikes (the datasets list, the public
+``curation_queue`` tool, a refusal): the web package's tests decode each one and
+hold that every node of every answer is sent back only from its feed (``classes.json``'s
 ``from``). The state is made here, on a server whose clock ticks from a fixed start, so that the
 answers are the same on every run; a change to what the server answers fails here until the file
 is written again, so that the client's tests see it in the same change (from ``server/``:
@@ -76,6 +77,15 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
         ("session_descriptors", "GET", f"{held}?draft={draft}", None),
         ("session_descriptors", "GET", f"{held}?draft={draft}&after=dataset", None),
         ("session_descriptor", "GET", f"{held}/sites?draft={draft}", None),
+        (
+            "edits_preview",
+            "POST",
+            "/operator/datasets/d/session/preview",
+            {
+                "draft": draft,
+                "edits": [{"op": "confirm", "descriptor": "sites", "pointers": ["/definition"]}],
+            },
+        ),
     ]
     # The public tools are served beside the operator router on a server with tool calls: the
     # same store, an application with them.
@@ -84,7 +94,12 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
     answers: list[dict[str, Any]] = []
     with TestClient(tools, base_url=BASE_URL) as public:
         for operation, method, path, body in reads:
-            response = server.get(path) if method == "GET" else public.post(path, json=body)
+            if method == "GET":
+                response = server.get(path)
+            elif path.startswith("/operator/"):
+                response = server.post(path, body)
+            else:
+                response = public.post(path, json=body)
             answers.append(_answer(operation, method, path, response))
     return answers
 
@@ -134,6 +149,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
         ("session_descriptors", 200),
         ("session_descriptors", 200),
         ("session_descriptor", 200),
+        ("edits_preview", 200),
     ]
     state = json.loads(answers[0]["body"])
     assert state["session"]["base"] != state["session"]["draft"]
@@ -156,9 +172,16 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
     assert (shown["session"], shown["draft"]) == (page["session"], page["draft"])
     assert shown["changes"]
     assert shown["no_longer_accepted"], "the third proposal, accepted for the same field"
-    first, second, one = (json.loads(found["body"]) for found in answers[8:])
+    first, second, one = (json.loads(found["body"]) for found in answers[8:11])
     assert [part["next"] for part in (first, second)] == ["dataset", "sites"]
     assert [part["descriptors"][0]["kind"] for part in (first, second)] == ["dataset", "table"]
     assert {part["draft"] for part in (first, second, one)} == {page["draft"]}
     assert one["descriptor"] == second["descriptors"][0]["descriptor"] == "sites"
     assert any("held" in field and "entry" in field["held"] for field in one["fields"])
+    edit = json.loads(answers[11]["body"])
+    assert (edit["session"], edit["draft"]) == (page["session"], page["draft"])
+    # The one edit, as it was sent: no member more, which the client holds the answer to.
+    assert edit["edits"] == [{"op": "confirm", "descriptor": "sites", "pointers": ["/definition"]}]
+    assert [(found["descriptor"], found["pointer"]) for found in edit["changes"]] == [
+        ("sites", "/definition")
+    ]

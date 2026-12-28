@@ -1,13 +1,14 @@
 /**
- * Whether the operator's client holds a session's handle for a dataset, read from what it does and from no
- * member that would say so (D465: a component is told of a session by its node, `held`): a change is asked for
- * under a server that answers nothing, and the client either sends it, with a handle, or refuses for want of
- * one. The answer (a 500) changes no hold and no draft; it is a write's end, so an answer read before is
- * `behind` after it. A locked client is told apart, since it sends nothing whatever it holds: unlock it again
+ * Whether the operator's client holds a session of a dataset, read from what it does and from no
+ * member that would say so (D465: a component is told of a session by its node, `held`): what an accept would change is
+ * asked for, of a queue of its own that names one proposal, and the client either sends the question, at the draft of the
+ * session it holds, or refuses for want of one. It is no write, so it changes no hold and puts nothing behind one. A locked
+ * client is told apart, since it sends nothing whatever it holds: unlock it again
  * to know (`interleave.test.ts` does, at every timing of a lock).
  *
  * And how a test brings a client to hold one, of any numbers and digests, without a word to the server of the
- * test itself: a take-over of the session a state shows (an opening's draft is always its release, D466).
+ * test itself: a take-over of the session a state shows (an opening's draft is always its release, D466); and how it
+ * comes by what an edit would change, the one thing a change is sent from (D481).
  */
 import { vi } from "vitest";
 
@@ -19,17 +20,19 @@ export async function holds(client: Curator, dataset: string): Promise<boolean> 
     return false;
   }
   const page = globalThis.fetch;
-  let handle = false;
-  vi.stubGlobal("fetch", (_url: string, init?: RequestInit): Promise<Response> => {
-    handle = typeof init?.body === "string" && init.body.includes('"handle":"ses_');
-    return Promise.resolve(new Response("{}", { status: 500, headers: { "Content-Type": "application/json" } }));
+  let asked = false;
+  vi.stubGlobal("fetch", (url: string): Promise<Response> => {
+    asked ||= /\/session\/proposals\/1\?draft=sha256%3A[0-9a-f]{64}$/u.test(url);
+    const [status, body] = url.endsWith("/queue") ? [200, { dataset, proposals: [{ id: 1 }] }] : [500, {}];
+    return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
   });
   try {
-    await client.change(dataset, [{ op: "confirm", descriptor: "t" }]);
+    const queue = await client.queue(dataset);
+    await client.preview(queue.kind === "answer" ? ((queue.body as { readonly proposals: readonly JsonOut[] }).proposals[0] ?? null) : null);
   } finally {
     vi.stubGlobal("fetch", page);
   }
-  return handle;
+  return asked;
 }
 
 /** Run under a server that gives each request, in turn, one of these bodies as a 200. */
@@ -70,3 +73,29 @@ export async function hold(client: Curator, dataset: string, session: Shown, han
     throw new Error(`not taken over: ${outcome.kind}`);
   }
 }
+
+/** The digest of the edits that an edit's preview names, in every answer here. */
+export const EDITS = `sha256:${"9".repeat(64)}`;
+
+/** What an edit is of, where a test does not say: the label of a descriptor `t`, confirmed. */
+export const CONFIRM = { op: "confirm", descriptor: "t", pointers: ["/label"] } as const;
+type Asked = typeof CONFIRM | { readonly op: "remove"; readonly descriptor: string; readonly pointer: string };
+
+/** The node of what an edit would change of the draft of a session, as this client reads it: the state, a part of the
+ * list, the descriptor, and the answer. `null` where the client asks nothing, for want of that session. */
+export async function editOf(client: Curator, dataset: string, { session, base, draft }: Shown, edit: Asked = CONFIRM, over: Readonly<Record<string, unknown>> = {}): Promise<JsonOut> {
+  const { descriptor } = edit;
+  const pointer = edit.op === "confirm" ? edit.pointers[0] : edit.pointer;
+  const of = { dataset, session, draft };
+  const read = async (body: unknown, run: () => ReturnType<Curator["dataset"]>): Promise<JsonOut> => {
+    const outcome = await under([body], run);
+    return outcome.kind === "answer" ? outcome.body : null;
+  };
+  const state = (await stateOf(client, dataset, base, { session, base, draft })) as { readonly session: JsonOut };
+  const part = (await read({ ...of, total: 1, descriptors: [{ descriptor, kind: "table", label: "T" }] }, () => client.descriptors(state.session, null))) as { readonly descriptors: readonly JsonOut[] };
+  const shown = (await read({ ...of, descriptor, kind: "table", fields: [{ pointer, held: { value: "T" } }] }, () => client.descriptor(state.session, part.descriptors[0] ?? null))) as { readonly fields: readonly JsonOut[] };
+  return read({ ...of, state: EDITS, edits: [edit], edits_content: EDITS, changes: [], ...over }, () => client.previewEdit(edit.op, shown, shown.fields[0] ?? null));
+}
+
+/** What the server answers a change by that edit alone. */
+export const editedJson = (dataset: string, draft: string): Readonly<Record<string, unknown>> => ({ dataset, draft, accepted: [], edits_content: EDITS });

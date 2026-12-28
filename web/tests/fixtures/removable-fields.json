@@ -1,0 +1,6 @@
+{
+  "dataset": ["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"],
+  "table": ["/definition", "/fields/grain"],
+  "column": ["/definition", "/fields/concepts"],
+  "searched": ["/definition", "/fields/name", "/fields/description", "/fields/domain_tags", "/fields/grain"]
+}

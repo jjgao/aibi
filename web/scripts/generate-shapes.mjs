@@ -78,7 +78,7 @@ import { createHash } from "node:crypto";
 /** The public tools the web calls, each with a function of `src/api/typed.ts`. */
 export const TYPED_OPERATIONS = ["search_catalog", "describe_dataset", "describe_column", "list_analyses", "validate_document", "count_cohort", "run_analysis", "explain"];
 
-/** The operator's reads the web walks (D462), each a `GET` at its operator path: their table is
+/** The operator's reads the web walks (D462), each a `GET` at its operator path, but the one of `POSTED_READS`: their table is
  * `src/api/generated/operator-shapes.ts`, a file of its own that `src/api/reads.ts` and
  * `src/api/verdict.ts` alone import, so that the catalogue's bundle carries none of it.
  * @type {ReadonlyMap<string, string>} */
@@ -90,7 +90,11 @@ export const OPERATOR_READS = new Map([
   ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
   ["session_descriptors", "/operator/datasets/{dataset}/session/descriptors"],
   ["session_descriptor", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"],
+  ["edits_preview", "/operator/datasets/{dataset}/session/preview"],
 ]);
+
+/** The read that is a `POST`, since the edits it asks about are no part of an address: it changes nothing (D471). */
+const POSTED_READS = ["edits_preview"];
 
 /** The operator's writes the web sends and whose answer it walks (D464, D465, D467, D473, D479), each a `POST` at its
  * operator path. One more is one more screen's, with the words of its effect (`src/api/writes.ts`). An opening
@@ -725,10 +729,11 @@ export function operatorShapesOf(document, observer) {
   const reads = {};
   for (const [operation, at] of OPERATOR_READS) {
     const item = object(paths[at], at);
-    if (object(item["get"], `${at} get`)["operationId"] !== operation) {
-      throw new ShapeError(`${at}: its GET is not the operation ${operation}`);
+    const method = POSTED_READS.includes(operation) ? "post" : "get";
+    if (object(item[method], `${at} ${method}`)["operationId"] !== operation) {
+      throw new ShapeError(`${at}: its ${method.toUpperCase()} is not the operation ${operation}`);
     }
-    reads[operation] = answerOf(item, "get", operation, at, component, nameOf);
+    reads[operation] = answerOf(item, method, operation, at, component, nameOf);
   }
   /** @type {Record<string, { status: 200, component: string }>} */
   const writes = {};

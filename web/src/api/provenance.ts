@@ -32,8 +32,9 @@
  * never a count of data. `idAt` takes a position's name (`FeedName`) and looks its feed up in
  * `FEEDS`, which is frozen, so no caller names the member read. `digestAt` does the same for `TEXT_FEEDS`, and
  * `uploadAt` for the one name of an upload (`UPLOAD_FEEDS`, D473), and `descriptorAt` for a descriptor's id
- * (`DESCRIPTOR_FEEDS`, D480). `curator.ts`'s flows are the only importers of any of them, and each is given a
- * decoded node and nothing else. `sameId` compares two boxes' ids and gives a boolean
+ * (`DESCRIPTOR_FEEDS`, D480), and `pointerAt` for a field's pointer (`POINTER_FEEDS`, D481). A position that more
+ * than one answer feeds has a list of feeds, and a node is any one's. `curator.ts`'s flows are the only importers of any
+ * of them, and each is given a decoded node and nothing else. `sameId` compares two boxes' ids and gives a boolean
  * (`curator.ts`'s and `verdict.ts`'s, D464, D465); `latestOf` gives a state's node of its latest release, and
  * no text of it (`curator.ts`'s and `writes.ts`'s, D467); `askedAt` gives what a node's request was of and when it
  * left, for `curator.ts`'s `behind`. This module's exports are held exactly
@@ -54,6 +55,9 @@ export interface Feed {
   readonly read: string;
 }
 
+/** The feeds of one position: one, or a list of them, each of another answer (D481). */
+type Feeds = Feed | readonly Feed[];
+
 /** The four request ids' feeds and the one position's (`query:start`, which no flow sends: the page asks for
  * the first page of a draft's changes alone, since a listing of more pages than one is over what one
  * confirmation shows, D465), by position (`classes.json`'s `from`), frozen through and through: `readonly` is not
@@ -71,21 +75,25 @@ export const FEEDS = Object.freeze({
 /** A position of `FEEDS`, by its name: what `idAt` is given in place of a feed. */
 export type FeedName = keyof typeof FEEDS;
 
+/** The two feeds of what a change of a draft is sent with: the preview of an accept, and of an edit (D481). */
+const previewed = <Read extends string>(read: Read) => Object.freeze([Object.freeze({ operation: "accept_preview", path: "", read } as const), Object.freeze({ operation: "edits_preview", path: "", read } as const)] as const);
+
 /** The digests' feeds, by position (`digests.json`'s `from`), frozen as `FEEDS` is: the draft a session was
  * shown at; of a listing of its changes, the draft and the state it was listed at; of what an accept would
- * change, its draft, the session's state, what the proposal proposes and what names the change (D467); and the
- * manifest of a release. */
+ * change, its draft, the session's state, what the proposal proposes and what names the change (D467), and the like of
+ * what an edit would (D481); of a descriptor of a draft, the draft; and the manifest of a release. */
 export const TEXT_FEEDS = Object.freeze({
   "Accept.content": Object.freeze({ operation: "accept_preview", path: "", read: "content" }),
+  "EditsPreviewRequest.draft": Object.freeze({ operation: "session_descriptor", path: "", read: "draft" }),
   "OpenRequest.release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "manifest" }),
-  "SessionChange.edits_content": Object.freeze({ operation: "accept_preview", path: "", read: "edits_content" }),
-  "SessionChange.expected": Object.freeze({ operation: "accept_preview", path: "", read: "draft" }),
-  "SessionChange.state": Object.freeze({ operation: "accept_preview", path: "", read: "state" }),
+  "SessionChange.edits_content": previewed("edits_content"),
+  "SessionChange.expected": previewed("draft"),
+  "SessionChange.state": previewed("state"),
   "SessionEnd.expected": Object.freeze({ operation: "session_changes", path: "", read: "draft" }),
   "SessionEnd.state": Object.freeze({ operation: "session_changes", path: "", read: "state" }),
   "TakeOver.expected": Object.freeze({ operation: "dataset_state", path: "session", read: "draft" }),
   "query:draft": Object.freeze({ operation: "dataset_state", path: "session", read: "draft" }),
-} as const satisfies Readonly<Record<string, Feed>>);
+} as const satisfies Readonly<Record<string, Feeds>>);
 
 /** A position of `TEXT_FEEDS`, by its name: what `digestAt` is given in place of a feed. */
 export type TextFeedName = keyof typeof TEXT_FEEDS;
@@ -104,13 +112,30 @@ export const UPLOAD_FEEDS = Object.freeze({
  * read as. */
 export const UPLOAD_FORM = Object.freeze(/^[0-9a-f]{64}\.(?:csv|tsv|txt|xlsx|xlsm|ods|parquet|zip)$/u);
 
-/** The feeds of a descriptor's id (D480), from the list of what a draft holds alone: which of them is asked for, from the
- * element that names it, and which part of the list follows, from the part before. It is neither a digest nor a number, so
+/** The feeds of a descriptor's id (D480, D481): which of a draft's is asked for, from the element that names it, in the list
+ * of what the draft holds, in a queue or among the draft's changes; which part of the list follows, from the part before;
+ * and which one an edit is of, from what the draft holds of it. It is neither a digest nor a number, so
  * it has a table and a grammar of its own, held to the document (`request-half.test.ts`), as an upload's name has. */
 export const DESCRIPTOR_FEEDS = Object.freeze({
-  "path:descriptor": Object.freeze({ operation: "session_descriptors", path: "descriptors[]", read: "descriptor" }),
+  "Edit.descriptor": Object.freeze({ operation: "session_descriptor", path: "", read: "descriptor" }),
+  "path:descriptor": Object.freeze([
+    Object.freeze({ operation: "session_descriptors", path: "descriptors[]", read: "descriptor" }),
+    Object.freeze({ operation: "queue", path: "fields[]", read: "descriptor" }),
+    Object.freeze({ operation: "queue", path: "undeclared[]", read: "descriptor" }),
+    Object.freeze({ operation: "queue", path: "proposals[]", read: "descriptor" }),
+    Object.freeze({ operation: "session_changes", path: "changes[]", read: "descriptor" }),
+    Object.freeze({ operation: "session_changes", path: "accepted[]", read: "descriptor" }),
+  ] as const),
   "query:after": Object.freeze({ operation: "session_descriptors", path: "", read: "next" }),
+} as const satisfies Readonly<Record<string, Feeds>>);
+
+/** The one feed of a field's pointer (D481): the field an edit is of, from what a draft holds of its descriptor. */
+export const POINTER_FEEDS = Object.freeze({
+  "Edit.pointer": Object.freeze({ operation: "session_descriptor", path: "fields[]", read: "pointer" }),
 } as const satisfies Readonly<Record<string, Feed>>);
+
+/** A curation pointer (`CurationPointer`): its pattern and its longest. */
+export const POINTER_FORM = Object.freeze({ pattern: Object.freeze(/^(?:\/(?:[^~/]|~[01])*)*$/u), longest: 4096 });
 
 /** A descriptor's id (`DescriptorId`): its pattern, what it may not hold, and its longest. */
 export const DESCRIPTOR_FORM = Object.freeze({
@@ -165,17 +190,13 @@ export function nodesAt(root: JsonOut, path: string): JsonRecord[] {
   return current.filter(isRecord);
 }
 
-/** The paths an operation's answer is stamped at, each once: its feeds', of the four tables, and its root; of the
- * list of datasets each element, and of one descriptor its root, which feed nothing and are asked whether they are behind
- * a write; none for any other operation that feeds nothing. */
+/** The paths an operation's answer is stamped at, each once: its feeds', of the five tables, and its root; of the
+ * list of datasets each element, which feeds nothing and is asked whether it is behind a write; none for any other operation that feeds nothing. */
 export function pathsOf(operation: OperationId): readonly string[] {
   if (operation === "datasets") {
     return ["datasets[]"];
   }
-  if (operation === "session_descriptor") {
-    return [""];
-  }
-  const feeds: readonly Feed[] = [FEEDS, TEXT_FEEDS, UPLOAD_FEEDS, DESCRIPTOR_FEEDS].flatMap((table) => Object.values<Feed>(table));
+  const feeds: readonly Feed[] = [FEEDS, TEXT_FEEDS, UPLOAD_FEEDS, DESCRIPTOR_FEEDS, POINTER_FEEDS].flatMap((table) => Object.values<Feeds>(table).flat());
   const paths = feeds.filter((feed) => feed.operation === operation).map((feed) => feed.path);
   return paths.length === 0 ? [] : [...new Set(["", ...paths])];
 }
@@ -233,15 +254,16 @@ export interface FedText {
   readonly node: JsonRecord;
 }
 
-/** What a feed reads of a node: the member, `undefined` where the node does not own it, or why the node is
- * refused. The node must be one the recorder stamped (`originOf`), for the feed's operation and path, in
+/** What one of a position's feeds reads of a node: the member, `undefined` where the node does not own it, or why the node
+ * is refused. The node must be one the recorder stamped (`originOf`), for the operation and path of one of them, in
  * this era. */
-function fedBy(node: JsonOut, feed: Feed, era: object): { readonly dataset: string; readonly found: JsonOut | undefined; readonly node: JsonRecord } | Refusal {
+function fedBy(node: JsonOut, feeds: Feeds, era: object): { readonly dataset: string; readonly found: JsonOut | undefined; readonly node: JsonRecord } | Refusal {
   const origin = originOf(node);
   if (origin === null || !isRecord(node)) {
     return "node";
   }
-  if (origin.operation !== feed.operation || origin.path !== feed.path) {
+  const feed = [feeds].flat().find(({ operation, path }) => operation === origin.operation && path === origin.path);
+  if (feed === undefined) {
     return "origin";
   }
   if (origin.era !== era) {
@@ -302,7 +324,7 @@ export function uploadAt(node: JsonOut, era: object): { readonly dataset: string
   return typeof found === "string" && UPLOAD_FORM.test(found) ? { dataset, upload: found, node: fed.node } : "member";
 }
 
-/** A descriptor's id, from the list that named it, in an era (D480), refused as `idAt` refuses. */
+/** A descriptor's id, from the node that named it, in an era (D480), refused as `idAt` refuses. */
 export function descriptorAt(node: JsonOut, position: keyof typeof DESCRIPTOR_FEEDS, era: object): { readonly dataset: string; readonly descriptor: string; readonly node: JsonRecord } | Refusal {
   const fed = fedBy(node, DESCRIPTOR_FEEDS[position], era);
   if (typeof fed === "string") {
@@ -311,6 +333,16 @@ export function descriptorAt(node: JsonOut, position: keyof typeof DESCRIPTOR_FE
   const { dataset, found } = fed;
   const { pattern, not, longest } = DESCRIPTOR_FORM;
   return typeof found === "string" && found.length <= longest && pattern.test(found) && !found.includes(not) ? { dataset, descriptor: found, node: fed.node } : "member";
+}
+
+/** A field's pointer, from what a draft holds of its descriptor, in an era (D481), refused as `idAt` refuses. */
+export function pointerAt(node: JsonOut, era: object): { readonly pointer: string; readonly node: JsonRecord } | Refusal {
+  const fed = fedBy(node, POINTER_FEEDS["Edit.pointer"], era);
+  if (typeof fed === "string") {
+    return fed;
+  }
+  const { found } = fed;
+  return typeof found === "string" && found.length <= POINTER_FORM.longest && POINTER_FORM.pattern.test(found) ? { pointer: found, node: fed.node } : "member";
 }
 
 /** The node of a dataset's latest published release in its state, `null` where it has none or the state does not

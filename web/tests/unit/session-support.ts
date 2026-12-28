@@ -7,7 +7,7 @@ import { act } from "react";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
-import { type HeldDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readPreview, readQueue } from "../../src/api/reads";
+import { type NamedDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readEdit, readPreview, readQueue, type ShownField } from "../../src/api/reads";
 import { type DatasetId, idOf } from "../../src/api/text";
 import { type Prepared, prepareTakeOver, sendPrepared } from "../../src/api/writes";
 import { HANDLE, reply, type Server, TOKEN } from "./operator-support";
@@ -18,6 +18,7 @@ export type Queue = ReadAnswer<"queue">;
 export type Part = ReadAnswer<"session_descriptors">;
 export type Shown = ReadAnswer<"session_descriptor">;
 export type Preview = ReadAnswer<"accept_preview">;
+export type EditPreview = ReadAnswer<"edits_preview">;
 type Over = Readonly<Record<string, unknown>>;
 
 export const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
@@ -119,6 +120,31 @@ export const previewOf = (over: Over = {}): Over => ({
   ...over,
 });
 
+/** The edit of a field, as the request names it. */
+export const editJson = (op: "confirm" | "remove", descriptor: string, pointer: string): Over => (op === "confirm" ? { op, descriptor, pointers: [pointer] } : { op, descriptor, pointer });
+
+/** What an edit of one field would change: the label of `trees`, confirmed, but for what is given. */
+export const editPreviewOf = (over: Over = {}): Over => ({
+  dataset: "orchard",
+  session: SESSION.session,
+  draft: SESSION.draft,
+  state: digest("c"),
+  edits: [editJson("confirm", "trees", "/label")],
+  edits_content: digest("e"),
+  changes: [change({ descriptor: "trees", after: { value: "Trees", entry: curated({ evidence: undefined }) } })],
+  rebuilds: [],
+  statistics: [],
+  report_may_change: false,
+  other_may_change: false,
+  disclosure: disclosureOf(),
+  no_longer_accepted: [],
+  accepted_again: [],
+  ...over,
+});
+
+/** What the server answers that edit. */
+export const editedJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", draft: digest("f"), accepted: [], edits_content: digest("e"), ...over });
+
 /** What the server answers an accept, and an opening, handle and all. */
 export const acceptedJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", draft: digest("f"), accepted: [41], edits_content: digest("e"), ...over });
 export const newJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", session: 4, base: SESSION.base, draft: SESSION.base, handle: HANDLE, ...over });
@@ -156,6 +182,7 @@ export interface Answers {
   open: () => Given;
   queue: () => Given;
   preview: () => Given;
+  edits: () => Given;
   change: () => Given;
   descriptors: (after: string | null) => Given;
   descriptor: (id: string) => Given;
@@ -172,6 +199,7 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     open: () => reply(200, newJson()),
     queue: () => reply(200, JSON.stringify(queueOf())),
     preview: () => reply(200, JSON.stringify(previewOf())),
+    edits: () => reply(200, JSON.stringify(editPreviewOf())),
     change: () => reply(200, acceptedJson()),
     descriptors: () => reply(200, JSON.stringify(partOf())),
     descriptor: (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id }))),
@@ -208,6 +236,9 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     }
     if (/^\/operator\/datasets\/orchard\/session\/proposals\/[0-9]+\?draft=/u.test(at)) {
       return made.preview();
+    }
+    if (at === "/operator/datasets/orchard/session/preview") {
+      return made.edits();
     }
     const holds = /^\/operator\/datasets\/orchard\/session\/descriptors(?:\/([^?]+))?\?draft=[^&]+(?:&after=(.+))?$/u.exec(at);
     if (holds !== null) {
@@ -250,7 +281,7 @@ export async function readPart(state: State, before: Part | null = null): Promis
 }
 
 /** One descriptor of it. */
-export async function readShown(state: State, listed: HeldDescriptor): Promise<Shown> {
+export async function readShown(state: State, listed: NamedDescriptor): Promise<Shown> {
   const outcome = state.session === null ? null : await readDescriptor(state.session, listed);
   if (outcome?.kind !== "ok") {
     throw new Error(`no descriptor: ${outcome?.kind ?? "no session"}`);
@@ -280,6 +311,16 @@ export async function readTheQueue(): Promise<Queue> {
 export async function readThePreview(queue?: Queue): Promise<Preview> {
   const [proposal] = (queue ?? (await readTheQueue())).proposals;
   const outcome = proposal === undefined ? null : await readPreview(proposal);
+  if (outcome?.kind !== "ok") {
+    throw new Error(`no preview: ${JSON.stringify(outcome)}`);
+  }
+  return outcome.value;
+}
+
+/** What confirming or removing a field of a descriptor would change, in the session the page holds: the descriptor's
+ * first field, where none is given. */
+export async function readTheEdit(op: "confirm" | "remove", shown: Shown, field: ShownField | undefined = shown.fields[0]): Promise<EditPreview> {
+  const outcome = field === undefined ? null : await readEdit(op, shown, field);
   if (outcome?.kind !== "ok") {
     throw new Error(`no preview: ${JSON.stringify(outcome)}`);
   }

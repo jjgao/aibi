@@ -111,16 +111,16 @@ describe("a session on the page", () => {
     expect(said(discard.container)).not.toContain(DISCARD);
     discard.unmount();
 
-    // No text of these screens calls a draft published, but to say that it never is (the words of an import are of no draft, D473, D474) and where a
+    // No text of these screens calls a draft published, but to say that it never is (the words of an import are of no draft, D473, D474, and those of a re-import are of what one publishes, D481) and where a
     // publish says what it would make of it (D479); none says that no reader sees it.
     const PUBLISHING = [SAID.publishes, SAID["others-stale"], SAID["not-undone"], SAID["proposers-run"], SAID["publish-may-refuse"], SAID["publish-serves"]];
     const texts = [...Object.values(WORDS), ...Object.values(NO_TAKE_OVER), ...Object.values(NO_DISCARD), ...Object.values(SAID), ...Object.values(ACTIONS).flatMap((one) => Object.values(one)), ...Object.values(WAYS)];
-    expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"], SAID.imports, SAID["accept-sides"], SAID["accept-serves"], SAID["count-none"], ...PUBLISHING, SAID["publish-sides"], SAID["no-limit"], ACTIONS.import_dataset.send, NO_DISCARD.spent, ACTIONS.publish.send, ACTIONS.publish.out, WAYS.publish].sort());
+    expect(texts.filter((text) => /publish/iu.test(text)).sort()).toEqual([SAID.current, SAID.stale, SAID["takes-over"], SAID.ends, SAID.accepts, SAID["accepts-nothing"], SAID["others-change"], SAID.imports, SAID["accept-sides"], SAID["edit-sides"], SAID["edit-serves"], SAID.edits, SAID.maps, SAID["import-replaces"], SAID["import-returns"], SAID["import-gives"], SAID["search-loses"], SAID["accept-serves"], SAID["count-none"], ...PUBLISHING, SAID["publish-sides"], SAID["no-limit"], ACTIONS.import_dataset.send, NO_DISCARD.spent, ACTIONS.publish.send, ACTIONS.publish.out, WAYS.publish].sort());
     // It is said who sees a draft, where one is made or changed, and by which settings who asks for one is served (D467).
     const unseen = texts.filter((text) => /reader|hidden|hides|nobody|no one/iu.test(text));
-    expect(unseen.filter((text) => /draft/iu.test(text))).toEqual([SAID.readers, SAID.publishes, SAID["accept-serves"], WAYS.printedHidden]);
-    // What else is said to be hidden is a count or a value of before or after an accept, and no draft; and of an import, that readers see it, and what (D473, D474).
-    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID.imports, SAID["count-moves"], SAID["count-off"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["hides-same"], SAID["not-undone"], SAID["publish-serves"], SAID["publish-count-on"], SAID["publish-count-off"], SAID["readers-see"], SAID["no-limit"], SAID["names-table"], SAID["names-sheets"], SAID["names-files"]].sort());
+    expect(unseen.filter((text) => /draft/iu.test(text))).toEqual([SAID.readers, SAID.publishes, SAID["accept-serves"], SAID["edit-serves"], WAYS.printedHidden]);
+    // What else is said to be hidden is a count or a value of before or after an accept, and no draft; and of an import, that readers see it, and what (D473, D474), or that what it puts back nobody confirmed (D481).
+    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID.imports, SAID["count-moves"], SAID["count-off"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["hides-same"], SAID["not-undone"], SAID["publish-serves"], SAID["publish-count-on"], SAID["publish-count-off"], SAID["readers-see"], SAID["no-limit"], SAID["names-table"], SAID["names-sheets"], SAID["names-files"], SAID["import-returns"], SAID["import-gives"]].sort());
     page.end();
   });
 

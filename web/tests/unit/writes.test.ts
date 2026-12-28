@@ -50,7 +50,7 @@ const posts = (): Call[] => calls.filter((call) => call.method === "POST");
 
 beforeEach(() => {
   calls = [];
-  queue = queueJson({ proposals: [proposal(), proposal({ id: 42, pointer: "/definition" })] });
+  queue = queueJson({ proposals: [proposal(), proposal({ id: 42, descriptor: "trees.kind", pointer: "/definition" })] });
   post = (call) => rejected(call.url);
   csrf = () => reply(200, JSON.stringify({ csrf: CSRF }));
   datasets = () => reply(200, '{"datasets":[]}');
@@ -479,6 +479,8 @@ describe("sending", () => {
     await sendPrepared(ready(answer, 1));
     expect(posts().map((call) => [call.url, call.body, call.headers["aibi-operator"]])).toEqual([["/operator/datasets/orchard/proposals/42/reject", "{}", "Ada%20Example"]]);
     expect(fates.live().map((fate) => [fate.operation, readText(fate.dataset), proposalOf(fate), fate.state.kind])).toEqual([["reject", "orchard", "42", "done"]]);
+    // The descriptor that its notice has a person look at is the proposal's own (D481).
+    expect(fates.live().map((fate) => ("descriptor" in fate ? readText(fate.descriptor) : null))).toEqual(["trees.kind"]);
   });
 
   it("a prepared write is sent once; another of the same reading is spent; one of a later reading is not", async () => {

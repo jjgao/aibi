@@ -36,8 +36,8 @@ interface Fixture {
 const ANSWERS = (JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/operator-answers.json"), "utf8")) as { answers: Fixture[] }).answers;
 
 /** The server's own body at a path of the fixture. */
-export function fixture(at: string): string {
-  const found = ANSWERS.find((answer) => answer.method === "GET" && answer.path === at);
+export function fixture(at: string, method = "GET"): string {
+  const found = ANSWERS.find((answer) => answer.method === method && answer.path === at);
   if (found === undefined) {
     throw new Error(`no fixture ${at}`);
   }
@@ -56,6 +56,8 @@ export const PREVIEW = fixture(`/operator/datasets/d/session/proposals/2?draft=$
 /** The first part of the list of what that draft holds, and one descriptor of it, as the server answers them (D471). */
 export const PART = fixture(`/operator/datasets/d/session/descriptors?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
 export const DESCRIPTOR = fixture(`/operator/datasets/d/session/descriptors/sites?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
+/** What confirming that descriptor's definition would change of the draft, as the server answers it (D471). */
+export const EDIT = fixture("/operator/datasets/d/session/preview", "POST");
 /** The session the state shows open, for a test that brings the page to hold it (`holds.ts`). */
 export const OPEN = (JSON.parse(STATE) as { session: { session: number; base: string; draft: string } }).session;
 
@@ -125,7 +127,7 @@ export interface Server {
 }
 
 export function served(url: string): Response {
-  const found = ANSWERS.find((one) => one.method === "GET" && one.path === decodeURIComponent(url));
+  const found = ANSWERS.find((one) => (one.method === "GET" || one.operation === "edits_preview") && one.path === decodeURIComponent(url));
   return found === undefined ? reply(404, JSON.stringify({ refusals: [{ code: "UNKNOWN_DATASET", path: null, message: [{ text: "No such dataset" }] }] })) : reply(found.status, found.body);
 }
 

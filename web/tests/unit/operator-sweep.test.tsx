@@ -72,7 +72,7 @@ describe("no text of an operator's answer is ever more than text", () => {
 
   it("the curation queue, its four sections", { timeout: 120_000 }, async () => {
     const answer = boxed("queue", QUEUE);
-    const make = (value: typeof answer) => <Queue answer={value} asOf beside={null} onAccept={() => undefined} />;
+    const make = (value: typeof answer) => <Queue onDescriptor={() => undefined} answer={value} asOf beside={null} onAccept={() => undefined} />;
     const swept = await leafSweep(answer, make, OWN, CLASSES, HOSTILE);
     expect(swept.problems).toEqual([]);
     // 2 of the queue's; a field's 7 and its value's 7; 3 undeclared; a proposal's 6 and its value's 7; a note's 7.
@@ -116,7 +116,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
       ...(await placesOf(list, (value) => <Datasets answer={value} unlisted={null} onOpen={() => undefined} />)),
       ...(await placesOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />)),
       ...(await placesOf(state, (value) => <Session state={value} />)),
-      ...(await placesOf(queue, (value) => <Queue answer={value} asOf beside={null} onAccept={() => undefined} />)),
+      ...(await placesOf(queue, (value) => <Queue onDescriptor={() => undefined} answer={value} asOf beside={null} onAccept={() => undefined} />)),
     ];
     const shown = places.filter(([, where]) => where !== "");
     expect(shown.length).toBe(6 + 6 + 1 + 37);
@@ -132,7 +132,7 @@ describe("a text with line feeds never stands in a line of the page's", () => {
 
   it("evidence and a note's message stand in a block of their own whatever they hold", async () => {
     // The answers' own texts here have no line feed; what else has none stands in the page's lines.
-    const page = await render(<Queue answer={boxed("queue", QUEUE)} asOf beside={null} onAccept={() => undefined} />);
+    const page = await render(<Queue onDescriptor={() => undefined} answer={boxed("queue", QUEUE)} asOf beside={null} onAccept={() => undefined} />);
     const blocks = [...page.container.querySelectorAll(".block")];
     expect(blocks.map((block) => block.textContent)).toEqual(["seen", "read", "Rows of visits"]);
     // A screen reader speaks no border: each is a group, named by whose words are in it.
@@ -165,7 +165,7 @@ describe("what is shown whole and what is cut", () => {
     expect(await lengthsOf(list, (value) => <Datasets answer={value} unlisted={null} onOpen={() => undefined} />)).toEqual(STATE_SHOWN.map((at) => `datasets/0/${at}`));
     expect(await lengthsOf(state, (value) => <Dataset state={value} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />)).toEqual(STATE_SHOWN);
     expect(await lengthsOf(state, (value) => <Session state={value} />)).toEqual(["session/opened_by: cut"]);
-    const shown = await lengthsOf(queue, (value) => <Queue answer={value} asOf beside={null} onAccept={() => undefined} />);
+    const shown = await lengthsOf(queue, (value) => <Queue onDescriptor={() => undefined} answer={value} asOf beside={null} onAccept={() => undefined} />);
     // Every position the queue shows (the same as the spoof's above), and those of them that are whole.
     expect(shown).toHaveLength(37);
     expect(shown.filter((one) => !one.endsWith(": cut")).sort()).toEqual(

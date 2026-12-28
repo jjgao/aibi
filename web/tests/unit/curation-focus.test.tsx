@@ -2,7 +2,8 @@
  * What a person who does not see the operator screens is told, and where the keyboard's focus goes (D462):
  * each place's heading names it whatever became of its read; no two buttons of a screen have one name; the
  * focus goes to the new place's heading after a move and to the heading of what is read again; and one
- * line, the same node at every place, says what has become of the place's reads.
+ * line, the same node at every place, says what has become of the place's reads. The buttons that read a descriptor in the
+ * draft are the one exception to the names: each entry that is of a descriptor has one, all of one name go to one place.
  *
  * Mutants: a heading of the place's kind alone, or of the answer's dataset; the release left out of it; a
  * button named without its dataset, release or list; the session's button named as the place's; the focus
@@ -50,6 +51,13 @@ const lines = (page: Rendered): Element[] => [...page.container.querySelectorAll
 
 /** What the line says when each of a place's reads holds what `told` says: the place's own, the session's. */
 const line = (title: string, told: string, session?: string): string => bare(`${title}: ${told}${session === undefined ? "" : ` The dataset's session: ${session}`}`);
+
+/** The names that more than one button of a screen has. An entry of a queue or of a draft's changes leads to its descriptor
+ * (D481), as every other entry of that descriptor does: those of one name do one thing. */
+const repeated = (container: Element): string[] => {
+  const names = [...container.querySelectorAll("button")].map((button) => bare(button.textContent)).filter((name) => !/^Open.+inthedraft$/u.test(name));
+  return names.filter((name, index) => names.indexOf(name) !== index);
+};
 
 describe("the operator screens, told and not seen", () => {
   it("each place names itself in its heading, and the line says what became of its reads, whatever that is", async () => {
@@ -154,8 +162,7 @@ describe("the operator screens, told and not seen", () => {
     await takeOver();
     await press(shown.container, "Open orchard");
     const named = (): void => {
-      const names = [...shown.container.querySelectorAll("button")].map((button) => bare(button.textContent));
-      expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+      expect(repeated(shown.container)).toEqual([]);
     };
     // The line of the places, beside the notice of the take-over.
     const toldOf = (): Element[] => [...shown.container.querySelectorAll(".told")];
@@ -183,6 +190,39 @@ describe("the operator screens, told and not seen", () => {
         expect([page.sent.length - sent, document.activeElement === heading(shown)], name).toEqual([1, true]);
       }
       await press(shown.container, "This dataset");
+      expect(document.activeElement, name).toBe(heading(shown));
+    }
+    page.end();
+  });
+
+  it("the place of an edit, reached from a descriptor of the session this page holds, is named, told and given the focus as the others are, whatever became of its read (D481)", async () => {
+    const page = server();
+    const given = answers(page);
+    const answer = given.edits;
+    const shown = await opened();
+    await takeOver();
+    for (const words of ["Open orchard", "What the draft holds", "Open trees"]) {
+      await press(shown.container, words);
+    }
+    const [standing] = shown.container.querySelectorAll(".told");
+    const outcomes = { ok: [answer, READ], ...OUTCOMES, unreadable: [() => reply(200, "{}"), "no answer to show."], pending: [never, "being read."] } as const;
+    for (const [name, [made, told]] of [...Object.entries(outcomes).filter(([one]) => one !== "pending"), ["pending", outcomes.pending] as const]) {
+      expect(repeated(shown.container), name).toEqual([]);
+      given.edits = made;
+      const words = [...shown.container.querySelectorAll("button")].find((button) => bare(button.textContent) === bare("Confirm /label…"))?.textContent ?? "no button";
+      buttons(shown.container, words)[0]?.focus();
+      await press(shown.container, words);
+      expect(bare(heading(shown)?.textContent ?? ""), name).toBe(bare("Confirm /label of trees in the draft of the dataset orchard"));
+      expect([...shown.container.querySelectorAll(".told")], name).toEqual([standing]);
+      expect(bare(standing?.textContent ?? ""), name).toBe(line("What the edit would change", told));
+      expect(document.activeElement, name).toBe(heading(shown));
+      expect(repeated(shown.container), name).toEqual([]);
+      if (name === "ok" || name === "refused") {
+        const sent = page.sent.length;
+        await press(shown.container, AGAIN);
+        expect([page.sent.length - sent, document.activeElement === heading(shown)], name).toEqual([1, true]);
+      }
+      await press(shown.container, "Back to the descriptor");
       expect(document.activeElement, name).toBe(heading(shown));
     }
     page.end();
@@ -232,9 +272,8 @@ describe("the operator screens, told and not seen", () => {
         // A button's name is its words: none has a label or a title of its own (one says whether what it shows stands).
         const found = [...shown.container.querySelectorAll("button")];
         expect(found.filter((button) => [...button.attributes].some(({ name }) => name !== "type" && name !== "aria-expanded"))).toEqual([]);
-        const names = found.map((button) => bare(button.textContent));
-        expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
-        counted.push(names.length);
+        expect(repeated(shown.container)).toEqual([]);
+        counted.push(found.length);
       }
       at = "";
       if (by.length > 0) {
@@ -245,8 +284,9 @@ describe("the operator screens, told and not seen", () => {
     // Forget and the import of a file (D474); the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
     // with a rejection offered at each of the twenty proposals shown (D464); what the draft changes and its
     // accepted proposals, each longer than a step, and what a dataset's session is offered (D465); what the draft holds,
-    // its two tables with a step of the columns of each, and one descriptor (D480).
-    expect(counted).toEqual([1 + 1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 3 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 2 + 1, 4, 1 + 2 + 100 + 2 + 200 + 3 + 1 + 1, 4, 1 + 3 + 1 + 1, 5]);
+    // its two tables with a step of the columns of each, and one descriptor (D480). Each entry that is of a descriptor leads to
+    // it in the open session's draft: sixty of a queue, forty of what the draft changes (D481).
+    expect(counted).toEqual([1 + 1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 3 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20 + 60, 4, 1 + 2 + 1 + 4 + 20 + 60, 4, 1 + 2 + 2 + 1 + 40, 4, 1 + 2 + 100 + 2 + 200 + 3 + 1 + 1, 4, 1 + 3 + 1 + 1, 5]);
     await settle();
     page.end();
   });

@@ -5,7 +5,7 @@
  *
  * (a) **`src/api/reads.ts` is held exactly.** Its run-time exports are a reviewed list, each function
  *     by its exact signature, as it is written (the boxed types it names are held by the conformance of
- *     (c)); it names the client only as the callee of a call of one of the eight reads, so no export, however it is
+ *     (c)); it names the client only as the callee of a call of one of the nine reads, so no export, however it is
  *     written, hands the client on or calls a method that writes. The allowed members are a list of
  *     what reads, so a method added to the client is refused here until someone adds it. At run time
  *     each exported read is called and sends a `GET`, and nothing else (`tests/unit/reads.test.ts`).
@@ -14,11 +14,11 @@
  * (c) **The operator's table is one document's with the types** (`takers.ts`' `conformance`, as the
  *     public table's), it names no component it lacks, and the public table carries none of it.
  * (d) **`src/api/writes.ts` is held exactly (D464, D465, D467, D479)**: its run-time exports by name, its functions by
- *     their signatures; it names the client only to call the six writes with a screen (`rejectProposal`,
- *     `open`, `takeOver`, `discard`, `acceptProposal`, `publish`), each once, `recordedAs`, `held`, `behind`, `view` and `subscribe`. The client's
+ *     their signatures; it names the client only to call the writes with a screen (`rejectProposal`,
+ *     `open`, `takeOver`, `discard`, `acceptProposal`, `change`, `publish` and an import's two), each once, `recordedAs`, `held`, `behind`, `view` and `subscribe`. The client's
  *     other methods that write are listed with the part
  *     of the plan that gives each a screen, so that one more, or one made reachable, is reviewed here. The
- *     ten modules of a write hand on nothing of the seam: their run-time exports are components and
+ *     eleven modules of a write hand on nothing of the seam: their run-time exports are components and
  *     fixed words.
  */
 import { readFileSync } from "node:fs";
@@ -46,13 +46,18 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readQueueAt: '(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"queue">>>',
   readChanges: '(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>>',
   readDescriptors: '(session: OpenSession, before: HeldList | null): Promise<ReadOutcome<ReadAnswer<"session_descriptors">>>',
-  readDescriptor: '(session: OpenSession, listed: HeldDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
+  readDescriptor: '(session: OpenSession, listed: NamedDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
   readPreview: '(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>>',
+  readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  REMOVABLE: "no function this module declares",
+  editOf: "no function this module declares",
+  editsOf: "({ kind }: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean }",
+  fieldOf: "no function this module declares",
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's members the seam may call: the eight reads (D462, D465, D467, D480). */
-const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt"];
+/** The client's members the seam may call: the nine reads (D462, D465, D467, D480, D481). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt"];
 
 /** The client's members the shell may call: to unlock and to forget, and to know which (D462). */
 const SHELL_CALLS = ["forget", "subscribe", "unlock", "view"];
@@ -149,7 +154,7 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
     expect(exportsOf(real, READS)).toEqual(EXPORTS);
   });
 
-  it("names the client only to call one of its six reads, each once", () => {
+  it("names the client only to call one of its nine reads, each once", () => {
     const { wrong, calls } = uses(real, READS, READING);
     expect(wrong).toEqual([]);
     expect(calls.sort()).toEqual(READING);
@@ -229,6 +234,7 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   changesNothing: "no function this module declares",
   prepareAccept: '(preview: Preview): Prepared | NotOffered<"accept">',
   prepareDiscard: '(listing: Listing): Prepared | NotOffered<"discard">',
+  prepareEdit: '(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove">',
   prepareImport: '({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset">',
   prepareOpen: '(state: State): Prepared | NotOffered<"open">',
   preparePublish: '(listing: Listing): Prepared | NotOffered<"publish">',
@@ -239,7 +245,7 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
 
 /** The client's writes the write seam sends (D464, D465, D467, D473, D479): each has its screen; the import's two
  * requests are one prepared write's (D474; `operator.test.ts` holds the lint row). */
-const SCREENED = ["acceptProposal", "discard", "importUploaded", "open", "publish", "rejectProposal", "takeOver", "upload"];
+const SCREENED = ["acceptProposal", "change", "discard", "importUploaded", "open", "publish", "rejectProposal", "takeOver", "upload"];
 
 /** The client's members the write seam may call (D464, D465). */
 const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "subscribe", "view"].sort();
@@ -247,7 +253,6 @@ const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "subscr
 /** The client's methods that write and that no screen reaches yet, by the part that gives each one its
  * screen (D464): until then none is called from `src/` but by the harness. */
 const WAITING: Readonly<Record<string, string>> = {
-  change: "M5.5-act-b4b",
   withdraw: "M5.5-act-c2",
 };
 
@@ -255,7 +260,7 @@ const WAITING: Readonly<Record<string, string>> = {
  * name a write is recorded as; why a chosen file can not be imported (D473); and what the client knows of an answer (D465). */
 const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "subscribe", "unlock", "view"];
 
-describe("(d) writes.ts gives seven writes, and no other is reachable (D464, D465, D467, D473, D479)", () => {
+describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D465, D467, D473, D479, D481)", () => {
   const WRITES = "src/api/writes.ts";
   const WRITES_TEXT = readFileSync(path.join(WEB, WRITES), "utf8");
 
@@ -282,13 +287,14 @@ describe("(d) writes.ts gives seven writes, and no other is reachable (D464, D46
 
   it.each([
     ["the client itself", "export { operator };\n", true],
-    ["a write that waits, called", "export const f = () => operator.change('d', []);\n", true],
+    ["a write that waits, called", "export const f = () => operator.withdraw('d', 'x');\n", true],
     ["a write that waits, inside", "void operator.withdraw('d', 'x');\n", false],
     ["the rejection, bare", "export const f = operator.rejectProposal;\n", true],
     ["the discard, bare", "export const f = operator.discard;\n", true],
     ["the publish, bare", "export const f = operator.publish;\n", true],
     ["the opening, bare", "export const f = operator.open;\n", true],
     ["the accept, bare", "export const f = operator.acceptProposal;\n", true],
+    ["the change, bare", "export const f = operator.change;\n", true],
     ["the upload, bare", "export const f = operator.upload;\n", true],
     ["the import, bare", "export const f = operator.importUploaded;\n", true],
     ["a member of the client that says what it holds, bare", "export const f = operator.held;\n", true],
@@ -310,6 +316,7 @@ describe("(d) writes.ts gives seven writes, and no other is reachable (D464, D46
     ["a publish that takes the state for the listing", "export function preparePublish(listing: Listing)", "export function preparePublish(listing: Listing | State)"],
     ["an opening of a dataset alone, with no state", "export function prepareOpen(state: State)", "export function prepareOpen(state: State[\"dataset\"])"],
     ["an accept that takes the proposal for the preview", "export function prepareAccept(preview: Preview)", "export function prepareAccept(preview: Preview | Proposal)"],
+    ["an edit of a field alone, with no preview", "export function prepareEdit(preview: EditPreview)", "export function prepareEdit(preview: EditPreview | ShownField)"],
     ["an import of a file alone, whatever it is given beside", "export function prepareImport({ dataset, file, original, name }: Importing)", "export function prepareImport({ dataset, file, original, name }: Importing, _pack?: string)"],
     ["a sending that takes anything", "export async function sendPrepared(given: Prepared)", "export async function sendPrepared(given: Prepared, _again?: boolean)"],
   ])("pins a signature: %s", (_case, from, to) => {
@@ -317,8 +324,8 @@ describe("(d) writes.ts gives seven writes, and no other is reachable (D464, D46
     expect(exportsOf(check({ [WRITES]: WRITES_TEXT.replace(from, to) }), WRITES)).not.toEqual(WRITE_EXPORTS);
   });
 
-  it("the ten modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
-    expect(["Reject", "Open", "Session", "Accept", "Import", "Publish", "Released", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
+  it("the eleven modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
+    expect(["Reject", "Open", "Session", "Accept", "Import", "Publish", "Released", "Edits", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
       ["NOT_OFFERED", "Reject", "WORDS"],
       ["NO_OPEN", "Open", "WORDS"],
       ["Ask", "Asking", "Discard", "NO_DISCARD", "NO_TAKE_OVER", "SessionActs", "WORDS"],
@@ -326,6 +333,7 @@ describe("(d) writes.ts gives seven writes, and no other is reachable (D464, D46
       ["Import", "Imported", "MADE", "NO_IMPORT", "WORDS"],
       ["NO_PUBLISH", "Publish", "WORDS"],
       ["LeftOut", "Released", "Skipped", "WORDS"],
+      ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],
       ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
       ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useUnlisted"],
       ["EARLY", "LockedFates", "TOLD", "WITHDRAWN", "WORDS"],
@@ -348,7 +356,7 @@ function changed(at: readonly string[], value: unknown): Record<string, unknown>
 }
 
 describe("(c) the operator's table (D462)", () => {
-  it("holds the six reads' five paths, and no component it lacks", () => {
+  it("holds the reads' paths, and no component it lacks", () => {
     expect([...READ_PATHS]).toEqual([
       ["datasets", "/operator/datasets"],
       ["dataset_state", "/operator/datasets/{dataset}"],
@@ -357,8 +365,9 @@ describe("(c) the operator's table (D462)", () => {
       ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
       ["session_descriptors", "/operator/datasets/{dataset}/session/descriptors"],
       ["session_descriptor", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"],
+      ["edits_preview", "/operator/datasets/{dataset}/session/preview"],
     ]);
-    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown" });
+    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown", edits_preview: "EditsPreview" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
     // The writes (D464, D465, D467, D473, D479): each a POST, with the one status whose body says it was done. An opening
     // and a take-over are not among them: their answer holds the handle, so no walk boxes it (`verdict.ts`).
@@ -397,7 +406,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(39);
+    expect(COMPONENTS).toHaveLength(40);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -410,7 +419,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(37);
+    expect(own).toHaveLength(38);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

@@ -1016,33 +1016,29 @@ describe("who imports the operator client and its internals", () => {
   });
 });
 
-describe("a change's edits carry no number, at compile time", () => {
-  const HEAD = "import { operator } from '../api/operator';\n";
-  const CASES: readonly (readonly [string, string, boolean])[] = [
-    ["remove", "{ op: 'remove', descriptor: 't', pointer: '/label' }", true],
-    ["confirm", "{ op: 'confirm', descriptor: 't', evidence: 'e', pointers: ['/a'] }", true],
-    ["remove_descriptor", "{ op: 'remove_descriptor', descriptor: 't' }", true],
-    ["set, a JSON value", "{ op: 'set', descriptor: 't', pointer: '/label', value: 1 }", false],
-    ["set, a string value", "{ op: 'set', descriptor: 't', pointer: '/label', value: 'x' }", false],
-    ["put, a whole descriptor", "{ op: 'put', descriptor: { id: 't' } }", false],
-    ["accept, a proposal's id", "{ op: 'accept', proposal: 1 }", false],
-    ["remove with a number for its pointer", "{ op: 'remove', descriptor: 't', pointer: 1 }", false],
-    ["confirm with a member no kind has", "{ op: 'confirm', descriptor: 't', proposal: 1 }", false],
+describe("an edit is asked about and sent by nodes alone, and is a confirmation or a removal, at compile time (D423, D481)", () => {
+  const HEAD = "import type { JsonOut } from '../api/json';\nimport { operator } from '../api/operator';\ndeclare const node: JsonOut;\n";
+  const CASES: readonly (readonly [string, string, readonly number[]])[] = [
+    ["a confirmation asked about, of a descriptor and its field", "operator.previewEdit('confirm', node, node)", []],
+    ["a removal asked about", "operator.previewEdit('remove', node, node)", []],
+    ["a change by what one would change", "operator.change(node)", []],
+    ["a field set, asked about", "operator.previewEdit('set', node, node)", [2345]],
+    ["a whole descriptor put, asked about", "operator.previewEdit('put', node, node)", [2345]],
+    ["a descriptor removed, asked about", "operator.previewEdit('remove_descriptor', node, node)", [2345]],
+    ["an accept, asked about beside its own preview", "operator.previewEdit('accept', node, node)", [2345]],
+    ["a number for the field", "operator.previewEdit('remove', node, 1)", [2345]],
+    ["evidence beside the field", "operator.previewEdit('confirm', node, node, 'seen')", [2554]],
+    ["a change of a dataset by a list of edits", "operator.change('d', [{ op: 'remove', descriptor: 't', pointer: '/label' }])", [2554]],
+    ["a change by a number", "operator.change(1)", [2345]],
   ];
   let checked: Checked;
   const fileOf = (index: number) => `src/operator/edit-probe-${String(index)}.tsx`;
 
   beforeAll(() => {
-    checked = check(Object.fromEntries(CASES.map(([, edit], index) => [fileOf(index), `${HEAD}export const f = () => operator.change('d', [${edit}]);\n`])));
+    checked = check(Object.fromEntries(CASES.map(([, call], index) => [fileOf(index), `${HEAD}export const f = () => ${call};\n`])));
   }, 120_000);
 
-  it.each(CASES.map(([name, , compiles], index) => [name, compiles, index] as const))("%s compiles: %s", (_name, compiles, index) => {
-    const codes = checked.codes(fileOf(index));
-    if (compiles) {
-      expect(codes).toEqual([]);
-    } else {
-      expect(codes.length).toBeGreaterThan(0);
-      expect(codes.every((code) => [2322, 2353, 2820].includes(code))).toBe(true);
-    }
+  it.each(CASES.map(([name, , codes], index) => [name, codes, index] as const))("%s: errors %j", (_name, codes, index) => {
+    expect(checked.codes(fileOf(index))).toEqual(codes);
   });
 });

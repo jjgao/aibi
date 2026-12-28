@@ -19,6 +19,7 @@ import { expect, it } from "vitest";
 
 import { genericCode, GENERIC_FILE, GENERIC_HEADER, GENERICS, genericProbes } from "./display-flow-generics";
 import { lintFlow, wrong } from "./display-flow-lint";
+import { printedType } from "./printed";
 import { check } from "./program";
 
 /** The generic declarations of the default lib, by qualified name, with their arity: through the checker's program, the declarations of the lib's own files (those of a namespace
@@ -207,7 +208,7 @@ it("the generics `react` and `react-router` export are read the same way: a prob
         const unconstrained = constraint === undefined || (constraint.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) !== 0;
         return unconstrained || (checker.isTypeAssignableTo(raw, constraint) && checker.isTypeAssignableTo(route, constraint))
           ? (["Raw", "RouteObject"] as const)
-          : ([checker.typeToString(constraint), checker.typeToString(constraint)] as const);
+          : ([printedType(checker, constraint), printedType(checker, constraint)] as const);
       });
       entries.push({ name: `${prefix}.${exported.name}`, source: given.map(([from]) => from).join(", "), target: given.map(([, to]) => to).join(", ") });
     }

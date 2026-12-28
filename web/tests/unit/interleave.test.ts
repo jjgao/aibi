@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import { hold, holds, stateOf } from "./holds";
+import { editOf, EDITS, hold, holds, stateOf } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -48,6 +48,8 @@ function json(status: number, body: unknown): Response {
 interface Request {
   readonly url: string;
   readonly method: string;
+  /** Whether it is a change by an edit of a field, not by an accept. */
+  readonly edits: boolean;
 }
 
 /** The fake server: each request is answered by `answer` at once, or held (`hold` names it by
@@ -62,7 +64,7 @@ beforeEach(() => {
   held = new Map();
   holding = new Set();
   vi.stubGlobal("fetch", (url: string, init?: RequestInit): Promise<Response> => {
-    const request = { url, method: init?.method ?? "GET" };
+    const request = { url, method: init?.method ?? "GET", edits: typeof init?.body === "string" && init.body.includes('"confirm"') };
     requests.push(request);
     const key = `${request.method} ${url}`;
     if (holding.has(key)) {
@@ -86,7 +88,7 @@ function server(request: Request): Response {
     case "POST /operator/datasets/d/session/open":
       return json(200, { dataset: "d", session: 7, base: MANIFEST, draft: MANIFEST, handle: HANDLE });
     case "POST /operator/datasets/d/session/change":
-      return json(200, { dataset: "d", session: 7, draft: DRAFT_2, changes: [], accepted: [4], edits_content: MANIFEST });
+      return json(200, { dataset: "d", draft: DRAFT_2, accepted: request.edits ? [] : [4], edits_content: request.edits ? EDITS : MANIFEST });
     case `GET /operator/datasets/d/session/proposals/4?draft=${encodeURIComponent(DRAFT)}`:
       return text(200, PREVIEW);
     case "POST /operator/datasets/d/session/publish":
@@ -187,7 +189,7 @@ interface Plan {
 const OPERATIONS: Readonly<Record<Operation, Plan>> = {
   unlock: { key: "GET /operator/csrf", session: false, run: (client) => client.unlock(TOKEN, "Ada") },
   open: { key: "POST /operator/datasets/d/session/open", session: false, prepare: (client) => stateOf(client, "d", MANIFEST), run: (client, node) => client.open(node) },
-  change: { key: "POST /operator/datasets/d/session/change", session: true, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
+  change: { key: "POST /operator/datasets/d/session/change", session: true, prepare: (client) => editOf(client, "d", { session: 7, base: MANIFEST, draft: DRAFT }), run: (client, node) => client.change(node) },
   publish: {
     key: "POST /operator/datasets/d/session/publish",
     session: true,
@@ -282,7 +284,7 @@ async function trial(operation: Operation, lock: Lock, timing: number | "before"
   if (timing === "before") {
     fire();
   }
-  held.get(plan.key)?.(server({ url: plan.key.split(" ")[1] ?? "", method: plan.key.split(" ")[0] ?? "" }));
+  held.get(plan.key)?.(server({ url: plan.key.split(" ")[1] ?? "", method: plan.key.split(" ")[0] ?? "", edits: operation === "change" }));
   if (timing === "macrotask") {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fire();
@@ -328,7 +330,7 @@ describe("a lock against a late answer, at every timing", () => {
 });
 
 describe("what a caller is given (n8)", () => {
-  it("a 2xx body is the decoded root itself; an opening's is not given", async () => {
+  it("a 2xx body is the decoded root itself; an opening's and a change's are not given", async () => {
     vi.resetModules();
     const parse = vi.spyOn(JSON, "parse");
     try {
@@ -348,8 +350,7 @@ describe("what a caller is given (n8)", () => {
         expect(outcome.kind === "answer" && outcome.body === roots().at(-1), name).toBe(true);
       }
       expect(await client.open(await stateOf(client, "d", MANIFEST))).toEqual({ kind: "done" });
-      const changed = await client.change("d", [{ op: "confirm", descriptor: "t" }]);
-      expect(changed.kind === "answer" && changed.body === roots().at(-1)).toBe(true);
+      expect(await client.change(await editOf(client, "d", { session: 7, base: MANIFEST, draft: MANIFEST }))).toEqual({ kind: "done" });
     } finally {
       parse.mockRestore();
     }

@@ -23,9 +23,9 @@ import * as routes from "../../src/api/generated/routes";
 import { isRequestIdText, requestId } from "../../src/api/ids";
 import type { JsonOut } from "../../src/api/json";
 import { type Origin, originOf, stamp, UNSTAMPABLE } from "../../src/api/origin";
-import { askedAt, digestAt, FEEDS, idAt, nodesAt, type Refusal, recorder, TEXT_FEEDS, uploadAt } from "../../src/api/provenance";
+import { askedAt, DESCRIPTOR_FEEDS, digestAt, FEEDS, idAt, nodesAt, POINTER_FEEDS, type Refusal, recorder, TEXT_FEEDS, uploadAt } from "../../src/api/provenance";
 import { kindOf } from "../../src/api/text";
-import { hold, holds } from "./holds";
+import { CONFIRM, editedJson, editOf, EDITS, hold, holds } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -294,7 +294,7 @@ function refusedAs(method: Method, recorded: boolean, labels: boolean): string {
 
 /** Every path an operation's answer is recorded at, by the oracle: the feeds', and the answer itself (D465),
  * whose dataset and turn the screens ask of; and each dataset of the list, which feeds nothing. */
-const RECORDED: Readonly<Record<string, readonly string[]>> = { datasets: ["datasets[]"], dataset_state: ["", "session", "labels[]"], queue: ["", "proposals[]"], accept_preview: ["", "proposal"] };
+const RECORDED: Readonly<Record<string, readonly string[]>> = { datasets: ["datasets[]"], dataset_state: ["", "session", "labels[]"], queue: ["", "fields[]", "undeclared[]", "proposals[]"], accept_preview: ["", "proposal"] };
 
 /** Every object a decoded value holds (records, lists and boxes, the root included), each with its
  * path (`a.b[]`) and the raw JSON at the same place (the oracle's own parse). */
@@ -518,9 +518,7 @@ describe("every node of every answer, at each flow: sent from its feed alone (D4
     expect([open.operation, TEXT_FEEDS["OpenRequest.release"]]).toEqual(["dataset_state", { operation: "dataset_state", path: "labels[]", read: "manifest" }]);
     expect([FEEDS["Accept.proposal"], TEXT_FEEDS["SessionChange.edits_content"], TEXT_FEEDS["SessionChange.expected"], TEXT_FEEDS["SessionChange.state"]]).toEqual([
       { operation: "accept_preview", path: "proposal", read: "id" },
-      { operation: "accept_preview", path: "", read: "edits_content" },
-      { operation: "accept_preview", path: "", read: "draft" },
-      { operation: "accept_preview", path: "", read: "state" },
+      ...["edits_content", "draft", "state"].map((read) => ["accept_preview", "edits_preview"].map((operation) => ({ operation, path: "", read }))),
     ]);
   });
 });
@@ -542,8 +540,9 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect(outcome).toStrictEqual({ kind: "done" });
     expect(await holds(client, "d")).toBe(true);
     // The handle and the draft are the take-over's: a change sends them.
-    expect((await client.change("d", [{ op: "confirm", descriptor: "t" }])).kind).toBe("answer");
-    expect(sent.at(-1)?.body).toBe(`{"handle":"${HANDLE}","expected":"${SESSION_DRAFT}","edits":[{"op":"confirm","descriptor":"t"}]}`);
+    overrides["POST /operator/datasets/d/session/change"] = () => json(200, editedJson("d", DRAFT_2));
+    expect(await client.change(await editOf(client, "d", RAW_STATE.session))).toEqual({ kind: "done" });
+    expect(sent.at(-1)?.body).toBe(`{"handle":"${HANDLE}","expected":"${SESSION_DRAFT}","state":"${EDITS}","edits_content":"${EDITS}","edits":[${JSON.stringify(CONFIRM)}]}`);
   });
 
   it("takeOver's dataset is the route's the node was read from, never the answer's member or an argument (m2)", async () => {
@@ -610,11 +609,11 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect(await client.acceptProposal(body(await client.preview(pick(queue, "proposals", 1))))).toEqual({ kind: "done" });
     expect(sent.at(-2)?.url).toBe(`/operator/datasets/d/session/proposals/${String(second?.id)}?draft=${encodeURIComponent(DRAFT_2)}`);
     expect(sent.at(-1)?.body).toBe(accepting(HANDLE_OPEN, DRAFT_2, second?.id ?? 0));
-    await client.change("d", [{ op: "remove_descriptor", descriptor: "x" }]);
+    await client.change(await editOf(client, "d", { ...RAW_STATE.session, draft: DRAFT_3 }));
     expect(sent.at(-1)?.body).toContain(`"expected":"${DRAFT_3}"`);
   });
 
-  it("an answer to a preview that names another dataset, session, draft or proposal than was asked for is no answer (D467)", async () => {
+  it("an answer to a preview that names another dataset, draft or proposal than was asked for is no answer (D467), and one of another session is told as one", async () => {
     const { client } = await unlocked();
     await holdOn(client, "d");
     const queue = body(await client.queue("d"));
@@ -627,7 +626,7 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect((await client.preview(pick(queue, "proposals", 0))).kind).toBe("answer");
     for (const [name, other] of Object.entries(others)) {
       overrides[key] = () => json(200, { ...asked, ...other });
-      expect(await client.preview(pick(queue, "proposals", 0)), name).toEqual({ kind: "unknown", reason: "undecodable" });
+      expect(await client.preview(pick(queue, "proposals", 0)), name).toEqual({ kind: "unknown", reason: name === "session" ? "session" : "undecodable" });
     }
   });
 
@@ -680,12 +679,130 @@ describe("the flows send what the plan says, and nothing of the caller's", () =>
     expect(sent.at(-1)?.url).toBe(`/operator/datasets/d/proposals/${String(RAW_QUEUE.proposals[1]?.id)}/reject`);
   });
 
-  it("change still refuses an accept edit: the id goes back through acceptProposal alone", async () => {
+  it("change takes no preview of an accept: the id goes back through acceptProposal alone", async () => {
     const { client } = await unlocked();
     await holdOn(client, "d");
+    const preview = body(await client.preview(pick(body(await client.queue("d")), "proposals", 0)));
     const before = sent.length;
-    expect(await client.change("d", [{ op: "accept", proposal: 2 } as never])).toEqual(INVALID("edits"));
+    expect(await client.change(preview)).toEqual({ kind: "unsent", why: "origin" });
     expect(sent.length).toBe(before);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A descriptor, and a field of it, from what named them (D480, D481).
+
+describe("a descriptor and a field go back from the nodes that name them alone (D480, D481)", () => {
+  const LISTED = { dataset: "d", session: RAW_STATE.session.session, draft: SESSION_DRAFT, total: 1, descriptors: [{ descriptor: "t", kind: "table", label: "T" }] };
+  const WHOLE = { dataset: "d", session: RAW_STATE.session.session, draft: SESSION_DRAFT, descriptor: "t", kind: "table", fields: [{ pointer: "/label", held: { value: "T" }, tombstone: { version: 1, inferred: { value: { descriptor: "u", pointer: "/x" } } } }, { pointer: "/fields/grain", held: { value: { pointer: "/y" } } }] };
+  const at = (what: string): string => `GET /operator/datasets/d/session/descriptors${what}?draft=${encodeURIComponent(SESSION_DRAFT)}`;
+
+  /** What a queue and a listing hold that names a descriptor, one of each, with a decoy in a value. */
+  const DECOY = { descriptor: "u", id: 9, pointer: "/z" };
+  const QUEUED = { dataset: "d", release: LATEST, label: 1, fields: [{ descriptor: "a", kind: "table", pointer: "/label", value: DECOY }], undeclared: [{ descriptor: "b", kind: "column", pointer: "/fields/units" }], proposals: [{ id: 1, descriptor: "c", pointer: "/label", value: [DECOY] }], notes: [DECOY], truncated: 0 };
+  const CHANGED = { dataset: "d", session: RAW_STATE.session.session, base: LATEST, draft: SESSION_DRAFT, state: DRAFT_3, changes: [{ descriptor: "e", pointer: "/label", after: { value: DECOY } }], accepted: [{ id: 2, descriptor: "f", pointer: "/label" }], cells: ["g"] };
+
+  /** Each place that names one, by hand. */
+  const NAMES: Readonly<Record<string, string>> = { "list descriptors[]": "t", "queue fields[]": "a", "queue undeclared[]": "b", "queue proposals[]": "c", "listing changes[]": "e", "listing accepted[]": "f" };
+
+  async function read(client: Curator): Promise<Readonly<Record<string, { readonly root: JsonOut; readonly raw: Raw }>>> {
+    overrides[at("")] = () => json(200, LISTED);
+    overrides[at("/t")] = () => json(200, WHOLE);
+    overrides["GET /operator/datasets/d/queue"] = () => json(200, QUEUED);
+    overrides[`GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(SESSION_DRAFT)}`] = () => json(200, CHANGED);
+    const state = body(await client.dataset("d"));
+    const session = pick(state, "session");
+    const list = body(await client.descriptors(session, null));
+    return {
+      state: { root: state, raw: RAW_STATE },
+      list: { root: list, raw: LISTED },
+      queue: { root: body(await client.queue("d")), raw: QUEUED },
+      listing: { root: body(await client.changes(session)), raw: CHANGED },
+      shown: { root: body(await client.descriptor(session, pick(list, "descriptors", 0))), raw: WHOLE },
+    };
+  }
+
+  it("descriptor takes the elements of a part of the list, of a queue and of a draft's changes that name one, and no other node of any answer", async () => {
+    const { client } = await unlocked();
+    const answers = await read(client);
+    const session = pick(answers["state"]?.root ?? null, "session");
+    const taken: Record<string, string> = {};
+    let nodes = 0;
+    for (const [name, { root, raw }] of Object.entries(answers)) {
+      for (const { path, node } of walk(root, raw)) {
+        nodes += 1;
+        const before = sent.length;
+        const outcome = await client.descriptor(session, node);
+        if (outcome.kind === "invalid") {
+          expect(sent.length, `${name} ${path}`).toBe(before);
+          continue;
+        }
+        const asked = sent.at(-1)?.url ?? "";
+        taken[`${name} ${path}`] = /\/session\/descriptors\/([a-z]+)\?draft=/u.exec(asked)?.[1] ?? asked;
+      }
+    }
+    expect(nodes).toBeGreaterThan(40);
+    expect(taken).toEqual(NAMES);
+  });
+
+  it("previewEdit takes a descriptor of the draft held and a field of that one, and no other pair of nodes", async () => {
+    const { client } = await unlocked();
+    await holdOn(client, "d");
+    const answers = await read(client);
+    const { root } = answers["shown"] ?? { root: null };
+    const again = body(await client.descriptor(pick(answers["state"]?.root ?? null, "session"), pick(answers["list"]?.root ?? null, "descriptors", 0)));
+    const every = Object.entries({ ...answers, again: { root: again, raw: WHOLE } }).flatMap(([name, answer]) => walk(answer.root, answer.raw).map(({ path, node }) => ({ at: `${name} ${path}`, node })));
+    overrides["POST /operator/datasets/d/session/preview"] = () => json(500, {});
+    const taken: string[] = [];
+    for (const shown of every) {
+      for (const field of every) {
+        const before = sent.length;
+        const outcome = await client.previewEdit("remove", shown.node, field.node);
+        if (outcome.kind === "invalid") {
+          expect(sent.length).toBe(before);
+          continue;
+        }
+        const { draft, edits } = JSON.parse(sent.at(-1)?.body ?? "{}") as { draft: string; edits: [{ op: string; descriptor: string; pointer: string }] };
+        expect([draft, edits.length, edits[0].op, edits[0].descriptor]).toEqual([SESSION_DRAFT, 1, "remove", "t"]);
+        taken.push(`${shown.at}, ${field.at}: ${edits[0].pointer}`);
+      }
+    }
+    // Each of the two readings with its own two fields, and never with the other's.
+    expect(taken).toEqual(["shown", "again"].flatMap((name) => ["/label", "/fields/grain"].map((pointer) => `${name} , ${name} fields[]: ${pointer}`)));
+    expect([root === again, every.length > 50]).toEqual([false, true]);
+  });
+
+  it("a pointer is taken in its form alone, and only of an own member of a decoded field", async () => {
+    const { client } = await unlocked();
+    await holdOn(client, "d");
+    await read(client);
+    overrides["POST /operator/datasets/d/session/preview"] = () => json(500, {});
+    const long = `/${"p".repeat(4095)}`;
+    const good = ["", "/label", "/fields/a~0b~1c", "/extensions/onco/x", "/a b", long];
+    const bad = ["label", "/~", "/~2", "/a~", `${long}p`, 1, null, ["/label"], { a: 1 }];
+    for (const [pointer, wanted] of [...good.map((one) => [one, true] as const), ...bad.map((one) => [one, false] as const)]) {
+      overrides[at("/t")] = () => json(200, { ...WHOLE, fields: [{ pointer }] });
+      const session = pick(body(await client.dataset("d")), "session");
+      const shown = body(await client.descriptor(session, pick(body(await client.descriptors(session, null)), "descriptors", 0)));
+      const outcome = await client.previewEdit("confirm", shown, pick(shown, "fields", 0));
+      expect(outcome.kind === "invalid" ? outcome.what : null, JSON.stringify(pointer).slice(0, 40)).toBe(wanted ? null : "member");
+    }
+  });
+
+  it("asks nothing where the page holds no session, another, or the same at another draft", async () => {
+    const { client } = await unlocked();
+    const shown = (await read(client))["shown"]?.root ?? null;
+    const field = pick(shown, "fields", 0);
+    const before = sent.length;
+    expect(await client.previewEdit("confirm", shown, field)).toEqual(INVALID("session"));
+    await hold(client, "d", { ...RAW_STATE.session, session: RAW_STATE.session.session + 1, draft: SESSION_DRAFT }, HANDLE_OPEN);
+    expect(await client.previewEdit("confirm", shown, field)).toEqual(INVALID("session"));
+    const other = await unlocked();
+    const node = (await read(other.client))["shown"]?.root ?? null;
+    await hold(other.client, "d", { ...RAW_STATE.session, draft: DRAFT_3 }, HANDLE_OPEN);
+    const asked = sent.length;
+    expect(await other.client.previewEdit("confirm", node, pick(node, "fields", 0))).toEqual(INVALID("session"));
+    expect([before > 0, sent.length]).toEqual([true, asked]);
   });
 });
 
@@ -853,7 +970,7 @@ describe("the origin binds the operation, the path, the era and the dataset (m2,
   });
 
   /** The distinct steps of every feed's path, each as `[path, step name, each?]`. */
-  const STEPS = [...new Set([...Object.values(FEEDS), ...Object.values(TEXT_FEEDS)].map((feed) => feed.path))].filter((feedPath) => feedPath !== "").flatMap((feedPath) =>
+  const STEPS = [...new Set([...Object.values(FEEDS), ...Object.values(TEXT_FEEDS), ...Object.values(DESCRIPTOR_FEEDS), ...Object.values(POINTER_FEEDS)].flat().map((feed) => feed.path))].filter((feedPath) => feedPath !== "").flatMap((feedPath) =>
     feedPath.split(".").map((step) => [feedPath, step.replace(/\[\]$/u, ""), step.endsWith("[]")] as const),
   );
 
@@ -1024,7 +1141,8 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
     expect(originOf(queue)?.path).toBe("");
     for (const name of ["fields", "undeclared", "notes"]) {
       for (const node of nodesAt(queue, `${name}[]`)) {
-        expect(originOf(node)).toBe(null);
+        // An entry that names a descriptor is the draft's way to it (D481); a note is no one's.
+        expect(originOf(node)?.path ?? null).toBe(name === "notes" ? null : `${name}[]`);
       }
     }
     expect(nodesAt(queue, "proposals[]").every((node) => originOf(node)?.path === "proposals[]")).toBe(true);
@@ -1068,7 +1186,10 @@ describe("the brand is on the feeds' nodes alone and on the answer itself (n6: p
     const root = decode(page.body, recorder("session_changes", { dataset: "d", era, turn: 3 }) ?? undefined);
     const nodes = walk(root, JSON.parse(page.body) as Raw);
     expect(nodes.length).toBeGreaterThan(10);
-    expect(nodes.filter(({ node }) => originOf(node) !== null).map(({ path: at }) => at)).toEqual(["", "next"]);
+    // Each of its entries besides, which names a descriptor (D481).
+    const page_changes = (JSON.parse(page.body) as { changes: unknown[] }).changes.map(() => "changes[]");
+    expect(page_changes.length).toBeGreaterThan(0);
+    expect(nodes.filter(({ node }) => originOf(node) !== null).map(({ path: at }) => at)).toEqual(["", ...page_changes, "next"]);
     expect(idAt(pick(root, "next"), "query:start", era)).toMatchObject({ id: 1 });
     // What is sent with it is the same node's, and is the page's own state.
     expect(pick(pick(root, "next"), "state")).toMatch(/^sha256:[0-9a-f]{64}$/u);

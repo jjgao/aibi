@@ -24,6 +24,7 @@ import path from "node:path";
 
 import ts from "typescript";
 
+import { printedType } from "../gates/printed";
 import { appOptions, WEB } from "../gates/program";
 
 /** The roots: the modules of `Result` and `Parameters`. */
@@ -124,7 +125,7 @@ export function censusProgram(roots: readonly string[] = ROOTS): ts.Program {
 
 /** Whether a symbol renders: a function whose return type, made non-nullable, is an element. */
 function renders(checker: ts.TypeChecker, symbol: ts.Symbol, at: ts.Node): boolean {
-  return checker.getSignaturesOfType(checker.getTypeOfSymbolAtLocation(symbol, at), ts.SignatureKind.Call).some((signature) => /\b(ReactElement|Element)\b/u.test(checker.typeToString(checker.getNonNullableType(signature.getReturnType()))));
+  return checker.getSignaturesOfType(checker.getTypeOfSymbolAtLocation(symbol, at), ts.SignatureKind.Call).some((signature) => /\b(ReactElement|Element)\b/u.test(printedType(checker, checker.getNonNullableType(signature.getReturnType()))));
 }
 
 /** The modules the census reads, project-relative, and past the api's index each constant imported

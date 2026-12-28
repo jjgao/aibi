@@ -1777,7 +1777,7 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
     """``digests.json`` (D465): its positions are exactly the operator routes' request digests, in
     order; each names the response member the client takes it from, a digest of the same grammar
     in the 200 answer of an operator read of the same dataset (at ``path``, ``""`` the root), or
-    ``null`` and until when."""
+    ``null`` and until when; a position with more than one such member lists them."""
     fed = json.loads(DIGESTS_FILE.read_text(encoding="utf-8"))
     assert list(fed) == ["why", "positions", "from", "until"]
     assert fed["positions"] == sorted(request_digests(document, "/operator/"))
@@ -1786,6 +1786,7 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
     feeds = {position: feed for position, feed in fed["from"].items() if feed is not None}
     assert set(feeds) == {
         "Accept.content",
+        "EditsPreviewRequest.draft",
         "OpenRequest.release",
         "SessionChange.edits_content",
         "SessionChange.expected",
@@ -1800,10 +1801,22 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
         operation["operationId"]: (method, path, operation)
         for method, path, operation in operations(document)
     }
-    for position, feed in feeds.items():
+    each = [
+        (position, feed)
+        for position, given in feeds.items()
+        for feed in (given if isinstance(given, list) else [given])
+    ]
+    # What a change is sent from: of an accept, or of an edit (D481), and of nothing else.
+    assert {position for position, given in feeds.items() if isinstance(given, list)} == {
+        "SessionChange.edits_content",
+        "SessionChange.expected",
+        "SessionChange.state",
+    }
+    for position, feed in each:
         assert list(feed) == ["operation", "path", "read"], position
         method, path, operation = reads[feed["operation"]]
-        assert method == "get", position
+        # The one read that is a post writes nothing (D471).
+        assert method == ("post" if feed["operation"] == "edits_preview" else "get"), position
         assert path.startswith("/operator/datasets/{dataset}"), position
         schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
         node = _resolved(document, schema)

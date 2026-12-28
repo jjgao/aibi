@@ -24,6 +24,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { DOCUMENT_DIGEST, type Shape, SHAPES } from "../../src/api/generated/shapes";
 import { Linter } from "./linter";
+import { printedType } from "./printed";
 import { check, type Checked, WEB } from "./program";
 import { conformance, gives, rawKeyed, takesText } from "./takers";
 
@@ -111,7 +112,7 @@ export type ConfMapOfText = { readonly a: ServerText; readonly b?: BoxedMap<Serv
     expect(keyed(exported(checked, PROBE, "Mapped"), "Mapped")).toEqual([]);
     const json = names.findIndex((name) => name === "OutputJson");
     expect(json).toBeGreaterThanOrEqual(0);
-    expect(checked.checker.typeToString(exported(checked, PROBE, `B${String(json)}`))).toBe("BoxedJson");
+    expect(printedType(checked.checker, exported(checked, PROBE, `B${String(json)}`))).toBe("BoxedJson");
   });
 
   it("the table and the types conform: each component's boxed type has the kinds, members and optionality of its table node (m2)", () => {
@@ -148,12 +149,12 @@ export type ConfMapOfText = { readonly a: ServerText; readonly b?: BoxedMap<Serv
   });
 
   it("the segments are exactly TextSegment and DataSegment, boxed", () => {
-    const segments = names.filter((_name, index) => checked.checker.typeToString(exported(checked, PROBE, `G${String(index)}`)) === "true");
+    const segments = names.filter((_name, index) => printedType(checked.checker, exported(checked, PROBE, `G${String(index)}`)) === "true");
     expect(segments.sort()).toEqual(["DataSegment", "TextSegment"]);
     // A record with a segment's member and an optional one more, or `Data`'s one member, is no
     // segment: both are assignable to a segment's arm, so the rule is the exact key set.
-    expect(checked.checker.typeToString(exported(checked, PROBE, "Near"))).toBe("false");
-    expect(checked.checker.typeToString(exported(checked, PROBE, "NearData"))).toBe("false");
+    expect(printedType(checked.checker, exported(checked, PROBE, "Near"))).toBe("false");
+    expect(printedType(checked.checker, exported(checked, PROBE, "NearData"))).toBe("false");
   });
 
   it("the check sees a raw string (its control)", () => {

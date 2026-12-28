@@ -740,16 +740,36 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
         assert lines == printed(each)
 
 
+PAGE_ALONE = {
+    *("accept-sides", "accept-serves"),
+    *("publish-sides", "publish-serves", "publish-count-on", "publish-count-off"),
+}
+
+
 def test_the_command_line_and_the_page_have_one_list_of_sentences() -> None:
-    """All but those of one write of the page's: the two that say what an accept or a publish is
+    """All but ``PAGE_ALONE``, each by its name: the two that say what an accept or a publish is
     between and who it serves, of which the command line has the last sentence, as true of a
-    listing; and the two of a publish's count, where the command line has the draft's."""
+    listing; and the two of a publish's count, where the command line has the draft's. An edit's two
+    are the command line's too, since it previews edits (D471, D481)."""
     own = dict(cli._DISCLOSED)  # pyright: ignore[reportPrivateUsage]
     assert own.pop("published-keep") == GO_ON
-    assert all(WORDS[f"{write}-serves"].endswith(f". {GO_ON}") for write in ("accept", "publish"))
-    assert own == {
-        word: WORDS[word] for word in WORDS if not word.startswith(("accept-", "publish-"))
-    }
+    serves = [word for word in WORDS if word.endswith("-serves")]
+    assert serves == ["accept-serves", "edit-serves", "publish-serves"]
+    assert all(WORDS[word].endswith(f". {GO_ON}") for word in serves)
+    assert WORDS.keys() >= PAGE_ALONE
+    assert own == {word: WORDS[word] for word in WORDS if word not in PAGE_ALONE}
+
+
+def test_what_edits_would_change_says_what_is_compared_and_who_is_served() -> None:
+    """In the page's words and order (D481), at every change: the two sides always, and who is
+    served, which ends with what releases go on serving, but where nothing changes."""
+    for each in disclosures():
+        lines = cli._edits_disclosure(each)  # pyright: ignore[reportPrivateUsage]
+        shown = printed(each)
+        same = shown[-1] == f"  {WORDS['hides-same']}"
+        assert same == ({*said_of(each)} == {"hides-same"})
+        last = shown[-1] if same else f"  {WORDS['edit-serves']}"
+        assert lines == [f"  {WORDS['edit-sides']}", *shown[:-1], last]
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:

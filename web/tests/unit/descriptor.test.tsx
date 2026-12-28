@@ -51,7 +51,7 @@ describe("a descriptor of the draft", () => {
     if (listed === undefined) {
       throw new Error("no descriptor");
     }
-    const shown = await render(<Descriptor shown={await readShown(state, listed)} />);
+    const shown = await render(<Descriptor onEdit={() => undefined} shown={await readShown(state, listed)} />);
     const words = said(shown.container);
     for (const one of ["Dataset orchard, session 3, table trees", `Draft ${digest("b")}`, LIST.draft, WORDS.every, `${WHOLE.before} ${CLI_SHOW[0]} orchard trees ${CLI_SHOW[1]}. ${WHOLE.after}`]) {
       expect(words, one).toContain(bare(one));
@@ -79,11 +79,11 @@ describe("a descriptor of the draft", () => {
     if (listed === undefined) {
       throw new Error("no descriptor");
     }
-    const shown = await render(<Descriptor shown={await readShown(state, listed)} />);
+    const shown = await render(<Descriptor onEdit={() => undefined} shown={await readShown(state, listed)} />);
     expect(shown.container.querySelector(".behind")).toBeNull();
     await takeOver();
     expect([shown.container.querySelector(".behind")?.textContent]).toEqual([BEHIND.descriptors]);
-    const after = await render(<Descriptor shown={await readShown(await readState(), listed)} />);
+    const after = await render(<Descriptor onEdit={() => undefined} shown={await readShown(await readState(), listed)} />);
     expect(after.container.querySelector(".behind")).toBeNull();
     after.unmount();
     shown.unmount();
@@ -91,12 +91,12 @@ describe("a descriptor of the draft", () => {
   });
 
   it("a kind it does not know is shown as data; no member at all is said; many stand a step at a time, each once and in the server's order", async () => {
-    const odd = await render(<Descriptor shown={{ ...shownWith({ fields: [] }), kind: boxText("sort") }} />);
+    const odd = await render(<Descriptor onEdit={() => undefined} shown={{ ...shownWith({ fields: [] }), kind: boxText("sort") }} />);
     expect(said(odd.container)).toContain(bare("kind not known to this page: sort trees"));
     expect(said(odd.container)).toContain(bare(WORDS.none));
     odd.unmount();
     const pointers = Array.from({ length: 130 }, (_, index) => `/extensions/x${String(index)}`);
-    const many = await render(<Descriptor shown={shownWith({ fields: pointers.map((pointer) => ({ pointer, held: { value: 1 } })) })} />);
+    const many = await render(<Descriptor onEdit={() => undefined} shown={shownWith({ fields: pointers.map((pointer) => ({ pointer, held: { value: 1 } })) })} />);
     const places = (): string[] => [...many.container.querySelectorAll(".member .place")].map((one) => bare(one.textContent));
     expect(places()).toEqual(pointers.slice(0, 100));
     await press(many.container, "Show 100 more fields");
@@ -107,7 +107,7 @@ describe("a descriptor of the draft", () => {
   it("a pointer is shown whole however long it is, and a long value is cut", async () => {
     // The longest a pointer may be (`MAX_POINTER`); a value of as many characters is cut, and marked.
     const pointer = `/fields/${"p".repeat(16_376)}`;
-    const shown = await render(<Descriptor shown={shownWith({ fields: [{ pointer, held: { value: "v".repeat(16_384) } }] })} />);
+    const shown = await render(<Descriptor onEdit={() => undefined} shown={shownWith({ fields: [{ pointer, held: { value: "v".repeat(16_384) } }] })} />);
     expect(shown.container.querySelector(".member .place")?.textContent.replaceAll("\u200b", "")).toBe(pointer);
     const text = shown.container.querySelector(".member")?.textContent ?? "";
     expect(text).not.toContain("v".repeat(16_384));
@@ -123,7 +123,7 @@ describe("a descriptor of the draft", () => {
     const fields = [{ pointer: "/fields/identifier", held: { value: false } }, { pointer: "/fields/withhold_under_k", held: { value: true } }];
     for (const kind of Object.keys(UNDECLARED)) {
       for (const listed of [[], fields]) {
-        const shown = await render(<Descriptor shown={shownWith({ kind, fields: listed })} />);
+        const shown = await render(<Descriptor onEdit={() => undefined} shown={shownWith({ kind, fields: listed })} />);
         const words = said(shown.container);
         expect(Object.entries(HELD).filter(([, one]) => words.includes(bare(one))).map(([one]) => one), kind).toEqual([kind, "draft"].filter((one) => one in HELD));
         shown.unmount();
@@ -136,7 +136,7 @@ describe("a descriptor of the draft", () => {
 
   it("no text of the answer is ever more than text, and each is shown", async () => {
     const answer = shownWith({ fields: [{ pointer: "/fields/role", held: { value: { list: ["one", 2], text: "two" }, entry: curated({ inferred: { value: "three" } }) }, tombstone: { version: 1, inferred: { value: "four" } } }] });
-    const make = (value: Shown): React.ReactElement => <Descriptor shown={value} />;
+    const make = (value: Shown): React.ReactElement => <Descriptor onEdit={() => undefined} shown={value} />;
     const own = ["P", "DIV", "H3", "SECTION", "SPAN"];
     const classes = ["status", "string", "word", "key", "number", "rest", "block", "command"];
     expect((await leafSweep(answer, make, own, classes, HOSTILE)).problems).toEqual([]);

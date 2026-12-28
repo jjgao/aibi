@@ -39,7 +39,8 @@ so the server process stays the only writer of the store.
   anew (``--after-withdrawal``): the server refuses what is lost and not named, and the CLI never
   tries again with a flag by itself.
 - **What other edits would change** (``--preview`` on the six commands that make them, D471) is
-  printed the same way, after the edits in their order: of the draft ``--expected`` names, or else
+  printed the same way, after the edits in their order, with what is before and after and who is
+  served by it in the page's words (D481): of the draft ``--expected`` names, or else
   of the one that is open now. It needs no handle and leaves the state file as it is. It ends with
   the same command without ``--preview``, that expects that draft and that state (``--state``) and,
   where the edits are read from a file, names them (``--edits-content``); or, where that line could
@@ -1197,10 +1198,25 @@ _DISCLOSED = {
     "hides-same": "Neither setting changes, and nothing is named beside them that could show what "
     "is hidden before.",
     "published-keep": "Releases that are published already go on serving what they serve now.",
+    "edit-sides": "Before is the draft as it is now, and after is the draft with this change. "
+    "The change publishes nothing.",
+    "edit-serves": "Once this change is made, whoever asks for the draft is served by what holds "
+    "after, but under no smaller min_cell_count than the latest published release's. Readers who "
+    "do not ask for it are served by it only if the session is published. Releases that are "
+    "published already go on serving what they serve now.",
 }
 """What is said of a change of disclosure, by the move or the list it is said of: the page's
 sentences, word for word (D467; ``web/tests/fixtures/disclosure-words.json``). None promises that
 something is hidden from every answer."""
+
+
+def _edits_disclosure(found: DisclosureChange) -> list[str]:
+    """What edits would change of disclosure, as the page says it of an edit (D481): what is before
+    and after stands first, and, where something changes, who is served by it stands last."""
+    lines = _disclosure(found)
+    kept = f"  {_DISCLOSED['published-keep']}"
+    serves = [f"  {_DISCLOSED['edit-serves']}"] if lines[-1] == kept else lines[-1:]
+    return [f"  {_DISCLOSED['edit-sides']}", *lines[:-1], *serves]
 
 
 def _disclosure(found: DisclosureChange) -> list[str]:
@@ -1342,7 +1358,8 @@ def _effect(found: AcceptPreview | EditsPreview) -> list[str]:
             "  what the release keeps of the check of a reshaped table's coverage may change: it "
             "may be checked again"
         )
-    lines += _disclosure(found.disclosure)
+    edits = isinstance(found, EditsPreview)
+    lines += (_edits_disclosure if edits else _disclosure)(found.disclosure)
     lines += [
         f"  Proposal {number}, accepted in this session, is open again."
         for number in found.no_longer_accepted

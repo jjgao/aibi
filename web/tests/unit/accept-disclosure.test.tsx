@@ -1,12 +1,12 @@
 /**
- * What an accept's and a publish's confirmation say of what is hidden before and after it (D467, D479, of D468's `disclosure`): the
+ * What an accept's, an edit's and a publish's confirmation say of what is hidden before and after it (D467, D479, D481, of D468's `disclosure`): the
  * words of the part that `Sure.tsx` renders, held to an oracle over every combination of the six members, each
- * of the settings' moves and each list empty, on one side, on the other or on both (3,072), for each of the two.
+ * of the settings' moves and each list empty, on one side, on the other or on both (3,072), for each of the three.
  *
  * The oracle is written by hand from D468's row, member by member: which sentence is said of it, and which of what
  * may show more, what shows less and what stays it is of. The sentences are those of
  * `tests/fixtures/disclosure-words.json`, the command line's too, which `server/tests/core/catalog/test_disclosure_words.py`
- * holds word for word, each part as a claim that the server's answers before and after an accept, or a publish, bear out, as a phrase
+ * holds word for word, each part as a claim that the server's answers before and after an accept, an edit or a publish bear out, as a phrase
  * that is allowed with its reason, or as the rest: a sentence changed on the page alone fails here, and one changed in
  * the file fails there. The oracle reads neither the page's tables of words nor the seam; it shares with them the
  * shape of the answer alone. Each combination's part is compared whole, so a sentence that stands where it is not
@@ -22,10 +22,10 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { type Prepared, prepareAccept, preparePublish } from "../../src/api/writes";
+import { type Prepared, prepareAccept, prepareEdit, preparePublish } from "../../src/api/writes";
 import { Sure } from "../../src/operator/Sure";
 import { reply, type Server, server } from "./operator-support";
-import { answers, type Answers, disclosureOf, listingOf, offered, previewOf, type Queue, readListing, readState, readThePreview, readTheQueue, type State, takeOver } from "./session-support";
+import { answers, type Answers, disclosureOf, editPreviewOf, listingOf, offered, previewOf, type Queue, readListing, readPart, readShown, readState, readTheEdit, readThePreview, readTheQueue, type Shown, type State, takeOver } from "./session-support";
 import { render } from "./render";
 
 const PART = 'section[aria-label="What is hidden, before and after"]';
@@ -34,6 +34,7 @@ let page: Server;
 let given: Answers;
 let queue: Queue;
 let state: State;
+let shown: Shown;
 
 beforeAll(async () => {
   page = server();
@@ -41,6 +42,11 @@ beforeAll(async () => {
   await takeOver();
   queue = await readTheQueue();
   state = await readState();
+  const [, listed] = (await readPart(state)).descriptors;
+  if (listed === undefined) {
+    throw new Error("the draft holds one descriptor alone");
+  }
+  shown = await readShown(state, listed);
 });
 
 afterAll(() => {
@@ -52,6 +58,10 @@ const PREPARED = {
   accept: async (disclosure: unknown): Promise<Prepared> => {
     given.preview = () => reply(200, JSON.stringify(previewOf({ disclosure })));
     return offered(prepareAccept(await readThePreview(queue)));
+  },
+  edit: async (disclosure: unknown): Promise<Prepared> => {
+    given.edits = () => reply(200, JSON.stringify(editPreviewOf({ disclosure })));
+    return offered(prepareEdit(await readTheEdit("confirm", shown)));
   },
   publish: async (disclosure: unknown): Promise<Prepared> => {
     given.listing = () => reply(200, JSON.stringify(listingOf({ disclosure })));
@@ -90,13 +100,13 @@ function held(name: string): string {
   return sentence;
 }
 
-/** Of an accept: a draft is served to who asks for it (§12.3), under the published release's count too (D275). Of a publish: the next
+/** Of an accept and of an edit: a draft is served to who asks for it (§12.3), under the published release's count too (D275). Of a publish: the next
  * release is served to who names none. Releases keep what they serve (D468). */
-const SIDES = { accept: held("accept-sides"), publish: held("publish-sides") } as const;
-const SERVES = { accept: held("accept-serves"), publish: held("publish-serves") } as const;
+const SIDES = { accept: held("accept-sides"), edit: held("edit-sides"), publish: held("publish-sides") } as const;
+const SERVES = { accept: held("accept-serves"), edit: held("edit-serves"), publish: held("publish-serves") } as const;
 /** A first count, or the last one gone: of a draft the latest release's count can bind too, of a release the floor alone. */
-const FIRST = { accept: held("count-on"), publish: held("publish-count-on") } as const;
-const LAST = { accept: held("count-off"), publish: held("publish-count-off") } as const;
+const FIRST = { accept: held("count-on"), edit: held("count-on"), publish: held("publish-count-on") } as const;
+const LAST = { accept: held("count-off"), edit: held("count-off"), publish: held("publish-count-off") } as const;
 /** D468: where nothing is named and no setting moves, and never beside a name. */
 const NOTHING = held("hides-same");
 /** D468: no count is declared on either side, and the deployment's floor is in no answer. */
@@ -144,7 +154,7 @@ const sidesOf = (member: string): readonly Side[] => [
 const setting = (way: Way, sentence: string | null, name: string, before: string, after: string): Said => [way, [...(sentence === null ? [] : [sentence]), `${name} before: ${before}`, `${name} after: ${after}`]];
 const list = (way: Way, sentence: string, label: string, ids: readonly string[]): readonly Said[] => (ids.length === 0 ? [] : [[way, [sentence, ...ids.map((id) => `${label} ${id}`)]]]);
 
-describe.each(["accept", "publish"] as const)("what %s says of what is hidden before and after it", (write) => {
+describe.each(["accept", "edit", "publish"] as const)("what %s says of what is hidden before and after it", (write) => {
   it("over every combination of the members: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
     const met = new Set<string>();
     let combinations = 0;

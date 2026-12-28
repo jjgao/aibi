@@ -16,7 +16,7 @@ import { operator } from "../../src/api/operator";
 import { readDatasets } from "../../src/api/reads";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { WORDS as HELD } from "../../src/operator/Descriptors";
-import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, DATASETS, holding, never, opened, press, refusal, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
 import { acceptedJson, answers, digest, previewOf, proposalOf, queueOf, stateJson } from "./session-support";
 import { walksEveryPlace } from "./time";
 
@@ -54,7 +54,7 @@ describe("where the person goes", () => {
     expect(asked()).toEqual([`GET ${DATASET}`]);
     await press(shown.container, "Queue");
     expect([at(), asked().sort()]).toEqual(["Curation queue of d", [`GET ${DATASET}`, `GET ${QUEUE}`]]);
-    expect(ways().filter((words) => !words.startsWith("Show"))).toEqual(["All datasets", "This dataset", "Reject proposal 2…", "Read again"]);
+    expect(ways().filter((words) => !/^Show|^Open .+ in the draft$/u.test(words))).toEqual(["All datasets", "This dataset", "Reject proposal 2…", "Read again"]);
     expect(bare(shown.words())).not.toContain(bare("This queue is as of a release you chose."));
     // One press asks for both again (D467).
     await press(shown.container, "Read again");
@@ -69,7 +69,7 @@ describe("where the person goes", () => {
     await press(shown.container, "This dataset");
     expect([at(), asked()]).toEqual(["Dataset d", [`GET ${DATASET}`]]);
     await press(shown.container, "What the draft changes");
-    expect([at(), asked(), ways()]).toEqual(["What the draft changes in session 2 of d", [`GET ${CHANGES}`], ["All datasets", "This dataset", "Read again"]]);
+    expect([at(), asked(), ways()]).toEqual(["What the draft changes in session 2 of d", [`GET ${CHANGES}`], ["All datasets", "This dataset", "Open sites in the draft", "Read again"]]);
     await press(shown.container, "Read again");
     expect(asked()).toEqual([`GET ${CHANGES}`]);
     // What it holds, a part at a time, and one descriptor, from which the way back leads to that part (D480).
@@ -94,6 +94,76 @@ describe("where the person goes", () => {
     await press(shown.container, "All datasets");
     expect([at(), asked()]).toEqual(["Datasets", [`GET ${LIST}`]]);
     page.end();
+  });
+
+  it("an entry of a queue, a proposal of it and a change of the draft each lead to their descriptor in the open session's draft, and back to where the person came from, read anew (D481)", async () => {
+    const page = server();
+    page.answer = brief;
+    const shown = await opened();
+    const asked = (): string[] => page.sent.splice(0).map(({ url, method }) => `${method} ${url}`);
+    const at = (): string => shown.container.querySelector("h2")?.textContent ?? "";
+    const own = (words: string): HTMLButtonElement[] => [...shown.container.querySelectorAll<HTMLButtonElement>(`${words} button`)].filter((button) => button.textContent.endsWith("in the draft"));
+    await press(shown.container, "Open d");
+    for (const [way, back, heading, reads, entries] of [
+      ["Queue", "Back to the queue", "Curation queue of d", [`GET ${DATASET}`, `GET ${QUEUE}`], ['[aria-label="fields not confirmed"]', '[aria-label="open proposals"]']],
+      // The queue as of a release goes back to that release's.
+      ["Queue as of release @2", "Back to the queue", "Curation queue of d, as of release @2", [`GET ${DATASET}`, `GET ${AT}`], ['[aria-label="open proposals"]']],
+      ["What the draft changes", "Back to what the draft changes", "What the draft changes in session 2 of d", [`GET ${CHANGES}`], [".change"]],
+    ] as const) {
+      await press(shown.container, way);
+      asked();
+      // What nobody declared is no descriptor at all here, so that there is nothing to lead to.
+      expect([...shown.container.querySelectorAll(".undeclared")].length, way).toBe(way === "What the draft changes" ? 0 : 1);
+      expect(own(".undeclared"), way).toEqual([]);
+      for (const entry of entries) {
+        const [button] = own(entry);
+        const id = /^Open (.+) in the draft$/u.exec(button?.textContent ?? "")?.[1] ?? "none";
+        act(() => {
+          button?.click();
+        });
+        await settle();
+        expect([at(), asked()], `${way}, ${entry}`).toEqual([`Descriptor ${id} in the draft of d`, [`GET ${HOLDS}/${encodeURIComponent(id)}?${DRAFT}`]]);
+        await press(shown.container, back);
+        expect([at(), asked().sort()], `${way}, ${entry}`).toEqual([heading, reads]);
+      }
+      await press(shown.container, "This dataset");
+    }
+    page.end();
+  });
+
+  it("a descriptor that the draft does not hold is said to be that, with every way that it can come to be, beside the server's own refusal; another refusal says nothing of it (D481)", async () => {
+    const gone = "The draft holds no such descriptor. It may have been removed in this session, be only in the release, or be in neither: a proposal of a new descriptor adds it only once it is accepted.";
+    for (const [status, code, wanted] of [
+      [404, "NOT_FOUND", true],
+      [409, "CONFLICT", false],
+    ] as const) {
+      const page = server();
+      page.answer = (url) => (url.startsWith(`${HOLDS}/`) ? reply(status, refusal(code)) : brief(url));
+      const shown = await opened();
+      await press(shown.container, "Open d");
+      await press(shown.container, "Queue");
+      const lead = [...shown.container.querySelectorAll("button")].find((button) => button.textContent.endsWith("in the draft"));
+      act(() => {
+        lead?.click();
+      });
+      await settle();
+      expect([shown.container.textContent.includes(gone), shown.container.textContent.includes(code)]).toEqual([wanted, true]);
+      page.end();
+    }
+  });
+
+  it("a queue leads to no draft where no session is open, or where it is not known that one is", async () => {
+    for (const state of [() => reply(200, STATE.replace(/"session":\{[^}]*\}/u, '"session":null')), never, () => reply(200, "{}")]) {
+      const page = server();
+      page.answer = brief;
+      const shown = await opened();
+      await press(shown.container, "Open d");
+      page.answer = (url) => (url === DATASET ? state() : brief(url));
+      await press(shown.container, "Queue");
+      expect(shown.words()).toContain("Reject proposal");
+      expect(shown.words()).not.toContain("in the draft");
+      page.end();
+    }
   });
 
   it("shows each of a queue's two reads where it stands, whatever became of the other", async () => {

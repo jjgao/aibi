@@ -10,8 +10,8 @@
  * D440), imported
  * through the operator router; a server of each bundle keeps the default `token_failures` limit
  * (`limits`), two of each have an operator's rate that a test uses up (`cuts`, D477), one has a single place for uploads and
- * imports, which a test takes (`full`, D473; every other has more than all the workers can take, `PLACES`), one is `accept.spec.ts`'s own (`previews`),
- * since a server works out one preview at a time (D466), and one more end-to-end server is
+ * imports, which a test takes (`full`, D473; every other has more than all the workers can take, `PLACES`), one is `accept.spec.ts`'s own (`previews`)
+ * and one `edit.spec.ts`'s (`edits`), since a server works out one preview at a time (D466, D471), and one more end-to-end server is
  * there to be killed (`mortal`), as is one of the production build under each write (`falls`, D464, D465,
  * D467), and of the end-to-end one under each request of an
  * import (`importing`, D473). Each server is
@@ -256,6 +256,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
     const cuts = {} as Record<Bundle, Record<Cuts, Served>>;
     const full = {} as Record<Bundle, Served>;
     const previews = {} as Record<Bundle, Served>;
+    const edits = {} as Record<Bundle, Served>;
     for (const bundle of ["prod", "e2e"] as const) {
       bundles[bundle] = (await start(bundle, bundle, "raised")).served;
       await importDatasets(bundles[bundle].origin, path.join(scratch, bundle, "imports"), token);
@@ -263,6 +264,8 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
       full[bundle] = (await start(`${bundle}-full`, bundle, "raised", { places: 1 })).served;
       previews[bundle] = (await start(`${bundle}-previews`, bundle, "raised")).served;
       await importDatasets(previews[bundle].origin, path.join(scratch, `${bundle}-previews`, "imports"), token, ["accepts"]);
+      edits[bundle] = (await start(`${bundle}-edits`, bundle, "raised")).served;
+      await importDatasets(edits[bundle].origin, path.join(scratch, `${bundle}-edits`, "imports"), token, ["amends"]);
       const through = {} as Record<Cuts, Served>;
       for (const dataset of ["accepts", "publishes"] as const) {
         const name = `${bundle}-cuts-${dataset}`;
@@ -286,7 +289,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
     }
     const otherPort = await freePort();
     await new Promise<void>((resolve) => other.listen(otherPort, "127.0.0.1", () => { resolve(); }));
-    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, full, previews, otherPort, tokenFile, secretsFile };
+    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, full, previews, edits, otherPort, tokenFile, secretsFile };
     process.env[SERVERS_VARIABLE] = JSON.stringify(found);
   } catch (error) {
     // The error names a serve.log under the scratch directory (the log holds the token's hash,
