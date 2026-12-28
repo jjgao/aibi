@@ -218,8 +218,9 @@ export const CANARY_SHA256 = "d11555fa7ed529b20964bdb844c4cc529a9728520597d51749
 /** The results file mutant M15 reads (the gate itself never does). */
 export const STALE_RESULTS = ".d427-results.json";
 
-/** The child run's time limit. */
-const RUN_LIMIT_MS = 240_000;
+/** The child run's time limit: it ends a run that hangs and is no bound on a cost. The run renders every
+ * screen's tests, and a CI runner is at times half as fast as at others (it took 237 s of a former 240). */
+const RUN_LIMIT_MS = 480_000;
 
 /** The tail of the child's output kept for a failure. */
 const TAIL_CHARS = 1500;

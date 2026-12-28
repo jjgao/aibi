@@ -10,7 +10,9 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "unit", environment: "jsdom", include: ["tests/unit/**/*.test.{ts,tsx}"] },
+        // A sweep renders a screen hundreds of times, and a CI runner is at times half as fast as at
+        // others. The limit ends a test that hangs; it is no bound on a cost.
+        test: { name: "unit", environment: "jsdom", include: ["tests/unit/**/*.test.{ts,tsx}"], testTimeout: 20_000 },
       },
       {
         extends: true,

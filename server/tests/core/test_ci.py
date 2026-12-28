@@ -3,13 +3,17 @@ D340's list; every script under ``.github/scripts`` that decides a job's result 
 one step, as its exact command, whose result decides the job; each directory script's logic, and
 the mutation script's command line, are held against synthetic reports (the mutation script's logic
 is held by ``tests/packs/onco/test_retention_mutants.py``); the core and other tests' steps
-select nothing of their own, and no job that runs pytest selects through its environment.
+select nothing of their own, and no job that runs pytest selects through its environment; ``npm
+test`` runs only as shards 1 to N of N, and ``Web checks`` stands for them and the web static
+checks.
 
 Each holder is a function that returns what is wrong, and a table of mutants (edits a mistake would
 make to the workflow, SPEC or a script) asserts that each is noticed, with the reason expected."""
 
 import contextlib
 import importlib.util
+import json
+import os
 import re
 import subprocess
 import sys
@@ -26,6 +30,7 @@ ROOT = SERVER.parent
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 SCRIPTS_DIR = ROOT / ".github" / "scripts"
 SPEC = ROOT / "SPEC.md"
+PACKAGE = ROOT / "web" / "package.json"
 
 ANNOTATIONS = "python3 ../.github/scripts/annotations.py"
 ANNOTATION_STEP = "Failed tests as annotations"
@@ -33,8 +38,8 @@ PYTEST = re.compile(r"\bpytest\b")
 
 LIMITS_SENTENCE = re.compile(
     r"\*\*The limits, as the workflow states them\*\* \(`tests/core/test_ci\.py` holds the workflow"
-    r" to this list\): (?P<list>[^|]*?); the web job's steps have no limit of their own, a stated"
-    r" gap"
+    r" to this list\): (?P<list>[^|]*?); the web static checks' steps have no limit of their"
+    r" own, a stated gap"
 )
 """D340's list of the limits, closing its decision cell."""
 LIMIT_ENTRY = re.compile(
@@ -159,6 +164,16 @@ def test_every_time_limit_is_d340s() -> None:
 
 
 LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
+    "the web tests' step limit removed": (
+        ("        id: vitest\n        timeout-minutes: 20\n", "        id: vitest\n"),
+        ("", ""),
+        "('webtests', 'vitest'): a limit D340 lists that the workflow does not have",
+    ),
+    "the web tests' job limit changed": (
+        ("", ""),
+        ("`webtests` 25", "`webtests` 30"),
+        "('webtests', None): 25 minutes in the workflow, 30 in D340",
+    ),
     "the other step's limit reverted (the issue's)": (
         (
             "        id: other\n        timeout-minutes: 30\n",
@@ -194,7 +209,10 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
         "histories: the job has no time limit of its own",
     ),
     "the determinism job's limit changed": (
-        ("\n    timeout-minutes: 25\n", "\n    timeout-minutes: 26\n"),
+        (
+            "thread counts.\n    runs-on: ubuntu-latest\n    timeout-minutes: 25\n",
+            "thread counts.\n    runs-on: ubuntu-latest\n    timeout-minutes: 26\n",
+        ),
         ("", ""),
         "('determinism', None): 26 minutes in the workflow, 25 in D340",
     ),
@@ -317,8 +335,8 @@ LIMIT_MUTANTS: dict[str, tuple[tuple[str, str], tuple[str, str], str]] = {
         (
             "**The limits, as the workflow states them**",
             "**The limits, as the workflow states them** (`tests/core/test_ci.py` holds the"
-            " workflow to this list): `web` 30; the web job's steps have no limit of their own,"
-            " a stated gap; **The limits, as the workflow states them**",
+            " workflow to this list): `web` 5; the web static checks' steps have no limit of"
+            " their own, a stated gap; **The limits, as the workflow states them**",
         ),
         "D340: the limits sentence is found 2 times, not once",
     ),
@@ -1038,3 +1056,316 @@ SELECTION_MUTANTS = {
 def test_the_check_of_the_selection_notices_each_way_in(name: str) -> None:
     old, new, expected = SELECTION_MUTANTS[name]
     assert expected in _selection_violations(_mutate(CI.read_text(), old, new))
+
+
+WEB_NEEDED = ("webstatic", "webtests")
+"""The jobs the ``Web checks`` job stands for."""
+WEB_STATIC_RUNS = (
+    "npm run licenses",
+    "npm audit --omit=dev --audit-level=high",
+    "npm run generate:check",
+    "npm run typecheck",
+    "npm run lint",
+)
+"""The web static job's commands, each a step of its own."""
+WEB_TEST = "npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}"
+"""The one command CI runs the web package's tests by."""
+RUNS_VITEST = re.compile(r"\bnpm\s+(?:run\s+)?(?:test|t)(?![\w:-])|\bvitest\b")
+"""A command that runs the web package's tests (``test:shuffle``, the bundles job's, is another
+script)."""
+RESULTS = ("success", "failure", "cancelled", "skipped")
+
+
+def _web_shard_violations(ci: str, package: str) -> list[str]:
+    """What is wrong with how CI runs the web package's tests and static checks: ``npm test`` is
+    ``vitest run``, the whole of both projects; CI runs it by one step, ``webtests``', as shard
+    ``matrix.shard`` of as many shards as the job has legs, those legs 1 to N; no job or step of
+    the two jobs is skipped or forgiven; and the static job runs its five commands."""
+    found: list[str] = []
+    if json.loads(package)["scripts"].get("test") != "vitest run":
+        found.append("`npm test` is not `vitest run`")
+    jobs = _jobs(ci)
+    tests = jobs.get("webtests") or {}
+    strategy = tests.get("strategy") or {}
+    matrix = strategy.get("matrix") or {}
+    shards = matrix.get("shard")
+    if set(matrix) != {"shard"} or not isinstance(shards, list) or not shards:
+        found.append("webtests: the matrix is not of shards alone")
+    elif shards != list(range(1, len(shards) + 1)):
+        found.append(f"webtests: the shards are {shards}, not 1 to {len(shards)}")
+    if strategy.get("fail-fast") is not False:
+        found.append("webtests: one shard's failure cancels the others")
+    ran = [
+        (name, str(step.get("run", "")))
+        for name, job in jobs.items()
+        for step in _steps(job)
+        if RUNS_VITEST.search(str(step.get("run", "")))
+    ]
+    if ran != [("webtests", WEB_TEST)]:
+        found.append(f"the web tests are not run by webtests' shard step alone: {ran}")
+    for name in WEB_NEEDED:
+        job = jobs.get(name) or {}
+        if {"if", "continue-on-error", "env"} & set(job):
+            found.append(f"{name}: the job has an if, continue-on-error or env")
+        if job.get("defaults") != {"run": {"working-directory": "web"}}:
+            found.append(f"{name}: the job's defaults are other than its working directory")
+        for step in _steps(job):
+            run = str(step.get("run", ""))
+            if {"if", "continue-on-error", "shell", "env"} & set(step) or (
+                "working-directory" in step and not run.startswith("uv ")
+            ):
+                found.append(f"{name}: {_label(step)} is conditional, forgiven or changed")
+            if "||" in run:
+                found.append(f"{name}: {_label(step)} tolerates a failure (||)")
+    runs = [str(step.get("run", "")) for step in _steps(jobs.get("webstatic") or {})]
+    found += [f"webstatic: no step runs {run}" for run in WEB_STATIC_RUNS if runs.count(run) != 1]
+    return found
+
+
+def test_the_web_tests_run_as_the_whole_of_their_shards() -> None:
+    """D340: the web package's tests run in shards 1 to N of N, each shard of them once, and
+    nowhere without its shard."""
+    assert _web_shard_violations(CI.read_text(), PACKAGE.read_text()) == []
+
+
+def _web_checks_violations(ci: str) -> list[str]:
+    """What CI's ``web`` job (``Web checks``) must be: run whatever the static checks and the
+    shards did, and fail, with an annotation naming each result, unless both succeeded, read from
+    the workflow and run by ``bash`` with and without ``-e``."""
+    workflow = yaml.safe_load(ci)
+    jobs = workflow["jobs"]
+    job = jobs.get("web") or {}
+    found: list[str] = []
+    if "defaults" in workflow or "defaults" in job:
+        found.append("a default of the workflow or the job reaches the step (a shell)")
+    if job.get("name") != "Web checks":
+        found.append("the job is not named Web checks")
+    if sorted(job.get("needs") or []) != sorted(WEB_NEEDED) or not set(WEB_NEEDED) <= set(jobs):
+        found.append(f"the job does not need exactly {', '.join(WEB_NEEDED)}")
+    if job.get("if") != "always()":
+        found.append("the job does not run whatever the jobs it needs did")
+    if "continue-on-error" in job:
+        found.append("the job's failure is tolerated")
+    steps = _steps(job)
+    if len(steps) != 1:
+        return [*found, f"the job has {len(steps)} steps, not one"]
+    [step] = steps
+    if set(step) - {"name", "env", "run"}:
+        found.append(f"the step has keys beyond the ones read: {sorted(step)}")
+    if step.get("env") != {name.upper(): f"${{{{ needs.{name}.result }}}}" for name in WEB_NEEDED}:
+        found.append("the step does not read each needed job's result, by env alone")
+    run = str(step.get("run", ""))
+    if "${{" in run:
+        found.append("an expression is interpolated into the script")
+    success = dict.fromkeys(WEB_NEEDED, "success")
+    cases = [{WEB_NEEDED[0]: a, WEB_NEEDED[1]: b} for a in RESULTS for b in RESULTS]
+    for results, errexit in [(results, e) for results in cases for e in (["-e"], [])]:
+        ran = subprocess.run(
+            ["bash", "--noprofile", "--norc", *errexit, "-c", run],
+            env={"PATH": os.environ["PATH"], **{key.upper(): v for key, v in results.items()}},
+            capture_output=True,
+            check=False,
+        )
+        if (ran.returncode == 0) != (results == success):
+            found.append(f"the script exits {ran.returncode} ({errexit}) on {results}")
+        said = "::error title=Web checks::" + "; ".join(
+            f"{name} {results[name]}" for name in WEB_NEEDED
+        )
+        if (said in ran.stdout.decode().splitlines()) == (results == success):
+            found.append(f"the script's annotation is wrong when the results are {results}")
+    return found
+
+
+def test_web_checks_stands_for_the_static_checks_and_every_shard() -> None:
+    """``Web checks``, the check the single web job was, runs whatever the web static checks and
+    the shards did and fails unless each succeeded: failed, cancelled or skipped fails it."""
+    assert _web_checks_violations(CI.read_text()) == []
+
+
+SHARDS = "        shard: [1, 2, 3]\n"
+SHARD_RUN = "        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n"
+NOT_ALONE = "the web tests are not run by webtests' shard step alone"
+
+WEB_SHARD_MUTANTS = {
+    "a shard left out of the middle": (
+        SHARDS,
+        "        shard: [1, 3]\n",
+        "webtests: the shards are [1, 3], not 1 to 2",
+    ),
+    "a shard twice": (
+        SHARDS,
+        "        shard: [1, 2, 2]\n",
+        "webtests: the shards are [1, 2, 2], not 1 to 3",
+    ),
+    "a leg beside the shards": (
+        SHARDS,
+        SHARDS + "        os: [a, b]\n",
+        "webtests: the matrix is not of shards alone",
+    ),
+    "a failed shard cancels the others": (
+        "      fail-fast: false\n      matrix:\n" + SHARDS,
+        "      matrix:\n" + SHARDS,
+        "webtests: one shard's failure cancels the others",
+    ),
+    "no shard passed": (SHARD_RUN, "        run: npm test\n", NOT_ALONE),
+    "a total that is not the job's": (
+        SHARD_RUN,
+        "        run: npm test -- --shard=${{ matrix.shard }}/4\n",
+        NOT_ALONE,
+    ),
+    "one project alone": (
+        SHARD_RUN,
+        SHARD_RUN.replace("npm test --", "npm test -- --project=unit"),
+        NOT_ALONE,
+    ),
+    "the tests run again without a shard": (
+        "      - name: The policy matrix\n",
+        "      - name: Again\n        run: npm run test\n      - name: The policy matrix\n",
+        NOT_ALONE,
+    ),
+    "vitest run directly": (
+        "      - name: Lint\n        run: npm run lint\n",
+        "      - name: Lint\n        run: npm run lint && npx vitest run\n",
+        NOT_ALONE,
+    ),
+    "the shard's failure tolerated": (
+        SHARD_RUN,
+        SHARD_RUN + "        continue-on-error: true\n",
+        "webtests: vitest is conditional, forgiven or changed",
+    ),
+    "the shards skipped": (
+        "    timeout-minutes: 25\n    strategy:\n      fail-fast: false\n      matrix:\n" + SHARDS,
+        "    timeout-minutes: 25\n    if: false\n    strategy:\n      fail-fast: false\n"
+        "      matrix:\n" + SHARDS,
+        "webtests: the job has an if, continue-on-error or env",
+    ),
+    "lint not run": (
+        "        run: npm run lint\n",
+        '        run: "true"\n',
+        "webstatic: no step runs npm run lint",
+    ),
+    "the types' failure tolerated": (
+        "        run: npm run typecheck\n",
+        "        run: npm run typecheck || true\n",
+        "webstatic: Type check tolerates a failure (||)",
+    ),
+    "a step of the static job in another directory": (
+        "      - name: Licences, from the committed lockfile\n",
+        "      - name: Licences, from the committed lockfile\n        working-directory: server\n",
+        "webstatic: Licences, from the committed lockfile is conditional, forgiven or changed",
+    ),
+    "an env of the static job": (
+        "    name: Web static checks\n",
+        "    name: Web static checks\n    env: {npm_config_if_present: true}\n",
+        "webstatic: the job has an if, continue-on-error or env",
+    ),
+}
+"""Each way CI could run less than the whole of the web package's checks, as a change of the
+workflow's text, and the violation expected."""
+
+
+@pytest.mark.parametrize("name", list(WEB_SHARD_MUTANTS))
+def test_the_check_of_the_web_shards_notices_each_way_they_drift(name: str) -> None:
+    old, new, expected = WEB_SHARD_MUTANTS[name]
+    violations = _web_shard_violations(_mutate(CI.read_text(), old, new), PACKAGE.read_text())
+    assert any(violation.startswith(expected) for violation in violations), violations
+
+
+@pytest.mark.parametrize(
+    "script", ["vitest run --project unit", "vitest run --passWithNoTests", "vitest"]
+)
+def test_a_test_script_that_is_not_the_whole_run_is_noticed(script: str) -> None:
+    package = json.loads(PACKAGE.read_text())
+    package["scripts"]["test"] = script
+    expected = ["`npm test` is not `vitest run`"]
+    assert _web_shard_violations(CI.read_text(), json.dumps(package)) == expected
+
+
+def test_a_web_job_outside_web_is_noticed() -> None:
+    workflow = yaml.safe_load(CI.read_text())
+    workflow["jobs"]["webtests"]["defaults"] = {"run": {"working-directory": "server"}}
+    violations = _web_shard_violations(yaml.safe_dump(workflow), PACKAGE.read_text())
+    assert "webtests: the job's defaults are other than its working directory" in violations
+
+
+WEB_CHECKS_MUTANTS = {
+    "skipped when a job it needs failed": (
+        "    needs: [webstatic, webtests]\n    if: always()\n",
+        "    needs: [webstatic, webtests]\n",
+        "the job does not run whatever the jobs it needs did",
+    ),
+    "the shards not needed": (
+        "needs: [webstatic, webtests]",
+        "needs: [webstatic]",
+        "the job does not need exactly webstatic, webtests",
+    ),
+    "the static checks not needed": (
+        "needs: [webstatic, webtests]",
+        "needs: [webtests]",
+        "the job does not need exactly webstatic, webtests",
+    ),
+    "renamed": (
+        "    name: Web checks\n",
+        "    name: Web\n",
+        "the job is not named Web checks",
+    ),
+    "the shards' result not tested": (
+        ' && test "${WEBTESTS}" = success',
+        "",
+        "the script exits 0 (['-e']) on {'webstatic': 'success', 'webtests': 'failure'}",
+    ),
+    "a failure tolerated": (
+        'test "${WEBSTATIC}" = success',
+        'test "${WEBSTATIC}" = success || true',
+        "the script exits 0 (['-e']) on {'webstatic': 'failure', 'webtests': 'success'}",
+    ),
+    "a cancelled shard passes": (
+        'test "${WEBTESTS}" = success',
+        'test "${WEBTESTS}" != failure',
+        "the script exits 0 (['-e']) on {'webstatic': 'success', 'webtests': 'cancelled'}",
+    ),
+    "another job's result read": (
+        "WEBTESTS: ${{ needs.webtests.result }}",
+        "WEBTESTS: ${{ needs.webstatic.result }}",
+        "the step does not read each needed job's result, by env alone",
+    ),
+    "an expression in the script": (
+        'echo "webstatic: ${WEBSTATIC}',
+        'echo "webstatic: ${{ github.ref }}',
+        "an expression is interpolated into the script",
+    ),
+    "the step forgiven": (
+        "      - name: Every web check succeeded\n",
+        "      - name: Every web check succeeded\n        continue-on-error: true\n",
+        "the step has keys beyond the ones read",
+    ),
+    "the job forgiven": (
+        "    name: Web checks\n",
+        "    name: Web checks\n    continue-on-error: true\n",
+        "the job's failure is tolerated",
+    ),
+    "a second step": (
+        "      - name: Every web check succeeded\n",
+        "      - run: exit 0\n      - name: Every web check succeeded\n",
+        "the job has 2 steps, not one",
+    ),
+    "a default shell": (
+        "\njobs:\n",
+        "\ndefaults:\n  run:\n    shell: true {0}\n\njobs:\n",
+        "a default of the workflow or the job reaches the step",
+    ),
+    "the failure not annotated": (
+        '            echo "::error title=Web checks::webstatic ${WEBSTATIC}; '
+        'webtests ${WEBTESTS}"\n',
+        "",
+        "the script's annotation is wrong",
+    ),
+}
+"""Each way ``Web checks`` could pass without the whole, and the violation expected."""
+
+
+@pytest.mark.parametrize("name", list(WEB_CHECKS_MUTANTS))
+def test_the_check_of_web_checks_notices_each_way_it_weakens(name: str) -> None:
+    old, new, expected = WEB_CHECKS_MUTANTS[name]
+    violations = _web_checks_violations(_mutate(CI.read_text(), old, new))
+    assert any(violation.startswith(expected) for violation in violations), violations
