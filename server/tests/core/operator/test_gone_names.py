@@ -188,6 +188,22 @@ def test_a_relationship_is_never_of_two_tables_at_once(
         assert said_of <= told
 
 
+def test_a_provenance_that_goes_with_a_table_that_is_gone_is_told(
+    server: Server, archives: Archives
+) -> None:
+    """An operator's words on a relationship, which nothing asks of where the parent's file has
+    another name and a row more: the answer's changes tell that they are gone."""
+    archives.import_({"people.csv": PEOPLE, "visits.csv": VISITS})
+    held = descriptors(server)[REL].model_dump(mode="json", exclude={"version", "curation"})
+    server.curate("d", {"op": "put", "descriptor": {**held, "provenance": {"source": "Checked"}}})
+    assert descriptors(server)[REL].provenance is not None
+    answer = archives.send({"xpeople.csv": PEOPLE, "visits.csv": VISITS}, edited="xpeople.csv")
+    assert codes(answer) == []
+    told = {"descriptor": REL, "pointer": "/provenance", "happened": "removed"}
+    assert told in answer.json()["changes"]
+    assert descriptors(server)[REL].provenance is None
+
+
 def test_the_way_on_works_where_a_key_and_a_relationship_both_need_it(
     server: Server, archives: Archives
 ) -> None:

@@ -14,6 +14,7 @@ from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.release import check_release
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
+from aibi.core.store.curated import set_in
 from aibi.core.store.edits import EditRefused, apply
 from aibi.core.store.tombstones import Tombstone
 
@@ -1153,8 +1154,16 @@ def test_a_removal_a_provenance_and_a_whole_descriptor_go_with_what_they_were_of
     carried = _is_the_importer_s(removed, [tombstone], to)
     assert Change("cov:c.p_id", "/fields/parents", "returned") in carried.changes
 
-    stated = {**base[7].model_dump(mode="json"), "provenance": {"source": "Checked"}}
-    _is_the_importer_s([*base[:7], _ADAPTER.validate_python(stated), *base[8:]], [], to)
+    for at, identifier in enumerate(OF_BOTH, 7):
+        stated = {**base[at].model_dump(mode="json"), "provenance": {"source": "Checked"}}
+        given = [*base[:at], _ADAPTER.validate_python(stated), *base[at + 1 :]]
+        new = _related(*{"table": ("q", "id"), "column": ("p", "number")}[to])
+        carried = carry_forward(given, [], new)
+        # An endpoint names no key, so that where the key alone is gone its words stay.
+        stays = identifier == "ep:death" and to == "column"
+        assert (by_id(carried)[identifier].provenance is not None) == stays, identifier
+        gone = Change(identifier, "/provenance", "removed")
+        assert (gone in carried.changes) == (not stays), identifier
 
     whole = base[7].model_dump(mode="json")
     whole["label"], whole["definition"] = "Visits", "Whose visit it is"
@@ -1162,6 +1171,40 @@ def test_a_removal_a_provenance_and_a_whole_descriptor_go_with_what_they_were_of
     whole["curation"] = dict.fromkeys((*whole["curation"], "/definition"), entry)
     carried = _is_the_importer_s([*base[:7], _ADAPTER.validate_python(whole), *base[8:]], [], to)
     assert Change("rel:c.p_id", "/definition", "removed") in carried.changes
+
+
+@pytest.mark.parametrize("to", ["table", "column"])
+@pytest.mark.parametrize(
+    "removed", [("cov:c.p_id",), ("rel:c.p_id", "cov:c.p_id"), ("ep:death",)], ids="+".join
+)
+def test_a_removed_descriptor_told_as_left_behind_does_not_stay_removed(
+    removed: tuple[str, ...], to: str
+) -> None:
+    """A coverage names its relationship and no table, so the importer infers of another parent
+    what it did of the old one: the removal is the old one's all the same."""
+    base = _related("p", "id")
+    given = [d for d in base if d.id not in removed]
+    tombstones = [
+        Tombstone(d.id, "", {at: e.inferred for at, e in d.curation.items()}, 1)
+        for d in base
+        if d.id in removed
+    ]
+    new = _related(*{"table": ("q", "id"), "column": ("p", "number")}[to])
+    there = {d.id for d in new}
+    gone = {d.id for d in given if d.id not in there and d.kind in ("table", "column")}
+    told = {each.at for each in set_in(given, tombstones, new) if each.about & gone}
+    # An endpoint names no key, so that where the key alone is gone it stays removed.
+    left = set() if removed == ("ep:death",) and to == "column" else set(removed)
+    assert told == left
+    carried = carry_forward(given, tombstones, new)
+    proposed = {d.id: d for d in new}
+    for identifier in removed:
+        assert (identifier in by_id(carried)) == (identifier in left), identifier
+        returned = Change(identifier, "", "returned")
+        assert (returned in carried.changes) == (identifier in left), identifier
+    assert all(by_id(carried)[each] == proposed[each] for each in left)
+    assert {t.descriptor for t in carried.tombstones} == set(removed) - left
+    assert check_release(carried.descriptors) == []
 
 
 def test_a_failing_proposal_does_not_bring_back_what_was_said_of_a_table_that_is_gone() -> None:

@@ -243,7 +243,7 @@ class _Carrying:
         """What is left behind (``_left_behind``)."""
         self.standing = self._standing()
         """Descriptors the importer proposes whose removal stands: a tombstone of the same
-        inferences."""
+        inferences, of nothing that is left behind."""
 
     def _standing(self) -> set[str]:
         return {
@@ -252,6 +252,7 @@ class _Carrying:
             if tombstone.pointer == ""
             and tombstone.descriptor in self.new
             and tombstone.descriptor not in self.base
+            and tombstone.descriptor not in self.left
             and _same(tombstone.inferred, _inferences(self.dump(tombstone.descriptor, new=True)))
         }
 
@@ -340,6 +341,8 @@ class _Carrying:
             if "provenance" in provenanced:
                 merged["provenance"] = provenanced["provenance"]
                 break
+        if "provenance" in before and "provenance" not in merged:
+            self.changes[(identifier, "/provenance")] = "removed"
         merged["fields"] = {}
         entries: dict[str, JsonValue] = {}
         tombstoned = {written for (owner, written) in self.tombstones if owner == identifier}

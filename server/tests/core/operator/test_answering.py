@@ -137,7 +137,8 @@ def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
 def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: str) -> None:
     """But what to add to the one that was run, and what to leave out."""
     given = {"same": ["a", "b"], "gives_up_disclosure": True}
-    args = _args({**given, **({"pack": value} if where == "pack" else {})}, value)
+    hostile: dict[str, Any] = {"pack": value} if where == "pack" else {}
+    args = _args({**given, **hostile}, value if where == "source" else "x")
     of = [SAME, LEFT, _asked(RefusalCode.INVALID_VALUE, "/same/1")]
     lines = cli._answering(args, of)  # pyright: ignore[reportPrivateUsage]
     said = f"    the same command, with --expected={RELEASE} --same=t --gives-up-settings=t.c"
@@ -148,6 +149,18 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
     assert line == f"{said}, and without --gives-up-disclosure"
     [_, line] = cli._answering(args, [SAME])  # pyright: ignore[reportPrivateUsage]
     assert line == said
+
+
+@pytest.mark.parametrize("value", UNSAFE)
+@pytest.mark.parametrize("name", IDS)
+def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
+    """Where no command is printed, the ids to leave out are words that the terminal is given."""
+    args = _args({name: ["a", value]}, value)
+    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/1")
+    [_, line] = cli._answering(args, [SAME, refused])  # pyright: ignore[reportPrivateUsage]
+    assert value not in line
+    option = OPTIONS[name].option_strings[0]
+    assert line.endswith(f", and without {option}={cli.escaped(value)}")
 
 
 def test_the_help_says_what_is_not_asked_about() -> None:
