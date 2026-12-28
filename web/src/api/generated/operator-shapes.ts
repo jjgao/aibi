@@ -51,6 +51,7 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "Rejected": {"t":"rec","p":{"dataset":{"t":"str"},"proposal":{"t":"num"}},"r":["dataset","proposal"]},
   "RowIdsChange": {"t":"rec","p":{"after":{"t":"bool"},"before":{"t":"bool"}},"r":["before","after"]},
   "SessionEnded": {"t":"rec","p":{"dataset":{"t":"str"},"outcome":{"t":"const","v":"discarded"}},"r":["dataset","outcome"]},
+  "SessionPublishedOut": {"t":"rec","p":{"dataset":{"t":"str"},"label":{"t":"num"},"manifest":{"t":"str"},"proposers":{"t":"ref","n":"ProposersRan"},"session":{"t":"num"}},"r":["dataset","session","label","manifest"]},
   "SkippedProposal": {"t":"rec","p":{"codes":{"t":"arr","i":{"t":"str"}},"descriptor":{"t":"or","o":[{"t":"str"},{"t":"own"}]},"pack":{"t":"str"},"pointer":{"t":"or","o":[{"t":"str"},{"t":"own"}]}},"r":["pack","codes"]},
   "Uploaded": {"t":"rec","p":{"bytes":{"t":"num"},"dataset":{"t":"str"},"upload":{"t":"str"}},"r":["dataset","upload","bytes"]},
   "WithheldChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
@@ -60,7 +61,7 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
 export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges","accept_preview":"AcceptPreview"} as const);
 
 /** The one answer of each write that says it was done: its status, and its body's component. */
-export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"}} as const);
+export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"publish":{"status":200,"component":"SessionPublishedOut"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"}} as const);
 
 /** The closed words of the answers (their enums and consts), by place (a component, or its member's path). */
 export const OPERATOR_VOCABULARIES = frozen({

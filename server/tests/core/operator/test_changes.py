@@ -741,12 +741,15 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
 
 
 def test_the_command_line_and_the_page_have_one_list_of_sentences() -> None:
-    """All but the two that say what an accept is between and who it serves; of the second, the
-    command line has the last sentence, which is as true of a listing."""
+    """All but those of one write of the page's: the two that say what an accept or a publish is
+    between and who it serves, of which the command line has the last sentence, as true of a
+    listing; and the two of a publish's count, where the command line has the draft's."""
     own = dict(cli._DISCLOSED)  # pyright: ignore[reportPrivateUsage]
     assert own.pop("published-keep") == GO_ON
-    assert WORDS["accept-serves"].endswith(f". {GO_ON}")
-    assert own == {word: WORDS[word] for word in WORDS if not word.startswith("accept-")}
+    assert all(WORDS[f"{write}-serves"].endswith(f". {GO_ON}") for write in ("accept", "publish"))
+    assert own == {
+        word: WORDS[word] for word in WORDS if not word.startswith(("accept-", "publish-"))
+    }
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:

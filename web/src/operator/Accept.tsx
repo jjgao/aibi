@@ -45,7 +45,7 @@ export const NO_OFFER = {
   unread: "To accept a proposal, this page has to read the dataset's session first. Read again.",
   behind: "To accept a proposal, read this queue again first: something was sent to this dataset since.",
   "no-session": "To accept a proposal, open a session first, on this dataset's own page.",
-  "not-held": "To accept a proposal, take the open session over first, on this dataset's own page.",
+  "not-held": "To accept a proposal, this page has to hold the open session, which may be another operator's. This dataset's own page says who opened it.",
 } as const;
 
 /** Why the accept is not offered: fixed. */
@@ -56,7 +56,7 @@ export const NO_ACCEPT = {
   locked: "Not offered: this page is locked.",
   node: "Not offered: this is not an answer that this page can send back. Read the queue again, and accept the proposal from there.",
   behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended, or one is out, and the draft can have changed since. Read again to see what accepting the proposal would change now.",
-  "not-held": "Not offered: this page does not hold the session this was worked out for, at that draft. Open the dataset, and take the session over there.",
+  "not-held": "Not offered: this page does not hold the session this was worked out for, at that draft. Open the dataset; if that session is still open, it can be taken over there.",
 } as const satisfies Readonly<Record<NotOffered<"accept">["why"], string>>;
 
 /** What is said beside a refusal of the server's to work out what an accept would change: fixed. */
@@ -109,11 +109,11 @@ export function AcceptButton({ queue, proposal, onAccept }: { readonly queue: Qu
 }
 
 /** Why the accept is not offered, and the way to it where this page has none. */
-function None({ why }: { readonly why: NotOffered<"accept">["why"] }): ReactElement {
+function None({ why, preview }: { readonly why: NotOffered<"accept">["why"]; readonly preview: Preview }): ReactElement {
   return (
     <>
       <p className="state">{NO_ACCEPT[why]}</p>
-      {why === "not-whole" ? <Way to="accept" /> : null}
+      {why === "not-whole" ? <Way to="accept" session={preview.session} /> : null}
     </>
   );
 }
@@ -125,10 +125,10 @@ export function Accept({ preview, onCancel }: { readonly preview: Preview; reado
   const [asked] = useState<Prepared | NotOffered<"accept">>(() => prepareAccept(preview));
   const [sent, setSent] = useState(false);
   if (!("groups" in asked)) {
-    return <None why={asked.why} />;
+    return <None why={asked.why} preview={preview} />;
   }
   if (sent) {
-    return <None why={behind ? "behind" : "spent"} />;
+    return <None why={behind ? "behind" : "spent"} preview={preview} />;
   }
   return (
     <fieldset className="asking">

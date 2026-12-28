@@ -128,6 +128,8 @@ export const ATTRIBUTES = [
   "name",
   "onChange",
   "onClick",
+  "onClickCapture",
+  "onMouseDownCapture",
   "onSubmit",
   "ref",
   "rel",
@@ -241,6 +243,18 @@ export const SITES = [
   },
   {
     rule: "dom",
+    file: "src/operator/Operator.tsx",
+    code: "Element",
+    reason: "D479: what a press is on is an element, which the next site asks what it is in: `instanceof`, which makes nothing.",
+  },
+  {
+    rule: "dom",
+    file: "src/operator/Operator.tsx",
+    code: "event.target.closest",
+    reason: "D479: whether the second press of a double is on a button or a link, which it then gives no focus: the call reads the page's own elements, and shows and keeps nothing.",
+  },
+  {
+    rule: "dom",
     file: "src/catalogue/load.ts",
     code: "setTimeout",
     reason:
@@ -255,9 +269,9 @@ export const SITES = [
   },
   {
     rule: "answers",
-    file: "src/operator/Import.tsx",
+    file: "src/operator/Released.tsx",
     code: "value.codes",
-    reason: "D474: why a pack's proposal was skipped, of an import's answer as the seam walked it: boxed texts, shown through `Lined`, and no raw part of an answer.",
+    reason: "D474, D479: why a pack's proposal was skipped, of an import's or a publish's answer as the seam walked it: boxed texts, shown through `Lined`, and no raw part of an answer.",
   },
   {
     rule: "answers",

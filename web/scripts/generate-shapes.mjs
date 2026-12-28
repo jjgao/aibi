@@ -90,7 +90,7 @@ export const OPERATOR_READS = new Map([
   ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
 ]);
 
-/** The operator's writes the web sends and whose answer it walks (D464, D465, D467, D473), each a `POST` at its
+/** The operator's writes the web sends and whose answer it walks (D464, D465, D467, D473, D479), each a `POST` at its
  * operator path. One more is one more screen's, with the words of its effect (`src/api/writes.ts`). An opening
  * and a take-over are sent too and are not here: their answer holds a handle, so `src/api/verdict.ts` reads it
  * by itself and nothing of it is boxed.
@@ -99,6 +99,7 @@ export const OPERATOR_WRITES = new Map([
   ["change", "/operator/datasets/{dataset}/session/change"],
   ["discard", "/operator/datasets/{dataset}/session/discard"],
   ["import_dataset", "/operator/datasets/{dataset}/import"],
+  ["publish", "/operator/datasets/{dataset}/session/publish"],
   ["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"],
   ["upload", "/operator/datasets/{dataset}/uploads"],
 ]);

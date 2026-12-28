@@ -12,7 +12,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, listings, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, follow, headers, numberOf, sessionsOf } from "./session-kit";
 
 const DATASET = "sessions";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -24,13 +24,13 @@ const NAME = "e2e session operator";
 const TOLD = {
   taken: "This page took over the session. Read the dataset again to go on with it.",
   takeOut: "The take-over is being sent. Nothing is known of it yet.",
-  takeUnknown: "Nothing is known of this. Read the dataset again, and take the session over again before you go on.",
+  takeUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
   takeGone: "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. Read the dataset again.",
-  takeLocked: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on.",
+  takeLocked: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you took over is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
   discarded: "The session was ended and its draft discarded. The proposals accepted in it stay open.",
-  discardUnknown: "Nothing is known of this. Read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+  discardUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
   discardGone: "The server refused this discard, so nothing was discarded: the session is no longer this page's, what its draft changes is no longer what this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
-  discardLocked: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+  discardLocked: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
   notHeld: "This page does not hold this session, so it cannot discard it.",
 } as const;
 
@@ -377,23 +377,6 @@ test("a take-over of a draft that moved on is refused, and says so", async ({ pa
   watcher.clean();
 });
 
-/** Run a way's commands, in order, as its sentence tells: each `aibi` command given the dataset, `session
- * change` its edits from standard input, and the discard as the listing before it ends with it. */
-function follow(commands: readonly string[]): string {
-  let printed = "";
-  for (const command of commands) {
-    const args = command.split(" ").slice(1);
-    if (command === "aibi session discard") {
-      printed = line.run(line.ending(printed, `${command} ${DATASET} --state`));
-    } else if (command === "aibi session change") {
-      printed = line.run([...args, DATASET, "-"], JSON.stringify({ edits: [{ op: "set", descriptor: "items", pointer: "/label", value: "By the way it told" }] }));
-    } else {
-      printed = line.run([...args, DATASET]);
-    }
-  }
-  return printed;
-}
-
 for (const start of ["the command line opened it, and the page took it over", "the command line never held it"] as const) {
   const mine = start.startsWith("the command line opened");
 
@@ -416,7 +399,7 @@ for (const start of ["the command line opened it, and the page took it over", "t
     listings(watcher, context);
     await atDataset(page, origin);
     await takenOver(page);
-    follow(await commandsOf(dataset(page)));
+    follow(line, await commandsOf(dataset(page)), DATASET, await numberOf(dataset(page)));
     await dataset(page).getByRole("button", { name: "Read again", exact: true }).click();
     // The page's hold ended, as the sentence says: the session is the command line's, at another draft.
     await expect(askTake(page)).toBeVisible();
@@ -431,8 +414,8 @@ for (const start of ["the command line opened it, and the page took it over", "t
     const elsewhere = changes(page).locator('section[aria-label="discard"]');
     await expect(elsewhere.getByText("Imports into this dataset and withdrawals of its releases wait until the session ends.")).toBeVisible();
     const commands = await commandsOf(elsewhere);
-    expect(commands).toEqual(["aibi session take-over", "aibi changes", "aibi session discard"]);
-    follow(commands);
+    expect(commands).toEqual(["aibi status", "aibi session take-over", "aibi changes", "aibi session discard"].map((command) => `${command} ${DATASET}`));
+    follow(line, commands, DATASET, await numberOf(elsewhere));
     expect((await stateOf(request, origin)).session).toBeNull();
     watcher.clean();
   });

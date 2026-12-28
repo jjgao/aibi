@@ -12,7 +12,7 @@
  * and takes every command it names from one table (`Ways.tsx`); where the page will not offer a discard at all,
  * it says beside that way what waits until the session ends.
  *
- * **What is never said** is that a draft is published, or that it is hidden: a reader who asks for it
+ * **What is never said** here is that a draft is published (`Publish.tsx` offers that), or that it is hidden: a reader who asks for it
  * (`@draft`, §12.3) reads it.
  */
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -41,10 +41,10 @@ export const WORDS = {
 /** Why a take-over is not offered: fixed. */
 export const NO_TAKE_OVER = {
   "not-whole": "This page cannot show all of what taking this session over asserts, so it does not offer it.",
-  spent: "A take-over was sent from this reading of the dataset already. Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
+  spent: "A take-over was sent from this reading of the dataset already. Read the dataset again; if this session is still open and this page does not hold it, it can be taken over from there.",
   locked: "Not offered: this page is locked.",
-  node: "Not offered: this session is not one of the dataset's state on this page. Read the dataset again, and take the session over from there.",
-  behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended. Read the dataset again, and take the session over from there.",
+  node: "Not offered: this session is not one of the dataset's state on this page. Read the dataset again; if this session is still open, it can be taken over from there.",
+  behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended. Read the dataset again; if this session is still open, it can be taken over from there.",
 } as const satisfies Readonly<Record<NotOffered<"take_over">["why"], string>>;
 
 /** Why a discard is not offered: fixed. `more` and `not-whole` are followed by what waits until the session
@@ -52,15 +52,18 @@ export const NO_TAKE_OVER = {
 export const NO_DISCARD = {
   "not-whole": "The draft's changes are more than this page shows for one confirmation, or not as many as the server counts, or a part of them cannot be shown whole, so it does not offer to discard them.",
   more: "This page has not read all of the draft's changes, so it does not offer to discard them.",
-  "not-held": "This page does not hold this session, so it cannot discard it. Open the dataset, take the session over there, and read what the draft changes again.",
-  spent: "A discard was sent from this reading of the changes already. Read the dataset again; if the session is still open, take it over from there.",
-  locked: "Not offered: this page is locked.",
-  node: "Not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
-  behind: "Not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
+  "not-held": "This page does not hold this session, so it cannot discard it. Open the dataset; if this session is still open, take it over there, and read what the draft changes again.",
+  spent: "The discard is not offered: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
+  locked: "The discard is not offered: this page is locked.",
+  node: "The discard is not offered: these changes are not ones this page can send back. Open the dataset, and read what the draft changes again.",
+  behind: "The discard is not offered: these changes were asked for before the last write sent from this page to this dataset ended. Read the dataset again, and what the draft changes from there.",
 } as const satisfies Readonly<Record<NotOffered<"discard">["why"], string>>;
 
+/** What a write of a session is called: fixed; a publish is `Publish.tsx`'s. */
+type Title = typeof WORDS.takeOver | typeof WORDS.discard | "Publish the draft";
+
 /** The confirmation of a prepared write, under its heading. */
-function Asking({ title, prepared, onClose }: { readonly title: typeof WORDS.takeOver | typeof WORDS.discard; readonly prepared: Prepared; readonly onClose: (sent: boolean) => void }): ReactElement {
+export function Asking({ title, prepared, onClose }: { readonly title: Title; readonly prepared: Prepared; readonly onClose: (sent: boolean) => void }): ReactElement {
   return (
     <fieldset className="asking">
       <legend>
@@ -74,7 +77,7 @@ function Asking({ title, prepared, onClose }: { readonly title: typeof WORDS.tak
 }
 
 /** The button of a write; it takes the focus where its confirmation was cancelled. */
-function Ask({ title, dataset, taken, onPress, children }: { readonly title: typeof WORDS.takeOver | typeof WORDS.discard; readonly dataset: ServerText; readonly taken: boolean; readonly onPress: () => void; readonly children: ReactNode }): ReactElement {
+export function Ask({ title, dataset, taken, onPress, children }: { readonly title: Title; readonly dataset: ServerText; readonly taken: boolean; readonly onPress: () => void; readonly children: ReactNode }): ReactElement {
   return (
     <>
       <p>
@@ -137,7 +140,7 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
         <>
           <p className="held">{WORDS.held}</p>
           <p>{WORDS.queue}</p>
-          <Way to="change" />
+          <Way to="change" session={session.session} />
         </>
       ) : (
         <TakeOver state={state} />
@@ -148,21 +151,21 @@ export function SessionActs({ state, session, onChanges }: { readonly state: Sta
 
 /** Where the page cannot offer a discard whatever is read again: what waits for the session, and the way to end
  * it at the command line. */
-function Elsewhere(): ReactElement {
+function Elsewhere({ listing }: { readonly listing: Listing }): ReactElement {
   return (
     <>
       <p>{WAITS}</p>
-      <Way to="discard" />
+      <Way to="discard" dataset={listing.dataset} session={listing.session} />
     </>
   );
 }
 
 /** Why a discard is not offered, and what to do. */
-function NoDiscard({ why }: { readonly why: NotOffered<"discard">["why"] }): ReactElement {
+function NoDiscard({ why, listing }: { readonly why: NotOffered<"discard">["why"]; readonly listing: Listing }): ReactElement {
   return (
     <>
       <p role="alert">{NO_DISCARD[why]}</p>
-      {why === "more" || why === "not-whole" ? <Elsewhere /> : null}
+      {why === "more" || why === "not-whole" ? <Elsewhere listing={listing} /> : null}
     </>
   );
 }
@@ -199,7 +202,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
       {known !== null ? (
         <>
           <p className="state">{NO_DISCARD[known]}</p>
-          <Elsewhere />
+          <Elsewhere listing={listing} />
         </>
       ) : (
         <Ask
@@ -210,7 +213,7 @@ export function Discard({ listing }: { readonly listing: Listing }): ReactElemen
             setAsked(prepareDiscard(listing));
           }}
         >
-          {asked === null ? null : <NoDiscard why={asked.why} />}
+          {asked === null ? null : <NoDiscard why={asked.why} listing={listing} />}
         </Ask>
       )}
     </>

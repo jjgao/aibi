@@ -1,0 +1,389 @@
+/**
+ * What a notice of a write of which nothing is known tells a person to do, over every order of events (D479): the write
+ * was made, has not arrived or is running, and where the person looks, no session is open, or the one the write was sent
+ * for, or another operator's. The same for a write that was made before the page locked, whose hold went with the lock.
+ *
+ * Each notice is written out here as its sentences, each with when a person takes it to speak of what they see (`when`) and
+ * what it has them believe or do; the sentences are the notice, word for word and in its order. What is true comes from the
+ * order of events alone: whether the write was made, whether it can still be, and whose session is open. A sentence that
+ * says only that something may be so is right where it is so in some order that the person cannot tell from this one; and
+ * every order ends in more than "nothing is known": the write was made, can still be, or can no longer be.
+ *
+ * The notice of a write that was refused holds the server's own words too, which are its own (`session-refusals.json`, written
+ * by `server/tests/core/operator/test_session_refusals.py` from each write sent while another operator's session is open), and
+ * every other sentence of the operator's screens is read from their source: none sends a person to a session but the one that
+ * the write, the reading or the notice is of.
+ *
+ * Mutants: the open session asked for before the releases; "the session" for the one the write was sent for; a sentence
+ * left out, so that an order has no answer; a write that can still arrive said to be over, or one that was made; the server's
+ * old words of a refused opening; a take-over told of without its condition; a command that takes a session over or ends one
+ * named outside the ways, or a way that does so without `aibi status` before it.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+import { OWN, TOLD } from "../../src/operator/Fate";
+import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
+
+const EVENTS = ["made", "not arrived", "running"] as const;
+const SESSIONS = ["none", "the same", "another's"] as const;
+const RELEASES = ["none", "its own", "another's"] as const;
+
+/** One order of events, as it ends when the person reads the dataset again. */
+interface World {
+  readonly event: (typeof EVENTS)[number];
+  readonly session: (typeof SESSIONS)[number];
+  /** The new release that is listed: the write's own, or one that another operator published since. */
+  readonly release: (typeof RELEASES)[number];
+}
+
+type Operation = "open" | "accept" | "publish" | "take_over" | "discard";
+
+/** What a sentence has a person believe or do, where it speaks of what they see. */
+type Says =
+  /** What it was before anything is read: nothing is known. */
+  | "nothing is known"
+  | "read the dataset"
+  | "take the session over"
+  | "leave the other session"
+  | "it was made"
+  | "it may have been made"
+  | "it may still be made"
+  | "it can no longer be made"
+  | "its session has ended"
+  | "it was made before the lock";
+
+interface Sentence {
+  readonly text: string;
+  readonly says: Says;
+  readonly when?: (world: World) => boolean;
+}
+
+const same = ({ session }: World): boolean => session === "the same";
+const other = ({ session }: World): boolean => session === "another's";
+const over = ({ session }: World): boolean => session !== "the same";
+
+const known = (...texts: readonly string[]): readonly Sentence[] => texts.map((text) => ({ text, says: "nothing is known" }));
+const LEAVE: Sentence = { text: "Another session can be open there: this notice is no reason to take that one over.", says: "leave the other session", when: other };
+
+/** What a page still unlocked says, which names the session by its number and a publish's release by its manifest. */
+const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
+  open: [
+    ...known("Nothing is known of this."),
+    { text: "Read the dataset again.", says: "read the dataset" },
+    { text: "A session shown there under your name may be the one: take it over to go on.", says: "take the session over", when: same },
+    { text: "One opened under another name is another operator's: this notice is no reason to take it over.", says: "leave the other session", when: other },
+    { text: "If none is shown under your name, the request may still arrive and open one.", says: "it may still be made", when: over },
+  ],
+  accept: [
+    ...known("Nothing is known of this."),
+    { text: "Read the dataset again.", says: "read the dataset" },
+    { text: "If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.", says: "take the session over", when: same },
+    { text: "Then read what the draft changes: the proposal is listed there if the draft holds it.", says: "it may have been made", when: same },
+    { text: "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.", says: "it can no longer be made", when: over },
+    LEAVE,
+  ],
+  publish: [
+    ...known("Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it."),
+    { text: "Read the dataset again, and look at its releases first.", says: "read the dataset" },
+    { text: "If a new one with the manifest below is listed there, the draft was published.", says: "it was made", when: ({ release }) => release === "its own" },
+    { text: "If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.", says: "take the session over", when: (world) => world.release !== "its own" && same(world) },
+    { text: "If the server says that the dataset is busy, the publish may be running: read the dataset again.", says: "read the dataset" },
+    { text: "If there is neither that release nor that session, the publish was not made, and can no longer be.", says: "it can no longer be made", when: (world) => world.release !== "its own" && over(world) },
+    LEAVE,
+  ],
+  take_over: [
+    ...known("Nothing is known of this."),
+    { text: "Read the dataset again.", says: "read the dataset" },
+    { text: "If the session with the number below is still open there, take it over again before you go on.", says: "take the session over", when: same },
+    { text: "If it is no longer open, it has ended, and there is nothing to take over.", says: "its session has ended", when: over },
+    LEAVE,
+  ],
+  discard: [
+    ...known("Nothing is known of this."),
+    { text: "Read the dataset again.", says: "read the dataset" },
+    { text: "If the session with the number below is still open there, the request can still arrive and end it; to go on with it, take it over.", says: "take the session over", when: same },
+    { text: "If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft.", says: "its session has ended", when: over },
+    LEAVE,
+  ],
+};
+
+/** What is left after a lock, in fixed words: no number and no manifest, so that a new release cannot be told apart. */
+const locked: Readonly<Record<Operation, readonly Sentence[]>> = {
+  open: unlocked.open.slice(2),
+  accept: [{ text: "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.", says: "take the session over", when: same }, ...unlocked.accept.slice(3)],
+  publish: [
+    { text: "A new one may be this publish's or another operator's: if it holds your changes, the draft was published.", says: "it was made", when: ({ release }) => release === "its own" },
+    { text: "If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.", says: "take the session over", when: (world) => world.release === "none" && same(world) },
+    { text: "If the server says that the dataset is busy, the publish may be running: read the dataset again.", says: "read the dataset" },
+    { text: "If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be.", says: "it can no longer be made", when: (world) => world.release !== "its own" && over(world) },
+    LEAVE,
+  ],
+  take_over: [{ text: "If the session you took over is still open there, take it over again before you go on.", says: "take the session over", when: same }, ...unlocked.take_over.slice(3)],
+  discard: [{ text: "If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over.", says: "take the session over", when: same }, ...unlocked.discard.slice(3)],
+};
+
+const READ = "After unlocking, read the dataset again, and look at its releases first, whether or not a session is open.";
+const MADE_LATE = "it may have been made, and if not, the request may still arrive and make it.";
+/** What the two states of nothing known begin with after a lock. */
+const BEGINS: Readonly<Record<Operation, Readonly<Record<"interrupted" | "unknown", string>>>> = {
+  open: { interrupted: "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again." },
+  accept: { interrupted: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again." },
+  publish: { interrupted: `A publish of a draft was being sent when this page locked. Nothing is known of it: ${MADE_LATE} ${READ}`, unknown: `Nothing is known of a publish of a draft sent before this page locked: ${MADE_LATE} ${READ}` },
+  take_over: { interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again." },
+  discard: { interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again." },
+};
+
+/** What is said after a lock of a write that was made: the hold it gave, or that it was made under, is gone. */
+const done: Readonly<Record<"open" | "accept" | "take_over", readonly Sentence[]>> = {
+  open: [
+    { text: "An opening sent before this page locked was made: it opened a session.", says: "it was made before the lock" },
+    { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
+  ],
+  accept: [
+    { text: "An accept of a proposal sent before this page locked was made: the proposal went into the draft.", says: "it was made before the lock" },
+    { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
+  ],
+  take_over: [
+    { text: "A take-over of a session sent before this page locked was made.", says: "it was made before the lock" },
+    { text: "The lock ended this page's hold: to go on with that session, take it over again if it is still open.", says: "take the session over", when: same },
+  ],
+};
+
+const ENDS: readonly Operation[] = ["publish", "discard"];
+
+/** Whether the server lets this order be: a publish and a discard end their session, an operation holds the dataset while it
+ * runs, one opening goes before the session it opens, and a release of the session's own needs the publish. */
+function possible(operation: Operation, { event, session, release }: World): boolean {
+  if (event === "running" && (release !== "none" || session !== (operation === "open" ? "none" : "the same"))) {
+    return false;
+  }
+  if ((release === "its own") !== (operation === "publish" && event === "made")) {
+    // Another operator can have published besides; then its own is still listed, and is what is looked for.
+    return false;
+  }
+  if (session === "the same" && (release !== "none" || (ENDS.includes(operation) && event === "made") || (operation === "open" && event !== "made"))) {
+    return false;
+  }
+  return true;
+}
+
+const worlds = (operation: Operation): readonly World[] =>
+  EVENTS.flatMap((event) => SESSIONS.flatMap((session) => RELEASES.map((release) => ({ event, session, release })))).filter((world) => possible(operation, world));
+
+/** Whether the write can still be made: an opening whenever no session is open, as it is again once another's has ended, and
+ * any other while its own session is open. */
+const arrives = (operation: Operation, { event, session }: World): boolean => event !== "made" && (operation === "open" || session === "the same");
+
+/** Whether something is so in some order that looks to the person as this one does. */
+const mayBe = (operation: Operation, world: World, so: (other: World) => boolean): boolean =>
+  worlds(operation).some((one) => one.session === world.session && one.release === world.release && so(one));
+
+/** Whether what a sentence has a person believe or do is right in a world. */
+function right(says: Says, operation: Operation, world: World): boolean {
+  switch (says) {
+    case "take the session over":
+      return world.session === "the same";
+    case "leave the other session":
+      return world.session === "another's";
+    case "it was made":
+      return world.event === "made";
+    case "it can no longer be made":
+      // Of an accept, whether it was made is another question, which the queue answers.
+      return !arrives(operation, world) && (operation === "accept" || world.event !== "made");
+    case "its session has ended":
+      return world.session !== "the same";
+    case "it may have been made":
+      return mayBe(operation, world, ({ event }) => event === "made");
+    case "it may still be made":
+      return mayBe(operation, world, (one) => arrives(operation, one));
+    // What is said of every order, before the person has looked.
+    case "nothing is known":
+    case "read the dataset":
+    case "it was made before the lock":
+      return true;
+  }
+}
+
+/** What an order can end in: the write was made, can still be made, or can no longer be, as it can't once its session has ended
+ * or, as the notice says with it, once that is taken over. */
+const ENDINGS: readonly Says[] = ["it was made", "it may still be made", "it can no longer be made", "its session has ended", "take the session over"];
+
+const OPERATIONS = Object.keys(unlocked) as Operation[];
+const joined = (sentences: readonly Sentence[]): string => sentences.map(({ text }) => text).join(" ");
+
+/** What is wrong with a notice over every order of events: what it says that is not so, and the orders it has no answer for. */
+function wrong(operation: Operation, notice: readonly Sentence[]): string[] {
+  return worlds(operation).flatMap((world) => {
+    const at = `${operation}: ${world.event}, session ${world.session}, release ${world.release}`;
+    const spoken = notice.filter(({ when }) => when?.(world) === true);
+    return [...spoken.filter(({ says }) => !right(says, operation, world)).map(({ says }) => `${at}: ${says}`), ...(spoken.some(({ says }) => ENDINGS.includes(says)) ? [] : [`${at}: no answer`])];
+  });
+}
+
+describe("what to do about a write of which nothing is known", () => {
+  it("the orders are all there, but for those the server never gives", () => {
+    const met = (operation: Operation): string[] => [...new Set(worlds(operation).map(({ event, session }) => `${event}, ${session}`))].sort();
+    const ending = ["made, another's", "made, none", "not arrived, another's", "not arrived, none", "not arrived, the same", "running, the same"];
+    expect(met("publish")).toEqual(ending);
+    expect(met("discard")).toEqual(ending);
+    expect(met("accept")).toEqual([...ending, "made, the same"].sort());
+    expect(met("take_over")).toEqual([...ending, "made, the same"].sort());
+    expect(met("open")).toEqual(["made, another's", "made, none", "made, the same", "not arrived, another's", "not arrived, none", "running, none"]);
+  });
+
+  it("R89: before a lock, no order has a person take over another's session, or believe of the write what is not so, and each has an answer", () => {
+    for (const operation of OPERATIONS) {
+      expect(TOLD[operation].unknown, operation).toBe(joined(unlocked[operation]));
+      expect(wrong(operation, unlocked[operation])).toEqual([]);
+    }
+  });
+
+  it("R100: after one, the same, of one that was out at the lock and of one that ended before it", () => {
+    for (const operation of OPERATIONS) {
+      for (const state of ["interrupted", "unknown"] as const) {
+        expect(LOCKED[operation][state], `${operation} ${state}`).toBe(`${BEGINS[operation][state]} ${joined(locked[operation])}`);
+      }
+      expect(wrong(operation, locked[operation])).toEqual([]);
+    }
+  });
+
+  it("R100: one that was made before a lock has its own session taken over again, and no other", () => {
+    for (const operation of ["open", "accept", "take_over"] as const) {
+      expect(LOCKED[operation].done, operation).toBe(joined(done[operation]));
+      const said = worlds(operation).filter(({ event }) => event === "made").flatMap((world) => done[operation].filter(({ says, when }) => when?.(world) === true && !right(says, operation, world)));
+      expect(said, operation).toEqual([]);
+    }
+  });
+
+  it("a publish's releases come before its session, before a lock and after one", () => {
+    for (const text of [TOLD.publish.unknown, LOCKED.publish.interrupted, LOCKED.publish.unknown]) {
+      expect(text.indexOf("look at its releases first")).toBeGreaterThan(0);
+      expect(text.indexOf("look at its releases first")).toBeLessThan(text.indexOf("take that one over"));
+    }
+  });
+});
+
+/** The refusals that the server gives each write of a page while another operator's session is open. */
+type Refused = Readonly<Record<string, Readonly<Record<string, { readonly refusals: readonly { readonly message: readonly { readonly text?: string; readonly data?: string }[] }[] }>>>>;
+const REFUSED = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/session-refusals.json"), "utf8")) as Refused;
+
+/** Words that have a person take a session over or end one, the commands that do among them. */
+const TAKES = /\btak(?:e|es|ing) (?:(?:it|that|this|one|the|a|an|open|curation|session) )*over\b|\bcan be taken over\b|\b(?:publish|discard|end) (?:it|that one|the (?:open )?session)\b|\btake-over\b|\bsession (?:publish|discard)\b/i;
+/** What ties such a sentence to a session: the one the write, the reading or the notice is of, and that it is still open. */
+const TIED = /^If (?:this|that) session is still open|[;,] if (?:this|that) session is still open|[;:] if this session is still open|^If the session (?:with the number below|you \w+(?: \w+)*) is still open|^If there is none, and the session (?:with the number below|you published from) is still open|^A session shown there under your name|: to go on with that session, take it over (?:again )?if it is still open/;
+const AGAINST = /this notice is no reason to take/;
+
+/** The others that have such words: each module that holds one, once for each time, and why it sends nobody anywhere. The
+ * same words in another module, or a second time in one, are not among them. */
+const STATES = "says what became of a take-over, or why there was none, and not to make one";
+const OF_A_WAY = "a command of a way, which begins with `aibi status` and says to go on only while its session is the one open";
+const KNOWN: Readonly<Record<string, readonly [where: string, why: string]>> = {
+  "To try again, read the dataset again and what the draft changes, and discard it from there.": ["Fate.tsx, Fate.tsx", "offered there only while this page holds the session"],
+  "To try again, read the dataset again and what the draft changes, and publish it from there.": ["Fate.tsx, Fate.tsx", "offered there only while this page holds the session"],
+  "If it is no longer open, it has ended, and there is nothing to take over.": ["Fate.tsx, LockedFate.tsx, LockedFate.tsx", "says that nothing is"],
+  "Take over the session": ["Session.tsx", "a button beside who opened it, before its confirmation"],
+  "Take over this session": ["Sure.tsx", "the confirmation's button, below who opened it"],
+  "Discard the session and its draft": ["Session.tsx", "a button of the page that holds it"],
+  "This page cannot show all of what taking this session over asserts, so it does not offer it.": ["Session.tsx", "says why it is not offered"],
+  "This page does not hold this session, so it cannot discard it.": ["Session.tsx", "says why it is not offered"],
+  "Whoever holds the session now can no longer change, publish or discard it.": ["Sure.tsx", "what a take-over does to them, before its button"],
+  "Send the file, import it and publish it": ["Sure.tsx", "the button of an import"],
+  "The take-over is being sent.": ["Fate.tsx, Sure.tsx", STATES],
+  "No answer has come in 45 seconds, and nothing is known of this take-over yet.": ["Fate.tsx", STATES],
+  "Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.": ["Fate.tsx", STATES],
+  "The server refused this take-over, so it was not made.": ["Fate.tsx", STATES],
+  "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open.": ["Fate.tsx", STATES],
+  "The take-over was not made: the server refused this page's request before it did anything.": ["Fate.tsx", STATES],
+  "Take-over of the session": ["Fate.tsx", "the title of its notice"],
+  "A take-over of a session was being sent when this page locked.": ["LockedFate.tsx", STATES],
+  "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again.": ["LockedFate.tsx", STATES],
+  "A take-over of a session sent before this page locked was made.": ["LockedFate.tsx", STATES],
+  "The server refused a take-over of a session sent before this page locked, so it was not made.": ["LockedFate.tsx", STATES],
+  "The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open.": ["LockedFate.tsx", STATES],
+  "A take-over of a session was not made: the server refused this page's request before it did anything.": ["LockedFate.tsx", STATES],
+  "A take-over of a session was not sent: this page locked first.": ["LockedFate.tsx", STATES],
+  "A take-over was sent from this reading of the dataset already.": ["Session.tsx", STATES],
+  "Not sent: a take-over was sent from this reading of the dataset already.": ["Sure.tsx", STATES],
+  "aibi session take-over": ["Ways.tsx, Ways.tsx, Ways.tsx, Ways.tsx", OF_A_WAY],
+  "aibi session discard": ["Ways.tsx", OF_A_WAY],
+  "aibi session publish": ["Ways.tsx", OF_A_WAY],
+  ": the second takes over whichever is open.": ["Ways.tsx", "why the way says to go on only while the session with the number is the one open"],
+  "The take-over ends this page's hold.": ["Ways.tsx", "what the way's take-over does to this page"],
+};
+
+const sentences = (text: string): readonly string[] => text.split(/(?<=\.) (?=[A-Z])/);
+/** The sentences of a text that send a person to a session without saying that it is the one this is about. */
+const loose = (text: string): readonly string[] => sentences(text).filter((one) => TAKES.test(one) && !TIED.test(one) && !AGAINST.test(one) && !Object.hasOwn(KNOWN, one));
+
+/** Every string of a module, but its comments. */
+function strings(file: string): readonly string[] {
+  const found: string[] = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      found.push(node.text);
+    }
+    node.forEachChild(walk);
+  };
+  walk(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ESNext, true, ts.ScriptKind.TSX));
+  return found;
+}
+
+describe("whose session a person is sent to", () => {
+  it("the notice of a write that was refused while another's session is open says whose it is and since when, and sends nobody to it", () => {
+    const { import_dataset, reject } = TOLD;
+    const told: Readonly<Record<string, Readonly<Record<"refused" | "gone", string>>>> = { ...TOLD, import_dataset, reject };
+    expect(Object.keys(REFUSED).sort()).toEqual(Object.keys(TOLD).sort());
+    for (const [operation, worlds] of Object.entries(REFUSED)) {
+      expect(Object.keys(worlds).sort(), operation).toEqual(["ended", "none", "taken over"]);
+      for (const [world, { refusals }] of Object.entries(worlds)) {
+        const server = refusals.flatMap(({ message }) => message.map((part) => part.text ?? part.data ?? "")).join("");
+        expect(server, `${operation}, ${world}`).toMatch(/^Curation session \d+ is open on the dataset, opened by operator:(?:Ada Lovelace|Bea Example) at 2026-/);
+        expect(server, `${operation}, ${world}`).toContain("It may be a colleague's, with work in it that is not published.");
+        for (const said of [told[operation]?.refused ?? "none", told[operation]?.gone ?? "none", server, OWN]) {
+          expect(loose(said), `${operation}, ${world}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("no sentence of the operator's screens has a person take a session over, or end one, but the one it is about, while it is open", () => {
+    const root = path.join(import.meta.dirname, "../../src/operator");
+    const files = readdirSync(root).filter((name) => /\.tsx?$/.test(name));
+    expect(files.length).toBeGreaterThan(15);
+    const all = files.flatMap((name) => strings(path.join(root, name)).flatMap((text) => sentences(text)).map((said) => ({ name, said })));
+    expect(all.flatMap(({ said }) => loose(said))).toEqual([]);
+    const where = (known: string): string => all.filter(({ said }) => said === known).map(({ name }) => name).sort().join(", ");
+    expect(Object.fromEntries(Object.keys(KNOWN).map((known) => [known, where(known)]))).toEqual(Object.fromEntries(Object.entries(KNOWN).map(([known, [at]]) => [known, at])));
+  });
+
+  it("a way to the command line takes over whichever session is open, so it begins by showing which is, and goes on only for the one it is of", () => {
+    const taking = Object.entries(CLI_WAYS).filter(([, commands]) => commands.some((command) => TAKES.test(command)));
+    expect(taking.map(([to]) => to).sort()).toEqual(["accept", "change", "discard", "publish"]);
+    for (const [to, commands] of taking) {
+      expect(commands.slice(0, 2), to).toEqual(["aibi status", "aibi session take-over"]);
+    }
+    expect(`${WAYS.first} 3${WAYS.whichever} ${WAYS.ends}`).toBe("The first shows which session is open. Go on only if it is still the one with the number 3: the second takes over whichever is open. The take-over ends this page's hold.");
+    expect([WAYS.printed, WAYS.printedHidden, WAYS.shown].map((text) => text.slice(0, 15))).toEqual(["The third lists", "The third lists", "The third lists"]);
+  });
+
+  it("the words that did are met", () => {
+    for (const old of [
+      "A curation session is open on the dataset: take it over, publish or discard it",
+      "Curation session 3 is open on the dataset; publish or discard it first",
+      "To accept a proposal, take the open session over first, on this dataset's own page.",
+      "Read the dataset again, and take the session over from there.",
+      "Read the dataset again; if this page does not hold the session then, it can be taken over from there.",
+      "`aibi session take-over d` continues from it",
+      "Run aibi session take-over, then aibi session discard.",
+      "session take-over",
+      "Give session publish.",
+    ]) {
+      expect(loose(old), old).toHaveLength(1);
+    }
+  });
+});

@@ -9,8 +9,9 @@
  * the hostile headers and a hostile file name for the catalogue and dataset screens, D431 and
  * D440), imported
  * through the operator router; a server of each bundle keeps the default `token_failures` limit
- * (`limits`), one has an operator's rate that a test uses up (`cuts`, D477), one has a single place for uploads and
- * imports, which a test takes (`full`, D473; every other has more than all the workers can take, `PLACES`), and one more end-to-end server is
+ * (`limits`), two of each have an operator's rate that a test uses up (`cuts`, D477), one has a single place for uploads and
+ * imports, which a test takes (`full`, D473; every other has more than all the workers can take, `PLACES`), one is `accept.spec.ts`'s own (`previews`),
+ * since a server works out one preview at a time (D466), and one more end-to-end server is
  * there to be killed (`mortal`), as is one of the production build under each write (`falls`, D464, D465,
  * D467), and of the end-to-end one under each request of an
  * import (`importing`, D473). Each server is
@@ -33,7 +34,7 @@ import type { FullConfig } from "@playwright/test";
 
 import { otherOrigin } from "./other-origin";
 import { guardRun } from "./run-guard.mjs";
-import { type Bundle, type Falls, type FallsImporting, IMPORT_BYTES, PLACES, PLACES_OF_ONE, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
+import { type Bundle, type Cuts, type Falls, type FallsImporting, IMPORT_BYTES, PLACES, PLACES_OF_ONE, SCANNING_VARIABLE, type Served, SERVERS_VARIABLE, type Servers } from "./servers";
 
 const WEB = path.join(import.meta.dirname, "..");
 const SERVER = path.join(WEB, "..", "server");
@@ -49,11 +50,11 @@ const FIXTURES = path.join(WEB, "..", "fixtures");
  * and, for the result screen (D435), the hostile values (`fixtures/hostile_values`), each without
  * its README; for the operator screens (D462), a dataset that is given proposals one whose only
  * release is withdrawn, one whose proposals are rejected (D464), one whose sessions are taken over and
- * discarded (D465), and one whose sessions are opened and given proposals (D467). */
-export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects", "sessions", "accepts"] as const;
+ * discarded (D465), one whose sessions are opened and given proposals (D467), and one whose drafts are published (D479). */
+export const DATASETS = ["library", "flow", "tabs", "conflict", "withdrawn", "takeover", "proposals", "orchard", "hostile", "hostile_values", "queued", "gone", "rejects", "sessions", "accepts", "publishes"] as const;
 
 /** The dataset that each server a test kills holds. */
-const FALLS: Readonly<Record<Falls, string>> = { reject: "rejects", take_over: "sessions", discard: "sessions", open: "accepts", accept: "accepts" };
+const FALLS: Readonly<Record<Falls, string>> = { reject: "rejects", take_over: "sessions", discard: "sessions", open: "accepts", accept: "accepts", publish: "publishes" };
 
 /** The datasets copied from a directory of `fixtures/` of the same name. */
 const COPIED: ReadonlySet<string> = new Set(["library", "orchard", "hostile", "hostile_values"]);
@@ -252,19 +253,27 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
     };
     const bundles = {} as Record<Bundle, { origin: string; dir: string; port: number; db: string }>;
     const limits = {} as Record<Bundle, { origin: string; dir: string; port: number; db: string }>;
-    const cuts = {} as Record<Bundle, Served>;
+    const cuts = {} as Record<Bundle, Record<Cuts, Served>>;
     const full = {} as Record<Bundle, Served>;
+    const previews = {} as Record<Bundle, Served>;
     for (const bundle of ["prod", "e2e"] as const) {
       bundles[bundle] = (await start(bundle, bundle, "raised")).served;
       await importDatasets(bundles[bundle].origin, path.join(scratch, bundle, "imports"), token);
       limits[bundle] = (await start(`${bundle}-limits`, bundle, "limits")).served;
       full[bundle] = (await start(`${bundle}-full`, bundle, "raised", { places: 1 })).served;
-      cuts[bundle] = (await start(`${bundle}-cuts`, bundle, "slow")).served;
-      await importDatasets(cuts[bundle].origin, path.join(scratch, `${bundle}-cuts`, "imports"), token, ["accepts"]);
+      previews[bundle] = (await start(`${bundle}-previews`, bundle, "raised")).served;
+      await importDatasets(previews[bundle].origin, path.join(scratch, `${bundle}-previews`, "imports"), token, ["accepts"]);
+      const through = {} as Record<Cuts, Served>;
+      for (const dataset of ["accepts", "publishes"] as const) {
+        const name = `${bundle}-cuts-${dataset}`;
+        through[dataset] = (await start(name, bundle, "slow")).served;
+        await importDatasets(through[dataset].origin, path.join(scratch, name, "imports"), token, [dataset]);
+      }
+      cuts[bundle] = through;
     }
     const mortal = await start("mortal", "e2e", "raised");
     const falls = {} as Record<Falls, Served & { readonly pid: number }>;
-    for (const write of ["reject", "take_over", "discard", "open", "accept"] as const) {
+    for (const write of ["reject", "take_over", "discard", "open", "accept", "publish"] as const) {
       const name = `falls-${write}`;
       const fallen = await start(name, "prod", "raised");
       await importDatasets(fallen.served.origin, path.join(scratch, name, "imports"), token, [FALLS[write]]);
@@ -277,7 +286,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
     }
     const otherPort = await freePort();
     await new Promise<void>((resolve) => other.listen(otherPort, "127.0.0.1", () => { resolve(); }));
-    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, full, otherPort, tokenFile, secretsFile };
+    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, full, previews, otherPort, tokenFile, secretsFile };
     process.env[SERVERS_VARIABLE] = JSON.stringify(found);
   } catch (error) {
     // The error names a serve.log under the scratch directory (the log holds the token's hash,

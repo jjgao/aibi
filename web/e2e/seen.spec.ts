@@ -222,8 +222,8 @@ test("the confirmations of a take-over and of a discard, and what became of them
   expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
   await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
   await expect(page.locator(".held")).toBeVisible();
-  // The way to the command line is among what is shown.
-  expect(await page.locator(".command").count()).toBe(2);
+  // The way to the command line is among what is shown: which session is open, the take-over, the change.
+  expect(await page.locator(".command").count()).toBe(3);
   expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
   await page.getByRole("button", { name: "What the draft changes", exact: true }).click();
   await page.getByRole("button", { name: "Discard the session and its draft of the dataset queued…", exact: true }).click();
@@ -231,6 +231,42 @@ test("the confirmations of a take-over and of a discard, and what became of them
   await page.getByRole("button", { name: "Discard this session and its draft", exact: true }).click();
   await expect(page.locator(".fate", { hasText: "refused this discard" }).getByRole("button")).toHaveCount(2);
   await held(page, "fate", [".fate .data", ".behind"]);
+  watcher.clean();
+});
+
+test("the confirmation of a publish, and what it made, show every word their DOM holds (D479)", async ({ page, context, origin, watcher }) => {
+  const session = `${PATHS.dataset_state}/session`;
+  expectOperator(watcher, origin, [], [...Object.values(PATHS), `${session}/take-over`, `${session}/publish`]);
+  listings(watcher, context);
+  const [base, draft] = ["0", "1"].map((digit) => `sha256:${digit.repeat(64)}`);
+  const shown = { session: 1, base, draft };
+  const parsed = (made: Hostile): Readonly<Record<string, unknown>> => JSON.parse(made.body) as Readonly<Record<string, unknown>>;
+  const state = JSON.stringify({ ...parsed(hostile("dataset_state", LONG)), dataset: "queued", session: { ...shown, opened_by: `[0] ${LONG}` } });
+  await injected(page, origin, "dataset_state", { body: state, places: [] });
+  await page.route(`${origin}${session}/take-over`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dataset: "queued", ...shown, handle: `ses_${"A".repeat(43)}` }) }));
+  // Each of the release and of the packs, as long as it comes: a proposal left out with a name, a pointer and codes, and a proposer that failed.
+  const skipped = [{ pack: LONG, descriptor: LONG, pointer: LONG, codes: [LONG, "LIMIT_EXCEEDED"] }, { pack: LONG, codes: [] }];
+  const proposers = { release: base, proposals: Array.from({ length: 30 }, (_, index) => 1_000_000 + index), proposals_truncated: 4, skipped, truncated: 5 };
+  await page.route(`${origin}${session}/publish`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dataset: "queued", session: 1, label: 1_000_000, manifest: draft, proposers }) }));
+  const listing = parsed(hostile("session_changes", LONG.slice(0, 40))) as { readonly changes: readonly Readonly<Record<string, unknown>>[] };
+  await page.route(/\/session\/changes\?draft=/u, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...listing, ...shown, dataset: "queued", state: base, withdrawn: false, next: undefined, total: listing.changes.length, changes: listing.changes.map((change) => ({ ...change, happened: "changed", too_large: undefined, after: { value: LONG } })) }) }),
+  );
+  await page.getByRole("button", { name: "Take over the session of the dataset queued…", exact: true }).click();
+  await page.getByRole("button", { name: "Take over this session", exact: true }).click();
+  await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
+  await page.getByRole("button", { name: "What the draft changes", exact: true }).click();
+  await page.getByRole("button", { name: "Publish the draft of the dataset queued…", exact: true }).click();
+  await expect(page.getByRole("region", { name: "What is hidden, before and after" }).locator(".item").first()).toBeVisible();
+  await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await page.getByRole("button", { name: "Publish this draft as a release", exact: true }).click();
+  const made = page.locator(".fate", { hasText: "was published as a release" });
+  await expect(made.locator(".entry")).toHaveCount(2);
+  await expect(made.locator(".rest")).toHaveCount(2);
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await held(page, "fate", [".fate .data", ".fate .entry", ".fate .rest", ".behind"]);
+  }
   watcher.clean();
 });
 

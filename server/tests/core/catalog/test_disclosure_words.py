@@ -1,7 +1,8 @@
-"""What is said of a change of disclosure, held to what the server serves (SPEC D467, D468).
+"""What is said of a change of disclosure, held to what the server serves (SPEC D467, D468, D479).
 
-An accept's confirmation in the web and the operator's command line have one list of fixed sentences
-for the moves of a setting and the lists of names, ``web/tests/fixtures/disclosure-words.json``. The
+The web's confirmations of an accept and of a publish and the operator's command line have one list
+of fixed sentences for the moves of a setting and the lists of names,
+``web/tests/fixtures/disclosure-words.json``; four of them are of each write alone (``OWN``). The
 page's test holds the page to it and ``test_changes.py`` the command line; this file holds the
 sentences.
 
@@ -9,9 +10,10 @@ sentences.
 two lists of what it leaves were each found short, so the class is closed by what a sentence may
 say:
 
-1. ``test_what_is_newly_shown_is_said``: where an accept brings a number into any answer, a sentence
+1. ``test_what_is_newly_shown_is_said``: where a write brings a number into any answer, a sentence
    that is said there says that something may be shown. The oracle reads answers alone.
-2. ``CLAIMS``: all that a sentence says *may* be so, each with a **stage** where it is.
+2. ``CLAIMS``: all that a sentence says *may* be so, each with a **stage** where it is, of each
+   write that says it.
 3. ``test_no_sentence_promises_that_something_is_hidden``: no sentence has another word that rules
    something out (``ABSOLUTE``), but in the phrases of ``ALLOWED``, each with its reason; and what
    is left of it then is ``REST``, word for word.
@@ -20,7 +22,9 @@ A stage is a real store: an orchard with small cells, a release, a session whose
 and a proposal that is accepted, under a floor of the server's or none. The draft before the accept
 and after it is asked the same ``QUESTIONS`` of ``describe_dataset``, ``describe_column``,
 ``count_cohort``, ``run_analysis`` and ``list_analyses``, and an answer is taken apart into the
-numbers it shows, each at its place; what is suppressed, pooled or refused is not there.
+numbers it shows, each at its place; what is suppressed, pooled or refused is not there. Each
+stage is published too, from a release that holds what the draft held before the accept, and there
+it is the reader who names no release who is asked, before the publish and after it.
 
 Mutants: the false sentences of the readings, each in the file, in the page and in the command line;
 each claim left out of its sentence; a false statement with none of those words added to a sentence;
@@ -64,9 +68,12 @@ from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.schema.limits import MAX_COHORTS
 from aibi.core.schema.operator import DisclosureChange
 from aibi.core.store import sessions
-from aibi.core.store.changes import accept_preview
+from aibi.core.store.changes import accept_preview, draft_changes
 from aibi.core.store.proposals import propose_descriptor
 from aibi.core.store.store import Store
+
+Write = Literal["accept", "publish"]
+WRITES: tuple[Write, ...] = ("accept", "publish")
 
 FIXTURE = Path(__file__).parents[4] / "web" / "tests" / "fixtures" / "disclosure-words.json"
 WORDS: dict[str, str] = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -324,18 +331,26 @@ SETTINGS = [
 ]
 
 
+PUBLISHED = [
+    *(one for one in SETTINGS if one.latest is None),
+    Setting("3 to none under a floor", (declared(3),), declared(), floor=2),
+]
+"""The stages that are published. No count of another release applies to a release (§8.4)."""
+
+
 @dataclass(frozen=True)
 class Stage:
     setting: Setting
     told: DisclosureChange
-    """What the accept's preview says."""
+    """What the accept's preview says, or the listing of the draft that is published."""
     before: Served
     after: Served
     labels: tuple[Any, Any]
     """The dataset's releases before the accept and after it."""
     readers: tuple[Served, ...] = ()
     """What a reader who names no release is served after the accept and once the session is
-    published; and then what is served of the release from before."""
+    published; and then what is served of the release from before. Of a publish, this last alone."""
+    write: Write = "accept"
 
     @property
     def name(self) -> str:
@@ -410,6 +425,26 @@ def staged(store: Store, dataset: str, workers: Kept, setting: Setting, known: K
             sessions.discard(*given, draft, ADA)
 
 
+def published(store: Store, dataset: str, workers: Kept, setting: Setting) -> Stage:
+    """The setting's draft as the latest release, and its accept as the change of a session that is
+    published. Only readers are asked: who names no release, and who names the one from before."""
+    first = store.latest(dataset)
+    assert first is not None
+    before = served(store, dataset, workers, setting.floor)
+    opened = sessions.open_session(store, dataset, ADA)
+    given = (store, dataset, opened.handle)
+    request = ChangeRequest.model_validate({"edits": [setting.accept]})
+    draft = sessions.change(*given, opened.draft, request, ADA, registry=REGISTRY)
+    told = draft_changes(store, dataset, draft).disclosure
+    assert told is not None
+    labels = store.labels(dataset)
+    sessions.publish(*given, draft, ADA, registry=REGISTRY)
+    now = store.labels(dataset)
+    after = served(store, dataset, workers, setting.floor)
+    kept = served(store, dataset, workers, setting.floor, first.label)
+    return Stage(setting, told, before, after, (labels, now), (kept,), "publish")
+
+
 @pytest.fixture(scope="module")
 def stages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[Stage]]:
     root = tmp_path_factory.mktemp("words")
@@ -429,6 +464,15 @@ def stages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[Stage]]:
                 first = [*BASE, *SEASONS, THREE, SORT, SCOPED, *unset, declared(setting.latest)]
                 curated(store, dataset, first)
             found.append(staged(store, kept[setting.latest], workers, setting, known))
+        for number, setting in enumerate(PUBLISHED):
+            dataset = f"plantation{number}"
+            world.publish(dataset, files())
+            unset = flagged(False), naming(False)
+            first = [*BASE, *SEASONS, THREE, SORT, SCOPED, *unset, declared()]
+            curated(store, dataset, first)
+            if setting.draft:
+                curated(store, dataset, setting.draft)
+            found.append(published(store, dataset, workers, setting))
         yield found
     finally:
         workers.stop()
@@ -438,9 +482,27 @@ def stages(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[Stage]]:
 # --- What is said ---------------------------------------------------------------------------------
 
 
-def said(told: DisclosureChange) -> list[str]:
+OWN = {
+    "accept": {"accept-sides", "accept-serves", "count-on", "count-off"},
+    "publish": {"publish-sides", "publish-serves", "publish-count-on", "publish-count-off"},
+}
+"""The sentences of one write alone: what is before and after, who is served, and what else can bind
+where a count is declared on one side alone, of a draft the latest release's too (D275)."""
+
+
+def words_of(write: Write) -> dict[str, str]:
+    others = {word for one in WRITES if one != write for word in OWN[one]}
+    return {word: sentence for word, sentence in WORDS.items() if word not in others}
+
+
+def of(stages: list[Stage], write: Write) -> list[Stage]:
+    return [stage for stage in stages if stage.write == write]
+
+
+def said(told: DisclosureChange, write: Write = "accept") -> list[str]:
     """The sentences that are said of a change, in no order; the page's own oracle and the command
     line's test hold each of the two to print them, over every combination of the members."""
+    its = "publish-" if write == "publish" else ""
     k, rows = told.min_cell_count, told.allow_row_ids
     words = [
         f"{what}-{side}"
@@ -452,7 +514,7 @@ def said(told: DisclosureChange) -> list[str]:
         words.append("counted-otherwise")
     if k.before != k.after:
         off, on = k.after is None, k.before is None
-        words.append("count-off" if off else "count-on" if on else "count-moves")
+        words.append(f"{its}count-off" if off else f"{its}count-on" if on else "count-moves")
     if rows.before != rows.after:
         words.append("row-ids-on" if rows.after else "row-ids-off")
     if not words:
@@ -464,14 +526,16 @@ MAY_BE_SHOWN = re.compile(r"\bmay be shown\b(?! \(min_cell_count\))")
 """A sentence's claim, and not its name for the count, which is the smallest that may be shown."""
 
 
-def test_what_is_newly_shown_is_said(stages: list[Stage]) -> None:
+@pytest.mark.parametrize("write", WRITES)
+def test_what_is_newly_shown_is_said(stages: list[Stage], write: Write) -> None:
     met: set[str] = set()
-    for stage in stages:
+    for stage in of(stages, write):
         if stage.more:
-            words = {word for word in said(stage.told) if MAY_BE_SHOWN.search(WORDS[word])}
+            words = {word for word in said(stage.told, write) if MAY_BE_SHOWN.search(WORDS[word])}
             assert words, (stage.name, sorted(stage.more)[:4])
             met |= words
-    assert met == {word for word, sentence in WORDS.items() if MAY_BE_SHOWN.search(sentence)}
+    held = words_of(write).items()
+    assert met == {word for word, sentence in held if MAY_BE_SHOWN.search(sentence)}
 
 
 Check = Callable[[Stage], bool]
@@ -495,12 +559,13 @@ def still(changed: str, *questions: str) -> Check:
 
 
 def at(name: str, check: Check) -> Check:
-    assert name in {setting.name for setting in SETTINGS}
+    assert name in {setting.name for setting in (*SETTINGS, *PUBLISHED)}
     return lambda stage: stage.name == name and check(stage)
 
 
 FLOOR, RELEASE = "none to 3 under a floor", "none to 3 under the release's"
 OFF, OFF_RELEASE = "3 to none", "3 to none under the release's"
+OFF_FLOOR = "3 to none under a floor"
 VARIETIES, HEIGHTS, SEASON = COLUMNS
 CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
     "count-moves": {
@@ -533,6 +598,26 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
         ],
         "Where the server's floor or the latest release's count applies, some numbers that are "
         "shown may be hidden": [at(OFF_RELEASE, loses(VARIETIES))],
+    },
+    "publish-count-on": {
+        "Some numbers that are shown before may be hidden": [at("none to 3", loses("plums"))],
+        "Where the server's floor hid some already, some of those may be shown": [
+            at(FLOOR, shows(VARIETIES, "category")),
+        ],
+    },
+    "publish-count-off": {
+        "Whatever that one alone hid may be shown": [
+            at(OFF, shows("trees of grade c")),
+            at(OFF, shows("members", "keys")),
+            at(OFF_FLOOR, shows("plums")),
+        ],
+        "withheld tables and refused memberships among it": [
+            at(OFF, shows("harvests")),
+            at(OFF, shows(MEMBERSHIPS)),
+        ],
+        "Where the server's floor applies, some numbers that are shown may be hidden": [
+            at(OFF_FLOOR, loses(VARIETIES)),
+        ],
     },
     "count-none": {
         "unless the server has a floor of its own": [
@@ -605,12 +690,16 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
         "this does not say that one is shown": [lambda stage: not stage.more],
     },
 }
-"""What each sentence says may be so, with checks that each hold at a stage where it is said."""
+"""What each sentence says may be so, with checks that each hold at a stage where it is said, of an
+accept and of a publish where both say it."""
 
 
-@pytest.mark.parametrize("word", CLAIMS)
-def test_what_is_said_to_be_so_somewhere_is(stages: list[Stage], word: str) -> None:
-    where = [stage for stage in stages if word in said(stage.told)]
+@pytest.mark.parametrize(
+    ("word", "write"),
+    [(word, write) for word in CLAIMS for write in WRITES if word in words_of(write)],
+)
+def test_what_is_said_to_be_so_somewhere_is(stages: list[Stage], word: str, write: Write) -> None:
+    where = [stage for stage in of(stages, write) if word in said(stage.told, write)]
     for phrase, checks in CLAIMS[word].items():
         assert WORDS[word].count(phrase) == 1, phrase
         for number, check in enumerate(checks):
@@ -633,6 +722,8 @@ ALLOWED: dict[str, dict[str, str]] = {
         "Readers who do not ask for it": "who, not what",
         "only if the session is published": "of publishing, as tested",
     },
+    "publish-sides": {},
+    "publish-serves": {"readers who name no release": "who, not what"},
     "count-moves": {
         SMALLEST: "what the setting is",
         "Small counts may be pooled otherwise": "why the claims are so",
@@ -643,6 +734,12 @@ ALLOWED: dict[str, dict[str, str]] = {
         "since small counts may be pooled otherwise": "why the claim is so",
     },
     "count-off": {f"declares no {SMALLEST}": "a setting"},
+    "publish-count-on": {
+        SMALLEST: "what the setting is",
+        "none before": "a setting",
+        "since small counts may be pooled otherwise": "why the claim is so",
+    },
+    "publish-count-off": {f"declares no {SMALLEST}": "a setting"},
     "count-none": {
         "No min_cell_count is declared": "a setting",
         "Without one, a published release hides nothing for a small count": "as tested",
@@ -673,9 +770,15 @@ REST = {
     "accept-serves": "Once this is accepted, whoever asks for the draft is served by what holds "
     "after, but …. … are served by it …. Releases that are published already go on serving what "
     "they serve now.",
+    "publish-sides": "Before is the latest published release, which the session was opened from. "
+    "After is the draft, as the next release.",
+    "publish-serves": "Once this is published, … are served by what holds after. Releases that are "
+    "published already go on serving what they serve now.",
     "count-moves": "The dataset's own … changes. …, so …, and ….",
     "count-on": "The dataset declares a … after, and …. …. …, ….",
     "count-off": "The dataset … after, and one before. …, …. ….",
+    "publish-count-on": "The dataset declares a … after, and …. …. …, ….",
+    "publish-count-off": "The dataset … after, and one before. …, …. ….",
     "count-none": "… before or after. …, ….",
     "row-ids-on": "Row ids are allowed after, … (allow_row_ids). …, ….",
     "row-ids-off": "…, and are before (allow_row_ids). …; ….",
@@ -710,7 +813,7 @@ def test_no_sentence_promises_that_something_is_hidden() -> None:
 def test_who_is_served_what_is_as_it_is_said(stages: list[Stage]) -> None:
     """What the phrases of ``ALLOWED`` that are tested say."""
     met: set[str] = set()
-    for stage in stages:
+    for stage in of(stages, "accept"):
         assert stage.labels[0] == stage.labels[1], stage.name
         assert stage.before.counts == {stage.k("before")}, stage.name
         assert stage.after.counts == {stage.k("after")}, stage.name
@@ -731,3 +834,26 @@ def test_who_is_served_what_is_as_it_is_said(stages: list[Stage]) -> None:
             assert stage.k("after") == stage.setting.latest
             met.add("the release's count")
     assert met == {"no count", "the same", "published", "the release's count"}
+
+
+def test_who_is_served_what_once_a_draft_is_published_is_as_it_is_said(stages: list[Stage]) -> None:
+    """Before is the release the session was opened from and after the next one, which is served to
+    who names none; the one from before serves what it did, to the number."""
+    met: set[str] = set()
+    for stage in of(stages, "publish"):
+        was, now = stage.labels
+        assert now[:-1] == was, stage.name
+        assert stage.before.counts == {stage.k("before")}, stage.name
+        assert stage.after.counts == {stage.k("after")}, stage.name
+        assert stage.readers == (stage.before,), stage.name
+        if stage.k("after") is None:
+            assert stage.after.has("trees of grade c"), stage.name
+            assert stage.after.has("harvests"), stage.name
+            assert stage.after.has(MEMBERSHIPS), stage.name
+            met.add("no count")
+        if said(stage.told, "publish") == ["hides-same"]:
+            assert stage.before == stage.after
+            met.add("the same")
+        if stage.more or stage.less:
+            met.add("another")
+    assert met == {"no count", "the same", "another"}

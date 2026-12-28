@@ -17,15 +17,15 @@
  */
 import { type ReactElement, useRef, useState } from "react";
 
-import { isPositive, Num, sameText, type ServerNumber } from "../api";
+import { Num, sameText } from "../api";
 import { type NotOffered, type Prepared, prepareImport, type Published } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { endingOf, Field, nameOf, type Typed, UNTYPED } from "../layout/Field";
 import { keyOf } from "../layout/key";
-import { Segments } from "../layout/Segments";
 import { Heading, Press } from "./Focus";
 import { Note } from "./Notes";
 import { Paged } from "./Paged";
+import { LeftOut, Skipped } from "./Released";
 import { Sure } from "./Sure";
 
 /** The fixed words of the entry and the form. */
@@ -211,57 +211,7 @@ export const MADE = {
   notes: "The import report:",
   another: "The packs read another release than this one for their proposals: manifest",
   proposals: "The packs made proposals. They wait in the dataset's curation queue.",
-  skipped: "Proposals of the packs that were not recorded:",
-  why: "why:",
-  noCodes: "no reason given",
-  failed: "the pack's proposer failed",
-  whole: "a whole descriptor",
-  left: "More of these, left out of this answer:",
 } as const;
-
-type Skipped = NonNullable<Published["proposers"]>["skipped"][number];
-type Name = NonNullable<Skipped["descriptor"]>;
-
-/** How many the answer leaves out of a list, where it leaves any out. */
-function Left({ count }: { readonly count: ServerNumber | undefined }): ReactElement | null {
-  return count === undefined || !isPositive(count) ? null : (
-    <p className="rest">
-      {MADE.left} <Num value={count} />
-    </p>
-  );
-}
-
-/** A name that a pack gave, or the server's own words where it does not show it (D403). */
-function Named({ value }: { readonly value: Name }): ReactElement {
-  return "kind" in value ? <Segments value={[value]} /> : <Lined value={value} whole />;
-}
-
-/** A pack's proposal that was not recorded, or a proposer that failed. */
-function Skip({ value }: { readonly value: Skipped }): ReactElement {
-  const reasons = value.codes;
-  return (
-    <div className="entry">
-      <p>
-        <Lined value={value.pack} whole />: {value.descriptor === undefined ? MADE.failed : <Named value={value.descriptor} />}
-        {value.pointer === undefined ? null : (
-          <>
-            {" "}
-            <Named value={value.pointer} />
-          </>
-        )}
-        ; {MADE.why}{" "}
-        {reasons.length === 0
-          ? MADE.noCodes
-          : reasons.map((code, index) => (
-              <span key={keyOf(index)}>
-                {index === 0 ? null : ", "}
-                <Lined value={code} whole />
-              </span>
-            ))}
-      </p>
-    </div>
-  );
-}
 
 /** What the answer of an import says of the release it published: its label and manifest, the import report's notes and
  * the proposals that were skipped, and what is left out of each. Of an import it has no change (D470). */
@@ -274,7 +224,7 @@ export function Imported({ published }: { readonly published: Published }): Reac
       </p>
       <p>{notes.length === 0 ? MADE.noNotes : MADE.notes}</p>
       {notes.length === 0 ? null : <Paged members={notes} step={20} what={<>notes of the import report</>} each={(note) => <Note value={note} />} />}
-      <Left count={published.notes_truncated} />
+      <LeftOut count={published.notes_truncated} />
       {proposers === undefined ? null : (
         <>
           {proposers.release === null || sameText(proposers.release, published.manifest) ? null : (
@@ -283,13 +233,7 @@ export function Imported({ published }: { readonly published: Published }): Reac
             </p>
           )}
           {proposers.proposals.length === 0 ? null : <p>{MADE.proposals}</p>}
-          {proposers.skipped.length === 0 ? null : (
-            <>
-              <p>{MADE.skipped}</p>
-              <Paged members={proposers.skipped} step={20} what={<>skipped proposals</>} each={(one) => <Skip value={one} />} />
-            </>
-          )}
-          <Left count={proposers.truncated} />
+          <Skipped members={proposers.skipped} leftOut={proposers.truncated} />
         </>
       )}
     </div>

@@ -25,23 +25,34 @@ export const TOLD = {
   },
   open: {
     interrupted:
-      "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+      "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
     unknown:
-      "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
-    done: "An opening sent before this page locked was made: the session is open. The lock ended this page's hold: to go on with the session, take it over.",
+      "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
+    done: "An opening sent before this page locked was made: it opened a session. The lock ended this page's hold: to go on with that session, take it over if it is still open.",
     refused: "The server refused an opening of a session sent before this page locked, so none was opened.",
     gone: "The server refused an opening of a session sent before this page locked, so none was opened: the latest release was no longer the one this page showed.",
     "not-made": "No session was opened: the server refused this page's request before it did anything.",
     unsent: "An opening of a session was not sent: this page locked first.",
   },
   accept: {
-    interrupted: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, take the session over, and read what the draft changes.",
-    unknown: "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again, take the session over, and read what the draft changes.",
-    done: "An accept of a proposal sent before this page locked was made: the draft holds it. The lock ended this page's hold: to go on with the session, take it over.",
+    interrupted: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
+    unknown: "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again. If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
+    done: "An accept of a proposal sent before this page locked was made: the proposal went into the draft. The lock ended this page's hold: to go on with that session, take it over if it is still open.",
     refused: "The server refused an accept of a proposal sent before this page locked, so it was not made and the draft was left as it was.",
     gone: "The server refused an accept of a proposal sent before this page locked, so it was not made: the session, its draft or the proposal was no longer as this page showed it, or no session was open.",
     "not-made": "An accept of a proposal was not made: the server refused this page's request before it did anything.",
     unsent: "An accept of a proposal was not sent: this page locked first.",
+  },
+  publish: {
+    interrupted:
+      "A publish of a draft was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again, and look at its releases first, whether or not a session is open. A new one may be this publish's or another operator's: if it holds your changes, the draft was published. If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
+    unknown:
+      "Nothing is known of a publish of a draft sent before this page locked: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again, and look at its releases first, whether or not a session is open. A new one may be this publish's or another operator's: if it holds your changes, the draft was published. If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
+    done: "A publish sent before this page locked was made: the draft was published as a release, and the session has ended.",
+    refused: "The server refused a publish of a draft sent before this page locked, so nothing was published and the draft was left as it was.",
+    gone: "The server refused a publish of a draft sent before this page locked, so nothing was published: the session, what its draft changed or the latest release was no longer what this page showed, or no session was open.",
+    "not-made": "Nothing was published: the server refused this page's request before it did anything.",
+    unsent: "A publish of a draft was not sent: this page locked first.",
   },
   reject: {
     interrupted: "A rejection was being sent when this page locked. Nothing is known of it: after unlocking, read the queue again.",
@@ -53,17 +64,17 @@ export const TOLD = {
     unsent: "A rejection was not sent: this page locked first.",
   },
   take_over: {
-    interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on.",
-    unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again, and take the session over again before you go on.",
-    done: "A take-over of a session sent before this page locked was made. The lock ended this page's hold: to go on with the session, take it over again.",
+    interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you took over is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
+    unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again. If the session you took over is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
+    done: "A take-over of a session sent before this page locked was made. The lock ended this page's hold: to go on with that session, take it over again if it is still open.",
     refused: "The server refused a take-over of a session sent before this page locked, so it was not made.",
     gone: "The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open.",
     "not-made": "A take-over of a session was not made: the server refused this page's request before it did anything.",
     unsent: "A take-over of a session was not sent: this page locked first.",
   },
   discard: {
-    interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
-    unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+    interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
+    unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again. If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
     done: "A discard sent before this page locked was made: the session was ended and its draft discarded.",
     refused: "The server refused a discard of a session sent before this page locked, so nothing was discarded.",
     gone: "The server refused a discard sent before this page locked, so nothing was discarded: the session or what its draft changed was no longer what this page showed, or no session was open.",

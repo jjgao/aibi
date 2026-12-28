@@ -1,5 +1,5 @@
 /**
- * What an answer says of a write a screen sent (D464, D465, D467, D473): the one place that is judged, for
+ * What an answer says of a write a screen sent (D464, D465, D467, D473, D479): the one place that is judged, for
  * `curator.ts` alone, which asks in the step of its epoch check and makes, keeps or drops its hold of a
  * session from what is said here and from nothing else. `writes.ts` tells it to the screens and judges
  * nothing.
@@ -8,7 +8,8 @@
  *   names what the write was of equal to what was shown and sent: the dataset the request named, and of the
  *   node it was sent from a rejection's `proposal`, a take-over's `session`, `base` and `draft`, an opening's
  *   release, which is the new session's `base` and its `draft` alike, and of an accept the one proposal
- *   `accepted` and what names its edits. A number is compared by `sameId`, which gives a boolean and no digit.
+ *   `accepted` and what names its edits; and of a publish the session of its listing and a `manifest` that is the
+ *   listing's `draft`, so that a release it did not show is never told as the one it published (D479). A number is compared by `sameId`, which gives a boolean and no digit.
  *   An upload's names the dataset, a name of the extension it was sent with, and as many bytes as the file has
  *   (`isCountOf`, a boolean too). **Of an import only the dataset, the shape and a manifest's form can be held:** its answer names
  *   neither the upload nor anything else of the request (D473).
@@ -24,8 +25,8 @@
  * the server may have opened the session, or given it away, and this page cannot use it. `holdOf` gives
  * `curator.ts` what it keeps of such an answer.
  *
- * **The answer to an import is the one that is given on** (`publishedOf`, D473): boxed by the walk, so that the
- * release, the report's notes and what the packs' proposers did can be shown once the import is done.
+ * **The answers to an import and to a publish are given on** (`publishedOf`, D473; `releasedOf`, D479): boxed by the
+ * walk, so that the release, an import's report notes and what the packs' proposers did can be shown once either is done.
  */
 import { OPERATOR_SHAPES, OPERATOR_WRITES } from "./generated/operator-shapes";
 import { isServerNumber } from "./box";
@@ -51,6 +52,9 @@ export type Written =
 
 /** The release an import published, as its answer says it, boxed (D473). */
 export type Published = Boxed<components["schemas"]["ImportPublished"]>;
+
+/** The release a session's publish made, as its answer says it, boxed (D479). */
+export type Released = Boxed<components["schemas"]["SessionPublishedOut"]>;
 
 /** What an answer says of it. */
 export type Verdict = { readonly kind: "done" } | RefusedWrite | { readonly kind: "unknown"; readonly said?: RefusedWrite };
@@ -120,6 +124,16 @@ export function publishedOf(body: JsonOut): Published | null {
   return walked.ok && isPublished(walked.value) ? walked.value : null;
 }
 
+function isReleased(value: unknown): value is Released {
+  return typeof value === "object" && value !== null;
+}
+
+/** The release a publish's answer says it made, or `null` where the walk does not read it. */
+export function releasedOf(body: JsonOut): Released | null {
+  const walked = walkWith({ shapes: OPERATOR_SHAPES }, OPERATOR_WRITES.publish.component, body);
+  return walked.ok && isReleased(walked.value) ? walked.value : null;
+}
+
 /** Whether a 2xx answer says that this write was done. */
 function says(write: Written, status: number, body: JsonOut): boolean {
   const { operation, dataset } = write;
@@ -155,6 +169,10 @@ function says(write: Written, status: number, body: JsonOut): boolean {
   const own = OPERATOR_WRITES[operation === "accept" ? "change" : operation];
   if (status !== own.status || !walkWith({ shapes: OPERATOR_SHAPES }, own.component, body).ok) {
     return false;
+  }
+  if (operation === "publish") {
+    const manifest = member(body, "manifest");
+    return sameId(member(body, "session"), member(node, "session")) && typeof manifest === "string" && manifest === member(node, "draft");
   }
   // The walk holds a discard's `outcome` to its one word.
   return operation === "discard" || (operation === "accept" ? accepted(body, node) : sameId(member(body, "proposal"), member(node, "id")));

@@ -97,9 +97,9 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   open: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.open(state)),
   confirm: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "confirm", descriptor }]),
   remove_descriptor: ({ dataset, descriptor }) => operator.change(dataset, [{ op: "remove_descriptor", descriptor }]),
-  publish: ({ dataset }) => operator.publish(dataset),
-  // The state, then its draft's changes, whose listing the discard is sent from (D465).
+  // The state, then its draft's changes, whose listing the discard, or the publish, is sent from (D465, D479).
   discard: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.discard(listing))),
+  publish: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.publish(listing))),
   withdraw: ({ dataset, manifest }) => operator.withdraw(dataset, manifest),
   take_over: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.takeOver(member(state, "session"))),
   reject: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => operator.rejectProposal(first(queue, "proposals", "descriptor", descriptor))),

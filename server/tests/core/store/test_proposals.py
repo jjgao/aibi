@@ -258,6 +258,108 @@ def test_a_proposal_made_against_an_earlier_release_is_stale(store: Store, impor
     assert curation_queue(store, "lib", release=1).label == 1
 
 
+def test_what_a_publish_leaves_of_the_other_open_proposals_is_what_the_page_says(
+    store: Store, imported: str
+) -> None:
+    """The web's sentence before a publish (D463, D479): every other open proposal stays open and is
+    then listed as not made against the latest release, unless it was made against the same
+    contents or its proposer makes it again. Of a descriptor which the draft removes, one that
+    changes a field of it, or removes it, can then only be rejected, unless the descriptor is put
+    back first; one that proposes the whole of it can still be accepted, and puts it back."""
+
+    def edited(*edits: dict[str, Any]) -> str:
+        """A session of these edits, published: the release."""
+        opened = open_session(store, "lib", ADA)
+        request = ChangeRequest.model_validate({"edits": list(edits)})
+        draft = change(store, "lib", opened.handle, opened.draft, request, ADA)
+        publish(store, "lib", opened.handle, draft, ADA)
+        return draft
+
+    def listed() -> dict[int, bool]:
+        return {found.id: found.stale for found in curation_queue(store, "lib").proposals}
+
+    gone = "rel:loans.book"
+    [relationship] = [
+        found.model_dump(mode="json", exclude_none=True)
+        for found in store.descriptors(imported)
+        if found.id == gone
+    ]
+    whole = {
+        key: value for key, value in relationship.items() if key not in ("curation", "version")
+    }
+    accepted = propose_descriptor(store, "lib", proposal(), AGENT)
+    kept = propose_descriptor(store, "lib", proposal(descriptor="books", value="Books"), AGENT)
+    given = {"descriptor": gone, "evidence": "The file's name"}
+    changes = propose_descriptor(store, "lib", proposal(**given, value="Its book"), AGENT)
+    removal = ProposalInput.model_validate({**given, "pointer": "", "remove": True})
+    removes = propose_descriptor(store, "lib", removal, AGENT)
+    again = {**whole, "label": "Its book"}
+    wholly = ProposalInput.model_validate({**given, "pointer": "", "value": again})
+    replaces = propose_descriptor(store, "lib", wholly, AGENT)
+    before = listed()
+    assert before == dict.fromkeys((accepted, kept, changes, removes, replaces), False)
+
+    second = edited(
+        {"op": "accept", "proposal": accepted}, {"op": "remove_descriptor", "descriptor": gone}
+    )
+    assert second != imported
+    # Every other one stays open, and none is of the latest release now.
+    assert listed() == dict.fromkeys((kept, changes, removes, replaces), True)
+    assert (
+        propose_descriptor(store, "lib", proposal(descriptor="books", value="Books"), AGENT) == kept
+    )
+    assert listed()[kept] is False
+
+    # Of the descriptor that is gone, neither of these can be accepted, and both can be rejected.
+    opened = open_session(store, "lib", ADA)
+    for number in (changes, removes):
+        with pytest.raises(EditRefused) as refused:
+            change(store, "lib", opened.handle, opened.draft, accept(number), ADA)
+        assert [found.code for found in refused.value.refusals] == ["UNKNOWN_DESCRIPTOR"]
+    back = ChangeRequest.model_validate({"edits": [{"op": "put", "descriptor": whole}]})
+    draft = change(store, "lib", opened.handle, opened.draft, back, ADA)
+    draft = change(store, "lib", opened.handle, draft, accept(changes), ADA)
+    discard(store, "lib", opened.handle, draft, ADA)
+    reject_proposal(store, "lib", changes, ADA)
+    reject_proposal(store, "lib", removes, ADA)
+    assert list(listed()) == [kept, replaces]
+
+    # The one that proposes the whole descriptor is accepted as it stands, and puts it back.
+    assert gone not in {found.id for found in store.descriptors(second)}
+    third = edited({"op": "accept", "proposal": replaces})
+    [back_again] = [found for found in store.descriptors(third) if found.id == gone]
+    assert back_again.model_dump(mode="json", exclude_none=True)["label"] == "Its book"
+    assert list(listed()) == [kept]
+
+
+def test_a_proposal_made_against_the_same_contents_is_of_the_latest_release_again(
+    store: Store, imported: str
+) -> None:
+    """The first exception of the same sentence: a proposal is of the release whose contents it was
+    made against, and a draft whose edit is taken back has those of an earlier one."""
+    coverage: dict[str, Any] = {
+        "kind": "coverage",
+        "id": "cov:loans.member",
+        "label": "Loans of members",
+        "fields": {"relationship": "rel:loans.member", "parents": "all"},
+    }
+
+    def published(edit: dict[str, Any]) -> str:
+        opened = open_session(store, "lib", ADA)
+        request = ChangeRequest.model_validate({"edits": [edit]})
+        draft = change(store, "lib", opened.handle, opened.draft, request, ADA)
+        publish(store, "lib", opened.handle, draft, ADA)
+        return draft
+
+    number = propose_descriptor(store, "lib", proposal(), AGENT)
+    assert published({"op": "put", "descriptor": coverage}) != imported
+    [listed] = curation_queue(store, "lib").proposals
+    assert (listed.id, listed.stale) == (number, True)
+    assert published({"op": "remove_descriptor", "descriptor": coverage["id"]}) == imported
+    [listed] = curation_queue(store, "lib").proposals
+    assert (listed.id, listed.stale) == (number, False)
+
+
 def test_the_queue_is_capped_and_says_how_much_it_left_out(
     store: Store, imported: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -404,7 +506,8 @@ def test_a_proposal_edited_away_from_can_be_rejected_or_accepted_again(
     with pytest.raises(StoreRefused) as refused:
         reject_proposal(store, "lib", second, ADA)
     assert refused.value.refusal.code == "CONFLICT"
-    assert "change the draft away from the proposal" in refused.value.refusal.model_dump_json()
+    said = refused.value.refusal.model_dump_json()
+    assert "its draft holds it, so it cannot be rejected while that is so" in said
     publish(store, "lib", opened.handle, draft, ADA)
     assert (status(store, first), status(store, second)) == ("rejected", "accepted")
 

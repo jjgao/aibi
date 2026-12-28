@@ -2,7 +2,7 @@
  * What `global-setup.ts` started, as the tests read it: the real `aibi-server` serving each
  * built bundle on a loopback port, and a second origin, another site's pages, on another port;
  * for the operator matrix (D423), a server of each bundle with the default `token_failures`
- * limit (`limits`), one reached through a proxy (`cuts`) and one with a single place for imports (`full`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
+ * limit (`limits`), those reached through a proxy (`cuts`) and one with a single place for imports (`full`), the servers the matrix kills (`mortal`, `falls`, `importing`), and where the curator token is kept (a
  * 0600 file, never in this JSON, never printed).
  */
 import { appendFileSync, readFileSync } from "node:fs";
@@ -16,6 +16,9 @@ export interface Served {
   /** The server's app DB, for a test that reads its audit trail (never written here). */
   readonly db: string;
 }
+
+/** The datasets of the servers that tests reach through a proxy: `attempt.spec.ts` and `publish.spec.ts`. */
+export type Cuts = "accepts" | "publishes";
 
 /** How far an import has come when a test kills its server (D473). */
 export type FallsImporting = "uploading" | "importing";
@@ -32,7 +35,7 @@ export const PLACES = 20;
 export const PLACES_OF_ONE = 4;
 
 /** A write whose server a test kills under it. */
-export type Falls = "reject" | "take_over" | "discard" | "open" | "accept";
+export type Falls = "reject" | "take_over" | "discard" | "open" | "accept" | "publish";
 
 export interface Servers {
   /** Each build's server: its origin (`http://127.0.0.1:<port>`) and its bundle directory. */
@@ -42,13 +45,17 @@ export interface Servers {
   readonly limits: Record<Bundle, Served>;
   /** The end-to-end build's server that the matrix kills (its process id). */
   readonly mortal: Served & { readonly pid: number };
-  /** The production build's servers that the tests of the writes kill (D464, D465, D467), one for each write,
+  /** The production build's servers that the tests of the writes kill (D464, D465, D467, D479), one for each write,
    * each with one dataset: `rejects` for the first, `sessions` for a take-over and a discard, `accepts` for an
-   * opening and an accept. */
+   * opening and an accept, `publishes` for a publish. */
   readonly falls: Readonly<Record<Falls, Served & { readonly pid: number }>>;
-  /** Each build's server that one test reaches through a proxy (D477), with the dataset `accepts`: its
-   * operator's rate can be used up and stays so for a second. */
-  readonly cuts: Record<Bundle, Served>;
+  /** Each build's servers that tests reach through a proxy (D477), one for each spec file that uses up the operator's
+   * rate, which comes back at one request a second: a file that shared its server with another would find it spent. Each
+   * holds the one dataset it is named after. */
+  readonly cuts: Record<Bundle, Readonly<Record<Cuts, Served>>>;
+  /** Each build's server of `accept.spec.ts` alone, with its one dataset: a server works out one preview of an accept at a
+   * time (D466), and `operator.spec.ts` asks for them at the same time. */
+  readonly previews: Record<Bundle, Served>;
   /** Each build's server with one place for uploads and imports, which one test takes (D473); it holds no dataset. */
   readonly full: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they

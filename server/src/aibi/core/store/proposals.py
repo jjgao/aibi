@@ -400,8 +400,9 @@ def reject_proposal(store: Store, dataset: str, proposal: int, by: str) -> None:
             if holding(store, session, draft, ids=[proposal]):
                 raise StoreRefused(
                     RefusalCode.CONFLICT,
-                    "The open session's draft accepted the proposal and holds it: discard the "
-                    "session, or change the draft away from the proposal, first",
+                    *store.whose(session),
+                    "The proposal was accepted in it and its draft holds it, so it cannot be "
+                    "rejected while that is so",
                 )
         store.db.decide(db, proposal, "rejected", at, by)
         detail: JsonValue = {"proposal": proposal}

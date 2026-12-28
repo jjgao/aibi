@@ -22,7 +22,8 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   datasets: ["datasets.datasets[].session.base", "datasets.datasets[].session.draft"],
   dataset_state: ["dataset_state.session.base", "dataset_state.session.draft"],
   queue: ["queue.notes[].reference"],
-  // What a draft changes of disclosure is for a publish, whose screen is `act-c`'s: the discard's says none (D465, D468).
+  // What a draft changes of disclosure is shown by a publish's confirmation (D479), which this page, that holds no
+  // session, does not open; a discard's says none of it (D465, D468).
   session_changes: [
     "session_changes.disclosure.counting[]",
     "session_changes.disclosure.identifiers.off[]",

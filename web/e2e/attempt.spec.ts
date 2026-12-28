@@ -21,7 +21,7 @@ const MADE = `operator:${NAME} open`;
 
 const TOLD = {
   opened: "The session is open, and this page holds it. Read the dataset again to go on with it.",
-  unknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+  unknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
 } as const;
 
 const { ended, trail } = sessionsOf(DATASET);
@@ -30,7 +30,7 @@ const fate = (page: Page): Locator => page.getByRole("group", { name: /^Opening 
 
 test("an opening the browser sends twice by itself is told as unknown where the first was made, and as done where it never arrived", async ({ page, context, bundle, watcher, request }) => {
   test.setTimeout(90_000);
-  const served = servers().cuts[bundle];
+  const served = servers().cuts[bundle].accepts;
   const proxy = await CutProxy.to(served.port, headers());
   try {
     const { origin } = proxy;

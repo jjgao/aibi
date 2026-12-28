@@ -106,6 +106,12 @@ const OPERATOR: Readonly<Record<string, Declared>> = {
   ".asking .fields label": { display: "block", ...spaced("margin", "1em", "0px") },
   ".asking .fields input": { display: "block", "box-sizing": "border-box", "max-width": "100%", width: "30em", "margin-top": "0.25em" },
   ".fate": { "min-width": "0px", ...bordered("2px", "solid", "rgb(26, 86, 176)"), ...spaced("margin", "1em", "0px"), ...spaced("padding", "0px", "1em") },
+  // Their headings, inside the box and as wide as it, with what follows below them (D479): `laid` holds that no text
+  // stands outside its block, and `publish.spec.ts` that the heading does not cut the box's upper edge.
+  ".asking > legend": { "box-sizing": "border-box", float: "left", width: "100%" },
+  ".fate > legend": { "box-sizing": "border-box", float: "left", width: "100%" },
+  ".asking > legend + *": { clear: "both" },
+  ".fate > legend + *": { clear: "both" },
 };
 
 /** The selectors held both ways, by the entry whose stylesheets the page has loaded: each declares all of these,

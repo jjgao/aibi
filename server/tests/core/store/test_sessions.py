@@ -13,7 +13,7 @@ import pytest
 from aibi.core.schema.curation import ChangeRequest, ProposalInput
 from aibi.core.store import sessions as sessions_module
 from aibi.core.store.edits import EditRefused
-from aibi.core.store.proposals import propose_descriptor
+from aibi.core.store.proposals import propose_descriptor, session_state
 from aibi.core.store.sessions import (
     HANDLE_PREFIX,
     Opened,
@@ -120,6 +120,76 @@ def test_a_change_inside_the_take_overs_window_is_seen(
     assert refused(take_over, store, "lib", "operator:grace", **shown) == "CONFLICT"
     assert landed
     change(store, "lib", opened.handle, landed[0], relabel(label="z"), ADA)
+
+
+def test_a_take_over_stops_a_publish_that_has_not_begun_and_none_that_has(
+    store: Store, imported: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the web's notice of a publish of which nothing is known says (D479): once a session is
+    taken over, a publish sent before it is refused whenever it arrives; while one runs, the
+    take-over is refused as busy, and the publish goes through."""
+    opened = open_session(store, "lib", ADA)
+    draft = change(store, "lib", opened.handle, opened.draft, relabel(), ADA)
+    taken = take_over(store, "lib", "operator:grace", session=opened.session, expected=draft)
+    late = "lib", opened.handle, draft, ADA
+    session = store.db.open_session_of("lib")
+    assert session is not None
+    state = session_state(store, session)
+    assert refused(publish, store, *late, state=state) == "CONFLICT"
+    assert len(store.labels("lib")) == 1
+
+    original = Store.commit_label
+    met: list[str] = []
+
+    def commit_label(self: Store, *args: Any, **kwargs: Any) -> int:
+        met.append(refused(take_over, store, "lib", ADA))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "commit_label", commit_label)
+    publish(store, "lib", taken.handle, draft, "operator:grace", state=state)
+    assert met == ["DATASET_BUSY"]
+    latest = store.latest("lib")
+    assert latest is not None
+    assert (latest.label, latest.manifest) == (2, draft)
+    assert refused(take_over, store, "lib", ADA) == "NO_SESSION"
+
+
+@pytest.mark.parametrize("ended", ["taken over", "discarded", "published"])
+def test_a_late_write_of_a_session_is_refused_and_touches_no_other(
+    store: Store, imported: str, ended: str
+) -> None:
+    """What the web's notices of a write of which nothing is known say (D465, D467, D479): once the
+    session it was sent for is taken over, or is no longer the open one, a change, a discard and a
+    publish of it can no longer be made, and another operator's session is as it was; the
+    draft of the late write is the new session's own, where that is so."""
+    ada = open_session(store, "lib", ADA)
+    draft = change(store, "lib", ada.handle, ada.draft, relabel(), ADA)
+    grace = "operator:grace"
+    if ended == "taken over":
+        other = take_over(store, "lib", grace, session=ada.session, expected=draft)
+    else:
+        if ended == "discarded":
+            discard(store, "lib", ada.handle, draft, ADA)
+        else:
+            publish(store, "lib", ada.handle, draft, ADA)
+        assert refused(discard, store, "lib", ada.handle, draft, ADA) == "NO_SESSION"
+        other = open_session(store, "lib", grace)
+        if ended == "discarded":
+            edited = change(store, "lib", other.handle, other.draft, relabel(), grace)
+            other = Opened(other.session, other.handle, other.base, edited)
+    labels = [(label.label, label.manifest) for label in store.labels("lib")]
+    late = "lib", ada.handle, other.draft
+    assert refused(change, store, *late, relabel(label="Late"), ADA) == "CONFLICT"
+    assert refused(discard, store, *late, ADA) == "CONFLICT"
+    assert refused(publish, store, *late, ADA) == "CONFLICT"
+    if ended != "taken over":
+        shown = {"session": ada.session, "expected": other.draft}
+        assert refused(take_over, store, "lib", ADA, **shown) == "CONFLICT"
+    session = store.db.open_session_of("lib")
+    assert session is not None
+    assert (session.id, session.draft) == (other.session, other.draft)
+    assert [(label.label, label.manifest) for label in store.labels("lib")] == labels
+    discard(store, "lib", other.handle, other.draft, grace)
 
 
 def test_a_take_over_of_a_session_since_replaced_is_refused(store: Store, imported: str) -> None:

@@ -1,5 +1,5 @@
 /**
- * What the specs of a curation session's writes share (D465, D467): the real command line, with a state of its
+ * What the specs of a curation session's writes share (D465, D467, D479): the real command line, with a state of its
  * own, against a test's server; a dataset's state and the audit trail of its sessions, as the server has them;
  * and the end of whatever session a test left.
  */
@@ -46,9 +46,10 @@ export class CommandLine {
   }
 
   /** The command that a listing ends with, for `run`: its last line's words as a shell reads them. It names who asks
-   * which server, for whoever pastes it elsewhere (D471); then it is `command`, up to the option whose value is a digest. */
-  ending(said: string, command: string): string[] {
-    const last = said.trimEnd().split("\n").at(-1)?.trim() ?? "";
+   * which server, for whoever pastes it elsewhere (D471); then it is `command`, up to the option whose value is a digest. `back` is which line from
+   * the end, where a listing ends with a command for each thing that may be done; no other line is given to a shell. */
+  ending(said: string, command: string, back: 1 | 2 = 1): string[] {
+    const last = said.trimEnd().split("\n").at(-back)?.trim() ?? "";
     const words = execFileSync("/bin/sh", ["-c", `set -- ${last}\nprintf '%s\\0' "$@"`], { encoding: "utf8" }).split("\0");
     const start = ["aibi", "--server", this.origin, "--operator", CLI, ...command.split(" ").slice(1)];
     expect(words.slice(0, start.length), last).toEqual(start);
@@ -64,7 +65,7 @@ export class CommandLine {
 export const headers = (): Record<string, string> => ({ Authorization: `Bearer ${curatorToken()}`, "Aibi-Operator": "e2e" });
 
 export interface State {
-  readonly labels: readonly { readonly label: number }[];
+  readonly labels: readonly { readonly label: number; readonly manifest: string }[];
   readonly session: { readonly session: number; readonly base: string; readonly draft: string; readonly opened_by: string } | null;
 }
 
@@ -106,10 +107,43 @@ export function sessionsOf(dataset: string): {
   return { stateOf, ended, trail };
 }
 
-/** The commands of the way to the command line that the page shows here, each as a person gives it: the
- * dataset, and what the command before it printed for it. */
+/** The commands of the way to the command line that the page shows here, each as a person gives it, but what the
+ * command before it printed for it, and the dataset where the page leaves that out (`Ways.tsx`). */
 export async function commandsOf(place: Locator): Promise<string[]> {
   const words = await place.locator(".way .command").allTextContents();
   expect(words.length).toBeGreaterThan(0);
-  return words;
+  return words.map((one) => one.replace(/\s+/gu, " ").trim());
+}
+
+/** The number of the session that a way is of, as its sentence gives it. */
+export async function numberOf(place: Locator): Promise<string> {
+  const said = (await place.locator(".way").innerText()).replace(/\s+/gu, " ");
+  return /Go on only if it is still the one with the number ([0-9]+): /u.exec(said)?.[1] ?? "none";
+}
+
+/** Run a way's commands, in order, as its sentence tells: the first shows the session of that `number` open; each with the dataset, which the page gives with it but in the way
+ * to change a draft, whose edits come from standard input; and the one that ends the session as the listing before it
+ * prints it. */
+export function follow(line: CommandLine, commands: readonly string[], dataset: string, number: string): string {
+  let printed = "";
+  const bare = commands.includes("aibi session change");
+  for (const command of commands) {
+    const args = [...command.split(" ").slice(1), ...(bare ? [dataset] : [])];
+    if (command === "aibi session change") {
+      printed = line.run([...args, "-"], JSON.stringify({ edits: [{ op: "set", descriptor: "items", pointer: "/label", value: "By the way it told" }] }));
+      continue;
+    }
+    expect(command.endsWith(` ${dataset}`), command).toBe(!bare);
+    const ends = /^aibi session (publish|discard) /u.exec(command);
+    if (ends !== null) {
+      // A listing ends with the command that publishes the draft and, after it, the one that discards it.
+      printed = line.run(line.ending(printed, `${command} --state`, ends[1] === "publish" ? 2 : 1));
+    } else {
+      printed = line.run(args);
+    }
+    if (command.startsWith("aibi status")) {
+      expect(printed).toContain(`  session ${number}, opened by `);
+    }
+  }
+  return printed;
 }

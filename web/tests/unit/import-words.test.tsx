@@ -112,7 +112,7 @@ const MUST = {
   ],
   // An answer that settles nothing, shown with what the server says in it.
   unsettled: ["The server answered, and its answer does not say what became of the request:"],
-  own: ["What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish."],
+  own: ["If the server names no open session above, what holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish."],
   locked: {
     interrupted: [
       "An import was out when the page locked.",

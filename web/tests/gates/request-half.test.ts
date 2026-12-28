@@ -218,9 +218,10 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
     // The operator screens' seam's seven (D462, D465, D467): its six reads and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "prepareAccept", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(46);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(48);
     expect(Object.keys(PINS).sort()).toEqual([
+      "changesNothing(#0)",
       "createCurator(#0)",
       "createCurator(#1)",
       "fates.behind(#0)",
@@ -236,6 +237,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.install(#0)",
       "operator.open(#0)",
       "operator.preview(#0)",
+      "operator.publish(#0)",
       "operator.queueAt(#0)",
       "operator.refuses(#0)",
       "operator.rejectProposal(#0)",
@@ -247,6 +249,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "prepareDiscard(#0)",
       "prepareImport(#0)",
       "prepareOpen(#0)",
+      "preparePublish(#0)",
       "prepareReject(#0)",
       "prepareReject(#1)",
       "prepareTakeOver(#0)",

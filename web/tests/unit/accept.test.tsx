@@ -29,7 +29,7 @@ const names = (container: Element): string[] => [...container.querySelectorAll("
 const posts = (page: Server): string[] => page.sent.filter(({ method }) => method === "POST").map(({ url }) => url.slice(url.lastIndexOf("/") + 1));
 const accepts = (container: Element): string[] => names(container).filter((name) => name.startsWith(bare(WORDS.action)));
 const offers = (container: Element): string[] => [...container.querySelectorAll(".offer")].map((one) => one.textContent);
-const WAY = bare(`${WAYS.accept} ${CLI_WAYS.accept.join(WAYS.then)}.${WAYS.shown}${WAYS.ends}`);
+const WAY = bare(`${WAYS.accept} ${CLI_WAYS.accept.join(WAYS.then)}.${WAYS.first} ${String(SESSION.session)}${WAYS.whichever}${WAYS.shown}${WAYS.ends}`);
 
 /** The queue with the state it was read beside. */
 async function queued(beside: Beside, onAccept: (id: unknown) => void = () => undefined): Promise<Rendered> {
