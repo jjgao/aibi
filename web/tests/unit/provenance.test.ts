@@ -714,11 +714,11 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     const session = pick(state, "session");
     const list = body(await client.descriptors(session, null));
     return {
-      state: { root: state, raw: RAW_STATE as unknown as Raw },
+      state: { root: state, raw: RAW_STATE },
       list: { root: list, raw: LISTED },
-      queue: { root: body(await client.queue("d")), raw: QUEUED as unknown as Raw },
-      listing: { root: body(await client.changes(session)), raw: CHANGED as unknown as Raw },
-      shown: { root: body(await client.descriptor(session, pick(list, "descriptors", 0))), raw: WHOLE as unknown as Raw },
+      queue: { root: body(await client.queue("d")), raw: QUEUED },
+      listing: { root: body(await client.changes(session)), raw: CHANGED },
+      shown: { root: body(await client.descriptor(session, pick(list, "descriptors", 0))), raw: WHOLE },
     };
   }
 
@@ -751,7 +751,7 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     const answers = await read(client);
     const { root } = answers["shown"] ?? { root: null };
     const again = body(await client.descriptor(pick(answers["state"]?.root ?? null, "session"), pick(answers["list"]?.root ?? null, "descriptors", 0)));
-    const every = Object.entries({ ...answers, again: { root: again, raw: WHOLE as unknown as Raw } }).flatMap(([name, answer]) => walk(answer.root, answer.raw).map(({ path, node }) => ({ at: `${name} ${path}`, node })));
+    const every = Object.entries({ ...answers, again: { root: again, raw: WHOLE } }).flatMap(([name, answer]) => walk(answer.root, answer.raw).map(({ path, node }) => ({ at: `${name} ${path}`, node })));
     overrides["POST /operator/datasets/d/session/preview"] = () => json(500, {});
     const taken: string[] = [];
     for (const shown of every) {

@@ -94,7 +94,7 @@ export async function editOf(client: Curator, dataset: string, { session, base, 
   const state = (await stateOf(client, dataset, base, { session, base, draft })) as { readonly session: JsonOut };
   const part = (await read({ ...of, total: 1, descriptors: [{ descriptor, kind: "table", label: "T" }] }, () => client.descriptors(state.session, null))) as { readonly descriptors: readonly JsonOut[] };
   const shown = (await read({ ...of, descriptor, kind: "table", fields: [{ pointer, held: { value: "T" } }] }, () => client.descriptor(state.session, part.descriptors[0] ?? null))) as { readonly fields: readonly JsonOut[] };
-  return read({ ...of, state: EDITS, edits: [edit], edits_content: EDITS, changes: [], ...over }, () => client.previewEdit(edit.op, shown as unknown as JsonOut, shown.fields[0] ?? null));
+  return read({ ...of, state: EDITS, edits: [edit], edits_content: EDITS, changes: [], ...over }, () => client.previewEdit(edit.op, shown, shown.fields[0] ?? null));
 }
 
 /** What the server answers a change by that edit alone. */

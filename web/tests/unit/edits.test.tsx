@@ -204,7 +204,7 @@ describe("the place of an edit", () => {
     given.change = () => new Promise<Response>((resolve) => (release = resolve));
     const [send] = [...shown.container.querySelectorAll("button")].filter((button) => button.textContent === ACTIONS.confirm.send);
     // Two presses of the one button are one.
-    for (const _ of [1, 2]) {
+    for (let presses = 0; presses < 2; presses += 1) {
       act(() => {
         send?.click();
       });
