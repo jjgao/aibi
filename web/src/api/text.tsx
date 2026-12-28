@@ -55,6 +55,10 @@
  * - **`holdsLineFeed(text)`** (D462): whether a text holds a line feed, the one break of a line that the
  *   visible form keeps: the layout stands such a text in a block of its own (`src/layout/Block.tsx`). It
  *   gives a boolean.
+ * - **`untoldOf(text)`** (D483): what of a text its exact form does not tell: that it begins or ends with a space, a
+ *   tab or a line feed, holds nothing else, or spells an escape in plain characters. It gives words of its own.
+ * - **`textIn(value, name)`** (D483): the text that is a map's member named by the page's own word, or `null`: what an edit
+ *   the server read back says of itself.
  * - **`jsonOf(value)`** (D462, R98): an `x-aibi-json` value as a tree of the page's own kinds, bounded:
  *   the first `JSON_NODES` values in order, `JSON_LEVELS` deep, and no text or key begun once
  *   `JSON_POINTS` code points are spent (one that begins is whole: `Text` cuts it as it cuts any, so
@@ -84,7 +88,7 @@ import { FORM } from "../layout/form";
 import { BoxedMap, boxText, entriesOf, isServerNumber, readText, type ServerNumber, ServerText } from "./box";
 import { FALLBACKS, GRAMMARS, VOCABULARIES } from "./generated/shapes";
 import type { BoxedJson } from "./typed";
-import { ENGINE, escapesExactly, type Run, visibleForm } from "./visible";
+import { ENGINE, escapesExactly, type Run, spellsEscape, visibleForm } from "./visible";
 import { CUT, UNSAFE } from "./visible-ranges";
 
 /** The name of a generated vocabulary. */
@@ -299,6 +303,23 @@ export function isWhole(pointer: ServerText): boolean {
  * extension's. The other members of a descriptor have no curation entry. */
 export function isCurated(pointer: ServerText): boolean {
   return /^\/(?:label|definition|fields\/[^/]+|extensions\/[^/]+\/[^/]+)$/u.test(readText(pointer));
+}
+
+/** The text that is a map's member of a name of the page's own, or `null`: no map, no such member, or one of another kind. */
+export function textIn(value: BoxedJson | undefined, name: string): ServerText | null {
+  const found = value instanceof BoxedMap ? memberOf(value, name) : { found: false as const };
+  return found.found && ServerText.holds(found.value) ? found.value : null;
+}
+
+/** What of a text its exact form does not tell (D483): `edges`, it begins or ends with a space, a tab or a line feed;
+ * `blank`, it holds nothing else; `spelled`, it holds, as plain characters, what that form writes for a character that may
+ * not be drawn. */
+export function untoldOf(text: ServerText): readonly ("edges" | "blank" | "spelled")[] {
+  const raw = readText(text);
+  return Object.freeze([
+    ...(/^[ \t\n]+$/u.test(raw) ? (["blank"] as const) : /^[ \t\n]|[ \t\n]$/u.test(raw) ? (["edges"] as const) : []),
+    ...(spellsEscape(raw) ? (["spelled"] as const) : []),
+  ]);
 }
 
 /** Whether a text holds a line feed, which the visible form keeps: one that takes lines of its own. */

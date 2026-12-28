@@ -90,7 +90,7 @@ async function upload({ dataset, file }: Fields): Promise<UploadOutcome> {
 function edited(op: "confirm" | "remove", pointer: string, { dataset, descriptor }: Fields): Promise<Answered> {
   return read(operator.dataset(dataset), (state) =>
     read(operator.descriptors(member(state, "session"), null), (part) =>
-      read(operator.descriptor(member(state, "session"), first(part, "descriptors", "descriptor", descriptor)), (shown) => read(operator.previewEdit(op, shown, first(shown, "fields", "pointer", pointer)), (preview) => operator.change(preview))),
+      read(operator.descriptor(member(state, "session"), first(part, "descriptors", "descriptor", descriptor)), (shown) => read(operator.previewEdit(op, shown, first(shown, "fields", "pointer", pointer), null), (preview) => operator.change(preview))),
     ),
   );
 }

@@ -40,6 +40,7 @@ const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   discard: { operation: "discard", session: session.session },
   confirm: { operation: "confirm", session: session.session, descriptor: boxText("trees"), pointer: boxText("/label") },
   remove: { operation: "remove", session: session.session, descriptor: boxText("trees"), pointer: boxText("/definition") },
+  set: { operation: "set", session: session.session, descriptor: boxText("trees"), pointer: boxText("/label") },
 };
 
 const refused = { kind: "refused", status: 409, refusals: [], retryAfter: null } as const;

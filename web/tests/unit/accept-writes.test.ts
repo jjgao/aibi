@@ -434,7 +434,7 @@ describe("why an accept is not offered", () => {
     const one = await preview();
     const beside = await readThePreview();
     // The first accept is done: the hold is at the draft it made, and the other preview is of the one before.
-    await expect(sendPrepared(offered(prepareAccept(one)))).resolves.toEqual({ kind: "sent" });
+    await expect(sendPrepared(offered(prepareAccept(one)))).resolves.toEqual({ kind: "sent", made: true });
     expect(fates.live().at(-1)?.state).toEqual({ kind: "done" });
     expect([why(prepareAccept(one)), why(prepareAccept(beside))]).toEqual(["spent", "not-held"]);
     given.preview = () => reply(200, JSON.stringify(previewOf({ draft: digest("f") })));

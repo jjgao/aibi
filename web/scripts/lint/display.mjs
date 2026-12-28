@@ -110,7 +110,7 @@ export { BRANDS, brandsOf, rawIn, yieldedBy };
  * `title`), each a channel or a sink of its own (D411, D423). `fieldset` and `legend` are a write's
  * confirmation and its fate (D464): a group that its own heading names, with no `id` for an
  * `aria-labelledby` to point at, which the attributes below do not have. Neither submits, loads or runs. */
-export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span"];
+export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span", "textarea"];
 
 /** The one module that writes an `<option>` (D428: a screen's own `<option>` would flatten a `<Text>`
  * and lose the escape's mark). */
@@ -120,7 +120,9 @@ export const OPTION_MODULE = "src/layout/Option.tsx";
  * on `src/`. `hidden` is not one: it hides what the page says while the DOM still holds it (D435's
  * round 3, h1–h4); `tests/gates/corpus.test.ts` writes it in a type case alone (`hidden={n}`). */
 export const ATTRIBUTES = [
+  "autoCapitalize",
   "autoComplete",
+  "autoCorrect",
   "className",
   "disabled",
   "href",
@@ -129,11 +131,14 @@ export const ATTRIBUTES = [
   "onChange",
   "onClick",
   "onClickCapture",
+  "onCompositionEnd",
+  "onCompositionStart",
   "onMouseDownCapture",
   "onSubmit",
   "ref",
   "rel",
   "role",
+  "rows",
   "spellCheck",
   "tabIndex",
   "title",

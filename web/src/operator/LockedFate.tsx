@@ -52,6 +52,15 @@ export const TOLD = {
     "not-made": "A confirmation of a field was not made: the server refused this page's request before it did anything.",
     unsent: "A confirmation of a field was not sent: this page locked first.",
   },
+  set: {
+    interrupted: "A change of a label or a definition was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session you typed it in is still open there, take it over: once the server says that it is taken over, this change can no longer be made. Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that. Look at the latest release then (aibi show). If the field has your text there, stated by you at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it. Another session can be open there: this notice is no reason to take that one over.",
+    unknown: "Nothing is known of a change of a label or a definition sent before this page locked: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session you typed it in is still open there, take it over: once the server says that it is taken over, this change can no longer be made. Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that. Look at the latest release then (aibi show). If the field has your text there, stated by you at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it. Another session can be open there: this notice is no reason to take that one over.",
+    done: "A change of a label or a definition sent before this page locked was made: the draft was given your text. The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+    refused: "The server refused a change of a label or a definition sent before this page locked, so it was not made and the draft was left as it was.",
+    gone: "The server refused a change of a label or a definition sent before this page locked, so it was not made: the session or its draft was no longer the one this page showed, or no session was open.",
+    "not-made": "A change of a label or a definition was not made: the server refused this page's request before it did anything.",
+    unsent: "A change of a label or a definition was not sent: this page locked first.",
+  },
   remove: {
     interrupted: "A removal of a field was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session you removed it in is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that. Look at the latest release then (aibi show). If it holds no value for the field, that was removed and published, by you or by another operator. If it holds one, this was not made, or the draft was discarded, or the field was given a value after it. Another session can be open there: this notice is no reason to take that one over.",
     unknown: "Nothing is known of a removal of a field sent before this page locked: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the session you removed it in is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that. Look at the latest release then (aibi show). If it holds no value for the field, that was removed and published, by you or by another operator. If it holds one, this was not made, or the draft was discarded, or the field was given a value after it. Another session can be open there: this notice is no reason to take that one over.",
@@ -124,13 +133,34 @@ function toldOf({ operation, state, phase }: Pick<PastFate, "operation" | "state
   return state === "withdrawn" ? WITHDRAWN : TOLD[operation][state];
 }
 
-/** The writes sent before a lock that a person has not dismissed. */
+/** What is said of a text that a person had typed when the page locked, which was not known to be in a draft (D483): fixed. */
+export const DROPPED = "A text that you had typed into a form was not known to be in a draft when this page locked, and it is gone: this page keeps no such text over a lock. If a notice here says that a change was sent, go by that one first. Otherwise type the text again.";
+
+/** The writes sent before a lock that a person has not dismissed, and that a typed text was dropped at one. */
 export function LockedFates(): ReactElement {
   const past = useSyncExternalStore(fates.subscribe, fates.past);
+  const dropped = useSyncExternalStore(fates.subscribe, fates.dropped);
   const [left, setLeft] = useState<readonly PastFate[] | null>(null);
+  const [gone, setGone] = useState(false);
   return (
     <>
       <div role="status">
+        {dropped ? (
+          <div className="fate">
+            <p>{DROPPED}</p>
+            <p>
+              <button
+                type="button"
+                onClick={() => {
+                  fates.dismissDropped();
+                  setGone(true);
+                }}
+              >
+                {WORDS.dismiss}
+              </button>
+            </p>
+          </div>
+        ) : null}
         {past.map(({ id, operation, state, phase }) => (
           <div className="fate" key={keyOf(id)}>
             <p>{toldOf({ operation, state, phase })}</p>
@@ -148,6 +178,7 @@ export function LockedFates(): ReactElement {
           </div>
         ))}
       </div>
+      {gone && !dropped ? <Line>{WORDS.dismissed}</Line> : null}
       {left === past ? <Line key={keyOf(past.length)}>{WORDS.dismissed}</Line> : null}
     </>
   );

@@ -112,7 +112,7 @@ describe("what an edit shows", () => {
       const old = at.reduce<unknown>((value, step) => (value as Record<string | number, unknown>)[step], full);
       const found = TABLE.find((one) => one.path === name) ?? null;
       given.edits = () => reply(200, JSON.stringify(put(full, at, { to: another(found?.shape ?? null, old) })));
-      const outcome = await readEdit("confirm", shown, field);
+      const outcome = await readEdit("confirm", shown, field, null);
       if (outcome.kind !== "ok") {
         others[name] = outcome.kind;
         continue;

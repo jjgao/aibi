@@ -100,6 +100,7 @@ const LAYOUT_EXPORTS = [
   "src/layout/Disclosure.tsx: Disclosure",
   "src/layout/Disclosure.tsx: NO_SETTING",
   "src/layout/Field.tsx: Field",
+  "src/layout/Field.tsx: TextArea",
   "src/layout/Field.tsx: UNTYPED",
   "src/layout/Field.tsx: endingOf",
   "src/layout/Field.tsx: nameOf",

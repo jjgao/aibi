@@ -342,7 +342,7 @@ describe("what an answer makes of a write", () => {
         }
         const before = posts().length;
         const made = ready(await read());
-        expect(await sendPrepared(made)).toEqual({ kind: "sent" });
+        expect(await sendPrepared(made)).toEqual({ kind: "sent", made: oracle(status, kind) === "done" });
         seen += 1;
         const want = oracle(status, kind);
         const got = [...states(), ...pasts()];
@@ -451,7 +451,7 @@ describe("what an answer makes of a write", () => {
       const made = ready(await read());
       refusing(9);
       csrf = answer;
-      expect(await sendPrepared(made)).toEqual({ kind: "sent" });
+      expect(await sendPrepared(made)).toEqual({ kind: "sent", made: false });
       expect([...states(), ...pasts()]).toEqual([want]);
       expect([posts().length, operator.view().locked]).toEqual([1, locks]);
     });
@@ -464,7 +464,7 @@ describe("what an answer makes of a write", () => {
       const running = sendPrepared(made);
       await settle();
       operator.forget();
-      expect(await running).toEqual({ kind: "sent" });
+      expect(await running).toEqual({ kind: "sent", made: false });
       expect([pasts(), posts().length]).toEqual([["interrupted"], 1]);
     });
   });
@@ -487,7 +487,7 @@ describe("sending", () => {
     const answer = await read();
     const [one, two] = [ready(answer), ready(answer)];
     expect(one.serial).not.toBe(two.serial);
-    expect(await sendPrepared(one)).toEqual({ kind: "sent" });
+    expect(await sendPrepared(one)).toEqual({ kind: "sent", made: false });
     expect(await sendPrepared(one)).toEqual({ kind: "unsent", why: "spent" });
     expect(await sendPrepared(two)).toEqual({ kind: "unsent", why: "spent" });
     expect(prepareReject(answer, nth(answer))).toEqual({ kind: "not-offered", why: "spent" });
@@ -495,7 +495,7 @@ describe("sending", () => {
     // Dismissing the fate changes nothing of it.
     fates.dismiss(fates.live()[0]?.id ?? 0);
     expect(await sendPrepared(two)).toEqual({ kind: "unsent", why: "spent" });
-    expect(await sendPrepared(ready(await read()))).toEqual({ kind: "sent" });
+    expect(await sendPrepared(ready(await read()))).toEqual({ kind: "sent", made: false });
     expect(posts()).toHaveLength(2);
   });
 
@@ -511,7 +511,7 @@ describe("sending", () => {
     release(reply(200, REJECTED));
     await running;
     post = (call) => rejected(call.url);
-    expect(await sendPrepared(other)).toEqual({ kind: "sent" });
+    expect(await sendPrepared(other)).toEqual({ kind: "sent", made: true });
     // Of the fates that are known, the latest alone stays.
     expect(fates.live().map((fate) => [proposalOf(fate), fate.state.kind])).toEqual([["42", "done"]]);
   });
@@ -553,7 +553,7 @@ describe("sending", () => {
       if ("kind" in made) {
         throw new Error(made.why);
       }
-      expect(await seam.sendPrepared(made)).toEqual({ kind: "sent" });
+      expect(await seam.sendPrepared(made)).toEqual({ kind: "sent", made: false });
       expect(seam.fates.live().map((fate) => fate.state.kind)).toEqual(["unknown"]);
       real.operator.forget();
     } finally {

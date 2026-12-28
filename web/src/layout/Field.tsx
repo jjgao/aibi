@@ -1,7 +1,7 @@
 /**
- * `Field` and `Typed` (D428): what the person types, the one kind of text an `<input>`'s `value` is
+ * `Field`, `TextArea` and `Typed` (D428, D483): what the person types, the one kind of text an `<input>`'s `value` is
  * in the app (never a server text, which throws there, and never an address's or an operator's raw
- * text). `Field` is `Typed`'s one mint (this module's one type assertion: what the field holds is
+ * text). The two are `Typed`'s one mint (this module's one type assertion: what the field holds is
  * what the person typed); a test refuses any other module that mints one (an assertion, a type
  * predicate or an overload signature that gives a `Typed`). A `Typed` is a request's material (M5.3),
  * a string to the generated request types; it is never shown as data. What a field is filled in with is
@@ -41,6 +41,29 @@ export function Field({ children, value, onChange }: { readonly children: ReactN
       <input
         type="text"
         autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        value={value}
+        onChange={(event) => {
+          onChange(typed(event.currentTarget.value));
+        }}
+      />
+    </label>
+  );
+}
+
+/** A field that takes line breaks too, each as a line feed, whatever was typed or pasted (D483). The browser changes nothing
+ * of what is typed: it corrects no spelling and makes no letter a capital. */
+export function TextArea({ children, value, onChange }: { readonly children: ReactNode; readonly value: Typed; readonly onChange: (value: Typed) => void }): ReactElement {
+  return (
+    <label>
+      {children}
+      <textarea
+        rows={6}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
         spellCheck={false}
         value={value}
         onChange={(event) => {

@@ -6,12 +6,12 @@
  * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone and
  * gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no token
  * and no handle. What a write shows, sends and comes to stands in modules of its own (`Reject.tsx`, `Open.tsx`,
- * `Session.tsx`, `Accept.tsx`, `Edits.tsx`, `Import.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467, D474); `Fates` stands above the places, so
+ * `Session.tsx`, `Accept.tsx`, `Edits.tsx`, `Typed.tsx`, `Import.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467, D474); `Fates` stands above the places, so
  * that what became of a write is told wherever the person has gone since.
  *
  * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its queue,
  * its queue as of a release, what its open session's draft changes, a part of the list of what that draft holds,
- * one descriptor of it (D480), or what accepting a proposal into it, or an edit of one field, would change (D467, D481; the release's, the session's, the
+ * one descriptor of it (D480), a form for a text that is typed for it (D483), or what accepting a proposal into it, or an edit of one field, would change (D467, D481; the release's, the session's, the
  * proposal's, the descriptor's or the field's own node, which the seam takes and nothing else). A descriptor's place is come to
  * from the list, a queue or the draft's changes, and leads back there, read anew. Its
  * heading names it before any answer comes, by the nodes the place was opened with: the dataset's id and the
@@ -21,7 +21,8 @@
  * of them, `operator-gc.test.ts`). Nothing reads again by itself. A queue's place reads the dataset's state as
  * well, for its open session, which says whether a proposal can be accepted from it (D467); each of the two
  * shows its own outcome where it stands, and one press asks for both again, so that neither is older than the
- * last write while the other is not.
+ * last write while the other is not. The form of a typed text asks for its own read, and holds the text: every way from it, a
+ * notice's too, first asks whether to drop one that is not known to be in the draft (`Leave`).
  *
  * **What a person who does not see the page is told.** One line stands at every place (`role="status"`,
  * the same node throughout) and says in fixed words what has become of the place's reads. The focus goes
@@ -40,7 +41,7 @@
  */
 import "./operator.css";
 
-import { type ReactElement, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, type Kind, kindOf, Num, type ServerText } from "../api";
 import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, type ReleaseLabel, type ShownDescriptor, type ShownField } from "../api/reads";
@@ -57,6 +58,7 @@ import { Edit, Edited, EditRefused, type Op } from "./Edits";
 import { Fates, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
 import { Queue, type Queued } from "./Queue";
+import { Leave, TypedForm, TypedOf, type Typing } from "./Typed";
 
 /** The client's reasons for a read whose fate is unknown. */
 type Unknown = Extract<ReadOutcome<unknown>, { readonly kind: "unknown" }>["reason"];
@@ -129,11 +131,12 @@ export const WORDS = {
   acceptOf: "of",
   toQueue: "Back to the queue",
   toDataset: "This dataset",
+  nothing: "nothing is read before you ask for it.",
   beside: "Read separately from this queue; it may have changed in between:",
 } as const;
 
 /** What the standing line calls each place's own read: fixed. */
-const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", holds: "What the draft holds", descriptor: "The descriptor", accept: "What accepting the proposal would change", edit: "What the edit would change" } as const;
+const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", holds: "What the draft holds", descriptor: "The descriptor", accept: "What accepting the proposal would change", edit: "What the edit would change", typed: "The form" } as const;
 
 /** What the standing line says of a read, by what the read holds: fixed. */
 export const TOLD = {
@@ -344,6 +347,7 @@ type Place =
       readonly back: () => Place;
       readonly main: Store<ReadOutcome<ReadAnswer<"edits_preview">>>;
     }
+  | { readonly at: "typed"; readonly dataset: DatasetId; readonly name: ServerText; readonly typing: Typing; readonly shown: ShownDescriptor; readonly back: () => Place }
   | { readonly at: "accept"; readonly dataset: DatasetId; readonly name: ServerText; readonly proposal: OpenProposal; readonly main: Store<ReadOutcome<ReadAnswer<"accept_preview">>> };
 
 const toList = (): Place => ({ at: "list", main: loader(readDatasets) });
@@ -368,7 +372,8 @@ const toDescriptor = (dataset: DatasetId, name: ServerText, session: OpenSession
   back,
   main: loader(() => readDescriptor(session, listed)),
 });
-const toEdit = (dataset: DatasetId, name: ServerText, op: Op, shown: ShownDescriptor, field: ShownField, back: () => Place): Place => ({ at: "edit", dataset, name, op, shown, field, back, main: loader(() => readEdit(op, shown, field)) });
+const toEdit = (dataset: DatasetId, name: ServerText, op: Op, shown: ShownDescriptor, field: ShownField, back: () => Place): Place => ({ at: "edit", dataset, name, op, shown, field, back, main: loader(() => readEdit(op, shown, field, null)) });
+const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing, shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
 
 /** The refusals that the same request gets for good: those that say that what it was asked of is gone, and whether it was asked
@@ -393,6 +398,7 @@ export const FINAL = {
   holds: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
   descriptor: { gone: ["CONFLICT", "NO_SESSION", "NOT_FOUND"], fixed: true },
   edit: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
+  typed: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
   accept: { gone: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"], fixed: true },
 } as const satisfies Readonly<Record<Place["at"], Final>>;
 
@@ -413,6 +419,8 @@ function anew(place: Place): Place {
       return toDescriptor(place.dataset, place.name, place.session, place.listed, place.back);
     case "edit":
       return toEdit(place.dataset, place.name, place.op, place.shown, place.field, place.back);
+    case "typed":
+      return place;
     case "accept":
       return toAccept(place.dataset, place.name, place.proposal);
   }
@@ -430,8 +438,22 @@ interface Reading {
 /** The screens. */
 export function Curation(): ReactElement {
   const [{ place, main, beside, taken }, setReading] = useState((): Reading => ({ place: toList(), main: 0, beside: 1, taken: false }));
-  const go = (to: Place): void => {
+  // Whether the form of the place holds a typed text that is not known to be in a draft, and where the person was going when
+  // they were asked about it (D483); how often they stayed, by which the heading takes the focus again.
+  const [unsent, setUnsent] = useState(false);
+  const [leaving, setLeaving] = useState<Place | null>(null);
+  const [stays, setStays] = useState(0);
+  const move = (to: Place): void => {
+    setUnsent(false);
+    setLeaving(null);
     setReading(({ beside: last }) => ({ place: to, main: last + 1, beside: last + 2, taken: true }));
+  };
+  const go = (to: Place): void => {
+    if (unsent) {
+      setLeaving(to);
+    } else {
+      move(to);
+    }
   };
   const again = (): void => {
     go(anew(place));
@@ -463,8 +485,19 @@ export function Curation(): ReactElement {
           go(what === "queue" ? toQueue(dataset, name, null) : toDataset(dataset, name));
         }}
       />
+      {leaving === null || !unsent ? null : (
+        <Leave
+          onLeave={() => {
+            move(leaving);
+          }}
+          onStay={() => {
+            setLeaving(null);
+            setStays((before) => before + 1);
+          }}
+        />
+      )}
       <p className="told" role="status">
-        {TITLES[place.at]}: <Told key={keyOf(main)} store={place.main} />
+        {TITLES[place.at]}: {place.at === "typed" ? WORDS.nothing : <Told key={keyOf(main)} store={place.main} />}
         {place.at === "queue" ? (
           <>
             {" "}
@@ -639,6 +672,9 @@ export function Curation(): ReactElement {
                 onEdit={(op, field) => {
                   go(toEdit(place.dataset, place.name, op, shown, field, () => anew(place)));
                 }}
+                onType={(typing) => {
+                  go(toTyped(place.dataset, place.name, typing, shown, () => anew(place)));
+                }}
               />
             )}
             onAgain={again}
@@ -686,6 +722,49 @@ export function Curation(): ReactElement {
             onAgain={again}
             beside={(status) => <EditRefused busy={status === 503} />}
             of={of}
+          />
+        </section>
+      ) : place.at === "typed" ? (
+        <section className="curation" aria-label="a text that you type for the draft">
+          <div className="head">
+            <p>
+              {all}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              >
+                {WORDS.toDataset}
+              </button>{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(place.back());
+                }}
+              >
+                {WORDS.toDescriptor}
+              </button>
+            </p>
+            <Fragment key={keyOf(stays)}>
+              <Heading key={keyOf(main)} level={2} taken={taken}>
+                <TypedOf typing={place.typing} descriptor={place.shown.descriptor} dataset={place.name} />
+              </Heading>
+            </Fragment>
+          </div>
+          <TypedForm
+            key={keyOf(main)}
+            shown={place.shown}
+            typing={place.typing}
+            read={(store, show, onAgain) => (
+              <>
+                <p className="told" role="status">
+                  {TITLES.edit}: <Told store={store} />
+                </p>
+                <Read store={store} show={show} onAgain={onAgain} beside={(status) => <EditRefused busy={status === 503} />} of={of} />
+              </>
+            )}
+            onUnsent={setUnsent}
           />
         </section>
       ) : place.at === "accept" ? (

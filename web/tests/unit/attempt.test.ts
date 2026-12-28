@@ -129,7 +129,7 @@ const state = async (client: Curator): Promise<JsonOut> => pick(await client.dat
 /** What confirming the label of the draft's one descriptor would change. */
 async function previewEdit(client: Curator): Promise<Outcome> {
   const shown = await descriptor(client);
-  return client.previewEdit("confirm", pick(shown), pick(shown, "fields", 0));
+  return client.previewEdit("confirm", pick(shown), pick(shown, "fields", 0), null);
 }
 
 async function descriptor(client: Curator): Promise<Outcome> {

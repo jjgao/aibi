@@ -257,7 +257,7 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       const shown = await sitesOf(loaded);
       sent = [];
       const field = ((shown as ShownDescriptor | undefined)?.fields ?? []).find(({ pointer }) => loaded.box.readText(pointer) === "/definition");
-      return loaded.reads.readEdit("confirm", shown, field as ShownDescriptor["fields"][number]);
+      return loaded.reads.readEdit("confirm", shown, field as ShownDescriptor["fields"][number], null);
     },
   },
 };
@@ -709,7 +709,7 @@ describe("what a draft holds is asked by the list's own nodes alone (D480, D471)
       [PART, () => loaded.reads.readDescriptors(session, null)],
       [DESCRIPTOR, () => loaded.reads.readDescriptor(session, listed)],
       [PREVIEW, () => loaded.reads.readPreview(proposal)],
-      [EDIT, () => loaded.reads.readEdit("confirm", shown, field)],
+      [EDIT, () => loaded.reads.readEdit("confirm", shown, field, null)],
     ] as const;
     for (const [body, read] of reads) {
       expect(body).toContain('"session":2,');

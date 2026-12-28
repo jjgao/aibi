@@ -320,7 +320,7 @@ export async function readThePreview(queue?: Queue): Promise<Preview> {
 /** What confirming or removing a field of a descriptor would change, in the session the page holds: the descriptor's
  * first field, where none is given. */
 export async function readTheEdit(op: "confirm" | "remove", shown: Shown, field: ShownField | undefined = shown.fields[0]): Promise<EditPreview> {
-  const outcome = field === undefined ? null : await readEdit(op, shown, field);
+  const outcome = field === undefined ? null : await readEdit(op, shown, field, null);
   if (outcome?.kind !== "ok") {
     throw new Error(`no preview: ${JSON.stringify(outcome)}`);
   }

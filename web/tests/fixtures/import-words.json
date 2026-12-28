@@ -1,7 +1,7 @@
 {
   "dataset": {
-    "/label": {"confirm": {"imported": ["import-replaces", "import-label"], "own": ["import-keeps"]}},
-    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/label": {"confirm": {"imported": ["import-replaces", "import-label"], "own": ["import-keeps"]}, "set": {"imported": ["import-typed", "import-label"], "own": ["import-keeps"]}},
+    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}, "set": {"imported": ["import-typed"], "own": ["import-keeps"]}},
     "/fields/name": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
     "/fields/description": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
     "/fields/domain_tags": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
@@ -15,8 +15,8 @@
     "/extensions/giving/part": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}}
   },
   "table": {
-    "/label": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
-    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/label": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "set": {"imported": ["import-typed"], "own": ["import-keeps"]}},
+    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}, "set": {"imported": ["import-typed"], "own": ["import-keeps"]}},
     "/fields/grain": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
     "/fields/role": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
     "/fields/primary_key": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
@@ -27,8 +27,8 @@
     "/extensions/giving/part": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}}
   },
   "column": {
-    "/label": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
-    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}},
+    "/label": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "set": {"imported": ["import-typed"], "own": ["import-keeps"]}},
+    "/definition": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}, "remove": {"imported": ["import-returns"], "own": ["import-gives"]}, "set": {"imported": ["import-typed"], "own": ["import-keeps"]}},
     "/fields/datatype": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
     "/fields/units": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},
     "/fields/range": {"confirm": {"imported": ["import-replaces"], "own": ["import-keeps"]}},

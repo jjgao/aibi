@@ -1016,18 +1016,23 @@ describe("who imports the operator client and its internals", () => {
   });
 });
 
-describe("an edit is asked about and sent by nodes alone, and is a confirmation or a removal, at compile time (D423, D481)", () => {
+describe("an edit is asked about and sent by nodes alone, and is a confirmation, a removal or a typed text of two fields, at compile time (D423, D481, D483)", () => {
   const HEAD = "import type { JsonOut } from '../api/json';\nimport { operator } from '../api/operator';\ndeclare const node: JsonOut;\n";
   const CASES: readonly (readonly [string, string, readonly number[]])[] = [
-    ["a confirmation asked about, of a descriptor and its field", "operator.previewEdit('confirm', node, node)", []],
-    ["a removal asked about", "operator.previewEdit('remove', node, node)", []],
+    ["a confirmation asked about, of a descriptor and its field", "operator.previewEdit('confirm', node, node, null)", []],
+    ["a removal asked about", "operator.previewEdit('remove', node, node, null)", []],
     ["a change by what one would change", "operator.change(node)", []],
-    ["a field set, asked about", "operator.previewEdit('set', node, node)", [2345]],
-    ["a whole descriptor put, asked about", "operator.previewEdit('put', node, node)", [2345]],
-    ["a descriptor removed, asked about", "operator.previewEdit('remove_descriptor', node, node)", [2345]],
-    ["an accept, asked about beside its own preview", "operator.previewEdit('accept', node, node)", [2345]],
-    ["a number for the field", "operator.previewEdit('remove', node, 1)", [2345]],
-    ["evidence beside the field", "operator.previewEdit('confirm', node, node, 'seen')", [2554]],
+    ["a field set, asked about", "operator.previewEdit('set', node, node, null)", [2345]],
+    ["a whole descriptor put, asked about", "operator.previewEdit('put', node, node, null)", [2345]],
+    ["a descriptor removed, asked about", "operator.previewEdit('remove_descriptor', node, node, null)", [2345]],
+    ["an accept, asked about beside its own preview", "operator.previewEdit('accept', node, node, null)", [2345]],
+    ["a number for the field", "operator.previewEdit('remove', node, 1, null)", [2345]],
+    ["evidence for the field, as a person typed it (D483)", "operator.previewEdit('confirm', node, node, 'seen')", []],
+    ["an edit that does not say whether there is evidence", "operator.previewEdit('confirm', node, node)", [2554]],
+    ["evidence that is a node", "operator.previewEdit('confirm', node, node, { said: node })", [2345]],
+    ["a text for the label, and one for the definition with evidence", "[operator.previewText('/label', node, 'Pears', null), operator.previewText('/definition', node, 'Pears', 'seen')]", []],
+    ["a text for another field", "operator.previewText('/units', node, 'cm', null)", [2345]],
+    ["a value that is no text", "operator.previewText('/label', node, 1, null)", [2345]],
     ["a change of a dataset by a list of edits", "operator.change('d', [{ op: 'remove', descriptor: 't', pointer: '/label' }])", [2554]],
     ["a change by a number", "operator.change(1)", [2345]],
   ];

@@ -18,14 +18,14 @@
  * A fate is a group named by its heading, which is its legend. The heading takes the focus as the write
  * goes out, and its one line (`role="status"`, the same node throughout) says each change after it.
  */
-import { type ReactElement, useState, useSyncExternalStore } from "react";
+import { type ReactElement, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
-import { type Fate, type FateState, fates, type Phase } from "../api/writes";
+import { type Fate, type FateState, fates, keepsTyped, type Phase } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
-import { Heading, Line } from "./Focus";
+import { Heading, Line, Present } from "./Focus";
 import { Imported } from "./Import";
 import { Released } from "./Released";
 
@@ -74,6 +74,16 @@ export const TOLD = {
     "not-made": "The confirmation was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and confirm the field from there.",
     unknown:
       "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (aibi show). If it says there that you stated the field, and at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it. Another session can be open there: this notice is no reason to take that one over.",
+  },
+  set: {
+    out: "The change is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this change yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the change then, and the dataset has to be read again after unlocking.",
+    done: "The draft holds the text you typed now, as stated by you. What is published does not change before the session is published.",
+    refused: "The server refused this change, so it was not made and the draft is as it was. This page still holds the session. To try again, send it again from the form if it still stands below, or read the descriptor again and type it there.",
+    gone: "The server refused this change, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made": "The change was not made: the server refused this page's request before it did anything. To try again, send it again from the form if it still stands below, or read the descriptor again and type it there.",
+    unknown:
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this change can no longer be made. Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that. Look at the latest release then (aibi show). If the field has your text there, stated by you at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it. Another session can be open there: this notice is no reason to take that one over.",
   },
   remove: {
     out: "The removal is being sent. Nothing is known of it yet.",
@@ -167,7 +177,7 @@ export const WORDS = {
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -317,6 +327,23 @@ export function useUnlisted(): "sending" | "list" | null {
   const [asked] = useState(ended);
   return out ? "sending" : ended !== asked ? "list" : null;
 }
+
+/** A form for what a person types (D483), which `holds` a text that is not known to be in a draft: the seam is told so while
+ * the form is in the page. */
+export function Keeps({ holds, children }: { readonly holds: boolean; readonly children: ReactNode }): ReactElement {
+  return (
+    <Present
+      onPresent={(present) => {
+        keepsTyped(present && holds);
+      }}
+    >
+      {children}
+    </Present>
+  );
+}
+
+/** Whether a write is out. */
+export const useSending = (): boolean => useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.state.kind === "out"));
 
 /** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */
 export function useHeld(shown: Showing | null): boolean {

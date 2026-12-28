@@ -24,8 +24,11 @@ import { Way } from "./Ways";
 /** What is done to a field. */
 export type Op = "confirm" | "remove";
 
+/** What an edit that is asked about does, a text that was typed too (`Typed.tsx`, D483). */
+type Any = Op | "set";
+
 /** The fixed words. */
-export const WORDS = { confirm: "Confirm", remove: "Remove", of: "of", in: "in the draft of the dataset" } as const;
+export const WORDS = { confirm: "Confirm", remove: "Remove", set: "Change", of: "of", in: "in the draft of the dataset" } as const;
 
 /** Why the edit is not offered: fixed. */
 export const NO_EDIT = {
@@ -35,13 +38,13 @@ export const NO_EDIT = {
   node: "Not offered: this is not an answer that this page can send back. Go back to the descriptor, and choose the field there.",
   behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended, or one is out, and the draft can have changed since. Go back to the descriptor.",
   "not-held": "Not offered: this page does not hold the session this was worked out for, at that draft. Read the dataset again.",
-} as const satisfies Readonly<Record<NotOffered<Op>["why"], string>>;
+} as const satisfies Readonly<Record<NotOffered<Any>["why"], string>>;
 
 /** What is said beside a refusal of the server's to work out what an edit would change: fixed. */
 export const REFUSED = { busy: ACCEPT.busy, no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on." } as const;
 
 /** What an edit is of: the field, the descriptor and the dataset. */
-export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Op; readonly pointer: ServerText; readonly descriptor: ServerText; readonly dataset: ServerText }): ReactElement {
+export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Any; readonly pointer: ServerText; readonly descriptor: ServerText; readonly dataset: ServerText }): ReactElement {
   return (
     <>
       {WORDS[op]} <Lined value={pointer} whole /> {WORDS.of} <Lined value={descriptor} whole /> {WORDS.in} <Lined value={dataset} whole />
@@ -50,7 +53,7 @@ export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Op; 
 }
 
 /** Why the edit is not offered, and the way to it where this page has none. */
-function None({ why, session }: { readonly why: NotOffered<Op>["why"]; readonly session: ServerNumber }): ReactElement {
+function None({ why, session }: { readonly why: NotOffered<Any>["why"]; readonly session: ServerNumber }): ReactElement {
   return (
     <>
       <p className="state">{NO_EDIT[why]}</p>
@@ -59,10 +62,11 @@ function None({ why, session }: { readonly why: NotOffered<Op>["why"]; readonly 
   );
 }
 
-/** What an edit would change, whole, and its button; or why it is not offered. `onCancel` goes back to the descriptor. */
-export function Edit({ preview, onCancel }: { readonly preview: Parameters<typeof prepareEdit>[0]; readonly onCancel: () => void }): ReactElement {
+/** What an edit would change, whole, and its button; or why it is not offered. `onCancel` goes back to the descriptor, or to
+ * the form of what was typed, which is told once the write has ended whether it was made (`onSent`, D483). */
+export function Edit({ preview, onCancel, onSent }: { readonly preview: Parameters<typeof prepareEdit>[0]; readonly onCancel: () => void; readonly onSent?: (made: boolean) => void }): ReactElement {
   const behind = useBehind(preview);
-  const [asked] = useState<Prepared | NotOffered<Op>>(() => prepareEdit(preview));
+  const [asked] = useState<Prepared | NotOffered<Any>>(() => prepareEdit(preview));
   const [sent, setSent] = useState(false);
   if (!("groups" in asked)) {
     return <None why={asked.why} session={preview.session} />;
@@ -75,14 +79,15 @@ export function Edit({ preview, onCancel }: { readonly preview: Parameters<typeo
     <fieldset className="asking">
       <legend>
         <Heading level={3} taken={false}>
-          {field === null || (operation !== "confirm" && operation !== "remove") ? null : <Edited op={operation} pointer={field.pointer} descriptor={field.descriptor} dataset={dataset} />}?
+          {field === null || (operation !== "confirm" && operation !== "remove" && operation !== "set") ? null : <Edited op={operation} pointer={field.pointer} descriptor={field.descriptor} dataset={dataset} />}?
         </Heading>
       </legend>
       <Sure
         prepared={asked}
-        onClose={(gone) => {
+        onClose={(gone, made) => {
           if (gone) {
             setSent(true);
+            onSent?.(made);
           } else {
             onCancel();
           }

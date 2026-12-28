@@ -1116,9 +1116,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87f",
     basis: "derived",
-    must: "A label or a definition that a person types, and the evidence a person gives, are shown before they are sent as every other change of the draft is, with the text as it would be kept and the value it replaces, uncut (derived from §12.3's draft and D462's rule of every write).",
+    must: "A label or a definition that a person types, and the evidence a person gives for it or for a confirmation, are shown before they are sent as every other change of the draft is, with the text as the server read it, beside the value it replaces, uncut. The form says who will see the text and under what name; what its exact form does not tell, that it begins or ends with a blank, is nothing but blanks, or spells what the page writes for a character it does not draw, is said in words; and nothing is trimmed, changed or refused without a word. A typed text that is not known to be in the draft is dropped only after a person was asked, or by a lock, which says that it is gone (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§5.1", "§12.3", "D415", "D423", "D462", "D464", "D481"],
+    spec: ["§5.1", "§12.3", "A6", "D312", "D415", "D423", "D462", "D464", "D481", "D483"],
     owner: "M5.5-act-b4t",
     module: "src/operator/Typed.tsx",
     test: "tests/unit/typed-edits.test.tsx",

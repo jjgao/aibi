@@ -1,8 +1,9 @@
-"""What the browser says that a re-import does to a field that was confirmed or removed (D481), held
-to real re-imports.
+"""What the browser says that a re-import does to a field that was confirmed or removed (D481), or
+to a label or a definition that was typed (D483), held to real re-imports.
 
 ``web/tests/fixtures/import-words.json`` has, for each kind of descriptor whose fields the page
-edits and each field of it, which sentences the page shows of a confirmation and of a removal:
+edits and each field of it, which sentences the page shows of a confirmation, of a removal and of a
+text that is typed:
 where an import gave the field a value (``imported``) and where none did (``own``). The page's own
 test (``edit-writes.test.ts``) holds the page to it. Here each field is imported, set where no
 import gave it, confirmed or removed in a session, and published; then the dataset is imported
@@ -84,6 +85,13 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
     # gives a value puts that in, confirmed by nobody, and publishes it at once."
     "import-gives": {
         "the same": "the source's value",
+        "another": "the source's value",
+        "none": "nothing",
+    },
+    # "A re-import keeps this text as long as its source gives here what the last import gave. If it
+    # gives another value, that may replace this text; if it gives none, this text may be removed."
+    "import-typed": {
+        "the same": "the confirmed value",
         "another": "the source's value",
         "none": "nothing",
     },
@@ -395,6 +403,51 @@ def test_a_re_import_does_what_the_page_says_of_it(
         found, status = stands(world, *cell)
         assert found == wanted, (*cell, word, status)
         assert (status == "asserted") is (found == "the confirmed value"), cell
+
+
+@pytest.mark.parametrize("gives", ROWS)
+@pytest.mark.parametrize("had", ["imported", "own", "removed"])
+def test_a_re_import_does_to_a_typed_text_what_the_page_says_of_it(
+    world: World, had: str, gives: Gives
+) -> None:
+    """A label and a definition of each kind, typed over what an import gave, where none gave one,
+    and over a removal of what an import gave, which the text then takes the place of."""
+    said = "own" if had == "own" else "imported"
+    cells = [cell for cell in _cells("set", said) if not (had == "removed" and cell[1] == "/label")]
+    assert len(cells) == (6 if had == "imported" else 3)
+    first = {cell: VALUES[cell][1] for cell in VALUES if had != "own" or cell[1] in ALWAYS}
+    world.publish("orchard", files(24), registry=registry(first), pack="giving")
+    if had == "removed":
+        of = [{"descriptor": VALUES[cell][0], "pointer": cell[1]} for cell in cells]
+        curate(world, registry(first), [{"op": "remove", **one} for one in of])
+    typed = {cell: f"Typed at {cell[0]}{cell[1]}" for cell in cells}
+    edits: list[Json] = [
+        {
+            "op": "set",
+            "descriptor": VALUES[cell][0],
+            "pointer": cell[1],
+            "value": value,
+            "evidence": "Seen",
+        }
+        for cell, value in typed.items()
+    ]
+    curate(world, registry(first), edits)
+    place = 1 if gives == "the same" else 2
+    given = {cell: VALUES[cell][place] for cell in VALUES if gives != "none" or cell[1] in ALWAYS}
+    gone = GivesUp(disclosure=True) if gives == "none" and HIDES in first else None
+    reimport(world, given, ROWS[gives], gone)
+    manifest = world.store.resolve("orchard").manifest
+    kept = {one.id: one for one in world.store.descriptors(manifest)}
+    for cell in cells:
+        [word] = [one for one in SAID[cell[0]][cell[1]]["set"][said] if one != "import-label"]
+        wanted = AFTER[word]["another" if gives == "none" and cell[1] in ALWAYS else gives]
+        found = kept[VALUES[cell][0]]
+        value = getattr(found, cell[1][1:])
+        entry = found.curation.get(cell[1])
+        mine = entry is not None and (entry.by, entry.evidence) == (ADA, "Seen")
+        texts = {"the confirmed value": typed[cell], "nothing": None}
+        assert value == texts.get(wanted, VALUES[cell][place]), (*cell, word)
+        assert mine is (wanted == "the confirmed value"), cell
 
 
 def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world: World) -> None:

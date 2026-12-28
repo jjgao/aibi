@@ -424,7 +424,7 @@ describe("what is sent", () => {
     const { listing } = await holding();
     const made = offered(prepareDiscard(listing));
     given.discard = () => reply(200, ENDED);
-    await expect(sendPrepared(made)).resolves.toEqual({ kind: "sent" });
+    await expect(sendPrepared(made)).resolves.toEqual({ kind: "sent", made: true });
     const sent = calls.filter(({ body }) => body !== null);
     expect(sent.map(({ url, body }) => [url, JSON.parse(body ?? "")] as const)).toEqual([
       ["/operator/datasets/orchard/session/take-over", { session: 3, expected: SESSION.draft }],

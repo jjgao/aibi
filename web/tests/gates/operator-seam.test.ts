@@ -48,7 +48,10 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readDescriptors: '(session: OpenSession, before: HeldList | null): Promise<ReadOutcome<ReadAnswer<"session_descriptors">>>',
   readDescriptor: '(session: OpenSession, listed: NamedDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
   readPreview: '(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>>',
-  readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  readText: '(pointer: TypedPointer, shown: ShownDescriptor, text: string, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  refusesText: "no function this module declares",
+  heldAt: "no function this module declares",
   REMOVABLE: "no function this module declares",
   editOf: "no function this module declares",
   editsOf: "({ kind }: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean }",
@@ -56,8 +59,11 @@ const EXPORTS: Readonly<Record<string, string>> = {
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's members the seam may call: the nine reads (D462, D465, D467, D480, D481). */
-const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt"];
+/** The client's reads: ten (D462, D465, D467, D480, D481, D483). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "queue", "queueAt"];
+
+/** The client's members the seam may call: the reads, and why a typed text is not sent (D483). */
+const ASKING = [...READING, "refusesText"].sort();
 
 /** The client's members the shell may call: to unlock and to forget, and to know which (D462). */
 const SHELL_CALLS = ["forget", "subscribe", "unlock", "view"];
@@ -155,9 +161,9 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
   });
 
   it("names the client only to call one of its nine reads, each once", () => {
-    const { wrong, calls } = uses(real, READS, READING);
+    const { wrong, calls } = uses(real, READS, ASKING);
     expect(wrong).toEqual([]);
-    expect(calls.sort()).toEqual(READING);
+    expect(calls.sort()).toEqual(ASKING);
   });
 
   /** What a lazy hand might add to the seam, each a way to the client's writes; `exports` and `uses`
@@ -186,7 +192,7 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
   it.each(ADDED)("sees %s", (_case, added, seen) => {
     const checked = check({ [READS]: `${READS_TEXT}\n${added}` });
     expect(JSON.stringify(exportsOf(checked, READS)) !== JSON.stringify(exportsOf(real, READS))).toBe(seen.exports);
-    expect(uses(checked, READS, READING).wrong.length > 0).toBe(seen.uses);
+    expect(uses(checked, READS, ASKING).wrong.length > 0).toBe(seen.uses);
   });
 
   it.each([
@@ -234,7 +240,8 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   changesNothing: "no function this module declares",
   prepareAccept: '(preview: Preview): Prepared | NotOffered<"accept">',
   prepareDiscard: '(listing: Listing): Prepared | NotOffered<"discard">',
-  prepareEdit: '(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove">',
+  prepareEdit: '(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove" | "set">',
+  keepsTyped: "(now: boolean): void",
   prepareImport: '({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset">',
   prepareOpen: '(state: State): Prepared | NotOffered<"open">',
   preparePublish: '(listing: Listing): Prepared | NotOffered<"publish">',
@@ -257,8 +264,8 @@ const WAITING: Readonly<Record<string, string>> = {
 };
 
 /** The client's members that neither read from nor write to a release: the shell's, the harness's; the
- * name a write is recorded as; why a chosen file can not be imported (D473); and what the client knows of an answer (D465). */
-const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "subscribe", "unlock", "view"];
+ * name a write is recorded as; why a chosen file can not be imported (D473), and why a typed text is not sent (D483); and what the client knows of an answer (D465). */
+const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "refusesText", "subscribe", "unlock", "view"];
 
 describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D465, D467, D473, D479, D481)", () => {
   const WRITES = "src/api/writes.ts";
@@ -335,8 +342,8 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
       ["LeftOut", "Released", "Skipped", "WORDS"],
       ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],
       ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
-      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "OWN", "TITLES", "TOLD", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useUnlisted"],
-      ["EARLY", "LockedFates", "TOLD", "WITHDRAWN", "WORDS"],
+      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "Keeps", "OWN", "TITLES", "TOLD", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useSending", "useUnlisted"],
+      ["DROPPED", "EARLY", "LockedFates", "TOLD", "WITHDRAWN", "WORDS"],
     ]);
   });
 });
