@@ -352,7 +352,8 @@ test("the confirmations of a field and of its removal, and what became of one, s
   const preview = parsed(hostile("edits_preview", LONG.slice(0, 40))) as { readonly changes: readonly Readonly<Record<string, unknown>>[] };
   await page.route(`${origin}${session}/preview`, (route) => {
     const { edits } = route.request().postDataJSON() as { readonly edits: readonly unknown[] };
-    const changes = preview.changes.map((change) => ({ ...change, too_large: undefined }));
+    // One text long enough for a box that scrolls.
+    const changes = [...preview.changes, { ...preview.changes[0], before: stated }].map((change) => ({ ...change, too_large: undefined }));
     return route.fulfill(
       answers({ ...preview, dataset: "queued", session: 1, draft: digest, state: digest, edits_content: digest, edits, changes, report_may_change: true, other_may_change: true, no_longer_accepted: [2], accepted_again: [3] }),
     );

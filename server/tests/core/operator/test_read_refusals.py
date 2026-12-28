@@ -2,11 +2,18 @@
 table of those that the same request gets for good (``FINAL``, ``web/src/operator/Curation.tsx``).
 
 ``web/tests/fixtures/read-refusals.json`` gives them by the read, each with its status, as the
-server's own code has them: every code named by a function that the route's handler can reach
-(``reached``), with the status ``errors.status_of`` gives it, and those of the request's protection,
-which answer any route. The search follows each name to whatever function of the server's has it, so
-it finds too many and leaves none out; ``curation.test.tsx`` marks each as for good or passing. The
-file is written again with ``AIBI_WRITE_WEB_FIXTURES=1``.
+server's own code has them: every code that a function the route's handler can reach (``reached``)
+names, itself or in a module's constant, with the status ``errors.status_of`` gives it, and those of
+the request's protection, which answer any route. The search follows each name to whatever function
+of the server's has it, to what a class that is named runs when it is made or entered and left by a
+``with``, and to what a decorator or a wrapper of the suite's holds, so it finds more than a request
+can meet. ``curation.test.tsx`` marks each as for good or passing. The file is written again with
+``AIBI_WRITE_WEB_FIXTURES=1``.
+
+**What it does not see** is a refusal whose code no name in those functions leads to: one built
+while the request runs (``RefusalCode(value)``, a pack's own code), one raised by a method that
+Python calls under no name the code writes (``__getitem__``, ``__iter__``, ``__eq__``, a pydantic
+validator), or by an implementation whose class none of those functions names.
 
 **What is for good is so here too:** each of the refusals that end a place's read is met on a real
 server, asked for a second time after other work was done there, and is the same.
@@ -16,6 +23,7 @@ import json
 import os
 import types
 from collections.abc import Iterable, Iterator, Mapping
+from enum import Enum
 from functools import partial
 from pathlib import Path
 from typing import Any, TypeGuard, cast
@@ -63,15 +71,43 @@ def callable_here(value: object) -> TypeGuard[types.FunctionType]:
     return isinstance(value, types.FunctionType)
 
 
+RUN_UNNAMED = ("__new__", "__init__", "__post_init__", "__enter__", "__exit__")
+"""What a class that is named runs under no name of its own."""
+
+
+def constants(value: object, depth: int = 0) -> Iterator[str]:
+    """The codes that a value holds: itself, or what a tuple, a set or a mapping's values do."""
+    if isinstance(value, str):
+        # An enum's member of another vocabulary, a caveat's say, is no refusal's code.
+        if value in CODES and (not isinstance(value, Enum) or isinstance(value, RefusalCode)):
+            yield str(value)
+    elif depth < 3 and isinstance(value, (Mapping, tuple, list, set, frozenset)):
+        inner = value.values() if isinstance(value, Mapping) else value
+        for one in cast(Iterable[object], inner):
+            yield from constants(one, depth + 1)
+
+
 def reached(*roots: types.FunctionType, db: type) -> set[tuple[int, str]]:
     """The refusals named by the functions of the server's that these can call."""
     found: set[tuple[int, str]] = set()
-    pending, seen = list(roots), set[types.CodeType]()
+    # By function, not by its code: every wrapper that one decorator makes has the same.
+    pending, seen = list(roots), set[types.FunctionType]()
     while pending:
         function = pending.pop()
-        if function.__code__ in seen or not function.__module__.startswith("aibi."):
+        if function in seen:
             continue
-        seen.add(function.__code__)
+        seen.add(function)
+        if not function.__module__.startswith("aibi."):
+            # A wrapper put over one of the server's, as the suite's watch on a pin's release is:
+            # what it holds.
+            held = (cell.cell_contents for cell in function.__closure__ or ())
+            pending += [
+                one for one in held if callable_here(one) and one.__module__.startswith("aibi.")
+            ]
+            continue
+        wrapped = getattr(function, "__wrapped__", None)
+        if callable_here(wrapped):
+            pending.append(wrapped)
         names = {
             name
             for code in codes_in(function.__code__)
@@ -80,12 +116,6 @@ def reached(*roots: types.FunctionType, db: type) -> set[tuple[int, str]]:
         given = {name: function.__globals__[name] for name in names if name in function.__globals__}
         cells = zip(function.__code__.co_freevars, function.__closure__ or (), strict=True)
         given |= {name: cell.cell_contents for name, cell in cells}
-        for name in names & CODES:
-            found.add((status(name), name))
-            if name == "LIMIT_EXCEEDED":
-                # The limit that a refusal names decides its status: any that the module knows.
-                known = {each for each in function.__globals__.values() if isinstance(each, str)}
-                found |= {(status(name, limit), name) for limit in known & LIMITS}
         # What an attribute's name can be of: a module, or a class or an instance of one that is
         # named. Those of the function's module too, one of which it may be given.
         owners: list[Any] = [
@@ -99,11 +129,27 @@ def reached(*roots: types.FunctionType, db: type) -> set[tuple[int, str]]:
             *given.values(),
             *(vars(owner).get(name) for owner in owners for name in names),
         ]
+        codes = names & CODES
+        for each in candidates:
+            codes |= set(constants(each))
+        for name in codes:
+            found.add((status(name), name))
+            if name == "LIMIT_EXCEEDED":
+                # The limit that a refusal names decides its status: any that the module knows.
+                known = {each for each in function.__globals__.values() if isinstance(each, str)}
+                found |= {(status(name, limit), name) for limit in known & LIMITS}
         for each in candidates:
             each = getattr(each, "__func__", each)
             each = each.fget if isinstance(each, property) else each
             if isinstance(each, types.FunctionType):
                 pending.append(each)
+            elif isinstance(each, type):
+                made = (vars(one).get(name) for one in each.__mro__ for name in RUN_UNNAMED)
+                pending += [
+                    one
+                    for one in (getattr(method, "__func__", method) for method in made)
+                    if callable_here(one)
+                ]
             elif isinstance(each, partial):
                 pending += [one for one in (each.func, *each.args) if callable_here(one)]
             elif isinstance(each, (Mapping, tuple, frozenset)):
