@@ -296,8 +296,8 @@ def ran(
         else hashlib.sha256(repr([one.accounting for one in found]).encode()).hexdigest()
     )
     assert made, "no compiler was made"
-    assert peaks, "no worker was seen"
-    return Ran(answer, wall, max(peaks.values()), all(one.admitted == {KIDS} for one in made))
+    [peak] = peaks.values()  # one worker, whose memory it is
+    return Ran(answer, wall, peak, all(one.admitted == {KIDS} for one in made))
 
 
 def test_a_childs_peak_is_its_own_programs() -> None:
@@ -324,17 +324,23 @@ def test_a_childs_peak_is_its_own_programs() -> None:
     with watched() as peaks:
         child = os.fork()
         if child == 0:
-            os.read(go, 1)
-            os.execv(sys.executable, [sys.executable, "-c", program, str(go), str(says)])
+            try:
+                os.read(go, 1)
+                os.execv(sys.executable, [sys.executable, "-c", program, str(go), str(says)])
+            finally:  # the program did not start: this copy of the tests never goes on
+                os._exit(1)
+        os.close(says)  # so that a child that ends early ends the read below
         try:
             assert seen(child, len(ballast) // MIB, 1 << 20), "the copy was not looked at"
             os.write(told, b"x")
-            os.read(freed, 1)  # what the program held is freed: its peak is over
+            assert os.read(freed, 1) == b"x", "the program ended early"
+            # What the program held is freed: its peak is over, and a look now still has it.
+            assert 120 * MIB <= _children_peaks()[child] < 200 * MIB
             assert seen(child, 120, 200), (peaks[child] / MIB, "MiB")
         finally:
             os.write(told, b"xx")
             os.waitpid(child, 0)
-            for end in (go, told, freed, says):
+            for end in (go, told, freed):
                 os.close(end)
 
 
