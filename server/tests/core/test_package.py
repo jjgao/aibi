@@ -446,7 +446,7 @@ def test_every_core_test_runs_in_exactly_one_shard() -> None:
     assert not [directory for directory in core.glob("test_*") if directory.is_dir()]
 
 
-CORE_LAST = "            tests: tests/core/catalog tests/core/api tests/core/store\n"
+CORE_LAST = "            tests: tests/core/api tests/core/store\n"
 CORE_FIRST = (
     "      matrix:\n        include:\n          - shard: 1\n            tests: tests/core/analyses"
 )
@@ -457,8 +457,8 @@ CORE_MUTANTS = {
         "the matrix has keys beyond its shards",
     ),
     "a shard numbered again": (
+        "          - shard: 5\n" + CORE_LAST,
         "          - shard: 4\n" + CORE_LAST,
-        "          - shard: 3\n" + CORE_LAST,
         "the shards are not numbered 1 to n",
     ),
     "the shards cancel each other": (
@@ -468,7 +468,7 @@ CORE_MUTANTS = {
     ),
     "an empty shard, which would run pytest's own testpaths": (
         CORE_LAST,
-        CORE_LAST + '          - shard: 5\n            tests: ""\n',
+        CORE_LAST + '          - shard: 6\n            tests: ""\n',
         "a shard has no tests",
     ),
 }
