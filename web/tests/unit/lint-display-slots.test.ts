@@ -57,8 +57,8 @@ const RECLASSED = [
   "X-ctx/X3", "J-jsx/J11", "A-lazy/A1", "A-lazy/A2", "A-lazy/A2b", "A-lazy/A3", "A-lazy/A4", "A-lazy/A5", "A-lazy/A6", "A-lazy/A7", "A-lazy/A8", "A-lazy/A9", "A-lazy-fn/Z10b", "Q-ctx/Q1", "Q-ctx/Q2", "C-tags/C3", "C-tags/C4",
 ];
 
-/** Everything the test reads, computed at collection: building the checker's programs and reading the corpus is the slow part, and a test has 5 s (the unit project's
- * default) while the other tests of the project run beside it. */
+/** Everything the test reads, computed at collection: building the checker's programs and reading the corpus is the slow part, and a test has 20 s (the unit project's
+ * limit) while the other tests of the project run beside it. */
 const FACTS = (() => {
   const kit = kitOf();
   const types = typesOf();

@@ -2,14 +2,10 @@
  * The charts' words (D435; D427's R31a; §8.5, A3): a result that carries charts says none is drawn
  * here, one with none says it has none; no member of a chart reaches the page.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { CHART_WORDS } from "../../src/result/Charts";
 import { changed, LIVE, list, object, RUNS, shownOf, words } from "./result-support";
-
-// This file's cells render whole results under the suite's load (D435): its own time per cell, as a
-// row's test takes no options of its own (D427); the unit project's default stays 5 s.
-vi.setConfig({ testTimeout: 20_000 });
 
 describe("the charts' words (D435)", () => {
   it("R31a: a result that carries charts says they are not drawn on this page, and one with none says it has none", async () => {
