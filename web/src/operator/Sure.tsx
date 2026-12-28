@@ -237,7 +237,7 @@ export const SAID = {
   "evidence-dropped": "The evidence it has now is not kept: a confirmation from this page gives none.",
   settles: "This descriptor then counts as settled by one field more. Analyses may no longer say that they rest on something unconfirmed.",
   maps: "The catalogue uses a confirmed mapping alone: once the draft is published, it uses this one.",
-  "import-replaces": "A re-import whose source gives another value here may replace this one, and its confirmation with it. A dataset's label comes from the name of its file.",
+  "import-replaces": "A re-import whose source gives another value here may replace this one, and its confirmation with it. A dataset's label comes from the name of its file, unless the import gives another.",
   "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
   "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;

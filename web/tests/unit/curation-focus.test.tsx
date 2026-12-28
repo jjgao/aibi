@@ -195,6 +195,39 @@ describe("the operator screens, told and not seen", () => {
     page.end();
   });
 
+  it("the place of an edit, reached from a descriptor of the session this page holds, is named, told and given the focus as the others are, whatever became of its read (D481)", async () => {
+    const page = server();
+    const given = answers(page);
+    const answer = given.edits;
+    const shown = await opened();
+    await takeOver();
+    for (const words of ["Open orchard", "What the draft holds", "Read trees"]) {
+      await press(shown.container, words);
+    }
+    const [standing] = shown.container.querySelectorAll(".told");
+    const outcomes = { ok: [answer, READ], ...OUTCOMES, unreadable: [() => reply(200, "{}"), "no answer to show."], pending: [never, "being read."] } as const;
+    for (const [name, [made, told]] of [...Object.entries(outcomes).filter(([one]) => one !== "pending"), ["pending", outcomes.pending] as const]) {
+      expect(repeated(shown.container), name).toEqual([]);
+      given.edits = made;
+      const words = [...shown.container.querySelectorAll("button")].find((button) => bare(button.textContent) === bare("Confirm /label…"))?.textContent ?? "no button";
+      buttons(shown.container, words)[0]?.focus();
+      await press(shown.container, words);
+      expect(bare(heading(shown)?.textContent ?? ""), name).toBe(bare("Confirm /label of trees in the draft of the dataset orchard"));
+      expect([...shown.container.querySelectorAll(".told")], name).toEqual([standing]);
+      expect(bare(standing?.textContent ?? ""), name).toBe(line("What the edit would change", told));
+      expect(document.activeElement, name).toBe(heading(shown));
+      expect(repeated(shown.container), name).toEqual([]);
+      if (name === "ok" || name === "refused") {
+        const sent = page.sent.length;
+        await press(shown.container, AGAIN);
+        expect([page.sent.length - sent, document.activeElement === heading(shown)], name).toEqual([1, true]);
+      }
+      await press(shown.container, "Back to the descriptor");
+      expect(document.activeElement, name).toBe(heading(shown));
+    }
+    page.end();
+  });
+
   it("no two buttons of a screen have one name, whatever stands on it", async () => {
     const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
     const session = { session: 3, base: digest("a"), draft: digest("b"), opened_by: "operator:Ada Lovelace" };
