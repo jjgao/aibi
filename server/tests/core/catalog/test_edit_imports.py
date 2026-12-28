@@ -9,8 +9,11 @@ test (``edit-writes.test.ts``) holds the page to it. Here each field is imported
 import gave it, confirmed or removed in a session, and published; then the dataset is imported
 again from a source that gives the same value, another or none, and what stands afterwards is held
 to ``AFTER``, which is written by hand from the sentences and from nothing that the server's code
-says. Every field of the three models is in the file, so one that is added to a model fails until
-somebody has said what becomes of it.
+says. "The same" is what the last import gave, whatever stands there now: a
+field for which an operator stated another value than the import's is held besides, against a
+source that gives the import's, the operator's, a third or none (``STATED_OVER``). Every field of
+the three models is in the file, so one that is added to a model fails until somebody has said
+what becomes of it.
 
 A re-import that begins to keep what is set, or to ask for it, where it takes the source's value
 today, fails this: the sentence is then no longer true.
@@ -59,8 +62,10 @@ SAID: Mapping[str, Mapping[str, Mapping[str, Mapping[str, list[str]]]]] = json.l
 MODELS = {"dataset": DatasetFields, "table": TableFields, "column": ColumnFields}
 
 AFTER: Mapping[str, Mapping[Gives, Stands]] = {
-    # "A re-import publishes what it makes at once. If its source gives another value here, that may
-    # replace this one; if it gives none, this one may be removed. The confirmation then goes too."
+    # "A re-import keeps this value and its confirmation as long as its source gives here what the
+    # last import gave. If it gives another value, that may replace this one; if it gives none, this
+    # one may be removed. The confirmation then goes too, and what the re-import makes is published
+    # at once."
     "import-replaces": {
         "the same": "the confirmed value",
         "another": "the source's value",
@@ -72,7 +77,8 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
         "another": "the confirmed value",
         "none": "the confirmed value",
     },
-    # "A re-import does not end a withhold_under_k that is true, whatever its source gives."
+    # "A re-import does not end a withhold_under_k that is true, whatever its source gives; its
+    # confirmation goes if the source gives true where the last import did not."
     "import-withholds": {
         "the same": "the confirmed value",
         "another": "the confirmed value",
@@ -182,6 +188,84 @@ VALUES: Mapping[tuple[str, str], tuple[str, Any, Any]] = {
 """Each field's descriptor, the value that was confirmed or removed, and another."""
 
 
+THIRD: Mapping[tuple[str, str], Any] = {
+    ("dataset", "/label"): "Coppicelabel",
+    ("dataset", "/definition"): "One coppice",
+    ("dataset", "/fields/name"): "Coppicename",
+    ("dataset", "/fields/description"): "Other trees",
+    ("dataset", "/fields/domain_tags"): ["bark"],
+    ("dataset", "/fields/citation"): ["Cy 2022"],
+    ("dataset", "/fields/references"): ["Ref 3"],
+    ("dataset", "/fields/source"): {"kind": "files", "location": "coppice"},
+    ("dataset", "/fields/license"): "Partly free",
+    ("dataset", "/fields/data_use"): [CODE, OTHER],
+    ("dataset", "/fields/disclosure"): {"min_cell_count": 5},
+    ("dataset", "/fields/packs"): ["other"],
+    ("table", "/label"): "Coppicelabel",
+    ("table", "/definition"): "The coppice",
+    ("table", "/fields/grain"): "One coppice",
+    ("table", "/fields/role"): "entity",
+    ("table", "/fields/primary_key"): ["id", "other"],
+    ("table", "/fields/maps_to"): maps("giving:shrub"),
+    ("table", "/fields/time_origin"): "core:origin.calendar",
+    ("table", "/fields/source"): {**SOURCE, "parse": {**PARSED, "encoding": "ascii"}},
+    ("column", "/label"): "Typelabel",
+    ("column", "/definition"): "The type",
+    ("column", "/fields/units"): "mm",
+    ("column", "/fields/range"): {"min": 0, "max": 98},
+    ("column", "/fields/permissible_values"): words("red", "green", "white"),
+    ("column", "/fields/missing_codes"): {"~": "UNKNOWN"},
+    ("column", "/fields/concepts"): [CODE, OTHER],
+    ("column", "/fields/maps_to"): maps("giving:length"),
+    ("column", "/fields/list_syntax"): {"format": "delimited", "delimiter": ","},
+    ("column", "/fields/completeness"): "unknown",
+    ("column", "/fields/source"): {"original_name": "kind", "metadata": {"seen": "thrice"}},
+    ("column", "/fields/assumed"): {"value": "up", "tokens": ["#"]},
+    ("dataset", "/extensions/giving/part"): "east",
+    ("table", "/extensions/giving/part"): "east",
+    ("column", "/extensions/giving/part"): "east",
+}
+"""A third value of each field that has one: what neither an import nor an operator gave."""
+NO_THIRD: Mapping[tuple[str, str], str] = {
+    ("table", "/fields/withhold_under_k"): "true or false",
+    ("column", "/fields/identifier"): "true or false",
+    ("column", "/fields/datatype"): "a column of words is a category or a string",
+}
+Held = tuple[Literal["stated", "third"], Literal["asserted", "proposed"]] | None
+"""Whose value stands after a re-import, and as what; ``None`` where none does."""
+Sourced = Literal["the import's", "the stated", "a third", "none"]
+STATED_OVER: Mapping[str, Mapping[Sourced, Held]] = {
+    # What is compared is what the last import gave, and never the value that is shown.
+    "import-replaces": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "proposed"),
+        "a third": ("third", "proposed"),
+        "none": None,
+    },
+    "import-keeps": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "asserted"),
+        "a third": ("stated", "asserted"),
+        "none": ("stated", "asserted"),
+    },
+    # True is what was stated, over the import's false: it never ends, and its confirmation does
+    # where the source comes to give true.
+    "import-withholds": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "proposed"),
+        "none": ("stated", "asserted"),
+    },
+    "import-returns": {
+        "the import's": None,
+        "the stated": ("stated", "proposed"),
+        "a third": ("third", "proposed"),
+        "none": None,
+    },
+}
+"""What stands after a re-import of a field to which an import gave one value and an operator
+another, confirmed or removed since: by hand from the same sentences."""
+
+
 class Giving:
     """The core's file importer, which gives these fields these values, and no other of them."""
 
@@ -238,7 +322,12 @@ def registry(gives: Mapping[tuple[str, str], Any]) -> PackRegistry:
                 "fields": {"sort": sort, **more},
             }
         )
-        for name, sort, more in (("tree", "table", {}), ("size", "value", {"units": "a"}))
+        for name, sort, more in (
+            ("tree", "table", {}),
+            ("shrub", "table", {}),
+            ("size", "value", {"units": "a"}),
+            ("length", "value", {"units": "a"}),
+        )
     ]
     part: Any = {
         "type": "object",
@@ -308,16 +397,22 @@ def reimport(
     reimport_dataset(*given, registry=packs, pack="giving", **more)
 
 
-def stands(world: World, kind: str, pointer: str) -> tuple[Stands, str | None]:
-    """What the latest release holds of a field, and the entry's status."""
-    identifier, confirmed, another = VALUES[(kind, pointer)]
+def holds(world: World, kind: str, pointer: str) -> tuple[Any, str | None]:
+    """What the latest release holds of a field, or ``MISSING``, and the entry's status."""
+    identifier = VALUES[(kind, pointer)][0]
     manifest = world.store.resolve("orchard").manifest
     [found] = [one for one in world.store.descriptors(manifest) if one.id == identifier]
     held: Any = found.model_dump(mode="json", exclude_unset=True)
     for step in pointer.split("/")[1:]:
         held = held.get(step, MISSING) if held is not MISSING else MISSING
     entry = found.curation.get(pointer)
-    status = None if entry is None else entry.status
+    return held, None if entry is None else entry.status
+
+
+def stands(world: World, kind: str, pointer: str) -> tuple[Stands, str | None]:
+    """The same, by whose value it is."""
+    _, confirmed, another = VALUES[(kind, pointer)]
+    held, status = holds(world, kind, pointer)
     if held is MISSING:
         return "nothing", status
     assert held in (confirmed, another), (pointer, held)
@@ -337,6 +432,22 @@ def _cells(op: str, had: str) -> list[tuple[str, str]]:
     ]
 
 
+def _stating(cells: list[tuple[str, str]]) -> list[Json]:
+    return [
+        {"op": "set", "descriptor": VALUES[cell][0], "pointer": cell[1], "value": VALUES[cell][1]}
+        for cell in cells
+    ]
+
+
+def _editing(op: str, cells: list[tuple[str, str]]) -> list[Json]:
+    return [
+        {"op": "confirm", "descriptor": VALUES[cell][0], "pointers": [cell[1]]}
+        if op == "confirm"
+        else {"op": "remove", "descriptor": VALUES[cell][0], "pointer": cell[1]}
+        for cell in cells
+    ]
+
+
 def test_every_field_that_the_page_edits_is_here() -> None:
     for kind, model in MODELS.items():
         fields = {f"/fields/{name}" for name in model.model_fields}
@@ -346,6 +457,9 @@ def test_every_field_that_the_page_edits_is_here() -> None:
         )
     cells = {(kind, pointer) for kind, fields in SAID.items() for pointer in fields}
     assert cells == set(VALUES) | set(ELSEWHERE)
+    assert set(VALUES) == set(THIRD) | set(NO_THIRD)
+    assert not set(THIRD) & set(NO_THIRD)
+    assert all(value not in VALUES[cell][1:] for cell, value in THIRD.items())
     said = {
         word
         for fields in SAID.values()
@@ -356,6 +470,7 @@ def test_every_field_that_the_page_edits_is_here() -> None:
     }
     assert said == {word for word in WORDS if word.startswith("import-")}
     assert said - {"import-label"} == set(AFTER)
+    assert set(AFTER) - set(STATED_OVER) == {"import-gives"}, "of a field that no import gave"
 
 
 @pytest.mark.parametrize("gives", ROWS)
@@ -367,23 +482,12 @@ def test_a_re_import_does_what_the_page_says_of_it(
     cells = _cells(op, had)
     first = {cell: VALUES[cell][1] for cell in VALUES if had == "imported" or cell[1] in ALWAYS}
     world.publish("orchard", files(24), registry=registry(first), pack="giving")
-    values = {cell: VALUES[cell] for cell in cells}
     if had == "own":
         # A list's syntax stands beside its datatype alone.
         tags = {"op": "set", "descriptor": "trees.tags", "pointer": "/fields/datatype"}
-        lists = [{**tags, "value": LISTS}] if ("column", "/fields/list_syntax") in values else []
-        stated = [
-            {"op": "set", "descriptor": identifier, "pointer": pointer, "value": value}
-            for (_, pointer), (identifier, value, _) in values.items()
-        ]
-        curate(world, registry(first), [*lists, *stated])
-    edits: list[Json] = [
-        {"op": "confirm", "descriptor": identifier, "pointers": [pointer]}
-        if op == "confirm"
-        else {"op": "remove", "descriptor": identifier, "pointer": pointer}
-        for (_, pointer), (identifier, *_) in values.items()
-    ]
-    curate(world, registry(first), edits)
+        lists = [{**tags, "value": LISTS}] if ("column", "/fields/list_syntax") in cells else []
+        curate(world, registry(first), [*lists, *_stating(cells)])
+    curate(world, registry(first), _editing(op, cells))
     for cell in cells:
         assert stands(world, *cell)[0] == ("the confirmed value" if op == "confirm" else "nothing")
     place = 1 if gives == "the same" else 2
@@ -448,6 +552,49 @@ def test_a_re_import_does_to_a_typed_text_what_the_page_says_of_it(
         texts = {"the confirmed value": typed[cell], "nothing": None}
         assert value == texts.get(wanted, VALUES[cell][place]), (*cell, word)
         assert mine is (wanted == "the confirmed value"), cell
+
+
+@pytest.mark.parametrize("gives", ["the import's", "the stated", "a third", "none"])
+@pytest.mark.parametrize("op", ["confirm", "remove"])
+def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
+    world: World, op: str, gives: Sourced
+) -> None:
+    """An import gave one value, an operator stated another, and it is confirmed or removed."""
+    cells = _cells(op, "imported")
+    first = {cell: another for cell, (_, _, another) in VALUES.items()}
+    world.publish("orchard", files(24), registry=registry(first), pack="giving")
+    curate(world, registry(first), _stating(cells))
+    curate(world, registry(first), _editing(op, cells))
+    for cell in cells:
+        asked = (VALUES[cell][1], "asserted") if op == "confirm" else (MISSING, None)
+        assert holds(world, *cell) == asked, cell
+    given = {
+        "the import's": first,
+        "the stated": {cell: stated for cell, (_, stated, _) in VALUES.items()},
+        # A field with no third value gives what the import gave, and is not asked about.
+        "a third": {**first, **THIRD},
+        "none": {cell: value for cell, value in first.items() if cell[1] in ALWAYS},
+    }[gives]
+    rows = 25 if gives == "the import's" else 24
+    # A smaller count than the import's, and none, are asked for before they are published (D472).
+    lower = gives == "none" or (op, gives) == ("remove", "the stated")
+    up = GivesUp(disclosure=True) if lower else None
+    reimport(world, given, rows, up)
+    held = 0
+    for cell in cells:
+        if (gives == "a third" and cell in NO_THIRD) or (gives == "none" and cell[1] in ALWAYS):
+            continue
+        [word] = [one for one in SAID[cell[0]][cell[1]][op]["imported"] if one != "import-label"]
+        wanted = STATED_OVER[word][gives]
+        value, status = holds(world, *cell)
+        if wanted is None:
+            assert value is MISSING, (*cell, word)
+        else:
+            whose, as_what = wanted
+            assert value == (VALUES[cell][1] if whose == "stated" else THIRD[cell]), (*cell, word)
+            assert status == as_what, (*cell, word)
+        held += 1
+    assert held > (20 if op == "confirm" else 10)
 
 
 def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world: World) -> None:

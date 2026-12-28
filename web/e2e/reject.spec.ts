@@ -20,11 +20,11 @@ const BASE = `/operator/datasets/${DATASET}`;
 const NAME = "e2e rejecting operator";
 
 const DONE = "The proposal was rejected. A queue read before this can still list it.";
-const UNKNOWN = "Nothing is known of this rejection. Read the queue again; if the proposal is still listed, a late answer can still follow.";
+const UNKNOWN = "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the queue again. If it still lists the proposal, this was not made so far, and can still be. If it no longer lists the proposal, that was rejected, or accepted and published, by you or by another operator. If it was accepted, the latest release (the command below) says who stated what was proposed, and when, unless that was changed after it, or the release that held it was withdrawn.";
 const GONE = "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why.";
 const REFUSED = "The server refused this rejection, so it was not made.";
 const OUT = "The rejection is being sent. Nothing is known of it yet.";
-const INTERRUPTED = "A rejection was being sent when this page locked. Nothing is known of it: after unlocking, read the queue again.";
+const INTERRUPTED = "A rejection was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the queue again. If it still lists the proposal, this was not made so far, and can still be. If it no longer lists the proposal, that was rejected, or accepted and published, by you or by another operator. If it was accepted, the latest release (aibi show <dataset> <descriptor>, with the id of each) says who stated what was proposed, and when, unless that was changed after it, or the release that held it was withdrawn.";
 
 const headers = (): Record<string, string> => ({ Authorization: `Bearer ${curatorToken()}`, "Aibi-Operator": "e2e" });
 
@@ -185,6 +185,7 @@ test("a proxy's answer in the server's own form is told as unknown, though the s
   await ask(page, id).click();
   await send(page).click();
   await expect(fate(page).getByRole("status")).toHaveText(UNKNOWN);
+  await expect(fate(page).locator(".command")).toHaveText(`aibi show ${DATASET} items`);
   await expect(page.getByText("Not made, says the proxy")).toHaveCount(0);
   expect(rejections(servers().bundles[bundle], id)).toEqual([`operator:${NAME}`]);
   await fate(page).getByRole("button", { name: "Read the queue again" }).click();

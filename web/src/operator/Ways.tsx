@@ -66,6 +66,23 @@ export function Whole({ dataset, descriptor }: { readonly dataset: ServerText; r
   );
 }
 
+/** The command that prints a descriptor of the latest release, before the two ids, and what it is for: fixed. */
+export const CLI_LATEST = "aibi show";
+export const LATEST = "To read the descriptor in the latest release, use the command line:";
+
+/** Where what a write may have done to a descriptor can be read, once it is published. */
+export function Latest({ dataset, descriptor }: { readonly dataset: ServerText; readonly descriptor: ServerText }): ReactElement {
+  return (
+    <p className="way">
+      {LATEST}{" "}
+      <span className="command">
+        {CLI_LATEST} <Lined value={dataset} whole /> <Lined value={descriptor} whole />
+      </span>
+      .
+    </p>
+  );
+}
+
 /** One command. */
 function Command({ way, at, dataset }: { readonly way: keyof typeof CLI_WAYS; readonly at: 0 | 1 | 2 | 3; readonly dataset: ServerText | null }): ReactElement | null {
   const commands: readonly (typeof CLI_WAYS)[keyof typeof CLI_WAYS][number][] = CLI_WAYS[way];

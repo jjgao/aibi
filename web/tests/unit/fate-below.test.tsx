@@ -8,12 +8,16 @@
  * known; the manifest left off a publish of which nothing is known; a notice that says "below" of something else; the field or
  * the descriptor of an edit cut in its notice's heading.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import type { About, Fate, FateState } from "../../src/api/writes";
 import { EARLY, Fates, TITLES, TOLD, WITHDRAWN, WORDS } from "../../src/operator/Fate";
-import { TOLD as LOCKED } from "../../src/operator/LockedFate";
+import { TOLD as LOCKED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
+import { CLI_LATEST, LATEST } from "../../src/operator/Ways";
 import { bare, boxed, OPEN, proposal, queueJson, said, STATE } from "./operator-support";
 import { render } from "./render";
 
@@ -23,8 +27,9 @@ vi.mock("../../src/api/writes", async (original) => {
   return { ...real, fates: { ...real.fates, live: () => LIVE.fates } };
 });
 
+const TREES = "tab:trees";
 const { session } = boxed("dataset_state", STATE);
-const [asked] = boxed("queue", queueJson({ proposals: [proposal({ id: 41 })] })).proposals;
+const [asked] = boxed("queue", queueJson({ proposals: [proposal({ id: 41, descriptor: TREES })] })).proposals;
 if (session === null || asked === undefined) {
   throw new Error("no session or no proposal in the fixtures");
 }
@@ -33,14 +38,14 @@ const MANIFEST = `sha256:${"c".repeat(64)}`;
 const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   import_dataset: { operation: "import_dataset" },
   open: { operation: "open" },
-  accept: { operation: "accept", proposal: asked.id, session: session.session },
-  reject: { operation: "reject", proposal: asked.id },
+  accept: { operation: "accept", proposal: asked.id, descriptor: asked.descriptor, session: session.session },
+  reject: { operation: "reject", proposal: asked.id, descriptor: asked.descriptor },
   take_over: { operation: "take_over", session: session.session },
   publish: { operation: "publish", draft: boxText(MANIFEST), session: session.session },
   discard: { operation: "discard", session: session.session },
-  confirm: { operation: "confirm", session: session.session, descriptor: boxText("trees"), pointer: boxText("/label") },
-  remove: { operation: "remove", session: session.session, descriptor: boxText("trees"), pointer: boxText("/definition") },
-  set: { operation: "set", session: session.session, descriptor: boxText("trees"), pointer: boxText("/label") },
+  confirm: { operation: "confirm", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
+  remove: { operation: "remove", session: session.session, descriptor: boxText(TREES), pointer: boxText("/definition") },
+  set: { operation: "set", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
 };
 
 const refused = { kind: "refused", status: 409, refusals: [], retryAfter: null } as const;
@@ -66,10 +71,14 @@ const IMPORTS: readonly FateState[] = [
 
 const NUMBER = bare(`${WORDS.session} ${String(OPEN.session)}`);
 const RELEASE = bare(`${WORDS.manifest} ${MANIFEST}`);
+/** The command that prints the descriptor the write is of, and no other: of an accept and a rejection the proposal's, and of
+ * an edit its own (`TREES`, which is the same one here). */
+const COMMAND = bare(`${LATEST} ${CLI_LATEST} orchard ${TREES}.`);
 /** Everything that a notice can point to, by the words that do, and how it stands there. */
 const POINTS: readonly (readonly [words: string, shown: string])[] = [
   ["the session with the number below", NUMBER],
   ["with the manifest below", RELEASE],
+  ["the command below", COMMAND],
 ];
 
 describe("what a notice is of", () => {
@@ -104,18 +113,45 @@ describe("what a notice says is below", () => {
           expect(rest.includes(there), `${name}: ${words}`).toBe(true);
           expect(rest.indexOf(there), `${name}: ${words}`).toBeGreaterThan(rest.indexOf(bare(line)));
         }
-        // Whatever else is said to be below is of neither kind, and has to be thought about here.
-        expect(/\bbelow\b/u.test(points.reduce((left, [words]) => left.replaceAll(words, ""), line)), name).toBe(false);
+        // Whatever else is said to be below is of neither kind, and has to be thought about here. The form of a typed text is
+        // the page's and not the notice's, and is said to be there only if it is (D483: `typed-edits.test.tsx`).
+        const rests = line.replace("from the form if it still stands below", "");
+        expect(/\bbelow\b/u.test(points.reduce((left, [words]) => left.replaceAll(words, ""), rests)), name).toBe(false);
         if (points.length > 0) {
           pointing.push(`${about.operation} ${state.kind}`);
         }
         shown.unmount();
       }
     }
-    expect(pointing).toEqual(["accept unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown"]);
+    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "set unknown"]);
     // Every notice there is was laid out.
     const all = [...Object.values(TOLD), ...Object.values(EARLY)].flatMap((told): readonly string[] => Object.values(told));
     expect([...all, WITHDRAWN].filter((text) => !lines.has(text))).toEqual([]);
+  });
+
+  it("every command that a notice names is one that the server's tests give to the command line, before a lock and after one (`notice-commands.json`)", async () => {
+    const COMMANDS = /\baibi [a-z]+(?: --[a-z-]+| <[a-z]+>)*/gu;
+    const named = new Map<string, Set<string>>();
+    const names = (operation: string, text: string): void => {
+      expect(text.split("aibi ").length - 1, text).toBe([...text.matchAll(COMMANDS)].length);
+      for (const [command] of text.matchAll(COMMANDS)) {
+        named.set(command, (named.get(command) ?? new Set()).add(operation));
+      }
+    };
+    for (const about of Object.values(ABOUT)) {
+      for (const state of [...STATES, ...(about.operation === "import_dataset" ? IMPORTS : [])]) {
+        LIVE.fates = [{ ...about, id: 1, dataset: boxText("orchard"), state }];
+        const shown = await render(<Fates onAgain={() => undefined} />);
+        names(about.operation, shown.container.textContent.replace(`orchard ${TREES}`, "<dataset> <descriptor>"));
+        shown.unmount();
+      }
+      for (const text of Object.values(LOCKED[about.operation])) {
+        names(about.operation, text);
+      }
+    }
+    names("import_dataset", LOCKED_WITHDRAWN);
+    const listed = Object.fromEntries([...named].map(([command, operations]) => [command, [...operations].sort()]));
+    expect(listed).toEqual(JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/notice-commands.json"), "utf8")));
   });
 
   it("R100: after a lock nothing is left to show, and no notice says that something is below", () => {

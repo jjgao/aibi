@@ -265,15 +265,15 @@ export interface Group {
 }
 
 /** What a write is, and what of the server's its fate names beside the dataset: a rejection's or an accept's
- * proposal, the descriptor and the field of an edit (D481), and the draft a publish makes a release of, whose manifest is the release's (D479). */
+ * proposal and the descriptor it is of, the descriptor and the field of an edit (D481), and the draft a publish makes a release of, whose manifest is the release's (D479). */
 export type About = NodeAbout | { readonly operation: "import_dataset" };
 
 /** A write that is of a node of an answer: every one but an import. */
 type NodeWrite = Exclude<WriteOperation, "import_dataset">;
 type NodeAbout =
   | { readonly operation: "open" }
-  | { readonly operation: "reject"; readonly proposal: ServerNumber }
-  | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly session: ServerNumber }
+  | { readonly operation: "reject"; readonly proposal: ServerNumber; readonly descriptor: ServerText }
+  | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly descriptor: ServerText; readonly session: ServerNumber }
   | { readonly operation: "confirm" | "remove" | "set"; readonly session: ServerNumber; readonly descriptor: ServerText; readonly pointer: ServerText }
   | { readonly operation: "take_over" | "discard"; readonly session: ServerNumber }
   | { readonly operation: "publish"; readonly draft: ServerText; readonly session: ServerNumber };
@@ -501,7 +501,7 @@ export function prepareReject(queue: Queue, proposal: Proposal): Prepared | NotO
       items: [{ role: "effect", kind: "word", shown: "rejection-final" }, { role: "effect", kind: "word", shown: "nothing-changes" }, item("recorded-as", name)],
     },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "reject", proposal: proposal.id }), dataset: queue.dataset, of: proposal, node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "reject", proposal: proposal.id, descriptor: proposal.descriptor }), dataset: queue.dataset, of: proposal, node });
 }
 
 /** A session, as every write to it says which it is, with what the answer the write is of says of it besides:
@@ -898,7 +898,7 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
       items: [say(preview.changes.length === 0 ? "accepts-nothing" : "accepts"), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
-  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id, session: preview.session }), dataset: preview.dataset, of: preview, node });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id, descriptor: proposal.descriptor, session: preview.session }), dataset: preview.dataset, of: preview, node });
 }
 
 /** The fields whose text the catalogue's search reads, but a label, which is never removed. */

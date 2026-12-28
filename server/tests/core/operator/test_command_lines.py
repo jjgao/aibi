@@ -1,9 +1,15 @@
 """The command lines that ``aibi`` prints (SPEC §11.2, D471): each says who asks which server, so
 that it does the same wherever it is run, whoever the environment there names, and holds no secret.
-The global options are the parser's own, so that a new one fails here until it is decided."""
+The global options are the parser's own, so that a new one fails here until it is decided.
+
+``web/tests/fixtures/notice-commands.json`` has each command that a notice of the operator screens
+names after a write, and the writes it is named for; the page's own test (``fate-below.test.tsx``)
+holds the notices to it. Here each is given to the parser, and the one that has a person look at
+what was written is run after each of those writes."""
 
 import ast
 import inspect
+import json
 import re
 import shlex
 import shutil
@@ -210,6 +216,75 @@ def test_the_line_of_a_preview_records_the_name_that_the_preview_showed(
         assert run_cli(*shlex.split(shown.splitlines()[-1])[1:]).code == 0
         assert f'"by": "operator:{GRACE}"' in run_cli("changes", "d").out
         assert f'"by": "operator:{ADA}"' not in run_cli("changes", "d").out
+
+
+# --- What the page's notices name -----------------------------------------------------------------
+
+NOTICED: dict[str, list[str]] = json.loads(
+    (Path(__file__).parents[4] / "web/tests/fixtures/notice-commands.json").read_text("utf-8")
+)
+NAMED_ALONE = {
+    "aibi import --after-withdrawal": ("import", {"after_withdrawal": True}),
+    "aibi reimport": ("reimport", {}),
+}
+"""The commands that a notice names for what they do, and not to be run as they stand there: what
+the parser makes of each once it has a dataset and a file."""
+
+
+def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
+    lines = {line: line for line in NOTICED if "<" in line}
+    assert lines.keys() | NAMED_ALONE.keys() == NOTICED.keys()
+    for line, (command, given) in NAMED_ALONE.items():
+        read = as_read(f"{line} d sites.csv")
+        assert (read.command, read.dataset) == (command, "d")
+        assert {name: getattr(read, name) for name in given} == given
+    for line in lines:
+        assert set(re.findall("<[a-z]+>", line)) == {"<dataset>", "<descriptor>"}
+        read = as_read(line.replace("<dataset>", "d").replace("<descriptor>", "sites"))
+        assert (read.command, read.dataset, read.descriptor, read.release) == (
+            "show", "d", "sites", None,
+        )  # fmt: skip
+
+
+def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written(
+    server: Server, sites: Path, run_cli: Cli
+) -> None:
+    """After each write that it is named for, once its session is published: what the notice says of
+    the field is there, and it is of the descriptor that was written and of no other."""
+    server.import_("d", sites)
+    [line] = [line for line in NOTICED if "<" in line]
+
+    def shown() -> dict[str, Any]:
+        command = line.replace("<dataset>", "d").replace("<descriptor>", "sites")
+        ran = run_cli("--json", *shlex.split(command)[1:])
+        assert ran.code == 0, ran.err
+        found: dict[str, Any] = json.loads(ran.out)["descriptor"]
+        assert found["id"] == "sites"
+        return found
+
+    def entry(pointer: str) -> tuple[Any, Any]:
+        held = shown()["curation"].get(pointer, {})
+        return held.get("status"), held.get("by")
+
+    stated = ("asserted", f"operator:{ADA}")
+    seen: list[str] = []
+    assert entry("/label") != stated
+    server.curate("d", {"op": "confirm", "descriptor": "sites", "pointers": ["/label"]})
+    assert entry("/label") == stated
+    seen.append("confirm")
+    # A proposal that is gone from the queue was accepted, whichever write is asked about.
+    number = propose(server, "sites", value="Places")
+    server.curate("d", {"op": "accept", "proposal": number})
+    assert (shown()["definition"], entry("/definition")) == ("Places", stated)
+    seen += ["accept", "reject"]
+    server.curate("d", {"op": "remove", "descriptor": "sites", "pointer": "/definition"})
+    assert shown().get("definition") is None
+    seen.append("remove")
+    typed = {"op": "set", "descriptor": "sites", "pointer": "/definition", "value": "Typed"}
+    server.curate("d", typed)
+    assert (shown()["definition"], entry("/definition")) == ("Typed", stated)
+    seen.append("set")
+    assert sorted(seen) == NOTICED[line]
 
 
 # --- No line but by the one function --------------------------------------------------------------
