@@ -221,7 +221,10 @@ describe("the operator screens", () => {
     };
     // What passes, wherever it comes: the page's own hold on the server, a limit, a place that was taken, work under way, a
     // failure; what another can still bring about; and what no request of this page's is refused with.
-    const PASSES = ["400 HOST_NOT_ALLOWED", "400 OPERATOR_REQUIRED", "401 TOKEN_REQUIRED", "403 CSRF_REQUIRED", "403 ORIGIN_NOT_ALLOWED", "408 LIMIT_EXCEEDED", "429 LIMIT_EXCEEDED", "503 LIMIT_EXCEEDED", "409 DATASET_BUSY", "500 INTERNAL_ERROR", "404 UNKNOWN_DATASET", "404 UNKNOWN_RELEASE", "405 METHOD_NOT_ALLOWED", "409 ALREADY_SENT", "413 LIMIT_EXCEEDED", "415 UNSUPPORTED_MEDIA_TYPE"];
+    const PASSES = ["400 HOST_NOT_ALLOWED", "400 OPERATOR_REQUIRED", "401 TOKEN_REQUIRED", "403 CSRF_REQUIRED", "403 ORIGIN_NOT_ALLOWED", "408 LIMIT_EXCEEDED", "429 LIMIT_EXCEEDED", "503 LIMIT_EXCEEDED", "409 DATASET_BUSY", "500 INTERNAL_ERROR", "404 UNKNOWN_DATASET", "404 UNKNOWN_RELEASE", "405 METHOD_NOT_ALLOWED", "409 ALREADY_SENT", "413 LIMIT_EXCEEDED", "415 UNSUPPORTED_MEDIA_TYPE", "422 PACK_FAILED"];
+    // The 422s, each marked by its code: of a draft, which does not change, the same request is answered the same, for good.
+    // One passes instead, and stands below: a pack that failed (`PACK_FAILED`).
+    const SAME = ["422 CARDINALITY_VIOLATED", "422 COHORTS_OVERLAP", "422 COLUMNS_CHANGED", "422 CONFLICTING_MEMBERS", "422 CROSS_DATASET_ONLY", "422 DANGLING_REFERENCE", "422 DUPLICATE_ENTRY", "422 INTEGER_OUT_OF_RANGE", "422 INVALID_EXTENSION", "422 INVALID_VALUE", "422 KEY_NOT_UNIQUE", "422 LIMIT_EXCEEDED", "422 MISSING_MEMBER", "422 NON_FINITE_NUMBER", "422 NULL_NOT_ALLOWED", "422 UNITS_UNCONVERTIBLE", "422 UNKNOWN_DESCRIPTOR", "422 UNKNOWN_KIND", "422 UNKNOWN_MEMBER", "422 UNPARSEABLE_SOURCE", "422 WRONG_TYPE"];
     const TO_STATE = "Read the dataset again";
     const WORDS = {
       gone: "The same read would only be refused again. Read the dataset again, and go on from there.",
@@ -237,9 +240,9 @@ describe("the operator screens", () => {
       for (const [status, code] of GIVEN[read] ?? []) {
         const name = `${String(status)} ${code}`;
         const gone = GONE[name] ?? [];
-        // A 422 is of what was asked, and a draft's digest is of one content: the same draft gives the same.
-        const wanted = gone.includes(place) ? "gone" : status === 422 && drafts.includes(place) ? "same" : null;
-        expect(wanted !== null || gone.length > 0 || status === 422 || PASSES.includes(name), `${place}: ${name}`).toBe(true);
+        const wanted = gone.includes(place) ? "gone" : SAME.includes(name) && drafts.includes(place) ? "same" : null;
+        // Each refusal that the server gives is marked, once.
+        expect([gone.length > 0, SAME.includes(name), PASSES.includes(name)].filter(Boolean).length, `${place}: ${name}`).toBe(1);
         met.add(name);
         if (status === 401) {
           // The page locks, and nothing of the place is left (`curation-flow.test.tsx`).
@@ -263,10 +266,17 @@ describe("the operator screens", () => {
           }
         }
       }
+      if (drafts.includes(place)) {
+        // A pack that failed among other refusals: the next answer can be another, so it is offered again.
+        const listed = ["INVALID_VALUE", "PACK_FAILED"].map((code) => ({ code, path: null, message: [{ text: "No" }], alternatives: [] }));
+        page.answer = () => reply(422, JSON.stringify({ refusals: listed }));
+        await press(shown.container, AGAIN);
+        expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, shown.words().includes(WORDS.same)], place).toEqual([1, 0, false]);
+      }
       page.end();
     }
-    // Every line of the two tables is a refusal that some read has.
-    expect([...Object.keys(GONE), ...PASSES].filter((name) => !met.has(name))).toEqual([]);
+    // Every line of the three tables is a refusal that some read has.
+    expect([...Object.keys(GONE), ...SAME, ...PASSES].filter((name) => !met.has(name))).toEqual([]);
   });
 
   it("what was asked of one session and answered of the next one, of the same draft, shows nothing of it, and says that the session has changed (D480)", async () => {

@@ -50,11 +50,19 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
    422,
    "LIMIT_EXCEEDED"
+  ],
+  [
+   422,
+   "UNKNOWN_DESCRIPTOR"
   ],
   [
    429,
@@ -120,11 +128,19 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
    422,
    "LIMIT_EXCEEDED"
+  ],
+  [
+   422,
+   "UNKNOWN_DESCRIPTOR"
   ],
   [
    429,
@@ -198,6 +214,26 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
+   "CONFLICTING_MEMBERS"
+  ],
+  [
+   422,
+   "CROSS_DATASET_ONLY"
+  ],
+  [
+   422,
+   "DUPLICATE_ENTRY"
+  ],
+  [
+   422,
+   "INTEGER_OUT_OF_RANGE"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
@@ -206,7 +242,19 @@
   ],
   [
    422,
+   "MISSING_MEMBER"
+  ],
+  [
+   422,
+   "NON_FINITE_NUMBER"
+  ],
+  [
+   422,
    "NULL_NOT_ALLOWED"
+  ],
+  [
+   422,
+   "PACK_FAILED"
   ],
   [
    422,
@@ -300,6 +348,26 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
+   "CONFLICTING_MEMBERS"
+  ],
+  [
+   422,
+   "CROSS_DATASET_ONLY"
+  ],
+  [
+   422,
+   "DUPLICATE_ENTRY"
+  ],
+  [
+   422,
+   "INTEGER_OUT_OF_RANGE"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
@@ -308,7 +376,19 @@
   ],
   [
    422,
+   "MISSING_MEMBER"
+  ],
+  [
+   422,
+   "NON_FINITE_NUMBER"
+  ],
+  [
+   422,
    "NULL_NOT_ALLOWED"
+  ],
+  [
+   422,
+   "PACK_FAILED"
   ],
   [
    422,
@@ -398,11 +478,19 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
    422,
    "LIMIT_EXCEEDED"
+  ],
+  [
+   422,
+   "UNKNOWN_DESCRIPTOR"
   ],
   [
    429,
@@ -476,11 +564,19 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
    422,
    "LIMIT_EXCEEDED"
+  ],
+  [
+   422,
+   "UNKNOWN_DESCRIPTOR"
   ],
   [
    429,
@@ -570,6 +666,10 @@
   ],
   [
    422,
+   "COHORTS_OVERLAP"
+  ],
+  [
+   422,
    "COLUMNS_CHANGED"
   ],
   [
@@ -578,11 +678,19 @@
   ],
   [
    422,
+   "CROSS_DATASET_ONLY"
+  ],
+  [
+   422,
    "DANGLING_REFERENCE"
   ],
   [
    422,
    "DUPLICATE_ENTRY"
+  ],
+  [
+   422,
+   "INTEGER_OUT_OF_RANGE"
   ],
   [
    422,
@@ -606,11 +714,19 @@
   ],
   [
    422,
+   "NON_FINITE_NUMBER"
+  ],
+  [
+   422,
    "NULL_NOT_ALLOWED"
   ],
   [
    422,
    "PACK_FAILED"
+  ],
+  [
+   422,
+   "UNITS_UNCONVERTIBLE"
   ],
   [
    422,

@@ -197,7 +197,8 @@ export function Result<T>({
       );
     case "refused": {
       const gone = of !== null && held.refusals.some(({ code }) => of.gone.includes(kindOf(code, "RefusalCode")));
-      const final = gone || (of !== null && of.fixed && held.status === 422);
+      const passing = held.refusals.some(({ code }) => PASSING.includes(kindOf(code, "RefusalCode")));
+      const final = gone || (of !== null && of.fixed && held.status === 422 && !passing);
       return (
         <>
           <Refusals refused={held} />
@@ -350,12 +351,16 @@ const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal):
 
 /** The refusals that the same request gets for good: those that say that what it was asked of is gone, and whether it was asked
  * of a thing that does not change (`fixed`: a draft, by its digest), so that what the server cannot answer of it once
- * (422: an answer over the bound, a change that the draft does not admit) it never can. No other refusal is for good: a
- * place that was taken (503), a limit on requests (429) or a redaction under way (`DATASET_BUSY`) passes. */
+ * (422: an answer over the bound, a change that the draft does not admit) it never can. But for a pack that failed
+ * (`PACK_FAILED`, a 422 too): what a pack's validator raised over can be there the next time. No other refusal is for
+ * good: a place that was taken (503), a limit on requests (429) or a redaction under way (`DATASET_BUSY`) passes. */
 interface Final {
   readonly gone: readonly Kind<"RefusalCode">[];
   readonly fixed: boolean;
 }
+
+/** The 422s that can pass by themselves, by code. */
+const PASSING: readonly Kind<"RefusalCode">[] = ["PACK_FAILED"];
 
 /** Those of each place's read. */
 export const FINAL = {

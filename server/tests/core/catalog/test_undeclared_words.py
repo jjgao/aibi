@@ -13,7 +13,8 @@ undeclared, false and true, and the two ways to declare a coverage. The columns 
 orchard's: a table's key, a foreign key and the column it names, a coverage's parent column of
 either way, its group and scope columns, one declared an identifier, a foreign key declared not to
 be one, and plain ones. The oracle of which is which is ``identifying``, written from the files and
-the edits.
+the edits. The cells ask a draft; the dataset's sentence of a published release is asked of one too,
+while it is the latest and again once a later release declares a count.
 
 Mutants: the readings of ``FALSE``, each a sentence turned round, which some cell refutes; a claim
 left out of its sentence or added to it.
@@ -216,6 +217,13 @@ def seen(store: Store, workers: Kept, cell: Cell, dataset: str, draft: str) -> S
     )
 
 
+def uncounted() -> list[Json]:
+    """The edits that make the orchard of these tests, but for any smallest count."""
+    first = [one for one in (*BASE, *SEASONS) if one.get("pointer") != "/fields/disclosure"]
+    keyed = [set_(name, "datatype", "category") for name in ("trees.tree_id", "harvests.tree_id")]
+    return [*first, *keyed]
+
+
 @pytest.fixture(scope="module")
 def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Store, Kept]]:
     root = tmp_path_factory.mktemp("undeclared")
@@ -225,12 +233,8 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Store, Kep
     try:
         for dataset, k in (("open", None), ("counted", K)):
             made.publish(dataset, files())
-            first = [one for one in (*BASE, *SEASONS) if one.get("pointer") != "/fields/disclosure"]
-            keyed = [
-                set_(name, "datatype", "category") for name in ("trees.tree_id", "harvests.tree_id")
-            ]
             count = [] if k is None else [set_("dataset", "disclosure", {"min_cell_count": k})]
-            curated(store, dataset, [*first, *keyed, *count])
+            curated(store, dataset, [*uncounted(), *count])
         yield store, workers
     finally:
         workers.stop()
@@ -423,3 +427,37 @@ def test_what_is_said_of_a_draft_is_so(world: tuple[Store, Kept]) -> None:
             assert ("Only a draft's" in json.dumps(answer)) is shows, release
     finally:
         sessions.discard(store, "open", opened.handle, draft, ADA)
+
+
+def test_a_published_release_without_a_count_hides_nothing_of_it(world: tuple[Store, Kept]) -> None:
+    """What the dataset's sentence says of a published release: of the latest one, and of the same
+    one once a later release declares a count, which puts it under none."""
+    assert (
+        "Without a min_cell_count, a published release hides nothing for a small count, unless the "
+        "server has a floor of its own."
+    ) in WORDS["dataset"]
+    store, workers = world
+    World(store.root.parent, store).publish("later", files())
+    curated(store, "later", uncounted())
+
+    def told(release: int, floor: int | None) -> tuple[Any, Any]:
+        """The count of one tree, and what is said of the harvests' grades."""
+        catalog = Catalog(store, workers=workers, registry=REGISTRY, floor=floor)
+        clause = {"kind": "value", "column": "trees.variety", "values": [VARIETIES[-1]]}
+        document = {"aibi": "1", "dataset": f"later@{release}", "unit": "trees"}
+        given = {**document, "cohorts": {"c": {"all": [clause]}}}
+        counted = asked(catalog, "count_cohort", {"document": given})
+        of = {"dataset": "later", "release": release, "column": PLAIN[2]}
+        described = asked(catalog, "describe_column", of)
+        return counted["counts"][0]["count"]["population"].get("n_true"), described["statistics"]
+
+    alone = told(2, None)
+    assert alone[0] == 1
+    assert alone[1]["distribution"].get("reason", "listed") == "listed"
+    curated(store, "later", [set_("dataset", "disclosure", {"min_cell_count": K})])
+    assert told(2, None) == alone
+    # The later release's count is in force, and a floor is over the older one too.
+    for release, floor in ((3, None), (2, K)):
+        small, grades = told(release, floor)
+        assert small != 1, (release, floor)
+        assert grades != alone[1], (release, floor)
