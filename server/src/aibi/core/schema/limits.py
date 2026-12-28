@@ -230,7 +230,9 @@ PROPOSAL_BYTES = "proposal_bytes"
 CHANGE_EDITS = "change_edits"
 """Edits in one change to a draft (D245)."""
 GIVEN_UP = "given_up"
-"""Tables that one re-import names as given up (D472)."""
+"""Tables that one re-import names as given up (D472), and ids whose settings are (D476)."""
+SAME_IDS = "same_ids"
+"""Ids that one re-import says are of the same table or column still (D476)."""
 IMPORTERS = "importers"
 """Importers that the entries of one release name, in the read of what a re-import would replace
 (D472)."""
@@ -294,7 +296,9 @@ PUBLISHED_SKIPPED_BYTES = 2**19
 """Bytes of the proposals the proposers' run skipped, a comma counted for each, in every answer that
 gives them (D470)."""
 MAX_GIVEN_UP = MAX_QUEUE_ITEMS
-"""Tables that one re-import names as given up (D472)."""
+"""Tables that one re-import names as given up (D472), and ids whose settings are (D476)."""
+MAX_SAME_IDS = MAX_QUEUE_ITEMS
+"""Ids that one re-import says are of the same table or column still (D476)."""
 MAX_REPLACED_IMPORTERS = 100
 """Importers in the read of what a re-import would replace: more are refused and never cut, since a
 name left out could be the one that says who read the dataset (D472)."""
@@ -580,6 +584,7 @@ __all__ = [
     "MAX_REPLACED_IMPORTERS",
     "MAX_RESULT_CHARACTERS",
     "MAX_RESULT_VALUES",
+    "MAX_SAME_IDS",
     "MAX_SERVED_BYTES",
     "MAX_SERVED_CONTAINERS",
     "MAX_SERVED_VALUES",
@@ -631,6 +636,7 @@ __all__ = [
     "REQUEST_BYTES",
     "RESULT_CHARACTERS",
     "RESULT_VALUES",
+    "SAME_IDS",
     "SCOPE_COLUMNS",
     "STRATA",
     "STRING_CHARACTERS",

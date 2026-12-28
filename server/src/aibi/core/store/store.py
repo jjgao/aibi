@@ -80,7 +80,7 @@ from typing import Literal, Self, cast
 from pydantic import JsonValue
 
 from aibi.core.engine.data import Release
-from aibi.core.schema.descriptors import Descriptor
+from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.ids import SHA256_RE
 from aibi.core.schema.limits import CacheLimits, LogLimits
 from aibi.core.schema.output import Segment, data, plain_text, text
@@ -99,7 +99,8 @@ from aibi.core.store.derivations import (
     stamp,
 )
 from aibi.core.store.manifest import Manifest, hex_of
-from aibi.core.store.sources import RawSource
+from aibi.core.store.sources import Parsed, RawSource, parse
+from aibi.core.store.sources import decode as raw_source
 from aibi.core.store.tables import TableSource
 from aibi.core.store.tombstones import Tombstone
 
@@ -351,6 +352,20 @@ class Store:
         release first."""
         [found] = [entry for entry in self.manifest(manifest).tables if entry.id == table]
         return parquet.footer(self.blobs.verified(found.hash))[1] == 0
+
+    def rows(self, manifest: str, table: str) -> Parsed:
+        """The source of a table of the release, read as the release reads it: its columns in the
+        order of the manifest's. A caller pins the release first."""
+        held = self.manifest(manifest)
+        [entry] = [each for each in held.tables if each.id == table]
+        [source] = [each for each in held.sources if each.name == entry.source]
+        [fields] = [
+            each.fields
+            for each in self.descriptors(manifest)
+            if isinstance(each, TableDescriptor) and each.id == table
+        ]
+        raw = raw_source(source.kind, self.blobs.read(source.hash))
+        return parse(raw, None if fields.source is None else fields.source.parse)
 
     def pin(self, *, background: bool = False) -> Pin:
         """A pin; ``background`` for a tool call's, whose release never waits on the store's

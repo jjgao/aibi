@@ -15,10 +15,11 @@ A table's original name is the file's name without its extension (an upload's or
 its stored path does not keep, D234); a worksheet's is the sheet's name when the source is that one
 workbook, and the file's then the sheet's, joined by a space, when there are other files. Table and
 column ids are normalised from original names (§5.1), the table id ``dataset`` avoided; each one
-that differs from its original name is noted. On a re-import, the *k*-th occurrence of a name keeps
-the id of its *k*-th occurrence in the previous release (``ImportOptions.previous``, D238). Each
-table is laid out on a raw snapshot named by its id: a text file's bytes, or a sheet's or Parquet
-file's typed rows (§12.2). Workbooks and Parquet files are read in the import's one worker process
+that differs from its original name is noted. On a re-import, the *k*-th occurrence of a column's
+name keeps the id of its *k*-th occurrence in the previous release (``ImportOptions.previous``), and
+of a name's tables, those of the same rows first keep their ids (``ids.kept_ids``, D238). Each table
+is laid out on a raw snapshot named by its id: a text file's bytes, or a sheet's or Parquet file's
+typed rows (§12.2). Workbooks and Parquet files are read in the import's one worker process
 (``worker``), under ``reader_memory``, ``reader_seconds`` and ``decoded_bytes``, never in the
 server's. The limits on tables, columns and cells apply as the files are read: a text file's cells
 are counted while it is parsed, a sheet's extent before its cells become values, and a Parquet
@@ -48,7 +49,7 @@ from aibi.core.importers.infer import Datatype, SourceTable, Status, infer
 from aibi.core.importers.sheets import SKIPPED, Sheet, read_workbook
 from aibi.core.importers.worker import Reader, ReaderError
 from aibi.core.schema.descriptors import ParseSettings
-from aibi.core.schema.ids import normalise_names
+from aibi.core.schema.ids import Rows, kept_ids, normalise_names
 from aibi.core.schema.limits import (
     IMPORT_CELLS,
     IMPORT_TABLES,
@@ -61,6 +62,7 @@ from aibi.core.schema.output import data, text
 from aibi.core.schema.pack_api import ConfinedPath, ImportNote, ImportOptions, ImportResult
 from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import parquet
+from aibi.core.store.blobs import digest_of
 from aibi.core.store.build import Layout
 from aibi.core.store.sources import (
     RawSource,
@@ -68,6 +70,7 @@ from aibi.core.store.sources import (
     TextSource,
     TooManyCells,
     TypedSource,
+    encode,
     long_cell,
 )
 
@@ -115,6 +118,12 @@ class _Unit:
     declared: dict[int, tuple[Datatype, Status]] = field(
         default_factory=dict[int, tuple[Datatype, Status]]
     )
+
+
+def read_from(raw: RawSource, names: tuple[str, ...]) -> Rows:
+    """What a table is read from, as ``Previous.rows`` has it. No reader of a file or a database
+    gives a string that ``encode`` refuses: each gives valid Unicode text."""
+    return Rows(raw.kind, digest_of(encode(raw)), names)
 
 
 def _extension(name: str) -> str:
@@ -322,8 +331,15 @@ class FileImporter:
         units = reading.units
         notes = reading.notes
         previous = options.previous
-        tables_before = previous.tables if previous is not None else None
-        table_ids = normalise_names([unit.label for unit in units], "table", tables_before)
+        labels = [unit.label for unit in units]
+        kept = None
+        if previous is not None:
+
+            def rows(index: int) -> Rows:
+                return read_from(units[index].raw, units[index].names)
+
+            kept = kept_ids(labels, previous.tables, previous.rows, rows)
+        table_ids = normalise_names(labels, "table", kept=kept)
         sources: dict[str, RawSource] = {}
         layouts: dict[str, Layout] = {}
         origins: dict[str, TableOrigin] = {}

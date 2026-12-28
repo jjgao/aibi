@@ -56,6 +56,7 @@ from aibi.core.schema.guards import (
 from aibi.core.schema.ids import (
     CORE_ANALYSIS_FAMILIES,
     MAX_SAFE_INTEGER,
+    Rows,
     is_identifier,
     is_pack_code,
 )
@@ -211,16 +212,24 @@ ImportSource = ConfinedPath | DatabaseSource
 
 @dataclass(frozen=True)
 class Previous:
-    """The names of the release a re-import starts from, so that the *k*-th occurrence of a name
-    keeps its id (SPEC §5.1, §12.3, D238). Every importer, the core's or a pack's, passes them to
-    ``normalise_names``."""
+    """The names of the release a re-import starts from, so that they keep their ids (SPEC §5.1,
+    §12.3, D238). Every importer, the core's or a pack's, passes ``columns`` to
+    ``normalise_names``. One whose source can hold several tables of one name first asks
+    ``ids.kept_ids``, with ``tables``, ``rows`` and what each of its tables is read from now, and
+    passes its answer to ``normalise_names`` as ``kept``: ``tables`` alone gives the *k*-th table
+    of a name the *k*-th id, whichever file that was, and in another order than before D238 was
+    amended for a name without an ASCII letter or digit, so a release that an importer made so can
+    move once. Where the names are unique, or the ids the importer's own, ``tables`` is enough."""
 
     tables: tuple[tuple[str, str], ...]
     """(original name, table id) for each table whose ``/label`` has an inference, the name
     being that inference; ordered by name and, within one name, in the order its ids were
-    assigned: the id without a collision suffix first, then by suffix ``_<n>`` as a number."""
+    assigned: the id without a collision suffix first, then by suffix ``_<n>`` as a number, and
+    for a name without an ASCII letter or digit by the position in the id first."""
     columns: Mapping[str, tuple[tuple[str, str], ...]]
     """(source name, column id) of each table's source columns, by table id, in source order."""
+    rows: Mapping[str, Rows]
+    """What each table was read from, by table id."""
 
 
 @dataclass(frozen=True)

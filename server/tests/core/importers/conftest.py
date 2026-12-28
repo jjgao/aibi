@@ -54,6 +54,7 @@ from aibi.core.importers.run import (
 )
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.limits import ImportLimits
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.output import Segment, text
 from aibi.core.schema.pack_api import (
     ConfinedPath,
@@ -232,9 +233,16 @@ class Lifecycle:
         by: str = "operator:ada",
         registry: PackRegistry | None = None,
         pack: str | None = None,
+        gives_up: GivesUp | None = None,
+        same: Sequence[str] = (),
         **options: Any,
     ) -> Published:
-        return self.run(reimport_dataset, path, dataset, by, registry, pack, options)
+        latest = self.store.latest(dataset)
+        # These answer the release that asked, which is the latest here; D472's members need none.
+        answers = bool(same or (gives_up is not None and gives_up.settings))
+        expected = latest.manifest if latest is not None and answers else None
+        run = partial(reimport_dataset, gives_up=gives_up, same=same, expected=expected)
+        return self.run(run, path, dataset, by, registry, pack, options)
 
 
 @pytest.fixture

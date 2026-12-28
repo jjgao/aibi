@@ -20,7 +20,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 import pytest
@@ -38,7 +38,7 @@ from aibi.core.schema.limits import MAX_IDENTIFIER, MAX_PUBLISHED_BYTES, MAX_QUE
 from aibi.core.schema.operator import ImportPublished, SessionPublishedOut
 from aibi.core.schema.output import Output, data, text
 from aibi.core.schema.pack_api import ImportNote, Proposal, ReleaseView
-from aibi.core.store.carry import Change
+from aibi.core.store.carry import Change, Happened
 from aibi.core.store.proposals import ProposersRun, Skipped
 
 Server = Any
@@ -382,8 +382,12 @@ def test_a_wide_file_re_imported_with_other_headers_is_told_as_published(
     lines = ran.out.splitlines()
     assert lines[0].startswith("Published d @3 (sha256:")
     assert lines[1] == f"  {changed} changes carried or made by the re-import"
-    assert lines[2] == notes_line(len(stored), 3)
-    assert lines[3] == left_out(published["notes_truncated"])
+    listed = [each["descriptor"] for each in published["changes"] if each["happened"] == "added"]
+    least = "at least " if "changes_truncated" in published else ""
+    assert "whatever was set on them: wide/fields/grain, wide/fields/primary_key (" in lines[2]
+    assert lines[3].startswith(f"  {least}{len(listed)} new columns in tables that were there, ")
+    assert lines[4] == notes_line(len(stored), 3)
+    assert lines[5] == left_out(published["notes_truncated"])
 
 
 def notes_line(count: int, label: int, aibi: str = AIBI) -> str:
@@ -412,7 +416,7 @@ def test_a_whole_answer_does_not_say_that_the_queue_has_every_note(
     queue = server.get("/operator/datasets/d/queue?release=2").json()
     assert len(queue["notes"]) + queue["truncated"] == len(stored)
     assert queue["truncated"] > 0
-    assert ran.out.splitlines()[2:] == [notes_line(len(stored), 2)]
+    assert ran.out.splitlines()[4:] == [notes_line(len(stored), 2)]
 
 
 ROWS = (1, 2, 3, 4, 5)
@@ -479,7 +483,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     """Every line the CLI prints of an answer, cut in each list and in none. A count is of the whole
     list, never of the part the answer gives."""
     notes = [{"kind": "gap", "message": [{"text": "No"}]}] * 2
-    changes = [{"descriptor": "t.a", "pointer": "", "happened": "added"}] * 3
+    changes = [{"descriptor": f"t.{name}", "pointer": "", "happened": "added"} for name in "abc"]
     skipped = [{"pack": "shelf", "descriptor": "t", "pointer": "/x", "codes": ["X"]}]
     whole: Json = {"dataset": "d", "label": 7, "manifest": SHA, "notes": notes, "changes": changes}
     whole["proposers"] = {"release": OTHER, "proposals": [4, 5], "skipped": skipped}
@@ -489,11 +493,18 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     def lines(answer: Json) -> list[str]:
         return cli._imported(validated(ImportPublished, answer))  # pyright: ignore[reportPrivateUsage]
 
+    def beside(count: str) -> str:
+        return (
+            f"  {count} new columns in tables that were there, with nothing set on them: "
+            "t.a, t.b, t.c (`aibi queue d --release 7`)"
+        )
+
     read = f"  the curation proposers read {OTHER}"
     ran = ["  proposals: 4, 5", "  skipped from shelf: t /x (X)"]
     assert lines(whole) == [
         f"Published d @7 ({SHA})",
         "  3 changes carried or made by the re-import",
+        beside("3"),
         notes_line(2, 7, "aibi"),
         read,
         *ran,
@@ -502,6 +513,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
         f"Published d @7 ({SHA})",
         "  23 changes carried or made by the re-import",
         left_out(20),
+        beside("at least 3"),
         notes_line(12, 7, "aibi"),
         left_out(10),
         read,
@@ -515,3 +527,66 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     del none["proposers"]
     assert [line.split()[0] for line in lines(none)[1:]] == ["20", "…", "10", "…"]
     assert lines({**none, "notes_truncated": 0, "changes_truncated": 0}) == lines(whole)[:1]
+
+
+def test_the_cli_says_which_changes_end_what_was_set() -> None:
+    """Each thing that can have happened to a field, to a table, to a column, to what names them and
+    to the dataset: a table or a column that is gone was asked for, and what is set on the dataset
+    is said before."""
+    at = [("t.a", "/fields/units"), ("t", ""), ("t.b", ""), ("cov:t.c", ""), ("dataset", "/label")]
+    found: dict[str, list[str]] = {}
+    for happened in get_args(Happened):
+        changes = [
+            {"descriptor": each, "pointer": pointer, "happened": happened}
+            for each, pointer in at
+            if (pointer == "") == (happened in ("added", "gone"))
+        ]
+        answer = {"dataset": "d", "label": 7, "manifest": SHA, "notes": [], "changes": changes}
+        printed = cli._imported(validated(ImportPublished, answer))  # pyright: ignore[reportPrivateUsage]
+        found[happened] = printed[2:]
+
+    def ended(what: str) -> list[str]:
+        said = "ended or read anew by the importer, whatever was set on it"
+        return [f"  1 {said}: {what} (`aibi queue d --release 7`)"]
+
+    field = ended("t.a/fields/units")
+    assert found == {
+        **dict.fromkeys(("proposed", "removed", "returned"), field),
+        **{each: [] for each in ("added", "dropped", "kept")},
+        "gone": ended("cov:t.c"),
+    }
+    # Five of them are named, and the others counted.
+    for count, named in ((5, "t.a, t.b, t.c, t.d, t.e"), (7, "t.a, t.b, t.c, t.d, t.e and 2 more")):
+        new = [
+            {"descriptor": f"t.{n}", "pointer": "", "happened": "added"} for n in "abcdefg"[:count]
+        ]
+        answer = {"dataset": "d", "label": 7, "manifest": SHA, "notes": [], "changes": new}
+        printed = cli._imported(validated(ImportPublished, answer))  # pyright: ignore[reportPrivateUsage]
+        assert printed[2:] == [
+            f"  {count} new columns in tables that were there, with nothing set on them: {named} "
+            "(`aibi queue d --release 7`)"
+        ]
+
+
+@pytest.mark.parametrize("more", [False, True])
+@pytest.mark.parametrize("count", [1, 2])
+def test_the_cli_counts_one_as_one(count: int, more: bool) -> None:
+    """And never where the answer holds only the first of them, whose number is not known."""
+    names = ["t.a", "t.b"][:count]
+    changes = [
+        {"descriptor": name, "pointer": pointer, "happened": happened}
+        for name in names
+        for pointer, happened in (("", "added"), ("/fields/units", "proposed"))
+    ]
+    answer = {"dataset": "d", "label": 7, "manifest": SHA, "notes": [], "changes": changes}
+    published = validated(ImportPublished, {**answer, **({"changes_truncated": 3} if more else {})})
+    printed = cli._imported(published)  # pyright: ignore[reportPrivateUsage]
+    least, them = "at least " if more else "", "it" if count == 1 and not more else "them"
+    s, where = "" if them == "it" else "s", "(`aibi queue d --release 7`)"
+    fields = ", ".join(f"{name}/fields/units" for name in names)
+    assert printed[-2:] == [
+        f"  {least}{count} ended or read anew by the importer, whatever was set on {them}: "
+        f"{fields} {where}",
+        f"  {least}{count} new column{s} in tables that were there, with nothing set on {them}: "
+        f"{', '.join(names)} {where}",
+    ]

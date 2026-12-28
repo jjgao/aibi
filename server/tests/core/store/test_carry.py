@@ -14,6 +14,7 @@ from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.release import check_release
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
+from aibi.core.store.curated import set_in
 from aibi.core.store.edits import EditRefused, apply
 from aibi.core.store.tombstones import Tombstone
 
@@ -298,7 +299,9 @@ def test_a_carried_assertion_that_no_longer_holds_refuses_the_re_import() -> Non
     base[3] = _ADAPTER.validate_python(dumped)
     with pytest.raises(CarryRefused) as refused:
         carry_forward(base, [], release(age="string"))
-    assert [r.path for r in refused.value.refusals] == ["/descriptors/p.age/fields/units"]
+    [refusal] = refused.value.refusals
+    assert refusal.path == "/descriptors/p.age/fields/units"
+    assert "The latest release holds this. " in refusal.model_dump_json()
 
 
 def test_an_importer_s_entries_without_an_inference_take_their_value_as_one() -> None:
@@ -849,6 +852,20 @@ def test_a_new_source_descriptor_whose_failing_field_is_imported_refuses() -> No
     assert [(r.code, r.path) for r in refused.value.refusals] == [
         ("UNKNOWN_DESCRIPTOR", "/descriptors/q/fields/primary_key/0")
     ]
+    # It is the importer's, and nothing that the latest release holds.
+    assert "The latest release" not in refused.value.refusals[0].model_dump_json()
+
+
+def test_an_importer_s_new_value_that_refuses_is_not_said_to_be_the_release_s() -> None:
+    base = release()
+    base[2] = asserted(base[2], "/label", "Number")
+    new = release()
+    new[1] = described("table", "p", {"role": "entity", "primary_key": ["nope"]}, status="imported")
+    with pytest.raises(CarryRefused) as refused:
+        carry_forward(base, [], new)
+    keys = [r for r in refused.value.refusals if (r.path or "").startswith("/descriptors/p/")]
+    assert keys
+    assert not any("The latest release" in r.model_dump_json() for r in keys)
 
 
 def test_a_new_descriptor_whose_failing_field_is_imported_refuses() -> None:
@@ -1054,3 +1071,163 @@ def _operators_removed(carried: tuple[Descriptor, ...], curated: tuple[Descripto
 def _released(base: list[Descriptor]) -> tuple[tuple[Descriptor, ...], tuple[Tombstone, ...]]:
     carried = carry_forward(base, [], base)
     return carried.descriptors, carried.tombstones
+
+
+# --- What an operator said of something that is gone (D476) --------------------------------------
+
+
+def _related(table_id: str, key: str) -> list[Descriptor]:
+    """A release whose relationship, with its coverage and an endpoint, are of the table and key."""
+    parts = [
+        dataset(),
+        table(table_id, [key]),
+        column(f"{table_id}.{key}"),
+        column(f"{table_id}.days", "time_offset", units="d"),
+        table("c", ["id"], role="event"),
+        column("c.id"),
+        column("c.p_id"),
+        described(
+            "relationship",
+            "rel:c.p_id",
+            {
+                "child_table": "c",
+                "child_columns": ["p_id"],
+                "parent_table": table_id,
+                "parent_columns": [key],
+                "cardinality": "many-to-one",
+            },
+        ),
+        coverage("rel:c.p_id"),
+        described(
+            "endpoint",
+            "ep:death",
+            {"table": table_id, "time_column": "days"},
+        ),
+    ]
+    return parts
+
+
+OF_BOTH = ("rel:c.p_id", "cov:c.p_id", "ep:death")
+SAID = [
+    (identifier, pointer)
+    for identifier in OF_BOTH
+    for pointer in next(d for d in _related("p", "id") if d.id == identifier).curation
+]
+
+
+def _is_the_importer_s(base: list[Descriptor], tombstones: list[Tombstone], to: str) -> Carried:
+    """The parent is another table now (``q``), or its key is another column; whatever was said of
+    the old one is not said of the new: each of the three is as the importer has it."""
+    assert check_release(base) == []
+    new = _related(*{"table": ("q", "id"), "column": ("p", "number")}[to])
+    carried = carry_forward(base, tombstones, new)
+    found, proposed = by_id(carried), {d.id: d for d in new}
+    left = OF_BOTH if to == "table" else OF_BOTH[:2]
+    for identifier in left:
+        held = found[identifier].model_dump(mode="json")
+        assert held == proposed[identifier].model_dump(mode="json"), identifier
+    assert not [t for t in carried.tombstones if t.descriptor in left]
+    assert check_release(carried.descriptors) == []
+    return carried
+
+
+@pytest.mark.parametrize("to", ["table", "column"])
+@pytest.mark.parametrize("said", SAID, ids="".join)
+def test_what_was_confirmed_of_a_table_that_is_gone_is_not_said_of_another(
+    said: tuple[str, str], to: str
+) -> None:
+    identifier, pointer = said
+    base = [asserted(d, pointer) if d.id == identifier else d for d in _related("p", "id")]
+    carried = _is_the_importer_s(base, [], to)
+    if to == "table" or identifier != "ep:death":
+        # It is told, though the importer has the same value.
+        assert Change(identifier, pointer, "proposed") in carried.changes
+
+
+@pytest.mark.parametrize("to", ["table", "column"])
+def test_a_removal_a_provenance_and_a_whole_descriptor_go_with_what_they_were_of(to: str) -> None:
+    base = _related("p", "id")
+    without = base[8].model_dump(mode="json")
+    del without["fields"]["parents"], without["curation"]["/fields/parents"]
+    removed = [*base[:8], _ADAPTER.validate_python(without), base[9]]
+    tombstone = Tombstone("cov:c.p_id", "/fields/parents", "all", 1)
+    carried = _is_the_importer_s(removed, [tombstone], to)
+    assert Change("cov:c.p_id", "/fields/parents", "returned") in carried.changes
+
+    for at, identifier in enumerate(OF_BOTH, 7):
+        stated = {**base[at].model_dump(mode="json"), "provenance": {"source": "Checked"}}
+        given = [*base[:at], _ADAPTER.validate_python(stated), *base[at + 1 :]]
+        new = _related(*{"table": ("q", "id"), "column": ("p", "number")}[to])
+        carried = carry_forward(given, [], new)
+        # An endpoint names no key, so that where the key alone is gone its words stay.
+        stays = identifier == "ep:death" and to == "column"
+        assert (by_id(carried)[identifier].provenance is not None) == stays, identifier
+        gone = Change(identifier, "/provenance", "removed")
+        assert (gone in carried.changes) == (not stays), identifier
+
+    whole = base[7].model_dump(mode="json")
+    whole["label"], whole["definition"] = "Visits", "Whose visit it is"
+    entry = {"status": "asserted", "by": OPERATOR, "at": LATER}
+    whole["curation"] = dict.fromkeys((*whole["curation"], "/definition"), entry)
+    carried = _is_the_importer_s([*base[:7], _ADAPTER.validate_python(whole), *base[8:]], [], to)
+    assert Change("rel:c.p_id", "/definition", "removed") in carried.changes
+
+
+@pytest.mark.parametrize("to", ["table", "column"])
+@pytest.mark.parametrize(
+    "removed", [("cov:c.p_id",), ("rel:c.p_id", "cov:c.p_id"), ("ep:death",)], ids="+".join
+)
+def test_a_removed_descriptor_told_as_left_behind_does_not_stay_removed(
+    removed: tuple[str, ...], to: str
+) -> None:
+    """A coverage names its relationship and no table, so the importer infers of another parent
+    what it did of the old one: the removal is the old one's all the same."""
+    base = _related("p", "id")
+    given = [d for d in base if d.id not in removed]
+    tombstones = [
+        Tombstone(d.id, "", {at: e.inferred for at, e in d.curation.items()}, 1)
+        for d in base
+        if d.id in removed
+    ]
+    new = _related(*{"table": ("q", "id"), "column": ("p", "number")}[to])
+    there = {d.id for d in new}
+    gone = {d.id for d in given if d.id not in there and d.kind in ("table", "column")}
+    told = {each.at for each in set_in(given, tombstones, new) if each.about & gone}
+    # An endpoint names no key, so that where the key alone is gone it stays removed.
+    left = set() if removed == ("ep:death",) and to == "column" else set(removed)
+    assert told == left
+    carried = carry_forward(given, tombstones, new)
+    proposed = {d.id: d for d in new}
+    for identifier in removed:
+        assert (identifier in by_id(carried)) == (identifier in left), identifier
+        returned = Change(identifier, "", "returned")
+        assert (returned in carried.changes) == (identifier in left), identifier
+    assert all(by_id(carried)[each] == proposed[each] for each in left)
+    assert {t.descriptor for t in carried.tombstones} == set(removed) - left
+    assert check_release(carried.descriptors) == []
+
+
+def test_a_failing_proposal_does_not_bring_back_what_was_said_of_a_table_that_is_gone() -> None:
+    """The new parent's key does not hold the importer's relationship: it is dropped whole, and
+    does not go back to the operator's, which is of the old table."""
+    base = _related("p", "id")
+    base[7] = asserted(base[7], "/fields/parent_table")
+    new = _related("q", "id")
+    new[1] = table("q", ["id", "days"])
+    carried = carry_forward(base, [], new)
+    assert not {"rel:c.p_id", "cov:c.p_id"} & by_id(carried).keys()
+    assert Change("rel:c.p_id", "", "dropped") in carried.changes
+    assert check_release(carried.descriptors) == []
+
+
+def test_nor_where_the_old_word_would_hold_of_the_new_table() -> None:
+    """The importer's column is not the new parent's key, and the operator's, said of the old
+    parent, would be: it is no word of the new one's."""
+    base = _related("p", "id")
+    base[7] = asserted(base[7], "/fields/parent_columns")
+    new = _related("q", "days")
+    new[1] = table("q", ["id"])
+    carried = carry_forward(base, [], new)
+    assert not {"rel:c.p_id", "cov:c.p_id"} & by_id(carried).keys()
+    assert Change("rel:c.p_id", "", "dropped") in carried.changes
+    assert check_release(carried.descriptors) == []

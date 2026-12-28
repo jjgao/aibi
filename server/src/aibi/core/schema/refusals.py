@@ -166,6 +166,11 @@ class RefusalCode(StrEnum):
     """A re-import that would drop a table's ``withhold_under_k``, lower the dataset's
     ``min_cell_count`` or allow row ids, or an import after every release was withdrawn, whose
     request does not say so (D472)."""
+    CURATION_MOVED = "CURATION_MOVED"
+    """A re-import that would give what is set on a table or a column to one that is not known to be
+    the same, which the request does not say it is; or would lose what hides values with a table
+    or a column that is gone, or what else is set on one that may be there under another name
+    (D476)."""
     UNKNOWN_PROPOSAL = "UNKNOWN_PROPOSAL"
     """No open proposal of the dataset has that id."""
     INVALID_EXTENSION = "INVALID_EXTENSION"
