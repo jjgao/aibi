@@ -6,6 +6,7 @@ import itertools
 import json
 import logging
 import re
+import shlex
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ import pytest
 from pydantic import BaseModel
 from tests.core.catalog.test_disclosure_words import WORDS
 from tests.core.catalog.test_disclosure_words import said as said_of
+from tests.core.operator.harness import AIBI
 from tests.core.store.set_aside import set_aside
 
 from aibi.core.operator import cli, router
@@ -494,10 +496,10 @@ def test_an_item_too_large_to_show_says_which_release_holds_its_descriptor(
     )
     for change, held in releases.items():
         descriptor = change.split()[0]
-        shows = [f"aibi show d {descriptor} --release {release}" for release in held]
+        shows = [f"{AIBI} show d {descriptor} --release {release}" for release in held]
         assert said[change] == f"see {' and '.join(shows)}, which shows no tombstone"
         for show in shows:
-            assert run_cli(*show.split()[1:]).code == 0
+            assert run_cli(*shlex.split(show)[1:]).code == 0
         for release in {base, draft} - set(held):
             assert run_cli("show", "d", descriptor, "--release", release).code == 1
     # Put back and removed again, it is in neither: its tombstones alone differ.
@@ -739,12 +741,15 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
 
 
 def test_the_command_line_and_the_page_have_one_list_of_sentences() -> None:
-    """All but the two that say what an accept is between and who it serves; of the second, the
-    command line has the last sentence, which is as true of a listing."""
+    """All but those of one write of the page's: the two that say what an accept or a publish is
+    between and who it serves, of which the command line has the last sentence, as true of a
+    listing; and the two of a publish's count, where the command line has the draft's."""
     own = dict(cli._DISCLOSED)  # pyright: ignore[reportPrivateUsage]
     assert own.pop("published-keep") == GO_ON
-    assert WORDS["accept-serves"].endswith(f". {GO_ON}")
-    assert own == {word: WORDS[word] for word in WORDS if not word.startswith("accept-")}
+    assert all(WORDS[f"{write}-serves"].endswith(f". {GO_ON}") for write in ("accept", "publish"))
+    assert own == {
+        word: WORDS[word] for word in WORDS if not word.startswith(("accept-", "publish-"))
+    }
 
 
 def test_a_withdrawn_draft_is_offered_to_be_discarded_alone() -> None:
@@ -921,8 +926,8 @@ def test_the_cli_ends_the_session_it_listed_and_no_other(
     def command() -> list[str]:
         lines = run("changes", "d").out.splitlines()
         [found] = [line for line in lines[-2:] if f" {action} " in line]
-        words: list[str] = found.split()
-        assert words[:4] == ["aibi", "session", action, "d"]
+        assert found.startswith(f"    {AIBI} session {action} d --state ")
+        words = shlex.split(found)
         return words[1:]
 
     run("session", "open", "d")
@@ -933,7 +938,7 @@ def test_the_cli_ends_the_session_it_listed_and_no_other(
     refused = run_cli(*listed)
     assert (refused.code, refused.out) == (1, "")
     assert "CONFLICT" in refused.err
-    assert "`aibi changes d` lists its current draft" in refused.err
+    assert f"`{AIBI} changes d` lists its current draft" in refused.err
     session = server.store.db.open_session_of("d")
     assert session is not None
     run(*command())

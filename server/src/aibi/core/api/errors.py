@@ -34,6 +34,9 @@ the table the OpenAPI document declares them from. No response quotes the reques
 named, not echoed, and ``refused`` and ``refused_page``, which every handler answers through,
 write each refusal with anything of a token's or a handle's shape
 blanked (``blank_secrets``), whichever service raised it.
+
+Every handler is a plain function, which Starlette runs in a worker thread, so that a refusal of any
+size keeps no other request waiting on the event loop (D478).
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -92,6 +95,7 @@ _STATUS: Mapping[str, int] = {
     R.NO_CHANGE: 409,
     R.DATASET_EXISTS: 409,
     R.PROTECTION_LOST: 409,
+    R.CURATION_MOVED: 409,
     R.RELEASE_WITHDRAWN: 409,
     R.ERASURE_BLOCKED: 409,
     R.LENGTH_REQUIRED: 411,
@@ -223,7 +227,8 @@ def refusal(
 
 @dataclass(frozen=True)
 class _Handlers:
-    """The handlers of one application; ``pages`` when it serves the catalogue page."""
+    """The handlers of one application, none of them a coroutine (module docstring); ``pages``
+    when it serves the catalogue page."""
 
     pages: bool
 
@@ -240,15 +245,15 @@ class _Handlers:
             return refused_page(root_of(request.scope), refusals, status=status, headers=headers)
         return refused(refusals, status=status, headers=headers)
 
-    async def store(self, request: Request, error: Exception) -> Response:
+    def store(self, request: Request, error: Exception) -> Response:
         assert isinstance(error, StoreRefused)
         return self.answer(request, [error.refusal])
 
-    async def refusals(self, request: Request, error: Exception) -> Response:
+    def refusals(self, request: Request, error: Exception) -> Response:
         assert isinstance(error, ImportRefused | EditRefused | BuildRefused | CarryRefused)
         return self.answer(request, error.refusals)
 
-    async def parameters(self, request: Request, error: Exception) -> Response:
+    def parameters(self, request: Request, error: Exception) -> Response:
         assert isinstance(error, RequestValidationError)
         found: list[Refusal] = []
         for details in error.errors():
@@ -269,7 +274,7 @@ class _Handlers:
         invalid = refusal(RefusalCode.INVALID_VALUE, "A parameter is not valid")
         return self.answer(request, found or [invalid])
 
-    async def http(self, request: Request, error: Exception) -> Response:
+    def http(self, request: Request, error: Exception) -> Response:
         assert isinstance(error, StarletteHTTPException)
         if error.status_code == 404:
             return self.answer(request, [refusal(RefusalCode.NOT_FOUND, "Nothing is at this path")])
@@ -294,7 +299,7 @@ class _Handlers:
         failed = refusal(RefusalCode.INTERNAL_ERROR, "The server failed")
         return self.answer(request, [failed], status=500)
 
-    async def unexpected(self, request: Request, error: Exception) -> Response:
+    def unexpected(self, request: Request, error: Exception) -> Response:
         return self.answer(request, [refusal(RefusalCode.INTERNAL_ERROR, "The server failed")])
 
 

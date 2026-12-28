@@ -108,8 +108,13 @@ def edits_content(edits: Sequence[Edit]) -> str:
     """What names the edits of a change (D466): ``sha256:`` of the RFC 8785 bytes of the list of
     them, each without the members that are left at their defaults. ``edits`` are a request's, or
     an accept, so they are not nested deeper than a request is read."""
-    written: JsonValue = [edit.model_dump(mode="json", exclude_defaults=True) for edit in edits]
-    return _sha256(canonical(written))
+    return _sha256(canonical(edits_written(edits)))
+
+
+def edits_written(edits: Sequence[Edit]) -> list[JsonValue]:
+    """The edits as ``edits_content`` names them: each without the members that are left at their
+    defaults, so that a ``value`` of ``null`` that was given stays (D466)."""
+    return [edit.model_dump(mode="json", exclude_defaults=True) for edit in edits]
 
 
 def _sha256(written: bytes) -> str:
@@ -651,6 +656,7 @@ __all__ = [
     "content_of",
     "curated_pointers",
     "edits_content",
+    "edits_written",
     "holds",
     "propose",
     "remove_field",

@@ -14,7 +14,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { api, checkCredentials, consoleOf, expectOperator, noSecrets, pageTexts, record, SHELL, status, unlock, unlocked } from "./operator-kit";
 import { curatorToken, servers } from "./servers";
-import { CLI, CommandLine, commandsOf, headers, sessionsOf } from "./session-kit";
+import { CLI, CommandLine, commandsOf, headers, numberOf, sessionsOf } from "./session-kit";
 
 const DATASET = "accepts";
 const BASE = `/operator/datasets/${DATASET}`;
@@ -26,21 +26,29 @@ const NAME = "e2e accept operator";
 const TOLD = {
   opened: "The session is open, and this page holds it. Read the dataset again to go on with it.",
   openOut: "The opening is being sent. Nothing is known of it yet.",
-  openUnknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+  openUnknown: "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
+  openRefused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there, once none is open.",
   openGone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
   openLocked:
-    "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+    "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
   accepted: "The draft holds the proposal now. It is marked accepted when the session is published. Read the queue again to go on.",
-  acceptUnknown: "Nothing is known of this. Read the dataset again, take the session over, and read what the draft changes.",
+  acceptUnknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
   acceptGone:
     "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
-  acceptLocked: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again, take the session over, and read what the draft changes.",
+  acceptLocked: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again. If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
   busy: "The server works out one such answer at a time, for everyone, and had no place for this one. Nothing was changed. Read again when you want to ask once more: this page does not ask by itself.",
   refused: "So this page does not offer to accept the proposal. Nothing was changed. Read the dataset again before you go on.",
   large: "What accepting this proposal would change is more than this page shows for one confirmation",
 } as const;
 
 const { stateOf, ended, trail } = sessionsOf(DATASET);
+
+// Its own server: one works out one preview at a time, and another file's test would take the place by chance.
+test.use({
+  origin: async ({ bundle }, use) => {
+    await use(servers().previews[bundle].origin);
+  },
+});
 
 const dataset = (page: Page): Locator => page.locator('section[aria-label="dataset"]');
 const queue = (page: Page): Locator => page.locator('section[aria-label="curation queue"]');
@@ -123,7 +131,7 @@ test.afterEach(async ({ request, origin }) => {
 });
 
 test("a session is opened and two proposals are accepted into it, by the keyboard and with everything of each above its button, and the server holds what the page said", async ({ page, context, origin, bundle, watcher, request }) => {
-  const served = servers().bundles[bundle];
+  const served = servers().previews[bundle];
   const from = trail(served).length;
   const first = await propose(request, origin, { value: "Things <b>of note</b>\u202e" });
   const second = await propose(request, origin, { value: "Things of note, again", evidence: "Seen again" });
@@ -216,6 +224,28 @@ test("an opening from a release that is no longer the latest is refused, and say
   await askOpen(page).click();
   await sendOpen(page).click();
   await expect(fate(page, "Opening").last().getByRole("status")).toHaveText(TOLD.opened);
+  watcher.clean();
+});
+
+test("an opening that a colleague's session comes before is refused: the notice says whose session is open and since when, and tells nobody to take it over or to end it, and the colleague goes on", async ({ page, origin, watcher, request }) => {
+  expectOperator(watcher, origin, [[OPEN, 409]], routes());
+  await atDataset(page, origin);
+  await askOpen(page).click();
+  line.run(["session", "open", DATASET]);
+  line.run(["session", "set", DATASET, "items", "/definition", "--text", `A colleague's ${String(Date.now())}`]);
+  const before = await stateOf(request, origin);
+  await sendOpen(page).click();
+  const notice = fate(page, "Opening");
+  await expect(notice.getByRole("status")).toHaveText(TOLD.openRefused);
+  const told = (await notice.innerText()).replace(/\s+/gu, " ");
+  expect(told).toMatch(new RegExp(`Curation session ${String(before.session?.session)} is open on the dataset, opened by operator:${CLI} at 20\\d\\d-\\d\\d-\\d\\dT[\\d:.]+Z\\. It may be a colleague's, with work in it that is not published\\. No other is opened until it has ended`, "u"));
+  expect(told).not.toMatch(/\btake (?:it|that|the)\b|\bpublish or\b|\bdiscard\b/iu);
+  expect(await stateOf(request, origin)).toEqual(before);
+  // What the notice offers is the dataset, which says who opened the session; the colleague's own command still publishes it.
+  await notice.getByRole("button", { name: "Read the dataset again" }).click();
+  await expect(dataset(page)).toContainText(`opened by operator:${CLI}`);
+  line.run(["session", "publish", DATASET]);
+  expect((await stateOf(request, origin)).session).toBeNull();
   watcher.clean();
 });
 
@@ -319,7 +349,7 @@ for (const write of ["open", "accept"] as const) {
   };
 
   test(`a lock while ${what} is out: nothing of it is known, the page holds no session, and the server has made it`, async ({ page, origin, bundle, watcher, request }) => {
-    const from = trail(servers().bundles[bundle]).length;
+    const from = trail(servers().previews[bundle]).length;
     const id = await propose(request, origin, { value: VALUE });
     expectOperator(watcher, origin, [], routes());
     await ready(page, origin, id);
@@ -349,7 +379,7 @@ for (const write of ["open", "accept"] as const) {
       expect(left.split(text).length - 1, text).toBe(0);
     }
     release();
-    expect(trail(servers().bundles[bundle], from).at(-1)).toBe(`operator:${NAME} ${write === "open" ? "open" : "change"}`);
+    expect(trail(servers().previews[bundle], from).at(-1)).toBe(`operator:${NAME} ${write === "open" ? "open" : "change"}`);
     await page.unroute(`${origin}${url}`);
     await unlock(page, curatorToken(), NAME);
     await unlocked(page);
@@ -456,12 +486,12 @@ test("an accept of more than one confirmation shows is not offered, and the way 
   await expect(place(page)).toContainText(TOLD.large);
   await expect(sendAccept(page)).toHaveCount(0);
   const commands = await commandsOf(place(page));
-  expect(commands).toEqual(["aibi session take-over", "aibi session preview", "aibi session accept"]);
-  const [take, preview, accept] = commands.map((command) => command.split(" ").slice(1));
+  expect(commands).toEqual(["aibi status", "aibi session take-over", "aibi session preview", "aibi session accept"]);
+  const [status, take, preview] = commands.map((command) => command.split(" ").slice(1));
+  expect(line.run([...(status ?? []), DATASET])).toContain(`  session ${await numberOf(place(page))}, opened by `);
   line.run([...(take ?? []), DATASET]);
-  const printed = line.run([...(preview ?? []), DATASET, String(id)]).trimEnd().split("\n").at(-1)?.trim() ?? "";
-  expect(printed.startsWith(`aibi ${(accept ?? []).join(" ")} ${DATASET} ${String(id)} --expected sha256:`), printed).toBe(true);
-  line.run(printed.split(" ").slice(1));
+  const printed = line.run([...(preview ?? []), DATASET, String(id)]);
+  line.run(line.ending(printed, `${commands[3] ?? ""} ${DATASET} ${String(id)} --expected`));
   expect((await heldBy(request, origin)).accepted).toEqual([id]);
   watcher.clean();
 });

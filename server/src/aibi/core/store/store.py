@@ -80,14 +80,14 @@ from typing import Literal, Self, cast
 from pydantic import JsonValue
 
 from aibi.core.engine.data import Release
-from aibi.core.schema.descriptors import Descriptor
+from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.ids import SHA256_RE
 from aibi.core.schema.limits import CacheLimits, LogLimits
 from aibi.core.schema.output import Segment, data, plain_text, text
 from aibi.core.schema.pack_api import ImportNote, Reshaped
 from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
 from aibi.core.store import build, links, parquet, redaction, tables, tombstones
-from aibi.core.store.appdb import AppDB, Label
+from aibi.core.store.appdb import AppDB, Label, Session
 from aibi.core.store.blobs import BlobStore, CorruptBlobError, MissingBlobError, checked
 from aibi.core.store.build import Built, Layout
 from aibi.core.store.cache import ResultCache
@@ -99,7 +99,8 @@ from aibi.core.store.derivations import (
     stamp,
 )
 from aibi.core.store.manifest import Manifest, hex_of
-from aibi.core.store.sources import RawSource
+from aibi.core.store.sources import Parsed, RawSource, parse
+from aibi.core.store.sources import decode as raw_source
 from aibi.core.store.tables import TableSource
 from aibi.core.store.tombstones import Tombstone
 
@@ -352,6 +353,20 @@ class Store:
         [found] = [entry for entry in self.manifest(manifest).tables if entry.id == table]
         return parquet.footer(self.blobs.verified(found.hash))[1] == 0
 
+    def rows(self, manifest: str, table: str) -> Parsed:
+        """The source of a table of the release, read as the release reads it: its columns in the
+        order of the manifest's. A caller pins the release first."""
+        held = self.manifest(manifest)
+        [entry] = [each for each in held.tables if each.id == table]
+        [source] = [each for each in held.sources if each.name == entry.source]
+        [fields] = [
+            each.fields
+            for each in self.descriptors(manifest)
+            if isinstance(each, TableDescriptor) and each.id == table
+        ]
+        raw = raw_source(source.kind, self.blobs.read(source.hash))
+        return parse(raw, None if fields.source is None else fields.source.parse)
+
     def pin(self, *, background: bool = False) -> Pin:
         """A pin; ``background`` for a tool call's, whose release never waits on the store's
         lock nor sweeps nor runs a redaction or a vacuum in the call's thread (D300): it drops
@@ -423,6 +438,27 @@ class Store:
 
     # --- Operation slots (§12.3, D236) --------------------------------------------------------
 
+    def whose(self, session: Session) -> tuple[Segment, ...]:
+        """How a refusal speaks of the session that is open: whose it is and since when, and that
+        it may be a colleague's. A refusal that an open session causes, or that names it to an
+        asker who does not hold it, states this and what cannot be done meanwhile; it never says
+        to take the session over, to publish it or to discard it, which would end or take
+        somebody's work (D479; ``test_session_refusals.py`` holds every refusal to it)."""
+        found: list[Segment] = [
+            text(f"Curation session {session.id} is open on the dataset, opened by "),
+            data(session.opened_by),
+            text(" at "),
+            data(session.opened_at),
+        ]
+        taken = self.db.last_take_over(session)
+        if taken is not None:
+            found += [text(" and last taken over by "), data(taken[0])]
+            found += [text(" at "), data(taken[1])]
+        return (
+            *found,
+            text(". It may be a colleague's, with work in it that is not published. "),
+        )
+
     @contextmanager
     def exclusive(self, dataset: str, kind: OperationKind) -> Generator[None]:
         """Hold the dataset's operation slot for an operation of ``kind``. Refused
@@ -441,8 +477,8 @@ class Store:
                 if session is not None:
                     raise StoreRefused(
                         RefusalCode.DATASET_BUSY,
-                        f"Curation session {session.id} is open on the dataset; publish or "
-                        "discard it first",
+                        *self.whose(session),
+                        "Nothing is imported or withdrawn until it has ended",
                     )
             self._running[dataset] = kind
         try:

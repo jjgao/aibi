@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 
 import { Changes, WORDS } from "../../src/operator/Changes";
 import { SAID } from "../../src/operator/Sure";
-import { bare, press, reply, said, type Server, server } from "./operator-support";
+import { HOSTILE, leafSweep } from "./injection";
+import { bare, boxed, press, reply, said, type Server, server } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { answers, change, curated, digest, type Listing, listingOf, readListing, readState } from "./session-support";
 
@@ -90,7 +91,7 @@ describe("what the draft changes", () => {
     const more = await render(<Changes listing={await listing(page, { total: 5_001, changes: [change(), change({ pointer: "/key" })], cells: undefined, statistics: undefined, next: { state: digest("c"), start: 2 } })} />);
     const words = said(more.container);
     expect(words).toContain(bare(`${WORDS.more} This page shows 2 of 5001 changes.`));
-    expect(words).toContain(bare("aibi changes"));
+    expect(words).toContain(bare("aibi changes orchard"));
     expect(words).not.toContain(bare(WORDS.all));
     expect(section(more, "changes").endsWith(bare(WORDS.more))).toBe(true);
     expect(section(more, "accepted proposals")).toBe(bare(`${WORDS.accepted} ${WORDS.noneHere}`));
@@ -113,7 +114,7 @@ describe("what the draft changes", () => {
       const shown = await render(<Changes listing={await listing(page, { total, changes: Array.from({ length: listed }, (_, index) => change({ pointer: `/fields/f${String(index)}` })) })} />);
       const words = said(shown.container);
       expect(words, String(total)).toContain(bare(`${WORDS.differs} This page shows ${String(listed)} of ${String(total)} changes.`));
-      expect(words, String(total)).toContain(bare("aibi changes"));
+      expect(words, String(total)).toContain(bare("aibi changes orchard"));
       for (const never of [WORDS.all, WORDS.more, WORDS.none]) {
         expect(words, `${String(total)}: ${never}`).not.toContain(bare(never));
       }
@@ -150,5 +151,21 @@ describe("what the draft changes", () => {
     expect(WORDS.draft).toContain("not a release");
     expect(WORDS.draft).toContain("a reader reads it only by asking for the draft");
     expect(Object.values(WORDS).filter((text) => /publish|no reader|cannot see|hidden/iu.test(text))).toEqual([]);
+  });
+
+  it("no text of the answer is ever more than text, the dataset's and the draft's too, which the page is given only as it asked for them (D480)", async () => {
+    const answer = boxed("session_changes", JSON.stringify(listingOf({ changes: [change()], total: 1 })));
+    const own = ["P", "DIV", "H3", "SECTION", "SPAN", "BUTTON"];
+    const classes = ["status", "string", "word", "key", "number", "rest", "block", "command"];
+    const make = (value: Parameters<typeof Changes>[0]["listing"]): React.ReactElement => <Changes listing={value} />;
+    expect((await leafSweep(answer, make, own, classes, HOSTILE)).problems).toEqual([]);
+    const seen = new Set<string>();
+    await leafSweep(answer, make, own, classes, [{ name: "a sentinel", text: "SENTINEL-7", raw: false }], (at, row, container) => {
+      if (container.textContent.includes(row.text)) {
+        seen.add(at.join("/"));
+      }
+      return [];
+    });
+    expect(["dataset", "draft"].filter((one) => !seen.has(one))).toEqual([]);
   });
 });

@@ -529,11 +529,10 @@ const NUMBER_SYNTAX = [
 ];
 
 const SEAM =
-  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the seven modules' that offer, confirm and tell a write (D464, D465, D467).";
+  "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the ten modules' that offer, confirm and tell a write (D464, D465, D467, D474, D479).";
 
-/** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may
- * (`prepareImport` is no module's yet: no screen offers an import, D473): one
- * offers a rejection, one an opening, one a take-over and a discard, one an accept, one confirms and sends, two
+/** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
+ * offers a rejection, one an opening, one a take-over and a discard, one a publish, one an accept, one an import (D474), one confirms and sends, three
  * tell what became of it.
  * @type {readonly { readonly file: string, readonly names: string[] }[]} */
 const WRITERS = [
@@ -541,8 +540,11 @@ const WRITERS = [
   { file: "src/operator/Open.tsx", names: ["prepareOpen", "NotOffered", "Prepared"] },
   { file: "src/operator/Accept.tsx", names: ["prepareAccept", "NotOffered", "Prepared"] },
   { file: "src/operator/Session.tsx", names: ["prepareDiscard", "prepareTakeOver", "NotOffered", "Prepared"] },
+  { file: "src/operator/Publish.tsx", names: ["changesNothing", "preparePublish", "NotOffered", "Prepared"] },
+  { file: "src/operator/Import.tsx", names: ["prepareImport", "NotOffered", "Prepared", "Published"] },
   { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
   { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState", "Phase"] },
+  { file: "src/operator/Released.tsx", names: ["Released"] },
   { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate", "Phase"] },
 ];
 
@@ -589,6 +591,7 @@ const API_INTERNALS = [
   { module: "provenance", names: ["idAt"], owners: ["src/api/curator.ts"], message: "idAt, the one function that reads a box's text, is curator.ts's flows' alone (D425)." },
   { module: "provenance", names: ["digestAt", "askedAt"], owners: ["src/api/curator.ts"], message: "digestAt, a request's digest from a node of an answer, and askedAt, the dataset and the turn a node was asked for in, are curator.ts's alone (D425, D465)." },
   { module: "provenance", names: ["uploadAt"], owners: ["src/api/curator.ts"], message: "uploadAt, the name of an upload from the answer that gave it, is curator.ts's alone: an import is sent of nothing else (D473)." },
+  { module: "provenance", names: ["descriptorAt"], owners: ["src/api/curator.ts"], message: "descriptorAt, a descriptor's id from the list of what a draft holds, is curator.ts's alone: a descriptor is asked for by the list that named it (D480)." },
   {
     module: "provenance",
     names: ["extensionOf"],

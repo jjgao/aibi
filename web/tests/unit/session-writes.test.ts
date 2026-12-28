@@ -30,7 +30,7 @@ import { idOf } from "../../src/api/text";
 import { CHANGES_MAX, fates, type Group, POINTS_MAX, type Prepared, prepareDiscard, prepareTakeOver, sendPrepared, VALUES_MAX } from "../../src/api/writes";
 import { all, another, leaves, leavesSaid, put, shaped, why, without } from "./groups-support";
 import { CSRF, HANDLE, refusal, reply, type Server, server } from "./operator-support";
-import { answers, type Answers, change, curated, digest, ENDED, holding, type Listing, listingOf, offered, openedJson, readListing, readState, SESSION, stateJson, takeOver } from "./session-support";
+import { answers, type Answers, change, curated, digest, ENDED, FULL_LISTING as FULL, holding, type Listing, listingAfter, listingOf, offered, openedJson, readListing, readState, SESSION, stateJson, takeOver } from "./session-support";
 
 let page: Server;
 let given: Answers;
@@ -53,23 +53,6 @@ async function discardOf(listing: Readonly<Record<string, unknown>>): Promise<Re
 }
 
 const groupsOf = async (listing: Readonly<Record<string, unknown>>): Promise<readonly Group[]> => offered(await discardOf(listing)).groups;
-
-/** A listing with every member the table gives one, but `next` and `too_large`, which no discard is offered with. */
-const FULL = listingOf({
-  changes: [
-    change({
-      before: { value: { a: ["x", 1, true, null] }, entry: curated({ status: "imported", by: "importer:aibi", inferred: { value: "guess" } }) },
-      after: { value: "Fruit trees", entry: curated({ inferred: { value: 2 } }) },
-      tombstone_before: { version: 4, inferred: { value: "gone" } },
-      tombstone_after: { version: 5, inferred: { value: ["kept", "out"] } },
-    }),
-  ],
-  cells: ["tab:trees"],
-  statistics: ["tab:plots"],
-  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["tab:plots.c"] },
-  report: true,
-  accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
-});
 
 describe("what a discard shows", () => {
   const TABLE = shaped({ t: "ref", n: "DraftChanges" });
@@ -390,8 +373,7 @@ describe("why a discard is not offered", () => {
     expect(why(prepareDiscard(listing))).toBe("offered");
     expect([why(prepareDiscard({ ...listing })), why(prepareDiscard(new Proxy(listing, {})))]).toEqual(["node", "node"]);
     for (const over of [{ session: 4 }, { draft: digest("e") }]) {
-      given.listing = () => reply(200, JSON.stringify(listingOf(over)));
-      expect(why(prepareDiscard((await holding()).listing)), JSON.stringify(over)).toBe("not-held");
+      expect(why(prepareDiscard(await listingAfter(given, listingOf(over)))), JSON.stringify(over)).toBe("not-held");
     }
     given.listing = () => reply(200, JSON.stringify(listingOf()));
     operator.forget();

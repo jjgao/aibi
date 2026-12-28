@@ -4,14 +4,15 @@
  * the cut form of the other operator screens, a step at a time; what else differs between the two releases; and
  * the proposals accepted in it. Every text is data.
  *
- * **It is said to be a draft**, and never published: a reader reads it only by asking for it (`@draft`, §12.3).
+ * **It is said to be a draft**, and not a release: a reader reads it only by asking for it (`@draft`, §12.3).
  * **What is missing is said**: where the server has more pages, or may have, or counts another number of
  * changes than it sent, how many of them stand here; and a change larger than the server lists by its place and
  * its size, with where its values are to be had. The page reads the first page alone, since more than one is
  * over what one confirmation shows.
  *
- * A listing asked for before a write to the dataset ended says so before anything it lists. The discard of the
- * session stands at the end (`Session.tsx`), where the changes have been read.
+ * A listing asked for before a write to the dataset ended says so before anything it lists. The publish of the
+ * draft (`Publish.tsx`, D479) and the discard of the session (`Session.tsx`) stand at the end, where the changes have
+ * been read.
  */
 import type { ReactElement } from "react";
 
@@ -23,6 +24,7 @@ import { keyOf } from "../layout/key";
 import { Behind } from "./Fate";
 import { Paged } from "./Paged";
 import { Evidence, Place } from "./Proposals";
+import { Publish } from "./Publish";
 import { Discard } from "./Session";
 import { SAID } from "./Sure";
 import { Way } from "./Ways";
@@ -31,7 +33,7 @@ import { Way } from "./Ways";
 export type Listing = ReadAnswer<"session_changes">;
 
 type Change = Listing["changes"][number];
-type Side = NonNullable<Change["before"]>;
+type Held = NonNullable<Change["before"]>;
 type Tombstone = NonNullable<Change["tombstone_before"]>;
 
 /** The fixed words. */
@@ -56,16 +58,8 @@ export const WORDS = {
 /** What each side of a change is called: fixed. */
 const SIDES = { base: "In the release:", draft: "In the draft:", baseTombstone: "The release's tombstone:", draftTombstone: "The draft's tombstone:" } as const;
 
-/** One side of a change. */
-function SideOf({ title, side }: { readonly title: typeof SIDES.base | typeof SIDES.draft; readonly side: Side | undefined }): ReactElement {
-  if (side === undefined) {
-    return (
-      <div className="effect">
-        {title} {WORDS.notThere}
-      </div>
-    );
-  }
-  const { value, entry } = side;
+/** What a draft or a release holds of a member: its value, and its curation entry or that it has none. */
+export function Side({ title, side: { value, entry } }: { readonly title: typeof SIDES.base | typeof SIDES.draft | "Value:"; readonly side: Held }): ReactElement {
   return (
     <div className="effect">
       {title} <Json value={value} />
@@ -91,8 +85,19 @@ function SideOf({ title, side }: { readonly title: typeof SIDES.base | typeof SI
   );
 }
 
+/** One side of a change. */
+function SideOf({ title, side }: { readonly title: typeof SIDES.base | typeof SIDES.draft; readonly side: Held | undefined }): ReactElement {
+  return side === undefined ? (
+    <div className="effect">
+      {title} {WORDS.notThere}
+    </div>
+  ) : (
+    <Side title={title} side={side} />
+  );
+}
+
 /** A tombstone of one side: what it keeps out. */
-function TombstoneOf({ title, tombstone }: { readonly title: typeof SIDES.baseTombstone | typeof SIDES.draftTombstone; readonly tombstone: Tombstone | undefined }): ReactElement | null {
+export function TombstoneOf({ title, tombstone }: { readonly title: typeof SIDES.baseTombstone | typeof SIDES.draftTombstone | "A tombstone:"; readonly tombstone: Tombstone | undefined }): ReactElement | null {
   return tombstone === undefined ? null : (
     <div className="effect">
       {title} it keeps out the importer&apos;s <Json value={tombstone.inferred.value} />, removed at the descriptor&apos;s version <Num value={tombstone.version} />
@@ -155,7 +160,7 @@ function Tables({ title, tables }: { readonly title: "Tables whose cells differ:
   );
 }
 
-/** What the draft changes, and the discard of its session. */
+/** What the draft changes, its publish, and the discard of its session. */
 export function Changes({ listing }: { readonly listing: Listing }): ReactElement {
   const more = listing.next !== undefined;
   const all = listsAll(listing);
@@ -174,7 +179,7 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
           <p className="truncated">
             {more ? WORDS.more : WORDS.differs} This page shows <ChangesHere listing={listing} /> of <Num value={listing.total} /> changes.
           </p>
-          <Way to="list" />
+          <Way to="list" dataset={listing.dataset} />
         </>
       ) : (
         <p>
@@ -215,6 +220,9 @@ export function Changes({ listing }: { readonly listing: Listing }): ReactElemen
             )}
           />
         )}
+      </section>
+      <section aria-label="publish">
+        <Publish listing={listing} />
       </section>
       <section aria-label="discard">
         <Discard listing={listing} />

@@ -5,10 +5,16 @@
  * It stands inside the shell's unlocked branch: at a lock it is unmounted with the dataset's id and the
  * number it showed (R97), and `LockedFate.tsx` says what is left to say. The screens ask it, through the same
  * subscription, whether an answer is behind a write (`Behind`, `useBehind`) and whether this page holds the
- * session one shows (`useHeld`, D465).
+ * session one shows (`useHeld`, D465), or whether an import has ended that the list of datasets may lack
+ * (`useUnlisted`, D474). A `done` import's notice holds what its answer says of the release (`Import.tsx`).
  *
  * **What is said** is what is known of the write, never of the page: a write of which nothing is known
  * is never said to be made, refused or not sent (R89). A refusal's own words are shown as every refusal's.
+ * Of a publish the notice names the manifest that its release has if it is made, by which a person can tell from the
+ * dataset whether it was, and once it is done what the server says it published (`Released.tsx`, D479). Of a write of a
+ * session of which nothing is known it gives the session's number: another can be open by then, and is never to be taken
+ * over because of the notice (`tests/unit/fate-orders.test.ts` holds each notice to every order of events). The words of a
+ * refusal say whose session is open, and since when, where one is why (`Store.whose`): they too send nobody to it.
  * A fate is a group named by its heading, which is its legend. The heading takes the focus as the write
  * goes out, and its one line (`role="status"`, the same node throughout) says each change after it.
  */
@@ -20,6 +26,8 @@ import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
 import { Heading, Line } from "./Focus";
+import { Imported } from "./Import";
+import { Released } from "./Released";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -32,7 +40,7 @@ export const TOLD = {
     slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
     refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
-    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on.",
+    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does (aibi reimport).",
     "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
     unknown:
       "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
@@ -41,20 +49,32 @@ export const TOLD = {
     out: "The opening is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this opening yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the opening then, and the dataset has to be read again after unlocking.",
     done: "The session is open, and this page holds it. Read the dataset again to go on with it.",
-    refused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there.",
+    refused: "The server refused this opening, so no session was opened. To try again, read the dataset again and open a session from there, once none is open.",
     gone: "The server refused this opening, so no session was opened: the latest release is no longer the one this page showed. Read the dataset again.",
     "not-made": "No session was opened: the server refused this page's request before it did anything. To try again, read the dataset again and open a session from there.",
     unknown:
-      "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. If none is shown, the request may still arrive and open one.",
+      "Nothing is known of this. Read the dataset again. A session shown there under your name may be the one: take it over to go on. One opened under another name is another operator's: this notice is no reason to take it over. If none is shown under your name, the request may still arrive and open one.",
   },
   accept: {
     out: "The accept is being sent. Nothing is known of it yet.",
-    slow: "No answer has come in 45 seconds, and nothing is known of this accept yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the accept then, and the session has to be taken over after unlocking.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this accept yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the accept then, and the dataset has to be read again after unlocking.",
     done: "The draft holds the proposal now. It is marked accepted when the session is published. Read the queue again to go on.",
     refused: "The server refused this accept, so it was not made and the draft is as it was. This page still holds the session. To try again, read the queue again and accept the proposal from there.",
     gone: "The server refused this accept, so it was not made. One of these is so: the session or its draft is no longer the one this page showed; no session is open; the proposal proposes something else now; it is not open, or the draft accepted it already. Read the dataset again before you go on.",
     "not-made": "The accept was not made: the server refused this page's request before it did anything. To try again, read the queue again and accept the proposal from there.",
-    unknown: "Nothing is known of this. Read the dataset again, take the session over, and read what the draft changes.",
+    unknown:
+      "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made. Then read what the draft changes: the proposal is listed there if the draft holds it. If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open. Another session can be open there: this notice is no reason to take that one over.",
+  },
+  publish: {
+    out: "The publish is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this publish yet. The release may be published already: the server answers only once the packs' proposers have run. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the publish then, and the dataset has to be read again after unlocking.",
+    done: "The draft was published as a release, and the session has ended. Readers who name no release are served the dataset's latest one.",
+    refused: "The server refused this publish, so nothing was published and the draft is as it was. This page still holds the session. To try again, read the dataset again and what the draft changes, and publish it from there.",
+    gone: "The server refused this publish, so nothing was published. One of these is so: the session is no longer this page's; what its draft changes is no longer what this page showed; the release it was opened from is no longer the latest; or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made":
+      "Nothing was published: the server refused this page's request before it did anything. To try again, read the dataset again and what the draft changes, and publish it from there.",
+    unknown:
+      "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it. Read the dataset again, and look at its releases first. If a new one with the manifest below is listed there, the draft was published. If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If there is neither that release nor that session, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
   },
   reject: {
     out: "The rejection is being sent. Nothing is known of it yet.",
@@ -68,13 +88,14 @@ export const TOLD = {
   },
   take_over: {
     out: "The take-over is being sent. Nothing is known of it yet.",
-    slow: "No answer has come in 45 seconds, and nothing is known of this take-over yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the take-over then, and the session has to be taken over again after unlocking.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this take-over yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.",
     done: "This page took over the session. Read the dataset again to go on with it.",
-    refused: "The server refused this take-over, so it was not made. To try again, read the dataset again and take the session over from there.",
+    refused: "The server refused this take-over, so it was not made. To try again, read the dataset again. If the session with the number below is still open there, it can be taken over from there. Another session can be open there: this notice is no reason to take that one over.",
     gone: "The server refused this take-over, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. Read the dataset again.",
     "not-made":
-      "The take-over was not made: the server refused this page's request before it did anything. To try again, read the dataset again and take the session over from there.",
-    unknown: "Nothing is known of this. Read the dataset again, and take the session over again before you go on.",
+      "The take-over was not made: the server refused this page's request before it did anything. To try again, read the dataset again. If the session with the number below is still open there, it can be taken over from there. Another session can be open there: this notice is no reason to take that one over.",
+    unknown:
+      "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over again before you go on. If it is no longer open, it has ended, and there is nothing to take over. Another session can be open there: this notice is no reason to take that one over.",
   },
   discard: {
     out: "The discard is being sent. Nothing is known of it yet.",
@@ -84,7 +105,8 @@ export const TOLD = {
     gone: "The server refused this discard, so nothing was discarded: the session is no longer this page's, what its draft changes is no longer what this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
     "not-made":
       "The discard was not made: the server refused this page's request before it did anything. To try again, read the dataset again and what the draft changes, and discard it from there.",
-    unknown: "Nothing is known of this. Read the dataset again. If the session is still open, the request can still arrive and end it; to go on with it, take it over.",
+    unknown:
+      "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, the request can still arrive and end it; to go on with it, take it over. If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft. Another session can be open there: this notice is no reason to take that one over.",
   },
 } as const satisfies Readonly<Record<Fate["operation"], Readonly<Record<FateState["kind"] | "slow" | "gone", string>>>>;
 
@@ -107,18 +129,24 @@ export const EARLY = {
   },
 } as const satisfies Readonly<Record<Exclude<Phase, "importing" | "changed">, Readonly<Record<"out" | "slow" | "unknown", string>>> & Record<"changed", Readonly<Record<"unknown", string>>>>;
 
+/** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
+export const WITHDRAWN =
+  "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server stays there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
+
 /** What is said besides of an import refused since the dataset was busy, where an import of this page's may be why. */
-export const OWN = "What holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
+export const OWN = "If the server names no open session above, what holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
 
 /** The other fixed words. */
 export const WORDS = {
   of: "of the dataset",
   dismiss: "Dismiss this notice",
   dismissed: "The notice was dismissed.",
+  manifest: "The release has this manifest, if it is published:",
+  session: "The session has this number:",
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -138,17 +166,23 @@ function againOf({ operation, state }: Fate): keyof typeof AGAIN | null {
 export const BEHIND = {
   queue: "This queue was asked for before the last write sent from this page to its dataset ended: it can list a proposal that is no longer open, or one as accepted in a draft that is gone.",
   state: "This was asked for before the last write sent from this page to this dataset ended: its session can have changed since. Read the dataset again before you go on with the session.",
-  changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been discarded. Read the dataset again before you go on with the session.",
+  list: "This list was asked for before the last import sent from this page ended, so it may lack that import's dataset. Read the list again to see whether the dataset is there; another file can be imported from there.",
+  sending: "An import sent from this page has not ended yet, so this list may lack its dataset. Its notice above says what is known of it. Once it has ended, read the list again; another file can be imported from there.",
+  changes: "These changes were asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been published or discarded. Read the dataset again before you go on with the session.",
+  descriptors: "This was asked for before the last write sent from this page to this dataset ended: the draft can have changed since, or have been published or discarded. Read the dataset again, and what its draft holds from there.",
 } as const;
 
 type Early = (typeof EARLY)["uploading" | "uploaded"];
 
 /** What is said of a fate. */
-function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] {
+function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] | typeof WITHDRAWN {
   const early = "phase" in state && state.phase !== "importing" ? state.phase : null;
   const told = early === null ? TOLD[operation] : { ...TOLD[operation], ...EARLY[early] };
   if (state.kind === "out") {
     return state.slow ? told.slow : told.out;
+  }
+  if (state.kind === "refused" && state.withdrawn === true) {
+    return WITHDRAWN;
   }
   return state.kind === "refused" && state.gone ? told.gone : told[state.kind];
 }
@@ -173,10 +207,28 @@ function Told({
     <fieldset className="fate">
       <legend>
         <Heading level={2} taken>
-          {TITLES[fate.operation]} {"proposal" in fate ? <Num value={fate.proposal} /> : null} {WORDS.of} <Lined value={dataset} whole />
+          {TITLES[fate.operation]}{" "}
+          {"proposal" in fate ? (
+            <>
+              <Num value={fate.proposal} />{" "}
+            </>
+          ) : null}
+          {WORDS.of} <Lined value={dataset} whole />
         </Heading>
       </legend>
       <p role="status">{toldOf(fate)}</p>
+      {"draft" in fate && (state.kind === "out" || state.kind === "unknown") ? (
+        <p>
+          {WORDS.manifest} <Lined value={fate.draft} whole />
+        </p>
+      ) : null}
+      {"session" in fate && (state.kind === "unknown" || (fate.operation === "take_over" && (state.kind === "refused" || state.kind === "not-made"))) ? (
+        <p>
+          {WORDS.session} <Num value={fate.session} />
+        </p>
+      ) : null}
+      {state.kind === "done" && state.released !== undefined ? <Released release={state.released} /> : null}
+      {state.kind === "done" && state.published !== undefined ? <Imported published={state.published} /> : null}
       {state.kind === "refused" ? <Refusals refused={state} /> : null}
       {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}
       {state.kind === "refused" && state.own === true ? <p>{OWN}</p> : null}
@@ -229,6 +281,15 @@ export function Fates({ onAgain }: { readonly onAgain: Again }): ReactElement {
 /** Whether an answer was asked for before a write to its dataset ended, or one is out. */
 export function useBehind(answer: Answer): boolean {
   return useSyncExternalStore(fates.subscribe, () => fates.behind(answer));
+}
+
+/** Whether the list of datasets, asked for as the caller was mounted, may lack one that an import sent from this page
+ * made or met: one is out (`sending`), or has ended since (`list`); `null` where neither is so. */
+export function useUnlisted(): "sending" | "list" | null {
+  const ended = useSyncExternalStore(fates.subscribe, fates.imports);
+  const out = useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.operation === "import_dataset" && fate.state.kind === "out"));
+  const [asked] = useState(ended);
+  return out ? "sending" : ended !== asked ? "list" : null;
 }
 
 /** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */

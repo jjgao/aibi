@@ -100,12 +100,14 @@ function exportsOf(checked: Checked, file: string): ts.Symbol[] {
   return checked.checker.getExportsOfModule(symbol);
 }
 
-/** The flows that send a node back, pinned whole: each one parameter, a decoded node, and `Promise<Outcome>`, or the
+/** The flows that send a node back, pinned whole: each one parameter, a decoded node (two for what a draft holds, the session and the list's node, D480), and `Promise<Outcome>`, or the
  * `Promise<WriteOutcome>` of a write a screen sends (D464, D465, D467), and the two questions asked of a node, each a boolean (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
 export const PINNED: Readonly<Record<string, string>> = {
   takeOver: "(session: JsonOut) => Promise<WriteOutcome>",
   discard: "(listing: JsonOut) => Promise<WriteOutcome>",
   changes: "(session: JsonOut) => Promise<Outcome>",
+  descriptors: "(session: JsonOut, before: JsonOut) => Promise<Outcome>",
+  descriptor: "(session: JsonOut, listed: JsonOut) => Promise<Outcome>",
   held: "(node: JsonOut) => boolean",
   behind: "(node: JsonOut) => boolean",
   rejectProposal: "(proposal: JsonOut) => Promise<WriteOutcome>",
@@ -213,14 +215,15 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(25);
+    expect(members).toBe(27);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's seven (D462, D465, D467): its six reads and the door to their closed words; and the
+    // The operator screens' seam's nine (D462, D465, D467, D480): its eight reads and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "prepareAccept", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(46);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "wordOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(56);
     expect(Object.keys(PINS).sort()).toEqual([
+      "changesNothing(#0)",
       "createCurator(#0)",
       "createCurator(#1)",
       "fates.behind(#0)",
@@ -230,12 +233,17 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.behind(#0)",
       "operator.change(#1)",
       "operator.changes(#0)",
+      "operator.descriptor(#0)",
+      "operator.descriptor(#1)",
+      "operator.descriptors(#0)",
+      "operator.descriptors(#1)",
       "operator.discard(#0)",
       "operator.held(#0)",
       "operator.importUploaded(#0)",
       "operator.install(#0)",
       "operator.open(#0)",
       "operator.preview(#0)",
+      "operator.publish(#0)",
       "operator.queueAt(#0)",
       "operator.refuses(#0)",
       "operator.rejectProposal(#0)",
@@ -247,11 +255,16 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "prepareDiscard(#0)",
       "prepareImport(#0)",
       "prepareOpen(#0)",
+      "preparePublish(#0)",
       "prepareReject(#0)",
       "prepareReject(#1)",
       "prepareTakeOver(#0)",
       "readChanges(#0)",
       "readDataset(#0)",
+      "readDescriptor(#0)",
+      "readDescriptor(#1)",
+      "readDescriptors(#0)",
+      "readDescriptors(#1)",
       "readPreview(#0)",
       "readQueue(#0)",
       "readQueueAt(#0)",
@@ -1066,7 +1079,7 @@ function held(text: string): { exports: string[]; imports: string[]; uses: Recor
 }
 
 const HELD = {
-  exports: ["DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "UPLOAD_FEEDS", "UPLOAD_FORM", "askedAt", "digestAt", "extensionOf", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId", "uploadAt"],
+  exports: ["DESCRIPTOR_FEEDS", "DESCRIPTOR_FORM", "DIGEST_FORM", "FEEDS", "Fed", "FedText", "Feed", "FeedName", "Refusal", "TEXT_FEEDS", "Tag", "TextFeedName", "UPLOAD_FEEDS", "UPLOAD_FORM", "askedAt", "descriptorAt", "digestAt", "extensionOf", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId", "uploadAt"],
   imports: ["./box:ServerNumber", "./box:isServerNumber", "./box:textOf", "./ids:RequestId", "./ids:requestId", "./json:JsonOut", "./origin:Origin", "./origin:originOf", "./origin:stamp", "./route:OperationId"],
   uses: { textOf: ["<call in idIn>"], requestId: ["<call in idIn>"], originOf: ["<call in fedBy>", "<call in askedAt>"], idIn: ["<call in sameId>", "<call in sameId>", "<call in idAt>"] },
 };
@@ -1076,8 +1089,8 @@ describe("(h) provenance.ts is held exactly: its exports, its imports and its on
     expect(held(PROVENANCE_TEXT)).toEqual(HELD);
   });
 
-  it("its run-time exports are the three tables of feeds, the two forms and ten functions, and no others", () => {
-    expect(Object.keys(provenance).sort()).toEqual(["DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "UPLOAD_FEEDS", "UPLOAD_FORM", "askedAt", "digestAt", "extensionOf", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId", "uploadAt"]);
+  it("its run-time exports are the four tables of feeds, the three forms and eleven functions, and no others", () => {
+    expect(Object.keys(provenance).sort()).toEqual(["DESCRIPTOR_FEEDS", "DESCRIPTOR_FORM", "DIGEST_FORM", "FEEDS", "TEXT_FEEDS", "UPLOAD_FEEDS", "UPLOAD_FORM", "askedAt", "descriptorAt", "digestAt", "extensionOf", "idAt", "latestOf", "nodesAt", "pathsOf", "recorder", "sameId", "uploadAt"]);
   });
 
   it("sameId compares two boxes' ids and gives a boolean, true for the same request id alone", () => {
@@ -1167,6 +1180,32 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
     expect([...forms]).toEqual([provenance.UPLOAD_FORM.source]);
     // The one position a request takes one at, from the one member that gives one, of the operation that answers it.
     expect(provenance.UPLOAD_FEEDS).toEqual({ "UploadSource.upload": { operation: "upload", path: "", read: "upload" } });
+  });
+
+  it("a descriptor's id is fed by the list of what a draft holds alone, at the two parameters of its reads that take one, and in the document's own form (D480)", () => {
+    interface Text {
+      readonly pattern?: string;
+      readonly maxLength?: number;
+      readonly not?: { readonly pattern?: string };
+    }
+    const document = JSON.parse(readFileSync(path.join(WEB, "../schemas/openapi.json"), "utf8")) as {
+      readonly paths: Readonly<Record<string, { readonly get?: { readonly operationId: string; readonly parameters: readonly { readonly in: string; readonly name: string; readonly schema: Text }[] } }>>;
+      readonly components: { readonly schemas: Readonly<Record<string, { readonly properties: Readonly<Record<string, Text>> }>> };
+    };
+    expect(provenance.DESCRIPTOR_FEEDS).toEqual({
+      "path:descriptor": { operation: "session_descriptors", path: "descriptors[]", read: "descriptor" },
+      "query:after": { operation: "session_descriptors", path: "", read: "next" },
+    });
+    const asked = Object.values(document.paths).flatMap(({ get }) => (get?.operationId.startsWith("session_descriptor") === true ? [get] : []));
+    // Every parameter of the two reads is a dataset's route, a header, the draft's digest, or one of these two.
+    expect(asked.flatMap(({ parameters }) => parameters.filter((one) => one.in !== "header").map((one) => `${one.in}:${one.name}`)).sort()).toEqual(["path:dataset", "path:dataset", "path:descriptor", "query:after", "query:draft", "query:draft"]);
+    const bounds = asked.flatMap(({ parameters }) => parameters.filter(({ name }) => name === "descriptor" || name === "after").map(({ schema }) => schema.maxLength));
+    const { pattern, not, longest } = provenance.DESCRIPTOR_FORM;
+    expect(bounds).toEqual([longest, longest]);
+    for (const given of [document.components.schemas["DraftDescriptor"]?.properties["descriptor"], document.components.schemas["DraftDescriptors"]?.properties["next"]]) {
+      expect([given?.pattern, given?.not?.pattern, given?.maxLength]).toEqual([pattern.source, not, longest]);
+    }
+    expect([Object.isFrozen(provenance.DESCRIPTOR_FORM), Object.isFrozen(provenance.DESCRIPTOR_FEEDS)]).toEqual([true, true]);
   });
 
   it("the nine digests with a feed, and the same feeds; a position without one says why, and until when", () => {

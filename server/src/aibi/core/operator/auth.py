@@ -66,6 +66,9 @@ SECRET_ANYWHERE = re.compile(SECRET_RE.pattern.encode("ascii"))
 DECODINGS = SECRET_DECODINGS
 """How many times a URL is percent-decoded when a secret is looked for in it: a server decodes a
 path once, and a proxy or a log may once more."""
+_SHORTEST = len("ses_") + 43
+"""The characters of the shortest secret, and so the least of a segment that holds one: no
+encoding is shorter than what it encodes."""
 TOKEN_HASH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 OPERATOR_HEADER = "aibi-operator"
 CSRF_HEADER = "aibi-csrf"
@@ -165,6 +168,8 @@ def blank_path(path: str) -> str:
     percent-decoded, replaced by ``SECRET_BLANK``: the form a path is logged in (D261, D267)."""
 
     def blanked(segment: str) -> str:
+        if len(segment) < _SHORTEST:  # most of a path's, at a small part of the cost
+            return segment
         written = segment.encode("utf-8", "surrogateescape")
         found = any(SECRET_ANYWHERE.search(value) for value in _decodings(written))
         return SECRET_BLANK if found else segment

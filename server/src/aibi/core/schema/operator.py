@@ -21,11 +21,13 @@ such as an ordinary long column name, is kept.
 
 **Outputs** are ``Output``s (§8.1). A dataset's state shows its open session's id, base, draft and
 opener, never its handle; a draft's changes (``DraftChanges``, D463) show the first three, and what
-an accept would change of it (``AcceptPreview``, D466) its id and draft. Both say what they change
-of disclosure (``DisclosureChange``, D468), so that no reader works it out from the changes.
+an accept or other edits would change of it (``AcceptPreview``, D466; ``EditsPreview``, D471) its id
+and draft, as do its descriptors, listed and one by one (``DraftDescriptors``,
+``DraftDescriptorShown``). A draft's changes and the previews say what they change of disclosure
+(``DisclosureChange``, D468), so that no reader works it out from the changes.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Annotated, Literal, Self, cast
 
 from pydantic import (
@@ -51,6 +53,7 @@ from aibi.core.schema.cohorts import (
 from aibi.core.schema.curation import (
     ChangeRequest,
     DescriptorId,
+    DraftEdit,
     QueueNote,
     QueueProposal,
     QueueText,
@@ -78,16 +81,21 @@ from aibi.core.schema.ids import (
     PackId,
     RelationshipId,
     Sha256,
+    SourceRef,
     TableId,
 )
 from aibi.core.schema.jsonio import escape_token
 from aibi.core.schema.limits import (
+    CHANGE_EDITS,
     GIVEN_UP,
     KEY_COLUMNS,
+    MAX_CHANGE_EDITS,
     MAX_GIVEN_UP,
     MAX_NAME,
     MAX_REPLACED_IMPORTERS,
+    MAX_SAME_IDS,
     MAX_STRING,
+    SAME_IDS,
     STRING_CHARACTERS,
     LimitName,
 )
@@ -192,9 +200,12 @@ class ImportRequest(_Importing):
 
 class GivesUp(_Request):
     """What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
-    ``withhold_under_k`` it drops, and those that are not withheld and may have a withheld one's
-    rows, by id and each once, and, with ``disclosure``, the dataset's ``min_cell_count`` lowered
-    or gone, or row ids allowed. It names exactly what is lost."""
+    ``withhold_under_k`` it drops, or lets go to another table (D476), and those that are not
+    withheld and may have a withheld one's rows, by id and each once, and, with ``disclosure``, the
+    dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids of
+    the tables and columns that are gone and that the re-import asks about: whatever is set on one,
+    on a column of it, or names it, is left behind, which can show what it hid, now or in a later
+    release (D476). It names exactly what is lost."""
 
     tables: Annotated[
         list[TableId],
@@ -202,29 +213,61 @@ class GivesUp(_Request):
         LimitName(GIVEN_UP),
     ] = Field(default_factory=list[TableId])
     disclosure: StrictBool = False
+    settings: Annotated[
+        list[SourceRef],
+        Field(max_length=MAX_GIVEN_UP, json_schema_extra={"uniqueItems": True}),
+        LimitName(GIVEN_UP),
+    ] = Field(default_factory=list[SourceRef])
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         found = Problems("GivesUp")
-        seen: set[str] = set()
-        for index, table in enumerate(self.tables):
-            if table in seen:
-                error = problem("duplicate_entry", "A table is given up twice: ", shown=table)
-                found.add(("tables", index), error)
-            seen.add(table)
+        for index, each in _again(self.settings):
+            error = problem("duplicate_entry", "An id is given up twice: ", shown=each)
+            found.add(("settings", index), error)
+        for index, table in _again(self.tables):
+            error = problem("duplicate_entry", "A table is given up twice: ", shown=table)
+            found.add(("tables", index), error)
         found.raise_any()
         return self
+
+
+def _again(ids: Sequence[str]) -> Iterator[tuple[int, str]]:
+    """Each id that comes a further time, with its place."""
+    seen: set[str] = set()
+    for index, each in enumerate(ids):
+        if each in seen:
+            yield index, each
+        seen.add(each)
 
 
 class ReimportRequest(_Importing):
     """A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
-    A browser's request must give it, and a client that is not a browser, such as the operator
-    CLI, may leave it out. ``gives_up`` names what the new release loses of what keeps small
-    counts hidden: without it nothing is published that loses any (``PROTECTION_LOST``, D472)."""
+    A browser's request must give it, and so must one that gives ``same`` or
+    ``gives_up.settings``, which answer what was asked of that release; any other may leave it out.
+    ``gives_up`` names what the new release loses of what keeps small counts hidden: without it
+    nothing is published that loses any (``PROTECTION_LOST``, D472).
+    ``same`` names the ids, of tables and of columns, that the re-import asks about and that are of
+    the same table or column still: what is set on one that is not named, or names it, is given to
+    no other (``CURATION_MOVED``, D476)."""
 
     expected: Sha256 | None = None
     gives_up: GivesUp | None = None
+    same: Annotated[
+        list[SourceRef],
+        Field(max_length=MAX_SAME_IDS, json_schema_extra={"uniqueItems": True}),
+        LimitName(SAME_IDS),
+    ] = Field(default_factory=list[SourceRef])
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        found = Problems("ReimportRequest")
+        for index, each in _again(self.same):
+            error = problem("duplicate_entry", "An id is named twice: ", shown=each)
+            found.add(("same", index), error)
+        found.raise_any()
+        return self
 
 
 def _release(value: object) -> str | None:
@@ -312,6 +355,19 @@ class SessionChange(ChangeRequest):
     state: Sha256 | None = None
 
 
+class EditsPreviewRequest(_Request):
+    """What a change by ``edits`` would do to the open session's draft, which must be ``draft``
+    (D471): the edits of a ``SessionChange``, but ``accept``, and no handle, since nothing is
+    written. Their text is refused for a secret's shape as a change's is (``stored_secrets``)."""
+
+    model_config = _HIDDEN
+
+    draft: Sha256
+    edits: Annotated[
+        list[DraftEdit], Field(min_length=1, max_length=MAX_CHANGE_EDITS), LimitName(CHANGE_EDITS)
+    ]
+
+
 class SessionEnd(_Request):
     """A publish or a discard, with the session's handle and the draft it expects, and the
     ``state`` its changes were listed at (``DraftChanges``), where they were: the draft alone
@@ -364,7 +420,8 @@ def _holds(value: str, digest: bytes | None) -> bool:
 def _stored(request: BaseModel) -> Iterator[tuple[str, JsonValue]]:
     """The text a request gives that the server keeps, by its pointer: an import's names, a
     change's values, evidence and whole descriptors put, a proposal's value and evidence, and the
-    document a count records in the derivation log (D300)."""
+    document a count records in the derivation log (D300). A preview of edits keeps nothing, and is
+    read as the change it is of (D471)."""
     if isinstance(request, CountCohort):
         yield "/document", cast(JsonValue, dict(request.document))
     elif isinstance(request, _Importing):
@@ -377,7 +434,7 @@ def _stored(request: BaseModel) -> Iterator[tuple[str, JsonValue]]:
         for member in ("value", "evidence"):
             if member in written:
                 yield f"/{member}", written[member]
-    elif isinstance(request, SessionChange):
+    elif isinstance(request, SessionChange | EditsPreviewRequest):
         for index, edit in enumerate(request.edits):
             written = cast(dict[str, JsonValue], edit.model_dump(mode="json", exclude_unset=True))
             kept = ["value", "evidence", *(["descriptor"] if written.get("op") == "put" else [])]
@@ -863,6 +920,99 @@ class AcceptPreview(Output):
     would hold again: a publish would mark them accepted too."""
 
 
+class EditsPreview(Output):
+    """What a change by these edits would do to an open session's draft (D471), worked out by what a
+    change itself runs, and not written.
+
+    A change is refused here for what refuses it before its tables are built, at the same places.
+    The build, the validation gate over the data and the packs' validators are not run: a change
+    shown here may still be refused by them."""
+
+    dataset: DatasetId
+    session: PositiveInt
+    draft: Sha256
+    state: Sha256
+    """What names the draft and the proposals accepted in the session, as ``DraftChanges`` gives it
+    (D463). A change that gives it is refused once ``no_longer_accepted`` or ``accepted_again``
+    could be another."""
+    edits: list[QueueValue]
+    """The edits as the server read them, in order, each without the members that are left at their
+    defaults: ``edits_content`` is ``sha256:`` of the RFC 8785 bytes of this list. An edit whose
+    effect a later one replaces is here alone, and not among ``changes``."""
+    edits_content: Sha256
+    """What names the edits: ``DraftChanged.edits_content`` of a change by them is the same, and a
+    change that gives it is refused where its own edits are others."""
+    changes: list[DraftChange]
+    """Every change of the draft by all of the edits together, as ``DraftChanges`` lists them,
+    ``before`` being the draft's and ``after`` what the change writes; none is ``too_large``. In an
+    entry the change would write, ``by`` is whoever asked and ``at`` the time of this answer: the
+    change writes its own. Empty where the edits leave the draft as it is."""
+    rebuilds: list[TableId]
+    """As ``AcceptPreview.rebuilds``."""
+    statistics: list[TableId]
+    """As ``AcceptPreview.statistics``."""
+    report_may_change: bool
+    """As ``AcceptPreview.report_may_change``."""
+    other_may_change: bool
+    """As ``AcceptPreview.other_may_change``."""
+    disclosure: DisclosureChange
+    """What the draft declares of disclosure, and what it would once the change is made, as
+    ``DraftChanges.disclosure`` has it (D468)."""
+    no_longer_accepted: list[PositiveInt]
+    """The proposals accepted in this session, by id, that the draft holds and would hold no longer:
+    they would be open again, and a publish would not mark them accepted (D248)."""
+    accepted_again: list[PositiveInt]
+    """The proposals accepted in this session, by id, that the draft was edited away from and would
+    hold again: a publish would mark them accepted."""
+
+
+class DraftDescriptor(Output):
+    """A descriptor of a draft, as a list of them names it."""
+
+    descriptor: DescriptorId
+    kind: ReleaseKind
+    label: QueueText
+
+
+class DraftDescriptors(Output):
+    """A page of the descriptors that an open session's draft holds (D471): the dataset, each table
+    by id with its columns by id after it, then the relationships, the coverages and the endpoints,
+    each by id. The draft names the whole list, so the pages of one draft are of one list; the last
+    is the one without ``next``."""
+
+    dataset: DatasetId
+    session: PositiveInt
+    draft: Sha256
+    total: Count
+    """The descriptors of every page together."""
+    descriptors: list[DraftDescriptor]
+    next: DescriptorId | None = None
+    """The last descriptor given, which the request for the next page names (``after``)."""
+
+
+class DraftField(Output):
+    """One member of a descriptor that a draft holds, at the ``pointer`` that ``DraftChange`` gives
+    it."""
+
+    pointer: CurationPointer
+    held: DraftSide | None = None
+    """Its value and its curation entry, as ``DraftChange`` gives a side; absent where the draft
+    holds a tombstone of it alone."""
+    tombstone: DraftTombstone | None = None
+
+
+class DraftDescriptorShown(Output):
+    """One descriptor of an open session's draft, whole: every member, by pointer (D471). Its
+    ``version`` is not among them: it follows from the rest (D243)."""
+
+    dataset: DatasetId
+    session: PositiveInt
+    draft: Sha256
+    descriptor: DescriptorId
+    kind: ReleaseKind
+    fields: list[DraftField]
+
+
 class SessionPublishedOut(Output):
     """What a publish did, as the transaction that published it wrote it (D468)."""
 
@@ -958,11 +1108,17 @@ __all__ = [
     "DraftChange",
     "DraftChanged",
     "DraftChanges",
+    "DraftDescriptor",
+    "DraftDescriptorShown",
+    "DraftDescriptors",
     "DraftEntry",
+    "DraftField",
     "DraftNext",
     "DraftSide",
     "DraftTombstone",
     "DraftValue",
+    "EditsPreview",
+    "EditsPreviewRequest",
     "Empty",
     "EraseRequest",
     "ErasedOut",

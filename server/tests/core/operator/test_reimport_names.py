@@ -5,9 +5,9 @@ serves at a floor of 5 holds no value of the hidden table.
 A table is marked: its ``postcode`` holds two values that start with the mark, and it has a column
 more for each word after that. A changed file has other values, which start with its mark too.
 
-An archive's places are not recorded, so where files change the operator is asked whether another
-table of the name is the hidden one (D472). It is answered that none is, which is true where the ids
-are given right: what this tests."""
+An archive's places are not recorded, so where files change the operator is asked whether each id is
+of the same table still, or whether another table of the name is the hidden one (D472, D476). Each
+is answered yes and no in turn, which is true where the ids are given right: what this tests."""
 
 import zipfile
 from typing import Any
@@ -37,12 +37,18 @@ def _send(server: Server, step: str, files: Files) -> None:
     route = "import" if server.store.latest("d") is None else "reimport"
     body: dict[str, Any] = {"source": {"path": str(at)}}
     answer = server.post(f"/operator/datasets/d/{route}", body)
-    refusals = answer.json().get("refusals", [])
-    if refusals and {each["code"] for each in refusals} == {"PROTECTION_LOST"}:
-        lost = [each["path"].split("/")[2] for each in refusals]
-        body["gives_up"] = {"tables": lost}
-        answer = server.post(f"/operator/datasets/d/{route}", body)
-    unchanged = answer.status_code == 409 and answer.json()["refusals"][0]["code"] == "NO_CHANGE"
+    asked: dict[str, list[str]] = {}
+    for refusal in answer.json().get("refusals", []):
+        asked.setdefault(refusal["code"], []).extend((refusal["path"] or "").split("/")[2:3])
+    unchanged = answer.status_code == 409 and [*asked] == ["NO_CHANGE"]
+    if asked and not unchanged:
+        assert asked.keys() <= {"CURATION_MOVED", "PROTECTION_LOST"}, answer.text
+        same, lost = asked.get("CURATION_MOVED"), asked.get("PROTECTION_LOST")
+        answers: dict[str, Any] = {}
+        if same:
+            answers = {"same": same, "expected": server.store.latest("d").manifest}
+        answers |= {"gives_up": {"tables": lost}} if lost else {}
+        answer = server.post(f"/operator/datasets/d/{route}", body | answers)
     assert answer.status_code == 200 or unchanged, answer.text
 
 

@@ -631,10 +631,11 @@ function untakenArms(made: readonly Body[]): string[] {
  * re-import's `ChangeNote.happened` (39,051 inputs); then by D463's `DraftChange.happened`, whose words
  * stand beside those the public answers have in other vocabularies (72 more swaps, 39,123 inputs); then by
  * D477's refusal code, `ALREADY_SENT`, one more word of the refusals' vocabulary (39,129 inputs); then by
- * D472's refusal, `PROTECTION_LOST`, one more word of it (3 words and 9 swaps, 39,141 inputs). */
+ * D472's refusal, `PROTECTION_LOST`, one more word of it (3 words and 9 swaps, 39,141 inputs); then by
+ * D476's, `CURATION_MOVED`, one more (3 words and 3 swaps, 39,147). */
 const INPUT_COUNTS = {
-  inputs: { additions: 2298, bodies: 289, drops: 3645, keys: 481, misses: 2667, renames: 3645, swaps: 6304, values: 16778, words: 3034 },
-  merged: { additions: 18242, drops: 22806, keys: 1670, misses: 53641, renames: 22806, swaps: 17206, values: 100554, words: 19456 },
+  inputs: { additions: 2298, bodies: 289, drops: 3645, keys: 481, misses: 2667, renames: 3645, swaps: 6307, values: 16778, words: 3037 },
+  merged: { additions: 18242, drops: 22806, keys: 1670, misses: 53641, renames: 22806, swaps: 17215, values: 100554, words: 19495 },
   bodies: { all: 289, small: 287, over: 2 },
 };
 

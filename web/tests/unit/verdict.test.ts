@@ -1,5 +1,5 @@
 /**
- * What an answer says of a write a screen sent, and what the client then holds (D464, D465, D467): one table, written
+ * What an answer says of a write a screen sent, and what the client then holds (D464, D465, D467, D479): one table, written
  * from the rule and reading neither module. Every operation is answered with every status of `STATUSES` and
  * every body of `BODIES`: its own answer, that answer with one member another's, missing, of another type or
  * joined by one the document does not declare, another operation's answer, refusals (of any code: a code this
@@ -13,16 +13,22 @@
  * and its unknown leave none, and its refusal does so for `CONFLICT` and `NO_SESSION` alone. A rejection
  * changes no hold, whatever it is answered. An opening is as a take-over, but for its session, which is any
  * number: its base and its draft are both the release it was sent with. An accept is as a discard, but that its
- * done keeps the hold, at the draft it gives, whichever that is; it names the one proposal, and the edits.
+ * done keeps the hold, at the draft it gives, whichever that is; it names the one proposal, and the edits. A publish
+ * is as a discard, but that its done names the session and, as its manifest, the draft; its label is any number, and
+ * what the packs' proposers did any that is in form, or not there.
  *
  * Mutants: any 2xx taken as done; a 5xx's reason given with it; a member not compared, or compared as a number's value (`3.0` for `3`); a
  * 5xx with refusals taken as refused; a refusal unread taken as refused; a hold made of an answer that is not
  * done, or kept over one that is unknown; one refusal's code read and not the others; an opening's base or its
- * draft alone compared; an accept's list longer than the one proposal; the draft a hold had before its accept.
+ * draft alone compared; an accept's list longer than the one proposal; the draft a hold had before its accept; a publish done on another
+ * session's answer or another manifest than the draft, or not done where it says nothing of the proposers; a publish
+ * that is done without the release it made; the
+ * refusal of an import that has no place read as another write's (D473: it is certain of an import alone).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createCurator, type Curator, type WriteOutcome } from "../../src/api/curator";
+import { isServerNumber, readText, ServerText, textOf } from "../../src/api/box";
+import { createCurator, type Curator, type PublishOutcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
 import { holds } from "./holds";
 
@@ -55,7 +61,7 @@ const PREVIEW = JSON.stringify({
   accepted_again: [],
 });
 
-const OPERATIONS = ["take_over", "discard", "reject", "open", "accept"] as const;
+const OPERATIONS = ["take_over", "discard", "reject", "open", "accept", "publish"] as const;
 type Operation = (typeof OPERATIONS)[number];
 type Body = Readonly<Record<string, unknown>>;
 
@@ -66,14 +72,18 @@ const OWN: Readonly<Record<Operation, Body>> = {
   reject: { dataset: "orchard", proposal: 41 },
   open: { dataset: "orchard", session: 8, base: digest("a"), draft: digest("a"), handle: HANDLE_2 },
   accept: { dataset: "orchard", draft: digest("f"), accepted: [41], edits_content: digest("e") },
+  publish: { dataset: "orchard", session: 3, label: 5, manifest: digest("b"), proposers: { release: digest("b"), proposals: [], skipped: [] } },
 };
 /** The members whose own answer may hold any value of their form. */
-const FREE: readonly string[] = ["open session", "accept draft"];
+const FREE: readonly string[] = ["open session", "accept draft", "publish label", "publish proposers"];
 
 /** Values a member of an answer does not have: one of its form first, then others of none. */
 function others(key: string, value: unknown): readonly unknown[] {
   if (Array.isArray(value)) {
     return [[42], [41, 41], [41, 42], [], ["41"], 41, null];
+  }
+  if (key === "proposers") {
+    return [{ release: null, proposals: [44], skipped: [] }, { release: null }, 1, null];
   }
   if (typeof value === "number") {
     return [value + 1, String(value), null];
@@ -81,6 +91,20 @@ function others(key: string, value: unknown): readonly unknown[] {
   const text = String(value);
   const form = text.startsWith("sha256:") ? [digest("9"), `${text}x`, text.slice(0, -1), text.toUpperCase()] : [`${text}x`];
   return [...form, ...(key === "handle" ? ["ses_short", `x${HANDLE_2}`] : []), 1, null];
+}
+
+/** A boxed answer with its boxes opened. */
+function plain(value: unknown): unknown {
+  if (ServerText.holds(value)) {
+    return readText(value);
+  }
+  if (isServerNumber(value)) {
+    return Number(textOf(value));
+  }
+  if (Array.isArray(value)) {
+    return value.map(plain);
+  }
+  return typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).filter(([, member]) => member !== undefined).map(([key, member]) => [key, plain(member)])) : value;
 }
 
 const refusal = (...codes: string[]): Body => ({ refusals: codes.map((code) => ({ code, path: null, message: [{ text: "m" }], alternatives: [] })) });
@@ -103,7 +127,7 @@ function cases(): Case[] {
     found.push(json(operation, own, { own: operation }));
     for (const key of Object.keys(own)) {
       others(key, own[key]).forEach((other, index) => found.push(json(`${operation}, another ${key} ${String(index)}`, { ...own, [key]: other }, index === 0 && FREE.includes(`${operation} ${key}`) ? { own: operation } : {})));
-      found.push(json(`${operation} without ${key}`, Object.fromEntries(Object.entries(own).filter(([name]) => name !== key))));
+      found.push(json(`${operation} without ${key}`, Object.fromEntries(Object.entries(own).filter(([name]) => name !== key)), key === "proposers" ? { own: operation } : {}));
     }
     found.push({ name: `${operation}, a number spelt another way`, text: JSON.stringify(own).replace(/([:[])(3|8|41)([,}\]])/u, "$1$2.0$3"), ...(operation === "discard" ? { own: operation } : {}) });
     found.push(json(`${operation} in a list`, [own]));
@@ -113,6 +137,9 @@ function cases(): Case[] {
   for (const codes of [["CONFLICT"], ["NO_SESSION"], ["DATASET_BUSY"], ["LIMIT_EXCEEDED"], ["DATASET_BUSY", "CONFLICT"], ["NO_SESSION", "INVALID_VALUE"], ["UNKNOWN_DATASET"], ["NO_SUCH_CODE"], ["pack.CONFLICT"]]) {
     found.push(json(`refused ${codes.join(" and ")}`, refusal(...codes), { refused: codes }));
   }
+  // The one refusal that is certain at 503, of an import: of these writes it says no more than another (D473).
+  const noPlace = { refusals: [{ code: "LIMIT_EXCEEDED", path: null, message: [{ text: "m" }], alternatives: [], limit: { name: "concurrent_imports", max: 2 } }] };
+  found.push(json("refused for want of an import's place", noPlace, { refused: ["LIMIT_EXCEEDED"] }));
   found.push(json("a refusal without its message", { refusals: [{ code: "CONFLICT", path: null, alternatives: [] }] }), json("no refusal", { refusals: [] }));
   found.push(json("null", null), json("a text", "discarded"), json("an empty object", {}), { name: "no JSON", text: "<html>" });
   return found;
@@ -161,11 +188,11 @@ async function ready(client: Curator): Promise<Readonly<Record<Operation, JsonOu
   answer = (url) => (url.endsWith("/datasets/orchard") ? new Response(CLOSED, { status: 200, headers: { "Content-Type": "application/json" } }) : null);
   const open: JsonOut = await body(client.dataset("orchard"));
   answer = () => null;
-  return { take_over: session, discard: listing, reject, accept, open };
+  return { take_over: session, discard: listing, publish: listing, reject, accept, open };
 }
 
-function send(client: Curator, operation: Operation, node: JsonOut): Promise<WriteOutcome> {
-  const by = { take_over: client.takeOver, discard: client.discard, reject: client.rejectProposal, open: client.open, accept: client.acceptProposal };
+function send(client: Curator, operation: Operation, node: JsonOut): Promise<WriteOutcome | PublishOutcome> {
+  const by = { take_over: client.takeOver, discard: client.discard, publish: client.publish, reject: client.rejectProposal, open: client.open, accept: client.acceptProposal };
   return by[operation](node);
 }
 
@@ -174,9 +201,9 @@ describe("what an answer says of a write, and what is held after it", () => {
 
   it("the cases are the operations' answers, each with every member wrong in turn, and refusals", () => {
     expect(new Set(CASES.map(({ name }) => name)).size).toBe(CASES.length);
-    // Eighteen members: each without it, and with other values; a dataset's name 3, a number 3, an outcome 3, a digest
-    // 6, a handle 5, a list 7; then the lists above.
-    expect(CASES.length).toBe(18 + 3 * 5 + 3 * 3 + 3 + 6 * 6 + 5 * 2 + 7 + 5 * 4 + 9 + 2 + 4);
+    // Twenty-three members: each without it, and with other values; a dataset's name 3, a number 3, an outcome 3, a digest
+    // 6, a handle 5, a list 7, what the proposers did 4; then the lists above.
+    expect(CASES.length).toBe(23 + 3 * 6 + 3 * 5 + 3 + 6 * 7 + 5 * 2 + 7 + 4 + 6 * 4 + 9 + 1 + 2 + 4);
   });
 
   it.each(OPERATIONS)("%s: every status with every body", async (operation) => {
@@ -187,7 +214,7 @@ describe("what an answer says of a write, and what is held after it", () => {
       for (const { name, text, own, refused: codes } of CASES) {
         const what = `${operation} answered ${String(status)} ${name}`;
         const nodes = await ready(client);
-        answer = (url) => (url.endsWith("/take-over") || url.endsWith("/discard") || url.endsWith("/reject") || url.endsWith("/open") || url.endsWith("/change") ? new Response(status === 204 ? null : text, { status, headers: { "Content-Type": "application/json" } }) : null);
+        answer = (url) => (url.endsWith("/take-over") || url.endsWith("/discard") || url.endsWith("/publish") || url.endsWith("/reject") || url.endsWith("/open") || url.endsWith("/change") ? new Response(status === 204 ? null : text, { status, headers: { "Content-Type": "application/json" } }) : null);
         sent = [];
         const outcome = await send(client, operation, nodes[operation]);
         const held = await holds(client, "orchard");
@@ -203,15 +230,21 @@ describe("what an answer says of a write, and what is held after it", () => {
           refused += 1;
         }
         const lost = codes?.includes("CONFLICT") === true || codes?.includes("NO_SESSION") === true;
-        const keeps = { take_over: verdict !== "unknown", discard: verdict === "refused" && !lost, reject: true, open: verdict !== "unknown", accept: verdict === "done" || (verdict === "refused" && !lost) }[operation];
+        const keeps = { take_over: verdict !== "unknown", discard: verdict === "refused" && !lost, publish: verdict === "refused" && !lost, reject: true, open: verdict !== "unknown", accept: verdict === "done" || (verdict === "refused" && !lost) }[operation];
         expect(held, what).toBe(keeps);
+        if (outcome.kind === "done" && "released" in outcome) {
+          // The answer's own, to the member: what the server did not say is not there.
+          expect(plain(outcome.released), what).toEqual(JSON.parse(text));
+        }
+        expect("released" in outcome, what).toBe(operation === "publish" && verdict === "done");
         done += verdict === "done" ? 1 : 0;
         client.forget();
       }
     }
-    // Its own; and a discard's spelt another way, an opening's and an accept's of another number or draft, and an
-    // answer with a handle that has a member more.
-    expect([done, refused]).toEqual([{ take_over: 2, discard: 2, reject: 1, open: 3, accept: 2 }[operation], 6 * 9]);
+    // Its own; and a discard's spelt another way, an opening's and an accept's of another number or draft, a
+    // publish's of another label, with other proposals and with nothing said of them, and an answer with a handle that has a
+    // member more.
+    expect([done, refused]).toEqual([{ take_over: 2, discard: 2, reject: 1, open: 3, accept: 2, publish: 4 }[operation], 6 * 10]);
   }, 120_000);
 
   it("an accept's done leaves the hold at the draft it gives, and the next write names that one", async () => {

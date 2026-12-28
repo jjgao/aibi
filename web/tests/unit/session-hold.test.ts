@@ -5,7 +5,7 @@
  * **The model** is written here from the rule and reads neither the client nor `provenance.ts`. A reading is
  * of its era and of the instant it was asked for. A hold is one session at one draft, given by a take-over or an
  * opening that was done, and moved on by an accept that was; `STEPS` is everything that can happen: each of
- * those and a discard with each way one can end, a state, a listing and a preview of an accept read at once, or
+ * those, a discard and a publish with each way one can end, a state, a listing and a preview of an accept read at once, or
  * a state asked for now and answered later, a state that shows another draft, another session or none, a change
  * of the draft by a write of this page, a lock and an unlock.
  *
@@ -18,11 +18,11 @@
  * state is finer than the model's, that merging could hide a difference, so 600 random orders of length 12 are
  * run whole besides.
  *
- * Mutants: a hold kept at a lock, at a discard done or unknown, at an unknown take-over, or at a lost session's
+ * Mutants: a hold kept at a lock, at a discard or a publish done or unknown, at an unknown take-over, or at a lost session's
  * refusal; one dropped at another refusal, at a write not made, or by a state read; `held` that compares the
  * session or the draft alone; a clock that ticks when a request leaves, at a read, or not at an unknown; a
  * reading stamped as it is answered and not as it is asked for; `behind` for a reading of an earlier era; a
- * node sent twice; a take-over, a discard, an opening or an accept sent from a reading of before a write; an
+ * node sent twice; a take-over, a discard, a publish, an opening or an accept sent from a reading of before a write; an
  * opening beside an open session; an accept from a preview at another draft; a hold left at its draft by an
  * accept, or moved by one refused or unknown; a preview asked for with nothing held.
  */
@@ -86,13 +86,13 @@ const ENDS = { done: "done", CONFLICT: "refused", NO_SESSION: "refused", DATASET
 type End = keyof typeof ENDS;
 
 type Step =
-  | { readonly step: "take-over" | "discard" | "open" | "accept"; readonly end: End }
+  | { readonly step: "take-over" | "discard" | "publish" | "open" | "accept"; readonly end: End }
   | { readonly step: "state"; readonly shows: keyof typeof SHOWN }
   | { readonly step: "ask" | "arrive" | "listing" | "preview" | "change" | "lock" | "unlock" };
 
 const ending = (...steps: readonly Extract<Step, { readonly end: End }>["step"][]): readonly Step[] => steps.flatMap((step) => (Object.keys(ENDS) as End[]).map((end) => ({ step, end })));
 const TAKING: readonly Step[] = [
-  ...ending("take-over", "discard"),
+  ...ending("take-over", "discard", "publish"),
   ...(["same", "other draft", "other session", "none"] as const).map((shows) => ({ step: "state" as const, shows })),
   ...(["ask", "arrive", "listing", "change", "lock", "unlock"] as const).map((step) => ({ step })),
 ];
@@ -164,6 +164,7 @@ function told(model: Model, step: Step): Told {
     }
     case "take-over":
     case "accept":
+    case "publish":
     case "discard": {
       const taking = step.step === "take-over";
       const accepting = step.step === "accept";
@@ -231,6 +232,8 @@ class Run {
   /** The session the client was given last, and its draft now: what the server would work a preview out at. */
   private mine: Shown | null = null;
   private shown: Shown | null = null;
+  /** What the listing read last is of. */
+  private listed: Shown | null = null;
   private late: Promise<{ readonly kind: string; readonly body?: JsonOut }> | null = null;
   private release: (response: Response) => void = () => undefined;
   private given = 0;
@@ -238,7 +241,7 @@ class Run {
 
   private answer(over: Readonly<Record<string, () => Response | Promise<Response>>>): void {
     server = (url, body) => {
-      const to = url.endsWith("/take-over") ? "take-over" : url.endsWith("/discard") ? "discard" : url.endsWith("/change") ? "change" : url.endsWith("/open") ? "open" : null;
+      const to = url.endsWith("/take-over") ? "take-over" : url.endsWith("/discard") ? "discard" : url.endsWith("/publish") ? "publish" : url.endsWith("/change") ? "change" : url.endsWith("/open") ? "open" : null;
       if (to !== null && body !== null) {
         const given = JSON.parse(body) as Record<string, unknown>;
         if ("edits" in given && !("edits_content" in given)) {
@@ -301,6 +304,7 @@ class Run {
       }
       case "listing": {
         const shown = this.shown;
+        this.listed = shown;
         this.answer({ listing: () => reply(200, { dataset: "orchard", ...shown, base: BASE, state: digest("c"), total: 0, changes: [], cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: [] }) });
         this.listing = Run.read(await this.client.changes(this.state));
         return "ok";
@@ -325,11 +329,15 @@ class Run {
       case "take-over":
       case "open":
       case "accept":
+      case "publish":
       case "discard": {
         const { end } = step;
         const done = (): Response => {
           if (step.step === "discard") {
             return reply(200, { dataset: "orchard", outcome: "discarded" });
+          }
+          if (step.step === "publish") {
+            return reply(200, { dataset: "orchard", session: this.listed?.session, label: 2, manifest: this.listed?.draft });
           }
           if (step.step === "accept") {
             this.mine = this.mine === null ? null : { ...this.mine, draft: digest("f") };
@@ -339,9 +347,9 @@ class Run {
           return reply(200, { dataset: "orchard", ...this.mine, base: BASE, handle: handleOf((this.given += 1)) });
         };
         const given = (): Response | Promise<Response> => (end === "done" ? done() : end === "unanswered" ? Promise.reject(new TypeError("lost")) : end === "unknown" ? reply(503, {}) : end === "restarted" ? reply(403, refused("CSRF_REQUIRED")) : reply(409, refused(end)));
-        this.answer({ "take-over": given, discard: given, open: given, ...(step.step === "accept" ? { change: given } : {}), ...(end === "restarted" ? { csrf: () => reply(500, {}) } : {}) });
+        this.answer({ "take-over": given, discard: given, publish: given, open: given, ...(step.step === "accept" ? { change: given } : {}), ...(end === "restarted" ? { csrf: () => reply(500, {}) } : {}) });
         const { client } = this;
-        const found = await { discard: () => client.discard(this.listing), "take-over": () => client.takeOver(this.state), open: () => client.open(this.root), accept: () => client.acceptProposal(this.preview) }[step.step]();
+        const found = await { discard: () => client.discard(this.listing), publish: () => client.publish(this.listing), "take-over": () => client.takeOver(this.state), open: () => client.open(this.root), accept: () => client.acceptProposal(this.preview) }[step.step]();
         return found.kind === "unsent" ? `unsent ${found.why}` : found.kind;
       }
     }
@@ -383,7 +391,7 @@ const STARTS: Readonly<Record<string, readonly Step[]>> = {
 };
 const HOLDING: readonly Step[] = [{ step: "state", shows: "same" }, { step: "take-over", end: "done" }, { step: "preview" }];
 const ORDERS: readonly (readonly [name: string, start: readonly Step[], steps: readonly Step[], outcomes: readonly string[]])[] = [
-  ...Object.entries(STARTS).map(([name, start]) => [`a take-over and a discard, from ${name}`, start, TAKING, ["answer", "done", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
+  ...Object.entries(STARTS).map(([name, start]) => [`a take-over, a discard and a publish, from ${name}`, start, TAKING, ["answer", "done", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent spent", "unsent stale"]] as const),
   ...([["nothing held", []], ["a session held, with a fresh preview", HOLDING]] as const).map(
     ([name, start]) => [`an opening and an accept, from ${name}`, start, OPENING, ["answer", "done", "invalid session", "ok", "refused", "unknown", "unsent behind", "unsent not-held", "unsent session", "unsent spent", "unsent stale"]] as const,
   ),

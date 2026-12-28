@@ -9,9 +9,11 @@
  * a dataset's own state only. There, "Queue" reads the latest release's queue, where there is one, and
  * "Queue as of release @N" hands the release's own node back, for a release whose status the page
  * reads as published; a status it does not know is shown as data, and nothing is offered. There too, what
- * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, and
- * its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
- * queue's place shows the session alone, which its state was read beside. A button that
+ * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, what
+ * it holds (D480), and its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
+ * queue's place shows the session alone, which its state was read beside. Above the list a file is imported as a
+ * new dataset (`Import.tsx`, D474), under an id that the list does not have; where an import has ended since the list
+ * was asked for, or is out (`unlisted`), the list says which and offers none. A button that
  * stands once for each dataset or release says which one, so that no two on a screen have one name.
  */
 import type { ReactElement } from "react";
@@ -19,7 +21,8 @@ import type { ReactElement } from "react";
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
-import { Behind } from "./Fate";
+import { Behind, BEHIND, type useUnlisted } from "./Fate";
+import { Import } from "./Import";
 import { Open } from "./Open";
 import { Paged } from "./Paged";
 import { SessionActs } from "./Session";
@@ -108,13 +111,14 @@ function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly 
   );
 }
 
-/** A dataset's releases, a step at a time. */
+/** A dataset's releases, the newest first (D479: whoever is told to look for a new one finds it on the first step,
+ * however many there are), a step at a time. */
 function Releases({ state, onQueueAt }: { readonly state: State; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
   return state.labels.length === 0 ? (
     <p className="state">{WORDS.noReleases}</p>
   ) : (
     <Paged
-      members={state.labels}
+      members={state.labels.toReversed()}
       step={100}
       what={
         <>
@@ -155,12 +159,32 @@ function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (da
   );
 }
 
-/** Every dataset. */
-export function Datasets({ answer, onOpen }: { readonly answer: ReadAnswer<"datasets">; readonly onOpen: (dataset: DatasetId, name: ServerText) => void }): ReactElement {
-  return answer.datasets.length === 0 ? (
-    <p className="state">{WORDS.none}</p>
-  ) : (
-    <Paged members={answer.datasets} step={100} what={<>datasets</>} each={(state) => <Listed state={state} onOpen={onOpen} />} />
+/** Every dataset; `unlisted`: an import is out, or has ended since they were asked for. */
+export function Datasets({
+  answer,
+  unlisted,
+  onOpen,
+}: {
+  readonly answer: ReadAnswer<"datasets">;
+  readonly unlisted: ReturnType<typeof useUnlisted>;
+  readonly onOpen: (dataset: DatasetId, name: ServerText) => void;
+}): ReactElement {
+  return (
+    <>
+      {unlisted === null ? null : <p className="behind">{BEHIND[unlisted]}</p>}
+      <Import
+        offered={unlisted === null}
+        listed={(id) => {
+          const found = answer.datasets.find((state) => idOf(state.dataset) === id);
+          return found === undefined ? null : found.latest === null ? "withdrawn" : "published";
+        }}
+      />
+      {answer.datasets.length === 0 ? (
+        <p className="state">{WORDS.none}</p>
+      ) : (
+        <Paged members={answer.datasets} step={100} what={<>datasets</>} each={(state) => <Listed state={state} onOpen={onOpen} />} />
+      )}
+    </>
   );
 }
 
@@ -170,11 +194,13 @@ export function Dataset({
   onQueue,
   onQueueAt,
   onChanges,
+  onHolds,
 }: {
   readonly state: State;
   readonly onQueue: () => void;
   readonly onQueueAt: (label: ReleaseLabel) => void;
   readonly onChanges: (session: OpenSession) => void;
+  readonly onHolds: (session: OpenSession) => void;
 }): ReactElement {
   const { session } = state;
   return (
@@ -203,6 +229,9 @@ export function Dataset({
           session={session}
           onChanges={() => {
             onChanges(session);
+          }}
+          onHolds={() => {
+            onHolds(session);
           }}
         />
       )}

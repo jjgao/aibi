@@ -17,7 +17,7 @@ for its place; the release's names read from its labels.
 import itertools
 import sqlite3
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -135,6 +135,13 @@ def lost(*tables: str) -> list[tuple[str, str]]:
     return [("PROTECTION_LOST", f"/descriptors/{table}{FLAG}") for table in tables]
 
 
+def asked(shown: Sequence[str], moved: Sequence[str]) -> list[tuple[str, str]]:
+    """What is asked for, in the order of the places: the tables of ``shown`` by D472, and the ids
+    of ``moved``, whose setting goes to another table, by D476."""
+    ids = [("CURATION_MOVED", f"/descriptors/{table}") for table in moved]
+    return sorted([*lost(*shown), *ids], key=lambda each: each[1])
+
+
 def withhold(server: Server, *tables: str) -> None:
     server.curate(
         "d",
@@ -161,6 +168,8 @@ class Case:
     kept: Source | None = None
     """A source made as the refusals say."""
     archive: bool = False
+    moved: tuple[str, ...] = ()
+    """The ids whose setting would go to another table (D476)."""
 
 
 CASES: dict[str, Case] = {
@@ -171,6 +180,7 @@ CASES: dict[str, Case] = {
         ("patients_1",),
         FILE,
         {"patients.csv": "b", "Patients.csv": "a"},
+        moved=("patients",),
     ),
     "another separator": Case(
         {"patients 2024.csv": "a"},
@@ -178,6 +188,7 @@ CASES: dict[str, Case] = {
         ("patients_2024_1",),
         FILE,
         {"patients-2024.csv": "b", "patients 2024.csv": "a"},
+        moved=("patients_2024",),
     ),
     "a browser's second copy": Case(
         {"patients (1).csv": "a"},
@@ -185,6 +196,7 @@ CASES: dict[str, Case] = {
         ("patients_2",),
         FILE,
         {"patients 1.csv": "b", "patients (1).csv": "a"},
+        moved=("patients_1",),
     ),
     "a name with a suffix": Case(
         {"visits.csv": "b", "visits 2.csv": "a"},
@@ -193,6 +205,7 @@ CASES: dict[str, Case] = {
         FILE,
         {"a/visits.csv": "b", "b/visits.csv": "c", "visits 2.csv": "a"},
         archive=True,
+        moved=("visits_2",),
     ),
     "no Latin letter": Case(
         {"\u4f1a\u54e1.csv": "b", "\u60a3\u8005.csv": "a"},
@@ -208,6 +221,7 @@ CASES: dict[str, Case] = {
             "\u60a3\u8005\u30c7\u30fc\u30bf.csv": "c",
             "\u60a3\u8005.csv": "a",
         },
+        moved=("t_3",),
     ),
     "no Latin letter, the rows changed": Case(
         {"\u60a3\u8005.csv": "a"},
@@ -215,6 +229,7 @@ CASES: dict[str, Case] = {
         ("t_3",),
         FILE,
         {"\u533b\u9662.csv": "b", "\u60a3\u8005.csv": "a*"},
+        moved=("t_2",),
     ),
     "another normal form": Case(
         {"Caf\u00e9.csv": "a"},
@@ -222,6 +237,7 @@ CASES: dict[str, Case] = {
         ("caf_1",),
         FILE,
         {"Cafe\u0301.csv": "b", "Caf\u00e9.csv": "a"},
+        moved=("caf",),
     ),
     "the name of a second one": Case(
         {"patients_2.csv": "a", "x/patients.csv": "b"},
@@ -230,6 +246,7 @@ CASES: dict[str, Case] = {
         FILE,
         {"patients_2.csv": "a*", "x/patients.csv": "b", "y/patients.csv": "c"},
         archive=True,
+        moved=("patients_2",),
     ),
     "a file for a sheet": Case(
         {"study.xlsx#patients": "a", "study.xlsx#more": "b"},
@@ -315,7 +332,20 @@ CASES: dict[str, Case] = {
         FILE,
         {"patients.csv": "a*", "sites.csv": "b*", "visits.csv": "c"},
     ),
+    # An archive's release does not say where its table was, so one that is plainly another file is
+    # asked for as well, and naming it is true. In a folder it is not.
+    "one more before it, the rows as they were": Case(
+        {"b/t.csv": "a"},
+        {"a/t.csv": "b", "b/t.csv": "a"},
+        ("t_2",),
+        "If it is, leave that copy out",
+        {"a/t.csv": "a*"},
+        archive=True,
+    ),
     # Nothing to refuse.
+    "one more beside it in a folder, the rows as they were": Case(
+        {"t.csv": "a"}, {"t.csv": "a", "t.tsv": "b"}, ()
+    ),
     "the same names, a new one beside": Case(
         {"patients.csv": "a", "sites.csv": "b"},
         {"patients.csv": "a*", "sites.csv": "b*", "patients (1).csv": "c"},
@@ -334,7 +364,14 @@ CASES: dict[str, Case] = {
     "two of a name in a folder": Case(
         {"t.csv": "a", "t.tsv": "b"}, {"t.csv": "a*", "t.tsv": "b*", "u.csv": "c"}, ()
     ),
-    "renamed alone": Case({"patients.csv": "a"}, {"Patients.csv": "a*"}, ()),
+    # Nothing is shown, and the setting is on a table that is not known to be the one that had it.
+    "renamed alone": Case(
+        {"patients.csv": "a"},
+        {"Patients.csv": "a*"},
+        (),
+        kept={"patients.csv": "a*"},
+        moved=("patients",),
+    ),
 }
 
 
@@ -354,23 +391,32 @@ def test_rows_that_a_flag_hid_are_shown_only_where_their_table_is_named(
     }
     body = sources.write(given.new, archive=given.archive)
     answer = server.post(REIMPORT, body)
-    if given.named:
-        assert (answer.status_code, codes(answer)) == (409, lost(*given.named)), answer.text
+    refused = bool(given.named or given.moved)
+    if refused:
+        assert (answer.status_code, codes(answer)) == (409, asked(given.named, given.moved))
         for refusal in answer.json()["refusals"]:
-            assert given.says in words(refusal), words(refusal)
+            if refusal["code"] == "PROTECTION_LOST":
+                assert given.says in words(refusal), words(refusal)
         assert given.kept is not None
         # As the refusal says: published, and the rows, where they are there, stay hidden.
         answer = server.post(REIMPORT, sources.write(given.kept, archive=given.archive))
     assert answer.status_code == 200, answer.text
     assert served(server).get("a", ("", True))[1] is True
-    if given.named:
+    if refused:
         withdrawal = {"release": answer.json()["label"]}
         assert server.post("/operator/datasets/d/withdraw", withdrawal).status_code == 200
-        given_up = server.post(REIMPORT, {**body, "gives_up": {"tables": list(given.named)}})
+        # Neither of the two answers for the other (D476).
+        halves = (given.named, asked((), given.moved)), (given.moved, lost(*given.named))
+        for tables, left in halves:
+            if left:
+                part = server.post(REIMPORT, {**body, "gives_up": {"tables": list(tables)}})
+                assert codes(part) == left, part.text
+        given_up = server.post(
+            REIMPORT, {**body, "gives_up": {"tables": [*given.named, *given.moved]}}
+        )
         assert given_up.status_code == 200, given_up.text
         table, held = served(server)["a"]
-        assert table in given.named
-        assert held is False
+        assert (table in given.named) is not held
 
 
 def test_a_workbook_alone_and_then_beside_a_file_of_its_sheet_s_name(server: Server) -> None:
@@ -412,9 +458,9 @@ def test_a_table_of_a_database_that_takes_the_id(make_server: MakeServer) -> Non
     withhold(server, "patients")
     write({"Patients!": "c", "patients_old": "a", "o": "b"})
     answer = server.post(REIMPORT, body)
-    assert codes(answer) == lost("patients_old")
+    assert codes(answer) == asked(["patients_old"], ["patients"])
     assert "which it has in the database: give it that name there" in words(
-        answer.json()["refusals"][0]
+        answer.json()["refusals"][1]
     )
     write({"Patients!": "c", "patients": "a*", "o": "b"})
     assert server.post(REIMPORT, body).status_code == 200
@@ -446,8 +492,8 @@ def test_the_setting_on_each_of_a_name_keeps_it_where_no_place_is_recorded(
     withhold(server, "t")
     changed = {"a/t.csv": "a*", "b/t.csv": "b*"}
     answer = server.post(REIMPORT, sources.write(changed, archive=True))
-    assert codes(answer) == lost("t_2")
-    said = words(answer.json()["refusals"][0])
+    assert codes(answer) == asked(["t_2"], ["t"])
+    said = words(answer.json()["refusals"][1])
     assert "does not record which folder of an archive" in said
     assert FIRST in said
     assert WHERE not in said
@@ -483,8 +529,8 @@ def test_two_shared_names_in_an_archive(server: Server, more: bool, withheld: bo
     new = {**changed, "2025/visits.csv": "f"} if more else changed
     answer = server.post(REIMPORT, sources.write(new, archive=True))
     visits = ["visits", "visits_2", "visits_3"][: 3 if more else 2]
-    assert codes(answer) == lost("patients_2", *visits)
-    first, *others = (words(refusal) for refusal in answer.json()["refusals"])
+    assert codes(answer) == asked(["patients_2", *visits], ["patients"])
+    _, first, *others = (words(refusal) for refusal in answer.json()["refusals"])
     assert FIRST in first
     assert "[visits]" not in first
     assert "that name as well" not in first
@@ -647,7 +693,7 @@ def test_where_it_was_is_said_of_a_place_that_nobody_has(server: Server) -> None
     withhold(server, "t_2")
     new = {"t.csv": "b*", "t.txt": "a*", "own.csv": "c"}
     answer = server.post(REIMPORT, sources.write(new, archive=False))
-    assert codes(answer) == lost("own")
+    assert codes(answer) == asked(["own"], ["t_2"])
     said = words(answer.json()["refusals"][0])
     assert WHERE in said
     assert FIRST not in said
@@ -681,8 +727,9 @@ def test_what_a_table_came_from_is_what_the_importer_read(server: Server) -> Non
     assert answer.status_code == 200, answer.text
     moved = {"t.csv": "a*", "t.tsv": "b*", "p (1).csv": "c"}
     answer = server.post(REIMPORT, sources.write(moved, archive=False))
-    assert codes(answer) == lost("p", "p_1")
-    for refusal in answer.json()["refusals"]:
+    # What was set on the source goes with its table too, which D476 asks for.
+    assert codes(answer) == [("CURATION_MOVED", "/descriptors/p"), *lost("p", "p_1")]
+    for refusal in answer.json()["refusals"][1:]:
         assert f"{FILE}[p.csv], without" in words(refusal)
 
 
@@ -709,7 +756,8 @@ def test_the_words_of_each_kind_of_refusal(server: Server) -> None:
     withhold(server, "patients")
     new = {"Patients.csv": "b", "patients (1).csv": "a", "visits.csv": "c"}
     answer = server.post(REIMPORT, sources.write(new, archive=False))
-    copied, other = (words(refusal) for refusal in answer.json()["refusals"])
+    assert codes(answer) == asked(["patients_1", "visits"], ["patients"])
+    _, copied, other = (words(refusal) for refusal in answer.json()["refusals"])
     held = "The release this replaces withholds the table [patients] whole under a disclosure "
     keep = (
         "A table is found again by its name, here [patients], which is that of its file, "

@@ -27,7 +27,7 @@ const ANSWERS = (JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixt
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 /** Bodies that hold what the server's own do not: every optional member, the other arm of each `or`, and
- * what the writes a screen sends answer (D464, D465, D467, D473; the answers of a take-over and of an opening are walked by no table). */
+ * what the writes a screen sends answer (D464, D465, D467, D473, D479; the answers of a take-over and of an opening are walked by no table). */
 const FULL: readonly (readonly [string, unknown])[] = [
   ["Datasets", { datasets: [{ dataset: "d", latest: null, labels: [], session: null }] }],
   ["DatasetState", { dataset: "d", latest: null, labels: [{ label: 1, manifest: DIGEST, status: "withdrawn" }], session: null }],
@@ -100,9 +100,27 @@ const FULL: readonly (readonly [string, unknown])[] = [
       accepted_again: [3],
     },
   ],
+  // What a draft holds (D480), and one descriptor of it.
+  ["DraftDescriptors", { dataset: "d", session: 1, draft: DIGEST, total: 2, descriptors: [{ descriptor: "dataset", kind: "dataset", label: "D" }], next: "dataset" }],
+  [
+    "DraftDescriptorShown",
+    {
+      dataset: "d",
+      session: 1,
+      draft: DIGEST,
+      descriptor: "t",
+      kind: "table",
+      fields: [
+        { pointer: "/label", held: { value: "T", entry: { status: "asserted", by: "b", at: "2026-01-01T00:00:00Z", evidence: "e", inferred: { value: "t" } } } },
+        { pointer: "/definition", tombstone: { version: 1, inferred: { value: null } } },
+      ],
+    },
+  ],
+  ["DraftDescriptorShown", { dataset: "d", session: 1, draft: DIGEST, descriptor: "t", kind: "table", fields: [{ pointer: "", held: { value: null } }] }],
   ["DraftChanged", { dataset: "d", draft: DIGEST, accepted: [1], edits_content: DIGEST }],
   ["Rejected", { dataset: "d", proposal: 1 }],
   ["SessionEnded", { dataset: "d", outcome: "discarded" }],
+  ["SessionPublishedOut", { dataset: "d", session: 1, label: 2, manifest: DIGEST, proposers: { release: null, proposals: [], skipped: [] } }],
   ["Uploaded", { dataset: "d", upload: `${"0a".repeat(32)}.csv`, bytes: 1 }],
   [
     "ImportPublished",
@@ -219,7 +237,7 @@ const disagree = (shapes: Table): boolean => {
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(17);
+    expect(BODIES).toHaveLength(24);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

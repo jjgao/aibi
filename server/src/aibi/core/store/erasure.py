@@ -206,10 +206,12 @@ def _erase(
     """Refuse an open session, delete the uploads an earlier erasure left (before any release is
     read, so that no damaged one stands in the way, and outside the store's lock), then decide
     (``_decide``)."""
-    if any(session.open for session in store.db.sessions(dataset)):
+    there = store.db.open_session_of(dataset)
+    if there is not None:
         raise StoreRefused(
             RefusalCode.ERASURE_BLOCKED,
-            "A curation session is open on the dataset: its draft may hold the row; end it first",
+            *store.whose(there),
+            "Its draft may hold the row, so nothing is erased until it has ended",
         )
     unfinished = store.db.upload_pending(dataset)
     deleted_first = redact_only and unfinished and uploads is not None

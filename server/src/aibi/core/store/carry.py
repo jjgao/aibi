@@ -7,8 +7,15 @@ proposes now, and gives the descriptors to import, by descriptor id:
   removed, and so is every other descriptor the base had that names something no longer there,
   down the chain (a relationship whose column is gone, then its coverage; a derived column whose
   input is gone);
+- what an operator set on a descriptor that both have, and that is about such a table or source
+  column (``curated``: a key that names it; any field of a relationship, a coverage or an endpoint
+  that does, which is one statement), ends with it: the importer's proposal is taken, or the field
+  is removed, so that nothing said of one table stands on another. The re-import publishes that
+  only where the request says so, at the id that is gone (D476);
 - a descriptor the importer no longer proposes, and whose fields it had inferred, is removed; one
-  an operator added (no field of it inferred), a derived column among them, is carried as it is;
+  an operator added (no field of it inferred), a derived column among them, is carried as it is,
+  unless it is about such a table or source column (a coverage is about both ends of its
+  relationship);
 - a descriptor new to the release is added as the importer proposes it, unless a tombstone of it
   holds the same inferences, when it stays removed; if they differ, the tombstone is consumed and
   the whole new descriptor returns, unless it names a descriptor whose removal stands, when it is
@@ -71,7 +78,7 @@ same, so nothing reports it then); a new proposal dropped
 Versions are the caller's (``writes.versions``, D243).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -83,6 +90,7 @@ from aibi.core.schema.loading import load_descriptor
 from aibi.core.schema.output import TextSegment, text
 from aibi.core.schema.refusals import Refusal, RefusalCode, finish_refusals
 from aibi.core.schema.release import check_release
+from aibi.core.store.curated import set_in
 from aibi.core.store.edits import curated_pointers, remove_field
 from aibi.core.store.tombstones import Tombstone, ordered
 
@@ -204,6 +212,7 @@ class _Carrying:
         base: Sequence[Descriptor],
         tombstones: Sequence[Tombstone],
         new: Sequence[Descriptor],
+        left: Set[str],
     ) -> None:
         self.base = {descriptor.id: descriptor for descriptor in base}
         self.new = {descriptor.id: descriptor for descriptor in new}
@@ -230,6 +239,8 @@ class _Carrying:
         """Field tombstones of the importer's inference that a descriptor new to the release
         consumed only because it does not hold without their fields, which a drop puts back."""
         self.changes: dict[tuple[str, str], Happened] = {}
+        self.left = left
+        """What is left behind (``_left_behind``)."""
         self.standing = self._standing()
         """Descriptors the importer proposes whose removal stands: a tombstone of the same
         inferences."""
@@ -257,7 +268,7 @@ class _Carrying:
                 self.out[identifier] = self.dump(identifier, new=False)
             elif after is None:
                 assert before is not None
-                if _source(self.dump(identifier, new=False)):
+                if _source(self.dump(identifier, new=False)) or self.leaves(identifier, ""):
                     self.changes[(identifier, "")] = "gone"
                 elif any("inferred" in e.model_fields_set for e in before.curation.values()):
                     self.changes[(identifier, "")] = "removed"
@@ -325,7 +336,7 @@ class _Carrying:
             for key, value in before.items()
             if key not in ("label", "definition", "fields", "extensions", "curation", "provenance")
         }
-        for provenanced in (after, before):
+        for provenanced in (after,) if self.leaves(identifier, "/provenance") else (after, before):
             if "provenance" in provenanced:
                 merged["provenance"] = provenanced["provenance"]
                 break
@@ -349,6 +360,10 @@ class _Carrying:
         merged["curation"] = entries
         self.out[identifier] = merged
 
+    def leaves(self, identifier: str, written: str) -> bool:
+        """Whether what an operator set there is left behind."""
+        return bool({identifier, identifier + written} & self.left)
+
     def field(
         self, identifier: str, written: str, before: Json, after: Json
     ) -> tuple[str, JsonValue, JsonValue] | None:
@@ -361,6 +376,15 @@ class _Carrying:
         tombstone = self.tombstones.get((identifier, written))
         if identifier == "dataset" and written == "/fields/packs":
             return ("base", value, cast(JsonValue, entry)) if had else None
+        if self.leaves(identifier, written):
+            removed = self.tombstones.pop((identifier, written), None)
+            if has:
+                happened: Happened = "proposed" if removed is None else "returned"
+                self.changes[(identifier, written)] = happened
+                return ("new", proposal, cast(JsonValue, proposed))
+            if had:
+                self.changes[(identifier, written)] = "removed"
+            return None
         previous: tuple[JsonValue, bool] | None = None
         if had and entry is not None and "inferred" in entry:
             previous = (entry["inferred"], False)
@@ -468,9 +492,9 @@ class _Carrying:
 
     def revert(self, identifier: str, written: str) -> bool:
         """Send a field that took the importer's failing proposal back to the base's value and
-        entry; whether the base has one."""
+        entry; whether the base has one that is not left behind."""
         had, value = _field(self.dump(identifier, new=False), written)
-        if not had:
+        if not had or self.leaves(identifier, written):
             return False
         merged = self.out[identifier]
         _put(merged, written, value)
@@ -553,7 +577,15 @@ class _Carrying:
             resolved = [self.resolve(refusal, by_position=ids) for refusal in refusals]
             if not any(resolved):
                 shown = refusals if ids is None else [_by_id(refusal, ids) for refusal in refusals]
-                raise CarryRefused([_rooted(refusal) for refusal in shown])
+                raise CarryRefused([_rooted(self.answerable(refusal)) for refusal in shown])
+
+    def answerable(self, refusal: Refusal) -> Refusal:
+        """The refusal, by its descriptor's id, of a field that the base holds, with the way on."""
+        identifier, *rest = _tokens(refusal.path or "") or [""]
+        written = _pointer_of(rest)
+        if written is None or (identifier, written) not in self.carried:
+            return refusal
+        return refusal.model_copy(update={"message": [*refusal.message, text(_WAY_ON)]})
 
     def resolve(self, refusal: Refusal, *, by_position: Sequence[str] | None) -> bool:
         tokens = _tokens(refusal.path or "")
@@ -619,6 +651,12 @@ class _Carrying:
             for (identifier, written), happened in sorted(self.changes.items())
         )
         return Carried(tuple(descriptors), ordered(kept), changes)
+
+
+_WAY_ON = (
+    ". The latest release holds this. To go on, change or remove it there in a curation session, "
+    "and re-import once that is published"
+)
 
 
 def _no_value(written: Json | None) -> set[str]:
@@ -696,12 +734,26 @@ def _rooted(refusal: Refusal) -> Refusal:
     return refusal.model_copy(update={"path": "/descriptors" + refusal.path})
 
 
+def _left_behind(
+    base: Sequence[Descriptor], tombstones: Sequence[Tombstone], new: Sequence[Descriptor]
+) -> set[str]:
+    """What an operator set about a table or a source column that the source has no more: each a
+    descriptor's id, with the pointer of the field where it is one field."""
+    there = {descriptor.id for descriptor in new}
+    gone = {
+        descriptor.id
+        for descriptor in base
+        if descriptor.id not in there and _source(cast(Json, descriptor.model_dump(mode="json")))
+    }
+    return {each.at for each in set_in(base, tombstones, new) if each.about & gone}
+
+
 def carry_forward(
     base: Sequence[Descriptor], tombstones: Sequence[Tombstone], new: Sequence[Descriptor]
 ) -> Carried:
     """The descriptors a re-import writes, from the latest release's ``base`` and ``tombstones``
     and the importer's ``new`` descriptors (D239). Raises ``CarryRefused``."""
-    carrying = _Carrying(base, tombstones, new)
+    carrying = _Carrying(base, tombstones, new, _left_behind(base, tombstones, new))
     carrying.run()
     settled = carrying.settle()
     carrying.no_value_kept()

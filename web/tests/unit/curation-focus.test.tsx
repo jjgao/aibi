@@ -30,6 +30,8 @@ const PLACES = {
   queue: { by: ["Open d", "Queue"], heading: "Curation queue of d", title: "Curation queue", reads: [AGAIN] },
   "queue as of a release": { by: ["Open d", "Queue as of release @2"], heading: "Curation queue of d, as of release @2", title: "Curation queue", reads: [AGAIN] },
   "what the draft changes": { by: ["Open d", "What the draft changes"], heading: "What the draft changes in session 2 of d", title: "What the draft changes", reads: [AGAIN] },
+  "what the draft holds": { by: ["Open d", "What the draft holds"], heading: "What the draft holds in session 2 of d", title: "What the draft holds", reads: [AGAIN] },
+  "a descriptor of the draft": { by: ["Open d", "What the draft holds", "Next part of the list", "Open sites"], heading: "Descriptor sites in the draft of d", title: "The descriptor", reads: [AGAIN] },
 } as const;
 
 const OUTCOMES: Readonly<Record<string, readonly [() => Response | Promise<Response>, string]>> = {
@@ -113,7 +115,7 @@ describe("the operator screens, told and not seen", () => {
     page.answer = brief;
     const shown = await opened();
     expect(document.activeElement).toBe(document.body);
-    const moves = ["Open d", "All datasets", "Open d", "Queue", "This dataset", "Queue as of release @2", "This dataset", "Queue", "All datasets"];
+    const moves = ["Open d", "All datasets", "Open d", "Queue", "This dataset", "Queue as of release @2", "This dataset", "Queue", "This dataset", "What the draft holds", "Next part of the list", "First part of the list", "Open dataset", "Back to what the draft holds", "All datasets"];
     for (const words of moves) {
       buttons(shown.container, words)[0]?.focus();
       await press(shown.container, words);
@@ -190,7 +192,7 @@ describe("the operator screens, told and not seen", () => {
     const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
     const session = { session: 3, base: digest("a"), draft: digest("b"), opened_by: "operator:Ada Lovelace" };
     const labels = Array.from({ length: 130 }, (_, index) => ({ label: index + 1, manifest: `sha256:${"e".repeat(64)}`, status: "published" }));
-    const state = (dataset: string) => ({ dataset, latest: 130, labels, session: dataset === "d" ? session : null });
+    const state = (dataset: string, whole: boolean) => ({ dataset, latest: 130, labels: whole ? labels : labels.slice(128), session: dataset === "d" ? session : null });
     const many = Array.from({ length: 21 }, () => ({}));
     const queue = queueJson({
       fields: many.map(() => ({ descriptor: "t", kind: "table", pointer: "/x", status: "proposed", by: "b", at: "a", value: 1 })),
@@ -199,13 +201,21 @@ describe("the operator screens, told and not seen", () => {
       notes: many.map(() => ({ kind: "gap", message: [{ text: "Rows" }] })),
     });
     const changes = JSON.stringify({ dataset: "d", session: 3, base: digest("a"), draft: digest("b"), state: digest("c"), total: 21, changes: many.map(() => ({ descriptor: "t", pointer: "/x", kind: "table", happened: "added", after: { value: 1 } })), cells: [], statistics: [], report: false, other: false, withdrawn: false, accepted: many.map((_, index) => ({ id: index + 1, descriptor: "t", pointer: "/x" })) });
+    // Two tables wider than a step, their columns shown, and the ways on (D480).
+    const wide = (table: string): object[] => [{ descriptor: table, kind: "table", label: "T" }, ...Array.from({ length: 101 }, (_, index) => ({ descriptor: `${table}.c${String(index)}`, kind: "column", label: "C" }))];
+    const holds = JSON.stringify({ dataset: "d", session: 3, draft: digest("b"), total: 999, descriptors: [...wide("sites"), ...wide("visits"), ...Array.from({ length: 101 }, (_, index) => ({ descriptor: `ep:e${String(index)}`, kind: "endpoint", label: "E" }))], next: "ep:e100" });
+    const descriptor = JSON.stringify({ dataset: "d", session: 3, draft: digest("b"), descriptor: "sites", kind: "table", fields: Array.from({ length: 101 }, () => ({ pointer: "/x", held: { value: 1 } })) });
+    // The list and the dataset's releases are long at their own place, and as short as the way through them needs at
+    // every later one: a screen's names stand against each other alone, and a long list is made anew at each way back.
+    let at: string = PLACES.list.title;
     const page = server();
-    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`)) }) : JSON.stringify(state("d")));
+    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/descriptors?") ? holds : url.includes("/descriptors/") ? descriptor : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: at === "Datasets" ? 101 : 1 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`, at === "Datasets")) }) : JSON.stringify(state("d", at === "Dataset")));
     const shown = await opened();
     const counted: number[] = [];
-    for (const { by } of Object.values(PLACES)) {
+    for (const { by, title } of Object.values(PLACES)) {
+      at = title;
       for (const words of by) {
-        await press(shown.container, words);
+        await press(shown.container, words.replace("@2", "@129")); // the newest hundred of 130 releases are the first step
       }
       for (const outcome of [null, () => reply(409, WITHDRAWN)]) {
         const before = page.answer;
@@ -216,22 +226,27 @@ describe("the operator screens, told and not seen", () => {
           }
           page.answer = before;
         }
-        // A button's name is its words: none has a label or a title of its own.
+        for (const folded of shown.container.querySelectorAll('button[aria-expanded="false"]')) {
+          await press(shown.container, folded.textContent);
+        }
+        // A button's name is its words: none has a label or a title of its own (one says whether what it shows stands).
         const found = [...shown.container.querySelectorAll("button")];
-        expect(found.filter((button) => [...button.attributes].some(({ name }) => name !== "type"))).toEqual([]);
+        expect(found.filter((button) => [...button.attributes].some(({ name }) => name !== "type" && name !== "aria-expanded"))).toEqual([]);
         const names = found.map((button) => bare(button.textContent));
         expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
         counted.push(names.length);
       }
+      at = "";
       if (by.length > 0) {
         await press(shown.container, "All datasets");
       }
       await press(shown.container, AGAIN);
     }
-    // Forget; the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
+    // Forget and the import of a file (D474); the datasets, their releases and more of them; a dataset's releases; a queue's four sections,
     // with a rejection offered at each of the twenty proposals shown (D464); what the draft changes and its
-    // accepted proposals, each longer than a step, and what a dataset's session is offered (D465).
-    expect(counted).toEqual([1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 2 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 2 + 1, 4]);
+    // accepted proposals, each longer than a step, and what a dataset's session is offered (D465); what the draft holds,
+    // its two tables with a step of the columns of each, and one descriptor (D480).
+    expect(counted).toEqual([1 + 1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 3 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 1 + 4 + 20, 4, 1 + 2 + 2 + 1, 4, 1 + 2 + 100 + 2 + 200 + 3 + 1 + 1, 4, 1 + 3 + 1 + 1, 5]);
     await settle();
     page.end();
   });

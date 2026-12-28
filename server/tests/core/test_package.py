@@ -446,7 +446,7 @@ def test_every_core_test_runs_in_exactly_one_shard() -> None:
     assert not [directory for directory in core.glob("test_*") if directory.is_dir()]
 
 
-CORE_LAST = "            tests: tests/core/catalog tests/core/api tests/core/store\n"
+CORE_LAST = "            tests: tests/core/api tests/core/store\n"
 CORE_FIRST = (
     "      matrix:\n        include:\n          - shard: 1\n            tests: tests/core/analyses"
 )
@@ -457,8 +457,8 @@ CORE_MUTANTS = {
         "the matrix has keys beyond its shards",
     ),
     "a shard numbered again": (
+        "          - shard: 5\n" + CORE_LAST,
         "          - shard: 4\n" + CORE_LAST,
-        "          - shard: 3\n" + CORE_LAST,
         "the shards are not numbered 1 to n",
     ),
     "the shards cancel each other": (
@@ -468,7 +468,7 @@ CORE_MUTANTS = {
     ),
     "an empty shard, which would run pytest's own testpaths": (
         CORE_LAST,
-        CORE_LAST + '          - shard: 5\n            tests: ""\n',
+        CORE_LAST + '          - shard: 6\n            tests: ""\n',
         "a shard has no tests",
     ),
 }
@@ -1302,6 +1302,7 @@ def _imports(module: str, source: str, *, package: bool = False) -> set[str]:
 
 CHANGES = "aibi.core.store.changes"
 PROTECTION = "aibi.core.store.protection"
+MOVES = "aibi.core.store.moves"
 
 
 def _importers_of_changes(root: Path, wanted: str = CHANGES) -> set[str]:
@@ -1322,13 +1323,14 @@ def test_the_operator_router_alone_imports_what_a_draft_changes() -> None:
     """D463, for every module there is: a contract names the modules it keeps out, so a package or
     a module that is added is kept out by none until somebody names it. What a re-import loses is
     told by the same comparison, in a module that the re-import and the router alone import
-    (D472)."""
+    (D472); what has moved, in one that the re-import alone does (D476)."""
     src = SERVER / "src/aibi"
     assert _importers_of_changes(src) == {"aibi.core.operator.router", PROTECTION}
     assert _importers_of_changes(src, PROTECTION) == {
         "aibi.core.operator.router",
         "aibi.core.importers.run",
     }
+    assert _importers_of_changes(src, MOVES) == {"aibi.core.importers.run"}
 
 
 @pytest.mark.parametrize("path", ["api/extra/__init__.py", "assistant.py", "store/more.py"])

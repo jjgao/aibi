@@ -20,14 +20,14 @@
 - ``hash-token`` reads a token from standard input, or a prompt that does not echo on a terminal,
   and prints its hash; a token is never an argument.
 
-uvicorn runs without trusting ``X-Forwarded-*`` headers, so the client is the connection's
-address and the scheme the connection's (on a loopback bind, uvicorn's default would let any
-local process pick its rate-limit key), without a ``Server`` header, with ``max_connections`` as
-its concurrency limit, its h11 protocol guarded by a deadline for each request's head and a cap
-on each client's connections (``api.connections``), and TLS when configured. Its logs leave
-query strings out and blank anything of a token's or a handle's shape, as written or
-percent-decoded (``api.logs``), so that nothing a client puts in a URL or a body by mistake, a
-token say, reaches a log.
+uvicorn runs without trusting ``X-Forwarded-*`` headers, so the client is the connection's address
+and the scheme the connection's (on a loopback bind, uvicorn's default would let any local process
+pick its rate-limit key), without a ``Server`` header, with ``max_connections`` as its concurrency
+limit, ``CONNECTIONS_PER_TURN`` as its backlog, though the kernel keeps more waiting (``Server``),
+its h11 protocol guarded by a deadline for each request's head and a cap on each client's
+connections (``api.connections``), and TLS when configured. Its logs leave query strings out and
+blank anything of a token's or a handle's shape, as written or percent-decoded (``api.logs``), so
+that nothing a client puts in a URL or a body by mistake, a token say, reaches a log.
 
 The packs are installed before ``run`` sets the umask, so that a module's own umask at import is
 undone, and before the store is opened, so that a failed start takes no lock. A passed
@@ -55,7 +55,7 @@ from aibi.core.api import logs, packs
 from aibi.core.api.app import create_app
 from aibi.core.api.bundle import Bundle, BundleError, load_bundle
 from aibi.core.api.config import ConfigError, ServerConfig, load_config
-from aibi.core.api.connections import guarded_protocol
+from aibi.core.api.connections import CONNECTIONS_PER_TURN, Server, guarded_protocol
 from aibi.core.api.logs import WithoutSecrets
 from aibi.core.api.protection import Policy
 from aibi.core.api.rates import Buckets, Rate, client_key
@@ -162,6 +162,7 @@ def uvicorn_config(
         proxy_headers=False,
         server_header=False,
         limit_concurrency=server.max_connections,
+        backlog=CONNECTIONS_PER_TURN,
         http=guarded_protocol(
             request_head_seconds=server.request_head_seconds,
             max_connections_per_client=server.connections_per_client,
@@ -226,7 +227,7 @@ def run(
                 bundle=bundle,
             )
             logging_config = logs.logging_config(copy.deepcopy(uvicorn.config.LOGGING_CONFIG))
-            uvicorn.Server(uvicorn_config(config, app, logging_config=logging_config)).run()
+            Server(uvicorn_config(config, app, logging_config=logging_config)).run()
         finally:
             store.close()
         return 0

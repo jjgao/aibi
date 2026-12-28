@@ -9,17 +9,20 @@ import after every release was withdrawn starts without all of them (D237).
 
 The flag is carried by id, and an id can pass to another table (``identity``), so that the rows it
 hid come under an id that nobody flagged. A flagged id is accounted for only where its table is
-known to be the same and is withheld still. Where one is not, ``_shown_now`` names each table of
-the release built that is not withheld, but for one that the release replaced showed already: known
-to be the same as an unflagged one, or with the rows of one. That takes in an ordinary new table,
-since nothing tells which has the rows. Whatever else holds, a table that is not withheld and was
-read from the same bytes as a withheld one, as this was or as it is now, is named, under any name,
-unless they were shown already, or it is known to be the same as one that was shown and had the
-withheld one's rows before too, as a pack's equal tables have, and there were any: two tables
-without a row are no copies of one another. A table that is withheld from this release on hid
-nothing before, and has no copies here. Nothing compares the content of a
-table whose name is what it was, nor finds a copy that differs: with a row more, with other line
-ends or in another format it is a new table like any other.
+known to be the same and is withheld still. Where one is not, ``_shown_now`` names each table of the
+release built that is not withheld, but for one that the release replaced showed already: known to
+be the same as an unflagged one, or with the rows of one. That takes in an ordinary new table, since
+nothing tells which has the rows. Whatever else holds, a table that is not withheld and was read
+from the same bytes as a withheld one, as this was or as it is now, is named, under any name, unless
+they were shown already, or it is known to be the same as one that was shown and had the withheld
+one's rows before too, as a pack's equal tables have, and there were any: two tables without a row
+are no copies of one another. A table that is withheld from this release on hid nothing before, and
+has no copies here. And a withheld table whose rows are there as they were is at home only where its
+place is too: elsewhere, or where no place is recorded, each table of its name that is new or not
+known is named, since it may be that table as it is now, beside a copy of its old rows
+(``identity.beside``, D476). Nothing compares the content of a table whose name is what it was, nor
+finds a copy that differs: with a row more, with other line ends or in another format it is a new
+table like any other.
 
 ``lost`` is the one rule of what is lost, from ``changes.disclosure_between`` (D468) of the release
 replaced and the release *built*, after the carry and the gate. It reads the flag whether or not a
@@ -69,7 +72,18 @@ from aibi.core.schema.refusals import (
     holds_token_of,
 )
 from aibi.core.store.changes import disclosure_between
-from aibi.core.store.identity import Came, Held, Place, Traits, known, name_of, source_of, traits
+from aibi.core.store.identity import (
+    Came,
+    Held,
+    Place,
+    Traits,
+    beside,
+    known,
+    name_of,
+    source_of,
+    traits,
+    where,
+)
 from aibi.core.store.store import Store, StoreRefused
 from aibi.core.store.tombstones import Tombstone
 
@@ -146,16 +160,24 @@ def impossible(before: Sequence[Descriptor], given: GivesUp) -> list[Refusal]:
     return _not_lost(lost(disclosure_between(before, ())), given)
 
 
-def unsaid(before: Held, built: Held, given: GivesUp, places: Mapping[str, Place]) -> list[Refusal]:
+def unsaid(
+    before: Held,
+    built: Held,
+    given: GivesUp,
+    places: Mapping[str, Place],
+    moved: frozenset[str] = frozenset(),
+) -> list[Refusal]:
     """Why the release ``built`` may not replace the one that is ``before``: each loss that
     ``given`` does not name, and each name of it that is not lost. ``places`` is where in the
-    source each table built was read, as far as the importer says it."""
+    source each table built was read, as far as the importer says it. ``moved`` are the withheld
+    ids that ``given`` may name because their setting would go to another table (``moves``, D476):
+    that loses nothing by itself, and a table that may show the rows is asked for all the same."""
     change = disclosure_between(before.descriptors, built.descriptors)
     found = lost(change)
     named = set(given.tables)
     compared = _Compared.of(before, built, places)
     shown = _shown_now(compared, frozenset(found.tables))
-    refusals = _not_lost(found, given, frozenset(shown))
+    refusals = _not_lost(found, given, moved.union(shown))
     refusals += [_table_lost(table, compared) for table in found.tables if table not in named]
     refusals += [
         _moved(table, flagged, compared) for table, flagged in shown.items() if table not in named
@@ -202,7 +224,7 @@ _WITHHELD = "The release this replaces withholds the table "
 _WHOLE = " whole under a disclosure setting, and "
 _FOUND = "A table is found again by its name"
 _KEEP = "to keep the table and its setting. "
-_ORDER = "take their ids in the order of the source"
+_ORDER = "are told by their rows, and those with other rows take their ids in the order"
 
 
 # --- Where the rows of a withheld table can be --------------------------------------------------
@@ -229,22 +251,28 @@ class _Compared:
     """What the tables of the release built came from."""
     empty: Callable[[str], bool]
     """Whether a table of the release replaced had no row."""
+    later: dict[str, str]
+    """By id, each table that may be a withheld one as it is now, whose old rows are there too, with
+    that one's id (``identity.beside``)."""
 
     @classmethod
     def of(cls, before: Held, built: Held, places: Mapping[str, Place]) -> Self:
         was, now = traits(before), traits(built, places)
+        hid = frozenset(withheld_tables(before.descriptors, under_k=True))
+        copies = beside(was, now)
         return cls(
             _tables(before),
             _tables(built),
             was,
             now,
             known(was, now),
-            frozenset(withheld_tables(before.descriptors, under_k=True)),
+            hid,
             frozenset(withheld_tables(built.descriptors, under_k=True)),
             _alike(was),
             _alike(now),
             frozenset(map(source_of, _tables(built).values())),
             before.empty,
+            {table: each for each in sorted(hid, reverse=True) for table in copies.get(each, ())},
         )
 
 
@@ -300,6 +328,8 @@ def _shown_now(compared: _Compared, lost_here: frozenset[str]) -> dict[str, str]
             found[table] = copied
         elif unaccounted and not compared.same.get(table):
             found[table] = alike.get(now[table].name, unaccounted[0])
+        elif table in compared.later:
+            found[table] = compared.later[table]
     return found
 
 
@@ -337,7 +367,7 @@ def _moved(table: str, flagged: str, compared: _Compared) -> Refusal:
     now, there = compared.now, flagged in compared.built
     rows = now[table].rows
     at = [
-        *_where(table, compared),
+        *where(compared.built[table], now[table]),
         text(", which would have the id "),
         data(table),
         text(" and is not withheld. "),
@@ -358,7 +388,7 @@ def _moved(table: str, flagged: str, compared: _Compared) -> Refusal:
             holder = [text("the re-import's does not declare it. ")]
         else:
             holder = [
-                *_where(flagged, compared),
+                *where(compared.built[flagged], now[flagged]),
                 text(" would have that id, which is not known to be the same table. "),
             ]
         why = [
@@ -366,7 +396,15 @@ def _moved(table: str, flagged: str, compared: _Compared) -> Refusal:
             text("So any table that was not shown before may have its rows, here "),
             *at,
         ]
-    if there and compared.same[flagged]:
+    if table in compared.later and there and compared.same[flagged]:
+        why = [
+            text("the re-import has its rows as they were, from "),
+            *where(compared.built[flagged], now[flagged]),
+            text(", and another table of its name with other rows, "),
+            *at,
+        ]
+        way = _later(table, flagged, compared)
+    elif there and compared.same[flagged]:
         way = [text("To keep them hidden, leave this one out, or send it with other rows. ")]
     else:
         # With other rows it would be asked for as any table that was not shown before.
@@ -389,14 +427,26 @@ def _moved(table: str, flagged: str, compared: _Compared) -> Refusal:
     )
 
 
-def _where(table: str, compared: _Compared) -> list[Segment]:
-    """Where a table of the new source is in it, in words."""
-    came, place = source_of(compared.built[table]), compared.now[table].place
-    at = place or (table if came is None else came.original_name,)
-    found: list[Segment] = [data(at[0])]
-    for sheet in at[1:]:
-        found += [text(", sheet "), data(sheet)]
-    return found
+def _later(table: str, flagged: str, compared: _Compared) -> list[Segment]:
+    """What to do of a table that may be the withheld one as it is now, or another one."""
+    moved = compared.was[flagged].place is not None
+    return [
+        text(
+            "The withheld table is not where it was"
+            if moved
+            else "The latest release does not record which folder of an archive, or which "
+            "workbook, a table came from"
+        ),
+        text(
+            ", so this one may be that table as it is now, and the rows as they were a copy. If it "
+            "is, leave that copy out to keep the table's setting on it. If it is another table"
+        ),
+        text(
+            ", set the setting on it in a curation session to hide it too, or publish it without. "
+            if table in compared.before
+            else ", publish it without the setting. "
+        ),
+    ]
 
 
 def _kept_by(table: str, compared: _Compared) -> list[Segment]:
@@ -458,7 +508,7 @@ def _kept_by(table: str, compared: _Compared) -> list[Segment]:
 def _kept_among(name: str, compared: _Compared) -> list[Segment]:
     """How one of several tables of a name is kept: each where it was, unless that may be what was
     sent, as far as is recorded; then only the setting on each of them keeps it."""
-    first = [text("Tables of one name, here "), data(name), text(f", {_ORDER}. ")]
+    first = [text("Tables of one name, here "), data(name), text(f", {_ORDER} of the source. ")]
     olds = compared.olds[name]
     if not _as_before(olds, compared.news.get(name, ()), compared):
         return [

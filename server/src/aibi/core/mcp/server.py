@@ -19,25 +19,45 @@ values (``PARSE_ERROR``, -32700); then as one JSON-RPC message (``_envelope``): 
 no string or member name anywhere in it holds a token's or a handle's shape standing alone, or the
 configured curator token anywhere (-32600, or -32602 within ``params``). Each is answered 400 with a
 JSON-RPC error whose ``data`` holds the refusal, blanked, and whose ``id`` is the message's when
-that is one and holds no secret, ``null`` otherwise, quoting nothing else of it: the SDK validates
-messages with Pydantic, whose errors, which it logs and answers, quote their input. The body is
-received within its deadlines (``Calls.deadlines``, D266, D278): a client that sends it slowly, or
-half of it, is answered 408 (``LIMIT_EXCEEDED`` naming ``tool_body_idle_seconds`` or
-``upload_seconds``) rather than holding its connection. Once it is received, the message has one
-``tool_seconds``, which its reading and the call or the resource read it makes share (``ENDS``, in
-the request's scope). A body that is not ``application/json``, or a client that does not accept
-JSON, is refused first (415, 406), in the same shape, before anything is read.
+that is one and holds no secret, ``null`` otherwise, quoting nothing else of it. A request whose
+``params`` the SDK's own model of its method refuses (``_protocol``) is answered as the protocol
+answers one it takes, 200 with the error (``INVALID_PARAMS``), which a client's session goes on
+after. A request or a notification, ``initialize`` apart, whose ``MCP-Protocol-Version`` header
+names no version the SDK speaks is refused here too (``INVALID_REQUEST``, 400), in the server's own
+words, which do not repeat the header. The body is received within its deadlines
+(``Calls.deadlines``, D266, D278): a client that sends it slowly, or half of it, is answered 408
+(``LIMIT_EXCEEDED`` naming ``tool_body_idle_seconds`` or ``upload_seconds``) rather than holding its
+connection. Once it is received, the message has one ``tool_seconds``, which its reading and the
+call or the resource read it makes share. A body that is not ``application/json``, or a client that
+does not accept JSON, is refused first (415, 406), in the same shape, before anything is read.
+
+**The event loop**, which every request shares, reads, writes and logs nothing whose size a message
+can choose (D478). The SDK works on it, and logs what it does not take, so it is never given what
+the client wrote: it is given a message of the transport's own (``_least``), which has the request's
+method and ``id`` and the least params that method takes, with a head of the server's own
+(``_HEAD``), so that nothing the client wrote but the ``id`` gets there; and the handlers read the
+request from the transport (``_Asked``, in the request's scope), whose one reading of the body is
+the only one. What a message says beside its method, its ``id`` and its params is checked for
+secrets and otherwise passed over, and so is all of a notification but its method, since the server
+acts on none. The refusal of a body of more than ``INLINE_BYTES`` is written where the body was
+read, and an ``id``, which every answer repeats, has at most ``MAX_ID`` characters. What a tool or a
+resource answers, its refusals included, is written in the call's worker thread, while it holds its
+place, as the whole JSON-RPC message (``_message``, the bytes the SDK would send); the SDK is given
+an empty result, and the transport sends the written one in its place (``_sending``). So with the
+tools' list, by far the longest answer of the server's own, which is written once, with the server,
+and sent with the request's ``id`` put in. The SDK writes the rest itself: the templates, and the
+one refusal of a call that was not run.
 
 The server lists exactly the tools of ``catalog.tools`` (``TOOLS``), with schemas generated from
 their models and the descriptions that carry §11.1's rules, and never an operator operation
 (§11.2): the transport never mounts the operator router, and imports none of its modules. A
-call's arguments are written back as JSON and read by the tool's model (``load_request``); its
-output is the tool result's structured content, and the same JSON its text; a refusal is a tool
-error (``isError``) whose structured content is ``{"refusals": […]}``, blanked of token and
-handle shapes (D265). No handler raises: the SDK would quote an exception's message. The read-only
-tools are idempotent; ``propose_descriptor`` is not, since a proposal accepted or rejected meanwhile
-is made again, and neither are ``count_cohort`` and ``run_analysis``, which record new issuances
-every time (D300, D318).
+call's arguments are written back as JSON, in the call's thread, and read by the tool's model
+(``load_request``); its output is the tool result's structured content, and the same JSON its text;
+a refusal is a tool error (``isError``) whose structured content is ``{"refusals": […]}``, blanked
+of token and handle shapes (D265). No handler raises: the SDK would quote an exception's message.
+The read-only tools are idempotent; ``propose_descriptor`` is not, since a proposal accepted or
+rejected meanwhile is made again, and neither are ``count_cohort`` and ``run_analysis``, which
+record new issuances every time (D300, D318).
 
 **Resources** (D279): every descriptor is a resource, ``aibi://dataset/<id>@<n | sha256:hex |
 draft>/<descriptor id>``, ``aibi://concept/<id>``, ``aibi://analysis/<id>@<version>`` (the
@@ -50,7 +70,7 @@ data.
 """
 
 import json
-from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
@@ -62,7 +82,9 @@ from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import McpError
-from pydantic import AnyUrl, JsonValue
+from mcp.shared.version import SUPPORTED_PROTOCOL_VERSIONS
+from pydantic import AnyUrl, BaseModel, JsonValue, ValidationError
+from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
 import aibi
@@ -100,8 +122,10 @@ JSON = "application/json"
 INLINE_BYTES = 4 * 1024
 """Bodies of at most this many bytes are read on the event loop, not as a call (module
 docstring)."""
-ENDS = "aibi.ends"
-"""The member of a request's ASGI scope that holds when its call must be answered."""
+MAX_ID = 1_024
+"""The characters of a request's ``id``, which its answer repeats."""
+ASKED = "aibi.asked"
+"""The member of a request's ASGI scope that holds its ``_Asked``."""
 REQUESTS = frozenset(
     {
         "initialize",
@@ -180,7 +204,7 @@ def _arguments(arguments: object) -> bytes | Refusal:
         )
 
 
-def _error(refusals: Iterable[Refusal]) -> McpError:
+def _error(refusals: Iterable[Refusal]) -> types.ErrorData:
     listed = [blank_secrets(refusal) for refusal in refusals]
     code = RESOURCE_NOT_FOUND
     if any(refusal.code == RefusalCode.INTERNAL_ERROR for refusal in listed):
@@ -192,36 +216,96 @@ def _error(refusals: Iterable[Refusal]) -> McpError:
     message = " ".join(
         segment.text for segment in listed[0].message if isinstance(segment, TextSegment)
     )
-    return McpError(types.ErrorData(code=code, message=message or "Refused", data=written))
+    return types.ErrorData(code=code, message=message or "Refused", data=written)
+
+
+def _message(id: types.RequestId, response: BaseModel | types.ErrorData) -> bytes:
+    """The JSON-RPC message that answers the request ``id`` with ``response``, as the SDK writes
+    it (``BaseSession._send_response``, then the transport's JSON response)."""
+    answer: types.JSONRPCError | types.JSONRPCResponse
+    if isinstance(response, types.ErrorData):
+        answer = types.JSONRPCError(jsonrpc="2.0", id=id, error=response)
+    else:
+        result = response.model_dump(by_alias=True, mode="json", exclude_none=True)
+        answer = types.JSONRPCResponse(jsonrpc="2.0", id=id, result=result)
+    written = types.JSONRPCMessage(answer).model_dump_json(by_alias=True, exclude_none=True)
+    return written.encode("utf-8")
+
+
+def _opened(id: types.RequestId) -> bytes:
+    """The start of the message that answers the request ``id``, up to its result."""
+    return _message(id, types.EmptyResult()).removesuffix(b"{}}")
+
+
+@dataclass
+class _Asked:
+    """A request as the transport read it, for the handler that answers it: the SDK, which is given
+    a message of the transport's own (``_least``), hands over nothing of it. ``ends`` is when it
+    must be answered, and ``answer`` the message written for it, by a worker thread or, for the
+    tools' list, with the server, which the transport sends in place of the SDK's: ``None`` until
+    the call has ended in time, and for a request the SDK answers itself."""
+
+    client: str
+    ends: float
+    method: str
+    id: types.RequestId
+    params: Mapping[str, JsonValue]
+    answer: bytes | None = None
+
+
+def _asked(server: Server[Any, Any]) -> _Asked:
+    """The request the server is answering, as the streamable HTTP transport gives the handlers
+    its scope."""
+    request = cast(Request, server.request_context.request)
+    return cast(_Asked, request.scope[ASKED])
 
 
 def mcp_server(calls: Calls) -> Server[Any, Any]:
     """The MCP server over ``calls``' catalogue (module docstring)."""
     server: Server[Any, Any] = Server("aibi", version=aibi.__version__, instructions=INSTRUCTIONS)
     definitions = [_definition(tool) for tool in TOOLS]
+    listed = _message(0, types.ListToolsResult(tools=definitions)).removeprefix(_opened(0))
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
-        return list(definitions)
+        asked = _asked(server)
+        if asked.method != "tools/list":  # the SDK looks up the tool of a call
+            return list(definitions)
+        asked.answer = _opened(asked.id) + listed
+        return []
 
     @server.call_tool(validate_input=False)
-    async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
-        tool = BY_NAME.get(name)
+    async def call_tool(_name: str, _none: dict[str, Any]) -> types.CallToolResult:
+        asked = _asked(server)
+        tool = BY_NAME.get(cast(str, asked.params["name"]))
         if tool is None:
             return _result([_unknown_tool()])
-        body = _arguments(arguments)
-        if isinstance(body, Refusal):
-            return _result([body])
-        client, ends = _asked(server)
-        return _result(await calls.tool(tool, body, client, ends=ends))
+        made = await calls.tool(
+            tool,
+            partial(_arguments, asked.params.get("arguments", {})),
+            asked.client,
+            lambda found: _message(asked.id, _result(found)),
+            ends=asked.ends,
+        )
+        if isinstance(made, list):
+            return _result(made)
+        asked.answer = made
+        return types.CallToolResult(content=[])
+
+    async def resource(answer: Callable[[_Asked], BaseModel]) -> None:
+        """Have ``answer`` made and written in a worker thread."""
+        asked = _asked(server)
+        made = await calls.run(
+            lambda: _message(asked.id, answer(asked)), client=asked.client, ends=asked.ends
+        )
+        if isinstance(made, list):
+            raise McpError(_error(made))
+        asked.answer = made
 
     @server.list_resources()
     async def list_resources() -> list[types.Resource]:
-        client, ends = _asked(server)
-        found = await calls.run(lambda: tuple(calls.catalog.resources()), client=client, ends=ends)
-        if isinstance(found, list):
-            raise _error(found)
-        return [types.Resource(uri=AnyUrl(uri), name=name, mimeType=JSON) for uri, name in found]
+        await resource(lambda _: _resources(calls))
+        return []
 
     @server.list_resource_templates()
     async def list_resource_templates() -> list[types.ResourceTemplate]:
@@ -231,52 +315,43 @@ def mcp_server(calls: Calls) -> Server[Any, Any]:
         ]
 
     @server.read_resource()
-    async def read_resource(uri: AnyUrl) -> Iterable[ReadResourceContents]:
-        client, ends = _asked(server)
-        found = await calls.run(partial(_read, calls, str(uri)), client=client, ends=ends)
-        if not isinstance(found, str):
-            raise _error(found)
-        return [ReadResourceContents(content=found, mime_type=JSON)]
+    async def read_resource(_uri: AnyUrl) -> Iterable[ReadResourceContents]:
+        await resource(lambda asked: _read(calls, AnyUrl(cast(str, asked.params["uri"]))))
+        return []
 
     return server
 
 
-def _read(calls: Calls, uri: str) -> str | tuple[Refusal, ...]:
-    try:
-        return calls.catalog.read_resource(uri)
-    except Exception as error:
-        found = refusals_of(error)
-        if found is None:
-            raise
-        return found
-
-
-def _asked(server: Server[Any, Any]) -> tuple[str, float | None]:
-    """The address of the client whose request the server is answering, ``""`` without one, and
-    when its call must be answered (``ENDS``), as the streamable HTTP transport gives its request
-    to the handlers."""
-    try:
-        request: object = server.request_context.request
-    except LookupError:
-        return "", None
-    client = getattr(request, "client", None)
-    host = getattr(client, "host", None)
-    scope = cast(object, getattr(request, "scope", None))
-    ends = cast(Mapping[str, object], scope).get(ENDS) if isinstance(scope, dict) else None
-    return (
-        host if isinstance(host, str) else "",
-        ends if isinstance(ends, float) else None,
+def _resources(calls: Calls) -> types.ListResourcesResult:
+    return types.ListResourcesResult(
+        resources=[
+            types.Resource(uri=AnyUrl(uri), name=name, mimeType=JSON)
+            for uri, name in calls.catalog.resources()
+        ]
     )
+
+
+def _read(calls: Calls, uri: AnyUrl) -> types.ReadResourceResult | types.ErrorData:
+    try:
+        found = calls.catalog.read_resource(str(uri))
+    except Exception as error:
+        refusals = refusals_of(error)
+        if refusals is None:
+            raise
+        return _error(refusals)
+    content = types.TextResourceContents(uri=uri, text=found, mimeType=JSON)
+    return types.ReadResourceResult(contents=[content])
 
 
 @dataclass(frozen=True)
 class _Refused:
-    """A message refused before the SDK reads it: its JSON-RPC error code, the ``id`` to answer
-    with, and the refusal."""
+    """A message refused before the SDK is asked: its JSON-RPC error code, the ``id`` to answer
+    with, the refusal, and the answer's status."""
 
     code: int
     id: int | str | None
     refusal: Refusal
+    status: int = 400
 
 
 def _rpc_error(code: int, refusal: Refusal, id: int | str | None = None) -> bytes:
@@ -288,7 +363,7 @@ def _rpc_error(code: int, refusal: Refusal, id: int | str | None = None) -> byte
 
 
 def _refusal(
-    code: RefusalCode, path: str, message: str, *, available: Iterable[str] = ()
+    code: RefusalCode, path: str | None, message: str, *, available: Iterable[str] = ()
 ) -> Refusal:
     return Refusal(
         code=code,
@@ -334,9 +409,12 @@ _PARAMS: Mapping[str, tuple[tuple[str, type, bool], ...]] = {
 """The members of each method's ``params`` that the transport checks: name, type, required."""
 
 
-def _envelope(value: JsonValue, digest: bytes | None) -> _Refused | None:
+def _envelope(
+    value: JsonValue, digest: bytes | None, version: str | None = None
+) -> _Refused | None:
     """The refusal of a message that is not one JSON-RPC request or notification this server
-    takes, or that holds a secret (module docstring)."""
+    takes, that holds a secret, or whose request says it speaks a ``version`` of the protocol that
+    the server does not (module docstring)."""
     if not isinstance(value, dict):
         message = "A request body is one JSON-RPC message, an object"
         return _Refused(INVALID_REQUEST, None, _refusal(RefusalCode.WRONG_TYPE, "", message))
@@ -358,6 +436,9 @@ def _envelope(value: JsonValue, digest: bytes | None) -> _Refused | None:
     if has_id and id is None:
         message = "A request's id is an integer or a string"
         return _Refused(INVALID_REQUEST, None, _refusal(RefusalCode.WRONG_TYPE, "/id", message))
+    if isinstance(id, str) and len(id) > MAX_ID:
+        message = f"A request's id has at most {MAX_ID} characters"
+        return _Refused(INVALID_REQUEST, None, _refusal(RefusalCode.INVALID_VALUE, "/id", message))
     method = value.get("method")
     if not isinstance(method, str):
         message = "The server takes requests and notifications, whose method is a string"
@@ -384,12 +465,97 @@ def _envelope(value: JsonValue, digest: bytes | None) -> _Refused | None:
         if not isinstance(member, kind):
             message = f"The method's {name} is {'a string' if kind is str else 'an object'}"
             return _Refused(INVALID_PARAMS, id, _refusal(RefusalCode.WRONG_TYPE, at, message))
+    if method != "initialize" and version not in (None, *SUPPORTED_PROTOCOL_VERSIONS):
+        message = (
+            "The MCP-Protocol-Version header names a version of the protocol the server speaks"
+        )
+        refusal = _refusal(
+            RefusalCode.INVALID_VALUE, None, message, available=SUPPORTED_PROTOCOL_VERSIONS
+        )
+        return _Refused(INVALID_REQUEST, id, refusal)
+    if has_id and not _protocol(method, params):
+        uri = method == "resources/read" and not _is_uri(params["uri"])
+        at = "/params/uri" if uri else "/params"
+        message = "The method's params are not what the protocol says they are"
+        refusal = _refusal(RefusalCode.INVALID_VALUE, at, message)
+        return _Refused(INVALID_PARAMS, id, refusal, status=200)
     return None
 
 
-def _checked(body: bytes, digest: bytes | None) -> _Refused | None:
-    """The refusal of a body that is not one JSON-RPC message the loader and ``_envelope``
-    accept (D260, D278)."""
+_MODELS: Mapping[str, type[BaseModel]] = {
+    "initialize": types.InitializeRequest,
+    "ping": types.PingRequest,
+    "tools/list": types.ListToolsRequest,
+    "tools/call": types.CallToolRequest,
+    "resources/list": types.ListResourcesRequest,
+    "resources/templates/list": types.ListResourceTemplatesRequest,
+    "resources/read": types.ReadResourceRequest,
+}
+"""The SDK's model of each of ``REQUESTS``."""
+
+
+def _protocol(method: str, params: dict[str, JsonValue]) -> bool:
+    """Whether the params of a request are those of the SDK's model of its method. The SDK itself
+    asks the union of every request it knows, which can take many times as long."""
+    try:
+        _MODELS[method].model_validate({"method": method, "params": params})
+    except ValidationError:
+        return False
+    return True
+
+
+def _is_uri(value: JsonValue) -> bool:
+    try:
+        AnyUrl(cast(str, value))
+    except ValidationError:
+        return False
+    return True
+
+
+_LEAST: Mapping[str, dict[str, JsonValue]] = {
+    "initialize": {
+        "protocolVersion": "",
+        "capabilities": {},
+        "clientInfo": {"name": "", "version": ""},
+    },
+    "tools/call": {"name": TOOLS[0].name},
+    "resources/read": {"uri": "aibi://asked"},
+    "notifications/cancelled": {},
+    "notifications/progress": {"progressToken": 0, "progress": 0},
+}
+"""The least ``params`` the SDK's model takes of each method that must have some."""
+
+
+def _least(value: dict[str, JsonValue]) -> bytes:
+    """The message the SDK is given for one ``_envelope`` accepts: its method and its ``id``, and
+    params of the server's own, but for a protocol version the SDK knows, which it answers with."""
+    method = cast(str, value["method"])
+    least: dict[str, JsonValue] = {"jsonrpc": "2.0", "method": method}
+    if "id" in value:
+        least["id"] = value["id"]
+    if method in _LEAST:
+        least["params"] = params = dict(_LEAST[method])
+        if method == "initialize":
+            asked = cast(dict[str, JsonValue], value["params"])["protocolVersion"]
+            if asked in SUPPORTED_PROTOCOL_VERSIONS:
+                params["protocolVersion"] = asked
+    return json.dumps(least).encode("utf-8")
+
+
+@dataclass(frozen=True)
+class _Accepted:
+    """A message the server answers: what the SDK is given for it (``_least``), and its own method,
+    its ``id``, 0 for a notification, and its ``params``."""
+
+    least: bytes
+    method: str
+    id: types.RequestId
+    params: Mapping[str, JsonValue]
+
+
+def _checked(body: bytes, digest: bytes | None, version: str | None) -> _Accepted | _Refused:
+    """The message a body holds, or the refusal of one that is not one JSON-RPC message the loader
+    and ``_envelope`` accept (D260, D278)."""
     try:
         value = parse_json(body)
     except JsonError as problem:
@@ -401,7 +567,31 @@ def _checked(body: bytes, digest: bytes | None) -> _Refused | None:
             limit=limit,
         )
         return _Refused(PARSE_ERROR, None, refusal)
-    return _envelope(value, digest)
+    refused = _envelope(value, digest, version)
+    if refused is not None:
+        return refused
+    message = cast(dict[str, JsonValue], value)
+    params = cast(dict[str, JsonValue], message.get("params", {}))
+    id = cast(types.RequestId, message.get("id", 0))
+    return _Accepted(_least(message), cast(str, message["method"]), id, params)
+
+
+def _given(body: bytes, digest: bytes | None, version: str | None) -> _Accepted | tuple[int, bytes]:
+    """The message a body holds, or the status and the JSON-RPC error that refuse it, written
+    where it was read."""
+    found = _checked(body, digest, version)
+    if isinstance(found, _Accepted):
+        return found
+    return found.status, _rpc_error(found.code, found.refusal, found.id)
+
+
+_HEAD: Mapping[str, Any] = {
+    "path": "/mcp",
+    "raw_path": b"/mcp",
+    "query_string": b"",
+    "headers": ((b"content-type", JSON.encode()), (b"accept", JSON.encode())),
+}
+"""The head of the request the SDK is given, in place of the client's."""
 
 
 class McpTransport:
@@ -454,21 +644,23 @@ class McpTransport:
             return
         ends = self.calls.ends()
         digest = self.calls.catalog.token_digest
+        version = next(iter(_header(scope, b"mcp-protocol-version")), None)
         if len(body) <= INLINE_BYTES:
-            refused: _Refused | list[Refusal] | None = _checked(body, digest)
+            found: _Accepted | tuple[int, bytes] | list[Refusal] = _given(body, digest, version)
         else:
-            refused = await self.calls.run(
-                partial(_checked, body, digest), client=_host(scope), ends=ends
+            found = await self.calls.run(
+                partial(_given, body, digest, version), client=_host(scope), ends=ends
             )
-        if isinstance(refused, list):
-            failing = refused[0].code == RefusalCode.INTERNAL_ERROR
+        if isinstance(found, list):
+            failing = found[0].code == RefusalCode.INTERNAL_ERROR
             code = types.INTERNAL_ERROR if failing else SERVER_ERROR
-            await _answer(send, 500 if failing else 503, _rpc_error(code, refused[0]))
+            await _answer(send, 500 if failing else 503, _rpc_error(code, found[0]))
             return
-        if refused is not None:
-            answered = _rpc_error(refused.code, refused.refusal, refused.id)
-            await _answer(send, 400, answered)
+        if isinstance(found, tuple):
+            await _answer(send, *found)
             return
+        asked = _Asked(_host(scope), ends, found.method, found.id, found.params)
+        least = found.least
         sent = False
 
         async def replay() -> Message:
@@ -476,9 +668,27 @@ class McpTransport:
             if sent:
                 return await receive()
             sent = True
-            return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.request", "body": least, "more_body": False}
 
-        await manager.handle_request({**scope, ENDS: ends}, replay, send)
+        given = {**scope, **_HEAD, ASKED: asked}
+        await manager.handle_request(given, replay, _sending(asked, send))
+
+
+def _sending(asked: _Asked, send: Send) -> Send:
+    """``send``, with the answer a worker thread wrote, if one did, as the body of the SDK's
+    response."""
+
+    async def sending(message: Message) -> None:
+        if asked.answer is not None and message["type"] == "http.response.start":
+            length = (b"content-length", str(len(asked.answer)).encode())
+            headers = cast(Sequence[tuple[bytes, bytes]], message.get("headers", ()))
+            kept = [pair for pair in headers if pair[0].lower() != b"content-length"]
+            message = {**message, "headers": [*kept, length]}
+        elif asked.answer is not None and message["type"] == "http.response.body":
+            message = {**message, "body": asked.answer}
+        await send(message)
+
+    return sending
 
 
 class _Gone(Exception):  # noqa: N818 - the client left
@@ -533,10 +743,11 @@ async def _answer(send: Send, status: int, body: bytes) -> None:
 
 
 __all__ = [
-    "ENDS",
+    "ASKED",
     "INLINE_BYTES",
     "INVALID_PARAMS",
     "INVALID_REQUEST",
+    "MAX_ID",
     "METHOD_NOT_FOUND",
     "NOTIFICATIONS",
     "PARSE_ERROR",

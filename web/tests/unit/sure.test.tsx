@@ -48,7 +48,7 @@ function inOrder(text: string, parts: readonly string[]): void {
 }
 
 /**
- * What a person must be told of a take-over, a discard, an opening and an accept, as D463 and D465 to D467 have it,
+ * What a person must be told of a take-over, a discard, an opening, an accept and a publish, as D463, D465 to D468 and D479 have it,
  * each sentence with what it is for: written from the rows, and never from the tables it holds. A word or a sentence changed there is
  * changed here by hand, with the row.
  */
@@ -106,16 +106,83 @@ const MUST = {
     "other-same": ["Nothing else of the draft changes."],
     "others-stay": ["The draft holds the ones it holds now, and no other."],
     "others-change": ["Which of them the draft holds changes.", "A publish marks accepted the ones the draft holds then; one that it does not hold is open again."],
+    // What a publish does (D463, D468, D479).
+    publishes: [
+      "The draft becomes the dataset's next release at once, under the next label, which the server gives.",
+      "Readers who name no release are served it from then on.",
+      "The release the session was opened from stays published for whoever names it.",
+      "The session ends.",
+    ],
+    "marks-accepted": [
+      "The proposals accepted in it, all of them listed above, are marked accepted.",
+      "None of them can be opened again.",
+    ],
+    "marks-none": ["No proposal is marked accepted."],
+    "others-stale": [
+      "Every other open proposal stays open.",
+      "It is then listed as not made against the latest published release, unless it was made against the same contents or its proposer makes it again.",
+      "One that changes a field of a descriptor which this draft removes, or removes that descriptor, can then only be rejected, unless the descriptor is put back first; one that proposes the whole descriptor can still be accepted, and would put it back.",
+    ],
+    "proposers-run": ["The packs' proposers run once it is published, before the server answers, and may add proposals to the queue."],
+    "not-undone": [
+      "This cannot be undone.",
+      "The release can be withdrawn afterwards, from the command line (aibi withdraw) and not from this page: readers who name no release are then served the latest one that is still published.",
+      "What was read before a withdrawal stays read.",
+    ],
+    "publish-may-refuse": [
+      "The server may still refuse this when it is sent.",
+      "If it refuses, nothing is published and the draft stays as it is.",
+    ],
     "curation-replaced": ["its value stays; who stated it, when and on what evidence is replaced"],
     "curation-given": ["its value stays; it has no curation entry now, and is given one"],
   },
   /** After a lock: the operation and its state in fixed words, with what to do where nothing is known. */
   locked: {
+    publish: {
+      interrupted: [
+        "A publish of a draft was being sent when this page locked.",
+        "Nothing is known of it: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again, and look at its releases first, whether or not a session is open.",
+        "A new one may be this publish's or another operator's: if it holds your changes, the draft was published.",
+        "If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.",
+        "If the server says that the dataset is busy, the publish may be running: read the dataset again.",
+        "If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of a publish of a draft sent before this page locked: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again, and look at its releases first, whether or not a session is open.",
+        "A new one may be this publish's or another operator's: if it holds your changes, the draft was published.",
+        "If there is none, and the session you published from is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.",
+        "If the server says that the dataset is busy, the publish may be running: read the dataset again.",
+        "If that session is no longer open, and no new release holds your changes, the publish was not made, and can no longer be.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      done: ["A publish sent before this page locked was made: the draft was published as a release, and the session has ended."],
+      refused: ["The server refused a publish of a draft sent before this page locked, so nothing was published and the draft was left as it was."],
+      gone: ["The server refused a publish of a draft sent before this page locked, so nothing was published: the session, what its draft changed or the latest release was no longer what this page showed, or no session was open."],
+      "not-made": ["Nothing was published: the server refused this page's request before it did anything."],
+      unsent: ["A publish of a draft was not sent: this page locked first."],
+    },
     take_over: {
-      interrupted: ["A take-over of a session was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again, and take the session over again before you go on."],
-      unknown: ["Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again, and take the session over again before you go on."],
+      interrupted: [
+        "A take-over of a session was being sent when this page locked.",
+        "Nothing is known of it: after unlocking, read the dataset again.",
+        "If the session you took over is still open there, take it over again before you go on.",
+        "If it is no longer open, it has ended, and there is nothing to take over.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again.",
+        "If the session you took over is still open there, take it over again before you go on.",
+        "If it is no longer open, it has ended, and there is nothing to take over.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
       // The lock dropped the hold the write had made.
-      done: ["A take-over of a session sent before this page locked was made.", "The lock ended this page's hold: to go on with the session, take it over again."],
+      done: [
+        "A take-over of a session sent before this page locked was made.",
+        "The lock ended this page's hold: to go on with that session, take it over again if it is still open.",
+      ],
       refused: ["The server refused a take-over of a session sent before this page locked, so it was not made."],
       gone: ["The server refused a take-over sent before this page locked: the session or its draft was no longer the one this page showed, or no session was open."],
       "not-made": ["A take-over of a session was not made: the server refused this page's request before it did anything."],
@@ -123,8 +190,19 @@ const MUST = {
     },
     discard: {
       // The request can still arrive and end the session, and taking it over is how to go on with it.
-      interrupted: ["A discard of a session was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again.", "If the session is still open, the request can still arrive and end it; to go on with it, take it over."],
-      unknown: ["Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again.", "If the session is still open, the request can still arrive and end it; to go on with it, take it over."],
+      interrupted: [
+        "A discard of a session was being sent when this page locked.",
+        "Nothing is known of it: after unlocking, read the dataset again.",
+        "If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over.",
+        "If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again.",
+        "If the session you discarded is still open there, the request can still arrive and end it; to go on with it, take it over.",
+        "If it is no longer open, it has ended: by this discard, or by another operator, who may have published its draft.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
       done: ["A discard sent before this page locked was made: the session was ended and its draft discarded."],
       refused: ["The server refused a discard of a session sent before this page locked, so nothing was discarded."],
       gone: ["The server refused a discard sent before this page locked, so nothing was discarded: the session or what its draft changed was no longer what this page showed, or no session was open."],
@@ -137,23 +215,44 @@ const MUST = {
         "An opening of a session was being sent when this page locked.",
         "Nothing is known of it: after unlocking, read the dataset again.",
         "A session shown there under your name may be the one: take it over to go on.",
-        "If none is shown, the request may still arrive and open one.",
+        "One opened under another name is another operator's: this notice is no reason to take it over.",
+        "If none is shown under your name, the request may still arrive and open one.",
       ],
       unknown: [
         "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again.",
         "A session shown there under your name may be the one: take it over to go on.",
-        "If none is shown, the request may still arrive and open one.",
+        "One opened under another name is another operator's: this notice is no reason to take it over.",
+        "If none is shown under your name, the request may still arrive and open one.",
       ],
-      done: ["An opening sent before this page locked was made: the session is open.", "The lock ended this page's hold: to go on with the session, take it over."],
+      done: [
+        "An opening sent before this page locked was made: it opened a session.",
+        "The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+      ],
       refused: ["The server refused an opening of a session sent before this page locked, so none was opened."],
       gone: ["The server refused an opening of a session sent before this page locked, so none was opened: the latest release was no longer the one this page showed."],
       "not-made": ["No session was opened: the server refused this page's request before it did anything."],
       unsent: ["An opening of a session was not sent: this page locked first."],
     },
     accept: {
-      interrupted: ["An accept of a proposal was being sent when this page locked.", "Nothing is known of it: after unlocking, read the dataset again, take the session over, and read what the draft changes."],
-      unknown: ["Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again, take the session over, and read what the draft changes."],
-      done: ["An accept of a proposal sent before this page locked was made: the draft holds it.", "The lock ended this page's hold: to go on with the session, take it over."],
+      interrupted: [
+        "An accept of a proposal was being sent when this page locked.",
+        "Nothing is known of it: after unlocking, read the dataset again.",
+        "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.",
+        "Then read what the draft changes: the proposal is listed there if the draft holds it.",
+        "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again.",
+        "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.",
+        "Then read what the draft changes: the proposal is listed there if the draft holds it.",
+        "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      done: [
+        "An accept of a proposal sent before this page locked was made: the proposal went into the draft.",
+        "The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+      ],
       refused: ["The server refused an accept of a proposal sent before this page locked, so it was not made and the draft was left as it was."],
       gone: ["The server refused an accept of a proposal sent before this page locked, so it was not made: the session, its draft or the proposal was no longer as this page showed it, or no session was open."],
       "not-made": ["An accept of a proposal was not made: the server refused this page's request before it did anything."],
@@ -166,6 +265,47 @@ const MUST = {
    * nothing was done, and how to try again from a new reading, for a discard of the changes too (D465).
    */
   told: {
+    // The one write that cannot be taken back: each of its words (D479).
+    publish: {
+      out: [
+        "The publish is being sent.",
+        "Nothing is known of it yet.",
+      ],
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this publish yet.",
+        "The release may be published already: the server answers only once the packs' proposers have run.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the publish then, and the dataset has to be read again after unlocking.",
+      ],
+      done: [
+        "The draft was published as a release, and the session has ended.",
+        "Readers who name no release are served the dataset's latest one.",
+      ],
+      refused: [
+        "The server refused this publish, so nothing was published and the draft is as it was.",
+        "This page still holds the session.",
+        "To try again, read the dataset again and what the draft changes, and publish it from there.",
+      ],
+      gone: [
+        "The server refused this publish, so nothing was published.",
+        "One of these is so: the session is no longer this page's; what its draft changes is no longer what this page showed; the release it was opened from is no longer the latest; or no session is open.",
+        "This page no longer holds the session.",
+        "Read the dataset again.",
+      ],
+      "not-made": [
+        "Nothing was published: the server refused this page's request before it did anything.",
+        "To try again, read the dataset again and what the draft changes, and publish it from there.",
+      ],
+      unknown: [
+        "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it.",
+        "Read the dataset again, and look at its releases first.",
+        "If a new one with the manifest below is listed there, the draft was published.",
+        "If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.",
+        "If the server says that the dataset is busy, the publish may be running: read the dataset again.",
+        "If there is neither that release nor that session, the publish was not made, and can no longer be.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+    },
     open: {
       slow: [
         "No answer has come in 45 seconds, and nothing is known of this opening yet.",
@@ -174,7 +314,7 @@ const MUST = {
       ],
       refused: [
         "The server refused this opening, so no session was opened.",
-        "To try again, read the dataset again and open a session from there.",
+        "To try again, read the dataset again and open a session from there, once none is open.",
       ],
       "not-made": [
         "No session was opened: the server refused this page's request before it did anything.",
@@ -185,7 +325,7 @@ const MUST = {
       slow: [
         "No answer has come in 45 seconds, and nothing is known of this accept yet.",
         "This page goes on waiting, and sends no other write until it ends.",
-        "Forgetting the token ends the wait: nothing is known of the accept then, and the session has to be taken over after unlocking.",
+        "Forgetting the token ends the wait: nothing is known of the accept then, and the dataset has to be read again after unlocking.",
       ],
       refused: [
         "The server refused this accept, so it was not made and the draft is as it was.",
@@ -201,12 +341,12 @@ const MUST = {
       slow: [
         "No answer has come in 45 seconds, and nothing is known of this take-over yet.",
         "This page goes on waiting, and sends no other write until it ends.",
-        "Forgetting the token ends the wait: nothing is known of the take-over then, and the session has to be taken over again after unlocking.",
+        "Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.",
       ],
-      refused: ["The server refused this take-over, so it was not made.", "To try again, read the dataset again and take the session over from there."],
+      refused: ["The server refused this take-over, so it was not made.", "To try again, read the dataset again.", "If the session with the number below is still open there, it can be taken over from there.", "Another session can be open there: this notice is no reason to take that one over."],
       "not-made": [
         "The take-over was not made: the server refused this page's request before it did anything.",
-        "To try again, read the dataset again and take the session over from there.",
+        "To try again, read the dataset again.", "If the session with the number below is still open there, it can be taken over from there.", "Another session can be open there: this notice is no reason to take that one over.",
       ],
     },
     discard: {
@@ -238,7 +378,7 @@ describe("what is said of each write of a session", () => {
     for (const [effect, sentences] of Object.entries(MUST.effects)) {
       expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
     }
-    for (const operation of ["take_over", "discard", "open", "accept"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "publish"] as const) {
       expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
@@ -247,7 +387,7 @@ describe("what is said of each write of a session", () => {
   });
 
   it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
-    for (const operation of ["take_over", "discard", "open", "accept"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "publish"] as const) {
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
         expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }
@@ -446,6 +586,51 @@ describe("the confirmation of a write", () => {
     expect(page.sent.filter((request) => request.method === "POST")).toHaveLength(1);
     shown.unmount();
     page.end();
+  });
+
+  it("each write that did not leave the page says why, and what to do", () => {
+    const busy = "Not sent: another write is still waiting for its answer. What became of it is told at the top of these screens; this one can be sent once that one has ended.";
+    const locked = "Not sent: this page is locked.";
+    // `import-words.test.tsx` has the import's, sentence by sentence.
+    expect(UNSENT).toEqual({
+      import_dataset: UNSENT.import_dataset,
+      open: {
+        busy,
+        spent: "Not sent: an opening was sent from this reading of the dataset already. Read the dataset again; if no session is open then, one can be opened from there.",
+        locked,
+        refused: "Not sent: the release is not one this page can send back, or a write to the dataset has ended since it was asked for. Read the dataset again, and open a session from there.",
+      },
+      accept: {
+        busy,
+        spent: "Not sent: the accept was sent from this reading already. Read the queue again; if the proposal is still listed and not accepted, it can be accepted from there.",
+        locked,
+        refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since this was asked for. Read the queue again, and accept the proposal from there.",
+      },
+      reject: {
+        busy,
+        spent: "Not sent: a rejection of this proposal was sent from this reading of the queue already. Read the queue again; if the proposal is still listed, it can be rejected from there.",
+        locked,
+        refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
+      },
+      publish: {
+        busy,
+        spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
+        locked,
+        refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
+      },
+      take_over: {
+        busy,
+        spent: "Not sent: a take-over was sent from this reading of the dataset already. Read the dataset again; if this session is still open and this page does not hold it, it can be taken over from there.",
+        locked,
+        refused: "Not sent: the session is not one this page can send back, or a write to the dataset has ended since it was asked for. Read the dataset again; if this session is still open, it can be taken over from there.",
+      },
+      discard: {
+        busy,
+        spent: "Not sent: a discard or a publish was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
+        locked,
+        refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
+      },
+    });
   });
 
   it("a write that did not leave the page says why, and closes nothing", async () => {

@@ -4,7 +4,7 @@
  *
  * - **Sent.** Every request an import makes, whole: its URL, its headers and its body, over names a person's file can
  *   have, against what this file writes out from the document's routes. The body of an upload is the `File` itself.
- * - **Answers.** Every status 200 to 599 by nine kinds of body, at each of the two requests, against a table of this
+ * - **Answers.** Every status 200 to 599 by fourteen kinds of body, at each of the two requests, against a table of this
  *   file (`TABLE`) that reads nothing of `verdict.ts`: what the write is told as, and whether the server's refusals and
  *   its Retry-After are shown with it.
  * - **Orders.** Every order of eight steps, six long after the import was sent, against a small model of this file:
@@ -19,7 +19,8 @@
  * sent; the file's name in the URL; the file's own name sent for the one that was shown; a file sent again after a
  * lost answer; the names not checked before the file is sent; an answer of another dataset, extension or size read as
  * done; an upload's 5xx with the server's reason told as no answer, or an import's as refused, or either without its
- * reason or its Retry-After; an attempt id with an upload, or an import without one; a phase told again by the timer of
+ * reason or its Retry-After; the server's want of a place for an import told as nothing known, or told so of it at another
+ * status, under another code or limit, or beside another refusal; a dataset whose releases were withdrawn not told as such; an attempt id with an upload, or an import without one; a phase told again by the timer of
  * the one before it; the format read from the name shown; a file not read again once it arrived, or read before it
  * did, or an import sent of one that changed; an unknown rejection taken for an import; a release kept over a lock; an import that is an activity, or a lock put off while a file is sent; the
  * dataset's busy refusal without the page's own import of which nothing is known.
@@ -139,7 +140,9 @@ async function unlock(client: Curator = operator): Promise<void> {
 }
 
 const csv = (name = "trees.csv", text = "tree\n1\n", type = "text/csv"): File => new File([text], name, { type });
-const of = (file: File, over: Partial<Importing> = {}): Importing => ({ dataset: "orchard", file, original: file.name, name: null, ...over });
+const of = (file: File, over: Partial<Importing> = {}): Importing => ({ dataset: "orchard", file, original: named(file), name: null, ...over });
+/** The name the form gives the server where the person leaves it: the file's own stem and its ending in lower case. */
+const named = (file: File): string => file.name.replace(/\.[^.]*$/u, (ending) => ending.toLowerCase());
 
 function ready(importing: Importing = of(csv())): Prepared {
   const made = prepareImport(importing);
@@ -187,19 +190,20 @@ describe("what is sent", () => {
   /** An import names its attempt, and an upload does not (D477). */
   const ATTEMPT = /^[A-Za-z0-9_-]{43}$/u;
 
-  const NAMES: readonly (readonly [string, string, string])[] = [
+  // The file's name; its format; what the server is given for it, where that is another name.
+  const NAMES: readonly (readonly [string, string, string, string?])[] = [
     ["a plain name", "trees.csv", "csv"],
-    ["capitals in the extension", "Trees.XLSX", "xlsx"],
+    ["capitals in the extension", "Trees.XLSX", "xlsx", "Trees.xlsx"],
     ["two extensions", "trees.csv.zip", "zip"],
     ["spaces, quotes and a query's letters", ' my "trees" &extension=zip#?.tsv', "tsv"],
     ["markup", "<img src=x onerror=alert(1)>.csv", "csv"],
-    ["a path", "../../etc/passwd.txt", "txt"],
+    ["a path's start", "..passwd.txt", "txt"],
     ["a bidi override and a line feed", "tr\u202Eees\n.ods", "ods"],
-    ["a CSV formula", "=HYPERLINK(\"http://x\").csv", "csv"],
+    ["a CSV formula", "=HYPERLINK(\"x\").csv", "csv"],
     ["another script", "木.parquet", "parquet"],
   ];
 
-  it.each(NAMES)("%s: the file and then its import, each whole, and nothing else", async (_what, name, extension) => {
+  it.each(NAMES.map(([what, name, extension, given = name]) => [what, name, extension, given] as const))("%s: the file and then its import, each whole, and nothing else", async (_what, name, extension, given) => {
     await unlock();
     calls = [];
     const file = csv(name, "a\r\nb\u0000", "text/html");
@@ -212,7 +216,7 @@ describe("what is sent", () => {
     const attempt = String(sent?.headers["aibi-attempt"]);
     expect(attempt).toMatch(ATTEMPT);
     expect(sent?.headers).toEqual(headersOf(JSON_TYPE, attempt));
-    expect(sent?.body).toBe(`{"source":{"upload":"${HEX}.${extension}"},"original_name":${JSON.stringify(name)},"name":"Trees of the orchard"}`);
+    expect(sent?.body).toBe(`{"source":{"upload":"${HEX}.${extension}"},"original_name":${JSON.stringify(given)},"name":"Trees of the orchard"}`);
     expect(live()).toEqual(["done"]);
   });
 
@@ -228,21 +232,49 @@ describe("what is sent", () => {
     const made = ready(of(csv("secret plans.csv"), { original: "trees.csv", name: "Trees" }));
     expect(all(made.groups)).toEqual([
       ["where", [["dataset", "orchard"]]],
-      ["file", [["file-name", "trees.csv"], ["format", "csv"], ["size", { size: 7 }], ["release-name", "Trees"]]],
-      ["consequence", [["effect", "<imports>"], ["effect", "<file-stays>"], ["effect", "<locks>"], ["recorded-as", NAME]]],
+      ["file", [["chosen", "secret plans.csv"], ["size", { size: 7 }], ["format", "csv"], ["file-name", "trees.csv"], ["effect", "<names-table>"], ["release-name", "Trees"]]],
+      ["consequence", [["effect", "<imports>"], ["effect", "<readers-see>"], ["effect", "<no-limit>"], ["effect", "<file-stays>"], ["effect", "<locks>"], ["recorded-as", NAME]]],
     ]);
     await sendPrepared(made);
     expect(posts().map((call) => (call.body instanceof File ? call.url : String(call.body))).join(" ")).not.toContain("secret");
     expect(String(posts()[1]?.body)).toBe(`{"source":{"upload":"${HEX}.csv"},"original_name":"trees.csv","name":"Trees"}`);
   });
 
-  it("the format shown is the file's own, which it is sent and read as, where the name given to the server ends otherwise", async () => {
+  it("the format shown is the file's own, which it is sent and read as, and the name given to the server ends with it", async () => {
     await unlock();
-    const made = ready(of(csv("a.ZIP"), { original: "b.csv" }));
-    expect(all(made.groups)[1]).toEqual(["file", [["file-name", "b.csv"], ["format", "zip"], ["size", { size: 7 }], ["release-name", "<no-name>"]]]);
+    const made = ready(of(csv("a.ZIP"), { original: "b.csv.zip" }));
+    expect(all(made.groups)[1]).toEqual(["file", [["chosen", "a.ZIP"], ["size", { size: 7 }], ["format", "zip"], ["file-name", "b.csv.zip"], ["effect", "<names-files>"], ["release-name", "<no-name>"]]]);
     await sendPrepared(made);
-    expect([posts()[0]?.url, String(posts()[1]?.body)]).toEqual([`${UPLOADS}zip`, `{"source":{"upload":"${HEX}.zip"},"original_name":"b.csv"}`]);
+    expect([posts()[0]?.url, String(posts()[1]?.body)]).toEqual([`${UPLOADS}zip`, `{"source":{"upload":"${HEX}.zip"},"original_name":"b.csv.zip"}`]);
   });
+
+  /** What the server names a file's one table after: `PurePosixPath(original).stem`, written here from Python's words
+   * for it, over every short name of these characters; `test_a_name_with_no_slash_and_the_uploads_ending_is_the_tables_whole_name` holds it to the server's. */
+  it("a name is offered exactly where the table the server makes takes it whole: of every short name", async () => {
+    await unlock();
+    const LETTERS = ["a", "/", ".", " ", "csv"];
+    const names = [""];
+    for (let at = 0; at < names.length && names.length < 4000; at += 1) {
+      names.push(...LETTERS.map((letter) => `${names[at] ?? ""}${letter}`));
+    }
+    const stem = (given: string): string => {
+      const last = given.split("/").filter((part) => part !== "" && part !== ".").at(-1) ?? "";
+      const dot = last.lastIndexOf(".");
+      return dot <= 0 || dot === last.length - 1 ? last : last.slice(0, dot);
+    };
+    let taken = 0;
+    for (const typed of names) {
+      const made = prepareImport(of(csv(), { original: `${typed}.csv` }));
+      const whole = typed !== "" && stem(`${typed}.csv`) === typed;
+      expect("kind" in made ? made.why : null, JSON.stringify(typed)).toBe(whole ? null : "unlike");
+      taken += Number(whole);
+    }
+    expect([taken > 500, names.length - taken > 500]).toEqual([true, true]);
+    // With another ending, or none, it is not the name shown.
+    for (const original of ["trees", "trees.zip", "trees.CSV", "treescsv", "trees.csv.", ".csv"]) {
+      expect(prepareImport(of(csv(), { original })), original).toEqual({ kind: "not-offered", why: "unlike" });
+    }
+  }, 60_000);
 
   it("what was chosen is copied as it is shown: changed afterwards, the import is of what was shown", async () => {
     await unlock();
@@ -637,6 +669,11 @@ describe("what an answer makes of each request", () => {
     "with a member more": request === "upload" ? uploadedJson("csv", 7, { more: 1 }) : published({ more: 1 }),
     refusals: refusal("CONFLICT"),
     "a repeat's": refusal("ALREADY_SENT"),
+    "no place": refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }),
+    "no place, and more": refusal("LIMIT_EXCEEDED", { limit: { name: "concurrent_imports", max: 2 } }).replace("]}", `,${refusal("CONFLICT").slice('{"refusals":['.length)}`),
+    "another limit": refusal("LIMIT_EXCEEDED", { limit: { name: "tool_seconds", max: 2 } }),
+    "a limit without its name": refusal("LIMIT_EXCEEDED"),
+    "another code with that limit": refusal("CONFLICT", { limit: { name: "concurrent_imports", max: 2 } }),
     "no refusal in it": '{"refusals":[]}',
     empty: "",
     "cut off": '{"dataset":"orch',
@@ -645,7 +682,16 @@ describe("what an answer makes of each request", () => {
   /** What D464, D473 and D477 say of an answer, row by row: of which request, from which status to which, with which
    * bodies; what the import is told as; and whether the server's refusals, with its Retry-After, are shown with it. The
    * first row that fits holds. */
-  const REASONS = ["refusals", "a repeat's"];
+  const CODES: Readonly<Record<string, string>> = {
+    refusals: "CONFLICT",
+    "a repeat's": "ALREADY_SENT",
+    "no place": "LIMIT_EXCEEDED",
+    "no place, and more": "LIMIT_EXCEEDED,CONFLICT",
+    "another limit": "LIMIT_EXCEEDED",
+    "a limit without its name": "LIMIT_EXCEEDED",
+    "another code with that limit": "CONFLICT",
+  };
+  const REASONS = Object.keys(CODES);
   const TABLE: readonly (readonly ["upload" | "import" | "either", number, number, readonly string[] | "any", string, boolean])[] = [
     ["either", 200, 200, ["own"], "done", false],
     // The token was refused: the page is locked, whatever stands in the body.
@@ -655,12 +701,14 @@ describe("what an answer makes of each request", () => {
     ["either", 400, 499, REASONS, "refused", true],
     // Nothing is imported by an upload: the server's reason stands, no place free or a disk that is full.
     ["upload", 500, 599, REASONS, "refused", true],
+    // The server had no place for the import, which it says before anything of it begins, and at no other time.
+    ["import", 503, 503, ["no place"], "refused", true],
     // An import may have been made all the same, or by now: nothing is known, and the server's reason is shown.
     ["import", 500, 599, REASONS, "unknown", true],
     ["either", 200, 599, "any", "unknown", false],
   ];
 
-  it.each(["upload", "import"] as const)("%s: every status 200 to 599, by nine kinds of body, with its Retry-After", async (request) => {
+  it.each(["upload", "import"] as const)("%s: every status 200 to 599, by fourteen kinds of body, with its Retry-After", async (request) => {
     const wrong: string[] = [];
     const counts: Record<string, number> = {};
     for (let status = 200; status <= 599; status += 1) {
@@ -681,7 +729,7 @@ describe("what an answer makes of each request", () => {
         const [, , , , word, shown] = row ?? ["", 0, 0, "any", "no row", false];
         const phase = request === "upload" ? "uploading" : "importing";
         // The upload was read as done: its import went, and was made.
-        const want = `${word === "unknown" ? `unknown ${phase}` : word}${shown ? ` ${kind === "refusals" ? "CONFLICT" : "ALREADY_SENT"} 30` : ""}`;
+        const want = `${word === "unknown" ? `unknown ${phase}` : word}${shown ? ` ${CODES[kind] ?? "no code"} 30` : ""}`;
         const sent = request === "import" || word === "done" ? ["upload", "import"] : ["upload"];
         const state = fates.live()[0]?.state;
         const said = state?.kind === "refused" ? state : state?.kind === "unknown" ? state.said : undefined;
@@ -696,10 +744,10 @@ describe("what an answer makes of each request", () => {
       }
     }
     expect(wrong.slice(0, 8)).toEqual([]);
-    // 100 statuses by two bodies, but 401 and the repeat's 409.
-    const refused = 99 * 2 - 1;
-    const rest = 400 * 9 - 3 * 8 - 1 - 9 - refused - 200;
-    expect(counts).toEqual({ done: 1, "not-made": 9, unknown: rest, ...(request === "upload" ? { "refused, shown": refused + 200 } : { "refused, shown": refused, "unknown, shown": 200 }) });
+    // 100 statuses by seven bodies, but 401 and the repeat's 409.
+    const refused = 99 * 7 - 1;
+    const rest = 400 * 14 - 3 * 13 - 1 - 14 - refused - 700;
+    expect(counts).toEqual({ done: 1, "not-made": 14, unknown: rest, ...(request === "upload" ? { "refused, shown": refused + 700 } : { "refused, shown": refused + 1, "unknown, shown": 699 }) });
   }, 600_000);
 
   it.each([
@@ -859,6 +907,37 @@ describe("what an answer makes of each request", () => {
       onImport = BUSY;
       await sendPrepared(ready());
       expect(state()).toEqual([[false, false]]);
+    });
+
+    it("a dataset whose every release was withdrawn is `gone` and `withdrawn`, before a lock and after one; and of another write that code is neither", async () => {
+      await unlock();
+      const withdrawn = (): unknown[] => fates.live().map((fate) => (fate.state.kind === "refused" ? [fate.state.gone, fate.state.withdrawn ?? false] : fate.state.kind));
+      const LOST = (): Response => reply(409, refusal("PROTECTION_LOST"));
+      onImport = LOST;
+      await sendPrepared(ready());
+      expect(withdrawn()).toEqual([[true, true]]);
+      onImport = () => reply(409, refusal("DATASET_EXISTS"));
+      await sendPrepared(ready());
+      expect(withdrawn()).toEqual([[true, false]]);
+      operator.forget();
+      expect(past()).toEqual(["gone"]);
+      fates.dismiss(fates.past()[0]?.id ?? 0);
+      await unlock();
+      onImport = LOST;
+      await sendPrepared(ready());
+      operator.forget();
+      expect(past()).toEqual(["withdrawn"]);
+      await unlock();
+      const D = idOf(boxText("orchard"));
+      const queue = D === null ? null : await readQueue(D);
+      const [first] = queue?.kind === "ok" ? queue.value.proposals : [];
+      const made = queue?.kind === "ok" && first !== undefined ? prepareReject(queue.value, first) : null;
+      if (made === null || !("groups" in made)) {
+        throw new Error("no rejection");
+      }
+      onReject = LOST;
+      await sendPrepared(made);
+      expect(withdrawn().at(-1)).toEqual([false, false]);
     });
 
     it("a release there is not put down to an import that may still be running", async () => {

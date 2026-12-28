@@ -33,8 +33,10 @@ from is unchanged, and otherwise counted again from the table's blob, the base's
 assumed cells kept (D450). The import report notes each column's total of assumed cells.
 
 ``remade`` says from the descriptors alone which tables a change builds again and which of the
-others it counts again, and ``same_tables`` refuses what a change may do to no table; a change
-goes by both, and so does the preview of one (D466).
+others it counts again, ``same_tables`` refuses what a change may do to no table, and
+``same_columns`` what the parse settings and the columns of a table that is built again cannot be,
+whatever its source holds; a change goes by all three before it reads a source, and so does the
+preview of one (D466, D471).
 
 Each blob is pinned through ``holder`` before it is written, so that a sweep leaves it alone
 until the operation commits or fails (§12.2, Deletion).
@@ -65,7 +67,7 @@ from aibi.core.store import gate, statistics, tables
 from aibi.core.store.blobs import BlobStore, Holder
 from aibi.core.store.gate import GateResult
 from aibi.core.store.manifest import Declared, Manifest, SourceColumn, SourceEntry, TableEntry
-from aibi.core.store.sources import RawSource, SourceError, decode, encode, parse
+from aibi.core.store.sources import RawSource, SourceError, decode, encode, parse, settings_problem
 from aibi.core.store.tables import ColumnReport, TableError, TypedTable
 
 REPORT_FORMAT = "aibi.import-report/2"
@@ -262,6 +264,27 @@ def same_tables(base: Manifest, before: Sequence[Descriptor], after: Sequence[De
     _refuse_if(refusals)
 
 
+def same_columns(base: Manifest, after: Sequence[Descriptor], rebuilds: Sequence[str]) -> None:
+    """Refuse (``BuildRefused``) a change of ``base`` to the descriptors ``after`` for what is wrong
+    with the tables ``rebuilds``, which it builds again, whatever their sources hold: parse settings
+    that no source of its kind is read with (``sources.settings_problem``), a column that is neither
+    in the source nor derived, a derivation its inputs or its own fields do not fit
+    (``tables.column_problems``). A build asks both too. It reads no cell. A table that is not built
+    again was asked when it was built."""
+    index = _Index(after)
+    refusals: list[Refusal] = []
+    for entry in base.tables:
+        if entry.id in rebuilds:
+            source = base.source(entry.source)
+            assert source is not None
+            if problem := settings_problem(source.kind, index.parse_settings(entry.id)):
+                refusals.append(index.unparseable(entry.id, problem))
+            layout = [column.id for column in entry.columns]
+            found = tables.column_problems(layout, index.column_fields(entry.id))
+            refusals += index.refusals(entry.id, found)
+    _refuse_if(refusals)
+
+
 def change_release(
     blobs: BlobStore,
     base: Manifest,
@@ -281,6 +304,7 @@ def change_release(
     _refuse_if(check_release(descriptors))
     same_tables(base, base_descriptors, descriptors)
     index, again = _Index(descriptors), remade(base, base_descriptors, descriptors)
+    same_columns(base, descriptors, again.rebuilds)
     needed = gate.needed(descriptors) if gate_mode is not None else None
     builder = _Builder(blobs, index, holder, needed)
     builder.declared = {entry.id: entry.reshaped for entry in base.tables if entry.reshaped}
@@ -557,6 +581,15 @@ class _Index:
         source = self.table_fields(table).fields.source
         return None if source is None else source.parse
 
+    def settings_path(self, table: str) -> list[str | int]:
+        """Where the table's parse settings are, or the table that has none."""
+        at: list[str | int] = [self.tables[table]]
+        return at if self.parse_settings(table) is None else [*at, "fields", "source", "parse"]
+
+    def unparseable(self, table: str, message: Message) -> Refusal:
+        """That of a table whose source is not read with its parse settings."""
+        return _refusal(RefusalCode.UNPARSEABLE_SOURCE, self.settings_path(table), message)
+
     def fingerprint(self, table: str) -> bytes:
         """What of the table's descriptors affects how it is built (D220)."""
         if table not in self.tables:
@@ -586,6 +619,13 @@ class _Index:
         elif table in self.tables:
             path = [self.tables[table]]
         return _refusal(code, path, message)
+
+    def refusals(self, table: str, problems: Sequence[tables.Problem]) -> list[Refusal]:
+        """Those of what is wrong with a table (``tables.column_problems``)."""
+        return [
+            self.refusal(code, table, where, message, column)
+            for code, column, where, message in problems
+        ]
 
 
 def _refusal(code: RefusalCode, path: Sequence[str | int] | None, message: Message) -> Refusal:
@@ -679,13 +719,11 @@ class _Builder:
         self, table: str, raw: RawSource, source: str, columns: tuple[tuple[str, str], ...]
     ) -> None:
         settings = self.index.parse_settings(table)
-        at = self.index.tables[table]
-        settings_path = (at, "fields", "source", "parse") if settings is not None else (at,)
+        settings_path = self.index.settings_path(table)
         try:
             parsed = parse(raw, settings)
         except SourceError as error:
-            code = RefusalCode.UNPARSEABLE_SOURCE
-            raise BuildRefused([_refusal(code, settings_path, error.message)]) from None
+            raise BuildRefused([self.index.unparseable(table, error.message)]) from None
         _refuse_if(_header_problems(parsed.names, settings_path))
         names = tuple(name for _, name in columns)
         if parsed.names != names:
@@ -698,12 +736,7 @@ class _Builder:
             typed = tables.build_table(table, parsed, [column for column, _ in columns], fields)
         except TableError as error:
             raise BuildRefused(
-                finish_refusals(
-                    [
-                        self.index.refusal(code, table, where, message, column)
-                        for code, column, where, message in error.problems
-                    ]
-                )
+                finish_refusals(self.index.refusals(table, error.problems))
             ) from None
         digest = self.blobs.put(tables.encode(typed, fields), self.holder)
         laid_out = tuple(SourceColumn(id=column, name=name) for column, name in columns)
@@ -845,6 +878,7 @@ __all__ = [
     "read_report",
     "remade",
     "report_bytes",
+    "same_columns",
     "same_tables",
     "sorted_notes",
 ]

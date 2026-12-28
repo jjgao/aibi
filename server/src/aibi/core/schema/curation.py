@@ -148,6 +148,25 @@ Edit = Annotated[
 ]
 
 
+DraftEdit = Annotated[
+    Annotated[SetField, Tag("set")]
+    | Annotated[RemoveField, Tag("remove")]
+    | Annotated[Confirm, Tag("confirm")]
+    | Annotated[PutDescriptor, Tag("put")]
+    | Annotated[RemoveDescriptor, Tag("remove_descriptor")],
+    Discriminator(
+        _op,
+        custom_error_type="unknown_kind",
+        custom_error_message=(
+            "op is set, remove, confirm, put or remove_descriptor; what an accept would change is "
+            "previewed by its proposal (GET /operator/datasets/<dataset>/session/proposals/<id>)"
+        ),
+    ),
+]
+"""An ``Edit`` but ``accept``, which writes what a proposal says and not what the edit does: what it
+would change is shown with the proposal (``AcceptPreview``, D466, D471)."""
+
+
 class ChangeRequest(_Request):
     edits: Annotated[
         list[Edit], Field(min_length=1, max_length=MAX_CHANGE_EDITS), LimitName(CHANGE_EDITS)
@@ -278,6 +297,7 @@ __all__ = [
     "Confirm",
     "CurationQueue",
     "DescriptorId",
+    "DraftEdit",
     "Edit",
     "ProposalInput",
     "PutDescriptor",

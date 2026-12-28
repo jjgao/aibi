@@ -3,9 +3,10 @@
  * `src/operator/` other than the shell may import (a lint row, the import-graph test). It gives the
  * operator's reads alone: the datasets (`readDatasets`), a dataset's state (`readDataset`), its
  * queue (`readQueue`), the queue as of a release (`readQueueAt`), what its open session's draft changes
- * (`readChanges`, D465) and what accepting a proposal into it would change (`readPreview`, D467), and the door
+ * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
+ * and what accepting a proposal into it would change (`readPreview`, D467), and the door
  * to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its six reads
+ * a raw body or a refusal's raw code: it names the client only to call one of its eight reads
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -24,7 +25,8 @@
  *
  * **The queue as of a release, a draft's changes and a preview of an accept** send an id or a digest back, so
  * each takes the boxed node it is read from and nothing else: an element of a dataset state's `labels[]`, its
- * `session`, and an element of a queue's `proposals[]`. The draft a preview is asked at is the client's own, of
+ * `session`, and an element of a queue's `proposals[]`; so do the two reads of what a draft holds, which take the state's
+ * `session` for the draft and a part of the list, or an element of one, for a descriptor's id. The draft a preview is asked at is the client's own, of
  * the session this page holds: without one nothing is asked (`session`), nor while another preview is out
  * (`busy`). As an
  * answer is walked, each boxed node at a path the client stamps (`provenance.ts`'s `pathsOf`: a feed's,
@@ -66,6 +68,12 @@ export type OpenSession = NonNullable<ReadAnswer<"dataset_state">["session"]>;
 
 /** An open proposal of a queue: what `readPreview` takes. */
 export type OpenProposal = ReadAnswer<"queue">["proposals"][number];
+
+/** A part of the list of what a draft holds: what `readDescriptors` takes for the part after it. */
+export type HeldList = ReadAnswer<"session_descriptors">;
+
+/** A descriptor as that list names it: what `readDescriptor` takes. */
+export type HeldDescriptor = HeldList["descriptors"][number];
 
 /** A read's outcome. */
 export type ReadOutcome<T> =
@@ -141,6 +149,18 @@ export async function readQueueAt(label: ReleaseLabel): Promise<ReadOutcome<Read
  * (`readDataset`'s). The first page, which is all of it where the answer has no `next`. */
 export async function readChanges(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>> {
   return outcomeOf("session_changes", await operator.changes(linkedOf(session)));
+}
+
+/** Which descriptors a dataset's open session's draft holds (D471), a part of the list: the first, or the one after
+ * `before`, which is the part this seam gave before it; `session` as `readChanges` takes it. */
+export async function readDescriptors(session: OpenSession, before: HeldList | null): Promise<ReadOutcome<ReadAnswer<"session_descriptors">>> {
+  // A part that is no node of the seam's is refused (`node`), and never read as none.
+  return outcomeOf("session_descriptors", await operator.descriptors(linkedOf(session), before === null ? null : (linkedOf(before) ?? false)));
+}
+
+/** One of them, whole, as the draft holds it (D471): `listed` is an element of a part's `descriptors[]`. */
+export async function readDescriptor(session: OpenSession, listed: HeldDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>> {
+  return outcomeOf("session_descriptor", await operator.descriptor(linkedOf(session), linkedOf(listed)));
 }
 
 /** What accepting a proposal into the session this page holds would change of its draft (D466): `proposal` is an

@@ -101,6 +101,8 @@ const LAYOUT_EXPORTS = [
   "src/layout/Disclosure.tsx: NO_SETTING",
   "src/layout/Field.tsx: Field",
   "src/layout/Field.tsx: UNTYPED",
+  "src/layout/Field.tsx: endingOf",
+  "src/layout/Field.tsx: nameOf",
   "src/layout/Figure.tsx: Count",
   "src/layout/Figure.tsx: Figure",
   "src/layout/Figure.tsx: NOT_SHOWN",

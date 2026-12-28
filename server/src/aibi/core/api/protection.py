@@ -69,7 +69,7 @@ no-store``, and so does every answer at ``/assets`` but a file served (D411), an
 response gets ``Strict-Transport-Security``. No response carries an
 ``Access-Control-*`` header but the CORS headers this middleware adds. An exception that the
 application leaves unanswered is answered here with ``INTERNAL_ERROR`` and logged, never quoted,
-its path with any segment of a token's or a handle's shape blanked (``blank_path``); a client
+its path with any segment of a token's or a handle's shape blanked (``logged_path``); a client
 that left before its body arrived gets no answer. WebSocket connections get the Host, Origin and
 rate checks, and none reaches the operator router; lifespan events pass through. Refusals have
 the one error shape (D265), and quote nothing of the request; with ``pages``, a refusal at a page
@@ -108,7 +108,7 @@ from aibi.core.api.chrome import (
 from aibi.core.api.chrome import route_path as _route_path
 from aibi.core.api.config import ServerConfig
 from aibi.core.api.errors import RETRY_AFTER, WWW_AUTHENTICATE, checked_headers, status_of
-from aibi.core.api.logs import WithoutSecrets
+from aibi.core.api.logs import WithoutSecrets, logged_path
 from aibi.core.api.origins import host_name, origin, own_origins
 from aibi.core.api.rates import Buckets, Rate, client_key
 from aibi.core.classify import CLASSIFIED_KEY, Classified, Kind
@@ -123,7 +123,6 @@ from aibi.core.operator.auth import (
     OPERATOR_PREFIX,
     attribution,
     bearer,
-    blank_path,
     csrf_ok,
     csrf_token,
     holds_token,
@@ -528,14 +527,16 @@ class RequestProtection:
         return None if wait is None else self._limited(name, wait)
 
     def _token(self, seen: _Seen) -> bool:
+        """Whether the request holds the token in its ``Authorization`` and nowhere else. A
+        request without it is told so before the rest of its head is searched for it."""
         digest = self.policy.token_digest
-        if holds_token(seen.target, digest) or any(
-            holds_token(cookie, digest) for cookie in seen.headers.get(b"cookie", ())
-        ):
-            return False
         given = seen.one(b"authorization")
         token = None if given is None else bearer(given)
-        return token is not None and verify(token, self.policy.token_digest)
+        if token is None or not verify(token, digest):
+            return False
+        return not holds_token(seen.target, digest) and not any(
+            holds_token(cookie, digest) for cookie in seen.headers.get(b"cookie", ())
+        )
 
     def _operator(self, seen: _Seen) -> tuple[_Refused | None, str | None]:
         if not self._token(seen):
@@ -711,7 +712,7 @@ class RequestProtection:
         except Exception:
             if started.started:
                 raise
-            _logger.exception("An error answering %s %s", seen.method, blank_path(seen.path))
+            _logger.exception("An error answering %s %s", seen.method, logged_path(seen.path))
             failed = _refused(RefusalCode.INTERNAL_ERROR, "The server failed")
             await self._refuse(seen, send, failed)
 

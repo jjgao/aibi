@@ -35,8 +35,8 @@
  * never a server number); `remainingOf` (how many members of a list of a given length the page
  * does not show, past `LISTED`).
  *
- * **A listing's own count** (D465, `NUMBER_PINS`): `listsAll`, whether one page of what a draft changes is all
- * of it: no other page, and the server's `total` is how many changes the page lists. It takes the listing whole,
+ * **A listing's own count** (D465, D480, `NUMBER_PINS`): `listsAll`, whether one page of what a draft changes, or of
+ * what it holds, is all of it: no other page, and the server's `total` is how many the page lists. It takes the listing whole,
  * by its type, and gives a boolean of a number that is shown and a list that is shown beside it.
  *
  * **`writes.ts`'s alone** (`API_INTERNALS`): `movedOf` (whether the `min_cell_count` that a dataset declares differs
@@ -160,13 +160,14 @@ export function isCountOf(number: ServerNumber, count: number): boolean {
   return isCount(count) && sourceOf(number) === count.toString(10);
 }
 
-/** A page of what a draft changes (D463), of which its changes are counted. */
-type DraftListing = Pick<Boxed<components["schemas"]["DraftChanges"]>, "changes" | "next" | "total">;
+/** The first page of what a draft changes (D463), of which its changes are counted, or the first part of the list of what
+ * it holds (D471), of which its descriptors are. */
+type DraftListing = Pick<Boxed<components["schemas"]["DraftChanges"]>, "changes" | "next" | "total"> | Pick<Boxed<components["schemas"]["DraftDescriptors"]>, "descriptors" | "next" | "total">;
 
-/** Whether a page of a draft's changes lists all of them (D465): the server gives no page after it, and counts
- * as many as it sent. */
+/** Whether a first page of what a draft changes, or of what it holds, lists all of it (D465, D480): the server gives no
+ * page after it, and counts as many as it sent. */
 export function listsAll(listing: DraftListing): boolean {
-  return listing.next === undefined && isCountOf(listing.total, listing.changes.length);
+  return listing.next === undefined && isCountOf(listing.total, "changes" in listing ? listing.changes.length : listing.descriptors.length);
 }
 
 /** Whether a server number is above zero: no minus sign, and not zero. */

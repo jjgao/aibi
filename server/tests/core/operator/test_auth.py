@@ -219,6 +219,7 @@ def test_a_logged_path_blanks_each_segment_of_a_secret_s_shape() -> None:
     token, handle = new_token(), "ses_" + "h" * 43
     assert blank_path(f"/a/{token}/b/x{handle}") == "/a/<secret>/b/<secret>"
     assert blank_path("/a/" + handle.replace("_", "%5F")) == "/a/<secret>"
+    assert blank_path(f"/{handle}/{token}") == "/<secret>/<secret>"  # no shorter segment holds one
     assert blank_path("/operator/datasets/d") == "/operator/datasets/d"
     assert blank_path("") == ""
 

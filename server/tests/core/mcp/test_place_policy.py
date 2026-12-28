@@ -550,7 +550,7 @@ def test_every_refusal_code_has_its_resource_error_code(code: RefusalCode) -> No
     names the answer of every code, and a code the table lacks fails (#105 review)."""
     answers = {RefusalCode.LIMIT_EXCEEDED: -32000, RefusalCode.INTERNAL_ERROR: -32603}
     refusal = Refusal(code=code, path=None, message=[text("x")])
-    assert _error([refusal]).error.code == answers.get(code, -32002)
+    assert _error([refusal]).code == answers.get(code, -32002)
 
 
 @pytest.mark.parametrize(

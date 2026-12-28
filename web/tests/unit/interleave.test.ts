@@ -90,7 +90,7 @@ function server(request: Request): Response {
     case `GET /operator/datasets/d/session/proposals/4?draft=${encodeURIComponent(DRAFT)}`:
       return text(200, PREVIEW);
     case "POST /operator/datasets/d/session/publish":
-      return json(200, { dataset: "d", label: 2 });
+      return json(200, { dataset: "d", session: 7, label: 2, manifest: DRAFT, proposers: { release: null, proposals: [], skipped: [] } });
     case "POST /operator/datasets/d/session/discard":
       return json(200, { dataset: "d", outcome: "discarded" });
     case "POST /operator/datasets/d/withdraw":
@@ -188,7 +188,12 @@ const OPERATIONS: Readonly<Record<Operation, Plan>> = {
   unlock: { key: "GET /operator/csrf", session: false, run: (client) => client.unlock(TOKEN, "Ada") },
   open: { key: "POST /operator/datasets/d/session/open", session: false, prepare: (client) => stateOf(client, "d", MANIFEST), run: (client, node) => client.open(node) },
   change: { key: "POST /operator/datasets/d/session/change", session: true, run: (client) => client.change("d", [{ op: "confirm", descriptor: "t" }]) },
-  publish: { key: "POST /operator/datasets/d/session/publish", session: true, run: (client) => client.publish("d") },
+  publish: {
+    key: "POST /operator/datasets/d/session/publish",
+    session: true,
+    prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))),
+    run: (client, node) => client.publish(node),
+  },
   discard: {
     key: "POST /operator/datasets/d/session/discard",
     session: true,

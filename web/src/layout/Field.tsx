@@ -4,7 +4,9 @@
  * text). `Field` is `Typed`'s one mint (this module's one type assertion: what the field holds is
  * what the person typed); a test refuses any other module that mints one (an assertion, a type
  * predicate or an overload signature that gives a `Typed`). A `Typed` is a request's material (M5.3),
- * a string to the generated request types; it is never shown as data.
+ * a string to the generated request types; it is never shown as data. What a field is filled in with is
+ * the name of a file the person chose on their own device (`nameOf`, D474), for them to change: like what
+ * they type, no server gave it.
  */
 import type { ReactElement, ReactNode } from "react";
 
@@ -20,6 +22,15 @@ function typed(raw: string): Typed {
 
 /** A field that has not been typed into. */
 export const UNTYPED: Typed = typed("");
+
+/** The name of a chosen file, without its ending. */
+export const nameOf = (file: File): Typed => typed(file.name.slice(0, file.name.length - endingOf(file).length));
+
+/** The ending of a chosen file's name, its last dot and what follows it, in lower case; nothing where it has none. */
+export function endingOf(file: File): string {
+  const at = file.name.lastIndexOf(".");
+  return at < 0 ? "" : file.name.slice(at).toLowerCase();
+}
 
 /** A field of one line: `children` is its label's words, `value` what it holds, `onChange` handed
  * what the person types. */

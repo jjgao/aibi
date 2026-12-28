@@ -190,10 +190,6 @@ core/schema/release.py	_concept_refused	text	has	a literal sentence of the serve
 core/schema/release.py	_concept_refused	text	len(known)	a number (a length)
 core/schema/release.py	_concept_refused	text	nearest_	a literal sentence of the server's own with a number (a length); the ids go to data
 core/schema/release.py	_not_of_a_release	text	known	a descriptor kind of the closed ``RELEASE_KINDS`` (a ``Literal``), which is the server's own
-core/store/build.py	_Builder.table	refusal	column	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
-core/store/build.py	_Builder.table	refusal	message	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
-core/store/build.py	_Builder.table	refusal	table	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
-core/store/build.py	_Builder.table	refusal	where	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/build.py	_gate_notes	text	dropped.code	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/build.py	_gate_notes	text	said	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/build.py	_header_problems	text	message	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
@@ -247,7 +243,7 @@ core/store/sources.py	parse_text	text	skipped	a number, a literal sentence, or a
 core/store/sources.py	parse_text	text	skipped + reader.line_num	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/store.py	Store._whole	StoreRefused	missing[0]	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/store.py	Store.exclusive	StoreRefused	running	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
-core/store/store.py	Store.exclusive	StoreRefused	session.id	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
+core/store/store.py	Store.whose	text	session.id	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/store.py	Store.resolve	StoreRefused	pin	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/tables.py	build_table	text	len(layout)	a number (a length)
 core/store/tables.py	build_table	text	len(parsed.names)	a number (a length)

@@ -20,9 +20,11 @@ from aibi.core.importers import files
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.ids import normalise_names
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.store import sessions
 from aibi.core.store.carry import Change
+from aibi.core.store.edits import EditRefused
 from aibi.core.store.proposals import curation_queue
 from aibi.core.store.store import Store
 
@@ -196,7 +198,11 @@ def test_a_table_that_is_gone_takes_what_names_it_with_it(
         "fields": {"table": "copies"},
     }
     curate(store, {"op": "put", "descriptor": endpoint})
-    published = lifecycle.reimport(library_variant(without=["copies.csv"]))
+    without = library_variant(without=["copies.csv"])
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(without)
+    assert codes(refused) == [("CURATION_MOVED", "/descriptors/copies")]
+    published = lifecycle.reimport(without, gives_up=GivesUp(settings=["copies"]))
     found = descriptors(store, published.manifest)
     assert not [identifier for identifier in found if "copies" in identifier]
     assert "ep:copied" not in found
@@ -320,7 +326,11 @@ def test_a_derived_column_whose_input_is_gone_goes_with_it(
     at = header.index("age")
     rows = [",".join(v for i, v in enumerate(line.split(",")) if i != at) for line in members[1:]]
     without = "\n".join([members[0], *rows]) + "\n"
-    published = lifecycle.reimport(library_variant(files={"members.csv": without.encode()}))
+    variant = library_variant(files={"members.csv": without.encode()})
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(variant)
+    assert codes(refused) == [("CURATION_MOVED", "/descriptors/members.age")]
+    published = lifecycle.reimport(variant, gives_up=GivesUp(settings=["members.age"]))
     assert "members.age2" not in descriptors(store, published.manifest)
     assert Change("members.age2", "", "gone") in published.changes
 
@@ -609,7 +619,9 @@ def test_a_release_of_the_older_code_leaves_curation_on_its_rows(
 ) -> None:
     """D238: the ids of ``患`` are ``t_3_2`` and then ``t_3`` in a release that the older code
     re-imported, and stay so by the files' hashes, whichever file changes, comes or goes. Text and
-    typed files alike; a header is not its column's id."""
+    typed files alike; a header is not its column's id. An archive's release does not say where a
+    table was, so that where another file of the name is new or has changed, the operator is asked
+    whether the hidden one is still the same, or the other is not it (D472, D476)."""
 
     def write(name: str, held: dict[str, str]) -> Path:
         entries: list[Any] = []
@@ -649,7 +661,19 @@ def test_a_release_of_the_older_code_leaves_curation_on_its_rows(
     ):
         gone = {name for name, mark in change.items() if mark is None}
         source = {name: mark for name, mark in {**source, **change}.items() if name not in gone}
-        after = lifecycle.reimport(write(f"next-{step}.zip", source)).manifest
+        path, given = write(f"next-{step}.zip", source), dict[str, Any]()
+        if set(change.values()) & {"oak", "ivy"}:
+            with pytest.raises(ImportRefused) as refused:
+                lifecycle.reimport(path)
+            if hide == "identifier":
+                assert codes(refused) == [("CURATION_MOVED", "/descriptors/t_3_2")]
+                given = {"same": ["t_3_2"]}
+            else:
+                [other] = expected
+                at = f"/descriptors/{other}/fields/withhold_under_k"
+                assert codes(refused) == [("PROTECTION_LOST", at)]
+                given = {"gives_up": GivesUp(tables=[other])}
+        after = lifecycle.reimport(path, **given).manifest
         found = _marks(store, after)
         assert found["t_3_2"] == {"fir"}, step
         assert expected.items() <= found.items(), step
@@ -692,3 +716,44 @@ def test_an_id_with_a_number_that_leaves_no_room_is_re_imported(
     both = _named_alike(make_zip, entry, {"1/x.csv": "ash", "2/x.csv": "elm"})
     after = lifecycle.reimport(roots.write("2.zip", both)).manifest
     assert _marks(store, after) == {kept: {"ash"}, "x_2": {"elm"}}
+
+
+def read_as(store: Store, table: str, encoding: str) -> dict[str, Any]:
+    """The edit that has a text table's file read with another encoding."""
+    [release] = [label.manifest for label in store.labels("d")]
+    source = descriptors(store, release)[table].fields.source.model_dump(mode="json")
+    source["parse"]["encoding"] = encoding
+    return {"op": "set", "descriptor": table, "pointer": "/fields/source", "value": source}
+
+
+def surrogate(library_variant: Variant) -> Path:
+    """The library with a cell that utf-7 reads as a lone surrogate."""
+    reviews = (NEXT / "reviews.csv").read_bytes()
+    first = reviews.index(b"\n") + 1
+    last = reviews.index(b"\n", first)
+    cells = reviews[first:last].rsplit(b",", 1)[0] + b",+2AA-"
+    return library_variant(
+        source="library_next", files={"reviews.csv": reviews[:first] + cells + reviews[last:]}
+    )
+
+
+def test_a_change_to_an_encoding_that_reads_a_lone_surrogate_is_refused(
+    lifecycle: Lifecycle, library_variant: Variant, store: Store
+) -> None:
+    lifecycle.import_(surrogate(library_variant))
+    with pytest.raises(EditRefused) as refused:
+        curate(store, read_as(store, "reviews", "utf-7"))
+    assert [(str(r.code), r.path) for r in refused.value.refusals] == [
+        ("UNPARSEABLE_SOURCE", "/draft/reviews/fields/source/parse")
+    ]
+
+
+def test_a_re_import_of_a_file_that_is_read_as_a_lone_surrogate_is_refused(
+    lifecycle: Lifecycle, library_variant: Variant, store: Store
+) -> None:
+    lifecycle.import_(library_variant(source="library_next"))
+    curate(store, read_as(store, "reviews", "utf-7"))
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(surrogate(library_variant))
+    assert [code for code, _ in codes(refused)] == ["UNPARSEABLE_SOURCE"]
+    assert [label.label for label in store.labels("d")] == [1, 2]

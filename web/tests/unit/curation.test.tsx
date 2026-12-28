@@ -20,7 +20,7 @@ import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief, buttons, CSRF, DATASETS, HANDLE, heldTexts, holding, never, opened, OPEN, press, PREVIEW, CHANGES, QUEUE, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -37,6 +37,8 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   queue: ["Open d", "Queue"],
   "queue as of a release": ["Open d", "Queue as of release @2"],
   "what the draft changes": ["Open d", "What the draft changes"],
+  "what the draft holds": ["Open d", "What the draft holds"],
+  "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Open sites"],
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
 };
 
@@ -77,6 +79,7 @@ describe("the operator screens", () => {
       failed: "Nothing is known of this read: this page failed at reading what came back.",
       stale: "Nothing is known of this read: its answer came after the token was forgotten or locked.",
       repeated: "Nothing is known of this read: the server says that it was sent before, and does not answer it again.",
+      session: "The session has changed: the server answered of another curation session on the dataset than the one this was asked of. Nothing of the answer is shown.",
     };
     const reopen = "Open the dataset again and choose it there.";
     const unsent: Readonly<Record<Unsent, string>> = {
@@ -87,10 +90,10 @@ describe("the operator screens", () => {
       edits: "Not sent: the edits are not ones this page sends.",
       session: "Not sent: this page holds no curation session on the dataset.",
       busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
-      node: `Not sent: the release, the session or the proposal was not taken from an answer that this page read. ${reopen}`,
-      origin: `Not sent: the release, the session or the proposal was taken from another answer than the one it is chosen in. ${reopen}`,
-      stale: `Not sent: the release, the session or the proposal was read before the last lock. ${reopen}`,
-      member: "Not sent: the release or the proposal has no number, or the session no draft, to ask for.",
+      node: `Not sent: the release, the session, the proposal or the descriptor was not taken from an answer that this page read. ${reopen}`,
+      origin: `Not sent: the release, the session, the proposal or the descriptor was taken from another answer than the one it is chosen in. ${reopen}`,
+      stale: `Not sent: the release, the session, the proposal or the descriptor was read before the last lock. ${reopen}`,
+      member: "Not sent: the release or the proposal has no number, the session no draft, or the descriptor no id that the page can ask for.",
       id: "Not sent: the release's or the proposal's number is not one the page can ask for.",
     };
     // Each outcome alone: its own words, and "Read again" but where that cannot help.
@@ -125,14 +128,27 @@ describe("the operator screens", () => {
       expect(asked).toBe(again ? 1 : 0);
       page.unmount();
     }
+    // Where the read was asked of a node of an earlier answer, or in a session, that is what is read anew, if it is what failed.
+    const anew = new Set(["unknown session", "unsent node", "unsent origin", "unsent stale", "unsent member", "unsent id", "unsent session"]);
+    for (const [held, words, again] of cases) {
+      const pressed: string[] = [];
+      const key = `${held.kind} ${"reason" in held ? held.reason : "what" in held ? held.what : ""}`;
+      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ gone: [], fixed: false, onDataset: () => pressed.push("dataset") }} />);
+      expect(page.words(), key).toBe(`${words}${anew.has(key) ? " Read the dataset again" : again ? ` ${AGAIN}` : ""}`);
+      for (const button of page.container.querySelectorAll("button")) {
+        button.click();
+      }
+      expect(pressed, key).toEqual(anew.has(key) ? ["dataset"] : again ? ["again"] : []);
+      page.unmount();
+    }
     // At every place, through the client: what comes back instead of an answer, asked once; and an
     // answer that was there is gone while the next one is awaited, and after it fails.
     const replies: readonly (readonly [string, () => Response | Promise<Response>, string])[] = [
       ["a dropped connection", () => Promise.reject(new TypeError("Failed to fetch")), unknown.network],
       ["a page of HTML", () => new Response("<html>", { status: 502, headers: { "Content-Type": "text/html" } }), unknown.notJson],
       ["another answer's shape", () => reply(200, '{"datasets":7}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
-      ["a refusal", () => reply(409, WITHDRAWN), "The request was refused. RELEASE_WITHDRAWN at the document as a whole : Release @1 was withdrawn"],
-      ["a refusal that says when", () => reply(503, WITHDRAWN, { "Retry-After": "7" }), "The request was refused. RELEASE_WITHDRAWN at the document as a whole : Release @1 was withdrawn"],
+      ["a refusal", () => reply(409, refusal("DATASET_BUSY")), "The request was refused. DATASET_BUSY at the document as a whole : The server's words."],
+      ["a refusal that says when", () => reply(503, refusal("LIMIT_EXCEEDED"), { "Retry-After": "7" }), "The request was refused. LIMIT_EXCEEDED at the document as a whole : The server's words."],
       ["a body of no refusal", () => reply(409, '{"refusals":[]}'), "The server answered, but this page cannot read the answer, so nothing of it is shown."],
     ];
     for (const place of Object.keys(PLACES)) {
@@ -144,7 +160,7 @@ describe("the operator screens", () => {
       expect(again).toEqual([AGAIN]);
       const reads = place.startsWith("queue") ? 2 : 1;
       // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : place === "what the draft changes" ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : [];
+      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -177,6 +193,109 @@ describe("the operator screens", () => {
       await settle();
       expect(still(shown), `${place}, awaited`).toEqual(chosen);
       expect(shown.container.textContent.split("Reading…").length - 1, place).toBe(reads);
+      page.end();
+    }
+  });
+
+  it("a read that would only be refused again is not offered again, at any place: the dataset is read anew in its place (D480)", async () => {
+    // The server's refusals of each read, by status and code (`test_read_refusals.py`), and the oracle: each is of one of
+    // these, and what says that a thing is gone, or that the draft as it is has no such answer, is for good.
+    const GIVEN = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/read-refusals.json"), "utf8")) as Readonly<Record<string, readonly (readonly [number, string])[]>>;
+    const READS: Readonly<Record<string, string>> = {
+      list: "datasets",
+      dataset: "dataset_state",
+      queue: "queue",
+      "queue as of a release": "queue",
+      "what the draft changes": "session_changes",
+      "what the draft holds": "session_descriptors",
+      "a descriptor of the draft": "session_descriptor",
+      [ACCEPT]: "accept_preview",
+    };
+    const drafts = ["what the draft changes", "what the draft holds", "a descriptor of the draft", ACCEPT];
+    const GONE: Readonly<Record<string, readonly string[]>> = {
+      "409 CONFLICT": drafts,
+      "409 NO_SESSION": drafts,
+      "404 UNKNOWN_PROPOSAL": [ACCEPT],
+      "404 NOT_FOUND": ["a descriptor of the draft"],
+      "409 RELEASE_WITHDRAWN": ["queue as of a release"],
+    };
+    // What passes, wherever it comes: the page's own hold on the server, a limit, a place that was taken, work under way, a
+    // failure; what another can still bring about; and what no request of this page's is refused with.
+    const PASSES = ["400 HOST_NOT_ALLOWED", "400 OPERATOR_REQUIRED", "401 TOKEN_REQUIRED", "403 CSRF_REQUIRED", "403 ORIGIN_NOT_ALLOWED", "408 LIMIT_EXCEEDED", "429 LIMIT_EXCEEDED", "503 LIMIT_EXCEEDED", "409 DATASET_BUSY", "500 INTERNAL_ERROR", "404 UNKNOWN_DATASET", "404 UNKNOWN_RELEASE", "405 METHOD_NOT_ALLOWED", "409 ALREADY_SENT", "413 LIMIT_EXCEEDED", "415 UNSUPPORTED_MEDIA_TYPE", "422 PACK_FAILED"];
+    // The 422s, each marked by its code: of a draft, which does not change, the same request is answered the same, for good.
+    // One passes instead, and stands below: a pack that failed (`PACK_FAILED`).
+    const SAME = ["422 CARDINALITY_VIOLATED", "422 COHORTS_OVERLAP", "422 COLUMNS_CHANGED", "422 CONFLICTING_MEMBERS", "422 CROSS_DATASET_ONLY", "422 DANGLING_REFERENCE", "422 DUPLICATE_ENTRY", "422 INTEGER_OUT_OF_RANGE", "422 INVALID_EXTENSION", "422 INVALID_VALUE", "422 KEY_NOT_UNIQUE", "422 LIMIT_EXCEEDED", "422 MISSING_MEMBER", "422 NON_FINITE_NUMBER", "422 NULL_NOT_ALLOWED", "422 UNITS_UNCONVERTIBLE", "422 UNKNOWN_DESCRIPTOR", "422 UNKNOWN_KIND", "422 UNKNOWN_MEMBER", "422 UNPARSEABLE_SOURCE", "422 WRONG_TYPE"];
+    const TO_STATE = "Read the dataset again";
+    const WORDS = {
+      gone: "The same read would only be refused again. Read the dataset again, and go on from there.",
+      same: "The same read would only be refused again, as long as the draft is as it is: the refusal says why.",
+    } as const;
+    expect(Object.keys(READS).sort()).toEqual(Object.keys(PLACES).sort());
+    const met = new Set<string>();
+    for (const [place, read] of Object.entries(READS)) {
+      const page = server();
+      page.answer = brief;
+      const shown = await opened();
+      await goTo(shown, place);
+      for (const [status, code] of GIVEN[read] ?? []) {
+        const name = `${String(status)} ${code}`;
+        const gone = GONE[name] ?? [];
+        const wanted = gone.includes(place) ? "gone" : SAME.includes(name) && drafts.includes(place) ? "same" : null;
+        // Each refusal that the server gives is marked, once.
+        expect([gone.length > 0, SAME.includes(name), PASSES.includes(name)].filter(Boolean).length, `${place}: ${name}`).toBe(1);
+        met.add(name);
+        if (status === 401) {
+          // The page locks, and nothing of the place is left (`curation-flow.test.tsx`).
+          continue;
+        }
+        page.answer = () => reply(status, refusal(code));
+        await press(shown.container, AGAIN);
+        const words = shown.words();
+        expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, words.includes(WORDS.gone), words.includes(WORDS.same)], `${place}: ${name}`).toEqual(
+          wanted === null ? [1, 0, false, false] : [0, 1, wanted === "gone", wanted === "same"],
+        );
+        page.answer = brief;
+        if (wanted !== null) {
+          const sent = page.sent.length;
+          await press(shown.container, TO_STATE);
+          expect(page.sent.slice(sent).map(({ url }) => url)).toEqual(["/operator/datasets/d"]);
+          expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? "")).toBe("Datasetd");
+          expect(document.activeElement).toBe(shown.container.querySelector(".curation h2"));
+          for (const word of (PLACES[place] ?? []).slice(1)) {
+            await press(shown.container, word);
+          }
+        }
+      }
+      if (drafts.includes(place)) {
+        // A pack that failed among other refusals: the next answer can be another, so it is offered again.
+        const listed = ["INVALID_VALUE", "PACK_FAILED"].map((code) => ({ code, path: null, message: [{ text: "No" }], alternatives: [] }));
+        page.answer = () => reply(422, JSON.stringify({ refusals: listed }));
+        await press(shown.container, AGAIN);
+        expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, shown.words().includes(WORDS.same)], place).toEqual([1, 0, false]);
+      }
+      page.end();
+    }
+    // Every line of the three tables is a refusal that some read has.
+    expect([...Object.keys(GONE), ...SAME, ...PASSES].filter((name) => !met.has(name))).toEqual([]);
+  });
+
+  it("what was asked of one session and answered of the next one, of the same draft, shows nothing of it, and says that the session has changed (D480)", async () => {
+    for (const place of ["what the draft changes", "what the draft holds", "a descriptor of the draft"]) {
+      const page = server();
+      page.answer = brief;
+      const shown = await opened();
+      await goTo(shown, place);
+      const before = still(shown).length;
+      page.answer = async (url) => {
+        const answer = brief(url);
+        return reply(answer.status, (await answer.text()).replace('"session":2,', '"session":4,'));
+      };
+      await press(shown.container, AGAIN);
+      expect(shown.words(), place).toContain("The session has changed: the server answered of another curation session on the dataset");
+      expect([buttons(shown.container, AGAIN).length, buttons(shown.container, "Read the dataset again").length], place).toEqual([0, 1]);
+      // The place's own nodes alone are left: the state's session, and what was chosen in the list.
+      expect(shown.container.querySelector(".curation .title, .curation .meta"), place).toBeNull();
+      expect(before).toBeGreaterThan(0);
       page.end();
     }
   });
@@ -279,10 +398,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const six: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW) };
+    const eight: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...six, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...eight, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -312,10 +431,18 @@ describe("the operator screens", () => {
     await press(page.container, "What the draft changes");
     await again();
     await press(page.container, "This dataset");
+    await press(page.container, "What the draft holds");
+    await again();
+    await press(page.container, "Next part of the list");
+    await press(page.container, "First part of the list");
+    await press(page.container, "Open dataset");
+    await again();
+    await press(page.container, "Back to what the draft holds");
+    await press(page.container, "This dataset");
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "preview", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -329,10 +456,10 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The seven modules of a write (D464, D465, D467), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Accept.tsx", "Fate.tsx", "LockedFate.tsx", "Open.tsx", "Reject.tsx", "Session.tsx", "Sure.tsx"]);
+    // The ten modules of a write (D464, D465, D467, D474, D479), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Accept.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
-    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
+    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");

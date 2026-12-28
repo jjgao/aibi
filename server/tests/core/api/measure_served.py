@@ -9,9 +9,9 @@ control and astral text at ``MAX_SERVED_BYTES``, and every container shape (empt
 arrays, pairs, objects of keys, objects and arrays 8, 30 and 60 deep) at
 ``MAX_SERVED_CONTAINERS`` with the rest of the value cap zeros; and 1,000 leaf kinds: the seconds
 of registration and of the loader's check (``served_problems``), and per call (the least of
-three) the thread's time in the service function, the event loop's time dumping the HTTP body
-and the MCP result (the tool's ``_result`` and the SDK's dump of the JSON-RPC answer), both real
-transports end to end, ``resources/list``, ``Analyses.entries`` against the copies of
+three) the thread's time in the service function, its time writing the HTTP body and the MCP answer
+(the tool's ``_result`` and the SDK's dump of the JSON-RPC answer; on the event loop until D478),
+both real transports end to end, ``resources/list``, ``Analyses.entries`` against the copies of
 ``Analyses.all``, and ``applicable`` on a release of 200 keyed tables of 40 columns; and the
 served values, containers and bytes. No domain: packs, kinds and analyses are letters and
 numbers.
@@ -92,10 +92,10 @@ def measure(name: str, specs: list[Spec], descriptors: list[Descriptor]) -> None
         found = call()
         thread = least(call)
         http = least(found.model_dump_json)
-        loop = least(lambda found=found: sdk(_result(found)))
+        answer = least(lambda found=found: sdk(_result(found)))
         lines.append(
-            f"  {tool} per call: thread {thread:.3f} s, loop HTTP {http:.3f} s, loop MCP "
-            f"{loop:.3f} s"
+            f"  {tool} per call: thread {thread:.3f} s, writing HTTP {http:.3f} s, MCP "
+            f"{answer:.3f} s"
         )
     with transports(root / "app", registry) as call:
         for tool in ("list_analyses", "list_leaf_kinds"):

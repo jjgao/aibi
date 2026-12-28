@@ -61,11 +61,27 @@ export async function unlocked(page: Page, holds: "datasets" | "no dataset" = "d
 /** The paths of the operator's reads the screens make. */
 export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator/datasets/queued", queue: "/operator/datasets/queued/queue" } as const;
 
+/** The reads of an open session's draft, each asked for by its draft: the path of each, and the button that leads to it from
+ * the dataset's page (a descriptor's from the list of what the draft holds, D480). */
+const OF_A_DRAFT = {
+  session_changes: [/\/operator\/datasets\/queued\/session\/changes\?draft=/u, "What the draft changes"],
+  session_descriptors: [/\/operator\/datasets\/queued\/session\/descriptors\?draft=/u, "What the draft holds"],
+  session_descriptor: [/\/operator\/datasets\/queued\/session\/descriptors\/items\?draft=/u, "Open items"],
+} as const;
+
+/** The reads whose screens the tests of marks and of what is seen walk. */
+export const SCREENED = ["datasets", "dataset_state", "queue", "session_changes", "session_descriptors", "session_descriptor"] as const;
+
 /** Unlock the page and go to the screen of a read whose answer is `made`'s, of this status. The document, its
- * policy, its styles and the way to the screen are the real server's. */
-export async function injected(page: Page, origin: string, read: keyof typeof PATHS | "session_changes", made: Hostile, status = 200): Promise<Locator> {
+ * policy, its styles and the way to the screen are the real server's. What the draft changes and what it holds are shown only where the
+ * answer names what was asked for (D480): those members alone are not `made`'s. */
+export async function injected(page: Page, origin: string, read: (typeof SCREENED)[number], made: Hostile, status = 200): Promise<Locator> {
+  const digest = `sha256:${"0".repeat(64)}`;
+  const asked = read === "session_changes" || read === "session_descriptors" ? { dataset: "queued", draft: digest } : read === "session_descriptor" ? { dataset: "queued", draft: digest, descriptor: "items" } : {};
+  const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
   const answer = async (): Promise<void> => {
-    await page.route(read === "session_changes" ? /\/operator\/datasets\/queued\/session\/changes\?draft=/u : `${origin}${PATHS[read]}`, (route) => route.fulfill({ status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: made.body }));
+    const at = read in OF_A_DRAFT ? OF_A_DRAFT[read as keyof typeof OF_A_DRAFT][0] : `${origin}${PATHS[read as keyof typeof PATHS]}`;
+    await page.route(at, (route) => route.fulfill({ status, headers, body: Object.keys(asked).length === 0 ? made.body : JSON.stringify({ ...(JSON.parse(made.body) as object), ...asked }) }));
   };
   if (read === "datasets") {
     await answer();
@@ -78,18 +94,21 @@ export async function injected(page: Page, origin: string, read: keyof typeof PA
     const dataset = page.locator('section[aria-label="dataset"]');
     await expect(dataset.locator(".release")).toHaveCount(1);
     await answer();
-    if (read === "session_changes") {
+    if (read in OF_A_DRAFT) {
       // An open session, whose draft the listing is asked for by: the rest of the state is the server's own.
       await page.route(`${origin}${PATHS.dataset_state}`, async (route) => {
         const answered = await route.fetch();
-        const digest = `sha256:${"0".repeat(64)}`;
         await route.fulfill({ response: answered, json: { ...((await answered.json()) as object), session: { session: 1, base: digest, draft: digest, opened_by: "operator:e2e" } } });
       });
       await dataset.getByRole("button", { name: "Read again", exact: true }).click();
     }
-    await dataset.getByRole("button", { name: read === "queue" ? "Queue" : read === "session_changes" ? "What the draft changes" : "Read again", exact: true }).click();
+    if (read === "session_descriptor") {
+      await page.route(OF_A_DRAFT.session_descriptors[0], (route) => route.fulfill({ headers, json: { dataset: "queued", session: 1, draft: digest, total: 1, descriptors: [{ descriptor: "items", kind: "table", label: "Items" }] } }));
+      await dataset.getByRole("button", { name: OF_A_DRAFT.session_descriptors[1], exact: true }).click();
+    }
+    await page.getByRole("button", { name: read === "queue" ? "Queue" : read in OF_A_DRAFT ? OF_A_DRAFT[read as keyof typeof OF_A_DRAFT][1] : "Read again", exact: true }).click();
   }
-  await expect(page.locator(".curation").filter({ hasText: "[0] " })).toHaveCount(1);
+  await expect(page.locator(".curation").filter({ hasText: /\[\d+\] / })).toHaveCount(1);
   return page.locator(".curation");
 }
 
@@ -156,7 +175,7 @@ export async function held(page: Page): Promise<string> {
  * (`expectOperator`): each names the draft it is of, which no test knows before. */
 export function listings(watcher: Watcher, context: BrowserContext): void {
   context.on("request", (request) => {
-    if (/^\/operator\/datasets\/[a-z0-9_]+\/session\/(?:changes|proposals\/[0-9]+)$/u.test(new URL(request.url()).pathname)) {
+    if (/^\/operator\/datasets\/[a-z0-9_]+\/session\/(?:changes|descriptors(?:\/[^/]+)?|proposals\/[0-9]+)$/u.test(new URL(request.url()).pathname)) {
       watcher.expect(request.url(), "failed");
     }
   });
@@ -323,11 +342,13 @@ type ApiOptions = NonNullable<Parameters<APIRequestContext["fetch"]>[1]>;
 
 /** A request of the matrix's own through Playwright's API context (the CLI's stand-in, a client
  * that is no browser): a failure is rethrown with its message and its stack redacted (the call
- * log holds the `Authorization` header), and nothing else changed. Every such call goes through
- * here. */
+ * log holds the `Authorization` header). Each has a connection of its own, closed after the answer:
+ * the tests' workers share one address and so the server's cap on its idle connections (D254), and
+ * a request on a kept one that the server is closing fails with a reset. Every such call goes
+ * through here. */
 export async function api(request: APIRequestContext, method: "GET" | "POST", url: string, options: ApiOptions = {}): Promise<APIResponse> {
   try {
-    return await request.fetch(url, { ...options, method });
+    return await request.fetch(url, { ...options, method, headers: { ...options.headers, connection: "close" } });
   } catch (error) {
     const failure = new Error(redacted(error instanceof Error ? error.message : "the request failed"));
     failure.name = error instanceof Error ? error.name : "Error";
