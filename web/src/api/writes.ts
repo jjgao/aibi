@@ -64,7 +64,7 @@ import { linkedOf } from "./link";
 import { listsAll, movedOf } from "./numbers";
 import { operator } from "./operator";
 import { extensionOf, latestOf, nodesAt } from "./provenance";
-import { editOf, fieldOf, type OpenSession, type ReadAnswer, type ShownDescriptor, type ShownField, wordOf } from "./reads";
+import { editOf, fieldOf, type OpenSession, type ReadAnswer, type ShownDescriptor, type ShownField, type WordOf, wordOf } from "./reads";
 import { chosenText, idOf, isWhole, kindOf, sizeOf, type Whole, wholeJson, wholeText } from "./text";
 import type { BoxedJson, BoxedRefusals } from "./typed";
 import type { Published, RefusedWrite, Released, WriteOperation } from "./verdict";
@@ -165,6 +165,11 @@ export type Word =
   | "settles"
   | "maps"
   | "import-replaces"
+  | "import-label"
+  | "import-keeps"
+  | "import-withholds"
+  | "import-returns"
+  | "import-gives"
   | "search-loses"
   | HidingWord;
 
@@ -890,10 +895,28 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
 /** The fields whose text the catalogue's search reads, but a label, which is never removed. */
 const SEARCHED: readonly (string | null)[] = ["/definition", "/fields/name", "/fields/description", "/fields/domain_tags", "/fields/grain"];
 
+/** What a re-import makes of a field that was confirmed or removed. It compares what the source gives now with what an import
+ * gave last, which the entry holds (`inferred`): a value that no import gave is never replaced, and once it is removed nothing
+ * keeps the source's out (D239, D240). Two fields have a rule of their own: which packs a dataset uses is never the
+ * source's to say, and a table that is withheld stays so (D451). */
+function importWords(op: "confirm" | "remove", kind: WordOf<"DraftDescriptorShown.kind"> | null, field: ReturnType<typeof fieldOf>, inferred: boolean): readonly Word[] {
+  if (op === "remove") {
+    return [inferred ? "import-returns" : "import-gives"];
+  }
+  if (!inferred || (kind === "dataset" && field === "/fields/packs")) {
+    return ["import-keeps"];
+  }
+  if (kind === "table" && field === "/fields/withhold_under_k") {
+    return ["import-withholds"];
+  }
+  return kind === "dataset" && field === "/label" ? ["import-replaces", "import-label"] : ["import-replaces"];
+}
+
 /** What a confirmation or a removal of a field does besides what the server says of the draft (D481): whether the
  * descriptor counts as settled by one field more, since an analysis asks of every entry of one that it uses whether
- * somebody stated it; what a confirmation writes over; and what the catalogue makes of the field. */
-function editWords(op: "confirm" | "remove", { pointer, held }: ShownField): readonly Word[] {
+ * somebody stated it; what a confirmation writes over; what the catalogue and the packs make of the field; and what a
+ * re-import can do to it. */
+function editWords(op: "confirm" | "remove", kind: ServerText, { pointer, held }: ShownField): readonly Word[] {
   const entry = held?.entry;
   const status = entry === undefined ? null : wordOf(entry.status, "DraftEntry.status");
   const field = fieldOf(pointer);
@@ -902,7 +925,7 @@ function editWords(op: "confirm" | "remove", { pointer, held }: ShownField): rea
     ...(op === "confirm" && entry?.evidence !== undefined ? (["evidence-dropped"] as const) : []),
     ...(status === "imported_default" || status === "proposed" ? (["settles"] as const) : []),
     ...(op === "confirm" && field === "/fields/maps_to" ? (["maps"] as const) : []),
-    ...(op === "confirm" ? (["import-replaces"] as const) : []),
+    ...importWords(op, wordOf(kind, "DraftDescriptorShown.kind"), field, entry?.inferred !== undefined),
     ...(op === "remove" && SEARCHED.includes(field) ? (["search-loses"] as const) : []),
   ];
 }
@@ -931,7 +954,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confir
     { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [say("edits"), ...editWords(op, field).map(say), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+      items: [say("edits"), ...editWords(op, shown.kind, field).map(say), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer: field.pointer }), dataset: preview.dataset, of: preview, node });

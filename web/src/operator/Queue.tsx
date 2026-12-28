@@ -50,6 +50,7 @@ export const WORDS = {
   proposals: "Open proposals",
   notes: "Import report",
   changes: "A proposal changes nothing until it is accepted and published; the release may already hold the same value.",
+  adds: "This proposal is of a whole descriptor. If there is none with this id yet, the draft holds it only once the proposal is accepted.",
   nobody: "nobody declared this",
   noCoverage: "the coverage is not declared",
   unknown: "status not known to this page:",
@@ -122,6 +123,7 @@ function Open({ queue, value, onAccept, onDescriptor }: { readonly queue: Queued
   return (
     <>
       <Proposal value={value} />
+      {isWhole(value.pointer) && !value.remove && !value.accepted_in_draft ? <p>{WORDS.adds}</p> : null}
       <Leads named={value} onDescriptor={onDescriptor} />
       <AcceptButton queue={queue} proposal={value} onAccept={onAccept} />
       <Reject queue={queue} proposal={value} />

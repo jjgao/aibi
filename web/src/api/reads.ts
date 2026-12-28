@@ -204,16 +204,18 @@ const ASKED = new WeakMap<object, AskedEdit>();
 export const editOf = (preview: ReadAnswer<"edits_preview">): AskedEdit | null => ASKED.get(preview) ?? null;
 
 /** The fields that a screen tells apart (D481): those that no count, result, build, statistic or rule of disclosure reads,
- * by the kind of the descriptor, which are the ones this page offers to remove; and a mapping, whose confirmation the
- * catalogue reads. `tests/core/catalog/test_removable_fields.py` holds the first to the server. */
+ * by the kind of the descriptor, which are the ones this page offers to remove; and those of which a confirmation says
+ * something of its own (`editWords`, `writes.ts`). `tests/core/catalog/test_removable_fields.py` holds the first to the
+ * server. */
 const REMOVED = Object.freeze({
   dataset: Object.freeze(["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"] as const),
   table: Object.freeze(["/definition", "/fields/grain"] as const),
   column: Object.freeze(["/definition", "/fields/concepts"] as const),
 } as const);
-type FieldName = (typeof REMOVED)[keyof typeof REMOVED][number] | "/fields/maps_to";
+const TOLD_APART = Object.freeze(["/label", "/fields/maps_to", "/fields/packs", "/fields/withhold_under_k"] as const);
+type FieldName = (typeof REMOVED)[keyof typeof REMOVED][number] | (typeof TOLD_APART)[number];
 export const REMOVABLE: { readonly dataset: readonly FieldName[]; readonly table: readonly FieldName[]; readonly column: readonly FieldName[] } = REMOVED;
-const FIELDS: readonly FieldName[] = Object.freeze([...new Set<FieldName>([...Object.values(REMOVABLE).flat(), "/fields/maps_to"])]);
+const FIELDS: readonly FieldName[] = Object.freeze([...new Set<FieldName>([...Object.values(REMOVABLE).flat(), ...TOLD_APART])]);
 
 /** Which of them a pointer names, or `null`. */
 export const fieldOf = (pointer: ServerText): FieldName | null => memberIn(pointer, FIELDS);

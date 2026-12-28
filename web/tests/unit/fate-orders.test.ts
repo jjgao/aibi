@@ -15,7 +15,8 @@
  * the write, the reading or the notice is of.
  *
  * Mutants: the open session asked for before the releases; "the session" for the one the write was sent for; a sentence
- * left out, so that an order has no answer; a write that can still arrive said to be over, or one that was made; the server's
+ * left out, so that an order has no answer; a write that can still arrive said to be over, or one that was made; a write into a
+ * draft told as one that "can no longer be made" where it was made before its session ended; the server's
  * old words of a refused opening; a take-over told of without its condition; a command that takes a session over or ends one
  * named outside the ways, or a way that does so without `aibi status` before it.
  */
@@ -37,7 +38,7 @@ const RELEASES = ["none", "its own", "another's"] as const;
 interface World {
   readonly event: (typeof EVENTS)[number];
   readonly session: (typeof SESSIONS)[number];
-  /** The new release that is listed: the write's own, or one that another operator published since. */
+  /** The new release that is listed: the write's own, or, of a write into a draft, one that holds it; or another, or none. */
   readonly release: (typeof RELEASES)[number];
 }
 
@@ -51,7 +52,11 @@ type Says =
   | "take the session over"
   | "leave the other session"
   | "it was made"
-  | "it may have been made"
+  | "the draft shows whether it was made"
+  | "it may have been made before its session ended"
+  | "look at what was published"
+  | "it was made and published, if nobody else's was"
+  | "it was not made, or is not in what was published"
   | "it may still be made"
   | "it can no longer be made"
   | "its session has ended"
@@ -70,16 +75,45 @@ const over = ({ session }: World): boolean => session !== "the same";
 const known = (...texts: readonly string[]): readonly Sentence[] => texts.map((text) => ({ text, says: "nothing is known" }));
 const LEAVE: Sentence = { text: "Another session can be open there: this notice is no reason to take that one over.", says: "leave the other session", when: other };
 
-/** Of an edit (D481): whether it was made is read from the field that its session's draft holds. */
-const edited = (what: string, holds: string): readonly Sentence[] => [
-  { text: `Then read what its draft holds: ${holds}`, says: "it may have been made", when: same },
-  { text: `If that session is no longer open, it has ended, and this ${what} can no longer be made.`, says: "it can no longer be made", when: over },
+/** What is said of a write into a draft whose session has ended (D466, D481): that it may have been made before, and where that
+ * is seen. A release that holds what was sent is one that holds the write; one that does not tells three things alike. */
+const madeIn = (text: string): Sentence => ({ text, says: "it was made and published, if nobody else's was", when: (world) => over(world) && world.release === "its own" });
+const notIn = (text: string): Sentence => ({ text, says: "it was not made, or is not in what was published", when: (world) => over(world) && world.release !== "its own" });
+const ended = (what: string, look: string, made: string, not: string): readonly Sentence[] => [
+  { text: `If that session is no longer open, it has ended, and nothing more can go into its draft; but this ${what} may have been made before that.`, says: "it may have been made before its session ended", when: over },
+  { text: look, says: "look at what was published", when: over },
+  ...(what === "accept" ? [notIn(not), madeIn(made)] : [madeIn(made), notIn(not)]),
   LEAVE,
 ];
-const CONFIRMED = edited("confirmation", "it says there that you stated the field, and when, if this was made.");
-const REMOVED = edited("removal", "it holds no value for the field if this was made.");
+const ACCEPTED: readonly Sentence[] = [
+  { text: "Then read what the draft changes: the proposal is listed there if the draft holds it.", says: "the draft shows whether it was made", when: same },
+  ...ended(
+    "accept",
+    "Read the queue then.",
+    "If it no longer lists the proposal, that was accepted and published, or rejected, by you or by another operator: if it was accepted, the latest release (aibi show) says who stated what was proposed, and when.",
+    "If it still lists the proposal, this was not made, or the draft was discarded, or it was published without it.",
+  ),
+];
+const CONFIRMED: readonly Sentence[] = [
+  { text: "Then read what its draft holds: it says there that you stated the field, and when, if this was made.", says: "the draft shows whether it was made", when: same },
+  ...ended(
+    "confirmation",
+    "Look at the latest release then (aibi show).",
+    "If it says there that you stated the field, and at the time you sent this, it was made and published.",
+    "If it does not, this was not made, or the draft was discarded, or the field was changed after it.",
+  ),
+];
+const REMOVED: readonly Sentence[] = [
+  { text: "Then read what its draft holds: it holds no value for the field if this was made.", says: "the draft shows whether it was made", when: same },
+  ...ended(
+    "removal",
+    "Look at the latest release then (aibi show).",
+    "If it holds no value for the field, that was removed and published, by you or by another operator.",
+    "If it holds one, this was not made, or the draft was discarded, or the field was given a value after it.",
+  ),
+];
 const taken = (session: string, what: string): Sentence => ({ text: `If the session ${session} is still open there, take it over: once the server says that it is taken over, this ${what} can no longer be made.`, says: "take the session over", when: same });
-const STILL = [...known("Nothing is known of this."), { text: "Read the dataset again.", says: "read the dataset" }] as const;
+const STILL = [...known("Nothing is known of this: it may have been made, and if not, the request may still arrive and make it."), { text: "Read the dataset again.", says: "read the dataset" }] as const;
 
 /** What a page still unlocked says, which names the session by its number and a publish's release by its manifest. */
 const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
@@ -90,14 +124,7 @@ const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
     { text: "One opened under another name is another operator's: this notice is no reason to take it over.", says: "leave the other session", when: other },
     { text: "If none is shown under your name, the request may still arrive and open one.", says: "it may still be made", when: over },
   ],
-  accept: [
-    ...known("Nothing is known of this."),
-    { text: "Read the dataset again.", says: "read the dataset" },
-    { text: "If the session with the number below is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.", says: "take the session over", when: same },
-    { text: "Then read what the draft changes: the proposal is listed there if the draft holds it.", says: "it may have been made", when: same },
-    { text: "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.", says: "it can no longer be made", when: over },
-    LEAVE,
-  ],
+  accept: [...STILL, taken("with the number below", "accept"), ...ACCEPTED],
   confirm: [...STILL, taken("with the number below", "confirmation"), ...CONFIRMED],
   remove: [...STILL, taken("with the number below", "removal"), ...REMOVED],
   publish: [
@@ -128,7 +155,7 @@ const unlocked: Readonly<Record<Operation, readonly Sentence[]>> = {
 /** What is left after a lock, in fixed words: no number and no manifest, so that a new release cannot be told apart. */
 const locked: Readonly<Record<Operation, readonly Sentence[]>> = {
   open: unlocked.open.slice(2),
-  accept: [{ text: "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.", says: "take the session over", when: same }, ...unlocked.accept.slice(3)],
+  accept: [taken("you accepted it in", "accept"), ...ACCEPTED],
   confirm: [taken("you confirmed it in", "confirmation"), ...CONFIRMED],
   remove: [taken("you removed it in", "removal"), ...REMOVED],
   publish: [
@@ -147,9 +174,9 @@ const MADE_LATE = "it may have been made, and if not, the request may still arri
 /** What the two states of nothing known begin with after a lock. */
 const BEGINS: Readonly<Record<Operation, Readonly<Record<"interrupted" | "unknown", string>>>> = {
   open: { interrupted: "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again." },
-  accept: { interrupted: "An accept of a proposal was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again." },
-  confirm: { interrupted: "A confirmation of a field was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a confirmation of a field sent before this page locked: after unlocking, read the dataset again." },
-  remove: { interrupted: "A removal of a field was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a removal of a field sent before this page locked: after unlocking, read the dataset again." },
+  accept: { interrupted: `An accept of a proposal was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of an accept of a proposal sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
+  confirm: { interrupted: `A confirmation of a field was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a confirmation of a field sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
+  remove: { interrupted: `A removal of a field was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a removal of a field sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   publish: { interrupted: `A publish of a draft was being sent when this page locked. Nothing is known of it: ${MADE_LATE} ${READ}`, unknown: `Nothing is known of a publish of a draft sent before this page locked: ${MADE_LATE} ${READ}` },
   take_over: { interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again." },
   discard: { interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again." },
@@ -180,7 +207,9 @@ const done: Readonly<Record<"open" | "accept" | "confirm" | "remove" | "take_ove
 };
 
 const ENDS: readonly Operation[] = ["publish", "discard"];
-const CHANGES: readonly Operation[] = ["accept", "confirm", "remove"];
+const CHANGES = ["accept", "confirm", "remove"] as const satisfies readonly Operation[];
+/** Those that a release can hold: a publish is one, and what went into a draft is in the one that another publishes of it. */
+const PUBLISHES: readonly Operation[] = ["publish", ...CHANGES];
 
 /** Whether the server lets this order be: a publish and a discard end their session, an operation holds the dataset while it
  * runs, one opening goes before the session it opens, and a release of the session's own needs the publish. */
@@ -188,7 +217,10 @@ function possible(operation: Operation, { event, session, release }: World): boo
   if (event === "running" && (release !== "none" || session !== (operation === "open" ? "none" : "the same"))) {
     return false;
   }
-  if ((release === "its own") !== (operation === "publish" && event === "made")) {
+  if (release === "its own" && (event !== "made" || !PUBLISHES.includes(operation))) {
+    return false;
+  }
+  if (operation === "publish" && event === "made" && release !== "its own") {
     // Another operator can have published besides; then its own is still listed, and is what is looked for.
     return false;
   }
@@ -219,13 +251,19 @@ function right(says: Says, operation: Operation, world: World): boolean {
     case "it was made":
       return world.event === "made";
     case "it can no longer be made":
-      // Of an accept, whether it was made is another question, which the queue answers; of an edit too, which nothing
-      // does once its session has ended but what was published.
-      return !arrives(operation, world) && (CHANGES.includes(operation) || world.event !== "made");
+      return !arrives(operation, world) && world.event !== "made";
     case "its session has ended":
       return world.session !== "the same";
-    case "it may have been made":
-      return mayBe(operation, world, ({ event }) => event === "made");
+    case "the draft shows whether it was made":
+      return world.session === "the same" && mayBe(operation, world, ({ event }) => event === "made");
+    case "it may have been made before its session ended":
+      return world.session !== "the same" && mayBe(operation, world, ({ event }) => event === "made");
+    case "it was made and published, if nobody else's was":
+      return world.event === "made" && world.release === "its own";
+    case "it was not made, or is not in what was published":
+      return world.release !== "its own";
+    case "look at what was published":
+      return world.session !== "the same";
     case "it may still be made":
       return mayBe(operation, world, (one) => arrives(operation, one));
     // What is said of every order, before the person has looked.
@@ -238,7 +276,7 @@ function right(says: Says, operation: Operation, world: World): boolean {
 
 /** What an order can end in: the write was made, can still be made, or can no longer be, as it can't once its session has ended
  * or, as the notice says with it, once that is taken over. */
-const ENDINGS: readonly Says[] = ["it was made", "it may still be made", "it can no longer be made", "its session has ended", "take the session over"];
+const ENDINGS: readonly Says[] = ["it was made", "it may still be made", "it can no longer be made", "its session has ended", "take the session over", "it was made and published, if nobody else's was", "it was not made, or is not in what was published"];
 
 const OPERATIONS = Object.keys(unlocked) as Operation[];
 const joined = (sentences: readonly Sentence[]): string => sentences.map(({ text }) => text).join(" ");
@@ -293,6 +331,82 @@ describe("what to do about a write of which nothing is known", () => {
     for (const text of [TOLD.publish.unknown, LOCKED.publish.interrupted, LOCKED.publish.unknown]) {
       expect(text.indexOf("look at its releases first")).toBeGreaterThan(0);
       expect(text.indexOf("look at its releases first")).toBeLessThan(text.indexOf("take that one over"));
+    }
+  });
+});
+
+/** What a write into a draft came to, and its session with it: every order, by name, that the server lets be. While it runs it
+ * holds the dataset, so its session is open. */
+const FATES = {
+  "made; its session is open": { event: "made", session: "the same", release: "none" },
+  "made; ended by a publish": { event: "made", session: "none", release: "its own" },
+  "made; ended by a discard": { event: "made", session: "none", release: "none" },
+  "made; published, and another's session is open": { event: "made", session: "another's", release: "its own" },
+  "made; discarded, and another's session is open": { event: "made", session: "another's", release: "none" },
+  "not made; its session is open": { event: "not arrived", session: "the same", release: "none" },
+  "not made; ended by a publish": { event: "not arrived", session: "none", release: "another's" },
+  "not made; ended by a discard": { event: "not arrived", session: "none", release: "none" },
+  "not made; published, and another's session is open": { event: "not arrived", session: "another's", release: "another's" },
+  "not made; discarded, and another's session is open": { event: "not arrived", session: "another's", release: "none" },
+  "still running; its session is open": { event: "running", session: "the same", release: "none" },
+} as const satisfies Readonly<Record<string, World>>;
+
+/** What a person has to be told in each, in this order, once they looked: written by hand, one by one, and never taken from the
+ * sentences. In the first five it was made, and nothing there may let them believe that it was not; where the draft was
+ * published they are to find it in the release, and where it was discarded nothing of it is left to find, so that they cannot
+ * tell it from one that was not made, and are told both. */
+const TOLD_OF: Readonly<Record<keyof typeof FATES, readonly Says[]>> = {
+  "made; its session is open": ["take the session over", "the draft shows whether it was made"],
+  "made; ended by a publish": ["it may have been made before its session ended", "look at what was published", "it was made and published, if nobody else's was"],
+  "made; ended by a discard": ["it may have been made before its session ended", "look at what was published", "it was not made, or is not in what was published"],
+  "made; published, and another's session is open": ["it may have been made before its session ended", "look at what was published", "it was made and published, if nobody else's was", "leave the other session"],
+  "made; discarded, and another's session is open": ["it may have been made before its session ended", "look at what was published", "it was not made, or is not in what was published", "leave the other session"],
+  "not made; its session is open": ["take the session over", "the draft shows whether it was made"],
+  "not made; ended by a publish": ["it may have been made before its session ended", "look at what was published", "it was not made, or is not in what was published"],
+  "not made; ended by a discard": ["it may have been made before its session ended", "look at what was published", "it was not made, or is not in what was published"],
+  "not made; published, and another's session is open": ["it may have been made before its session ended", "look at what was published", "it was not made, or is not in what was published", "leave the other session"],
+  "not made; discarded, and another's session is open": ["it may have been made before its session ended", "look at what was published", "it was not made, or is not in what was published", "leave the other session"],
+  "still running; its session is open": ["take the session over", "the draft shows whether it was made"],
+};
+
+/** The orders in which a notice tells a person anything else than what is written by hand for it. */
+const misleads = (notice: readonly Sentence[]): readonly string[] =>
+  Object.entries(FATES).flatMap(([name, world]) => {
+    const spoken = notice.filter(({ when }) => when?.(world) === true).map(({ says }) => says);
+    return JSON.stringify(spoken) === JSON.stringify(TOLD_OF[name as keyof typeof FATES]) ? [] : [name];
+  });
+
+/** What the notices of the three ended in before: of a write that was made and published too. */
+const BEFORE: Readonly<Record<(typeof CHANGES)[number], string>> = {
+  accept: "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.",
+  confirm: "If that session is no longer open, it has ended, and this confirmation can no longer be made.",
+  remove: "If that session is no longer open, it has ended, and this removal can no longer be made.",
+};
+
+describe("a write into a draft of which nothing is known, and what became of its session (D466, D481)", () => {
+  it("every order is among those that are gone through above, and none is left out but by what another's release is", () => {
+    const seen = ({ event, session, release }: World): string => `${event}, ${session}, ${release === "its own" ? "in a release" : "in none"}`;
+    for (const operation of CHANGES) {
+      expect([...new Set(worlds(operation).map(seen))].sort()).toEqual([...new Set(Object.values(FATES).map(seen))].sort());
+    }
+  });
+
+  it("in each, a person is told what is written by hand for it, before a lock and after one", () => {
+    for (const operation of CHANGES) {
+      for (const notice of [unlocked[operation], locked[operation]]) {
+        expect(misleads(notice), operation).toEqual([]);
+      }
+    }
+  });
+
+  it("the words that let a person believe that one that was made was not are found wrong, in both ways", () => {
+    for (const operation of CHANGES) {
+      for (const notice of [unlocked[operation], locked[operation]]) {
+        const old = [...notice.filter(({ when }) => when !== over && when?.(FATES["made; ended by a publish"]) !== true && when?.(FATES["made; ended by a discard"]) !== true), { text: BEFORE[operation], says: "it can no longer be made", when: over } as const];
+        expect(misleads(old)).toEqual(Object.keys(FATES).filter((name) => !name.endsWith("its session is open")));
+        expect(wrong(operation, old).filter((at) => at.includes(": made"))).toEqual(expect.arrayContaining([`${operation}: made, session none, release its own: it can no longer be made`]));
+        expect([TOLD[operation].unknown, LOCKED[operation].interrupted, LOCKED[operation].unknown].filter((text) => text.includes(BEFORE[operation]))).toEqual([]);
+      }
     }
   });
 });

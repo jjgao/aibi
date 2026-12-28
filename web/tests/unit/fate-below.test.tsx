@@ -5,13 +5,14 @@
  * `publish.test.tsx`'s and `writes.test.ts`'s to hold.
  *
  * Mutants: the session's number left off a take-over that was refused, or not made, or off any write of which nothing is
- * known; the manifest left off a publish of which nothing is known; a notice that says "below" of something else.
+ * known; the manifest left off a publish of which nothing is known; a notice that says "below" of something else; the field or
+ * the descriptor of an edit cut in its notice's heading.
  */
 import { describe, expect, it, vi } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import type { About, Fate, FateState } from "../../src/api/writes";
-import { EARLY, Fates, TOLD, WITHDRAWN, WORDS } from "../../src/operator/Fate";
+import { EARLY, Fates, TITLES, TOLD, WITHDRAWN, WORDS } from "../../src/operator/Fate";
 import { TOLD as LOCKED } from "../../src/operator/LockedFate";
 import { bare, boxed, OPEN, proposal, queueJson, said, STATE } from "./operator-support";
 import { render } from "./render";
@@ -69,6 +70,20 @@ const POINTS: readonly (readonly [words: string, shown: string])[] = [
   ["the session with the number below", NUMBER],
   ["with the manifest below", RELEASE],
 ];
+
+describe("what a notice is of", () => {
+  it("an edit's names the descriptor and the field whole, however long, whatever became of it (D481)", async () => {
+    const [descriptor, pointer] = [`trees.${"d".repeat(3_000)}e`, `/extensions/onco/${"p".repeat(3_000)}q`];
+    for (const operation of ["confirm", "remove"] as const) {
+      for (const state of STATES) {
+        LIVE.fates = [{ operation, session: session.session, descriptor: boxText(descriptor), pointer: boxText(pointer), id: 1, dataset: boxText("orchard"), state }];
+        const shown = await render(<Fates onAgain={() => undefined} />);
+        expect(bare(shown.container.querySelector("legend")?.textContent ?? ""), `${operation}, ${state.kind}`).toBe(bare(`${TITLES[operation]} ${pointer} of ${descriptor} of the dataset orchard`));
+        shown.unmount();
+      }
+    }
+  });
+});
 
 describe("what a notice says is below", () => {
   it("R89: every notice that says so shows it, of every write and every state", async () => {

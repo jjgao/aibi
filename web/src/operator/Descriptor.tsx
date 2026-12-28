@@ -27,7 +27,7 @@ import { KINDS, WORDS as SHARED } from "./Proposals";
 import { Way, Whole } from "./Ways";
 
 /** What is said beside the server's refusal of a descriptor that the draft does not hold: fixed. */
-export const GONE = "The draft holds no such descriptor: it was removed in this session, or it is only in the release.";
+export const GONE = "The draft holds no such descriptor. It may have been removed in this session, be only in the release, or be in neither: a proposal of a new descriptor adds it only once it is accepted.";
 
 /** The fixed words. */
 export const WORDS = {

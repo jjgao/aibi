@@ -4,8 +4,13 @@
   "name-replaced": "Somebody stated this value already. Their name is replaced by the one below.",
   "evidence-dropped": "The evidence it has now is not kept: a confirmation from this page gives none.",
   "settles": "This descriptor then counts as settled by one field more. Analyses may no longer say that they rest on something unconfirmed.",
-  "maps": "The catalogue uses a confirmed mapping alone: once the draft is published, it uses this one.",
-  "import-replaces": "A re-import whose source gives another value here may replace this one, and its confirmation with it. A dataset's label comes from the name of its file, unless the import gives another.",
+  "maps": "The catalogue finds the dataset by a mapping's concept only once the mapping is confirmed and published. A pack can refuse a question, or answer it otherwise, until the mapping is confirmed: of the draft, it may then answer as soon as this is made.",
+  "import-replaces": "A re-import publishes what it makes at once. If its source gives another value here, that may replace this one; if it gives none, this one may be removed. The confirmation then goes too.",
+  "import-label": "A dataset's label comes from the name of its file, unless the import gives another.",
+  "import-keeps": "A re-import does not replace this value, whatever its source gives. It can end with a table or a column that is no longer in the source.",
+  "import-withholds": "A re-import does not end a withhold_under_k that is true, whatever its source gives. Another value than true may be replaced by the source's, and the confirmation then goes too.",
+  "import-returns": "What an import gave here stays out only as long as every re-import gives the same. One that gives another value puts that in, confirmed by nobody, and publishes it at once.",
+  "import-gives": "No import gave this value, so nothing keeps the field out later: a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at once.",
   "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
   "offered": "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field."
 }

@@ -236,17 +236,25 @@ const MUST = {
     accept: {
       interrupted: [
         "An accept of a proposal was being sent when this page locked.",
-        "Nothing is known of it: after unlocking, read the dataset again.",
+        "Nothing is known of it: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
         "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.",
         "Then read what the draft changes: the proposal is listed there if the draft holds it.",
-        "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this accept may have been made before that.",
+        "Read the queue then.",
+        "If it still lists the proposal, this was not made, or the draft was discarded, or it was published without it.",
+        "If it no longer lists the proposal, that was accepted and published, or rejected, by you or by another operator: if it was accepted, the latest release (aibi show) says who stated what was proposed, and when.",
         "Another session can be open there: this notice is no reason to take that one over.",
       ],
       unknown: [
-        "Nothing is known of an accept of a proposal sent before this page locked: after unlocking, read the dataset again.",
+        "Nothing is known of an accept of a proposal sent before this page locked: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
         "If the session you accepted it in is still open there, take it over: once the server says that it is taken over, this accept can no longer be made.",
         "Then read what the draft changes: the proposal is listed there if the draft holds it.",
-        "If that session is no longer open, it has ended, and this accept can no longer be made: the queue says whether the proposal is still open.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this accept may have been made before that.",
+        "Read the queue then.",
+        "If it still lists the proposal, this was not made, or the draft was discarded, or it was published without it.",
+        "If it no longer lists the proposal, that was accepted and published, or rejected, by you or by another operator: if it was accepted, the latest release (aibi show) says who stated what was proposed, and when.",
         "Another session can be open there: this notice is no reason to take that one over.",
       ],
       done: [
@@ -257,6 +265,72 @@ const MUST = {
       gone: ["The server refused an accept of a proposal sent before this page locked, so it was not made: the session, its draft or the proposal was no longer as this page showed it, or no session was open."],
       "not-made": ["An accept of a proposal was not made: the server refused this page's request before it did anything."],
       unsent: ["An accept of a proposal was not sent: this page locked first."],
+    },
+    confirm: {
+      interrupted: [
+        "A confirmation of a field was being sent when this page locked.",
+        "Nothing is known of it: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the session you confirmed it in is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made.",
+        "Then read what its draft holds: it says there that you stated the field, and when, if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that.",
+        "Look at the latest release then (aibi show).",
+        "If it says there that you stated the field, and at the time you sent this, it was made and published.",
+        "If it does not, this was not made, or the draft was discarded, or the field was changed after it.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of a confirmation of a field sent before this page locked: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the session you confirmed it in is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made.",
+        "Then read what its draft holds: it says there that you stated the field, and when, if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that.",
+        "Look at the latest release then (aibi show).",
+        "If it says there that you stated the field, and at the time you sent this, it was made and published.",
+        "If it does not, this was not made, or the draft was discarded, or the field was changed after it.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      done: [
+        "A confirmation of a field sent before this page locked was made: it went into the draft.",
+        "The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+      ],
+      refused: ["The server refused a confirmation of a field sent before this page locked, so it was not made and the draft was left as it was."],
+      gone: ["The server refused a confirmation of a field sent before this page locked, so it was not made: the session or its draft was no longer the one this page showed, or no session was open."],
+      "not-made": ["A confirmation of a field was not made: the server refused this page's request before it did anything."],
+      unsent: ["A confirmation of a field was not sent: this page locked first."],
+    },
+    remove: {
+      interrupted: [
+        "A removal of a field was being sent when this page locked.",
+        "Nothing is known of it: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the session you removed it in is still open there, take it over: once the server says that it is taken over, this removal can no longer be made.",
+        "Then read what its draft holds: it holds no value for the field if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that.",
+        "Look at the latest release then (aibi show).",
+        "If it holds no value for the field, that was removed and published, by you or by another operator.",
+        "If it holds one, this was not made, or the draft was discarded, or the field was given a value after it.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of a removal of a field sent before this page locked: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the session you removed it in is still open there, take it over: once the server says that it is taken over, this removal can no longer be made.",
+        "Then read what its draft holds: it holds no value for the field if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that.",
+        "Look at the latest release then (aibi show).",
+        "If it holds no value for the field, that was removed and published, by you or by another operator.",
+        "If it holds one, this was not made, or the draft was discarded, or the field was given a value after it.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      done: [
+        "A removal of a field sent before this page locked was made: it went into the draft.",
+        "The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+      ],
+      refused: ["The server refused a removal of a field sent before this page locked, so it was not made and the draft was left as it was."],
+      gone: ["The server refused a removal of a field sent before this page locked, so it was not made: the session or its draft was no longer the one this page showed, or no session was open."],
+      "not-made": ["A removal of a field was not made: the server refused this page's request before it did anything."],
+      unsent: ["A removal of a field was not sent: this page locked first."],
     },
   },
   /**
@@ -303,6 +377,87 @@ const MUST = {
         "If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made.",
         "If the server says that the dataset is busy, the publish may be running: read the dataset again.",
         "If there is neither that release nor that session, the publish was not made, and can no longer be.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+    },
+    // And those of an edit of a field (D481).
+    confirm: {
+      out: [
+        "The confirmation is being sent.",
+        "Nothing is known of it yet.",
+      ],
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this confirmation yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the confirmation then, and the dataset has to be read again after unlocking.",
+      ],
+      done: [
+        "The draft holds the field as confirmed now.",
+        "What is published does not change before the session is published.",
+      ],
+      refused: [
+        "The server refused this confirmation, so it was not made and the draft is as it was.",
+        "This page still holds the session.",
+        "To try again, read the descriptor again and confirm the field from there.",
+      ],
+      gone: [
+        "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open.",
+        "This page no longer holds the session.",
+        "Read the dataset again.",
+      ],
+      "not-made": [
+        "The confirmation was not made: the server refused this page's request before it did anything.",
+        "To try again, read the descriptor again and confirm the field from there.",
+      ],
+      unknown: [
+        "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it.",
+        "Read the dataset again.",
+        "If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made.",
+        "Then read what its draft holds: it says there that you stated the field, and when, if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that.",
+        "Look at the latest release then (aibi show).",
+        "If it says there that you stated the field, and at the time you sent this, it was made and published.",
+        "If it does not, this was not made, or the draft was discarded, or the field was changed after it.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+    },
+    remove: {
+      out: [
+        "The removal is being sent.",
+        "Nothing is known of it yet.",
+      ],
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this removal yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the removal then, and the dataset has to be read again after unlocking.",
+      ],
+      done: [
+        "The draft no longer holds the field.",
+        "What is published does not change before the session is published.",
+      ],
+      refused: [
+        "The server refused this removal, so it was not made and the draft is as it was.",
+        "This page still holds the session.",
+        "To try again, read the descriptor again and remove the field from there.",
+      ],
+      gone: [
+        "The server refused this removal, so it was not made: the session or its draft is no longer the one this page showed, or no session is open.",
+        "This page no longer holds the session.",
+        "Read the dataset again.",
+      ],
+      "not-made": [
+        "The removal was not made: the server refused this page's request before it did anything.",
+        "To try again, read the descriptor again and remove the field from there.",
+      ],
+      unknown: [
+        "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it.",
+        "Read the dataset again.",
+        "If the session with the number below is still open there, take it over: once the server says that it is taken over, this removal can no longer be made.",
+        "Then read what its draft holds: it holds no value for the field if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that.",
+        "Look at the latest release then (aibi show).",
+        "If it holds no value for the field, that was removed and published, by you or by another operator.",
+        "If it holds one, this was not made, or the draft was discarded, or the field was given a value after it.",
         "Another session can be open there: this notice is no reason to take that one over.",
       ],
     },
@@ -378,7 +533,7 @@ describe("what is said of each write of a session", () => {
     for (const [effect, sentences] of Object.entries(MUST.effects)) {
       expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
     }
-    for (const operation of ["take_over", "discard", "open", "accept", "publish"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "publish"] as const) {
       expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
@@ -387,7 +542,7 @@ describe("what is said of each write of a session", () => {
   });
 
   it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
-    for (const operation of ["take_over", "discard", "open", "accept", "publish"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "publish"] as const) {
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
         expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }

@@ -161,6 +161,23 @@ describe("the curation queue", () => {
     }
   });
 
+  it("says of a proposal of a whole descriptor that there may be none until it is accepted, and of no other; and names the descriptor whole on the way to it (D481)", async () => {
+    const adds = "This proposal is of a whole descriptor. If there is none with this id yet, the draft holds it only once the proposal is accepted.";
+    const id = `trees.${"d".repeat(3_000)}e`;
+    const beside = boxed("dataset_state", STATE);
+    for (const [over, wanted] of [
+      [{ pointer: "", value: { id } }, true],
+      [{ pointer: "", value: null, remove: true }, false],
+      [{ pointer: "", value: { id }, accepted_in_draft: true }, false],
+      [{ pointer: "/definition" }, false],
+    ] as const) {
+      const page = await render(<Queue onDescriptor={() => undefined} answer={boxed("queue", queueJson({ proposals: [proposal({ descriptor: id, ...over })] }))} asOf={false} beside={beside} onAccept={() => undefined} />);
+      expect(said(page.container).includes(bare(adds)), JSON.stringify(over).slice(0, 60)).toBe(wanted);
+      expect([...page.container.querySelectorAll("button")].map((button) => bare(button.textContent))).toContain(bare(`Open ${id} in the draft`));
+      page.unmount();
+    }
+  });
+
   it("shows a proposal of the value the release holds in both places, and says that this can be", async () => {
     const { page, section } = await shown(queueJson({ fields: [field()], proposals: [proposal()] }));
     expect(said(section("fields"))).toContain(bare('Value: "Places"'));

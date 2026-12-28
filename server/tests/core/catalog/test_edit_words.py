@@ -6,14 +6,15 @@ which ``edits.test.tsx`` holds the page word for word. Those on what is hidden b
 by ``test_disclosure_words.py``, and what a removal is offered of (``offered``) by
 ``test_removable_fields.py``. This file holds the others: each is, whole, the claims of ``CLAIMS``,
 and each claim is met on a store, with what is so before the edit or without it beside what is so
-after it, so that a sentence turned round fails.
+after it, so that a sentence turned round fails. What each sentence on a re-import says of every
+field that it stands at is held by ``test_edit_imports.py``.
 """
 
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 import pytest
 from pydantic import TypeAdapter
@@ -26,9 +27,12 @@ from aibi.core.importers.files import FileImporter
 from aibi.core.importers.run import reimport_dataset
 from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
+from aibi.core.schema.document import Clause
 from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.operator import DraftSide
-from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry
+from aibi.core.schema.output import text
+from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry, Refused
+from aibi.core.schema.refusals import Refusal
 from aibi.core.store import sessions
 from aibi.core.store.changes import draft_descriptor
 
@@ -45,8 +49,8 @@ class Guessing:
     """The core's file importer, which besides proposes a definition of every column and a mapping
     of the trees, with evidence."""
 
-    def __init__(self, definition: str) -> None:
-        self.definition = definition
+    def __init__(self, definition: str | None, withheld: bool | None) -> None:
+        self.definition, self.withheld = definition, withheld
 
     def import_source(self, source: Any, options: Any) -> Any:
         result = FileImporter().import_source(source, options)
@@ -55,23 +59,58 @@ class Guessing:
     def written(self, descriptor: Descriptor) -> Descriptor:
         given: Json = descriptor.model_dump(mode="json")
         entry = {**given["curation"]["/label"], "status": "proposed", "evidence": "A guess."}
-        if given["kind"] == "column":
+        if given["kind"] == "column" and self.definition is not None:
             given["definition"] = self.definition
             given["curation"]["/definition"] = {**entry, "inferred": self.definition}
         if given["id"] == "trees":
             given["fields"]["maps_to"] = MAPPING
             given["curation"]["/fields/maps_to"] = {**entry, "inferred": MAPPING}
+            if self.withheld is not None:
+                given["fields"]["withhold_under_k"] = self.withheld
+                withheld = {**entry, "inferred": self.withheld}
+                given["curation"]["/fields/withhold_under_k"] = withheld
         return TypeAdapter[Descriptor](Descriptor).validate_python(given)
 
 
 MAPPING = {"concept": "core:person", "transform": None}
 
 
-def guessing(definition: str = GUESSED) -> PackRegistry:
+class People:
+    """A leaf of the trees that are people by a mapping: over one that nobody confirmed it refuses,
+    or takes every tree for one."""
+
+    schema: ClassVar[Json] = {"type": "object", "properties": {}}
+
+    def __init__(self, *, refuses: bool) -> None:
+        self.refuses = refuses
+
+    def compile(self, leaf: Any, release: Any, pack_version: str) -> list[Any]:
+        entry = release.descriptors["trees"].curation.get("/fields/maps_to")
+        confirmed = entry is not None and entry.status == "asserted"
+        if not confirmed and self.refuses:
+            raise Refused(
+                [Refusal(code="guessing.UNCONFIRMED", path="", message=[text("Not confirmed")])]
+            )
+        kinds = ["apple"] if confirmed else ["apple", "pear", "plum"]
+        apples = {"kind": "value", "column": "trees.variety", "values": kinds}
+        return [TypeAdapter[Any](Clause).validate_python(apples)]
+
+    def summary(self, leaf: Any) -> list[Any]:
+        return [text("people")]
+
+
+def guessing(definition: str | None = GUESSED, withheld: bool | None = None) -> PackRegistry:
     manifest = PackManifest(
         id="guessing", version="1.0.0", results_version=1, requires_core=">=0.0.1"
     )
-    pack = Pack(manifest=manifest, importer=cast(Any, Guessing(definition)))
+    pack = Pack(
+        manifest=manifest,
+        importer=cast(Any, Guessing(definition, withheld)),
+        leaf_kinds=cast(
+            Any,
+            {"guessing.strict": People(refuses=True), "guessing.loose": People(refuses=False)},
+        ),
+    )
     return PackRegistry([pack], core_version=aibi.__version__)
 
 
@@ -230,7 +269,7 @@ def no_longer_unconfirmed(scene: Scene) -> None:
         sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
 
 
-def mapping(scene: Scene) -> None:
+def found_by_mapping(scene: Scene) -> None:
     """A mapping that nobody confirmed finds nothing; confirmed in a draft, nothing yet; published,
     the dataset."""
     assert not scene.finds(concepts=["core:person"])
@@ -241,20 +280,139 @@ def mapping(scene: Scene) -> None:
     assert scene.finds(concepts=["core:person"])
 
 
+def answered_by_mapping(scene: Scene) -> None:
+    """A pack that refuses a question of a table whose mapping nobody confirmed, and one that
+    counts otherwise: of the draft, each answers by the mapping as soon as it is confirmed there;
+    of the release, only once it is published."""
+
+    def people(release: str, kind: str) -> Any:
+        document = {
+            "aibi": "1",
+            "dataset": "orchard@draft" if release == "draft" else "orchard",
+            "unit": "trees",
+            "cohorts": {"c": {"all": [{"kind": kind}]}},
+        }
+        catalog = catalog_of(scene.world, registry=scene.registry)
+        found = answer(catalog, "count_cohort", {"document": document})
+        if isinstance(found, list):
+            return [one.code for one in found]
+        [named] = cast(Any, found).counts
+        return named.count.size.numerator
+
+    strict, loose = "guessing.strict", "guessing.loose"
+    scene.open()
+    unsure = (["guessing.UNCONFIRMED"], people("latest", loose))
+    for release in ("draft", "latest"):
+        assert (people(release, strict), people(release, loose)) == unsure
+    scene.change(confirm("trees", "/fields/maps_to"))
+    sure = (people("draft", strict), people("draft", loose))
+    assert sure[0] == sure[1] != unsure[1]
+    assert (people("latest", strict), people("latest", loose)) == unsure
+    scene.publish()
+    assert (people("latest", strict), people("latest", loose)) == sure
+
+
+def imported_again(scene: Scene, rows: int, definition: str | None) -> Any:
+    """The variety's definition in the release that a re-import published, and its entry's status,
+    where the importer gives this one now."""
+    scene.registry = guessing(definition)
+    scene.reimport(orchard_files(rows))
+    found = scene.asked("describe_column", {"dataset": "orchard", "column": VARIETY})
+    descriptor = found["descriptor"]
+    entry = descriptor["curation"].get("/definition")
+    return descriptor.get("definition"), None if entry is None else entry["status"]
+
+
+def published_at_once(scene: Scene) -> None:
+    scene.curate(confirm(VARIETY, "/definition"))
+    assert imported_again(scene, 25, "Otherwords") == ("Otherwords", "proposed")
+
+
 def replaced(scene: Scene) -> None:
     """A confirmed value and its confirmation stay where the source gives the same, and are gone
     where it gives another."""
     scene.curate(confirm(VARIETY, "/definition"))
-    for rows, definition, kept in ((25, GUESSED, True), (26, "Otherwords", False)):
-        scene.registry = guessing(definition)
-        scene.reimport(orchard_files(rows))
-        scene.open()
-        held = scene.held(VARIETY, "/definition")
-        assert held is not None
-        assert held.entry is not None
-        assert (held.entry.status == "asserted") is kept, definition
-        assert definition in held.model_dump_json()
-        sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+    assert imported_again(scene, 25, GUESSED) == (GUESSED, "asserted")
+    assert imported_again(scene, 26, "Otherwords") == ("Otherwords", "proposed")
+
+
+def ended(scene: Scene) -> None:
+    scene.curate(confirm(VARIETY, "/definition"))
+    assert imported_again(scene, 25, None) == (None, None)
+
+
+def stays(scene: Scene) -> None:
+    """What no import gave, over a source that gives none, and then one."""
+    scene.registry = guessing(None)
+    scene.reimport(orchard_files(25))
+    scene.curate(STATED)
+    scene.curate(confirm(VARIETY, "/definition"), by=BO)
+    assert imported_again(scene, 26, None) == ("Statedwords", "asserted")
+    assert imported_again(scene, 27, "Otherwords") == ("Statedwords", "asserted")
+
+
+def goes_with_its_column(scene: Scene) -> None:
+    stays(scene)
+    files = orchard_files(28)
+    header, *rows = files["trees.csv"].decode().splitlines()
+    at = header.split(",").index("variety")
+    without = [",".join(v for n, v in enumerate(row.split(",")) if n != at) for row in rows]
+    names = ",".join(name for name in header.split(",") if name != "variety")
+    scene.registry = guessing(None)
+    scene.reimport({**files, "trees.csv": "\n".join([names, *without, ""]).encode()})
+    manifest = scene.store.resolve("orchard").manifest
+    assert VARIETY not in {one.id for one in scene.store.descriptors(manifest)}
+
+
+def withheld(scene: Scene, first: bool, then: bool | None, rows: int) -> tuple[Any, str]:
+    """The trees' ``withhold_under_k`` confirmed as the importer gave it, and what a re-import that
+    gives another leaves of it."""
+    scene.registry = guessing(GUESSED, first)
+    scene.reimport(orchard_files(rows))
+    scene.curate(confirm("trees", "/fields/withhold_under_k"))
+    scene.registry = guessing(GUESSED, then)
+    scene.reimport(orchard_files(rows + 1))
+    manifest = scene.store.resolve("orchard").manifest
+    [trees] = [one for one in scene.store.descriptors(manifest) if one.id == "trees"]
+    fields: Any = trees.model_dump(mode="json")["fields"]
+    return fields.get("withhold_under_k"), trees.curation["/fields/withhold_under_k"].status
+
+
+def stays_withheld(scene: Scene) -> None:
+    assert withheld(scene, True, False, 25) == (True, "asserted")
+
+
+def stays_withheld_without_one(scene: Scene) -> None:
+    assert withheld(scene, True, None, 25) == (True, "asserted")
+    stays_withheld(scene)
+
+
+def is_withheld(scene: Scene) -> None:
+    assert withheld(scene, False, True, 25) == (True, "proposed")
+
+
+def kept_out(scene: Scene) -> None:
+    """The removed value stays out while each import gives it, comes back where one gave none in
+    between, and another one comes at once."""
+    scene.curate(remove(VARIETY, "/definition"))
+    assert imported_again(scene, 25, GUESSED) == (None, None)
+    assert imported_again(scene, 26, None) == (None, None)
+    assert imported_again(scene, 27, GUESSED) == (GUESSED, "proposed")
+
+
+def put_in(scene: Scene) -> None:
+    scene.curate(remove(VARIETY, "/definition"))
+    assert imported_again(scene, 25, "Otherwords") == ("Otherwords", "proposed")
+
+
+def not_kept_out(scene: Scene) -> None:
+    """A value that no import gave, removed: the first that one gives stands, be it the same."""
+    scene.registry = guessing(None)
+    scene.reimport(orchard_files(25))
+    scene.curate(STATED)
+    scene.curate(remove(VARIETY, "/definition"))
+    assert imported_again(scene, 26, None) == (None, None)
+    assert imported_again(scene, 27, "Statedwords") == ("Statedwords", "proposed")
 
 
 def named_by_file(scene: Scene) -> None:
@@ -312,15 +470,46 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         ),
     },
     "maps": {
-        "The catalogue uses a confirmed mapping alone: once the draft is published, it uses this "
-        "one.": mapping,
+        "The catalogue finds the dataset by a mapping's concept only once the mapping is "
+        "confirmed and published.": found_by_mapping,
+        "A pack can refuse a question, or answer it otherwise, until the mapping is "
+        "confirmed: of the draft, it may then answer as soon as this is made.": answered_by_mapping,
     },
     "import-replaces": {
-        "A re-import whose source gives another value here may replace this one, and its "
-        "confirmation with it.": replaced,
+        "A re-import publishes what it makes at once.": published_at_once,
+        "If its source gives another value here, that may replace this one;": replaced,
+        "if it gives none, this one may be removed.": ended,
+        "The confirmation then goes too.": replaced,
+    },
+    "import-label": {
         "A dataset's label comes from the name of its file, unless the import gives another.": (
             named_by_file
         ),
+    },
+    "import-keeps": {
+        "A re-import does not replace this value, whatever its source gives.": stays,
+        "It can end with a table or a column that is no longer in the source.": (
+            goes_with_its_column
+        ),
+    },
+    "import-withholds": {
+        "A re-import does not end a withhold_under_k that is true, whatever its source gives.": (
+            stays_withheld_without_one
+        ),
+        "Another value than true may be replaced by the source's, and the confirmation "
+        "then goes too.": is_withheld,
+    },
+    "import-returns": {
+        "What an import gave here stays out only as long as every re-import gives the same.": (
+            kept_out
+        ),
+        "One that gives another value puts that in, confirmed by nobody, and publishes it"
+        " at once.": put_in,
+    },
+    "import-gives": {
+        "No import gave this value, so nothing keeps the field out later: a re-import "
+        "whose source gives a value puts that in, confirmed by nobody, and publishes it "
+        "at once.": not_kept_out,
     },
     "search-loses": {
         "Once the draft is published, the catalogue's search no longer finds the dataset by this "

@@ -138,6 +138,9 @@ async function atEdit(page: Server, over: Partial<Answers> = {}, last = "Confirm
   return { shown, given };
 }
 
+/** What is said of a preview that was refused for good, word for word. */
+const NOT_OFFERED = "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on.";
+
 const DEFINITION = curated({ by: "operator:Bo" });
 const CONFIRMING = editPreviewOf({
   edits: [editJson("confirm", "trees", "/definition")],
@@ -265,6 +268,7 @@ describe("the place of an edit", () => {
     const previews = (): number => posts(page).filter((one) => one === "preview").length;
     const said_ = (): readonly boolean[] => [said(shown.container).includes(bare(REFUSED.busy)), said(shown.container).includes(bare(REFUSED.no))];
     expect([said_(), previews(), shown.container.textContent.includes("LIMIT_EXCEEDED")]).toEqual([[true, false], 1, true]);
+    expect(REFUSED.no).toBe(NOT_OFFERED);
     // The page waits for no time to pass, and asks nothing by itself.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "Date"] });
     try {

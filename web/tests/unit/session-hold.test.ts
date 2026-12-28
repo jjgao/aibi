@@ -32,7 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import { CONFIRM, editedJson, editOf, EDITS } from "./holds";
+import { CONFIRM, editedJson, editOf, EDITS, hold, stateOf } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -616,6 +616,30 @@ describe("while a write is out", () => {
     expect([await client.preview(second), asked]).toEqual([busy, 4]);
     waiting.at(-1)?.resolve(answer());
     expect((await out).kind).toBe("answer");
+  });
+
+  it("a session read before a write ended is read at the draft that the write left, and another session's at its own, whatever this page holds by then (D481)", async () => {
+    const client = createCurator();
+    const urls: string[] = [];
+    const second = { session: 4, base: BASE, draft: digest("d") };
+    server = (url) => {
+      urls.push(url);
+      return url.endsWith("/csrf") ? reply(200, { csrf: CSRF }) : url.endsWith("/change") ? reply(200, editedJson("orchard", digest("f"))) : reply(200, stateBody(null));
+    };
+    await client.unlock(TOKEN, "Ada");
+    const sessionOf = async (shown: typeof second): Promise<JsonOut> => ((await stateOf(client, "orchard", BASE, shown)) as { readonly session: JsonOut }).session;
+    const old = await sessionOf({ ...second, ...MINE });
+    // The other session ended, and this page holds the next one, whose draft a change of its own then moved on.
+    await hold(client, "orchard", second, handleOf(1));
+    const mine = await sessionOf(second);
+    expect(await client.change(await editOf(client, "orchard", second))).toMatchObject({ kind: "done" });
+    expect([client.behind(old), client.behind(mine)]).toEqual([true, true]);
+    for (const [node, draft] of [[old, MINE.draft], [mine, digest("f")]] as const) {
+      urls.length = 0;
+      await client.changes(node);
+      await client.descriptors(node, null);
+      expect(urls.map((url) => new URL(url, "http://page").searchParams.get("draft"))).toEqual([draft, draft]);
+    }
   });
 
   it("a session given by an opening is held at its release, and every reading of before it is behind", async () => {

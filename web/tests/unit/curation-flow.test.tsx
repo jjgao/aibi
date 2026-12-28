@@ -16,7 +16,7 @@ import { operator } from "../../src/api/operator";
 import { readDatasets } from "../../src/api/reads";
 import { DEADLINE_MS } from "../../src/catalogue/load";
 import { WORDS as HELD } from "../../src/operator/Descriptors";
-import { bare, brief, buttons, DATASETS, holding, never, opened, press, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief, buttons, DATASETS, holding, never, opened, press, refusal, reply, server, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
 import { acceptedJson, answers, digest, previewOf, proposalOf, queueOf, stateJson } from "./session-support";
 import { walksEveryPlace } from "./time";
 
@@ -129,6 +129,27 @@ describe("where the person goes", () => {
       await press(shown.container, "This dataset");
     }
     page.end();
+  });
+
+  it("a descriptor that the draft does not hold is said to be that, with every way that it can come to be, beside the server's own refusal; another refusal says nothing of it (D481)", async () => {
+    const gone = "The draft holds no such descriptor. It may have been removed in this session, be only in the release, or be in neither: a proposal of a new descriptor adds it only once it is accepted.";
+    for (const [status, code, wanted] of [
+      [404, "NOT_FOUND", true],
+      [409, "CONFLICT", false],
+    ] as const) {
+      const page = server();
+      page.answer = (url) => (url.startsWith(`${HOLDS}/`) ? reply(status, refusal(code)) : brief(url));
+      const shown = await opened();
+      await press(shown.container, "Open d");
+      await press(shown.container, "Queue");
+      const lead = [...shown.container.querySelectorAll("button")].find((button) => button.textContent.endsWith("in the draft"));
+      act(() => {
+        lead?.click();
+      });
+      await settle();
+      expect([shown.container.textContent.includes(gone), shown.container.textContent.includes(code)]).toEqual([wanted, true]);
+      page.end();
+    }
   });
 
   it("a queue leads to no draft where no session is open, or where it is not known that one is", async () => {

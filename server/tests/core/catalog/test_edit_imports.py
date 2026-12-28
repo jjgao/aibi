@@ -1,0 +1,422 @@
+"""What the browser says that a re-import does to a field that was confirmed or removed (D481), held
+to real re-imports.
+
+``web/tests/fixtures/import-words.json`` has, for each kind of descriptor whose fields the page
+edits and each field of it, which sentences the page shows of a confirmation and of a removal:
+where an import gave the field a value (``imported``) and where none did (``own``). The page's own
+test (``edit-writes.test.ts``) holds the page to it. Here each field is imported, set where no
+import gave it, confirmed or removed in a session, and published; then the dataset is imported
+again from a source that gives the same value, another or none, and what stands afterwards is held
+to ``AFTER``, which is written by hand from the sentences and from nothing that the server's code
+says. Every field of the three models is in the file, so one that is added to a model fails until
+somebody has said what becomes of it.
+
+A re-import that begins to keep what is set, or to ask for it, where it takes the source's value
+today, fails this: the sentence is then no longer true.
+"""
+
+import json
+from collections.abc import Mapping
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Literal, cast
+
+import pytest
+from pydantic import TypeAdapter
+from tests.core.catalog.test_edit_words import WORDS
+from tests.core.catalog.test_removable_fields import LISTED
+from tests.core.catalog.world import ADA, World
+
+import aibi
+from aibi.core.importers.confine import Confinement
+from aibi.core.importers.errors import ImportRefused
+from aibi.core.importers.files import FileImporter
+from aibi.core.importers.run import reimport_dataset
+from aibi.core.schema.curation import ChangeRequest
+from aibi.core.schema.descriptors import (
+    ColumnFields,
+    ConceptDescriptor,
+    DatasetFields,
+    Descriptor,
+    TableFields,
+)
+from aibi.core.schema.limits import ImportLimits
+from aibi.core.schema.operator import GivesUp
+from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry
+from aibi.core.store import sessions
+
+Json = dict[str, Any]
+MISSING: Any = object()
+Gives = Literal["the same", "another", "none"]
+Stands = Literal["the confirmed value", "the source's value", "nothing"]
+
+FIXTURE = Path(__file__).resolve().parents[4] / "web" / "tests" / "fixtures" / "import-words.json"
+SAID: Mapping[str, Mapping[str, Mapping[str, Mapping[str, list[str]]]]] = json.loads(
+    FIXTURE.read_text(encoding="utf-8")
+)
+MODELS = {"dataset": DatasetFields, "table": TableFields, "column": ColumnFields}
+
+AFTER: Mapping[str, Mapping[Gives, Stands]] = {
+    # "A re-import publishes what it makes at once. If its source gives another value here, that may
+    # replace this one; if it gives none, this one may be removed. The confirmation then goes too."
+    "import-replaces": {
+        "the same": "the confirmed value",
+        "another": "the source's value",
+        "none": "nothing",
+    },
+    # "A re-import does not replace this value, whatever its source gives."
+    "import-keeps": {
+        "the same": "the confirmed value",
+        "another": "the confirmed value",
+        "none": "the confirmed value",
+    },
+    # "A re-import does not end a withhold_under_k that is true, whatever its source gives."
+    "import-withholds": {
+        "the same": "the confirmed value",
+        "another": "the confirmed value",
+        "none": "the confirmed value",
+    },
+    # "What an import gave here stays out only as long as every re-import gives the same. One that
+    # gives another value puts that in, confirmed by nobody, and publishes it at once."
+    "import-returns": {"the same": "nothing", "another": "the source's value", "none": "nothing"},
+    # "No import gave this value, so nothing keeps the field out later: a re-import whose source
+    # gives a value puts that in, confirmed by nobody, and publishes it at once."
+    "import-gives": {
+        "the same": "the source's value",
+        "another": "the source's value",
+        "none": "nothing",
+    },
+}
+
+CODE = {"system": "NCIT", "code": "C1", "label": "A tree", "relation": "exact"}
+OTHER = {**CODE, "code": "C2"}
+PARSED = {
+    "format": "csv", "delimiter": ",", "quote": '"', "header_row": 0, "skip_rows": 0,
+    "encoding": "utf-8",
+}  # fmt: skip
+LISTS = "list<category>"
+SOURCE = {"kind": "file", "name": "trees.csv", "original_name": "trees.csv"}
+
+
+def words(*values: str) -> Json:
+    return {"values": [{"value": value} for value in values], "ordered": False}
+
+
+def maps(concept: str) -> Json:
+    return {"concept": concept, "transform": None}
+
+
+VALUES: Mapping[tuple[str, str], tuple[str, Any, Any]] = {
+    ("dataset", "/label"): ("dataset", "Orchardlabel", "Grovelabel"),
+    ("dataset", "/definition"): ("dataset", "One orchard", "One grove"),
+    ("dataset", "/fields/name"): ("dataset", "Orchardname", "Grovename"),
+    ("dataset", "/fields/description"): ("dataset", "Trees", "More trees"),
+    ("dataset", "/fields/domain_tags"): ("dataset", ["fruit"], ["nuts"]),
+    ("dataset", "/fields/citation"): ("dataset", ["Ada 2020"], ["Bo 2021"]),
+    ("dataset", "/fields/references"): ("dataset", ["Ref 1"], ["Ref 2"]),
+    ("dataset", "/fields/source"): (
+        "dataset",
+        {"kind": "files", "location": "orchard"},
+        {"kind": "files", "location": "grove"},
+    ),
+    ("dataset", "/fields/license"): ("dataset", "Free", "Not free"),
+    ("dataset", "/fields/data_use"): ("dataset", [CODE], [OTHER]),
+    ("dataset", "/fields/disclosure"): ("dataset", {"min_cell_count": 3}, {"min_cell_count": 4}),
+    ("dataset", "/fields/packs"): ("dataset", ["giving"], ["giving", "other"]),
+    ("table", "/label"): ("trees", "Treeslabel", "Woodslabel"),
+    ("table", "/definition"): ("trees", "The trees", "The woods"),
+    ("table", "/fields/grain"): ("trees", "One tree", "One wood"),
+    ("table", "/fields/role"): ("trees", "event", "measurement"),
+    ("table", "/fields/primary_key"): ("trees", ["id"], ["other"]),
+    ("table", "/fields/maps_to"): ("trees", maps("core:person"), maps("giving:tree")),
+    ("table", "/fields/time_origin"): ("trees", "core:origin.birth", "core:origin.entry"),
+    ("table", "/fields/source"): (
+        "trees",
+        {**SOURCE, "parse": PARSED},
+        {**SOURCE, "parse": {**PARSED, "encoding": "utf-8-sig"}},
+    ),
+    ("table", "/fields/withhold_under_k"): ("trees", True, False),
+    ("column", "/label"): ("trees.kind", "Kindlabel", "Sortlabel"),
+    ("column", "/definition"): ("trees.kind", "The kind", "The sort"),
+    ("column", "/fields/datatype"): ("trees.kind", "category", "string"),
+    ("column", "/fields/units"): ("trees.height", "m", "cm"),
+    ("column", "/fields/range"): ("trees.width", {"min": 0, "max": 99}, {"min": 1, "max": 99}),
+    ("column", "/fields/permissible_values"): (
+        "trees.colour",
+        words("red", "green"),
+        words("red", "green", "blue"),
+    ),
+    ("column", "/fields/missing_codes"): ("trees.colour", {"?": "UNKNOWN"}, {"-": "UNKNOWN"}),
+    ("column", "/fields/identifier"): ("trees.height", True, False),
+    ("column", "/fields/concepts"): ("trees.kind", [CODE], [OTHER]),
+    ("column", "/fields/maps_to"): ("trees.width", maps("core:age_years"), maps("giving:size")),
+    ("column", "/fields/list_syntax"): (
+        "trees.tags",
+        {"format": "delimited", "delimiter": ";"},
+        {"format": "delimited", "delimiter": "|"},
+    ),
+    ("column", "/fields/completeness"): ("trees.kind", "complete", "partial"),
+    ("column", "/fields/source"): (
+        "trees.kind",
+        {"original_name": "kind", "metadata": {"seen": "once"}},
+        {"original_name": "kind", "metadata": {"seen": "twice"}},
+    ),
+    ("column", "/fields/assumed"): (
+        "trees.flag",
+        {"value": "up", "tokens": ["~"]},
+        {"value": "up", "tokens": ["!"]},
+    ),
+    ("dataset", "/extensions/giving/part"): ("dataset", "north", "south"),
+    ("table", "/extensions/giving/part"): ("trees", "north", "south"),
+    ("column", "/extensions/giving/part"): ("trees.kind", "north", "south"),
+}
+"""Each field's descriptor, the value that was confirmed or removed, and another."""
+
+
+class Giving:
+    """The core's file importer, which gives these fields these values, and no other of them."""
+
+    def __init__(self, gives: Mapping[tuple[str, str], Any]) -> None:
+        self.gives = gives
+
+    def import_source(self, source: Any, options: Any) -> Any:
+        result = FileImporter().import_source(source, options)
+        return replace(result, descriptors=[self.written(one) for one in result.descriptors])
+
+    def written(self, descriptor: Descriptor) -> Descriptor:
+        given: Json = descriptor.model_dump(mode="json")
+        given["extensions"] = {**(given.get("extensions") or {})}
+        entry = {**given["curation"]["/label"], "status": "proposed"}
+        if given["id"] == "trees.flag":
+            given["fields"]["datatype"] = "category"
+            given["fields"]["permissible_values"] = words("up", "down")
+            for name in ("datatype", "permissible_values"):
+                inferred = given["fields"][name]
+                given["curation"][f"/fields/{name}"] = {**entry, "inferred": inferred}
+        for (kind, pointer), (identifier, *_) in VALUES.items():
+            if kind != given["kind"] or identifier != given["id"]:
+                continue
+            within = given["fields"] if pointer.startswith("/fields/") else given
+            if pointer.startswith("/extensions/"):
+                within = given["extensions"].setdefault("giving", {})
+            name = pointer.rsplit("/", 1)[-1]
+            within.pop(name, None)
+            given["curation"].pop(pointer, None)
+            if (kind, pointer) in self.gives:
+                value = self.gives[(kind, pointer)]
+                within[name] = value
+                given["curation"][pointer] = {**entry, "inferred": value}
+                if name == "list_syntax":
+                    within["datatype"] = LISTS
+                    given["curation"]["/fields/datatype"] = {**entry, "inferred": LISTS}
+        if given["extensions"].get("giving") == {}:
+            del given["extensions"]["giving"]
+        return TypeAdapter[Descriptor](Descriptor).validate_python(given)
+
+
+def registry(gives: Mapping[tuple[str, str], Any]) -> PackRegistry:
+    manifests = {
+        name: PackManifest(id=name, version="1.0.0", results_version=1, requires_core=">=0.0.1")
+        for name in ("giving", "other")
+    }
+    concepts = [
+        ConceptDescriptor.model_validate(
+            {
+                "kind": "concept",
+                "id": f"giving:{name}",
+                "version": 1,
+                "label": name,
+                "fields": {"sort": sort, **more},
+            }
+        )
+        for name, sort, more in (("tree", "table", {}), ("size", "value", {"units": "a"}))
+    ]
+    part: Any = {
+        "type": "object",
+        "properties": {"part": {"type": "string"}},
+        "additionalProperties": False,
+    }
+    giving = Pack(
+        manifest=manifests["giving"],
+        importer=cast(Any, Giving(gives)),
+        concepts=concepts,
+        extension_schemas=dict.fromkeys(MODELS, part),
+    )
+    return PackRegistry([giving, Pack(manifest=manifests["other"])], core_version=aibi.__version__)
+
+
+def files(rows: int) -> dict[str, bytes]:
+    lines = ["id,other,kind,height,width,colour,tags,flag"]
+    lines += [
+        f"t{n},o{n},{('oak', 'elm')[n % 2]},{n}.5,{n % 9 + 1},{('red', 'green')[n % 2]},a;b,up"
+        for n in range(1, rows + 1)
+    ]
+    return {"trees.csv": ("\n".join(lines) + "\n").encode()}
+
+
+ALWAYS: Mapping[str, str] = {
+    "/label": "a descriptor has one, so an import gives one",
+    "/fields/source": "an import says what it read",
+}
+"""The fields that every import gives, so that no value of an operator's stands there that none
+gave, and none is gone at the next."""
+ELSEWHERE: Mapping[tuple[str, str], str] = {
+    ("column", "/fields/derived"): "an operator's alone: a column of its own test below",
+    ("column", "/fields/absent"): "given by a pack that reshapes a table alone (D401), which an "
+    "operator can confirm; carried by the rule of every other field",
+}
+HIDES = ("dataset", "/fields/disclosure")
+ROWS: Mapping[Gives, int] = {"the same": 25, "another": 24, "none": 24}
+"""How many rows the table has then: other ones where nothing else changes, and the same where the
+importer gives something else, a name among it, so that the table is known to be the same."""
+
+
+def curate(world: World, packs: PackRegistry, edits: list[Json]) -> None:
+    opened = sessions.open_session(world.store, "orchard", ADA)
+    request = ChangeRequest.model_validate({"edits": edits})
+    given = (world.store, "orchard", opened.handle)
+    draft = sessions.change(*given, opened.draft, request, ADA, registry=packs)
+    sessions.publish(*given, draft, ADA, registry=packs)
+
+
+def reimport(
+    world: World,
+    gives: Mapping[tuple[str, str], Any],
+    rows: int,
+    gives_up: GivesUp | None = None,
+) -> None:
+    world.write("orchard", files(rows))
+    confinement = Confinement.of(world.root / "imports")
+    source = confinement.confine(world.root / "imports" / "orchard")
+    options = ImportOptions(
+        dataset="orchard", reader=confinement, limits=ImportLimits(), at=world.store.now()
+    )
+    given = (world.store, source, options, ADA)
+    reimport_dataset(*given, registry=registry(gives), pack="giving", gives_up=gives_up)
+
+
+def stands(world: World, kind: str, pointer: str) -> tuple[Stands, str | None]:
+    """What the latest release holds of a field, and the entry's status."""
+    identifier, confirmed, another = VALUES[(kind, pointer)]
+    manifest = world.store.resolve("orchard").manifest
+    [found] = [one for one in world.store.descriptors(manifest) if one.id == identifier]
+    held: Any = found.model_dump(mode="json", exclude_unset=True)
+    for step in pointer.split("/")[1:]:
+        held = held.get(step, MISSING) if held is not MISSING else MISSING
+    entry = found.curation.get(pointer)
+    status = None if entry is None else entry.status
+    if held is MISSING:
+        return "nothing", status
+    assert held in (confirmed, another), (pointer, held)
+    if held == confirmed and status == "asserted":
+        return "the confirmed value", status
+    return "the source's value", status
+
+
+def _cells(op: str, had: str) -> list[tuple[str, str]]:
+    return [
+        (kind, pointer)
+        for kind, fields in SAID.items()
+        for pointer, said in fields.items()
+        if op in said
+        and (kind, pointer) not in ELSEWHERE
+        and not (had == "own" and pointer in ALWAYS)
+    ]
+
+
+def test_every_field_that_the_page_edits_is_here() -> None:
+    for kind, model in MODELS.items():
+        fields = {f"/fields/{name}" for name in model.model_fields}
+        assert set(SAID[kind]) == fields | {"/label", "/definition", "/extensions/giving/part"}
+        assert {pointer for pointer, said in SAID[kind].items() if "remove" in said} == set(
+            LISTED[kind]
+        )
+    cells = {(kind, pointer) for kind, fields in SAID.items() for pointer in fields}
+    assert cells == set(VALUES) | set(ELSEWHERE)
+    said = {
+        word
+        for fields in SAID.values()
+        for ops in fields.values()
+        for had in ops.values()
+        for words in had.values()
+        for word in words
+    }
+    assert said == {word for word in WORDS if word.startswith("import-")}
+    assert said - {"import-label"} == set(AFTER)
+
+
+@pytest.mark.parametrize("gives", ROWS)
+@pytest.mark.parametrize("had", ["imported", "own"])
+@pytest.mark.parametrize("op", ["confirm", "remove"])
+def test_a_re_import_does_what_the_page_says_of_it(
+    world: World, op: str, had: str, gives: Gives
+) -> None:
+    cells = _cells(op, had)
+    first = {cell: VALUES[cell][1] for cell in VALUES if had == "imported" or cell[1] in ALWAYS}
+    world.publish("orchard", files(24), registry=registry(first), pack="giving")
+    values = {cell: VALUES[cell] for cell in cells}
+    if had == "own":
+        # A list's syntax stands beside its datatype alone.
+        tags = {"op": "set", "descriptor": "trees.tags", "pointer": "/fields/datatype"}
+        lists = [{**tags, "value": LISTS}] if ("column", "/fields/list_syntax") in values else []
+        stated = [
+            {"op": "set", "descriptor": identifier, "pointer": pointer, "value": value}
+            for (_, pointer), (identifier, value, _) in values.items()
+        ]
+        curate(world, registry(first), [*lists, *stated])
+    edits: list[Json] = [
+        {"op": "confirm", "descriptor": identifier, "pointers": [pointer]}
+        if op == "confirm"
+        else {"op": "remove", "descriptor": identifier, "pointer": pointer}
+        for (_, pointer), (identifier, *_) in values.items()
+    ]
+    curate(world, registry(first), edits)
+    for cell in cells:
+        assert stands(world, *cell)[0] == ("the confirmed value" if op == "confirm" else "nothing")
+    place = 1 if gives == "the same" else 2
+    given = {cell: VALUES[cell][place] for cell in VALUES if gives != "none" or cell[1] in ALWAYS}
+    if gives == "none" and HIDES in first:
+        # What hides small counts is asked for before it goes (D472), and goes as is said.
+        with pytest.raises(ImportRefused, match="PROTECTION_LOST"):
+            reimport(world, given, ROWS[gives])
+        reimport(world, given, ROWS[gives], GivesUp(disclosure=True))
+    else:
+        reimport(world, given, ROWS[gives])
+    for cell in cells:
+        [word] = [one for one in SAID[cell[0]][cell[1]][op][had] if one != "import-label"]
+        wanted = AFTER[word][gives]
+        if gives == "none" and cell[1] in ALWAYS:
+            wanted = AFTER[word]["another"]
+        found, status = stands(world, *cell)
+        assert found == wanted, (*cell, word, status)
+        assert (status == "asserted") is (found == "the confirmed value"), cell
+
+
+def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world: World) -> None:
+    """The one descriptor that no import gives, among those whose fields the page edits: a derived
+    column, whose label no import gave either."""
+    packs = registry({cell: VALUES[cell][1] for cell in VALUES if cell[1] in ALWAYS})
+    world.publish("orchard", files(24), registry=packs, pack="giving")
+    derived = {
+        "kind": "column",
+        "id": "trees.double",
+        "label": "Double",
+        "fields": {
+            "datatype": "number",
+            "derived": {"op": "arith", "operator": "*", "args": ["height", 2]},
+        },
+    }
+    curate(world, packs, [{"op": "put", "descriptor": derived}])
+    pointers = ["/label", "/fields/datatype", "/fields/derived"]
+    curate(world, packs, [{"op": "confirm", "descriptor": "trees.double", "pointers": pointers}])
+
+    def held() -> Json:
+        manifest = world.store.resolve("orchard").manifest
+        [found] = [one for one in world.store.descriptors(manifest) if one.id == "trees.double"]
+        return found.model_dump(mode="json")
+
+    before = held()
+    assert all("inferred" not in before["curation"][pointer] for pointer in pointers)
+    assert SAID["column"]["/fields/derived"]["confirm"]["own"] == ["import-keeps"]
+    reimport(world, {cell: value for cell, (_, value, _) in VALUES.items()}, 25)
+    assert held() == before

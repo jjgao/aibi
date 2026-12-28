@@ -22,10 +22,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
 import { editsOf, readEdit, REMOVABLE } from "../../src/api/reads";
-import { fates, type Group, prepareEdit, sendPrepared } from "../../src/api/writes";
+import { CHANGES_MAX, fates, type Group, prepareEdit, sendPrepared } from "../../src/api/writes";
 import { all, another, leaves, leavesSaid, put, shaped, why, without } from "./groups-support";
 import { HANDLE, refusal, reply, type Server, server } from "./operator-support";
-import { answers, type Answers, change, curated, descriptorOf, digest, editedJson, editJson, type EditPreview, editPreviewOf, held, offered, readPart, readShown, readState, readTheEdit, SESSION, type Shown, stateJson, takeOver } from "./session-support";
+import { answers, type Answers, change, curated, descriptorOf, digest, disclosureOf, editedJson, editJson, type EditPreview, editPreviewOf, held, offered, readPart, readShown, readState, readTheEdit, SESSION, type Shown, stateJson, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
@@ -177,13 +177,13 @@ describe("what an edit shows", () => {
       ["tables", [["effect", "<rebuilds>"], ["table", "tab:trees"], ["effect", "<no-counts>"], ["effect", "<report-may>"], ["effect", "<other-same>"]]],
       ["accepted", [["effect", "<others-change>"], ["reopened", { number: "7" }], ["held-again", { number: "8" }], ["held-again", { number: "9" }]]],
       ["names", [["state", digest("c")], ["edits-content", digest("e")]]],
-      ["consequence", [["effect", "<edits>"], ["effect", "<settles>"], ["effect", "<search-loses>"], ["effect", "<readers>"], ["effect", "<may-refuse>"], ["recorded-as", "Ada"]]],
+      ["consequence", [["effect", "<edits>"], ["effect", "<settles>"], ["effect", "<import-gives>"], ["effect", "<search-loses>"], ["effect", "<readers>"], ["effect", "<may-refuse>"], ["recorded-as", "Ada"]]],
     ]);
   });
 
-  it("what it says of the field besides: a name replaced, evidence dropped, a descriptor settled, a mapping used, a re-import and the search, each where it is so and nowhere else", async () => {
+  it("what it says of the field besides: a name replaced, evidence dropped, a descriptor settled, a mapping used and the search, each where it is so and nowhere else", async () => {
     const { searched } = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/removable-fields.json"), "utf8")) as { readonly searched: readonly string[] };
-    const own = ["name-replaced", "evidence-dropped", "settles", "maps", "import-replaces", "search-loses"];
+    const own = ["name-replaced", "evidence-dropped", "settles", "maps", "search-loses"];
     // The entries: what an analysis asks somebody to have stated is an entry the importer filled in, or a proposal it holds
     // (`imported_default`, `proposed`); a value the source declares, or that somebody stated, is settled already.
     const entries: readonly (readonly [Json | undefined, readonly string[]])[] = [
@@ -210,12 +210,40 @@ describe("what an edit shows", () => {
           const found = words.map(([, word]) => word.replace(/^<|>$/gu, "")).filter((word) => own.includes(word));
           const wanted =
             op === "confirm"
-              ? [...said, ...(pointer === "/fields/maps_to" ? ["maps"] : []), "import-replaces"]
+              ? [...said, ...(pointer === "/fields/maps_to" ? ["maps"] : [])]
               : [...said.filter((word) => word === "settles"), ...(searched.includes(pointer) ? ["search-loses"] : [])];
           expect(found, `${op} ${kind} ${pointer} ${JSON.stringify(entry)}`).toEqual(wanted);
         }
       }
     }
+  });
+
+  it("what a re-import does to it, by its field, by whether an import gave it a value, and by what is done to it, as the server's test meets each (D481)", async () => {
+    type Had = Readonly<Record<"imported" | "own", readonly string[]>>;
+    const said = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/import-words.json"), "utf8")) as Readonly<Record<"dataset" | "table" | "column", Readonly<Record<string, Readonly<{ confirm: Had; remove?: Had }>>>>>;
+    let met = 0;
+    for (const kind of ["dataset", "table", "column"] as const) {
+      // A part of a value, and a field of one name on another kind, are the general rule's.
+      const besides = { "/fields/packs/0": said[kind]["/fields/source"], "/fields/withhold_under_k/0": said[kind]["/fields/source"] };
+      for (const [pointer, ops] of Object.entries({ ...said[kind], ...besides })) {
+        for (const op of ["confirm", "remove"] as const) {
+          for (const had of ["imported", "own"] as const) {
+            const wanted = ops?.[op]?.[had];
+            if (wanted === undefined) {
+              continue;
+            }
+            for (const status of ["asserted", "proposed"]) {
+              const entry = curated({ status, ...(had === "imported" ? { inferred: { value: null } } : { inferred: undefined }) });
+              const groups = all(await groupsOf({ changes: [] }, op, { pointer, held: { value: "x", entry } }, kind));
+              const words = groups.find(([role]) => role === "consequence")?.[1] as readonly (readonly [string, string])[];
+              expect(words.map(([, word]) => word.replace(/^<|>$/gu, "")).filter((word) => word.startsWith("import-")), `${op} ${kind} ${pointer} ${had} ${status}`).toEqual(wanted);
+              met += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(met).toBeGreaterThan(150);
   });
 
   it("whose name is recorded as stating a value, where an entry is written alone, and what is written over", async () => {
@@ -270,6 +298,29 @@ describe("why an edit is not offered, and what is sent", () => {
     expect(why(prepareEdit(await preview({ changes: [change(), { descriptor: "t", pointer: "/x", kind: "table", happened: "changed", too_large: 7_000_000 }] })))).toBe("not-whole");
     expect(why(prepareEdit(await preview({ rebuilds: Array.from({ length: 100_000 }, () => "t") })))).toBe("not-whole");
   });
+
+  it("the bound of one confirmation: the changes, the tables, the proposals and what is named of what is hidden together, at it and one over, whichever is the last", async () => {
+    const hides = ["withheld.on", "withheld.off", "identifiers.on", "identifiers.off", "memberships.on", "memberships.off", "counting"];
+    const lists: Readonly<Record<string, () => unknown>> = {
+      changes: () => ({ descriptor: "t", pointer: "/x", happened: "removed" }),
+      rebuilds: () => "t",
+      statistics: () => "t",
+      no_longer_accepted: () => 1,
+      accepted_again: () => 1,
+      ...Object.fromEntries(hides.map((name) => [name, () => "t"])),
+    };
+    const names = Object.keys(lists);
+    expect(names).toHaveLength(12);
+    const each = Math.floor(CHANGES_MAX / names.length);
+    const body = (extra: string | null): Json => {
+      const made = (name: string): readonly unknown[] => Array.from({ length: each + (name === names[0] ? CHANGES_MAX - each * names.length : 0) + (name === extra ? 1 : 0) }, () => lists[name]?.());
+      return { ...Object.fromEntries(names.filter((name) => !hides.includes(name)).map((name) => [name, made(name)])), disclosure: hides.reduce<unknown>((sides, name) => put(sides, name.split("."), { to: made(name) }), disclosureOf()) };
+    };
+    expect(why(prepareEdit(await preview(body(null))))).toBe("offered");
+    for (const name of names) {
+      expect(why(prepareEdit(await preview(body(name)))), name).toBe("not-whole");
+    }
+  }, 60_000);
 
   it("spent, not-held, behind and locked", async () => {
     given.change = () => reply(422, refusal("INVALID_VALUE"));

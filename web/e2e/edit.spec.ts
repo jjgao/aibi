@@ -27,8 +27,9 @@ const TOLD = {
   confirmed: "The draft holds the field as confirmed now. What is published does not change before the session is published.",
   removed: "The draft no longer holds the field. What is published does not change before the session is published.",
   gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
-  unknown: "Nothing is known of this. Read the dataset again. If the session with the number below is still open there, take it over:",
+  unknown: "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over:",
   locked: "A confirmation of a field was being sent when this page locked. Nothing is known of it:",
+  over: "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (aibi show). If it says there that you stated the field, and at the time you sent this, it was made and published.",
   no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on.",
   notHeld: "To confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
 } as const;
@@ -304,6 +305,38 @@ test("the queue and what the draft changes lead to the descriptor as the draft h
     await button(page, back).click();
     await expect(button(page, "Open items in the draft").first()).toBeVisible();
     await button(page, "This dataset").click();
+  }
+  watcher.clean();
+});
+
+test("a confirmation whose answer is lost and whose draft another operator then publishes: the notice says that it may have been made, and where it is seen", async ({ page, origin, watcher, request }) => {
+  expectOperator(watcher, origin, [], routes());
+  await atDataset(page, origin);
+  await takenOver(page);
+  await atItems(page);
+  await button(page, "Confirm /label…").click();
+  const url = `${origin}${CHANGE}`;
+  await page.route(url, async (route) => {
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort("connectionreset");
+  });
+  await sendConfirm(page).click();
+  await expect(fate(page, "Confirmation").getByRole("status")).toContainText(TOLD.over);
+  await page.unroute(url);
+  line.run(["session", "take-over", DATASET]);
+  line.run(line.ending(line.run(["changes", DATASET]), `aibi session publish ${DATASET} --state`, 2));
+  const { session, labels } = await stateOf(request, origin);
+  try {
+    await fate(page, "Confirmation").getByRole("button", { name: "Read the dataset again" }).click();
+    await expect(dataset(page).locator(".release")).toHaveCount(labels.length);
+    expect(session).toBeNull();
+    await expect(fate(page, "Confirmation").getByRole("status")).toContainText(TOLD.over);
+    const said = line.run(["show", DATASET, "items"]);
+    const { curation } = JSON.parse(said.slice(said.indexOf("{"))) as { curation: Readonly<Record<string, Held["entry"]>> };
+    expect([curation["/label"]?.status, curation["/label"]?.by]).toEqual(["asserted", `operator:${NAME}`]);
+  } finally {
+    // The other tests begin from the release that was the latest before.
+    line.run(["withdraw", DATASET, String(Math.max(...labels.map(({ label }) => label)))]);
   }
   watcher.clean();
 });
