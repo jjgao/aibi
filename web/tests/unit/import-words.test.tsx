@@ -248,7 +248,7 @@ describe("the confirmation of an import", () => {
     await press(shown.container, ACTIONS.import_dataset.send);
     await settle();
     expect(posts()).toEqual(["/operator/datasets/orchard/uploads?extension=csv", "/operator/datasets/orchard/import"]);
-    expect(closed.mock.calls).toEqual([[true]]);
+    expect(closed.mock.calls).toEqual([[true, true]]);
     shown.unmount();
     page.end();
   });

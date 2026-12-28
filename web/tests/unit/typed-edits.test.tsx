@@ -1,5 +1,6 @@
 /**
- * A label or a definition that a person types, and the evidence they give for it or for a confirmation (D483; row R87f).
+ * A label or a definition that a person types, and the evidence they give for it or for a confirmation (D483); row R87f has its tests in
+ * `typed-form.test.tsx`.
  *
  * - **What the server takes.** `tests/fixtures/typed-texts.json` is a domain of texts with the running server's verdict on
  *   each, as a label, a definition and an evidence, written by `server/tests/core/operator/test_typed_texts.py`: the page
@@ -22,25 +23,23 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { operator } from "../../src/api/operator";
 import { heldAt, readEdit, readText, refusesText } from "../../src/api/reads";
 import { fates, type Group, prepareEdit } from "../../src/api/writes";
-import { TYPES } from "../../src/operator/Descriptor";
 import { TOLD } from "../../src/operator/Fate";
 import { DROPPED, WORDS as LOCKED } from "../../src/operator/LockedFate";
-import { ACTIONS, SAID } from "../../src/operator/Sure";
+import { ACTIONS } from "../../src/operator/Sure";
 import { NO_TEXT, WORDS } from "../../src/operator/Typed";
 import { all, leavesSaid, without } from "./groups-support";
-import { bare, holding, opened, press, refusal, reply, said, type Server, server, settle, TOKEN } from "./operator-support";
-import type { Rendered } from "./render";
-import { answers, type Answers, change, curated, descriptorOf, digest, editedJson, editPreviewOf, held, offered, readPart, readShown, readState, SESSION, type Shown, takeOver } from "./session-support";
+import { bare, holding, press, refusal, reply, said, settle, TOKEN } from "./operator-support";
+import { type Answers, curated, descriptorOf, digest, editedJson, editPreviewOf, held, offered, readPart, readShown, readState, SESSION, type Shown, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
+import { alerts, asks, begin, DEFINITION, fields, FIELDS, form, heading, holds, type Json, LABEL, pressed, SHOW, type, type Typing } from "./typing-support";
 
 walksEveryPlace();
 
-type Json = Readonly<Record<string, unknown>>;
 type Of = "label" | "definition" | "evidence";
 interface Row extends Readonly<Record<Of, string | null>> {
   readonly name: string;
@@ -52,42 +51,17 @@ const ROWS = (read("../fixtures/typed-texts.json") as readonly Row[]).map((row) 
 const OF = ["label", "definition", "evidence"] as const;
 const POINTER = { label: "/label", definition: "/definition", evidence: "evidence" } as const;
 
-let page: Server;
 let given: Answers;
-/** The bodies of the POSTs, by the last step of their route. */
-let sent: (readonly [string, Json])[];
-
-const FIELDS = [
-  { pointer: "/label", held: { value: "Trees", entry: curated({ evidence: undefined }) } },
-  { pointer: "/fields/primary_key", held: { value: ["id"] } },
-];
-
-/** What the server answers to a preview: of the very edits that were asked about. */
-function echoed(over: Json = {}): Response {
-  const edits = sent.findLast(([route]) => route === "preview")?.[1]["edits"] as readonly Json[];
-  const [edit] = edits;
-  const after = { value: edit?.["value"] ?? "Trees", entry: curated({ evidence: edit?.["evidence"] }) };
-  return reply(200, JSON.stringify(editPreviewOf({ edits, changes: [change({ descriptor: "trees", pointer: edit?.["pointer"] ?? "/label", after })], ...over })));
-}
+let sent: Typing["sent"];
+let echoed: Typing["echoed"];
+let end: Typing["end"];
 
 beforeEach(() => {
-  page = server();
-  sent = [];
-  const real = globalThis.fetch;
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    if (typeof init?.body === "string") {
-      sent.push([url.slice(url.lastIndexOf("/") + 1), JSON.parse(init.body) as Json]);
-    }
-    return real(url, init);
-  });
-  given = answers(page, { descriptor: (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, fields: FIELDS }))), edits: echoed, change: () => reply(200, editedJson()) });
+  ({ given, sent, echoed, end } = begin());
 });
 
 afterEach(() => {
-  page.end();
-  if (fates.dropped()) {
-    fates.dismissDropped();
-  }
+  end();
 });
 
 /** A descriptor of a kind with these fields, read in the session the page holds. */
@@ -160,7 +134,7 @@ describe("which texts the page sends, and how", () => {
         ["evidence", { op: "confirm", descriptor: "trees", pointers: ["/label"], evidence: row.text }, () => readEdit("confirm", shown, field, row.text)],
       ] as const;
       for (const [of, edit, ask] of cases) {
-        sent = [];
+        sent.length = 0;
         const outcome = await ask();
         const wanted = row[of] === null ? ["ok", [["preview", { draft: SESSION.draft, edits: [edit] }]]] : ["unsent", []];
         if (JSON.stringify([outcome.kind, sent]) !== JSON.stringify(wanted)) {
@@ -174,7 +148,7 @@ describe("which texts the page sends, and how", () => {
   it("a removal takes no evidence, and an answer of another text, another evidence or none is no answer to what was asked", async () => {
     await takeOver();
     const shown = await shownWith();
-    sent = [];
+    sent.length = 0;
     expect((await readEdit("remove", shown, label(shown), "Seen")).kind).toBe("unsent");
     expect(sent).toEqual([]);
     const edit = { op: "set", descriptor: "trees", pointer: "/label", value: "Pear", evidence: "Seen" };
@@ -266,47 +240,7 @@ describe("what the confirmation of a typed text shows", () => {
   });
 });
 
-const LABEL = `${TYPES["/label"]}…`;
-const DEFINITION = `${TYPES["/definition"]}…`;
-const SHOW = `${WORDS.show}…`;
-
-/** Press the one button with these words, whatever isolates stand in them. */
-async function pressed(shown: Rendered, words: string): Promise<void> {
-  const found = [...shown.container.querySelectorAll("button")].filter((button) => bare(button.textContent) === bare(words));
-  expect(found, words).toHaveLength(1);
-  await press(shown.container, found[0]?.textContent ?? words);
-}
-
-/** The operator's page brought to the form behind a button of the descriptor. */
-async function form(last: string): Promise<Rendered> {
-  const shown = await opened();
-  await takeOver();
-  for (const words of ["Open orchard", "What the draft holds", "Open trees", last]) {
-    await pressed(shown, words);
-  }
-  return shown;
-}
-
-const fields = (shown: Rendered): (HTMLInputElement | HTMLTextAreaElement)[] => [...shown.container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
-
-/** Put a text into the `nth` field, as a person's typing does. */
-function type(shown: Rendered, nth: number, text: string): void {
-  const at = fields(shown)[nth];
-  if (at === undefined) {
-    throw new Error(`no field ${String(nth)}`);
-  }
-  act(() => {
-    Reflect.set(at instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value", text, at);
-    at.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-const alerts = (shown: Rendered): string[] => [...shown.container.querySelectorAll('[role="alert"]')].map((one) => one.textContent);
 const routes = (): string[] => sent.map(([route]) => route);
-const asks = (shown: Rendered): boolean => said(shown.container).includes(bare(WORDS.leaving));
-const heading = (shown: Rendered): string => bare(shown.container.querySelector(".curation h2")?.textContent ?? "");
-/** Whether the browser is told to ask before the page goes. */
-const holds = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 /** Lock the page. */
 async function lock(): Promise<void> {
@@ -318,49 +252,6 @@ async function lock(): Promise<void> {
 }
 
 describe("the form", () => {
-  it("R87f: shows the value the draft holds above an empty field, who will see the text, and what the browser makes of a line break; then the text as the server read it, uncut, before a button that sends it once; and is empty once it is made", async () => {
-    expect.hasAssertions();
-    const shown = await form(LABEL);
-    expect(heading(shown)).toBe(bare("Change the label of trees in the draft of the dataset orchard"));
-    expect(fields(shown).map((one) => [one.tagName, one.value, one.getAttribute("autocomplete"), one.getAttribute("autocorrect"), one.getAttribute("autocapitalize"), one.getAttribute("spellcheck"), one.getAttribute("maxlength")])).toEqual([
-      ["INPUT", "", "off", "off", "off", "false", null],
-      ["TEXTAREA", "", "off", "off", "off", "false", null],
-    ]);
-    for (const words of ['In the draft: "Trees"', "a line break that you paste becomes a space", "each line break is kept as a line feed", "Whoever asks for the draft sees it from the moment it is written, and every reader once the draft is published, with the name you unlocked this page with", "If this page locks, it is gone"]) {
-      expect(said(shown.container), words).toContain(bare(words));
-    }
-    const text = ` Pear\u202e trees ${"of the north ".repeat(200)}`;
-    type(shown, 0, text);
-    type(shown, 1, "Seen\nthere");
-    await pressed(shown, SHOW);
-    expect(sent.at(-1)).toEqual(["preview", { draft: SESSION.draft, edits: [{ op: "set", descriptor: "trees", pointer: "/label", value: text, evidence: "Seen\nthere" }] }]);
-    // The fields stand still beside what is shown of them.
-    expect(fields(shown).map((one) => one.matches(":disabled"))).toEqual([true, true]);
-    for (const words of ["What you typed, as the draft would keep it", text.replace("\u202e", "\\u202e"), SAID["typed-edges"], "Seen\nthere", SAID["typed-seen"], SAID["evidence-seen"], "It is recorded as made by: Ada", "In the draft now"]) {
-      expect(said(shown.container), words).toContain(bare(words));
-    }
-    await pressed(shown, ACTIONS.set.send);
-    expect(routes()).toEqual(["take-over", "preview", "change"]);
-    expect(shown.container.querySelector(".fate [role='status']")?.textContent).toBe(TOLD.set.done);
-    expect([fields(shown).length, said(shown.container).includes(bare(WORDS.made)), shown.container.innerHTML.includes("Pear"), holds()]).toEqual([0, true, false, false]);
-    await pressed(shown, "Back to the descriptor");
-    expect(asks(shown)).toBe(false);
-  });
-
-  it("R87f: the evidence of a confirmation is typed at a place of its own, and has to be there", async () => {
-    expect.hasAssertions();
-    const shown = await form(`Confirm /label ${TYPES.evidence}…`);
-    expect(heading(shown)).toBe(bare("Confirm /label of trees in the draft of the dataset orchard, with evidence"));
-    expect(fields(shown).map(({ tagName }) => tagName)).toEqual(["TEXTAREA"]);
-    await pressed(shown, SHOW);
-    expect([alerts(shown), routes()]).toEqual([[NO_TEXT.empty.evidence], ["take-over"]]);
-    type(shown, 0, "Seen");
-    await pressed(shown, SHOW);
-    expect(sent.at(-1)?.[1]["edits"]).toEqual([{ op: "confirm", descriptor: "trees", pointers: ["/label"], evidence: "Seen" }]);
-    await pressed(shown, ACTIONS.confirm.send);
-    expect(shown.container.querySelector(".fate [role='status']")?.textContent).toBe(TOLD.confirm.done);
-  });
-
   it("says why a text is not sent, by what is wrong and with which field, keeps it, and quotes nothing of it", async () => {
     const shown = await form(DEFINITION);
     expect(said(shown.container)).toContain(bare(WORDS.none));

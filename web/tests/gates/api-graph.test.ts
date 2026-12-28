@@ -862,7 +862,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(28);
+    expect(walked.members).toBe(30);
   });
 
   it("would see a function that takes one (the check's own control)", () => {

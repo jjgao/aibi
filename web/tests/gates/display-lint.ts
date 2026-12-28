@@ -948,7 +948,7 @@ export function corpora(tables: {
       name: "elements",
       file: CATALOGUE_PROBE,
       header: ELEMENT_HEADER,
-      cases: [...ELEMENT_CASES, ...elementCases(tables.elements, ["iframe", "img", "script", "style", "meta", "base", "title", "link", "object", "embed", "svg", "textarea", "table", "ul"], tables.attributes, tables.literal)],
+      cases: [...ELEMENT_CASES, ...elementCases(tables.elements, ["iframe", "img", "script", "style", "meta", "base", "title", "link", "object", "embed", "svg", "progress", "table", "ul"], tables.attributes, tables.literal)],
     },
     { name: "specifiers", file: CATALOGUE_PROBE, header: "", cases: SPECIFIER_CASES },
     { name: "dom", file: CATALOGUE_PROBE, header: DOM_HEADER, cases: [...DOM_CASES, ...DOM_RESIDUALS, ...domReferenceCases(), ...callControls(tables.calls)] },

@@ -41,7 +41,7 @@ export const WORDS = {
   evidence: "with evidence",
   none: "The draft holds no value here now.",
   text: "The new text",
-  line: "One line: a line break that you paste becomes a space.",
+  line: "One line: for a line break that you paste, the browser puts a space or nothing.",
   lines: "It can have several lines: each line break is kept as a line feed.",
   given: "Your evidence for it, if you give any",
   needed: "Your evidence for it",

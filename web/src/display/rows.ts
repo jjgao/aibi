@@ -1121,7 +1121,7 @@ export const ROWS: readonly Row[] = [
     spec: ["§5.1", "§12.3", "A6", "D312", "D415", "D423", "D462", "D464", "D481", "D483"],
     owner: "M5.5-act-b4t",
     module: "src/operator/Typed.tsx",
-    test: "tests/unit/typed-edits.test.tsx",
+    test: "tests/unit/typed-form.test.tsx",
   },
   {
     id: "R87d",

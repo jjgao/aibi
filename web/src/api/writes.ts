@@ -952,7 +952,7 @@ const typedItems = (role: "value" | "evidence", text: ServerText): readonly (Ite
 /** The confirmation or the removal of one field of the draft this page holds, or a text written into it (D483), from what it
  * would change (`readEdit`, `readText`), with all it shows, or why it is not offered (D481). What was typed is shown from the
  * server's reading of the edit. What it changes of what is hidden stands first. */
-export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEdit["op"]> {
+export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove" | "set"> {
   const node = linkedOf(preview);
   const asked = editOf(preview);
   // The client took the answer only as one of the edit that was asked for, member for member.

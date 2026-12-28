@@ -20,6 +20,7 @@ const NAME = "e2e typing operator";
 /** Written by hand from D483, never from the tables the page reads. */
 const SAYS = {
   done: "The draft holds the text you typed now, as stated by you. What is published does not change before the session is published.",
+  confirmed: "The draft holds the field as confirmed now. What is published does not change before the session is published.",
   unknown: "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again.",
   unmade: "What you typed still stands here, and this page keeps it nowhere else.",
   dropped: "A text that you had typed into a form was not known to be in a draft when this page locked, and it is gone",
@@ -140,7 +141,7 @@ test("a label and a definition are typed by the keyboard, shown before they are 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.setViewportSize(wide);
   await send(page).press("Enter");
-  await expect(page.locator(".fate").getByRole("status")).toHaveText(SAYS.done);
+  await expect(page.locator(".fate").last().getByRole("status")).toHaveText(SAYS.done);
   const held = await heldOf(request, origin, "/label");
   expect([held?.value, held?.entry?.status, held?.entry?.by, held?.entry?.evidence]).toEqual([LABEL, "asserted", `operator:${NAME}`, EVIDENCE]);
   await button(page, "Back to the descriptor").click();
@@ -149,12 +150,15 @@ test("a label and a definition are typed by the keyboard, shown before they are 
   await page.keyboard.type("Seen twice");
   await button(page, SHOW).click();
   await button(page, "Confirm this field in the draft").click();
-  await expect.poll(async () => (await heldOf(request, origin, "/label"))?.entry?.evidence).toBe("Seen twice");
+  await expect(page.locator(".fate").last().getByRole("status")).toHaveText(SAYS.confirmed);
+  expect((await heldOf(request, origin, "/label"))?.entry?.evidence).toBe("Seen twice");
   // Whoever asks for the draft is served the text and the name; who asks for the release is not.
-  for (const [release, wanted] of [["draft", [LABEL, `operator:${NAME}`]], ["1", ["items", undefined]]] as const) {
-    const served = (await (await api(request, "POST", `${origin}/api/tools/describe_dataset`, { data: { dataset: DATASET, release } })).json()) as { tables: { descriptor: { id: string; label: string; curation: Record<string, { by: string }> } }[] };
-    const items = served.tables.find((one) => one.descriptor.id === "items")?.descriptor;
-    expect([items?.label === wanted[0], items?.curation["/label"]?.by === wanted[1]], release).toEqual([release === "draft", release === "draft"]);
+  for (const release of ["draft", 1] as const) {
+    const answer = await api(request, "POST", `${origin}/api/tools/describe_dataset`, { data: { dataset: DATASET, release } });
+    expect(answer.status()).toBe(200);
+    const { tables } = (await answer.json()) as { tables: { id: string; descriptor: { label?: string; curation?: Record<string, { by: string }> } }[] };
+    const items = tables.find(({ id }) => id === "items");
+    expect([items !== undefined, items?.descriptor.label === LABEL, items?.descriptor.curation?.["/label"]?.by === `operator:${NAME}`], String(release)).toEqual([true, release === "draft", release === "draft"]);
   }
   checkCredentials(await recorded.all(), origin, curatorToken());
   await noSecrets(page, consoled, [curatorToken()]);
@@ -167,7 +171,9 @@ const GIVEN: readonly (readonly [name: string, given: string, line: string, line
   ["a line feed", "a\nb", "a b", "a\nb"],
   ["a carriage return", "a\rb", "a b", "a\nb"],
   ["both", "a\r\nb", "a b", "a\nb"],
-  ["the end of a line at the end", "a\r\n", "a ", "a\n"],
+  // A field of one line drops what ends the paste, and puts one space for each break before it.
+  ["the end of a line at the end", "a\r\n", "a", "a\n"],
+  ["empty lines", "a\n\nb\n\n", "a  b", "a\n\nb\n\n"],
   ["the other controls", "a\u000b\u0085\u001bb", "a\u000b\u0085\u001bb"],
   ["the line and paragraph separators", "a\u2028b\u2029c", "a\u2028b\u2029c"],
   ["spaces of other kinds, and at the ends", "\ta\u00a0b\u3000 ", "\ta\u00a0b\u3000 "],
@@ -250,7 +256,7 @@ test("an unsent text: every way out asks, the browser too; a lost answer leaves 
   });
   await button(page, SHOW).click();
   await send(page).click();
-  await expect(page.locator(".fate").getByRole("status")).toContainText(SAYS.unknown);
+  await expect(page.locator(".fate").last().getByRole("status")).toContainText(SAYS.unknown);
   await expect(form(page)).toContainText(SAYS.unmade);
   await expect(text(page)).toHaveValue("Quinces of the north");
   await button(page, "Forget the token").click();

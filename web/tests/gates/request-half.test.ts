@@ -220,12 +220,12 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(28);
+    expect(members).toBe(30);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
     // The operator screens' seam's (D462, D465, D467, D480, D481, D483): its ten reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of and which are offered, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readText", "refusesText", "heldAt", "editsOf", "wordOf", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "keepsTyped", "createCurator"]);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readText", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
     expect(inputs).toBe(66);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",

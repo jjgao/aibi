@@ -69,7 +69,7 @@ describe("an edit on the fields of a descriptor", () => {
     await takeOver();
     await cases(before, [], OFFERS.behind, false);
     const now = await shownOf(await readState());
-    await cases(now, ["Confirm /label…", "Confirm /definition…", "Remove /definition…", "Confirm /fields/primary_key…"], OFFERS.offered, true);
+    await cases(now, ["Confirm /label…", "Confirm /label with evidence…", "Confirm /definition…", "Confirm /definition with evidence…", "Remove /definition…", "Confirm /fields/primary_key…", "Confirm /fields/primary_key with evidence…"], OFFERS.offered, true);
     for (const kind of ["relationship", "coverage", "endpoint"]) {
       given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind, fields: FIELDS })));
       await cases(await shownOf(await readState()), [], OFFERS.other, true);

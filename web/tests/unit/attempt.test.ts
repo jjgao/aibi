@@ -92,7 +92,7 @@ function done(request: Request): Response {
     case `GET /operator/datasets/d/session/descriptors/t?draft=${encodeURIComponent(DRAFT)}`:
       return json(200, { dataset: "d", session: 7, draft: DRAFT, descriptor: "t", kind: "table", fields: [{ pointer: "/label", held: { value: "T" } }] });
     case "POST /operator/datasets/d/session/preview":
-      return json(200, { dataset: "d", session: 7, draft: DRAFT, state: DRAFT_2, edits: [{ op: "confirm", descriptor: "t", pointers: ["/label"] }], edits_content: MANIFEST, changes: [] });
+      return json(200, { dataset: "d", session: 7, draft: DRAFT, state: DRAFT_2, edits: (JSON.parse(request.body) as { edits: unknown }).edits, edits_content: MANIFEST, changes: [] });
     case "GET /operator/datasets/d/queue":
     case "GET /operator/datasets/d/queue?release=2":
       return text(200, QUEUE);
@@ -132,6 +132,11 @@ async function previewEdit(client: Curator): Promise<Outcome> {
   return client.previewEdit("confirm", pick(shown), pick(shown, "fields", 0), null);
 }
 
+/** What the label of the draft's one descriptor would become as it is typed (D483). */
+async function previewText(client: Curator): Promise<Outcome> {
+  return client.previewText("/label", pick(await descriptor(client)), "Typed", "Seen");
+}
+
 async function descriptor(client: Curator): Promise<Outcome> {
   const session = pick(await client.dataset("d"), "session");
   return client.descriptor(session, pick(await client.descriptors(session, null), "descriptors", 0));
@@ -169,8 +174,9 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   descriptors: async (client) => client.descriptors(pick(await client.dataset("d"), "session"), null),
   descriptor,
   previewEdit,
+  previewText,
 };
-const QUIET = ["refuses", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
+const QUIET = ["refuses", "refusesText", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
 
 async function ready(): Promise<Curator> {
   const client = createCurator(
@@ -234,9 +240,9 @@ describe("a write that may have arrived more than once (D477)", () => {
     for (const [name, read] of Object.entries(READS)) {
       requests = [];
       expect((await read(client)).kind, name).toBe("answer");
-      // One read carries a body, so it is a POST, which the server wants an attempt's id of as of every other (D471, D477).
+      // Two reads carry a body, so each is a POST, which the server wants an attempt's id of as of every other (D471, D477).
       const posted = requests.filter(({ method }) => method !== "GET").map(({ method, url, attempt }) => [method, url, /^[A-Za-z0-9_-]{43}$/u.test(attempt ?? "")]);
-      expect(posted, name).toEqual(name === "previewEdit" ? [["POST", "/operator/datasets/d/session/preview", true]] : []);
+      expect(posted, name).toEqual(name === "previewEdit" || name === "previewText" ? [["POST", "/operator/datasets/d/session/preview", true]] : []);
       expect(requests.every(({ method, attempt }) => method !== "GET" || attempt === null), name).toBe(true);
     }
   });

@@ -479,7 +479,7 @@ describe("the import is of its upload's own answer and of nothing else", () => {
     ["done", () => reply(200, published())],
     ["unknown", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["refused", () => reply(409, refusal("DATASET_BUSY"))],
-  ] as const)("a file whose import ended as %s is not offered again, under any id or name, in a new unlock either; the same file chosen again is", async (_what, answer) => {
+  ] as const)("a file whose import ended as %s is not offered again, under any id or name, in a new unlock either; the same file chosen again is", async (what, answer) => {
     onImport = answer;
     await unlock();
     const file = csv();
@@ -495,7 +495,7 @@ describe("the import is of its upload's own answer and of nothing else", () => {
     expect(await sendPrepared(twice)).toEqual({ kind: "unsent", why: "spent" });
     expect(calls).toEqual([]);
     // A choice gives another `File`, of the same bytes and name or not (`import.spec.ts` holds it of the browser).
-    expect(await sendPrepared(ready(of(csv())))).toEqual({ kind: "sent", made: true });
+    expect(await sendPrepared(ready(of(csv())))).toEqual({ kind: "sent", made: what === "done" });
     expect(left()).toEqual(["upload", "import"]);
     operator.forget();
     await unlock();

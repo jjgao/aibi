@@ -101,10 +101,11 @@ const OPERATOR: Readonly<Record<string, Declared>> = {
   ".scrolls .json-map": { "min-width": "12em" },
   // A fieldset is as wide as its longest word unless it is told that it need not be.
   ".asking": { "min-width": "0px", ...bordered("2px", "solid", "rgb(26, 86, 176)"), ...spaced("margin", "1em", "0px"), ...spaced("padding", "0px", "1em") },
-  // The fields of an import's form (D474): no border of their own, each in a line of its own and none past the page.
+  // The fields of an import's form (D474) and of a typed text's (D483): no border of their own, each in a line of its own and none past the page.
   ".asking .fields": { "min-width": "0px", ...bordered("0px", "none", "currentcolor"), ...spaced("margin", "0px", "0px"), ...spaced("padding", "0px", "0px") },
   ".asking .fields label": { display: "block", ...spaced("margin", "1em", "0px") },
   ".asking .fields input": { display: "block", "box-sizing": "border-box", "max-width": "100%", width: "30em", "margin-top": "0.25em" },
+  ".asking .fields textarea": { display: "block", "box-sizing": "border-box", "max-width": "100%", width: "30em", "margin-top": "0.25em" },
   ".fate": { "min-width": "0px", ...bordered("2px", "solid", "rgb(26, 86, 176)"), ...spaced("margin", "1em", "0px"), ...spaced("padding", "0px", "1em") },
   // Their headings, inside the box and as wide as it, with what follows below them (D479): `laid` holds that no text
   // stands outside its block, and `publish.spec.ts` that the heading does not cut the box's upper edge.
@@ -151,7 +152,8 @@ const FORMS: Readonly<Record<string, Form>> = {
 };
 
 /** What a stylesheet or an attribute would hide or add, on a view as the browser lays it out:
- * its rendered text (`innerText`) against its DOM's (`textContent`), whitespace aside; every element's
+ * its rendered text (`innerText`) against its DOM's (`textContent`), whitespace aside, but for what a field of several lines
+ * holds, which the DOM has as its text and `innerText` leaves out (D483: `typed.spec.ts` holds what such a field shows); every element's
  * `::before` and `::after` content; every text's size and contrast against what is behind it, and every
  * margin, which is never negative; the exact values of the visible form's own elements (`FORMS`); that a
  * box that scrolls does, and that no text stands above or below a block that holds it, unless that one or one
@@ -166,7 +168,14 @@ export async function seenLayers(shown: Locator, entry: Entry): Promise<{ readon
     (root, allowed) => {
       const found: string[] = [];
       const strip = (text: string): string => text.replace(/\s+/gu, "");
-      if (!(root instanceof HTMLElement) || strip(root.innerText) !== strip(root.textContent)) {
+      const untyped = (of: HTMLElement): string => {
+        const copy = of.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll("textarea").forEach((field) => {
+          field.textContent = "";
+        });
+        return copy.textContent;
+      };
+      if (!(root instanceof HTMLElement) || strip(root.innerText) !== strip(untyped(root))) {
         found.push("the rendered text is not the DOM's text");
       }
       for (const element of [root, ...root.querySelectorAll("*")]) {
