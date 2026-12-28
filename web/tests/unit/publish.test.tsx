@@ -213,7 +213,7 @@ describe("what became of a publish", () => {
     page.end();
   });
 
-  it("R89: of a write of a session of which nothing is known the notice gives the session's number, and of any other, or of one that ended, none", async () => {
+  it("R89: of a publish of which nothing is known the notice gives the session's number, and of one that ended, none", async () => {
     const page = server();
     const given = answers(page);
     for (const [name, answer, numbered] of [
@@ -238,6 +238,27 @@ describe("what became of a publish", () => {
         operator.forget();
       });
     }
+    page.end();
+  });
+
+  it("R89: the notice of a take-over that was not made gives the session's number too, by which the person can tell it from another's, and what was made gives none", async () => {
+    const page = server();
+    const given = answers(page);
+    const taken = given.takeOver;
+    const fates = await render(<Fates onAgain={() => undefined} />);
+    for (const [name, answer, told, numbered] of [
+      ["refused", () => reply(409, refusal("DATASET_BUSY")), TOLD.take_over.refused, true],
+      ["another's", () => reply(409, refusal("CONFLICT")), TOLD.take_over.gone, true],
+      ["unknown", () => reply(500, "{}"), TOLD.take_over.unknown, true],
+      ["done", undefined, TOLD.take_over.done, false],
+    ] as const) {
+      given.takeOver = answer ?? taken;
+      await takeOver();
+      const notice = [...fates.container.querySelectorAll(".fate")].at(-1) ?? fates.container;
+      expect(bare(notice.querySelector('[role="status"]')?.textContent ?? ""), name).toBe(bare(told));
+      expect(said(notice).includes(bare(`${FATE.session} ${String(SESSION.session)}`)), name).toBe(numbered);
+    }
+    fates.unmount();
     page.end();
   });
 

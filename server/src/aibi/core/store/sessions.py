@@ -147,8 +147,9 @@ def _checked(
     if not hmac.compare_digest(_hash(handle), session.handle_hash):
         raise StoreRefused(
             RefusalCode.CONFLICT,
-            "The session handle is not the current one: the session was taken over, or the "
-            "handle is wrong",
+            *store.whose(session),
+            "The handle is not its current one: the session was taken over, or the handle is of "
+            "one that has ended, or it is wrong",
         )
     if expected != session.draft:
         raise StoreRefused(
@@ -165,10 +166,12 @@ def open_session(store: Store, dataset: str, by: str, *, release: str | None = N
     one that was shown, a ``CONFLICT`` unless its manifest is that, decided in the slot (D466)."""
     operator(by)
     with store.exclusive(dataset, "session"):
-        if store.db.open_session_of(dataset) is not None:
+        there = store.db.open_session_of(dataset)
+        if there is not None:
             raise StoreRefused(
                 RefusalCode.DATASET_BUSY,
-                "A curation session is open on the dataset: take it over, publish or discard it",
+                *store.whose(there),
+                "No other is opened until it has ended",
             )
         latest = store.latest(dataset)
         if latest is None:
@@ -420,12 +423,14 @@ def take_over(
         if session is not None and found.id != session:
             raise StoreRefused(
                 RefusalCode.CONFLICT,
-                "The open session is not the one shown: it was ended, and another opened",
+                *store.whose(found),
+                "It is not the one shown, which has ended",
             )
         if expected is not None and found.draft != expected:
             raise StoreRefused(
                 RefusalCode.CONFLICT,
-                "The draft is not at the state shown: a change came first",
+                *store.whose(found),
+                "Its draft is not at the state shown: a change came first",
             )
         handle, hashed = _new_handle()
         with store.db.transaction() as db:

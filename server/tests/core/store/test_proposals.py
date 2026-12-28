@@ -263,8 +263,9 @@ def test_what_a_publish_leaves_of_the_other_open_proposals_is_what_the_page_says
 ) -> None:
     """The web's sentence before a publish (D463, D479): every other open proposal stays open and is
     then listed as not made against the latest release, unless it was made against the same
-    contents or its proposer makes it again; one that changes or removes a descriptor which the
-    draft removes can then only be rejected, unless that descriptor is put back first."""
+    contents or its proposer makes it again. Of a descriptor which the draft removes, one that
+    changes a field of it, or removes it, can then only be rejected, unless the descriptor is put
+    back first; one that proposes the whole of it can still be accepted, and puts it back."""
 
     def edited(*edits: dict[str, Any]) -> str:
         """A session of these edits, published: the release."""
@@ -292,21 +293,24 @@ def test_what_a_publish_leaves_of_the_other_open_proposals_is_what_the_page_says
     changes = propose_descriptor(store, "lib", proposal(**given, value="Its book"), AGENT)
     removal = ProposalInput.model_validate({**given, "pointer": "", "remove": True})
     removes = propose_descriptor(store, "lib", removal, AGENT)
+    again = {**whole, "label": "Its book"}
+    wholly = ProposalInput.model_validate({**given, "pointer": "", "value": again})
+    replaces = propose_descriptor(store, "lib", wholly, AGENT)
     before = listed()
-    assert before == dict.fromkeys((accepted, kept, changes, removes), False)
+    assert before == dict.fromkeys((accepted, kept, changes, removes, replaces), False)
 
     second = edited(
         {"op": "accept", "proposal": accepted}, {"op": "remove_descriptor", "descriptor": gone}
     )
     assert second != imported
     # Every other one stays open, and none is of the latest release now.
-    assert listed() == dict.fromkeys((kept, changes, removes), True)
+    assert listed() == dict.fromkeys((kept, changes, removes, replaces), True)
     assert (
         propose_descriptor(store, "lib", proposal(descriptor="books", value="Books"), AGENT) == kept
     )
     assert listed()[kept] is False
 
-    # Of the descriptor that is gone, neither can be accepted, and both can be rejected.
+    # Of the descriptor that is gone, neither of these can be accepted, and both can be rejected.
     opened = open_session(store, "lib", ADA)
     for number in (changes, removes):
         with pytest.raises(EditRefused) as refused:
@@ -318,6 +322,13 @@ def test_what_a_publish_leaves_of_the_other_open_proposals_is_what_the_page_says
     discard(store, "lib", opened.handle, draft, ADA)
     reject_proposal(store, "lib", changes, ADA)
     reject_proposal(store, "lib", removes, ADA)
+    assert list(listed()) == [kept, replaces]
+
+    # The one that proposes the whole descriptor is accepted as it stands, and puts it back.
+    assert gone not in {found.id for found in store.descriptors(second)}
+    third = edited({"op": "accept", "proposal": replaces})
+    [back_again] = [found for found in store.descriptors(third) if found.id == gone]
+    assert back_again.model_dump(mode="json", exclude_none=True)["label"] == "Its book"
     assert list(listed()) == [kept]
 
 
@@ -495,7 +506,8 @@ def test_a_proposal_edited_away_from_can_be_rejected_or_accepted_again(
     with pytest.raises(StoreRefused) as refused:
         reject_proposal(store, "lib", second, ADA)
     assert refused.value.refusal.code == "CONFLICT"
-    assert "change the draft away from the proposal" in refused.value.refusal.model_dump_json()
+    said = refused.value.refusal.model_dump_json()
+    assert "its draft holds it, so it cannot be rejected while that is so" in said
     publish(store, "lib", opened.handle, draft, ADA)
     assert (status(store, first), status(store, second)) == ("rejected", "accepted")
 

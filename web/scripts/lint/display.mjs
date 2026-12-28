@@ -129,6 +129,7 @@ export const ATTRIBUTES = [
   "onChange",
   "onClick",
   "onClickCapture",
+  "onMouseDownCapture",
   "onSubmit",
   "ref",
   "rel",
@@ -239,6 +240,18 @@ export const SITES = [
     file: "src/operator/Focus.tsx",
     code: "node?.focus",
     reason: "D462: a press whose button goes away moves the focus to the new place's heading, or to the first new entry of a list; the call takes no argument and shows no text.",
+  },
+  {
+    rule: "dom",
+    file: "src/operator/Operator.tsx",
+    code: "Element",
+    reason: "D479: what a press is on is an element, which the next site asks what it is in: `instanceof`, which makes nothing.",
+  },
+  {
+    rule: "dom",
+    file: "src/operator/Operator.tsx",
+    code: "event.target.closest",
+    reason: "D479: whether the second press of a double is on a button or a link, which it then gives no focus: the call reads the page's own elements, and shows and keeps nothing.",
   },
   {
     rule: "dom",

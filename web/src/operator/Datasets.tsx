@@ -111,13 +111,14 @@ function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly 
   );
 }
 
-/** A dataset's releases, a step at a time. */
+/** A dataset's releases, the newest first (D479: whoever is told to look for a new one finds it on the first step,
+ * however many there are), a step at a time. */
 function Releases({ state, onQueueAt }: { readonly state: State; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
   return state.labels.length === 0 ? (
     <p className="state">{WORDS.noReleases}</p>
   ) : (
     <Paged
-      members={state.labels}
+      members={state.labels.toReversed()}
       step={100}
       what={
         <>

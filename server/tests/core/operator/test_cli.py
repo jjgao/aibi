@@ -129,7 +129,7 @@ def test_a_second_round_trip_with_uploads_proposals_and_a_take_over(
     stale = run("session", "set", "d", "plots", "/label", "--text", "Plots")
     assert stale.code == 1
     assert "refused: CONFLICT" in stale.err
-    assert f"{AIBI} session take-over d" in stale.err
+    assert f"{AIBI} status d` shows who opened it" in stale.err
     assert "Published d @2" in done(grace("session", "publish", "d")).out
     assert [p.id for p in server.store.db.proposals("d", status="accepted")] == [1]
 
@@ -300,7 +300,7 @@ def test_a_refusal_holding_a_secret_s_shape_is_printed_blanked(
     assert f"{code} at /fields/<secret>: Unknown member <secret>" in ran.err
     assert handle not in ran.out + ran.err
     assert "h" * 43 not in ran.out + ran.err
-    assert ("take-over" in ran.err) == (code == "CONFLICT")
+    assert ("hint:" in ran.err) == (code == "CONFLICT")
 
 
 def test_on_a_terminal_the_erasure_key_is_asked_for(
@@ -514,7 +514,7 @@ def test_an_existing_state_directory_is_made_private(
 def test_a_session_command_without_a_handle_is_a_usage_error(run_cli: Cli) -> None:
     ran = run_cli("session", "publish", "d")
     assert ran.code == 2
-    assert "open or take over" in ran.err
+    assert "is kept for this server: open one, or give the handle of yours" in ran.err
 
 
 def test_a_damaged_state_file_is_reported(run_cli: Cli) -> None:

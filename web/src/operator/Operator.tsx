@@ -3,8 +3,9 @@
  * `src/api/operator.ts`'s, which no screen is given.
  *
  * A press that sends a write moves the page under the pointer, and the second click of a double would press whatever is
- * there then: it reaches no element of this page (D479). The browser counts the clicks (`detail`); a press of the keyboard
- * and one of an assistive tool's count none, or one. */
+ * there then: it reaches no element of this page (D479), and it moves the focus to no button and no link, or the next key would
+ * press that one. In a field and in a text a double click selects, as ever. The browser counts the clicks (`detail`); a press
+ * of the keyboard and one of an assistive tool's count none, or one. */
 import type { MouseEvent } from "react";
 
 import { Curation } from "./Curation";
@@ -19,9 +20,16 @@ function once(event: MouseEvent): void {
   }
 }
 
+/** Keeps the second press of a double, or a later one, from giving a button or a link the focus. */
+function still(event: MouseEvent): void {
+  if (event.detail > 1 && event.target instanceof Element && event.target.closest("button, a") !== null) {
+    event.preventDefault();
+  }
+}
+
 export function Operator() {
   return (
-    <main onClickCapture={once}>
+    <main onClickCapture={once} onMouseDownCapture={still}>
       <h1>aibi operator</h1>
       <LockedFates />
       <Shell>

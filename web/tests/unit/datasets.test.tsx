@@ -37,7 +37,7 @@ const actsWords = (state: State): string => (state.session === null ? (state.lat
 const releaseWords = (state: State, offers: boolean): string =>
   state.labels.length === 0
     ? "No release."
-    : state.labels.map((one) => `@${String(one.label)} ${one.status} · manifest ${one.manifest}${offers && one.status === "published" ? `Queue as of release @${String(one.label)}` : ""}`).join("");
+    : state.labels.toReversed().map((one) => `@${String(one.label)} ${one.status} · manifest ${one.manifest}${offers && one.status === "published" ? `Queue as of release @${String(one.label)}` : ""}`).join("");
 
 describe("the datasets", () => {
   it("R96: every dataset is shown with its releases, the latest published one or that there is none, and its open session, as data", async () => {
@@ -89,7 +89,7 @@ describe("the datasets", () => {
       );
       const action = state.latest === null ? "Without one there is no curation queue." : "Queue";
       expect(said(page.container)).toBe(bare(`${state.dataset} ${latestWords(state)} ${action} ${sessionWords(state)} ${actsWords(state)} ${releaseWords(state, true)}`));
-      const published = boxedState.labels.filter((_, index) => state.labels[index]?.status === "published");
+      const published = boxedState.labels.filter((_, index) => state.labels[index]?.status === "published").toReversed();
       state.labels.forEach(({ label, status }) => {
         expect(buttons(page.container, `Queue as of release @${String(label)}`)).toHaveLength(status === "published" ? 1 : 0);
       });
@@ -128,14 +128,17 @@ describe("the datasets", () => {
     page.unmount();
   });
 
-  it("shows 100 datasets and 100 releases a step, a dataset's latest release and session always", async () => {
+  it("shows 100 datasets and 100 releases a step, the newest first, a dataset's latest release and session always", async () => {
     const labels = Array.from({ length: 150 }, (_, index) => release(index + 1, index === 149 ? "published" : "withdrawn"));
     const many = { dataset: "many", latest: 150, labels, session: SESSION };
     const page = await render(<Dataset state={boxed("dataset_state", JSON.stringify(many))} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
     expect(page.container.querySelectorAll(".release")).toHaveLength(100);
+    // A notice has a person look for a release's manifest in this list: the latest one's is on its first step (D479).
+    expect(said(page.container.querySelector(".release") ?? page.container)).toContain(bare(`@150 published · manifest ${labels[149]?.manifest ?? "none"}`));
     expect(said(page.container)).toContain(bare("Latest published release: @150 Queue Open session 5, opened by operator:Ada Lovelace."));
     await press(page.container, "Show 100 more releases of many");
-    expect(page.container.querySelectorAll(".release")).toHaveLength(150);
+    const order = [...page.container.querySelectorAll(".release")].map((one) => Number(/^@(\d+)/.exec(said(one))?.[1]));
+    expect(order).toEqual(labels.map(({ label }) => label).reverse());
     page.unmount();
     const listed = await render(<Datasets answer={boxed("datasets", JSON.stringify({ datasets: Array.from({ length: 101 }, (_, index) => ({ ...STATES[0], dataset: `d${String(index)}` })) }))} unlisted={null} onOpen={() => undefined} />);
     expect(listed.container.querySelectorAll(".dataset")).toHaveLength(100);

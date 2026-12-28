@@ -839,8 +839,8 @@ class _Run:
         expected = cast(str | None, self.args.expected) or (kept[1] if kept else None)
         if handle is None:
             raise Usage(
-                f"no session of {escaped(dataset)} is kept for this server: open or take over "
-                "one, or give --handle - or AIBI_HANDLE"
+                f"no session of {escaped(dataset)} is kept for this server: open one, or "
+                "give the handle of yours with --handle - or AIBI_HANDLE"
             )
         if expected is None:
             raise Usage("give --expected, the draft the change starts from")
@@ -1101,8 +1101,8 @@ def _changes(pages: Sequence[DraftChanges]) -> list[str]:
         lines.append(f"  {len(hidden)} of {len(changes)} changes are not shown: {', '.join(named)}")
     if first.withdrawn:
         lines.append(
-            "  the draft is a release that was withdrawn, which is never published again: change "
-            "it or discard it"
+            "  the draft is a release that was withdrawn, which is never published again: "
+            "whoever holds the session can change the draft, or discard it"
         )
         actions, ends = ("discard",), "discard"
     else:
@@ -1713,9 +1713,11 @@ def _main(
         for line in (line for refusal in conflict.refused.refusals for line in _refusal(refusal)):
             err.write(blank(line) + "\n")
         err.write(
-            "hint: the session was taken over, or changed elsewhere; "
-            f"{_named_command('changes', conflict.dataset)} lists its current draft, and "
-            f"{_named_command('session', 'take-over', conflict.dataset)} continues from it\n"
+            "hint: the session may have been taken over, changed elsewhere, or ended, and the one "
+            "that is open now may be a colleague's; "
+            f"{_named_command('status', conflict.dataset)} "
+            f"shows who opened it, and {_named_command('changes', conflict.dataset)} lists its "
+            "current draft\n"
         )
         return REFUSED
     except Refused as refused:

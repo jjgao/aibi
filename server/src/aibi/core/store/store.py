@@ -87,7 +87,7 @@ from aibi.core.schema.output import Segment, data, plain_text, text
 from aibi.core.schema.pack_api import ImportNote, Reshaped
 from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
 from aibi.core.store import build, links, parquet, redaction, tables, tombstones
-from aibi.core.store.appdb import AppDB, Label
+from aibi.core.store.appdb import AppDB, Label, Session
 from aibi.core.store.blobs import BlobStore, CorruptBlobError, MissingBlobError, checked
 from aibi.core.store.build import Built, Layout
 from aibi.core.store.cache import ResultCache
@@ -423,6 +423,27 @@ class Store:
 
     # --- Operation slots (§12.3, D236) --------------------------------------------------------
 
+    def whose(self, session: Session) -> tuple[Segment, ...]:
+        """How a refusal speaks of the session that is open: whose it is and since when, and that
+        it may be a colleague's. A refusal that an open session causes, or that names it to an
+        asker who does not hold it, states this and what cannot be done meanwhile; it never says
+        to take the session over, to publish it or to discard it, which would end or take
+        somebody's work (D479; ``test_session_refusals.py`` holds every refusal to it)."""
+        found: list[Segment] = [
+            text(f"Curation session {session.id} is open on the dataset, opened by "),
+            data(session.opened_by),
+            text(" at "),
+            data(session.opened_at),
+        ]
+        taken = self.db.last_take_over(session)
+        if taken is not None:
+            found += [text(" and last taken over by "), data(taken[0])]
+            found += [text(" at "), data(taken[1])]
+        return (
+            *found,
+            text(". It may be a colleague's, with work in it that is not published. "),
+        )
+
     @contextmanager
     def exclusive(self, dataset: str, kind: OperationKind) -> Generator[None]:
         """Hold the dataset's operation slot for an operation of ``kind``. Refused
@@ -441,8 +462,8 @@ class Store:
                 if session is not None:
                     raise StoreRefused(
                         RefusalCode.DATASET_BUSY,
-                        f"Curation session {session.id} is open on the dataset; publish or "
-                        "discard it first",
+                        *self.whose(session),
+                        "Nothing is imported or withdrawn until it has ended",
                     )
             self._running[dataset] = kind
         try:

@@ -47,53 +47,78 @@ const fate = (shown: Rendered): Element | null => shown.container.querySelector(
 const line = (shown: Rendered): Element | null => fate(shown)?.querySelector('[role="status"]') ?? null;
 const posts = (page: Server): number => page.sent.filter((request) => request.method === "POST").length;
 
+/** One answer to a rejection: its name, what gives it, what is told of it, and the answer to the page's asking for a CSRF token, where
+ * that is not the usual one. */
+type Case = readonly [name: string, post: () => Response | Promise<Response>, told: string, csrf?: () => Response];
+
+/** Rejects a proposal on the whole entry and holds what is told of it, wherever the person goes, until it is dismissed. Each is a page
+ * of its own, a fifth of a second and up to a third on a loaded machine, so the thirteen are three tests. */
+async function toldOf([name, post, told, csrf]: Case): Promise<void> {
+  const page = server();
+  const shown = await atQueue(page, post);
+  page.csrf = csrf ?? page.csrf;
+  expect(fate(shown), name).toBeNull();
+  await reject(shown);
+  expect(line(shown)?.textContent, name).toBe(told);
+  expect(bare(fate(shown)?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${TITLES.reject} 41 ${WORDS.of} orchard`));
+  // A group named by its heading, which is its legend, and nothing else names it.
+  const group = fate(shown);
+  expect([group?.tagName, group?.firstElementChild?.tagName, group?.hasAttribute("aria-label"), group?.querySelectorAll("legend").length], name).toEqual(["FIELDSET", "LEGEND", false, 1]);
+  expect(group?.querySelector("legend")?.textContent, name).toBe(group?.querySelector("h2")?.textContent);
+  // The other states' words stand nowhere.
+  for (const other of Object.values(SAYS)) {
+    expect(said(shown.container).includes(bare(other)), `${name}: ${other}`).toBe(other === told);
+  }
+  // A refusal's own words, as data; nothing of a body that is not read.
+  expect(fate(shown)?.textContent.includes("The server's words."), name).toBe(told === SAYS.refused || told === SAYS.gone);
+  expect(posts(page), name).toBe(1);
+  // Gone elsewhere, and read again: it still stands.
+  await press(shown.container, "All datasets");
+  expect(line(shown)?.textContent, name).toBe(told);
+  await press(shown.container, AGAIN.queue);
+  expect(line(shown)?.textContent, name).toBe(told);
+  expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? ""), name).toBe(bare("Curation queue of orchard"));
+  await press(shown.container, WORDS.dismiss);
+  expect(fate(shown), name).toBeNull();
+  expect(document.activeElement?.textContent, name).toBe(WORDS.dismissed);
+  page.end();
+}
+
 describe("what became of a write", () => {
-  it("R89: an unknown fate is told as unknown, never as done, refused or not made, with what to read again; the others as what they are; each until it is dismissed, wherever the person goes", async () => {
+  it("R89: a write that the server answered for is told as done or as refused, with the server's words, until it is dismissed, wherever the person goes", async () => {
     expect.hasAssertions();
-    const cases: readonly (readonly [name: string, post: () => Response | Promise<Response>, told: string, csrf?: () => Response])[] = [
+    for (const one of [
       ["done", () => reply(200, REJECTED), SAYS.done],
       ["refused", () => reply(409, refusal("CONFLICT")), SAYS.refused],
       ["no longer open", () => reply(404, refusal("UNKNOWN_PROPOSAL")), "The server refused this rejection: the proposal was no longer open. An earlier rejection of yours may be why."],
       ["no longer open, beside another refusal", () => reply(404, both("UNKNOWN_PROPOSAL", "CONFLICT")), SAYS.gone],
       ["no longer open, after another refusal", () => reply(404, both("CONFLICT", "UNKNOWN_PROPOSAL")), SAYS.gone],
+    ] satisfies readonly Case[]) {
+      await toldOf(one);
+    }
+  });
+
+  it("R89: an unknown fate is told as unknown, never as done, refused or not made, with what to read again, until it is dismissed, wherever the person goes: an answer of the server's that says neither", async () => {
+    expect.hasAssertions();
+    for (const one of [
       ["its CSRF token refused, and no other given", () => reply(403, refusal("CSRF_REQUIRED")), SAYS.unknown, () => reply(500, "{}")],
       ["a 500 with refusals", () => reply(500, refusal("INTERNAL_ERROR")), SAYS.unknown],
       ["a 502 with refusals", () => reply(502, refusal("CONFLICT")), SAYS.unknown],
       ["a 201 with the answer", () => reply(201, REJECTED), SAYS.unknown],
+    ] satisfies readonly Case[]) {
+      await toldOf(one);
+    }
+  });
+
+  it("R89: an unknown fate is told as unknown, the same: an answer that is of something else, one that is no refusal, and none", async () => {
+    expect.hasAssertions();
+    for (const one of [
       ["another dataset's", () => reply(200, '{"dataset":"meadow","proposal":41}'), SAYS.unknown],
       ["another proposal's", () => reply(200, '{"dataset":"orchard","proposal":42}'), SAYS.unknown],
       ["a 409 of no refusals", () => reply(409, "<html>", { "Content-Type": "text/html" }), SAYS.unknown],
       ["no answer", () => Promise.reject(new TypeError("Failed to fetch")), SAYS.unknown],
-    ];
-    for (const [name, post, told, csrf] of cases) {
-      const page = server();
-      const shown = await atQueue(page, post);
-      page.csrf = csrf ?? page.csrf;
-      expect(fate(shown), name).toBeNull();
-      await reject(shown);
-      expect(line(shown)?.textContent, name).toBe(told);
-      expect(bare(fate(shown)?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${TITLES.reject} 41 ${WORDS.of} orchard`));
-      // A group named by its heading, which is its legend, and nothing else names it.
-      const group = fate(shown);
-      expect([group?.tagName, group?.firstElementChild?.tagName, group?.hasAttribute("aria-label"), group?.querySelectorAll("legend").length], name).toEqual(["FIELDSET", "LEGEND", false, 1]);
-      expect(group?.querySelector("legend")?.textContent, name).toBe(group?.querySelector("h2")?.textContent);
-      // The other states' words stand nowhere.
-      for (const other of Object.values(SAYS)) {
-        expect(said(shown.container).includes(bare(other)), `${name}: ${other}`).toBe(other === told);
-      }
-      // A refusal's own words, as data; nothing of a body that is not read.
-      expect(fate(shown)?.textContent.includes("The server's words."), name).toBe(told === SAYS.refused || told === SAYS.gone);
-      expect(posts(page), name).toBe(1);
-      // Gone elsewhere, and read again: it still stands.
-      await press(shown.container, "All datasets");
-      expect(line(shown)?.textContent, name).toBe(told);
-      await press(shown.container, AGAIN.queue);
-      expect(line(shown)?.textContent, name).toBe(told);
-      expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? ""), name).toBe(bare("Curation queue of orchard"));
-      await press(shown.container, WORDS.dismiss);
-      expect(fate(shown), name).toBeNull();
-      expect(document.activeElement?.textContent, name).toBe(WORDS.dismissed);
-      page.end();
+    ] satisfies readonly Case[]) {
+      await toldOf(one);
     }
   });
 
