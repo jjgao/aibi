@@ -2,8 +2,9 @@
  * A label and a definition that a person types into a session's draft, and evidence for one and for a confirmation (D483), in
  * the browser, on the real server. Held here, and nowhere else: what a browser makes of a text that is pasted or typed, a line
  * break above all, and that the text the confirmation shows is the one the draft then holds, to the byte, and the one a public
- * tool serves; what is in the field when an input method is still composing; and that the browser asks before a page with an
- * unsent text goes, while a lock says that it dropped one and leaves none.
+ * tool serves; that a text is drawn in the field in the direction in which it is shown; what is in the field when an input
+ * method is still composing; and that the browser asks before a page with an unsent text goes, while a lock says that it
+ * dropped one and leaves none.
  */
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
@@ -216,6 +217,43 @@ for (const [pointer, words] of [["/label", "Change the label…"], ["/definition
   });
 }
 
+/** Texts by the direction that a paragraph of them has: that of the first strong letter, and of every line of the text. */
+const DIRECTIONS: readonly (readonly [given: string, direction: string])[] = [
+  ["\u05e9\u05dc\u05d5\u05dd!", "rtl"],
+  ["\u05e9\u05dc\u05d5\u05dd trees\nand trees \u05e9", "rtl"],
+  ["12 (\u0634\u062c\u0631)", "rtl"],
+  ["trees \u05e9\u05dc\n\u05e9\u05dc\u05d5\u05dd trees", "ltr"],
+  ["Pears!", "ltr"],
+];
+
+test("a text is drawn in one direction in the field and in the confirmation, by its first strong letter, on every line", async ({ page, origin, watcher }) => {
+  await atItems(page, origin);
+  const directionOf = (at: Locator): Promise<string> => at.evaluate((element) => getComputedStyle(element).direction);
+  for (const [words, line] of [["Change the label…", true], ["Change the definition…", false]] as const) {
+    await button(page, words).click();
+    for (const [given, direction] of DIRECTIONS) {
+      const typed = line ? given.replace("\n", " ") : given;
+      await text(page).fill(typed);
+      await evidence(page).fill(given);
+      await button(page, SHOW).click();
+      // The whole text's own element, in the exact form: the innermost that holds its first line.
+      const exact = confirmation(page).locator("bdi.data").filter({ hasText: typed.split("\n")[0] ?? "" });
+      await expect(exact.first()).toBeVisible();
+      const drawn = await exact.evaluateAll((all) => all.map((element) => getComputedStyle(element).direction));
+      expect([drawn.length > 1, ...new Set(drawn)], typed).toEqual([true, direction]);
+      for (const field of [text(page), evidence(page)]) {
+        // `plaintext` would give each line of a field a direction of its own.
+        expect([await directionOf(field), await field.evaluate((element) => getComputedStyle(element).unicodeBidi)], typed).toEqual([direction, "isolate"]);
+      }
+      await button(page, "Change what you typed").click();
+    }
+    await text(page).fill("");
+    await evidence(page).fill("");
+    await button(page, "Back to the descriptor").click();
+  }
+  watcher.clean();
+});
+
 test("a text that an input method is still composing is sent as it stands in the field, never as it stood before", async ({ page, origin, watcher }) => {
   await atItems(page, origin);
   await button(page, "Change the label…").click();
@@ -233,6 +271,25 @@ test("a text that an input method is still composing is sent as it stands in the
 
 test("an unsent text: every way out asks, the browser too; a lost answer leaves it in the form; and a lock says that it is gone, and leaves none of it", async ({ page, origin, watcher }) => {
   await atItems(page, origin);
+  // The question goes with the last character that was typed, and takes nothing from the text that comes after it.
+  await button(page, "Change the label…").click();
+  await text(page).focus();
+  await page.keyboard.type("x");
+  await button(page, "All datasets").click();
+  await expect(page.getByText(SAYS.leaving)).toBeFocused();
+  await text(page).focus();
+  await page.keyboard.press("Backspace");
+  await expect(page.getByText(SAYS.leaving)).toHaveCount(0);
+  await page.keyboard.type("Pears of the north");
+  await expect(text(page)).toBeFocused();
+  await expect(text(page)).toHaveValue("Pears of the north");
+  await expect(page.getByText(SAYS.leaving)).toHaveCount(0);
+  await button(page, "Back to the descriptor").click();
+  await expect(page.getByText(SAYS.leaving)).toBeFocused();
+  // A second way out asks again, where a person finds it, and leaving goes there.
+  await button(page, "Back to the descriptor").press("Enter");
+  await expect(page.getByText(SAYS.leaving)).toBeFocused();
+  await button(page, "Leave, and drop what I typed").press("Enter");
   await button(page, "Change the definition…").click();
   await text(page).focus();
   await page.keyboard.type("Quinces of the north");

@@ -7,7 +7,7 @@
  * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
  * (`readEdit`, D481), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
  * `refusesText`), which fields may be edited so (`editsOf`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its nine reads
+ * a raw body or a refusal's raw code: it names the client only to call one of its ten reads, and to ask why a text would be refused
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against

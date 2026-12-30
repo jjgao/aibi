@@ -127,3 +127,7 @@
   max-width: 100%;
   width: 30em;
 }
+/* One direction for all the lines, as the confirmation gives the text (`dir="auto"` alone gives each paragraph its own). */
+.asking .fields textarea {
+  unicode-bidi: isolate;
+}

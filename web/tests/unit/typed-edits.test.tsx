@@ -18,6 +18,8 @@
  * empty; the edges, the blank or the spelled escape not said, or said of every text; the current value put into the field;
  * a preview of an earlier text shown beside a later one; the field open to change under a preview; the text cleared by a
  * refusal, a cancel or an unknown end, or kept after a done one; a way out that does not ask, or asks with nothing typed;
+ * the question at leaving kept over an emptied field, or not put anew by a second way out; another write of the page taken
+ * for the form's; a number of the words that is not the client's;
  * "Stay here" that leaves; a lock that says nothing, or says it where nothing was typed, or keeps the text.
  */
 import { readFileSync } from "node:fs";
@@ -25,9 +27,10 @@ import path from "node:path";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { operator } from "../../src/api/operator";
+import { TYPED_LIMITS } from "../../src/api/curator";
+import { IDLE_LIMIT_MS, operator } from "../../src/api/operator";
 import { heldAt, readEdit, readText, refusesText } from "../../src/api/reads";
-import { fates, type Group, prepareEdit } from "../../src/api/writes";
+import { fates, type Group, prepareEdit, prepareImport, sendPrepared } from "../../src/api/writes";
 import { TOLD } from "../../src/operator/Fate";
 import { DROPPED, WORDS as LOCKED } from "../../src/operator/LockedFate";
 import { ACTIONS } from "../../src/operator/Sure";
@@ -51,13 +54,14 @@ const ROWS = (read("../fixtures/typed-texts.json") as readonly Row[]).map((row) 
 const OF = ["label", "definition", "evidence"] as const;
 const POINTER = { label: "/label", definition: "/definition", evidence: "evidence" } as const;
 
+let page: Typing["page"];
 let given: Answers;
 let sent: Typing["sent"];
 let echoed: Typing["echoed"];
 let end: Typing["end"];
 
 beforeEach(() => {
-  ({ given, sent, echoed, end } = begin());
+  ({ page, given, sent, echoed, end } = begin());
 });
 
 afterEach(() => {
@@ -263,6 +267,8 @@ describe("the form", () => {
       ["a", "b".repeat(10_001), NO_TEXT.long.evidence],
       ["a\uffff", "", NO_TEXT.code],
       ["a", "\ud800", NO_TEXT.code],
+      // Both are wrong: the text comes first, as it stands in the form.
+      ["", "\ud800", NO_TEXT.empty["/definition"]],
       [`see ${TOKEN}`, "", NO_TEXT.secret],
       ["a", TOKEN, NO_TEXT.secret],
     ] as const;
@@ -378,6 +384,102 @@ describe("the form", () => {
     type(shown, 0, "");
     await pressed(shown, "All datasets");
     expect([asks(shown), fields(shown).length, holds()]).toEqual([false, 0, false]);
+  });
+
+  it("the question at leaving goes with the last character, and does not come back with the next text; each way out puts it anew, and leads to its own place", async () => {
+    const shown = await form(LABEL);
+    const question = (): Element | undefined => [...shown.container.querySelectorAll("p")].find((one) => one.textContent === WORDS.leaving);
+    type(shown, 0, "x");
+    await pressed(shown, "All datasets");
+    expect(document.activeElement).toBe(question());
+    fields(shown)[0]?.focus();
+    type(shown, 0, "");
+    expect(asks(shown)).toBe(false);
+    for (const text of ["P", "Pe", "Pears of the north"]) {
+      type(shown, 0, text);
+      expect([asks(shown), document.activeElement === fields(shown)[0], fields(shown)[0]?.value], text).toEqual([false, true, text]);
+    }
+    for (const way of ["All datasets", "All datasets", "This dataset"]) {
+      await pressed(shown, way);
+      const asked = question();
+      expect([asks(shown), asked !== undefined && document.activeElement === asked], way).toEqual([true, true]);
+      fields(shown)[0]?.focus();
+    }
+    await pressed(shown, WORDS.leave);
+    expect([asks(shown), heading(shown)]).toEqual([false, bare("Dataset orchard")]);
+  });
+
+  it("while its own write is out the form says no end and offers no change; another write of the page changes nothing here", async () => {
+    const answer = page.answer;
+    let uploaded: (response: Response) => void = () => undefined;
+    page.answer = (url) => (url.includes("upload") ? new Promise<Response>((resolve) => (uploaded = resolve)) : answer(url));
+    const shown = await form(LABEL);
+    const says = (): readonly boolean[] => [WORDS.back, WORDS.lost].map((words) => said(shown.container).includes(bare(words)));
+    const imported = prepareImport({ dataset: "meadow", file: new File(["tree\n1\n"], "trees.csv"), original: "trees.csv", name: null });
+    if ("kind" in imported) {
+      throw new Error(imported.why);
+    }
+    await act(async () => {
+      void sendPrepared(imported);
+      await Promise.resolve();
+    });
+    await settle();
+    const out = (): string[] => fates.live().filter(({ state }) => state.kind === "out").map(({ operation }) => operation);
+    expect(out()).toEqual(["import_dataset"]);
+    type(shown, 0, "Pear");
+    given.edits = () => reply(422, refusal("INVALID_VALUE"));
+    await pressed(shown, SHOW);
+    expect(says()).toEqual([true, false]);
+    await pressed(shown, WORDS.back);
+    expect(fields(shown)[0]?.matches(":disabled")).toBe(false);
+    // One write is out at a time: the page's other one ends first.
+    uploaded(reply(500, "{}"));
+    await settle();
+    given.edits = echoed;
+    let failed: (response: Response) => void = () => undefined;
+    given.change = () => new Promise<Response>((resolve) => (failed = resolve));
+    await pressed(shown, SHOW);
+    await pressed(shown, ACTIONS.set.send);
+    expect([out(), ...says()]).toEqual([["set"], false, false]);
+    failed(reply(500, "{}"));
+    await settle();
+    expect(says()).toEqual([false, true]);
+  });
+
+  it("the focus comes back to the button that shows the change after a cancel and a refusal; what was said of an earlier press goes with the next", async () => {
+    const shown = await form(LABEL);
+    const back = (): string => bare(document.activeElement?.textContent ?? "");
+    await pressed(shown, SHOW);
+    expect([alerts(shown), back()]).toEqual([[NO_TEXT.empty["/label"]], bare(SHOW)]);
+    type(shown, 0, "Pear");
+    await pressed(shown, SHOW);
+    expect(alerts(shown)).toEqual([]);
+    await pressed(shown, "Cancel");
+    expect([alerts(shown), back()]).toEqual([[], bare(SHOW)]);
+    given.change = () => reply(422, refusal("INVALID_VALUE"));
+    await pressed(shown, SHOW);
+    await pressed(shown, ACTIONS.set.send);
+    expect(said(shown.container)).toContain(bare(WORDS.unmade));
+    await pressed(shown, SHOW);
+    expect(said(shown.container)).not.toContain(bare(WORDS.unmade));
+  });
+
+  it("asks for evidence as what may be given with a text, and as what is needed of a confirmation", async () => {
+    for (const [last, words] of [[LABEL, WORDS.given], [DEFINITION, WORDS.given], ["Confirm /label with evidence…", WORDS.needed]] as const) {
+      const shown = await form(last);
+      expect(fields(shown).at(-1)?.closest("label")?.textContent, last).toBe(`${words}. ${WORDS.lines}`);
+      shown.unmount();
+      await lock();
+    }
+  });
+
+  it("the numbers in its words are the client's, and its words name each way by which this page locks under a text", () => {
+    expect(WORDS.kept).toContain(`after ${IDLE_LIMIT_MS === 600_000 ? "ten minutes" : "another time"} without`);
+    expect(WORDS.kept).toContain("press Forget the token.");
+    expect(WORDS.kept).toContain("as soon as the server takes your token no more;");
+    for (const of of ["/label", "/definition", "evidence"] as const) {
+      expect(/[0-9][0-9,]*/u.exec(NO_TEXT.long[of])?.[0], of).toBe(TYPED_LIMITS[of].toLocaleString("en-US"));
+    }
   });
 
   it("a lock says that it dropped a text that was not known to be in the draft, there alone, until it is dismissed; and keeps nothing of it", async () => {

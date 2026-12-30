@@ -345,8 +345,8 @@ export function Keeps({ holds, children }: { readonly holds: boolean; readonly c
   );
 }
 
-/** Whether a write is out. */
-export const useSending = (): boolean => useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.state.kind === "out"));
+/** Whether a write of a descriptor, as it was read in this one answer, is out: this box is no other answer's, and a form's own. */
+export const useSending = (descriptor: ServerText): boolean => useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.state.kind === "out" && "descriptor" in fate && fate.descriptor === descriptor));
 
 /** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */
 export function useHeld(shown: Showing | null): boolean {

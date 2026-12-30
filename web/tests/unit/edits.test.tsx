@@ -18,7 +18,7 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { operator } from "../../src/api/operator";
-import { REMOVABLE } from "../../src/api/reads";
+import { type AskedEdit, readText, REMOVABLE } from "../../src/api/reads";
 import { fates } from "../../src/api/writes";
 import { Curation } from "../../src/operator/Curation";
 import { Descriptor, OFFERS } from "../../src/operator/Descriptor";
@@ -146,6 +146,10 @@ const CONFIRMING = editPreviewOf({
   edits: [editJson("confirm", "trees", "/definition")],
   changes: [change({ descriptor: "trees", pointer: "/definition", happened: "curation", before: { value: "Fruit trees", entry: DEFINITION }, after: { value: "Fruit trees", entry: curated({ evidence: undefined }) } })],
   disclosure: disclosureOf({ min_cell_count: { before: 5, after: 5 }, withheld: { on: ["fruits"], off: [] }, counting: ["trees.height"] }),
+});
+const SETTING = editPreviewOf({
+  edits: [{ op: "set", descriptor: "trees", pointer: "/definition", value: "Quinces" }],
+  changes: [change({ descriptor: "trees", pointer: "/definition", happened: "curation", before: { value: "Fruit trees", entry: DEFINITION }, after: { value: "Quinces", entry: curated({ evidence: undefined }) } })],
 });
 const REMOVING = editPreviewOf({
   edits: [editJson("remove", "trees", "/definition")],
@@ -346,7 +350,21 @@ describe("the place of an edit", () => {
   it("what became of an edit is told at the top, whatever the answer; the page keeps its hold but where nothing is known or the session is another's", async () => {
     const page = server();
     const given = answers(page);
-    for (const op of ["confirm", "remove"] as const) {
+    const typed = async (shown: Shown): Promise<Parameters<typeof Edit>[0]["preview"]> => {
+      const outcome = await readText("/definition", shown, "Quinces", null);
+      if (outcome.kind !== "ok") {
+        throw new Error(outcome.kind);
+      }
+      return outcome.value;
+    };
+    // By every edit that this page asks about, so that a new one is a row here or does not compile.
+    const edits: Readonly<Record<AskedEdit["op"], { readonly title: string; readonly answer: unknown; readonly ask: (shown: Shown) => ReturnType<typeof typed> }>> = {
+      confirm: { title: "Confirmation", answer: CONFIRMING, ask: (shown) => readTheEdit("confirm", shown, shown.fields[1]) },
+      remove: { title: "Removal", answer: REMOVING, ask: (shown) => readTheEdit("remove", shown, shown.fields[1]) },
+      set: { title: "Change", answer: SETTING, ask: typed },
+    };
+    for (const op of Object.keys(edits) as AskedEdit["op"][]) {
+      const { title, answer: preview, ask } = edits[op];
       const cases: readonly (readonly [string, () => Response | Promise<Response>, string, boolean])[] = [
         ["done", () => reply(200, editedJson()), TOLD[op].done, true],
         ["with a proposal", () => reply(200, editedJson({ accepted: [42] })), TOLD[op].unknown, false],
@@ -362,17 +380,17 @@ describe("the place of an edit", () => {
       for (const [name, answer, words, kept] of cases) {
         given.state = () => reply(200, stateJson());
         given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, fields: FIELDS })));
-        given.edits = () => reply(200, JSON.stringify(op === "confirm" ? CONFIRMING : REMOVING));
+        given.edits = () => reply(200, JSON.stringify(preview));
         await takeOver();
         given.change = answer;
         const asked: unknown[] = [];
         const top = await render(<Fates onAgain={(what) => asked.push(what)} />);
         const shown = await shownOf(await readState());
-        const place = await render(<Edit preview={await readTheEdit(op, shown, shown.fields[1])} onCancel={() => undefined} />);
+        const place = await render(<Edit preview={await ask(shown)} onCancel={() => undefined} />);
         await press(place.container, ACTIONS[op].send);
         const fate = [...top.container.querySelectorAll(".fate")].at(-1);
         expect(fate?.querySelector("[role='status']")?.textContent, name).toBe(words);
-        expect(bare(fate?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${op === "confirm" ? "Confirmation" : "Removal"} of /definition of trees of the dataset orchard`));
+        expect(bare(fate?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${title} of /definition of trees of the dataset orchard`));
         const [button] = [...(fate?.querySelectorAll("button") ?? [])];
         expect(button?.textContent, name).toBe(AGAIN.dataset);
         act(() => {

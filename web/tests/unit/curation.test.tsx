@@ -443,10 +443,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const nine: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...nine, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });

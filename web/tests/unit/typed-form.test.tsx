@@ -25,7 +25,7 @@ describe("the form", () => {
       ["INPUT", "", "off", "off", "off", "false", null],
       ["TEXTAREA", "", "off", "off", "off", "false", null],
     ]);
-    for (const words of ['In the draft: "Trees"', "for a line break that you paste, the browser puts a space or nothing", "each line break is kept as a line feed", "Whoever asks for the draft sees it from the moment it is written, and every reader once the draft is published, with the name you unlocked this page with", "If this page locks, it is gone"]) {
+    for (const words of ['In the draft: "Trees"', "for a line break that you paste, the browser puts a space or nothing", "each line break is kept as a line feed", "Whoever asks for the draft sees it from the moment it is written, and every reader once the draft is published, with the name you unlocked this page with", "It is gone too when this page locks: after ten minutes without", "at once if you press Forget the token"]) {
       expect(said(shown.container), words).toContain(bare(words));
     }
     const text = ` Pear\u202e trees ${"of the north ".repeat(200)}`;

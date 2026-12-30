@@ -47,7 +47,7 @@ export const WORDS = {
   needed: "Your evidence for it",
   copied: "A text copied from this page is not always the same text: what is shown as an escape is copied as plain characters. A text with such characters is best given at the command line.",
   seen: "Whoever asks for the draft sees it from the moment it is written, and every reader once the draft is published, with the name you unlocked this page with. They can see your evidence too.",
-  kept: "What you type is kept by this form alone, until you leave it. If this page locks, it is gone: that is after ten minutes without a key, a click, the wheel, a touch or a change in a field.",
+  kept: "What you type is kept by this form alone, until you leave the form or the page. It is gone too when this page locks: after ten minutes without a key, a click, the wheel, a touch or a change in a field; as soon as the server takes your token no more; and at once if you press Forget the token.",
   show: "Show what this would change",
   back: "Change what you typed",
   made: "What you typed is in the draft, so the form is empty. Go back to the descriptor to go on.",
@@ -126,7 +126,7 @@ export function TypedForm({
   const [why, setWhy] = useState<Why | null>(null);
   const [tries, setTries] = useState(0);
   const held = useHeld(shown);
-  const out = useSending();
+  const out = useSending(shown.descriptor);
   const setting = typing.op === "set";
   const now = setting ? heldAt(shown, typing.pointer) : typing.field;
   const typed = (next: { readonly text: Typed; readonly evidence: Typed }): void => {
@@ -203,7 +203,7 @@ export function TypedForm({
         <p>{WORDS.copied}</p>
         <Way to="change" session={shown.session} />
         {ended === "unmade" ? <p className="state">{WORDS.unmade}</p> : null}
-        {held || out ? null : <p className="state">{WORDS.lost}</p>}
+        {held ? null : <p className="state">{WORDS.lost}</p>}
         {asked === null && held ? (
           <p>
             <Press

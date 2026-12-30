@@ -124,6 +124,7 @@ export const ATTRIBUTES = [
   "autoComplete",
   "autoCorrect",
   "className",
+  "dir",
   "disabled",
   "href",
   "key",
@@ -148,7 +149,7 @@ export const ATTRIBUTES = [
 
 /** The attributes whose value must be of a literal type, beside `aria-*` and `data-*`: a brand is no
  * literal, but `href`'s templates (`HREF_TEMPLATE`: `Link`'s and `ColumnLink`'s targets; a bare id is no address). */
-export const LITERAL_ATTRIBUTES = ["className", "href", "role"];
+export const LITERAL_ATTRIBUTES = ["className", "dir", "href", "role"];
 
 /** The modules that may write `ref`, and `tabIndex` as the literal -1 (D423's uncontrolled token field; D462's focus, whose node is focused
  * and nothing else, never kept; the file a person chose, which is read from its field at the press and never kept from an event (D474);

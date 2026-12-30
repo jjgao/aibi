@@ -7,6 +7,10 @@
  * a string to the generated request types; it is never shown as data. What a field is filled in with is
  * the name of a file the person chose on their own device (`nameOf`, D474), for them to change: like what
  * they type, no server gave it.
+ *
+ * A field draws its text in the direction of the first strong letter (`dir="auto"`), as a `<bdi>` draws a text from data: so
+ * what is typed stands in the order in which the confirmation shows it (D483). A field of several lines would give each
+ * paragraph its own; `operator.css` gives it one, as a `<bdi>` has.
  */
 import type { ReactElement, ReactNode } from "react";
 
@@ -44,6 +48,7 @@ export function Field({ children, value, onChange }: { readonly children: ReactN
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
+        dir="auto"
         value={value}
         onChange={(event) => {
           onChange(typed(event.currentTarget.value));
@@ -65,6 +70,7 @@ export function TextArea({ children, value, onChange }: { readonly children: Rea
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
+        dir="auto"
         value={value}
         onChange={(event) => {
           onChange(typed(event.currentTarget.value));

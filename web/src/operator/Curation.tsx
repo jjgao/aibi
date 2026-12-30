@@ -439,18 +439,26 @@ interface Reading {
 export function Curation(): ReactElement {
   const [{ place, main, beside, taken }, setReading] = useState((): Reading => ({ place: toList(), main: 0, beside: 1, taken: false }));
   // Whether the form of the place holds a typed text that is not known to be in a draft, and where the person was going when
-  // they were asked about it (D483); how often they stayed, by which the heading takes the focus again.
+  // they were asked about it (D483), and by which press, so that each press puts the question anew; how often they stayed,
+  // by which the heading takes the focus again.
   const [unsent, setUnsent] = useState(false);
-  const [leaving, setLeaving] = useState<Place | null>(null);
+  const [leaving, setLeaving] = useState<{ readonly to: Place; readonly by: number } | null>(null);
   const [stays, setStays] = useState(0);
   const move = (to: Place): void => {
     setUnsent(false);
     setLeaving(null);
     setReading(({ beside: last }) => ({ place: to, main: last + 1, beside: last + 2, taken: true }));
   };
+  // Once there is nothing to lose nobody is asked, and the question does not come back with the next text.
+  const typed = (now: boolean): void => {
+    setUnsent(now);
+    if (!now) {
+      setLeaving(null);
+    }
+  };
   const go = (to: Place): void => {
     if (unsent) {
-      setLeaving(to);
+      setLeaving((before) => ({ to, by: (before?.by ?? 0) + 1 }));
     } else {
       move(to);
     }
@@ -485,10 +493,11 @@ export function Curation(): ReactElement {
           go(what === "queue" ? toQueue(dataset, name, null) : toDataset(dataset, name));
         }}
       />
-      {leaving === null || !unsent ? null : (
+      {leaving === null ? null : (
         <Leave
+          key={keyOf(leaving.by)}
           onLeave={() => {
-            move(leaving);
+            move(leaving.to);
           }}
           onStay={() => {
             setLeaving(null);
@@ -764,7 +773,7 @@ export function Curation(): ReactElement {
                 <Read store={store} show={show} onAgain={onAgain} beside={(status) => <EditRefused busy={status === 503} />} of={of} />
               </>
             )}
-            onUnsent={setUnsent}
+            onUnsent={typed}
           />
         </section>
       ) : place.at === "accept" ? (

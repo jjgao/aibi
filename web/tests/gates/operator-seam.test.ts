@@ -5,7 +5,7 @@
  *
  * (a) **`src/api/reads.ts` is held exactly.** Its run-time exports are a reviewed list, each function
  *     by its exact signature, as it is written (the boxed types it names are held by the conformance of
- *     (c)); it names the client only as the callee of a call of one of the nine reads, so no export, however it is
+ *     (c)); it names the client only as the callee of a call of one of the ten reads or of `refusesText`, so no export, however it is
  *     written, hands the client on or calls a method that writes. The allowed members are a list of
  *     what reads, so a method added to the client is refused here until someone adds it. At run time
  *     each exported read is called and sends a `GET`, and nothing else (`tests/unit/reads.test.ts`).
@@ -160,7 +160,7 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
     expect(exportsOf(real, READS)).toEqual(EXPORTS);
   });
 
-  it("names the client only to call one of its nine reads, each once", () => {
+  it("names the client only to call one of its ten reads and `refusesText`, each once", () => {
     const { wrong, calls } = uses(real, READS, ASKING);
     expect(wrong).toEqual([]);
     expect(calls.sort()).toEqual(ASKING);

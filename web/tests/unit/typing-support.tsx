@@ -89,6 +89,11 @@ export function type(shown: Rendered, nth: number, text: string): void {
   if (at === undefined) {
     throw new Error(`no field ${String(nth)}`);
   }
+  typeInto(at, text);
+}
+
+/** The same of a field that a caller has: one found by a selector is one that jsdom keeps (`operator-gc.cases.tsx`). */
+export function typeInto(at: HTMLInputElement | HTMLTextAreaElement, text: string): void {
   act(() => {
     Reflect.set(at instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value", text, at);
     at.dispatchEvent(new Event("input", { bubbles: true }));
