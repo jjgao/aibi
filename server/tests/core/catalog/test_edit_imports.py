@@ -56,9 +56,10 @@ Json = dict[str, Any]
 MISSING: Any = object()
 Gives = Literal["the same", "another", "none"]
 Stands = Literal["the confirmed value", "the source's value", "nothing"]
-ASKED = ("import-holds", "import-keeps")
+ASKED = ("import-holds", "import-keeps", "import-follows")
 """The sentences that say that a re-import may ask: of what an import gave, and of what none did."""
 
+IDENTIFIER = "/fields/identifier"
 FIXTURE = Path(__file__).resolve().parents[4] / "web" / "tests" / "fixtures" / "import-words.json"
 SAID: Mapping[str, Mapping[str, Mapping[str, Mapping[str, list[str]]]]] = json.loads(
     FIXTURE.read_text(encoding="utf-8")
@@ -91,7 +92,8 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
         "none": "the confirmed value",
     },
     # "A re-import takes what its source gives here now, and keeps what an operator has changed in
-    # it." A confirmed one is not changed, and an import always gives one.
+    # it, or asks before it ends that." A confirmed one is not changed, and an import always gives
+    # one.
     "import-follows": {
         "the same": "the confirmed value",
         "another": "the source's value",
@@ -487,10 +489,13 @@ def test_what_is_asked_for_is_what_the_new_data_does_not_allow(world: World) -> 
     curate(world, registry(first), _editing("confirm", cells))
     another = {cell: VALUES[cell][2] for cell in VALUES}
     assert answered(world, another, 24) == {
-        # Text, whose values are not listed; cells that it splits into fewer items; new tokens; and
-        # what a pack reads as it likes.
+        # What decides how cells are read and drawn, of a column whose values are served; new
+        # tokens; and what a pack reads as it likes.
         "trees.kind/fields/datatype",
         "trees.tags/fields/list_syntax",
+        "trees.colour/fields/permissible_values",
+        "trees.width/fields/range",
+        "trees.width/fields/maps_to",
         "trees.colour/fields/missing_codes",
         "trees.flag/fields/assumed",
         "trees.kind/extensions/giving/part",
@@ -731,8 +736,12 @@ def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world:
     before = held()
     assert all("inferred" not in before["curation"][pointer] for pointer in pointers)
     assert SAID["column"]["/fields/derived"]["confirm"]["own"] == ["import-keeps"]
-    reimport(world, {cell: value for cell, (_, value, _) in VALUES.items()}, 25)
+    # But that its input is an identifier: its values would be shown by the derived column (D482).
+    given = {cell: value for cell, (_, value, _) in VALUES.items() if cell[1] != IDENTIFIER}
+    reimport(world, given, 25)
     assert held() == before
+    with pytest.raises(ImportRefused, match=r"CURATION_MOVED at /descriptors/trees\.double"):
+        reimport(world, {**given, ("column", IDENTIFIER): True}, 24)
 
 
 @pytest.mark.parametrize("gone", ["the columns", "the table"])

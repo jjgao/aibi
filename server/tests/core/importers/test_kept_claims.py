@@ -7,8 +7,8 @@ there would read as none. The domain: what is set (``SET``) by what the importer
 has what that has, once the re-import has asked at the descriptor; where it did not, the release
 has what the operator left, and nothing is asked.
 
-Mutants: ``Settings.unfit`` without its first loop, or a half of it; what hides nothing kept; what
-a check does not name kept."""
+Mutants: a claim that is never asked for; what hides nothing kept; what a check does not name
+kept."""
 
 import json
 from dataclasses import dataclass, replace
@@ -168,7 +168,8 @@ def test_a_claim_of_what_is_covered_ends_with_the_inference_it_was_set_over(
         _, ended = given_up(lifecycle.store, dataset, send)
         lifecycle.import_(later, dataset=fresh, registry=now, pack="birds")
         theirs = said(lifecycle.store, fresh, descriptor, pointer)
-        gone = descriptor == COV and not claims.get("covers", True)
+        # Without the coverage no row is read as none, so its filter's removal stays as it is.
+        gone = descriptor == COV and not claims.get("covers", True) and left is not None
         # A removal of what the importer says no more has nothing to end.
         # What it says now as the operator does ends nothing either.
         changed = gone or (theirs != inferred and theirs != left)
@@ -179,16 +180,25 @@ def test_a_claim_of_what_is_covered_ends_with_the_inference_it_was_set_over(
         ), case
 
 
-def test_a_claim_that_no_importer_made_stays_the_operator_s(
+def test_a_claim_that_no_importer_made_stays_until_one_says_otherwise(
     lifecycle: Lifecycle, roots: Roots, birds: Birds
 ) -> None:
-    """Though it makes another later: it was set over no inference (D239)."""
+    """It was set over no inference (D239), so another one is news, and is asked about as any."""
     source, later = surveys(roots, birds)
     first = packs(birds, {**FIRST, "protocol": None})
-    lifecycle.import_(source, dataset="d", registry=first, pack="birds")
-    change(lifecycle.store, "d", first, edit(TABLE, PROTOCOL, "travelling"))
-    lifecycle.reimport(later, dataset="d", registry=packs(birds, FIRST), pack="birds")
-    assert said(lifecycle.store, "d", TABLE, PROTOCOL) == "travelling"
+    for dataset, claims, asks in (
+        ("none", {**FIRST, "protocol": None}, False),
+        ("alike", {**FIRST, "protocol": "travelling"}, False),
+        ("other", FIRST, True),
+    ):
+        lifecycle.import_(source, dataset=dataset, registry=first, pack="birds")
+        change(lifecycle.store, dataset, first, edit(TABLE, PROTOCOL, "travelling"))
+        now = packs(birds, claims)
+        send = partial(lifecycle.reimport, later, dataset=dataset, registry=now, pack="birds")
+        _, ended = given_up(lifecycle.store, dataset, send)
+        assert set(ended) == ({TABLE} if asks else set()), dataset
+        left = "stationary" if asks else "travelling"
+        assert said(lifecycle.store, dataset, TABLE, PROTOCOL) == left
 
 
 def test_what_hides_nothing_follows_the_importer_while_it_infers_anything(

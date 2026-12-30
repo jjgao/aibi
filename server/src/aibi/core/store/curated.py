@@ -37,6 +37,8 @@ from aibi.core.store.tombstones import Tombstone
 
 FLAG = "/fields/withhold_under_k"
 KEY = "/fields/primary_key"
+CODES = "/fields/missing_codes"
+ASSUMED = "/fields/assumed"
 KINDS = {"rel": "relationship", "cov": "coverage", "ep": "endpoint"}
 
 
@@ -89,6 +91,14 @@ def hides(kind: str, pointer: str) -> bool:
     return kind in ALIKE and pointer not in ALIKE[kind]
 
 
+def no_value(pointer: str, value: JsonValue) -> frozenset[str]:
+    """The spellings that are read as no plain value by the ``CODES`` or the ``ASSUMED`` of a
+    column."""
+    if not isinstance(value, dict):
+        return frozenset()
+    return frozenset(value if pointer == CODES else cast(list[str], value.get("tokens") or ()))
+
+
 def followed(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
     """What an operator set, ``value``, over what the importer inferred ``before``, where it infers
     ``now``: as it is, but of a ``source``, which says how the file is read, what they changed in
@@ -121,29 +131,10 @@ def _changed(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
 
 def recalled(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
     """What the entry of an operator's ``value`` holds as inferred, where the importer inferred
-    ``before`` and infers ``now``: that, but of a ``source`` what it inferred of each member that
-    they changed, while it infers the same as they said. So a member stays one that they changed,
-    once an import has agreed with it (``followed``)."""
-    if pointer != "/fields/source":
-        return now
-    return _recalled(value, before, now)
-
-
-def _recalled(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
-    if not (isinstance(value, dict) and isinstance(before, dict) and isinstance(now, dict)):
-        agrees = canonical(value) == canonical(now) and canonical(value) != canonical(before)
-        return before if agrees else now
-    absent = object()
-    found: dict[str, JsonValue] = {}
-    for name in {**now, **before}:
-        mine, was, new = (side.get(name, absent) for side in (value, before, now))
-        if absent in (mine, was, new):
-            chosen = was if mine is new and was is not new else new
-        else:
-            chosen = _recalled(*(cast(JsonValue, each) for each in (mine, was, new)))
-        if chosen is not absent:
-            found[name] = cast(JsonValue, chosen)
-    return found
+    ``before`` and infers ``now``: ``before``, so that however many files are read meanwhile, what
+    it infers is compared with what it did when the value was set. Of a ``source``, that of the
+    members which they changed: the others follow the file (``followed``), and so does this."""
+    return before if pointer != "/fields/source" else _changed(before, value, now)
 
 
 def _whole(tombstone: Tombstone) -> Descriptor | None:
@@ -211,6 +202,13 @@ class _About:
     def _relationship(self, identifier: str) -> list[RelationshipDescriptor]:
         found = self.relationships.get(identifier)
         return [] if found is None else [found]
+
+
+def about(item: Descriptor, release: Iterable[Descriptor]) -> set[str]:
+    """The tables and columns that a descriptor of ``release`` is about, a table's key named."""
+    if isinstance(item, TableDescriptor):
+        return {item.id, *_key(item.id, [*(item.fields.primary_key or ())])}
+    return _About(release).of(item)
 
 
 def _named(items: Sequence[Descriptor]) -> set[str]:
@@ -281,4 +279,18 @@ def _of(item: Descriptor, about: _About, *, imports: bool) -> list[Set]:
     return found
 
 
-__all__ = ["ALIKE", "FLAG", "KEY", "KINDS", "Set", "followed", "hides", "recalled", "set_in"]
+__all__ = [
+    "ALIKE",
+    "ASSUMED",
+    "CODES",
+    "FLAG",
+    "KEY",
+    "KINDS",
+    "Set",
+    "about",
+    "followed",
+    "hides",
+    "no_value",
+    "recalled",
+    "set_in",
+]

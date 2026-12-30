@@ -6,20 +6,25 @@ or the re-import asks. ``carry`` keeps it, whatever the importer infers now. Wha
 not allow **ends**: the importer's is taken there, or nothing, and ``asked`` refuses
 (``CURATION_MOVED``) at the id of what it was set on, unless ``gives_up.settings`` names that.
 
-Only what is set over another inference is compared: where the importer reads as it did, what was
-set shows what it did. It ends where the release would show more by it than by the importer's own
-reading of the same cells (``shown``), or would lose what that reading has:
+``shows`` finds what would have readers see what the importer's own reading would not have them
+see. It compares two releases of the same cells: the one built, and the **plain** one, of the
+importer's own proposals, each after the gate and without what that dropped.
 
-- by the descriptors alone (``unfit``, ``shows``): missing codes or an assumption, set or removed,
-  where the importer now reads a token as missing that neither they nor its inference before had:
-  it would be a value; what a coverage says, or a pack's extension, where the importer says
-  another thing now, or nothing: whether it is still true cannot be told here, and rows that are
-  only not there would read as none; and a key or ``identifier``, by which a column is an
-  identifier no more that the importer makes one now;
-- by the cells, as the build reads them (``reading``, ``read``): a type that cannot read a cell
-  which the importer's reads, or shows more of those that it reads, or, where there is none, of
-  what a later file brings; and a key or a role by which
-  the rows of a table are counted as units.
+- A setting is **moved** where the importer infers another thing there now than when it was set.
+  Its entry holds that, or its tombstone, and a re-import that keeps it in silence does not write
+  what it infers instead: over any number of files the last one is compared with the one that the
+  operator had in view, never with the file before. For the tokens that are no value, only a new
+  one moves it: fewer hide no less.
+- What is moved, and says another thing than the importer does, ends by the ``Question`` of its
+  field (``shown``): one that decides how cells are read, where the column is served; what relates
+  tables, where both have rows; what a coverage, an endpoint or a pack's extension says, always.
+- Where a column is served that the plain release has as an identifier, or the rows of a table are
+  counted that it does not count, whatever is moved of what makes it so there ends (``_blamed``): a
+  table's key and its columns; a relationship or a coverage, removed or dropped too, with what is
+  set on either end. Where nothing accounts for it, all that is moved ends.
+- What is set and not moved is the operator's own, and is never asked for.
+
+No cell is compared: a boolean that a kept category would list is asked for as it is.
 
 ``blamed`` finds the rest, from why a release was refused: the field that a refusal names, where
 something set stands there; else whatever is set on the descriptor and is not what the importer
@@ -38,32 +43,39 @@ from typing import cast
 
 from pydantic import JsonValue
 
-from aibi.core.engine.data import Units
+from aibi.core.engine.data import PRESENT, Units
 from aibi.core.schema.descriptors import (
     ColumnDescriptor,
     CoverageDescriptor,
     Descriptor,
+    RelationshipDescriptor,
     TableDescriptor,
+    derived_inputs,
 )
-from aibi.core.schema.jsonio import canonical, unescape_token
-from aibi.core.schema.operator import ALL
+from aibi.core.schema.jsonio import canonical, escape_token, unescape_token
+from aibi.core.schema.operator import ALL, GivesUp
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
-from aibi.core.store.build import Layout
+from aibi.core.store.build import Built
 from aibi.core.store.carry import WAY_ON, Change
-from aibi.core.store.curated import FLAG, KEY, Set, followed, set_in
-from aibi.core.store.shown import FORMS, Compared, Form
-from aibi.core.store.sources import Parsed
+from aibi.core.store.curated import (
+    ASSUMED,
+    CODES,
+    FLAG,
+    KINDS,
+    Set,
+    about,
+    followed,
+    hides,
+    no_value,
+    set_in,
+)
+from aibi.core.store.shown import NOT_SERVED, Question, question
 from aibi.core.store.statistics import identifiers
 from aibi.core.store.tombstones import Tombstone
 
 Reason = Sequence[Segment]
-Reading = Callable[[str, Parsed], None]
-"""Given each table of the new import as the build reads it."""
-_DATATYPE, _CODES, _ASSUMED = "/fields/datatype", "/fields/missing_codes", "/fields/assumed"
-_SYNTAX, _IDENTIFIER, _ROLE = "/fields/list_syntax", "/fields/identifier", "/fields/role"
-_READ = (_DATATYPE, _SYNTAX)
-"""The fields by which cells are compared."""
+_IDENTIFIER = "/fields/identifier"
 _OUTSIDE = (RefusalCode.PACK_FAILED, RefusalCode.LIMIT_EXCEEDED)
 """The refusals that nothing which is set is to blame for: a pack's fault, and a bound."""
 _LISTED = 5
@@ -86,6 +98,19 @@ def _inferred(item: Descriptor, pointer: str) -> JsonValue:
     return entry.inferred
 
 
+def _said(item: Descriptor | None, pointer: str) -> bytes | None:
+    """What an importer infers there; ``None`` where it infers nothing."""
+    entry = None if item is None else item.curation.get(pointer)
+    if item is None or entry is None:
+        return None
+    return canonical(_inferred(item, pointer))
+
+
+def _dataset(at: str) -> bool:
+    """Whether a place is on the dataset, whose settings are D472's."""
+    return at.partition("/")[0] == "dataset"
+
+
 class Settings:
     """What is set in the release that a re-import replaces, by its place, and what of it ends."""
 
@@ -98,8 +123,6 @@ class Settings:
     ) -> None:
         self.before = {item.id: item for item in before}
         self.imported = {item.id: item for item in imported}
-        self.identifying = identifiers(imported)
-        self.tombstones = {each.key: each for each in tombstones}
         gone = {
             item.id
             for item in before
@@ -111,164 +134,166 @@ class Settings:
             each.at: each
             for each in set_in(before, tombstones, imported)
             if each.hides and not each.at.endswith(FLAG) and not each.about & gone
-            if not each.at.startswith("dataset")
+            if not _dataset(each.at)
         }
         self.owned = owned
         """The fields that are the importer's own, whatever is set there (D401)."""
         self.ends: dict[str, Reason] = {}
         """What ends, a descriptor's id or with a pointer, and why."""
+        self.places: dict[str, bool] = {}
+        self.tokens: dict[str, int] = {}
+        """Of what is moved by them, how many new tokens the importer reads as no value."""
 
     def _of(self, identifier: str) -> list[Set]:
         return [each for at, each in self.set.items() if at.partition("/")[0] == identifier]
 
-    # --- What ends -------------------------------------------------------------------------------
+    # --- What shows more -------------------------------------------------------------------------
 
-    def unfit(self) -> None:
-        """End what the importer's descriptors alone show that a release should not take."""
-        for at in self.set:
-            identifier, slash, rest = at.partition("/")
-            was, now = self.before.get(identifier), self.imported.get(identifier)
-            if isinstance(was, CoverageDescriptor) and now is None:
-                if any("inferred" in each.model_fields_set for each in was.curation.values()):
-                    self.ends[identifier] = _CLAIMED
-            elif was is None or now is None or not slash:
-                continue
-            elif (isinstance(was, CoverageDescriptor) or rest.startswith("extensions/")) and (
-                # What the importer never said of the source stays the operator's to say (D239).
-                self._had(was, slash + rest)
-                and self._changed(was, now, slash + rest, absent=not self.set[at].removed)
-                and not self._agrees(self.set[at])
-            ):
-                self.ends[at] = _CLAIMED
-        for identifier, now in self.imported.items():
-            was = self.before.get(identifier)
-            if isinstance(now, ColumnDescriptor) and isinstance(was, ColumnDescriptor):
-                for pointer in (_CODES, _ASSUMED):
-                    if count := len(self._new_tokens(was, now, pointer)):
-                        self.ends[identifier + pointer] = _tokens(count)
+    def _known(self, item: Descriptor, removed: Mapping[str, JsonValue]) -> frozenset[str]:
+        """The tokens that are no value of a column by what is set there, or were by what the
+        importer inferred when it was set."""
+        known: set[str] = set()
+        for pointer in (CODES, ASSUMED):
+            known |= no_value(pointer, _value(item, pointer))
+            known |= no_value(pointer, _inferred(item, pointer))
+            known |= no_value(pointer, removed.get(pointer))
+        return frozenset(known)
 
-    def _changed(
-        self, was: Descriptor, now: Descriptor, pointer: str, *, absent: bool = False
-    ) -> bool:
-        """Whether something is set there, and the importer infers another value now than it did, or
-        one where it had none; or none any more, where that is asked for by ``absent``."""
-        if was.id + pointer not in self.set:
-            return False
-        over = self._had(was, pointer)
-        if pointer not in now.curation or not over:
-            return pointer in now.curation or (absent and over)
-        return canonical(self._before(was, pointer)) != canonical(_inferred(now, pointer))
-
-    def _had(self, was: Descriptor, pointer: str) -> bool:
-        """Whether what is set there is over an inference."""
-        entry = was.curation.get(pointer)
-        removed = (was.id, pointer) in self.tombstones
-        return removed or (entry is not None and "inferred" in entry.model_fields_set)
-
-    def _before(self, was: Descriptor, pointer: str) -> JsonValue:
-        removed = self.tombstones.get((was.id, pointer))
-        return _inferred(was, pointer) if removed is None else removed.inferred
-
-    def _new_tokens(
-        self, was: ColumnDescriptor, now: ColumnDescriptor, pointer: str
-    ) -> frozenset[str]:
-        if not self._changed(was, now, pointer):
-            return frozenset()
-        known = [
-            _no_value(at, value)
-            for at in (_CODES, _ASSUMED)
-            if was.id + at in self.set
-            for value in (_value(was, at), self._before(was, at))
-        ]
-        return _no_value(pointer, _inferred(now, pointer)).difference(*known)
-
-    # --- What would show more ------------------------------------------------------------------
-
-    def shows(self, carried: Sequence[Descriptor]) -> bool:
-        """End what was kept against the importer and makes a column an identifier no more that is
-        one by the importer's reading, where its values would then be shown; whether there is
-        any."""
-        release = identifiers(carried)
-        found: dict[str, Reason] = {}
-        for item in carried:
-            table, _, name = item.id.partition(".")
-            if not isinstance(item, ColumnDescriptor) or name in release.get(table, ()):
-                continue
-            if name in self.identifying.get(table, ()) and FORMS[item.fields.datatype]:
-                found |= dict.fromkeys(self._bares(table, name), _bares(item.id))
-        return self._end(found)
-
-    def _bares(self, table: str, name: str) -> list[str]:
-        """What is set over another inference, of what makes a column an identifier. A relationship
-        is not among it: its id has its child columns, and it leads to a key."""
-        places = (table + KEY, f"{table}.{name}{_IDENTIFIER}")
-        return [pointer for pointer in places if self._over(pointer)]
-
-    def _over(self, at: str, *, absent: bool = False) -> bool:
-        """``_changed`` of a place."""
-        identifier, slash, rest = at.partition("/")
-        was, now = self.before.get(identifier), self.imported.get(identifier)
-        if was is None or now is None or not slash:
-            return False
-        return self._changed(was, now, slash + rest, absent=absent)
-
-    def reading(self, carried: Sequence[Descriptor], layouts: Mapping[str, Layout]) -> Reading:
-        """Compares the cells of each column whose values are read by what was kept against the
-        importer, as the release's build reads them."""
-        kept = {item.id: item for item in carried}
-        self.compared: dict[str, Compared] = {}
-        places: dict[str, list[tuple[int, Compared]]] = {}
-        for table, layout in layouts.items():
-            for place, (name, _) in enumerate(layout.columns):
-                at = f"{table}.{name}"
-                item, now = kept.get(at), self.imported.get(at)
-                if not (isinstance(item, ColumnDescriptor) and isinstance(now, ColumnDescriptor)):
+    def against(
+        self, built: Sequence[Descriptor], tombstones: Sequence[Tombstone]
+    ) -> dict[str, bool]:
+        """What is set in ``built`` and says another thing than the importer does now, by its
+        place, and whether it is moved."""
+        found: dict[str, bool] = {}
+        removed: dict[str, dict[str, JsonValue]] = {}
+        for each in tombstones:
+            removed.setdefault(each.descriptor, {})[each.pointer] = each.inferred
+        for item in built:
+            now, gone = self.imported.get(item.id), removed.get(item.id, {})
+            places = {
+                pointer: canonical(_inferred(item, pointer))
+                if "inferred" in entry.model_fields_set
+                else None
+                for pointer, entry in item.curation.items()
+                if entry.status == "asserted"
+            } | {pointer: canonical(inferred) for pointer, inferred in gone.items()}
+            for pointer, had in places.items():
+                says = _said(now, pointer)
+                value = None if pointer in gone else canonical(_value(item, pointer))
+                if not hides(item.kind, pointer) or pointer == FLAG or value == says:
                     continue
-                if FORMS[item.fields.datatype] and any(
-                    self._over(at + each) and at + each not in self.ends for each in _READ
-                ):
-                    self.compared[at] = Compared(item.fields, now.fields)
-                    places.setdefault(table, []).append((place, self.compared[at]))
-        mine, theirs = (
-            Units.of(side, under_k=False) for side in (carried, [*self.imported.values()])
-        )
-        self.counted: dict[str, list[str]] = {}
-        for by, tables in (
-            (KEY, {*mine.allowed} - {*theirs.allowed}),
-            # Though it has no key yet, as a table of a file without rows.
-            (_ROLE, theirs.coverage - mine.coverage),
-        ):
-            for table in tables:
-                if self._over(table + by, absent=True):
-                    self.counted.setdefault(table, []).append(table + by)
+                if pointer in (CODES, ASSUMED):
+                    codes = None if now is None else _inferred(now, pointer)
+                    if not (new := no_value(pointer, codes) - self._known(item, gone)):
+                        continue
+                    self.tokens[item.id + pointer] = len(new)
+                    found[item.id + pointer] = True
+                else:
+                    found[item.id + pointer] = had != says
+        kept = {item.id for item in built}
+        for identifier, now in self.imported.items():
+            if "" in (gone := removed.get(identifier, {})) and identifier not in kept:
+                was = cast(dict[str, JsonValue], gone[""] or {})
+                found[identifier] = any(
+                    (canonical(was[pointer]) if pointer in was else None) != _said(now, pointer)
+                    for pointer in {*was, *now.curation}
+                    if hides(now.kind, pointer)
+                )
+        return found
 
-        def read(table: str, parsed: Parsed) -> None:
-            if not parsed.rows and table in self.counted:
-                # What was inferred before stands where nothing is now, for a file with rows.
-                self.counted[table] = [at for at in self.counted[table] if self._over(at)]
-            for row in parsed.rows if table in places else ():
-                for place, compared in places[table]:
-                    compared.cell(row[place])
-
-        return read
-
-    def read(self) -> bool:
-        """End what the cells that were just compared do not allow; whether there is any."""
-        found: dict[str, Reason] = {}
-        for at, compared in self.compared.items():
-            kept, theirs = (
-                cast(ColumnDescriptor, side[at]).fields.datatype
-                for side in (self.before, self.imported)
-            )
-            if not compared.unread and not compared.more:
+    def shows(
+        self,
+        built: Built,
+        tombstones: Sequence[Tombstone],
+        imported: Callable[[], Sequence[Descriptor]],
+    ) -> bool:
+        """End what is moved and has readers see what the plain release would not have them see,
+        whose descriptors ``imported`` gives where anything is; whether there is any."""
+        self.places = self.against(built.descriptors, tombstones)
+        release = {item.id: item for item in built.descriptors}
+        held = {item.id for item in built.descriptors if _holds(built, item)}
+        held -= _identifying(built.descriptors).keys()
+        served = {each for each in held if _type(release[each]) not in NOT_SERVED}
+        found = self._derived(built, served)
+        plain = imported() if any(self.places.values()) else built.descriptors
+        for at, moved in self.places.items():
+            identifier, slash, rest = at.partition("/")
+            item = release.get(identifier)
+            asked = question("" if item is None else item.kind, slash + rest)
+            if not moved or item is None or asked in (Question.EFFECT, Question.NEVER):
                 continue
-            by = at + (_DATATYPE if self._over(at + _DATATYPE) else _SYNTAX)
-            found[by] = (
-                _cells(compared.unread, kept) if compared.unread else _more(theirs, kept, by)
-            )
-        for table, places in self.counted.items():
-            found |= {at: _counts(table) for at in places}
-        return self._end(found)
+            if asked in (Question.READ, Question.TOKEN):
+                columns = served if asked is Question.READ else held
+                table = isinstance(item, TableDescriptor)
+                due = identifier in ({*map(_table, columns)} if table else columns)
+                place = at
+            else:
+                due = asked is Question.CLAIM or _joined(built, item)
+                place = identifier if asked is Question.JOIN else self._whole(at)
+            if due:
+                found[place] = self._reason(at, asked)
+        hidden = _identifying(plain)
+        for column in sorted(served & hidden.keys()):
+            for source in hidden[column]:
+                found |= dict.fromkeys(self._blamed(source, column, plain), _bares(column))
+        mine, theirs = (Units.of(side, under_k=False) for side in (built.descriptors, plain))
+        for table in {*mine.allowed} - {*theirs.allowed}:
+            if _rows(built, table):
+                for source in [
+                    each
+                    for each in plain
+                    if each.id == table
+                    or (isinstance(each, CoverageDescriptor) and table in each.fields.tables())
+                ]:
+                    found |= dict.fromkeys(self._blamed(source, table, plain), _counts(table))
+        return self._end({at: reason for at, reason in found.items() if at not in self.ends})
+
+    def _blamed(self, source: Descriptor, name: str, plain: Sequence[Descriptor]) -> set[str]:
+        """What is moved of what ``source``, of the plain release, says of ``name`` there, a column
+        or a table; all that is moved where nothing that is set accounts for it."""
+        if isinstance(source, ColumnDescriptor):
+            named = {source.id + _IDENTIFIER}
+        else:
+            ids = {source.id, name} | about(source, plain)
+            if isinstance(source, CoverageDescriptor):
+                ids.add(source.fields.relationship)
+            named = {at for at in self.places if at.partition("/")[0] in ids}
+        moved = {at for at, moved in self.places.items() if moved}
+        if named & moved or not named & self.places.keys():
+            moved = named & moved or moved
+            return {self._whole(at) for at in moved}
+        return set()
+
+    def _whole(self, at: str) -> str:
+        """A relationship ends whole, and so does what the importer does not propose."""
+        identifier = at.partition("/")[0]
+        now = self.imported.get(identifier)
+        return identifier if now is None or isinstance(now, RelationshipDescriptor) else at
+
+    def _derived(self, built: Built, served: Collection[str]) -> dict[str, Reason]:
+        """A column that an operator derived, of one that is served no more and was: no importer
+        reads it, and it would show that one's values still."""
+        before = [*self.before.values()]
+        was, now = _identifying(before), _identifying(built.descriptors)
+        return {
+            item.id: _bares(column)
+            for item in built.descriptors
+            if item.id in served and isinstance(item, ColumnDescriptor) and item.fields.derived
+            for _, name in derived_inputs(item.fields.derived)
+            if (column := f"{_table(item.id)}.{name}") in now and column not in was
+        }
+
+    def _reason(self, at: str, asked: Question) -> Reason:
+        if at in self.tokens:
+            return _tokens(self.tokens[at])
+        identifier, slash, rest = at.partition("/")
+        if asked is not Question.READ:
+            covers = _kind(identifier) == "coverage"
+            return _JOINS if asked is Question.JOIN else _CLAIMED if covers else _SAYS
+        now = self.imported.get(identifier)
+        if slash + rest != "/fields/datatype" or not isinstance(now, ColumnDescriptor):
+            return _READS
+        return _types(now.fields.datatype)
 
     def _end(self, found: Mapping[str, Reason]) -> bool:
         new = {at: reason for at, reason in found.items() if at not in self.ends}
@@ -290,7 +315,7 @@ class Settings:
             here = self._of(identifier)
             if kept is not None:
                 here = [each for each in here if {each.at, identifier} & against]
-            if identifier.startswith("rel:") or identifier not in self.imported:
+            if _kind(identifier) == "relationship" or identifier not in self.imported:
                 at = [identifier] if here else []
             else:
                 here = [each for each in here if each.at not in self.ends]
@@ -314,7 +339,7 @@ class Settings:
         }
         if every:
             found |= {at for at, each in self.set.items() if not self._agrees(each)}
-        found = {at.partition("/")[0] if at.startswith("rel:") else at for at in found}
+        found = {at.partition("/")[0] if _kind(at) == "relationship" else at for at in found}
         message = [each for each in refusals[0].message if each != WAY_ON] if refusals else ()
         return self._end(dict.fromkeys(sorted(found), message))
 
@@ -405,6 +430,28 @@ def asked(
     ]
 
 
+def unset(settings: Settings, lost: Collection[str], given: GivesUp) -> list[Refusal]:
+    """The refusals of the fields that a request gives up of an id that is asked for, at which
+    nothing is set; one that is set, and holds, may be named, as where the file was changed."""
+    return [
+        Refusal(
+            code=RefusalCode.INVALID_VALUE,
+            path=f"/gives_up/settings/{escape_token(identifier)}/{index}",
+            message=[
+                text("Nothing is set on "),
+                data(identifier),
+                text(" at "),
+                data(each),
+                text(", so it is not given up. Name only what is asked for. Nothing was published"),
+            ],
+        )
+        for identifier, fields in given.settings.items()
+        if identifier in lost
+        for index, each in enumerate(fields)
+        if each != ALL and identifier + each not in settings.set
+    ]
+
+
 def _ending(settings: Settings, identifier: str, found: Sequence[Set]) -> list[str]:
     """The pointers of the fields of a descriptor that end, or ``ALL``."""
     whole = identifier in settings.ends or all(
@@ -428,14 +475,8 @@ _CLAIMED: Reason = (
         "would count as none"
     ),
 )
+_SAYS: Reason = (text("the importer says otherwise now what this says of the data"),)
 _OWNED: Reason = (text("the importer lays the table out itself now, and says this of it"),)
-
-
-def _no_value(pointer: str, value: JsonValue) -> frozenset[str]:
-    """The tokens of missing codes, or of an assumption."""
-    if not isinstance(value, dict):
-        return frozenset()
-    return frozenset(value if pointer == _CODES else cast(list[str], value.get("tokens") or ()))
 
 
 def _tokens(count: int) -> Reason:
@@ -453,30 +494,69 @@ def _tokens(count: int) -> Reason:
     )
 
 
-def _more(theirs: str | None, kept: str | None, pointer: str) -> Reason:
-    """Why what is kept at ``pointer`` shows more than the importer's reading."""
-    if FORMS[theirs] is Form.VALUES and FORMS[kept] is Form.VALUES:
-        return (
-            text("the importer tells fewer values apart in the same cells now, and "),
-            data(str(kept) if pointer == _DATATYPE else pointer),
-            text(" would list more"),
-        )
-    said = [text("no type now, of which nothing is shown")] if theirs is None else [data(theirs)]
-    return (
-        text("the importer reads the column as "),
-        *([text("text now, whose values are not listed")] if theirs == "string" else said),
-        *([text(" now, of which less is shown")] if theirs not in (None, "string") else ()),
-        text(", and "),
-        data(str(kept)),
-        text(_MORE[FORMS[kept]]),
+def _kind(at: str) -> str | None:
+    """The kind of what a place is on, by its id: ``None`` of a table or a column."""
+    prefix, colon, _ = at.partition("/")[0].partition(":")
+    return KINDS.get(prefix) if colon else None
+
+
+def _table(column: str) -> str:
+    return column.partition(".")[0]
+
+
+def _identifying(descriptors: Sequence[Descriptor]) -> dict[str, list[Descriptor]]:
+    """The identifier columns of a release, by id, each with what makes it one."""
+    found: dict[str, list[Descriptor]] = {}
+    for item in descriptors:
+        for table, columns in identifiers([item]).items():
+            for column in columns:
+                found.setdefault(f"{table}.{column}", []).append(item)
+    return found
+
+
+def _rows(built: Built, table: str) -> int:
+    reports = [*built.reports.get(table, {}).values()]
+    return sum(reports[0].states.values()) if reports else 0
+
+
+def _type(item: Descriptor) -> str | None:
+    return item.fields.datatype if isinstance(item, ColumnDescriptor) else None
+
+
+def _holds(built: Built, item: Descriptor) -> bool:
+    """Whether a column has a cell that is not missing."""
+    if not isinstance(item, ColumnDescriptor):
+        return False
+    table, _, name = item.id.partition(".")
+    report = built.reports.get(table, {}).get(name)
+    # Without a report nothing is known of its cells. One that the type cannot read is a cell.
+    return report is None or report.states.get(PRESENT, 0) + report.unparsed_cells > 0
+
+
+def _joined(built: Built, item: Descriptor) -> bool:
+    """Whether a relationship has a row of either table to join, by what its columns hold."""
+    if not isinstance(item, RelationshipDescriptor):
+        return True
+    release = {each.id: each for each in built.descriptors}
+    ends = (
+        (item.fields.child_table, item.fields.child_columns),
+        (item.fields.parent_table, item.fields.parent_columns),
+    )
+    return all(
+        _holds(built, release[f"{table}.{name}"]) for table, columns in ends for name in columns
     )
 
 
-_MORE: Mapping[Form, str] = {
-    Form.DAYS: " would show the first and the last",
-    Form.NUMBERS: " would show the smallest and the largest, and how the others lie between",
-    Form.VALUES: " would list them, where they are few enough",
-}
+def _types(datatype: str | None) -> Reason:
+    if datatype is None:
+        return (text("the importer reads the column as no type now"),)
+    if datatype == "string":
+        return (text("the importer reads the column as text now, whose values are not listed"),)
+    return (text("the importer reads the column as "), data(datatype), text(" now"))
+
+
+_READS: Reason = (text("the importer reads the column otherwise now"),)
+_JOINS: Reason = (text("the importer relates the tables otherwise now, or not at all"),)
 
 
 def _bares(column: str) -> Reason:
@@ -496,19 +576,9 @@ def _counts(table: str) -> Reason:
     )
 
 
-def _cells(count: int, datatype: str | None) -> Reason:
-    if count == 1:
-        return (text("a cell that the importer reads cannot be read as "), data(str(datatype)))
-    return (
-        data(str(count)),
-        text(" cells that the importer reads cannot be read as "),
-        data(str(datatype)),
-    )
-
-
 _COLUMN = (
     "To keep the column's values from being listed whatever it holds, set identifier on it in a "
-    "curation session, and re-import once that is published: this can be given up then. "
+    "curation session, and re-import once that is published. "
 )
 _HIDDEN = "The column stays an identifier, whose values are not listed. "
 _BARED = (
@@ -542,7 +612,7 @@ def _message(
         said += [text("all of it")] if whole else _some([(each.at, each.removed) for each in some])
         said += [text(", since "), *reason]
     said.append(text(". " if whole else ". What else is set on it is kept. "))
-    if any(each.at.endswith((_CODES, _ASSUMED)) for each in found):
+    if any(each.at.endswith((CODES, ASSUMED)) for each in found):
         said.append(text(_TOKEN))
     named = sorted({name for each in found for name in each.about} & {*bared} - {identifier})
     if named:
@@ -586,4 +656,4 @@ def _some(names: Sequence[tuple[str, bool]]) -> list[Segment]:
     return [*said, *([text(" and "), data(str(more)), text(" more")] if more > 0 else ())]
 
 
-__all__ = ["Settings", "asked", "outside"]
+__all__ = ["Settings", "asked", "outside", "unset"]

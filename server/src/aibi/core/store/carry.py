@@ -26,8 +26,9 @@ proposes now, and gives the descriptors to import, by descriptor id:
   when it no longer sets the field. Equal, the base's value and entry are carried verbatim, and a
   tombstoned field stays absent. Different, what an operator set there is kept (``kept``) where
   it can hide anything (``curated.hides``, D482), and whatever it is where the new inference is
-  absent: the value and the entry, whose ``inferred`` is the new one where there is one, and of a
-  ``source`` the members that they changed (``curated.followed``). Any other field takes the
+  absent: the value and the entry, whose ``inferred`` stays what it was when the value was set, so
+  that the next re-import compares with that, not with this one; and of a ``source`` the members
+  that they changed (``curated.followed``, ``recalled``). Any other field takes the
   importer's new proposal and entry, or is removed when the new inference is absent. A field with
   no previous inference that has a value is an operator's, and is carried; the importer's new
   inference is not written into it, so
@@ -51,9 +52,8 @@ descriptor's id or with a pointer: it ends, and the importer's is taken there, o
 A removal is an operator's word, as a value is: its tombstone is kept, whatever the importer infers
 now, also when it infers nothing, or does not propose the descriptor (D240, D482). It goes where
 what it is of is gone from the source, where the descriptor is added without the field's removal
-(above), and where it ends. A tombstone holds the latest inference that any import had of it, which
-an edit that lifts it records in its entry (D245), so that the next re-import does not read a stale
-one as a change (``kept`` is reported where it comes to hold another).
+(above), and where it ends. A tombstone holds, as an entry does, what was inferred when the removal
+was made, which an edit that lifts it records in its entry (D245).
 
 A narrowing field is the exception (D451): its removal, and another value than its narrowing one,
 are what shows, so they go where the inference differs or is absent, and the tombstone is consumed.
@@ -87,7 +87,7 @@ Versions are the caller's (``writes.versions``, D243).
 """
 
 from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Literal, cast
 
 from pydantic import JsonValue, TypeAdapter
@@ -98,7 +98,15 @@ from aibi.core.schema.loading import load_descriptor
 from aibi.core.schema.output import TextSegment, text
 from aibi.core.schema.refusals import Refusal, RefusalCode, finish_refusals
 from aibi.core.schema.release import check_release
-from aibi.core.store.curated import followed, hides, recalled, set_in
+from aibi.core.store.curated import (
+    ASSUMED,
+    CODES,
+    followed,
+    hides,
+    no_value,
+    recalled,
+    set_in,
+)
 from aibi.core.store.edits import curated_pointers, remove_field
 from aibi.core.store.tombstones import Tombstone, ordered
 
@@ -305,13 +313,12 @@ class _Carrying:
         )
 
     def stands(self, tombstone: Tombstone, inferred: JsonValue) -> None:
-        """A removal the importer proposes ``inferred`` over: it holds that from now on. That of a
-        descriptor may hold more, of a field that is inferred no longer."""
+        """A removal the importer proposes ``inferred`` over, which holds what it inferred when
+        it was made. That of a descriptor may hold more, of a field that is inferred no longer."""
         held = tombstone.inferred
         if tombstone.pointer == "" and isinstance(held, dict) and isinstance(inferred, dict):
             held = {written: held[written] for written in inferred if written in held}
         if not _same(held, inferred):
-            self.tombstones[tombstone.key] = replace(tombstone, inferred=inferred)
             self.changes[tombstone.key] = "kept"
 
     def arrive(self, identifier: str) -> None:
@@ -722,11 +729,9 @@ def _no_value(written: Json | None) -> set[str]:
     assumption's tokens (D450); none for another descriptor, or none."""
     if written is None or written.get("kind") != "column":
         return set()
-    fields = cast(Json, written.get("fields", {}))
-    assumed = cast(Json, fields.get("assumed") or {})
-    return set(cast(Json, fields.get("missing_codes") or {})) | set(
-        cast(list[str], assumed.get("tokens") or [])
-    )
+    return {
+        token for each in (CODES, ASSUMED) for token in no_value(each, _field(written, each)[1])
+    }
 
 
 def _made_values(count: int) -> TextSegment:

@@ -6,7 +6,8 @@ fields. ``test_keep_hiding.py`` has a column's.
 confirmed, removed), under each of ``NEXT``, the next files. **The oracle** is the same release
 made by hand: the new files imported on their own, and the same settings made there. Where nobody
 was asked, the two have the same descriptors, field by field. Where somebody was, a session refuses
-the settings over the new files, so that nobody is asked for nothing; and once that is given up,
+the settings over the new files, or the importer infers another thing there than when they were
+made, so that nobody is asked for nothing; and once that is given up,
 what ended is as in a release where it was never set.
 
 Mutants: a relationship dropped where the importer proposes it no more; a derived column kept over
@@ -202,6 +203,14 @@ def by_hand(edits: list[Json], were: Mapping[str, Json], now: Mapping[str, Json]
     return found
 
 
+def _at(release: Mapping[str, Json], identifier: str, pointer: str) -> Any:
+    """What a release says at a field, or of a whole descriptor for ``all``."""
+    found: Any = release.get(identifier)
+    for token in pointer.split("/")[1:]:
+        found = (found or {}).get(token)
+    return found
+
+
 @pytest.mark.parametrize("next_", NEXT)
 def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: str) -> None:
     files = Files(server)
@@ -222,20 +231,28 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: 
             assert said(server, dataset) == said(server, anew), name
             continue
         assert {code for code, _ in codes(answer)} == {"CURATION_MOVED"}, (name, answer.text)
-        assert not fits, f"{name}: asked for nothing"
         ids = {
             each["path"].removeprefix("/descriptors/"): [
                 part["data"] for part in each["alternatives"][1:]
             ]
             for each in answer.json()["refusals"]
         }
+        news = [
+            _at(were, each, pointer) != _at(now, each, pointer)
+            for each, pointers in ids.items()
+            for pointer in pointers
+        ]
+        assert not fits or any(news), f"{name}: asked for nothing"
         given = {"gives_up": {"settings": ids}, "expected": server.store.latest(dataset).manifest}
         answer = server.post(f"/operator/datasets/{dataset}/reimport", {**body, **given})
         assert answer.status_code == 200, (name, answer.text)
         files.import_(plain, made)
         after = said(server, dataset)
-        for each in ids:
-            assert after.get(each) == said(server, plain).get(each), (name, each)
+        theirs = said(server, plain)
+        for each, pointers in ids.items():
+            for pointer in pointers:
+                case = (name, each, pointer)
+                assert _at(after, each, pointer) == _at(theirs, each, pointer), case
 
 
 def test_descriptors_are_read(server: Server) -> None:

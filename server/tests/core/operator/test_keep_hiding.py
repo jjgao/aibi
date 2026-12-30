@@ -25,13 +25,12 @@ is kept there shows no more of the column than the plain import does, without a 
 and 5 (``more``): no list of values where that has a histogram or nothing, no histogram where it has
 nothing, and no more values in a list.
 
-**Not asked for nothing.** Each question has a ground that is read from the tools as well: with all
-the settings of the column made by hand over the new cells, the session refuses them; or fewer cells
-are values than where nothing is set, or more, one of them missing as the importer reads it; or a
-value is listed, or would be if they were fewer, that is not where nothing is.
+**Not asked for nothing.** Each question has a ground: the importer infers another value of a field
+that is asked for than it did when that was set; or, with all the settings of the column made by
+hand over the new cells, the session refuses them.
 
 Mutants: what is confirmed left out; a setting that ends in silence, by field; a removal consumed;
-one of the three grounds of ``keeping.unfit`` left out; only the first re-import judged."""
+a question of ``shown.QUESTIONS`` never asked; only the first re-import judged."""
 
 import csv
 import io
@@ -135,21 +134,6 @@ def fields(server: Server, dataset: str) -> dict[str, Json]:
         for each in server.store.descriptors(latest)
         if each.kind == "column"
     }
-
-
-def states(server: Server, dataset: str, headers: Sequence[str]) -> dict[str, tuple[int, set[str]]]:
-    """By header, how many cells are values, and the values that are listed."""
-    catalog = Catalog(server.store, registry=None, floor=None, workers=WORKERS)
-    found: dict[str, tuple[int, set[str]]] = {}
-    for header in headers:
-        asked = DescribeColumn(dataset=dataset, column=f"p.{header}")
-        said = json.loads(catalog.describe_column(asked).statistics.model_dump_json())
-        shown = said["distribution"]
-        listed = {json.dumps(each["value"]) for each in shown.get("categories", ())}
-        # So many that none is listed: with fewer, in a later file, they are.
-        listed |= {"categories"} if shown.get("reason") == "categories" else set()
-        found[header] = (said["states"]["PRESENT"]["count"], listed)
-    return found
 
 
 def forms(server: Server, dataset: str, headers: Sequence[str]) -> dict[str, list[Json]]:
@@ -273,11 +257,9 @@ def check(
         if ends:
             begin(whole, {name: made[name] for name in ends})
             fit = make(whole, {name: by_hand(held[name], were[name], now[name]) for name in ends})
-            read = {each: states(server, each, sorted(ends)) for each in (plain, whole)}
-            for name in ends:
-                (value, listed), (left, lists) = read[plain][name], read[whole][name]
-                ground = name not in fit or left != value or lists - listed
-                assert ground, f"asked for nothing: {name}, {ends[name]}"
+            for name, ended in ends.items():
+                news = any(were[name].get(each) != now[name].get(each) for each in ended)
+                assert news or name not in fit, f"asked for nothing: {name}, {ended}"
         held = {
             name: [each for each in some if of(each) not in ends.get(name, ())]
             for name, some in held.items()

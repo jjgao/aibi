@@ -99,7 +99,7 @@ from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.build import BuildRefused, Built
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
 from aibi.core.store.identity import Held
-from aibi.core.store.keeping import Settings, asked, outside
+from aibi.core.store.keeping import Settings, asked, outside, unset
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.moves import moves, unanswered
 from aibi.core.store.proposals import ProposersRun, run_proposers
@@ -187,7 +187,7 @@ field set in every way take five (``test_carry_outcomes.py``)."""
 
 class _Unheld(Exception):  # noqa: N818 - a refusal of one round, never raised out of a re-import
     """Why a release could not be built with what is set: the ``refusals``, or none, where one was
-    built that shows more than it should (``Settings.read``). ``changes`` are its carry's. Of a
+    built that shows more than it should (``Settings.shows``). ``changes`` are its carry's. Of a
     ``pack``'s check only what was kept against the importer is at fault: that a pack is not
     installed, say, ends nothing else."""
 
@@ -557,23 +557,38 @@ def reimport_dataset(
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
         settings = Settings(before, tombstones, result.descriptors, mine.pointers)
-        settings.unfit()
+        alone: list[Sequence[Descriptor]] = []
+
+        def plain() -> Sequence[Descriptor]:
+            """The descriptors that a plain import of the source would publish, built once; where
+            that would be refused, all that the importer proposes, which hides more."""
+            if not alone:
+                try:
+                    alone.append(
+                        store.import_release(
+                            pin,
+                            dataset,
+                            result.descriptors,
+                            result.sources,
+                            result.layouts,
+                            reshaped=result.reshaped,
+                        ).descriptors
+                    )
+                except BuildRefused:
+                    alone.append(result.descriptors)
+                except MemoryError:
+                    raise _out_of_memory(result, given) from None
+            return alone[0]
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
 
         def build() -> tuple[Carried, Built]:
             """The release with what is set, but what ends."""
-
-            def carry() -> Carried:
-                return carry_forward(
+            try:
+                carried = carry_forward(
                     mine.descriptors, mine.tombstones, result.descriptors, settings.ends.keys()
                 )
-
-            try:
-                carried = carry()
-                while settings.shows(carried.descriptors):
-                    carried = carry()
             except CarryRefused as error:
                 raise _Unheld(error.refusals, error.changes) from None
             found = check_writes(carried.descriptors, registry, ceiling=WRITE_STEPS_MAX)
@@ -596,20 +611,19 @@ def reimport_dataset(
                     reshaped=result.reshaped,
                     tombstones=carried.tombstones,
                     revise=revise,
-                    read=settings.reading(carried.descriptors, result.layouts),
                 )
             except BuildRefused as error:
                 found = by_id(error.refusals, carried.descriptors, "descriptors")
                 raise _Unheld(found, carried.changes) from None
             except MemoryError:
                 raise _out_of_memory(result, given) from None
-            if settings.read():
-                raise _Unheld((), carried.changes)
             if _unchanged(built.manifest, base):
                 raise refused(
                     RefusalCode.NO_CHANGE,
                     "The re-import gives the latest published release again: nothing changed",
                 )
+            if settings.shows(built, carried.tombstones, plain):
+                raise _Unheld((), carried.changes)
             try:
                 _check(store, dataset, built, validators, operation)
             except ImportRefused as error:
@@ -647,6 +661,7 @@ def reimport_dataset(
         refusals = [
             *unsaid(replaces, builds, giving, places, moved.withheld(same)),
             *unanswered(moved, same, giving, lost),
+            *unset(settings, lost, giving),
             *asked(settings, lost, built.descriptors, giving.settings, latest.manifest),
         ]
         if refusals:

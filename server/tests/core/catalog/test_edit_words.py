@@ -403,15 +403,15 @@ def _heights(rows: int, write: Callable[[int], str]) -> dict[str, bytes]:
 
 
 def kept_or_asked_for(scene: Scene) -> None:
-    """How a column is read, confirmed: kept where the source would read it otherwise and it still
-    can be; and where it can't, asked for, with nothing published before the answer."""
+    """How a column is read: kept where the source would read it otherwise and nothing more is shown
+    by it; and else asked for, with nothing published before the answer."""
     assert scene.published(HEIGHT, READ_AS)[0] == "number"
-    scene.curate(confirm(HEIGHT, READ_AS))
-    whole = _heights(25, str)
-    scene.reimport(whole)
-    assert scene.published(HEIGHT, READ_AS) == ("number", "asserted")
+    scene.curate(set_(HEIGHT, READ_AS, "string"))
+    scene.reimport(_heights(25, str))
+    assert scene.published(HEIGHT, READ_AS) == ("string", "asserted")
+    scene.curate(set_(HEIGHT, READ_AS, "number"))
     before = scene.store.resolve("orchard")
-    words = _heights(26, lambda n: f"about {n}")
+    words = _heights(26, lambda n: f"about {n % 20}")
     with pytest.raises(ImportRefused, match=f"CURATION_MOVED at /descriptors/{HEIGHT}"):
         scene.reimport(words)
     assert scene.store.resolve("orchard") == before
@@ -742,7 +742,7 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
     },
     "import-follows": {
         "A re-import takes what its source gives here now, and keeps what an operator has changed "
-        "in it.": follows_its_file,
+        "in it, or asks before it ends that.": follows_its_file,
     },
     "import-label": {
         "A dataset's label comes from the name of its file, unless the import gives another.": (

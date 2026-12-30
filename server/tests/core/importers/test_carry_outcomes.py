@@ -711,7 +711,7 @@ def asked(value: JsonValue, status: str) -> Outcome:
 ENDED: Outcome = ("asked", None, None, False)
 """The re-import asks for what is set; given up, the field is gone."""
 OUT: Outcome = ("kept", None, None, True)
-"""Reported ``kept``: the tombstone stands, over another inference, which it now holds."""
+"""Reported ``kept``: the tombstone stands, over the inference it was made over."""
 ABSENT: Outcome = ("carried", None, None, False)
 """Nothing reported, no value and no tombstone."""
 STANDING: Outcome = ("carried", None, None, True)
@@ -1135,11 +1135,11 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>none": ENDED, "list>cat": ENDED, "list>str": ENDED,
     },
     ("list_syntax", "asserted", "none"): {
-        "none>none": carried(SYNTAX, ASSERTED), "none>cat": carried(SYNTAX, ASSERTED),
+        "none>none": carried(SYNTAX, ASSERTED), "none>cat": ENDED,
         "none>str": ENDED,
         "cat>none": carried(SYNTAX, ASSERTED), "cat>cat": carried(SYNTAX, ASSERTED),
         "cat>str": ENDED,
-        "str>none": carried(SYNTAX, ASSERTED), "str>cat": carried(SYNTAX, ASSERTED),
+        "str>none": carried(SYNTAX, ASSERTED), "str>cat": ENDED,
         "str>str": carried(SYNTAX, ASSERTED),
     },
     ("list_syntax", "confirmed", "equal"): {
@@ -1271,9 +1271,9 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "none>none": ASSUMED_CARRIED, "none>cat": ASSUMED_CARRIED, "none>str": ENDED,
         "none>list": ENDED,
         "cat>none": ENDED, "cat>cat": ASSUMED_CARRIED, "cat>str": ENDED, "cat>list": ENDED,
-        "str>none": ASSUMED_CARRIED, "str>cat": ASSUMED_CARRIED, "str>str": ASSUMED_CARRIED,
+        "str>none": ENDED, "str>cat": ASSUMED_CARRIED, "str>str": ASSUMED_CARRIED,
         "str>list": ENDED,
-        "list>none": ASSUMED_CARRIED, "list>cat": ASSUMED_CARRIED, "list>str": ENDED,
+        "list>none": ENDED, "list>cat": ASSUMED_CARRIED, "list>str": ENDED,
         "list>list": ASSUMED_CARRIED,
     },
 }
@@ -1307,8 +1307,8 @@ TYPED_EXPECTED: dict[Cell, Outcome] = {
     ("datatype", "asserted", "new", "none>date"): carried(STR, ASSERTED),
     ("units", "asserted", "none", "none>bool"): ENDED,
     ("range", "asserted", "none", "none>bool"): ENDED,
-    ("permissible_values", "asserted", "none", "none>bool"): carried(LISTED, ASSERTED),
-    ("list_syntax", "asserted", "none", "none>bool"): carried(SYNTAX, ASSERTED),
+    ("permissible_values", "asserted", "none", "none>bool"): ENDED,
+    ("list_syntax", "asserted", "none", "none>bool"): ENDED,
     ("datatype", "absent", "new", "none>bool"): proposed("boolean", PROP),
     ("datatype", "asserted", "new", "none>bool"): carried(STR, ASSERTED),
     ("units", "asserted", "none", "cat>int"): carried("1", ASSERTED),
@@ -1338,10 +1338,10 @@ TYPED_EXPECTED: dict[Cell, Outcome] = {
     ("units", "asserted", "none", "cat>bool"): ENDED,
     ("range", "asserted", "none", "cat>bool"): ENDED,
     ("permissible_values", "asserted", "none", "cat>bool"): ENDED,
-    ("list_syntax", "asserted", "none", "cat>bool"): carried(SYNTAX, ASSERTED),
+    ("list_syntax", "asserted", "none", "cat>bool"): ENDED,
     ("datatype", "proposed", "different", "cat>bool"): proposed("boolean", PROP),
     ("datatype", "asserted", "different", "cat>bool"): kept(STR),
-    ("datatype", "confirmed", "different", "cat>bool"): kept(CAT),
+    ("datatype", "confirmed", "different", "cat>bool"): asked("boolean", PROP),
     ("datatype", "tombstoned", "different", "cat>bool"): OUT,
     ("units", "asserted", "none", "str>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "str>int"): carried(RANGE, ASSERTED),
@@ -1369,10 +1369,10 @@ TYPED_EXPECTED: dict[Cell, Outcome] = {
     ("datatype", "tombstoned", "different", "str>date"): OUT,
     ("units", "asserted", "none", "str>bool"): ENDED,
     ("range", "asserted", "none", "str>bool"): ENDED,
-    ("permissible_values", "asserted", "none", "str>bool"): carried(LISTED, ASSERTED),
-    ("list_syntax", "asserted", "none", "str>bool"): carried(SYNTAX, ASSERTED),
+    ("permissible_values", "asserted", "none", "str>bool"): ENDED,
+    ("list_syntax", "asserted", "none", "str>bool"): ENDED,
     ("datatype", "proposed", "different", "str>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "different", "str>bool"): kept(CAT),
+    ("datatype", "asserted", "different", "str>bool"): asked("boolean", PROP),
     ("datatype", "confirmed", "different", "str>bool"): kept(STR),
     ("datatype", "tombstoned", "different", "str>bool"): OUT,
     ("units", "asserted", "none", "list>int"): carried("1", ASSERTED),

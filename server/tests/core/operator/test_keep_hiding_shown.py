@@ -1,7 +1,8 @@
 """What is kept at a re-import shows no more than the importer's reading would, an answer gives up
 what it names and nothing else, and two re-imports do what one does (SPEC D482).
 
-**No more than the importer** (``test_nothing_that_is_kept_shows_more``). The domain: a column that
+**No more than the importer** (``test_nothing_that_is_kept_shows_more``; ``release_histories.py``
+has it over whole datasets and chains of files). The domain: a column that
 the importer reads as each type, its datatype confirmed or set to another, and next the cells of
 each other type, by a file importer and by a pack's that declares text. The oracle is a plain import
 of the same cells: where nobody was asked, what is served of the column is no more than there,
@@ -14,10 +15,10 @@ something else of one column, the second in the first's place once that was refu
 **Two steps** (``test_an_import_that_agrees_in_between_changes_nothing``): with a re-import in
 between whose inference is what is set, the one after it asks for and serves the same as without.
 
-Mutants: a form of ``shown.FORMS`` lower or higher; the comparison left out for a type, a list, a
-key, ``identifier`` or a table that becomes a unit; the fields that an answer names not compared; an
-agreement that takes the importer's entry; the last round that ends no more than the others; a
-pack's crash that ends what is set."""
+Mutants: a question of ``shown.QUESTIONS`` that is never asked; a type of ``NOT_SERVED`` too many;
+the comparison left out for a key, ``identifier`` or a table that becomes a unit; the fields that an
+answer names not compared; an entry or a tombstone that takes a new inference; the last round that
+ends no more than the others; a pack's crash that ends what is set."""
 
 import itertools
 import json
@@ -57,6 +58,7 @@ from aibi.core.catalog.cohorts import count_cohort
 from aibi.core.catalog.service import Catalog, ToolRefused
 from aibi.core.importers import run
 from aibi.core.importers.files import FileImporter
+from aibi.core.importers.run import ROUNDS
 from aibi.core.schema.catalog import (
     DescribeColumn,
     DescribeDataset,
@@ -213,7 +215,8 @@ def test_no_other_tool_names_more_cells(server: Server, file: File, next_: str) 
 def test_nor_where_a_pack_s_importer_declares_text(
     make_server: Any, first: str, next_: str
 ) -> None:
-    """Though there is no cell yet: the next file has some, over the same inference."""
+    """And where there is no cell yet, once there is one: a value that is kept in silence does not
+    take what the importer declares, so the next file is compared with the first."""
     importer = Declaring()
     server = make_server(registry=pack(importer=importer))
     file = File(server)
@@ -224,6 +227,11 @@ def test_nor_where_a_pack_s_importer_declares_text(
     cells = CELLS[first][::-1] if next_ == "the same" else marks("")
     body = {**file.write(code=cells), "pack": "own"}
     refused = file.send(body)
+    if next_ == "none":
+        assert codes(refused) == []
+        assert codes(file.send(body)) == [("NO_CHANGE", None)]
+        body = {**file.write(code=CELLS[first]), "pack": "own"}
+        refused = file.send(body)
     assert codes(refused) == moved("t.code")
     assert "the importer reads the column as text now" in words(refused.json()["refusals"][0])
     assert codes(file.send(body, "t.code")) == []
@@ -320,9 +328,8 @@ def test_a_table_is_no_unit_that_the_importer_makes_none(
     make_server: Any, how: str, rows: int
 ) -> None:
     """By a pack's importer that gives a table no key any more, or says that it only tells what
-    was covered, where the operator confirmed its key or its role. Of a table without a row the
-    second is asked about, since the next file has some over the same inference; and the first
-    not, since what was inferred before stands (a file's table without rows has no key)."""
+    was covered, where the operator confirmed its key or its role. A table without a row is asked
+    about once it has one."""
 
     class Saying(FileImporter):
         role = "entity"
@@ -364,7 +371,7 @@ def test_a_table_is_no_unit_that_the_importer_makes_none(
     importer.keyed, importer.role = how != "no key", "coverage" if how == "coverage" else "entity"
     body = {**table(server, file, id=KEYS[:rows], code=AREAS[::-1][:rows]), "pack": "own"}
     refused = file.send(body)
-    if how == "no key" and not rows:
+    if not rows:
         assert codes(refused) == []
         body = {**file.write(code=AREAS), "pack": "own"}
         refused = file.send(body)
@@ -372,7 +379,7 @@ def test_a_table_is_no_unit_that_the_importer_makes_none(
     [each] = refused.json()["refusals"]
     assert [part["data"] for part in each["alternatives"][1:]] == [f"/fields/{name}"]
     assert "its rows are not counted as units then" in words(each)
-    assert counted() or not rows
+    assert counted() is bool(rows)
     assert codes(file.send(body, "t")) == []
     assert not counted()
 
@@ -614,12 +621,13 @@ def test_a_check_that_names_one_thing_at_a_time_is_asked_about_at_once(
     given = body(ODD)
     builds[0] = 0
     refused = file.send(given)
-    assert builds[0] <= 9 < len(COLUMNS)
+    # One for each round, and one of the importer's own proposals.
+    assert builds[0] <= ROUNDS + 2 < len(COLUMNS)
     named = [f"t.{name}" for name in COLUMNS]
     assert codes(refused) == moved(*sorted(named))
     checks.calls = builds[0] = 0
     assert codes(file.send(given, *named)) == []
-    assert builds[0] <= 9
+    assert builds[0] <= ROUNDS + 2
 
 
 def test_a_check_that_names_nothing_ends_no_floor(checked: Any) -> None:
@@ -691,7 +699,7 @@ def test_a_check_that_crashes_is_refused_as_it_is(checked: Any, builds: list[int
     builds[0] = 0
     refused = file.send(body(ODD))
     assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
-    assert builds[0] == 1
+    assert builds[0] == 2
 
 
 def test_a_limit_that_is_reached_is_refused_as_it_is(
@@ -715,14 +723,17 @@ def test_a_limit_that_is_reached_is_refused_as_it_is(
 def test_the_server_running_out_of_memory_is_refused_as_it_was(
     server: Server, file: File, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While the cells are compared, which the build does as it reads them (D225)."""
+    """While it builds what the importer alone would give (D225)."""
+    turns, real = itertools.count(1), Store.import_release
 
-    def none(*_: Any) -> None:
-        raise MemoryError
+    def second(self: Store, *given: Any, **named: Any) -> Any:
+        if next(turns) == 2:
+            raise MemoryError
+        return real(self, *given, **named)
 
     file.import_(code=ZIPS)
     server.curate("d", confirm("t.code", "datatype"))
-    monkeypatch.setattr("aibi.core.store.shown.Compared.cell", none)
+    monkeypatch.setattr(Store, "import_release", second)
     refused = file.send(file.write(code=ODD))
     assert [code for code, _ in codes(refused)] == ["LIMIT_EXCEEDED"]
     assert "import_bytes" in refused.text

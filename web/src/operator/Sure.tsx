@@ -249,7 +249,7 @@ export const SAID = {
   "import-replaces": "A re-import keeps this value and its confirmation as long as its source gives here what the last import gave. If it gives another value, that may replace this one; if it gives none, this one may be removed. The confirmation then goes too, and what the re-import makes is published at once.",
   "import-yields": "A re-import keeps this value and its confirmation unless its source gives another one here than the last import gave. That one replaces it, confirmed by nobody, and is published at once.",
   "import-holds": "A re-import keeps this value, whatever its source gives here, or asks before it ends it: nothing is published until that is answered.",
-  "import-follows": "A re-import takes what its source gives here now, and keeps what an operator has changed in it.",
+  "import-follows": "A re-import takes what its source gives here now, and keeps what an operator has changed in it, or asks before it ends that.",
   "import-label": "A dataset's label comes from the name of its file, unless the import gives another.",
   "import-keeps": "A re-import does not replace this value, whatever its source gives. It can end with a table or a column that is no longer in the source, or, once that is asked and answered, where the new data does not allow it.",
   "import-withholds": "A re-import does not end a withhold_under_k that is true, whatever its source gives; its confirmation goes if the source gives true where the last import did not. Another value than true may be replaced by the source's, and the confirmation then goes too.",

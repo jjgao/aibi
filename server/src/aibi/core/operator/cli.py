@@ -791,7 +791,7 @@ class _Run:
             same = cast(list[str], self.args.same or [])
             if same:
                 options["same"] = [*same]
-            given_up = _given_up(tables, disclosure=disclosure, settings=settings, same=same)
+            given_up = _given_up(tables, disclosure=disclosure, same=same)
         else:
             options["name"] = self.args.name
             if self.args.after_withdrawal:
@@ -807,7 +807,9 @@ class _Run:
         else:
             given = {"path": source}
         operation = self.client.reimport if reimport else self.client.import_
-        self.answer(operation(dataset, given, **options), partial(_imported, given_up=given_up))
+        settings = cast(list[str], self.args.gives_up_settings or []) if reimport else []
+        shown = partial(_imported, given_up=given_up, settings=settings)
+        self.answer(operation(dataset, given, **options), shown)
 
     # --- Withdrawal, erasure and proposals ---
 
@@ -1485,7 +1487,6 @@ def _given_up(
     tables: Sequence[str],
     *,
     disclosure: bool,
-    settings: Sequence[str] = (),
     same: Sequence[str] = (),
 ) -> list[str]:
     """What a re-import was asked to give up, which is what the release published lost (D472), and
@@ -1495,11 +1496,6 @@ def _given_up(
         lines.append(f"{_GIVEN_UP}: withhold_under_k of {', '.join(map(escaped, tables))}")
     if disclosure:
         lines.append(f"{_GIVEN_UP}: the dataset's disclosure setting")
-    if settings:
-        lines.append(
-            f"{_GIVEN_UP}: what was set and could not be kept, on "
-            f"{', '.join(map(escaped, settings))}"
-        )
     if same:
         lines.append(f"  the same still, as said: {', '.join(map(escaped, same))}")
     return lines
@@ -1643,12 +1639,29 @@ def _replaces(found: Replaces) -> list[str]:
     return lines
 
 
-def _imported(published: ImportPublished, given_up: Sequence[str] = ()) -> list[str]:
+def _settings(published: ImportPublished, settings: Sequence[str]) -> list[str]:
+    """What ended of what was given up in ``settings``, by the changes that the answer lists: less
+    may, where the file was changed since it was asked for (D482)."""
+    changed = {
+        each.descriptor + part
+        for each in published.changes
+        if each.happened in ("proposed", "returned", "removed", "gone")
+        for part in ("", each.pointer)
+    }
+    of = [each for each in settings if each in changed or published.changes_truncated]
+    said = f"{_GIVEN_UP}: what was set and could not be kept, on "
+    return [said + ", ".join(map(escaped, of))] if of else []
+
+
+def _imported(
+    published: ImportPublished, given_up: Sequence[str] = (), settings: Sequence[str] = ()
+) -> list[str]:
     """What was published. Each count is of the whole list, what the answer leaves out included
     (D470). The queue is named with its own bound, whether or not this answer was cut: it lists
     every unconfirmed field first, so it can be short where this answer is whole."""
     dataset = escaped(published.dataset)
     lines = [f"Published {dataset} @{published.label} ({published.manifest})", *given_up]
+    lines += _settings(published, settings)
     queue = _named_command("queue", published.dataset, "--release", str(published.label))
     unlisted = published.changes_truncated or 0
     if changes := len(published.changes) + unlisted:

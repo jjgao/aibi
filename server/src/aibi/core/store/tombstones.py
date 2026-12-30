@@ -4,9 +4,9 @@ Removing a field whose curation entry has an ``inferred`` value records a tombst
 its descriptor, its JSON Pointer, that inference and the descriptor's version then. Removing a
 whole descriptor records one tombstone with the pointer ``""``, whose ``inferred`` maps the
 pointer of each of its inferred fields to the inference. A re-import treats a tombstone as a
-carried field without a value, so the removal stands while the importer's inference is the
-tombstone's; one that differs or is absent consumes it, so that every tombstone holds the latest
-import's inference. The engine never reads tombstones.
+carried field without a value, so the removal stands, with the inference that it was made over,
+whatever the importer infers then (D482), but where ``carry`` says otherwise. The engine never
+reads tombstones.
 
 A release's tombstones are one blob, ``{"format": "aibi.tombstones/1", "tombstones": [...]}`` in
 RFC 8785 form, sorted by descriptor and pointer, each ``{"descriptor", "pointer", "inferred",
