@@ -225,21 +225,46 @@ def _matches(
 
 def _categories(descriptors: Sequence[Descriptor], unit: str) -> bool:
     """Whether a view of ``unit`` could compare categories (``CATEGORIES_UNDER_K``): its table
-    has a column of categories, or is in a relationship (a coverage table is in none, which the
-    release's checks refuse), since a path through it reaches every other table's columns, and a
-    step down one, directly or with a ``via`` back down the one it went up, makes categories
-    (false and true) of any column by ``some`` and ``every`` (§6.1, §9.2)."""
+    has a list of categories, or a category or boolean whose values name no unit (``_names``,
+    D484), or is in a relationship (a coverage table is in none, which the release's checks
+    refuse), since a path through it reaches every other table's columns, and a step down one,
+    directly or with a ``via`` back down the one it went up, makes categories (false and true) of
+    any column by ``some`` and ``every`` (§6.1, §9.2)."""
+    if any(
+        isinstance(descriptor, RelationshipDescriptor)
+        and unit in (descriptor.fields.child_table, descriptor.fields.parent_table)
+        for descriptor in descriptors
+    ):
+        return True
     return any(
-        (
-            isinstance(descriptor, RelationshipDescriptor)
-            and unit in (descriptor.fields.child_table, descriptor.fields.parent_table)
-        )
-        or (
-            isinstance(descriptor, ColumnDescriptor)
-            and descriptor.id.split(".", 1)[0] == unit
-            and descriptor.fields.datatype in CATEGORIES
+        isinstance(descriptor, ColumnDescriptor)
+        and descriptor.id.split(".", 1)[0] == unit
+        and (
+            descriptor.fields.datatype == "list<category>"
+            or (
+                descriptor.fields.datatype in CATEGORIES
+                and not _names(descriptors, unit, descriptor)
+            )
         )
         for descriptor in descriptors
+    )
+
+
+def _names(descriptors: Sequence[Descriptor], unit: str, column: ColumnDescriptor) -> bool:
+    """Whether a column of a table in no relationship, none of whose columns is derived, names
+    units (D484): it is marked, or in the table's key (its first descriptor's, where a table is
+    given twice) beside no marked column whose datatype takes any value."""
+    first = next(d for d in descriptors if isinstance(d, TableDescriptor) and d.id == unit)
+    key = [f"{unit}.{name}" for name in first.fields.primary_key or ()]
+    columns = [d for d in descriptors if isinstance(d, ColumnDescriptor)]
+    assert all(one.fields.derived is None for one in columns)
+    marked = {
+        one.id: one.fields.datatype not in ("boolean", "list<category>", None)
+        for one in columns
+        if one.fields.identifier
+    }
+    return column.id in marked or (
+        column.id in key and not any(marked.get(name, False) for name in key)
     )
 
 

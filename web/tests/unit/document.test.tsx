@@ -59,6 +59,10 @@ const CRAFTED: readonly (readonly [string, string])[] = [
   ["a graph table with no columns", crafted((a) => a.graph.tables.push("sites"))],
   ["a dataset id off the grammar", crafted((a) => (a.dataset = "Orchard!"))],
   ["under a floor of 5", crafted((a) => (a.disclosure.min_cell_count = 5))],
+  ...[null, 5].map((count): [string, string] => [`identifiers of every datatype under a count of ${String(count)}`, crafted((a) => {
+      a.disclosure.min_cell_count = count;
+      a.tables[1]?.columns.push(...["category", "boolean", "integer"].map((type) => ({ ...column(`trees.i_${type}`, type), identifier: true })));
+    })]),
   ["a first page (columns left, the next page named)", crafted((a) => {
       a.columns_total += 2;
       a.columns_next = 3;
@@ -120,6 +124,18 @@ describe("optionsOf, held to an oracle of its own (minor 5 of round 3)", () => {
       { label: "trees", view: ["trees.variety"] },
     ]);
     expect(floored.underK).toBe(true);
+  });
+
+  it("offers a category that is an identifier for the distribution under no count alone, and as a condition under each", async () => {
+    const offered = async (count: number | null): Promise<readonly [boolean, boolean]> => {
+      const { units, leaves } = byText(optionsOf(await described(crafted((a) => {
+        a.disclosure.min_cell_count = count;
+        a.tables[1]?.columns.push({ ...column("trees.badge", "category"), identifier: true });
+      }))));
+      return [units.some((unit) => unit.view.includes("trees.badge")), leaves.includes("trees.badge")];
+    };
+    expect(await offered(null)).toEqual([true, true]);
+    expect(await offered(2)).toEqual([false, true]);
   });
 });
 

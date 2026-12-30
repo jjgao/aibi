@@ -74,7 +74,9 @@ shown is suppressed. Of numbers nothing computed from the values is shown, only 
 units ordered one way, which beside a histogram places units within a merged bin), both
 differences and their intervals (a bootstrap interval's bounds are differences of medians of
 resamples, values units hold) are ``suppressed``, as ``summary.distribution``'s statistics of
-values are (D329); suppressed tests leave the family.
+values are (D329); suppressed tests leave the family. A column whose values tell units apart is
+withheld in every form that reads them out (``distribution.withheld_under_k``, D484), which phase 2
+refuses and ``compare_columns`` asserts.
 """
 
 import hashlib
@@ -104,6 +106,7 @@ from aibi.core.analyses.distribution import (
     category_label,
     declared_categories,
     open_categories,
+    withheld_under_k,
     within_text,
 )
 from aibi.core.engine.canonical import CanonicalVariable
@@ -767,6 +770,10 @@ def compare_columns(
         len(found) != len(variables) for found, _ in materialised
     ):
         raise ValueError("each variable materialised over each of the view's cohorts")
+    if k is not None and any(withheld_under_k(variable) for variable in variables):
+        raise ValueError(
+            "a column whose values name units is never compared under a disclosure setting (D484)"
+        )
     population = populations(positions, k)
     visible = [
         [shown(one, counts.n_true is not None, k) for one in found]

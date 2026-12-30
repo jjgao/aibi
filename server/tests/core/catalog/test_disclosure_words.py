@@ -93,6 +93,7 @@ COUNTS: dict[str, tuple[str, Any]] = {
     "plums": ("trees", VARIETY["plum"]),
     "of three trees": ("trees", at_least(12)),
     "of keys": ("trees", KEYS),
+    "of a sort": ("trees", {"kind": "value", "column": "trees.sort", "values": ["pear"]}),
     "trees of grade a": ("trees", graded("a")),
     "trees of grade c": ("trees", graded("c")),
     "covered in x1": (
@@ -646,7 +647,8 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
     "row-ids-on": {
         "Units' keys and the values of identifier columns may be shown": [
             at("row ids and no count", shows("members", "keys")),
-            at("row ids", shows("varieties", "category")),
+            # Under a count they are read out of no distribution, whatever is allowed (D484).
+            at("row ids and no count", shows("varieties", "category")),
         ],
         "and used to pick units": [
             at("row ids", shows("of keys")),
@@ -660,8 +662,10 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
             loses("varieties"),
         ],
         "this does not hide them from every answer": [
-            # By a column that is made of an identifier's values, and by a coverage's scope.
-            still("varieties", "sorts"),
+            # By a condition on a column that is made of an identifier's values, which no
+            # distribution reads out under the count that this needs (D40, D484), and by a
+            # coverage's scope.
+            still("varieties", "of a sort"),
             still("apples", "covered in x1"),
         ],
     },

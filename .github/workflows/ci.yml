@@ -221,11 +221,13 @@ jobs:
     name: The domain of grouped coverage (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     # The one-group path of grouped coverage held to the evaluator over a derived domain, and
     # its cost cells against main's path (D449), the statements' brute force of a table
-    # withheld under k (D451), and the public queue's class test, its repointing brute force and
-    # the per-unit calibration over a withheld child (D453), in two legs of whole files, which
+    # withheld under k (D451), the public queue's class test, its repointing brute force and the
+    # per-unit calibration over a withheld child (D453), and which columns name units held to the
+    # gate over every small set of descriptors (D484), in two legs of whole files, which
     # tests/core/test_package.py holds to every module of tests/core/domain, each once. One job
     # took 20 to 27.4 minutes on CI on 2026-12-26 and ran over its step's 30 once, with no test
-    # failed; its files on main took 353 and 240 s (leg 1) and 186, 176, 150 and 140 s (leg 2).
+    # failed; its files on main took 353 and 240 s (leg 1) and 186, 176, 150 and 140 s (leg 2);
+    # D484's takes 82 s here and is in leg 1.
     # Each leg's step has 30 minutes and its job 35 (D340). The journals' sweep through the tools
     # is flagsweep's, and the label histories are the `histories` job's.
     runs-on: ubuntu-latest
@@ -237,6 +239,7 @@ jobs:
           - shard: 1
             tests: >-
               tests/core/domain/test_grouped_domain.py
+              tests/core/domain/test_naming_domain.py
               tests/core/domain/test_repointed_notes.py
           - shard: 2
             tests: >-

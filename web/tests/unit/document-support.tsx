@@ -115,6 +115,7 @@ export interface ExpectedOptions {
 interface RawColumn {
   readonly id: string;
   readonly datatype?: string;
+  readonly identifier: boolean;
 }
 
 interface RawAnswer {
@@ -138,7 +139,7 @@ export function expectedOptions(text: string): ExpectedOptions {
   };
   const units = answer.graph.tables.filter(isTableId).map((table) => ({
     label: table,
-    view: columns.filter((column) => tableOf(column.id) === table && isColumnId(column.id) && column.datatype !== undefined && viewTypes.includes(column.datatype)).map((column) => column.id),
+    view: columns.filter((column) => tableOf(column.id) === table && isColumnId(column.id) && column.datatype !== undefined && viewTypes.includes(column.datatype) && !(underK && column.identifier)).map((column) => column.id),
   }));
   const leaves = columns.filter((column) => isColumnId(column.id) && column.datatype !== undefined && (SERVER_LISTS.leaf as readonly string[]).includes(column.datatype)).map((column) => column.id);
   const unitColumns = columns.filter((column) => units.some((unit) => tableOf(column.id) === unit.label));

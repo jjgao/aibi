@@ -29,7 +29,8 @@ one is refused in phase 2 at that member, before anything else phase 2 checks of
 (``withheld_form``), and the analysis stays ``available``: its other views run. Its memberships
 (``each``) are disclosed by D383, but where the descriptors bound the rows each unit reaches,
 which they decide rather than a member's path, and which phase 2 withholds by the analysis's own
-check (``distribution.withheld_under_k``) in the same way.
+check (``distribution.withheld_under_k``) in the same way, as it and ``compare.columns`` withhold
+the values of a column that tell units apart, in whatever form (D484).
 
 **Applicability** (§9.4) matches an entry's ``requires`` against a release's descriptors, for a
 unit table or, with none named, for each keyed table of the release in turn, the best status
@@ -51,9 +52,11 @@ one that ``lists_keys`` where the dataset allows no row ids, ``missing`` naming 
 analysis that shows nothing of numbers but their units under a disclosure setting
 (``compare.columns``) is ``unavailable`` there for a unit over which no view could compare
 categories: its table has no column of categories (``category``, ``boolean``,
-``list<category>``) and is in no relationship, through which a path reaches every other table and
-down which (directly, or with a ``via`` back down one it went up) ``some`` and ``every`` make
-categories of any column; ``missing`` names ``columns`` and ``min_cell_count`` (D337). A pack's
+``list<category>``) but those whose values name units, which it withholds there
+(``distribution.withheld_under_k``, D484), and is in no relationship, through which a path
+reaches every other table and down which (directly, or with a ``via`` back down one it went up)
+``some`` and ``every`` make categories of any column; ``missing`` names ``columns`` and
+``min_cell_count`` (D337). A pack's
 analysis is also ``unavailable`` wherever it requires a column of a datatype no input column is
 handed (dates and datetimes), naming those roles, since every view of it is refused (D341).
 
@@ -76,8 +79,8 @@ from typing import Annotated, Union, cast, get_args, get_origin
 from pydantic import BaseModel
 
 from aibi.core.analyses import columns, cox, distribution, existence, members, survival
-from aibi.core.engine.data import Units
-from aibi.core.engine.resolve import UNCONFIRMED, Operation, usable_endpoint
+from aibi.core.engine.data import Release, Units
+from aibi.core.engine.resolve import UNCONFIRMED, Operation, naming_columns, usable_endpoint
 from aibi.core.schema.analyses import (
     ColumnsParams,
     ColumnsValues,
@@ -445,7 +448,7 @@ class Analyses:
         release = _Release(dataset, manifest, descriptors)
         rowless = _rowless(descriptors)
         units = Units.of(descriptors, under_k=k is not None)
-        index = _index(descriptors, unit, units)
+        index = _index(descriptors, unit, units, under_k=k is not None)
         barred = ["min_cell_count"] if unit is not None and units.bar(unit) == "withheld" else []
         held: dict[str, bool] = {}
         found: list[ApplicableAnalysis] = []
@@ -675,16 +678,23 @@ def _shape(kind: str, on: str | None, datatype: str | None) -> _Shape:
     return kind, on if kind == "endpoint" else None, None
 
 
-def _index(descriptors: Sequence[Descriptor], unit: str | None, units: Units) -> _Index:
+def _index(
+    descriptors: Sequence[Descriptor], unit: str | None, units: Units, *, under_k: bool = False
+) -> _Index:
     """The release's ``_Index``, for ``unit`` or, with none, for each table that may be the
     unit (``units``: keyed, no coverage table, none withheld under a disclosure setting, D451;
-    a ``unit`` that may not be leaves none): one pass over the descriptors, each read once."""
+    a ``unit`` that may not be leaves none): one pass over the descriptors, each read once. Under
+    a disclosure setting (``under_k``) a table in no relationship, whose columns are its only
+    ones, is not categorised by a category or boolean whose values name units, which no view
+    compares there (``resolve.naming_columns``, D484); a list's items ``some`` and ``every``
+    still ask about."""
     endpoints = [0, 0]
     endpoints_of: dict[str, list[int]] = {}
     columns: dict[tuple[str | None, str], list[int]] = {}
     tables = [0, 0]
     tables_of: dict[str, list[int]] = {}
     categorised: set[str] = set()
+    single: dict[str, set[str]] = {}
     for descriptor in descriptors:
         if isinstance(descriptor, EndpointDescriptor):
             if usable_endpoint(descriptor):
@@ -701,8 +711,10 @@ def _index(descriptors: Sequence[Descriptor], unit: str | None, units: Units) ->
                 _add(columns.setdefault((key, _EVERY), [0, 0]), settled)
                 if datatype is not None:
                     _add(columns.setdefault((key, datatype), [0, 0]), settled)
-            if datatype in CATEGORIES:
+            if datatype == "list<category>" or (datatype in CATEGORIES and not under_k):
                 categorised.add(table)
+            elif datatype in CATEGORIES:
+                single.setdefault(table, set()).add(descriptor.id.split(".", 1)[1])
         elif isinstance(descriptor, TableDescriptor):
             fields = descriptor.fields
             if fields.role != "coverage":
@@ -712,6 +724,12 @@ def _index(descriptors: Sequence[Descriptor], unit: str | None, units: Units) ->
         elif isinstance(descriptor, RelationshipDescriptor):
             fields = descriptor.fields
             categorised.update((fields.child_table, fields.parent_table))
+    if alone := single.keys() - categorised:
+        asked = (d for d in descriptors if d.id.split(".", 1)[0] in alone)
+        release = Release(dataset="", manifest="", descriptors=tuple(asked), tables={})
+        categorised.update(
+            table for table in alone if single[table] - naming_columns(release, table)
+        )
     if unit is not None:
         listed = [unit] if units.bar(unit) is None else []
     else:
