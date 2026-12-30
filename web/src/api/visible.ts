@@ -123,6 +123,14 @@ function escapeOf(point: number): string {
   return point < 0x10000 ? `\\u${hex.padStart(4, "0")}` : `\\U${hex.padStart(8, "0")}`;
 }
 
+/** Whether a text holds, as plain characters, what the exact form writes for a code point that it escapes (D483). */
+export function spellsEscape(text: string): boolean {
+  return (text.match(/\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})/gu) ?? []).some((spelled) => {
+    const code = Number.parseInt(spelled.slice(2), 16);
+    return code <= 0x10ffff && escapeOf(code) === spelled && escapesExactly(String.fromCodePoint(code));
+  });
+}
+
 /** The visible form of `text` (the module's rule), cut at `cut` code points unless it is `null`; `exact`, its
  * exact form. */
 export function visibleForm(text: string, ranges: readonly (readonly [number, number])[] = UNSAFE, engine: RegExp = ENGINE, cut: number | null = CUT, exact = false): Visible {

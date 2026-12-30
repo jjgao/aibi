@@ -5,9 +5,9 @@
  * queue (`readQueue`), the queue as of a release (`readQueueAt`), what its open session's draft changes
  * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
  * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
- * (`readEdit`, D481), which fields may be edited so
- * (`editsOf`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its nine reads
+ * (`readEdit`, D481), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
+ * `refusesText`), which fields may be edited so (`editsOf`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its ten reads, and to ask why a text would be refused
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -45,7 +45,7 @@
  * This module imports the page's operator client, so it is the operator entry's alone, as its table is
  * (the build's gate).
  */
-import type { LockReason, Outcome } from "./curator";
+import type { LockReason, Outcome, TypedPointer, Untypable } from "./curator";
 import type { operations } from "./generated/openapi";
 import { OPERATOR_READS, OPERATOR_SHAPES, OPERATOR_VOCABULARIES } from "./generated/operator-shapes";
 import type { JsonOut } from "./json";
@@ -182,25 +182,44 @@ export async function readPreview(proposal: OpenProposal): Promise<ReadOutcome<R
 }
 
 /** What confirming or removing a field would change of the draft of the session this page holds (D471, D481): `shown` is a
- * descriptor of it (`readDescriptor`'s), and `field` an element of its `fields[]`. */
-export async function readEdit(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
-  const outcome = outcomeOf("edits_preview", await operator.previewEdit(op, linkedOf(shown), linkedOf(field)));
+ * descriptor of it (`readDescriptor`'s), `field` an element of its `fields[]`, and `evidence` what a person typed for a
+ * confirmation, `null` for none (D483). */
+export async function readEdit(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
+  return asked({ op, shown, field, evidence: evidence !== null }, await operator.previewEdit(op, linkedOf(shown), linkedOf(field), evidence));
+}
+
+/** The same of a label or a definition that a person typed, with evidence or none (D483). */
+export async function readText(pointer: TypedPointer, shown: ShownDescriptor, text: string, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
+  return asked({ op: "set", shown, field: heldAt(shown, pointer), evidence: evidence !== null }, await operator.previewText(pointer, linkedOf(shown), text, evidence));
+}
+
+/** Why the server would refuse a typed text whatever the draft holds, or `null` (D483). */
+export const refusesText = (of: TypedPointer | "evidence", text: string): Untypable | null => operator.refusesText(of, text);
+
+/** What a draft holds of a descriptor's label or definition, its tombstone too; `null` for nothing. */
+export const heldAt = ({ fields }: ShownDescriptor, pointer: TypedPointer): ShownField | null => fields.find((one) => fieldOf(one.pointer) === pointer) ?? null;
+
+/** An answer to what an edit would change, with the edit it was asked about kept beside it. */
+function asked(edit: AskedEdit, given: Outcome): ReadOutcome<ReadAnswer<"edits_preview">> {
+  const outcome = outcomeOf("edits_preview", given);
   if (outcome.kind === "ok") {
-    ASKED.set(outcome.value, Object.freeze({ op, shown, field }));
+    ASKED.set(outcome.value, Object.freeze(edit));
   }
   return outcome;
 }
 
-/** An edit as it was asked about: what it does, and to which field of what a draft holds. */
+/** An edit as it was asked about: what it does, to which field of what a draft holds (`null`, a text where it holds
+ * nothing), and whether a person gave evidence. */
 export interface AskedEdit {
-  readonly op: "confirm" | "remove";
+  readonly op: "confirm" | "remove" | "set";
   readonly shown: ShownDescriptor;
-  readonly field: ShownField;
+  readonly field: ShownField | null;
+  readonly evidence: boolean;
 }
 
 const ASKED = new WeakMap<object, AskedEdit>();
 
-/** The edit an answer of `readEdit` is of, which the client held the answer to; `null` for any other value. */
+/** The edit an answer of `readEdit` or `readText` is of, which the client held the answer to; `null` for any other value. */
 export const editOf = (preview: ReadAnswer<"edits_preview">): AskedEdit | null => ASKED.get(preview) ?? null;
 
 /** The fields that a screen tells apart (D481): those that no count, result, build, statistic or rule of disclosure reads,

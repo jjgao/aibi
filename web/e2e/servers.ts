@@ -59,6 +59,8 @@ export interface Servers {
   /** Each build's server of `edit.spec.ts` alone, with its one dataset: what an edit would change is worked out in the same
    * one place (D471, D481). */
   readonly edits: Record<Bundle, Served>;
+  /** Each build's server of `typed.spec.ts` alone, for the same reason (D483). */
+  readonly typed: Record<Bundle, Served>;
   /** Each build's server with one place for uploads and imports, which one test takes (D473); it holds no dataset. */
   readonly full: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they

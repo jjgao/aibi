@@ -328,6 +328,7 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "preparePublish", ["src/api/writes.ts", "src/operator/Publish.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
     ["writes.ts", "fates", ["src/api/writes.ts", "src/operator/Fate.tsx", "src/operator/LockedFate.tsx"]],
+    ["writes.ts", "keepsTyped", ["src/api/writes.ts", "src/operator/Fate.tsx"]],
     ["writes.ts", "SLOW_MS", ["src/api/writes.ts"]],
     ["writes.ts", "FORGED_WRITE", ["src/api/writes.ts"]],
     ["generated/operator-shapes.ts", "OPERATOR_READS", ["src/api/generated/operator-shapes.ts", "src/api/reads.ts"]],
@@ -861,7 +862,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(28);
+    expect(walked.members).toBe(30);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -1003,7 +1004,7 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
   "index.ts:showText(): ReactElement (an unlisted library type)":
     "the one door from a server text to the DOM (D428): its props (unknown to the caller) hold the box, never its text, and it renders the visible form; a detached root's textContent reads that form's text by deliberate code (D419's boundary; react-dom/client entry-only in 2b-1L)",
   ...Object.fromEntries<string>(
-    ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
+    ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "queue", "queueAt", "withdraw"].flatMap((member): (readonly [string, string])[] => [
       // The writes a screen sends give no body and no code (`WriteOutcome`, D464, D465, D467, D479): their refusals are boxed.
       [`operator.ts:operator.${member}()<0>.body: string`, "the operator side stays raw (D426): no operator screen renders a body until the curation screens' plan reads it through the seam"],
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],

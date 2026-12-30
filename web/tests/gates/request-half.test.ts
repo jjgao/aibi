@@ -102,7 +102,7 @@ function exportsOf(checked: Checked, file: string): ts.Symbol[] {
   return checked.checker.getExportsOfModule(symbol);
 }
 
-/** The flows that send a node back, pinned whole: each one parameter, a decoded node (two for what a draft holds, the session and the list's node, D480; for an edit, which of two it is and the nodes of the descriptor and its field, D481), and `Promise<Outcome>`, or the
+/** The flows that send a node back, pinned whole: each one parameter, a decoded node (two for what a draft holds, the session and the list's node, D480; for an edit, which of two it is, the nodes of the descriptor and its field, D481, and the evidence that a person typed for it, D483), and `Promise<Outcome>`, or the
  * `Promise<WriteOutcome>` of a write a screen sends (D464, D465, D467), and the two questions asked of a node, each a boolean (the surface gate pins the node; this pins the arity, so that no handle or dataset stands beside it). */
 export const PINNED: Readonly<Record<string, string>> = {
   takeOver: "(session: JsonOut) => Promise<WriteOutcome>",
@@ -116,7 +116,8 @@ export const PINNED: Readonly<Record<string, string>> = {
   open: "(state: JsonOut) => Promise<WriteOutcome>",
   preview: "(proposal: JsonOut) => Promise<Outcome>",
   acceptProposal: "(preview: JsonOut) => Promise<WriteOutcome>",
-  previewEdit: "(op: \"confirm\" | \"remove\", shown: JsonOut, field: JsonOut) => Promise<Outcome>",
+  previewEdit: "(op: \"confirm\" | \"remove\", shown: JsonOut, field: JsonOut, evidence: null | string) => Promise<Outcome>",
+  previewText: "(pointer: \"/definition\" | \"/label\", shown: JsonOut, text: string, evidence: null | string) => Promise<Outcome>",
   change: "(preview: JsonOut) => Promise<WriteOutcome>",
   importUploaded: "(uploaded: JsonOut) => Promise<ImportOutcome>",
   queueAt: "(label: JsonOut) => Promise<Outcome>",
@@ -219,13 +220,13 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(28);
+    expect(members).toBe(30);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's (D462, D465, D467, D480, D481): its nine reads, what an edit is of and which are offered, and the door to their closed words; and the
+    // The operator screens' seam's (D462, D465, D467, D480, D481, D483): its ten reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of and which are offered, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "editsOf", "wordOf", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(66);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readText", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(83);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",
       "createCurator(#0)",
@@ -237,6 +238,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "fates.held(#0)",
       "fates.subscribe(#0)",
       "fieldOf(#0)",
+      "heldAt(#0)",
       "operator.acceptProposal(#0)",
       "operator.behind(#0)",
       "operator.change(#0)",
@@ -253,6 +255,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.preview(#0)",
       "operator.previewEdit(#1)",
       "operator.previewEdit(#2)",
+      "operator.previewText(#1)",
       "operator.publish(#0)",
       "operator.queueAt(#0)",
       "operator.refuses(#0)",
@@ -281,6 +284,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "readPreview(#0)",
       "readQueue(#0)",
       "readQueueAt(#0)",
+      "readText(#1)",
       "sendPrepared(#0)",
       "wordOf(#0)",
     ]);
@@ -358,7 +362,10 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     ["an extra handle parameter on acceptProposal", "  readonly acceptProposal: (preview: JsonOut) => Promise<WriteOutcome>;", "  readonly acceptProposal: (preview: JsonOut, handle?: string) => Promise<WriteOutcome>;"],
     ["an extra release parameter on open", "  readonly open: (state: JsonOut) => Promise<WriteOutcome>;", "  readonly open: (state: JsonOut, release?: string) => Promise<WriteOutcome>;"],
     ["an extra handle parameter on change", "  readonly change: (preview: JsonOut) => Promise<WriteOutcome>;", "  readonly change: (preview: JsonOut, handle?: string) => Promise<WriteOutcome>;"],
-    ["an edit asked about with another kind of edit", '  readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut) => Promise<Outcome>;', '  readonly previewEdit: (op: "confirm" | "remove" | "set", shown: JsonOut, field: JsonOut) => Promise<Outcome>;'],
+    ["an edit asked about with another kind of edit", '  readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;', '  readonly previewEdit: (op: "confirm" | "remove" | "set", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;'],
+    ["a text asked about for a third field", "  readonly previewText: (pointer: \"/label\" | \"/definition\", ", '  readonly previewText: (pointer: "/label" | "/definition" | "/units", '],
+    ["a text asked about with a decoded node for the text", "shown: JsonOut, text: string, evidence: string | null) => Promise<Outcome>;", "shown: JsonOut, text: string | JsonOut, evidence: string | null) => Promise<Outcome>;"],
+    ["an evidence that can be a decoded node", "shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;", "shown: JsonOut, field: JsonOut, evidence: JsonOut) => Promise<Outcome>;"],
     ["an extra draft parameter on preview", "  readonly preview: (proposal: JsonOut) => Promise<Outcome>;", "  readonly preview: (proposal: JsonOut, draft?: string) => Promise<Outcome>;"],
     ["an extra dataset parameter on takeOver", "  readonly takeOver: (session: JsonOut) => Promise<WriteOutcome>;", "  readonly takeOver: (session: JsonOut, dataset?: string) => Promise<WriteOutcome>;"],
     ["an extra digest parameter on discard", "  readonly discard: (listing: JsonOut) => Promise<WriteOutcome>;", "  readonly discard: (listing: JsonOut, draft?: string) => Promise<WriteOutcome>;"],

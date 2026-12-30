@@ -207,7 +207,7 @@ describe("what is sent", () => {
     await unlock();
     calls = [];
     const file = csv(name, "a\r\nb\u0000", "text/html");
-    expect(await sendPrepared(ready(of(file, { name: "Trees of the orchard" })))).toEqual({ kind: "sent" });
+    expect(await sendPrepared(ready(of(file, { name: "Trees of the orchard" })))).toEqual({ kind: "sent", made: true });
     expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual(["GET /operator/csrf", `POST ${UPLOADS}${extension}`, `POST ${IMPORT}`]);
     const [upload, sent] = posts();
     expect(upload?.headers).toEqual(headersOf("application/octet-stream"));
@@ -460,14 +460,14 @@ describe("the import is of its upload's own answer and of nothing else", () => {
     // Its file was not sent, and can be: with who it is recorded as now.
     const again = ready(of(file));
     expect(all(again.groups).at(-1)?.[1]).toContainEqual(["recorded-as", name]);
-    expect(await sendPrepared(again)).toEqual({ kind: "sent" });
+    expect(await sendPrepared(again)).toEqual({ kind: "sent", made: true });
     expect(left()).toEqual(["upload", "import"]);
   });
 
   it("one sent before a lock is not sent again after an unlock", async () => {
     await unlock();
     const shown = ready();
-    expect(await sendPrepared(shown)).toEqual({ kind: "sent" });
+    expect(await sendPrepared(shown)).toEqual({ kind: "sent", made: true });
     operator.forget();
     await unlock();
     calls = [];
@@ -479,7 +479,7 @@ describe("the import is of its upload's own answer and of nothing else", () => {
     ["done", () => reply(200, published())],
     ["unknown", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["refused", () => reply(409, refusal("DATASET_BUSY"))],
-  ] as const)("a file whose import ended as %s is not offered again, under any id or name, in a new unlock either; the same file chosen again is", async (_what, answer) => {
+  ] as const)("a file whose import ended as %s is not offered again, under any id or name, in a new unlock either; the same file chosen again is", async (what, answer) => {
     onImport = answer;
     await unlock();
     const file = csv();
@@ -495,7 +495,7 @@ describe("the import is of its upload's own answer and of nothing else", () => {
     expect(await sendPrepared(twice)).toEqual({ kind: "unsent", why: "spent" });
     expect(calls).toEqual([]);
     // A choice gives another `File`, of the same bytes and name or not (`import.spec.ts` holds it of the browser).
-    expect(await sendPrepared(ready(of(csv())))).toEqual({ kind: "sent" });
+    expect(await sendPrepared(ready(of(csv())))).toEqual({ kind: "sent", made: what === "done" });
     expect(left()).toEqual(["upload", "import"]);
     operator.forget();
     await unlock();

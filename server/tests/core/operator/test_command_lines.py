@@ -280,6 +280,10 @@ def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written
     server.curate("d", {"op": "remove", "descriptor": "sites", "pointer": "/definition"})
     assert shown().get("definition") is None
     seen.append("remove")
+    typed = {"op": "set", "descriptor": "sites", "pointer": "/definition", "value": "Typed"}
+    server.curate("d", typed)
+    assert (shown()["definition"], entry("/definition")) == ("Typed", stated)
+    seen.append("set")
     assert sorted(seen) == NOTICED[line]
 
 

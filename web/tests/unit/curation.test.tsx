@@ -16,11 +16,13 @@ import { describe, expect, it, vi } from "vitest";
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
 import type { ReadOutcome } from "../../src/api/reads";
+import { fates } from "../../src/api/writes";
 import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
+import { DROPPED } from "../../src/operator/LockedFate";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief as answered, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -31,7 +33,11 @@ const AGAIN = "Read again";
 const ACCEPT = "what accepting a proposal would change";
 const EDIT = "what an edit of the draft would change";
 /** The places that show what a change would do: they are offered to the page that holds the session alone. */
-const HOLDING = [ACCEPT, EDIT];
+const TYPED = "what a typed evidence would change";
+const HOLDING = [ACCEPT, EDIT, TYPED];
+const EVIDENCE = "Seen in the README";
+/** The page is on the form of a typed evidence, whose preview answers of it as the server's does (D483). */
+let typing = false;
 
 /** The places a person can stand in, each with the presses that lead to it from the list. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
@@ -44,6 +50,16 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Open sites"],
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
   [EDIT]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition…"],
+  [TYPED]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition with evidence…", "Show what this would change…"],
+};
+
+/** What the server answers, and to a preview of a typed evidence that very evidence. */
+const brief: typeof answered = (url) => {
+  if (!typing || !url.endsWith("/session/preview")) {
+    return answered(url);
+  }
+  const body = JSON.parse(EDITED) as { edits: object[] };
+  return reply(200, JSON.stringify({ ...body, edits: body.edits.map((edit) => ({ ...edit, evidence: EVIDENCE })) }));
 };
 
 async function goTo(page: Rendered, place: string): Promise<void> {
@@ -52,9 +68,30 @@ async function goTo(page: Rendered, place: string): Promise<void> {
       await hold(operator, "d", { session: OPEN.session, base: OPEN.base, draft: OPEN.draft }, HANDLE);
     });
   }
-  for (const words of PLACES[place] ?? []) {
-    await press(page.container, words);
+  typing = place === TYPED;
+  await presses(page.container, PLACES[place] ?? []);
+}
+
+/** Press each, with an evidence typed before what shows what it would change. */
+async function presses(container: Element, all: readonly string[]): Promise<void> {
+  for (const words of all) {
+    if (words === "Show what this would change…") {
+      typeInto(container, EVIDENCE);
+    }
+    await press(container, words);
   }
+}
+
+/** Type into the one field of the place's form. */
+function typeInto(container: Element, text: string): void {
+  const field = container.querySelector("section.curation textarea");
+  if (!(field instanceof HTMLTextAreaElement)) {
+    throw new Error("no field");
+  }
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 /** Texts of the fixture's answers, one of each at least on every place once it is read. */
@@ -163,7 +200,7 @@ describe("the operator screens", () => {
       expect(again).toEqual([AGAIN]);
       const reads = place.startsWith("queue") ? 2 : 1;
       // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT ? ["Ada Lovelace", "sha256:", "importer:aibi"] : [];
+      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT || place === TYPED ? ["Ada Lovelace", "sha256:", "importer:aibi"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -214,8 +251,9 @@ describe("the operator screens", () => {
       "a descriptor of the draft": "session_descriptor",
       [ACCEPT]: "accept_preview",
       [EDIT]: "edits_preview",
+      [TYPED]: "edits_preview",
     };
-    const drafts = ["what the draft changes", "what the draft holds", "a descriptor of the draft", ACCEPT, EDIT];
+    const drafts = ["what the draft changes", "what the draft holds", "a descriptor of the draft", ACCEPT, EDIT, TYPED];
     const GONE: Readonly<Record<string, readonly string[]>> = {
       "409 CONFLICT": drafts,
       "409 NO_SESSION": drafts,
@@ -262,12 +300,15 @@ describe("the operator screens", () => {
         if (wanted !== null) {
           const sent = page.sent.length;
           await press(shown.container, TO_STATE);
+          if (place === TYPED) {
+            // What was typed is asked about first (D483).
+            expect(page.sent.length).toBe(sent);
+            await press(shown.container, "Leave, and drop what I typed");
+          }
           expect(page.sent.slice(sent).map(({ url }) => url)).toEqual(["/operator/datasets/d"]);
           expect(bare(shown.container.querySelector(".curation h2")?.textContent ?? "")).toBe("Datasetd");
           expect(document.activeElement).toBe(shown.container.querySelector(".curation h2"));
-          for (const word of (PLACES[place] ?? []).slice(1)) {
-            await press(shown.container, word);
-          }
+          await presses(shown.container, (PLACES[place] ?? []).slice(1));
         }
       }
       if (drafts.includes(place)) {
@@ -402,10 +443,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const nine: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR), previewEdit: reader("previewEdit", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...nine, behind: () => false, held: () => true, recordedAs: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -444,12 +485,18 @@ describe("the operator screens", () => {
     await press(page.container, "Confirm /label…");
     await again();
     await press(page.container, "Back to the descriptor");
+    await press(page.container, "Change the definition…");
+    typeInto(page.container, "Where visits are made");
+    await press(page.container, "Show what this would change…");
+    await again();
+    await press(page.container, "Back to the descriptor");
+    await press(page.container, "Leave, and drop what I typed");
     await press(page.container, "Back to what the draft holds");
     await press(page.container, "This dataset");
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -466,7 +513,7 @@ describe("the operator screens", () => {
     // The eleven modules of a write (D464, D465, D467, D474, D479, D481), each with the write seam's own names alone (a lint row).
     const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
-    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Ways.tsx"]);
+    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Typed.tsx", "Ways.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");
@@ -504,6 +551,7 @@ describe("the operator screens", () => {
         void operator.datasets();
       },
     };
+    fates.dismissDropped();
     for (const place of Object.keys(PLACES)) {
       for (const [reason, bring] of Object.entries(reasons)) {
         for (const pending of [false, true]) {
@@ -530,12 +578,15 @@ describe("the operator screens", () => {
           });
           await settle();
           expect(operator.view(), at).toEqual({ locked: true, reason });
-          expect(shown.words(), at).toBe(`aibi operator ${LOCKED_WORDS[reason as keyof typeof LOCKED_WORDS]} Your name Curator token Unlock The catalogue`);
+          // A text that was typed and not sent is gone too, which is said until it is dismissed (D483).
+          const dropped = place === TYPED ? `${DROPPED} Dismiss this notice ` : "";
+          expect(shown.words(), at).toBe(`aibi operator ${dropped}${LOCKED_WORDS[reason as keyof typeof LOCKED_WORDS]} Your name Curator token Unlock The catalogue`);
           expect(still(shown), at).toEqual([]);
           expect(heldTexts(shown.container).length, at).toBeGreaterThan(0);
           const sent = page.sent.length;
           await settle();
           expect(page.sent.length, at).toBe(sent);
+          fates.dismissDropped();
           page.end();
         }
       }

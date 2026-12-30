@@ -336,6 +336,48 @@ const MUST = {
       "not-made": ["A removal of a field was not made: the server refused this page's request before it did anything."],
       unsent: ["A removal of a field was not sent: this page locked first."],
     },
+    // A text that a person typed (D483).
+    set: {
+      interrupted: [
+        "A change of a label or a definition was being sent when this page locked.",
+        "Nothing is known of it: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the session you typed it in is still open there, take it over: once the server says that it is taken over, this change can no longer be made.",
+        "Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that.",
+        "Look at the latest release then (aibi show <dataset> <descriptor>, with the id of each).",
+        "If the field has your text there, stated by you at the time you sent this, it was made and published.",
+        "If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      unknown: [
+        "Nothing is known of a change of a label or a definition sent before this page locked: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the session you typed it in is still open there, take it over: once the server says that it is taken over, this change can no longer be made.",
+        "Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that.",
+        "Look at the latest release then (aibi show <dataset> <descriptor>, with the id of each).",
+        "If the field has your text there, stated by you at the time you sent this, it was made and published.",
+        "If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+      done: [
+        "A change of a label or a definition sent before this page locked was made: the draft was given your text.",
+        "The lock ended this page's hold: to go on with that session, take it over if it is still open.",
+      ],
+      refused: [
+        "The server refused a change of a label or a definition sent before this page locked, so it was not made and the draft was left as it was.",
+      ],
+      gone: [
+        "The server refused a change of a label or a definition sent before this page locked, so it was not made: the session or its draft was no longer the one this page showed, or no session was open.",
+      ],
+      "not-made": [
+        "A change of a label or a definition was not made: the server refused this page's request before it did anything.",
+      ],
+      unsent: [
+        "A change of a label or a definition was not sent: this page locked first.",
+      ],
+    },
   },
   /**
    * Before a lock, the three states that say what a person does next. `slow`: 45 seconds have passed (D464), the
@@ -465,6 +507,47 @@ const MUST = {
         "Another session can be open there: this notice is no reason to take that one over.",
       ],
     },
+    // A text that a person typed (D483).
+    set: {
+      out: [
+        "The change is being sent.",
+        "Nothing is known of it yet.",
+      ],
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this change yet.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the change then, and the dataset has to be read again after unlocking.",
+      ],
+      done: [
+        "The draft holds the text you typed now, as stated by you.",
+        "What is published does not change before the session is published.",
+      ],
+      refused: [
+        "The server refused this change, so it was not made and the draft is as it was.",
+        "This page still holds the session.",
+        "To try again, send it again from the form if it still stands below, or read the descriptor again and type it there.",
+      ],
+      gone: [
+        "The server refused this change, so it was not made: the session or its draft is no longer the one this page showed, or no session is open.",
+        "This page no longer holds the session.",
+        "Read the dataset again.",
+      ],
+      "not-made": [
+        "The change was not made: the server refused this page's request before it did anything.",
+        "To try again, send it again from the form if it still stands below, or read the descriptor again and type it there.",
+      ],
+      unknown: [
+        "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it.",
+        "Read the dataset again.",
+        "If the session with the number below is still open there, take it over: once the server says that it is taken over, this change can no longer be made.",
+        "Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made.",
+        "If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that.",
+        "Look at the latest release then (the command below).",
+        "If the field has your text there, stated by you at the time you sent this, it was made and published.",
+        "If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.",
+        "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+    },
     open: {
       slow: [
         "No answer has come in 45 seconds, and nothing is known of this opening yet.",
@@ -537,7 +620,7 @@ describe("what is said of each write of a session", () => {
     for (const [effect, sentences] of Object.entries(MUST.effects)) {
       expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
     }
-    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "publish"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "set", "publish"] as const) {
       expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
@@ -546,7 +629,7 @@ describe("what is said of each write of a session", () => {
   });
 
   it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
-    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "publish"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "set", "publish"] as const) {
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
         expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }
@@ -603,7 +686,7 @@ describe("the confirmation of a write", () => {
     expect(closed).not.toHaveBeenCalled();
     release(reply(200, REJECTED));
     await settle();
-    expect(closed.mock.calls).toEqual([[true]]);
+    expect(closed.mock.calls).toEqual([[true, true]]);
     expect(sends()).toBe(1);
     shown.unmount();
     page.end();
@@ -713,7 +796,7 @@ describe("the confirmation of a write", () => {
     const closed = vi.fn();
     const shown = await render(<Sure prepared={ready(await queueOf())} onClose={closed} />);
     await press(shown.container, WORDS.cancel);
-    expect(closed.mock.calls).toEqual([[false]]);
+    expect(closed.mock.calls).toEqual([[false, false]]);
     expect([page.sent.filter((request) => request.method === "POST"), fates.live()]).toEqual([[], []]);
     shown.unmount();
     page.end();
@@ -772,6 +855,12 @@ describe("the confirmation of a write", () => {
         refused: "Not sent: the proposal is not one this page can send back. Read the queue again, and reject it from there.",
       },
       confirm: {
+        busy,
+        spent: "Not sent: this was sent from this reading already. To go on, go back to the descriptor.",
+        locked,
+        refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since this was asked for. Go back to the descriptor.",
+      },
+      set: {
         busy,
         spent: "Not sent: this was sent from this reading already. To go on, go back to the descriptor.",
         locked,

@@ -18,14 +18,14 @@
  * A fate is a group named by its heading, which is its legend. The heading takes the focus as the write
  * goes out, and its one line (`role="status"`, the same node throughout) says each change after it.
  */
-import { type ReactElement, useState, useSyncExternalStore } from "react";
+import { type ReactElement, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
-import { type Fate, type FateState, fates, type Phase } from "../api/writes";
+import { type Fate, type FateState, fates, keepsTyped, type Phase } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
 import { Refusals } from "../layout/Refusal";
-import { Heading, Line } from "./Focus";
+import { Heading, Line, Present } from "./Focus";
 import { Imported } from "./Import";
 import { Released } from "./Released";
 import { Latest } from "./Ways";
@@ -38,7 +38,7 @@ type Showing = Parameters<typeof fates.held>[0];
 export const TOLD = {
   import_dataset: {
     out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
-    slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
     refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
     gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does (aibi reimport).",
@@ -75,6 +75,16 @@ export const TOLD = {
     "not-made": "The confirmation was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and confirm the field from there.",
     unknown:
       "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated the field, and at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
+  },
+  set: {
+    out: "The change is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this change yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the change then, and the dataset has to be read again after unlocking.",
+    done: "The draft holds the text you typed now, as stated by you. What is published does not change before the session is published.",
+    refused: "The server refused this change, so it was not made and the draft is as it was. This page still holds the session. To try again, send it again from the form if it still stands below, or read the descriptor again and type it there.",
+    gone: "The server refused this change, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made": "The change was not made: the server refused this page's request before it did anything. To try again, send it again from the form if it still stands below, or read the descriptor again and type it there.",
+    unknown:
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this change can no longer be made. Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this change may have been made before that. Look at the latest release then (the command below). If the field has your text there, stated by you at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
   },
   remove: {
     out: "The removal is being sent. Nothing is known of it yet.",
@@ -137,7 +147,7 @@ export const TOLD = {
 export const EARLY = {
   uploading: {
     out: "The file is being sent to the server. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported.",
-    slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     unknown: "Nothing was imported: no answer that this page can use came, so the import of the file was not sent. The file may be on the server. A file that changed after it was chosen can be why. To try again, choose the file again.",
   },
   uploaded: {
@@ -169,7 +179,7 @@ export const WORDS = {
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -320,6 +330,23 @@ export function useUnlisted(): "sending" | "list" | null {
   const [asked] = useState(ended);
   return out ? "sending" : ended !== asked ? "list" : null;
 }
+
+/** A form for what a person types (D483), which `holds` a text that is not known to be in a draft: the seam is told so while
+ * the form is in the page. */
+export function Keeps({ holds, children }: { readonly holds: boolean; readonly children: ReactNode }): ReactElement {
+  return (
+    <Present
+      onPresent={(present) => {
+        keepsTyped(present && holds);
+      }}
+    >
+      {children}
+    </Present>
+  );
+}
+
+/** Whether a write of a descriptor, as it was read in this one answer, is out: this box is no other answer's, and a form's own. */
+export const useSending = (descriptor: ServerText): boolean => useSyncExternalStore(fates.subscribe, () => fates.live().some((fate) => fate.state.kind === "out" && "descriptor" in fate && fate.descriptor === descriptor));
 
 /** Whether this page holds the session an answer shows, at the draft it shows; not where it shows none. */
 export function useHeld(shown: Showing | null): boolean {

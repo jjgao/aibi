@@ -7,7 +7,8 @@
  * node that was focused; the shell
  * keeping its children on a lock; the store of fates keeping a live one, its readings or its ends past the
  * lock, the ends alone where the fate was dismissed before it (D464); the client keeping a session, a
- * node of one or its clock's marks past the lock (D465); the queue of calls keeping its settled stores, or a dropped one.
+ * node of one or its clock's marks past the lock (D465); the queue of calls keeping its settled stores, or a dropped one;
+ * the read seam, the client or the form keeping a typed text or its evidence (D483).
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -23,6 +24,7 @@ const CASES = [
   ...["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `a rejection ${state}: nothing of it is held`),
   ...["done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `a rejection ${state}, dismissed: nothing of it is held`),
   ...["a take-over", "a discard", "an opening", "an accept", "an edit"].flatMap((write) => ["that is asked for", "being sent", "done", "refused", "of one no longer open", "refused for its CSRF token", "of which nothing is known"].map((state) => `${write} ${state}: nothing of it is held`)),
+  ...["left", "left, with what it would change", "locked", "locked, with what it would change", "made, and its form left"].map((name) => `a typed text and its evidence, ${name}: neither is anywhere in the heap`),
   "control: an answer kept in a module's variable is held, all of it",
   "control: a heading that took the focus, kept, is held, and let go is gone",
   "control: one release kept is held with its decoded node, and nothing else",
@@ -56,4 +58,4 @@ it("after a lock nothing holds an operator's answer: every case, in a process th
   const ran = report.testResults.flatMap(({ assertionResults }) => assertionResults);
   expect(ran.filter(({ status }) => status !== "passed").map(({ title, failureMessages }) => `${title}: ${failureMessages.join(" ").slice(0, 300)}`)).toEqual([]);
   expect(ran.map(({ title }) => title), report.said).toEqual(CASES);
-}, 260_000); // 66 cases, a collection or more in each: over a minute alone, more on a loaded machine
+}, 260_000); // 71 cases, a collection or more in each: over a minute alone, more on a loaded machine

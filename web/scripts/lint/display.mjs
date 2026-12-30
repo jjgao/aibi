@@ -110,7 +110,7 @@ export { BRANDS, brandsOf, rawIn, yieldedBy };
  * `title`), each a channel or a sink of its own (D411, D423). `fieldset` and `legend` are a write's
  * confirmation and its fate (D464): a group that its own heading names, with no `id` for an
  * `aria-labelledby` to point at, which the attributes below do not have. Neither submits, loads or runs. */
-export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span"];
+export const ELEMENTS = ["a", "bdi", "button", "div", "fieldset", "form", "h1", "h2", "h3", "input", "label", "legend", "main", "option", "output", "p", "section", "select", "span", "textarea"];
 
 /** The one module that writes an `<option>` (D428: a screen's own `<option>` would flatten a `<Text>`
  * and lose the escape's mark). */
@@ -120,8 +120,11 @@ export const OPTION_MODULE = "src/layout/Option.tsx";
  * on `src/`. `hidden` is not one: it hides what the page says while the DOM still holds it (D435's
  * round 3, h1–h4); `tests/gates/corpus.test.ts` writes it in a type case alone (`hidden={n}`). */
 export const ATTRIBUTES = [
+  "autoCapitalize",
   "autoComplete",
+  "autoCorrect",
   "className",
+  "dir",
   "disabled",
   "href",
   "key",
@@ -129,11 +132,14 @@ export const ATTRIBUTES = [
   "onChange",
   "onClick",
   "onClickCapture",
+  "onCompositionEnd",
+  "onCompositionStart",
   "onMouseDownCapture",
   "onSubmit",
   "ref",
   "rel",
   "role",
+  "rows",
   "spellCheck",
   "tabIndex",
   "title",
@@ -143,7 +149,7 @@ export const ATTRIBUTES = [
 
 /** The attributes whose value must be of a literal type, beside `aria-*` and `data-*`: a brand is no
  * literal, but `href`'s templates (`HREF_TEMPLATE`: `Link`'s and `ColumnLink`'s targets; a bare id is no address). */
-export const LITERAL_ATTRIBUTES = ["className", "href", "role"];
+export const LITERAL_ATTRIBUTES = ["className", "dir", "href", "role"];
 
 /** The modules that may write `ref`, and `tabIndex` as the literal -1 (D423's uncontrolled token field; D462's focus, whose node is focused
  * and nothing else, never kept; the file a person chose, which is read from its field at the press and never kept from an event (D474);

@@ -6,11 +6,15 @@
  * of them is gone. The headings and the entries that took the focus are among them, and are counted. It is the half no scan can see: a closure, a store, the tab's queue of
  * calls, the link of a release to its decoded node.
  *
- * The controls: an answer kept in a module's variable, all of which is held; and one release kept from a
+ * A text that a person typed is a string, to which nothing can hold a `WeakRef`: it is looked for in a snapshot of the whole
+ * heap, by its characters, after a leave, a lock and a write that was made (D483).
+ *
+ * The controls: a typed text is found while it stands in the form; an answer kept in a module's variable, all of which is held; and one release kept from a
  * dataset's state, which is held alone, with its decoded node and what the two hold.
  */
 import { act } from "react";
-import { describe, expect, it } from "vitest";
+import { getHeapSnapshot } from "node:v8";
+import { describe, expect, it, vi } from "vitest";
 
 import { idOfAddress } from "../../src/api";
 import { BoxedMap, entriesOf, isServerNumber, ServerText } from "../../src/api/box";
@@ -21,7 +25,9 @@ import { fates } from "../../src/api/writes";
 import { WORDS } from "../../src/operator/Fate";
 import { WORDS as SESSION } from "../../src/operator/Session";
 import { ACTIONS } from "../../src/operator/Sure";
+import { WORDS as TYPED } from "../../src/operator/Typed";
 import { buttons, CHANGES, clearFates, EDIT as EDITING, fixture, HANDLE, never, opened, press, PREVIEW, queueJson, refusal, rereads, reply, served, server, settle } from "./operator-support";
+import { DEFINITION, SHOW, typeInto } from "./typing-support";
 
 /** The forced collection: `--expose-gc`'s, without which nothing here means anything. */
 const gc: unknown = Reflect.get(globalThis, "gc");
@@ -343,6 +349,76 @@ describe("what a lock leaves for the collector", () => {
         expect(elementsLeft).toBe(0);
       });
     }
+  }
+
+  /** What is typed, made anew at each use, so that no source and no variable here holds it whole. */
+  const typed = (what: string): string => ["quinces", what, "of", "the", "north"].join("~");
+
+  /** How often the typed text and the typed evidence stand in the heap, once what can go has gone. */
+  async function standing(): Promise<readonly number[]> {
+    await alive([]);
+    const pieces: Buffer[] = [];
+    // The snapshot is taken by the call: what is made after it, the needles too, is not in it.
+    for await (const piece of getHeapSnapshot()) {
+      pieces.push(piece as Buffer);
+    }
+    const heap = Buffer.concat(pieces);
+    return ["text", "evidence"].map((what) => {
+      let found = 0;
+      for (let at = heap.indexOf(typed(what)); at >= 0; at = heap.indexOf(typed(what), at + 1)) {
+        found += 1;
+      }
+      return found;
+    });
+  }
+
+  // What is typed goes with the form, or once the server has it, in whatever state the form is.
+  for (const [name, away] of [
+    ["left", ["Back to the descriptor", TYPED.leave]],
+    ["left, with what it would change", [SHOW, "Back to the descriptor", TYPED.leave]],
+    ["locked", []],
+    ["locked, with what it would change", [SHOW]],
+    ["made, and its form left", [SHOW, ACTIONS.set.send, "Back to the descriptor"]],
+  ] as const) {
+    it(`a typed text and its evidence, ${name}: neither is anywhere in the heap`, async () => {
+      changing = "edit";
+      const page = server();
+      page.answer = long;
+      const inner = globalThis.fetch;
+      vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+        if (url.endsWith("/session/preview") && typeof init?.body === "string") {
+          const { edits } = JSON.parse(init.body) as { edits: unknown };
+          return Promise.resolve(reply(200, JSON.stringify({ ...(JSON.parse(EDITING) as object), edits })));
+        }
+        // The fake server keeps what it is given for as long as the request could be aborted; a browser keeps no body.
+        return inner(url, { ...init, body: null });
+      });
+      const shown = await opened();
+      for (const words of ["Open d", TAKE, ACTIONS.take_over.send, "Read again", "What the draft holds", "Next part of the list", "Open sites", DEFINITION]) {
+        await press(shown.container, words);
+      }
+      elementsOf(shown.container)
+        .filter((element) => element instanceof HTMLTextAreaElement)
+        .forEach((field, nth) => {
+          typeInto(field, typed(nth === 0 ? "text" : "evidence"));
+        });
+      expect((await standing()).map((found) => found > 0)).toEqual([true, true]);
+      for (const words of away) {
+        await press(shown.container, words);
+      }
+      // Each was at the end that it names.
+      expect(states()).toBe("done");
+      if (name.startsWith("locked")) {
+        act(() => {
+          operator.forget();
+        });
+        await settle();
+      }
+      elsewhere();
+      expect(await standing()).toEqual([0, 0]);
+      page.end();
+      clearFates();
+    }, 30_000); // two snapshots of the heap: about 3 s alone, more on a loaded machine
   }
 
   it("control: an answer kept in a module's variable is held, all of it", async () => {
