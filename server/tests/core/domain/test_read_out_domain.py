@@ -1,12 +1,21 @@
 """Every edit (SPEC D485, ``test_read_out.edits``) of every release of ``test_naming_links`` with a
 stored key and at most one parent: the columns that the edit names are those that ``run_analysis``
-answers on one side alone. Left out are what differs in names alone (the second parent of each
-sort, and the key of ``b`` for that of ``a``) and the marked releases, which the marks make.
-About three minutes."""
+refuses on one side alone for what their values tell, and no edit uncovers a column with every
+list empty. Left out are what differs in names alone (the second parent of each sort, and the key
+of ``b`` for that of ``a``) and the marked releases, which the marks make. About a minute and a
+half."""
 
 import pytest
 from tests.core.engine.test_naming_links import descriptors, shapes
-from tests.core.store.test_read_out import KINDS, Asked, asked, both, edits, outcomes
+from tests.core.store.test_read_out import (
+    KINDS,
+    TOLD_OTHERWISE,
+    Asked,
+    asked,
+    both,
+    edits,
+    outcomes,
+)
 
 pytestmark = pytest.mark.domain
 __all__ = ["asked"]
@@ -15,7 +24,9 @@ SHAPES = 46
 EDITS = 1094
 
 
-def test_every_edit_names_the_columns_that_it_lets_be_read_out_or_keeps(asked: Asked) -> None:
+def test_every_edit_names_the_columns_withheld_on_one_side_alone_and_uncovers_none_in_silence(
+    asked: Asked,
+) -> None:
     drawn = [
         shape
         for shape in shapes()
@@ -34,4 +45,8 @@ def test_every_edit_names_the_columns_that_it_lets_be_read_out_or_keeps(asked: A
     seen = outcomes(asked, pairs)
     print(len(asked.known), seen)
     for name in KINDS:
-        assert min(seen[name, "shows"], seen[name, "keeps"]) > 5, (name, seen)
+        named = seen[name, "shows"], seen[name, "keeps"]
+        if name in TOLD_OTHERWISE:
+            assert max(named) == 0 < seen[name, "otherwise"], (name, seen)
+        else:
+            assert min(named) > 5, (name, seen)

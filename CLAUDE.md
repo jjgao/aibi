@@ -166,7 +166,7 @@ uv run lint-imports      # core must not import packs; the service layers no web
 uv run pytest tests/core # the core suite must load no pack; it fails if one is loaded
 uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
-uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451), notes (D453), naming columns (D484), what an edit lets be read out (D485)
+uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451), notes (D453), naming columns (D484), what an edit withholds of them (D485)
 uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454, D458): ~8 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes

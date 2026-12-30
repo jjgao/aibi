@@ -82,17 +82,10 @@ class State:
         return found | ({"loans.book_id"} if self.related else set())
 
     @property
-    def read_out(self) -> set[str]:
-        """By hand: the numbers, the list and the category, where some table that is the unit gives
-        them. A member's loans are of any number of books' genres, two steps away (D383)."""
-        units = {"members", "books", *(["loans"] if self.keyed else [])} - self.withheld
-        found: set[str] = set()
-        if units & {"members", "loans"} or (self.related and units):
-            found |= {"members.age", "members.age_months", "members.interests"}
-            found |= {"loans.days", "loans.overdue"} | (set() if self.keyed else {"loans.loan_id"})
-        if not self.text and ("books" in units or (self.related and "loans" in units)):
-            found.add("books.genre")
-        return found
+    def kept(self) -> set[str]:
+        """By hand: the columns that the analyses withhold under a count for what they tell, of
+        those that a state moves. The other identifiers are texts, which no analysis reads out."""
+        return {"loans.loan_id"} if self.keyed else set()
 
 
 SETTINGS = [(None, True), *itertools.product((2, 5), (True, False))]
@@ -242,8 +235,8 @@ def said(was: State, now: State) -> Json:
         # The loans' key is a free one, and without it nothing bounds them (D383).
         "memberships": {"on": [], "off": []},
         "read_out": {
-            "on": sorted(now.read_out - was.read_out),
-            "off": sorted(was.read_out - now.read_out),
+            "on": sorted(was.kept - now.kept),
+            "off": sorted(now.kept - was.kept),
         },
         "counting": sorted(
             name for name, held in was.counted().items() if held != now.counted()[name]

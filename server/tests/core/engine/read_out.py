@@ -1,17 +1,17 @@
-"""The columns whose values the analyses read out of a published release under a smallest count
-(SPEC D485), found by asking ``run_analysis`` for each: every column, for every table as the unit,
-over a shortest path there, in the forms of §9.2 that give a value: as it is where each
-unit has one, and else by ``each`` and by ``max``, with a ``where`` on the scope columns of the
-last step's coverage where it has them. (``min`` and ``mean`` are refused where ``max``
-is of the numbers here, and ``count: "rows"`` under every smallest count, D379.) It reads no rule
-of the resolver's: a column is read out where some form of it is answered.
+"""What the analyses say of the columns of a published release under a smallest count (SPEC D485),
+found by asking ``run_analysis`` for each: every column, for every table as the unit, over a
+shortest path there, in the forms of §9.2 that give a value: as it is where each unit has one, and
+else by ``each`` and by ``max``, with a ``where`` on the scope columns of the last step's coverage
+where it has them. (``min`` and ``mean`` are refused where ``max`` is of the numbers here, and
+``count: "rows"`` under every smallest count, D379.) It reads no rule of the resolver's.
 
-The rows are one a table, which every release of ``test_naming_links`` takes: what is refused here
-is refused by the descriptors, whatever the rows (``distribution.withheld_under_k``)."""
+The rows are one a table: what is refused here is refused by the descriptors, whatever the rows
+(``distribution.withheld_under_k``)."""
 
 import itertools
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from tests.core.store.desk import ADA
@@ -121,25 +121,46 @@ def _paths(descriptors: Sequence[Descriptor], unit: str) -> dict[str, list[Ask]]
     return paths
 
 
-def read_out(catalog: Catalog, name: str, descriptors: Sequence[Descriptor]) -> set[str]:
-    """The columns of the published ``descriptors`` of which some form is answered."""
+@dataclass(frozen=True)
+class Answers:
+    """What ``run_analysis`` says of a release's columns, by id. One that no form over the paths
+    asked reaches (its table is no unit's, its step's scope is open) is in none of the three."""
+
+    withheld: frozenset[str]
+    """Refused for what the values tell: ``WITHHELD_UNDER_K`` (D484) or ``ROW_IDS_NOT_ALLOWED`` at
+    the variable's ``column``."""
+    bounded: frozenset[str]
+    """Refused at ``each`` alone, for the rows that a unit reaches (D383)."""
+    read: frozenset[str]
+    """Answered."""
+
+
+def answers(catalog: Catalog, name: str, descriptors: Sequence[Descriptor]) -> Answers:
+    """What is said of each column of the published ``descriptors``."""
     columns: dict[str, list[ColumnDescriptor]] = {}
     for found in descriptors:
         if found.kind == "column":
             columns.setdefault(found.id.split(".")[0], []).append(found)
-    read: set[str] = set()
+    said: dict[str, str] = {}
     for unit in (found.id for found in descriptors if found.kind == "table"):
         for table, path in _paths(descriptors, unit).items():
             for column, form in itertools.product(columns.get(table, ()), FORMS):
-                if column.id not in read and _gives(column, path, form):
-                    asked = {"column": column.id, **({"via": path} if path else {}), **form}
-                    if "aggregate" in form and path and path[-1]["dir"] == "down":
-                        where = scope_of(descriptors, path[-1]["rel"])
-                        asked |= {"where": where} if where else {}
-                    if form != EACH and column.fields.datatype in ("integer", "time_offset"):
-                        asked["bins"] = [0, 1]
-                    read |= {column.id} if _answered(catalog, name, unit, asked) else set()
-    return read
+                if said.get(column.id) in ("withheld", "read") or not _gives(column, path, form):
+                    continue
+                asked = {"column": column.id, **({"via": path} if path else {}), **form}
+                if "aggregate" in form and path and path[-1]["dir"] == "down":
+                    where = scope_of(descriptors, path[-1]["rel"])
+                    asked |= {"where": where} if where else {}
+                if form != EACH and column.fields.datatype in ("integer", "time_offset"):
+                    asked["bins"] = [0, 1]
+                if (one := _said(catalog, name, unit, asked)) is not None:
+                    said[column.id] = one
+    return Answers(
+        *(
+            frozenset(column for column, one in said.items() if one == what)
+            for what in ("withheld", "bounded", "read")
+        )
+    )
 
 
 def _gives(column: ColumnDescriptor, path: Sequence[Ask], form: Ask) -> bool:
@@ -149,19 +170,24 @@ def _gives(column: ColumnDescriptor, path: Sequence[Ask], form: Ask) -> bool:
     return (form == {}) == all(step["dir"] == "up" for step in path)
 
 
-def _answered(catalog: Catalog, name: str, unit: str, asked: Ask) -> bool:
+def _said(catalog: Catalog, name: str, unit: str, asked: Ask) -> str | None:
+    view = {
+        "analysis": "summary.distribution",
+        "cohorts": ["every"],
+        "params": {"columns": [asked]},
+    }
     document = {
         "aibi": "1",
         "dataset": name,
         "unit": unit,
         "cohorts": {"every": {"all": []}},
-        "views": [
-            {
-                "analysis": "summary.distribution",
-                "cohorts": ["every"],
-                "params": {"columns": [asked]},
-            }
-        ],
+        "views": [view],
     }
     body = json.dumps({"document": document}).encode()
-    return not isinstance(call(catalog, BY_NAME["run_analysis"], body), list)
+    found = call(catalog, BY_NAME["run_analysis"], body)
+    if not isinstance(found, list):
+        return "read"
+    refused = {(str(one.code), (one.path or "").rsplit("/", 1)[-1]) for one in found}
+    if refused & {("WITHHELD_UNDER_K", "column"), ("ROW_IDS_NOT_ALLOWED", "column")}:
+        return "withheld"
+    return "bounded" if ("WITHHELD_UNDER_K", "each") in refused else None

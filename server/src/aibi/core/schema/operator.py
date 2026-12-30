@@ -800,17 +800,20 @@ class MembershipsChange(Output):
 
 
 class ReadOutChange(Output):
-    """The columns of one side alone over whose values an analysis may show how units spread under a
-    smallest count, by id: those that name no unit and of which some form runs for a unit (§8.4,
-    D484, D485). A column is here whichever descriptor makes the difference: a key, a relationship,
-    a coverage, ``allow_row_ids``, or ``identifier`` of another column of its key."""
+    """The columns whose values ``summary.distribution`` and ``compare.columns`` withhold under a
+    smallest count, on one side alone, for what the values tell: they name a unit (§8.4, D484), or
+    the column is an identifier (§5.4) where the dataset allows no row ids (D485). By id, whichever
+    descriptor makes the difference: ``identifier`` of another column of the key, a key, a
+    relationship. Only a column that both sides have, of a datatype these analyses read on both. It
+    does not say that some form of the column runs, and does not name one that a change lets be
+    read for another reason, such as a coverage or a list of values: ``counting``, ``withheld``,
+    ``memberships`` or ``identifiers`` has the descriptor that changed."""
 
     on: list[ColumnRef]
-    """Those of after alone, a column that is new among them: what is refused of one before may be
-    shown."""
+    """Those of before alone, which may be shown after."""
     off: list[ColumnRef]
-    """Those of before alone, one that is gone among them. Fewer answers may show their values; it
-    does not hide them from every answer."""
+    """Those of after alone. Fewer answers may show their values; it does not hide them from every
+    answer."""
 
 
 class DisclosureChange(Output):
@@ -829,7 +832,7 @@ class DisclosureChange(Output):
     """Whether or not a ``min_cell_count`` is declared, as ``withheld``."""
     read_out: ReadOutChange
     """Whether or not a ``min_cell_count`` is declared, as ``withheld``. Here ``on`` is what may be
-    shown, where ``on`` of the members above is what may not."""
+    shown after, where ``on`` of the members above is what may not."""
     counting: list[DescriptorId]
     """The descriptors that may be counted otherwise, by id: those of one side alone, and those of
     which any member differs but the ones that only describe (a label, a definition, a citation) and

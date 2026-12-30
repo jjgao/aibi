@@ -1,20 +1,27 @@
-"""The columns whose values an edit lets the analyses read out, or keeps them from (SPEC D485).
+"""The columns that an edit lets be read again, or keeps from it, for what their values tell (SPEC
+D485), and that no edit uncovers a column without a word.
 
-``DisclosureChange.read_out`` is held to ``run_analysis``, which ``read_out.py`` asks for each
-column of a published release under a smallest count, 2 or 3: ``on`` is what is answered after the
-edit and was refused before it, ``off`` the other way about, and nothing else is named. The
-releases are those of ``test_naming_links``, a table with a key beside foreign keys that share its
-columns; the edits (``edits``) every kind of edit that moves a column, one draft of two edits
+``disclosure`` is held to ``run_analysis``, which ``engine/read_out.py`` asks for each column of a
+published release under a smallest count of 2, 3 or 5. **What is named:** ``on`` has each column
+that is refused before the edit for what its values tell (D484, or an identifier where row ids are
+not allowed) and is not after it, ``off`` the other way about, and nothing else is in either; a
+column that a side does not reach by any form is not held, and those are counted. **No silence:**
+where a column is answered after the edit and was not before, for any reason, some list names
+something.
+
+The releases are those of ``test_naming_links``, a table with a key beside foreign keys that share
+its columns; the edits (``edits``) every kind of edit that moves a column, one draft of two edits
 among them, each taken as it is and undone, so that a mark, a key, a relationship, its coverage
-and its filter are all both made and taken away. ``test_what_a_form_needs`` adds what those
-releases don't hold: scope columns, a lookup after a step, longer lines of steps than a clause or
-a path may have, an ordered category and a time offset below more steps than one. The default run
-draws some pairs of each kind; ``tests/core/domain`` takes every edit of every release with at most
-one parent.
+and its filter are all both made and taken away. The default run draws some pairs of each kind;
+``tests/core/domain`` takes every edit of every release with at most one parent. ``OTHERWISE`` has
+edits that uncover a column for another reason, which ``counting`` tells by the descriptor that
+changed: scope columns with a step or a lookup after them, more steps than a clause or a path may
+have, an order, a datatype, more categories than are listed, values that are not permitted.
 
-Mutants: §5.4's identifier columns read in place of what names a unit; the sides swapped; the
-edited descriptor's table alone; the parents of one side answered for the other; the marks left
-out; a table that no unit reaches read; a category under a bounded step read.
+Mutants: §5.4's identifier columns named in place of what names a unit, or beside it where row ids
+are allowed; not named where they are not, or by the other side's setting; the sides swapped, or
+one of them empty; a column of one side alone named; a text's named, a coverage table's, or no
+list's, number's or time offset's; ``counting`` without a coverage, a column or a table.
 """
 
 import itertools
@@ -27,18 +34,21 @@ from typing import Any
 import pytest
 from tests.core.catalog.test_disclosure_fields import Kept
 from tests.core.catalog.world import ticking_clock
-from tests.core.engine.read_out import ORDER, line, publish, read_out
+from tests.core.engine.read_out import ORDER, Answers, answers, line, publish
 from tests.core.engine.test_naming_links import Links, descriptors, shapes
 
+from aibi.core.analyses.distribution import SUMMARISED
 from aibi.core.catalog.service import Catalog
 from aibi.core.engine import build
+from aibi.core.engine.resolve import READ_OUT
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.release import check_release
 from aibi.core.store.changes import disclosure_between
 from aibi.core.store.store import Store
 
 DRAWN = 3
-KS = (2, 3)
+KS = (2, 3, 5)
+READ = (*SUMMARISED, "list<category>")
 Edit = tuple[str, list[Descriptor]]
 
 
@@ -98,6 +108,9 @@ def _edits(given: Sequence[Descriptor]) -> Iterator[Edit]:
             yield name, among(at, build.descriptor(found.kind, found.id, left))
 
 
+TOLD_OTHERWISE = ("a datatype", "a withheld table")
+"""The kinds that move no column's values into or out of what names units: ``counting`` tells the
+one, and ``withheld`` the other."""
 KINDS = (
     "a mark",
     "a datatype",
@@ -118,20 +131,20 @@ class Asked:
     def __init__(self, root: Path) -> None:
         self.store = Store(root / "data", clock=ticking_clock())
         self.workers = Kept()
-        self.known: dict[str, set[str]] = {}
+        self.known: dict[str, Answers] = {}
 
     def close(self) -> None:
         self.workers.stop()
         self.store.close()
 
-    def of(self, given: Sequence[Descriptor]) -> set[str]:
+    def of(self, given: Sequence[Descriptor]) -> Answers:
         written = repr([(found.id, found.fields.model_dump(exclude_unset=True)) for found in given])
         if written not in self.known:
             n = len(self.known)
             publish(self.store, f"d{n}", given)
             floor = KS[n % len(KS)]
             catalog = Catalog(self.store, workers=self.workers, registry=None, floor=floor)
-            self.known[written] = read_out(catalog, f"d{n}", given)
+            self.known[written] = answers(catalog, f"d{n}", given)
         return self.known[written]
 
 
@@ -144,16 +157,39 @@ def asked(tmp_path: Path) -> Iterator[Asked]:
         asking.close()
 
 
+def readable(given: Sequence[Descriptor]) -> set[str]:
+    """The columns of a datatype that the analyses read values out of, but a coverage table's."""
+    asks = {one.id for one in given if one.kind == "table" and one.fields.role == "coverage"}
+    return {
+        one.id
+        for one in given
+        if one.kind == "column" and one.fields.datatype in READ and one.id.split(".")[0] not in asks
+    }
+
+
 def outcomes(asked: Asked, pairs: Sequence[tuple[str, Sequence[Descriptor], Sequence[Descriptor]]]):
-    """What each pair moved, by the kind of its edit, the field asserted to be what the analyses
-    answer."""
+    """What each pair moved, by the kind of its edit, both claims asserted."""
     seen: Counter[tuple[str, str]] = Counter()
     for name, before, after in pairs:
         was, now = asked.of(before), asked.of(after)
-        told = disclosure_between(before, after).read_out
-        shown = [found.fields for found in before], [found.fields for found in after]
-        assert told.on == sorted(now - was), (name, shown)
-        assert told.off == sorted(was - now), (name, shown)
+        found = disclosure_between(before, after)
+        told = found.read_out
+        shown = name, [one.fields for one in before], [one.fields for one in after]
+        assert {*told.on, *told.off} <= readable(before) & readable(after), shown
+        for column in readable(before) & readable(after):
+            if any(column not in side.withheld | side.bounded | side.read for side in (was, now)):
+                seen[name, "not reached"] += 1
+                continue
+            seen[name, "held"] += 1
+            kept, keeps = column in was.withheld, column in now.withheld
+            assert (column in told.on) == (kept and not keeps), (column, shown)
+            assert (column in told.off) == (keeps and not kept), (column, shown)
+        lists = found.withheld, found.identifiers, found.memberships, told
+        named = [*found.counting, *(one for each in lists for one in (*each.on, *each.off))]
+        if now.read - was.read:
+            assert named, shown
+            seen[name, "uncovers"] += 1
+            seen[name, "otherwise"] += not told.on
         seen[name, "shows" if told.on else "keeps" if told.off else "same"] += 1
     return seen
 
@@ -173,28 +209,6 @@ def test_a_mark_on_one_column_of_a_key_names_the_others_that_can_be_read_again(
     assert not {*told.identifiers.off, *told.memberships.off, *told.counting}
 
 
-LIST = build.column("crops.kind", "list<category>")
-KEYLESS = build.table("crops")
-
-
-def test_a_table_without_a_key_is_read_out_only_from_the_units_that_reach_it(asked: Asked) -> None:
-    """Alone, no unit reaches it, whatever it holds; below a one-to-one step its list is read out
-    and its category is not."""
-
-    def changed(given: Sequence[Descriptor], *new: Descriptor) -> list[Descriptor]:
-        by_id = {one.id: one for one in new}
-        return [by_id.get(one.id, one) for one in given]
-
-    alone = descriptors(Links(None, ("a", "kind"), None, None, None, None, mark=True))
-    below = descriptors(Links(None, ("a", "kind"), "open", None, None, None, one=True))
-    named: list[list[str]] = []
-    for before, new in ((alone, [KEYLESS, LIST]), (below, [KEYLESS]), (below, [KEYLESS, LIST])):
-        after = changed(before, *new)
-        outcomes(asked, both("a key", before, after))
-        named.append(disclosure_between(before, after).read_out.off)
-    assert named == [["crops.b", "crops.kind"], ["crops.kind"], []]
-
-
 def _put(given: Sequence[Descriptor], *new: Descriptor) -> list[Descriptor]:
     by_id = {one.id: one for one in new}
     return [by_id.get(one.id, one) for one in given]
@@ -203,51 +217,139 @@ def _put(given: Sequence[Descriptor], *new: Descriptor) -> list[Descriptor]:
 Pair = tuple[Sequence[Descriptor], Sequence[Descriptor]]
 
 
-def _needs() -> Iterator[tuple[str, Pair, list[str]]]:
-    """Releases before and after an edit, and the columns that it lets be read out."""
+def _otherwise() -> Iterator[tuple[str, Pair, list[str], list[str]]]:
+    """Releases before and after an edit, the columns that are read after it alone, and what
+    ``counting`` has."""
 
     def keyed(table: int) -> Descriptor:
         return build.table(f"t{table}", ["k"])
 
+    def codes(column: str, listed: int, *, items: bool = False) -> Descriptor:
+        values = {"values": [{"value": f"v{n}"} for n in range(listed)]}
+        if items:
+            syntax = {"format": "delimited", "delimiter": ";"}
+            return build.column(
+                column, "list<category>", list_syntax=syntax, permissible_values=values
+            )
+        return build.column(column, "category", permissible_values=values)
+
     for name, after in ("a step after", "down"), ("a lookup after", "up"):
         scoped, _ = line(["down", after], 0)
         covered = _put(scoped, build.coverage("rel:t1.r0", "all"))
-        yield f"{name} a scoped one, covered", (scoped, covered), ["t2.n", "t2.o"]
+        rows = ["t2.n", "t2.o"]
+        yield f"{name} a scoped one, covered", (scoped, covered), rows, ["cov:t1.r0"]
         # With a key the table is a unit, whose own columns are read as they are.
         yield (
             f"{name} a scoped one, keyed",
             (scoped, _put(scoped, keyed(2))),
-            [
-                "t2.n",
-                "t2.o",
-                "t2.s",
-            ],
+            [*rows, "t2.s"],
+            ["t2"],
         )
     deep, _ = line(["down"] * 9)
-    yield "nine down", (deep, _put(deep, keyed(1))), ["t2.s", "t8.l", "t9.n", "t9.o"]
+    yield "nine down", (deep, _put(deep, keyed(1))), ["t2.s", "t8.l", "t9.n", "t9.o"], ["t1"]
     far, _ = line(["up"] * 17)
-    yield "seventeen up", (far, _put(far, keyed(1))), ["t17.l", "t17.n", "t17.o", "t17.s"]
+    ends = ["t17.l", "t17.n", "t17.o", "t17.s"]
+    yield "seventeen up", (far, _put(far, keyed(1))), ends, ["t1"]
     two, _ = line(["down", "down"])
     plain = _put(two, build.column("t2.o", "category"), build.column("t2.n", "string"))
     ordered = _put(plain, build.column("t2.o", "category", permissible_values=ORDER))
-    yield "an order", (plain, ordered), ["t2.o"]
+    yield "an order", (plain, ordered), ["t2.o"], ["t2.o"]
     offset = _put(plain, build.column("t2.n", "time_offset", units="d"))
-    yield "a time offset", (plain, offset), ["t2.n"]
+    yield "a time offset", (plain, offset), ["t2.n"], ["t2.n"]
+    one, _ = line(["down"])
+    many = [*_put(one, codes("t1.s", 200)), build.coverage("rel:t1.r0", "all")]
+    few = _put(many, build.coverage("rel:t1.r0", "all", record_filter={"s": ["v0", "v1"]}))
+    yield "200 codes, two on record", (many, few), ["t1.s"], ["cov:t1.r0"]
+    itself = _put(one, codes("t0.s", 151)), _put(one, codes("t0.s", 2))
+    yield "151 codes cut to two", itself, ["t0.s"], ["t0.s"]
+    # What is not listed takes a row, so that the last of 150 has none.
+    itself = _put(one, codes("t0.s", 150)), _put(one, codes("t0.s", 149))
+    yield "150 codes cut to 149", itself, ["t0.s"], ["t0.s"]
+    items = (_put(one, codes("t0.l", listed, items=True)) for listed in (151, 2))
+    yield "a list of 151 cut to two", (next(items), next(items)), ["t0.l"], ["t0.l"]
+    scoped, _ = line(["down"], 0)
+    [covers] = [one for one in scoped if one.kind == "coverage"]
+    parents = covers.fields.parents
+    assert parents is not None
+    assert not isinstance(parents, str)
+    listed = parents.model_dump(exclude_unset=True)
+    other = build.column("t1.s", "category", permissible_values={"values": [{"value": "v1"}]})
+    apart = _put(scoped, other, build.coverage("rel:t1.r0", listed, record_filter={"s": ["v0"]}))
+    yield (
+        "a record filter of no permitted value",
+        (apart, _put(apart, codes("t1.s", 2))),
+        ["t1.n"],
+        ["t1.s"],
+    )
 
 
-NEEDS = [pytest.param(pair, named, id=name) for name, pair, named in _needs()]
+OTHERWISE = [pytest.param(*rest, id=name) for name, *rest in _otherwise()]
 
 
-@pytest.mark.parametrize(("pair", "named"), NEEDS)
-def test_what_a_form_needs(asked: Asked, pair: Pair, named: list[str]) -> None:
+@pytest.mark.parametrize(("pair", "read", "counting"), OTHERWISE)
+def test_a_column_uncovered_for_another_reason_is_told_by_what_changed(
+    asked: Asked, pair: Pair, read: list[str], counting: list[str]
+) -> None:
     before, after = pair
     assert not check_release(before)
     assert not check_release(after)
-    outcomes(asked, both("a form", before, after))
-    assert disclosure_between(before, after).read_out.on == named
+    assert outcomes(asked, both("otherwise", before, after))["otherwise", "otherwise"] == 1
+    assert sorted(asked.of(after).read - asked.of(before).read) == read
+    found = disclosure_between(before, after)
+    assert (found.read_out.on, found.read_out.off, found.counting) == ([], [], counting)
 
 
-def test_an_edit_of_any_kind_names_each_column_that_an_analysis_reads_out_on_one_side_alone(
+def test_a_mark_names_the_column_of_every_datatype_that_is_read_and_none_of_a_coverage_table(
+    asked: Asked,
+) -> None:
+    assert {*READ} == READ_OUT
+    # The coverage table's own scope column is of its key, and named on both sides.
+    joined, _ = line(["down"], 0)
+    joined.append(build.column("asked.c", "category"))
+    before = _put(
+        joined, build.column("t0.o", "time_offset", units="d"), build.column("t0.p", "boolean")
+    )
+    marks = [
+        one
+        if one.kind != "column"
+        else build.descriptor(
+            "column", one.id, {**one.fields.model_dump(exclude_unset=True), "identifier": True}
+        )
+        for one in before
+        if one.id.split(".")[0] in ("t0", "asked")
+    ]
+    after = _put(before, *marks)
+    assert not check_release(after)
+    outcomes(asked, both("marks", before, after))
+    assert disclosure_between(before, after).read_out.off == [
+        *("t0.l", "t0.n", "t0.o", "t0.p", "t0.s"),
+    ]
+
+
+def test_values_declared_of_a_column_that_is_answered_already_are_told_by_its_descriptor(
+    asked: Asked,
+) -> None:
+    """It is answered before with one row of other values, and after by value."""
+    before, _ = line(["down"])
+    after = _put(before, build.column("t0.s", "category", permissible_values=ORDER))
+    outcomes(asked, both("values", before, after))
+    assert "t0.s" in asked.of(before).read & asked.of(after).read
+    found = disclosure_between(before, after)
+    assert (found.read_out.on, found.read_out.off, found.counting) == ([], [], ["t0.s"])
+
+
+def test_a_column_that_one_side_lacks_is_counted_and_not_named(asked: Asked) -> None:
+    """The edit adds or takes away the column that the key names units by, and the other one."""
+    given = descriptors(Links(None, ("a", "kind"), None, None, None, None))
+    less = [one for one in _put(given, build.table("crops", ["a"])) if one.id != "crops.kind"]
+    for before, after in ((given, less), (less, given)):
+        outcomes(asked, [("a column", before, after)])
+        found = disclosure_between(before, after)
+        assert "crops.kind" not in {*found.read_out.on, *found.read_out.off}
+        assert found.counting == ["crops", "crops.kind"]
+
+
+def test_an_edit_of_any_kind_names_each_column_that_is_withheld_on_one_side_alone(
     asked: Asked,
 ) -> None:
     draw = random.Random(485)
@@ -268,7 +370,8 @@ def test_an_edit_of_any_kind_names_each_column_that_an_analysis_reads_out_on_one
     seen = outcomes(asked, pairs)
     print(seen)
     for name in KINDS:
-        assert min(seen[name, "shows"], seen[name, "keeps"]) > 0, (name, seen)
+        named = seen[name, "shows"], seen[name, "keeps"]
+        assert (max(named) == 0) if name in TOLD_OTHERWISE else (min(named) > 0), (name, seen)
 
 
 def _some(draw: random.Random, pool: Sequence[Any], moved: bool) -> Sequence[Any]:

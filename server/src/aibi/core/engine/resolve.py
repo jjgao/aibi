@@ -136,6 +136,9 @@ UNCONFIRMED = frozenset({"imported_default", "proposed", "undeclared"})
 _NUMERIC = ("number", "integer", "time_offset")
 _MEMBERSHIPS = ("category", "boolean", "list<category>")
 """The datatypes whose categories a variable's ``each`` asks about (D380)."""
+READ_OUT = frozenset({*_MEMBERSHIPS, *_NUMERIC})
+"""The datatypes of the columns whose values ``summary.distribution`` and ``compare.columns``
+read out: a string's and a date's they never do."""
 _ORDERED = ("number", "integer", "date", "datetime", "time_offset")
 _LISTED = 64
 """Alternatives listed in a refusal before the rest are counted."""
@@ -703,143 +706,15 @@ def _apart(release: Release, table: str) -> frozenset[str]:
     return frozenset(column for column in shared if _free(release, table, column, restricted))
 
 
-READ_OUT = frozenset({*_MEMBERSHIPS, *_NUMERIC})
-"""The datatypes of the columns that ``summary.distribution`` and ``compare.columns`` read values
-out of: those they summarise, and a list, whose items ``each`` asks about."""
-
-
-def read_out_columns(release: Release) -> frozenset[str]:
-    """The columns, by descriptor id, whose values ``summary.distribution`` and
-    ``compare.columns`` may read out under a disclosure setting for some unit (``Units``) and
-    path (D485): of a datatype they read (``READ_OUT``), naming no unit (``naming_columns``), not
-    left out because the dataset allows no row ids (``_unread``), in some form that phase 1
-    resolves:
-
-    - as it is, in a table that up steps alone reach, the unit's among them;
-    - a list by ``each``, over any path whose down steps, a question each, leave room for the
-      question of its items (``MAX_CLAUSE_DEPTH``);
-    - any other category or boolean by ``each``, over one open down step alone, since it is
-      withheld over every other (``bounded_rows``, D383);
-    - what ``max`` takes (``aggregates_taken``) by it, over a path whose steps it can close
-      (``_pooled_tables``).
-
-    By the descriptors alone. It says again what phase 1 decides (``_pooling``, ``_closable``,
-    ``_within_caps``), since a release has more paths than can be asked one by one; tests hold
-    it to phase 1 over every path of small releases. The work grows with the release: each parent
-    is read once, however many tables refer to it, and each table is walked from at most once for
-    each number of down steps."""
+def naming_everywhere(release: Release) -> frozenset[str]:
+    """Every table's ``naming_columns``, by descriptor id. Each parent is read once, however many
+    tables refer to it, so that the work grows with the release (D485)."""
     apart = cache(partial(_apart, release))
-    opened = cache(partial(_open_table, release))
-    units = frozenset(release.units(under_k=True).allowed)
-    unread = cache(partial(_unread, release))
-    downs = _fewest_downs(release, units, lambda _: True)
-    pooled = _pooled_tables(release, units, unread)
-    asked_alone = {
-        link.fields.child_table
-        for link in release.relationships
-        if link.fields.parent_table in units and _open_alone(link, opened)
-    }
-    found: set[str] = set()
-    for table, fewest in downs.items():
-        left_out = naming_columns(release, table, apart) | unread(table)
-        for column in release.columns(table):
-            described = release.column(table, column)
-            if column in left_out or described is None or described.fields.datatype not in READ_OUT:
-                continue
-            datatype = described.fields.datatype
-            if (
-                fewest == 0
-                or (datatype == "list<category>" and fewest < MAX_CLAUSE_DEPTH)
-                or (datatype in ("category", "boolean") and table in asked_alone)
-                or (table in pooled and "max" in aggregates_taken(described))
-            ):
-                found.add(described.id)
-    return frozenset(found)
-
-
-def _pooled_tables(
-    release: Release, units: frozenset[str], unread: Callable[[str], frozenset[str]]
-) -> frozenset[str]:
-    """The tables whose rows an aggregate can pool over some path from a unit (``_pooling``),
-    with those that up steps alone reach, whose columns are read as they are. Such a path has at
-    most ``MAX_CLAUSE_DEPTH`` down steps, and a coverage with scope columns only at its last
-    step, no lookup after it: the ``where`` there restricts each of them (``_closable``), which
-    takes a column that a predicate reads (``_value``), and is one clause more."""
-
-    def scoped(link: RelationshipDescriptor) -> bool:
-        return bool(_scope_columns(release, link.id))
-
-    clear = _fewest_downs(release, units, lambda link: not scoped(link), MAX_PATH_STEPS)
-    before = _fewest_downs(release, units, lambda link: not scoped(link), MAX_PATH_STEPS - 1)
-    last = {
-        link.fields.child_table
-        for link in release.relationships
-        if scoped(link)
-        and before.get(link.fields.parent_table, MAX_CLAUSE_DEPTH) + 1 < MAX_CLAUSE_DEPTH
-        and all(
-            column not in unread(link.fields.child_table)
-            and (described := release.column(link.fields.child_table, column)) is not None
-            and described.fields.datatype is not None
-            for column in _scope_columns(release, link.id)
-        )
-    }
-    return frozenset(clear) | last
-
-
-def _fewest_downs(
-    release: Release,
-    units: frozenset[str],
-    through: Callable[[RelationshipDescriptor], bool],
-    steps: int = MAX_PATH_STEPS,
-) -> dict[str, int]:
-    """The tables that a path of at most ``steps`` steps from some unit reaches (§6.1), over the
-    down steps that ``through`` admits and at most ``MAX_CLAUSE_DEPTH`` of them, each with the
-    fewest down steps of such a path: never a coverage table, which is in no path."""
-    fewest = dict.fromkeys(units, 0)
-    last = fewest
-    for _ in range(steps):
-        reached: dict[str, int] = {}
-        for table, downs in last.items():
-            for link in release.joining(table):
-                ends: list[tuple[str, int]] = []
-                if link.fields.child_table == table:
-                    ends.append((link.fields.parent_table, downs))
-                if link.fields.parent_table == table and through(link):
-                    ends.append((link.fields.child_table, downs + 1))
-                for end, count in ends:
-                    if end in release.coverage_tables:
-                        continue
-                    known = min(fewest.get(end, count + 1), reached.get(end, count + 1))
-                    if count < known and count <= MAX_CLAUSE_DEPTH:
-                        reached[end] = count
-        fewest = fewest | reached
-        last = reached
-    return fewest
-
-
-def _unread(release: Release, table: str) -> frozenset[str]:
-    """The columns of a table that no analysis reads, with a smallest count or without: none
-    where the dataset allows row ids, and else its identifier columns (§5.4), each as
-    ``identifying`` finds it."""
-    if _row_ids(release):
-        return frozenset()
-    found = {*(release.primary_key(table) or ())}
-    for link in release.joining(table):
-        fields = link.fields
-        found.update(fields.child_columns if fields.child_table == table else ())
-        found.update(fields.parent_columns if fields.parent_table == table else ())
-    for column in release.columns(table):
-        described = release.column(table, column)
-        if described is not None and described.fields.identifier:
-            found.add(column)
-    return frozenset(found)
-
-
-def _row_ids(release: Release) -> bool:
-    """Whether the dataset lets identifier columns be read (§8.4, ``allow_row_ids``)."""
-    dataset = release.dataset_descriptor
-    disclosure = None if dataset is None else dataset.fields.disclosure
-    return disclosure is None or disclosure.allow_row_ids
+    return frozenset(
+        f"{table}.{column}"
+        for table in release.table_ids
+        for column in naming_columns(release, table, apart)
+    )
 
 
 def names_units(release: Release, column: str) -> bool:
@@ -3153,7 +3028,9 @@ class _Resolver:
         return identifying(context.release, descriptor)
 
     def _row_ids(self, context: _Cohort) -> bool:
-        return _row_ids(context.release)
+        dataset = context.release.dataset_descriptor
+        disclosure = None if dataset is None else dataset.fields.disclosure
+        return disclosure is None or disclosure.allow_row_ids
 
     def _constant(
         self, value: object, descriptor: ColumnDescriptor, at: Position
@@ -3938,10 +3815,10 @@ __all__ = [
     "levels",
     "names_units",
     "naming_columns",
+    "naming_everywhere",
     "open_path",
     "open_step",
     "pack_failed",
-    "read_out_columns",
     "reads_out",
     "resolve",
     "typed_constant",
