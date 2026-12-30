@@ -81,6 +81,12 @@ class State:
         found |= {"loans.loan_id"} if self.keyed else set()
         return found | ({"loans.book_id"} if self.related else set())
 
+    @property
+    def kept(self) -> set[str]:
+        """By hand: the columns that the analyses withhold under a count for what they tell, of
+        those that a state moves. The other identifiers are texts, which no analysis reads out."""
+        return {"loans.loan_id"} if self.keyed else set()
+
 
 SETTINGS = [(None, True), *itertools.product((2, 5), (True, False))]
 FLAGS = [frozenset(some) for n in range(4) for some in itertools.combinations(TABLES, n)]
@@ -228,6 +234,10 @@ def said(was: State, now: State) -> Json:
         },
         # The loans' key is a free one, and without it nothing bounds them (D383).
         "memberships": {"on": [], "off": []},
+        "read_out": {
+            "on": sorted(was.kept - now.kept),
+            "off": sorted(now.kept - was.kept),
+        },
         "counting": sorted(
             name for name, held in was.counted().items() if held != now.counted()[name]
         ),

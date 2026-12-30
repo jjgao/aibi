@@ -209,6 +209,8 @@ type HidingWord =
   | "identifiers-on"
   | "memberships-off"
   | "memberships-on"
+  | "read-out-on"
+  | "read-out-off"
   | "counted-otherwise"
   | "hides-same";
 
@@ -741,7 +743,7 @@ const PUBLISH_SIDES: Sides = { sides: "publish-sides", serves: "publish-serves",
  * what a lower one hides may be shown. No sentence promises that something is hidden from every answer (D467), and
  * only where no setting moves and nothing is named is it said that nothing named could show what is hidden. The part
  * is of any answer that has a `disclosure`. */
-function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, identifiers, memberships, counting }: Hiding, { sides, serves, on, off }: Sides): readonly (Item | null)[] {
+function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, identifiers, memberships, read_out: readOut, counting }: Hiding, { sides, serves, on, off }: Sides): readonly (Item | null)[] {
   const moved = movedOf(count);
   if (moved === null) {
     return [null];
@@ -756,6 +758,7 @@ function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, ide
     ...named("withheld-off", "table", withheld.off),
     ...named("identifiers-off", "column", identifiers.off),
     ...named("memberships-off", "relationship", memberships.off),
+    ...named("read-out-on", "column", readOut.on),
     ...named("counted-otherwise", "descriptor", counting),
   ];
   const less = [
@@ -763,6 +766,7 @@ function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, ide
     ...named("withheld-on", "table", withheld.on),
     ...named("identifiers-on", "column", identifiers.on),
     ...named("memberships-on", "relationship", memberships.on),
+    ...named("read-out-off", "column", readOut.off),
   ];
   const stays = [...(moved === "same" || moved === "none" ? counts : []), ...(rows.before === rows.after ? allowed : [])];
   if (more.length + less.length === 0) {
@@ -772,7 +776,7 @@ function hidingItems({ min_cell_count: count, allow_row_ids: rows, withheld, ide
 }
 
 /** How many ids what a write changes of what is hidden names: entries of its confirmation. */
-const hidingEntries = ({ withheld, identifiers, memberships, counting }: Hiding): number => [withheld, identifiers, memberships].reduce((sum, { on, off }) => sum + on.length + off.length, counting.length);
+const hidingEntries = ({ withheld, identifiers, memberships, read_out: readOut, counting }: Hiding): number => [withheld, identifiers, memberships, readOut].reduce((sum, { on, off }) => sum + on.length + off.length, counting.length);
 
 /** Whether a draft is the release its session was opened from: exactly where its first page lists no change and no flag
  * (D463). */

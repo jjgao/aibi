@@ -837,6 +837,23 @@ class MembershipsChange(Output):
     there may be shown."""
 
 
+class ReadOutChange(Output):
+    """The columns whose values ``summary.distribution`` and ``compare.columns`` withhold under a
+    smallest count, on one side alone, for what the values tell: they name a unit (§8.4, D484), or
+    the column is an identifier (§5.4) where the dataset allows no row ids (D485). By id, whichever
+    descriptor makes the difference: ``identifier`` of another column of the key, a key, a
+    relationship. Only a column that both sides have, of a datatype these analyses read on both. It
+    does not say that some form of the column runs, and does not name one that a change lets be
+    read for another reason, such as a coverage or a list of values: ``counting``, ``withheld``,
+    ``memberships`` or ``identifiers`` has the descriptor that changed."""
+
+    on: list[ColumnRef]
+    """Those of before alone, which may be shown after."""
+    off: list[ColumnRef]
+    """Those of after alone. Fewer answers may show their values; it does not hide them from every
+    answer."""
+
+
 class DisclosureChange(Output):
     """What one set of descriptors declares of disclosure and what another does (D468), each side's
     settings written out whether or not they differ. It is what the dataset declares: the
@@ -851,6 +868,9 @@ class DisclosureChange(Output):
     identifiers: IdentifiersChange
     memberships: MembershipsChange
     """Whether or not a ``min_cell_count`` is declared, as ``withheld``."""
+    read_out: ReadOutChange
+    """Whether or not a ``min_cell_count`` is declared, as ``withheld``. Here ``on`` is what may be
+    shown after, where ``on`` of the members above is what may not."""
     counting: list[DescriptorId]
     """The descriptors that may be counted otherwise, by id: those of one side alone, and those of
     which any member differs but the ones that only describe (a label, a definition, a citation) and
@@ -1180,6 +1200,7 @@ __all__ = [
     "ProposersRan",
     "PruneRequest",
     "Pruned",
+    "ReadOutChange",
     "Refusals",
     "ReimportRequest",
     "RejectProposals",

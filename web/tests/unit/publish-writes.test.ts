@@ -113,6 +113,8 @@ describe("what a publish shows", () => {
       { identifiers: { on: [], off: ids(9) } },
       { memberships: { on: ids(9), off: [] } },
       { memberships: { on: [], off: ids(9) } },
+      { read_out: { on: ids(9), off: [] } },
+      { read_out: { on: [], off: ids(9) } },
       { counting: ids(9) },
     ]) {
       expect([await of(CHANGES_MAX - 10, 1, over), await of(CHANGES_MAX - 9, 1, over)], Object.keys(over)[0]).toEqual(["offered", "not-whole"]);

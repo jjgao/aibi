@@ -44,7 +44,7 @@ export const change = (over: Over = {}): Over => ({
 });
 
 /** What changes of disclosure, a part of a preview and of every first page (D468): nothing, but for what is given. */
-export const disclosureOf = (over: Over = {}): Over => ({ min_cell_count: { before: null, after: null }, allow_row_ids: { before: true, after: true }, withheld: { on: [], off: [] }, identifiers: { on: [], off: [] }, memberships: { on: [], off: [] }, counting: [], ...over });
+export const disclosureOf = (over: Over = {}): Over => ({ min_cell_count: { before: null, after: null }, allow_row_ids: { before: true, after: true }, withheld: { on: [], off: [] }, identifiers: { on: [], off: [] }, memberships: { on: [], off: [] }, read_out: { on: [], off: [] }, counting: [], ...over });
 
 /** A listing of the draft's changes, all of it on one page. */
 export const listingOf = (over: Over = {}): Over => ({
@@ -77,7 +77,7 @@ export const FULL_LISTING = listingOf({
   ],
   cells: ["tab:trees"],
   statistics: ["tab:plots"],
-  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["tab:plots.c"] },
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, read_out: { on: ["tab:trees.c"], off: ["tab:trees.d"] }, counting: ["tab:plots.c"] },
   report: true,
   accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
 });

@@ -83,7 +83,7 @@ const FULL: Json = {
   statistics: ["tab:plots"],
   report_may_change: true,
   other_may_change: true,
-  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["trees"], off: ["plots"] }, identifiers: { on: ["trees.a"], off: ["trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["plots.c"] },
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["trees"], off: ["plots"] }, identifiers: { on: ["trees.a"], off: ["trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, read_out: { on: ["trees.c"], off: ["trees.d"] }, counting: ["plots.c"] },
   no_longer_accepted: [7],
   accepted_again: [8],
 };
@@ -152,10 +152,12 @@ describe("what an edit shows", () => {
           ["effect", "<withheld-off>"], ["table", "plots"],
           ["effect", "<identifiers-off>"], ["column", "trees.b"],
           ["effect", "<memberships-off>"], ["relationship", "rel:trees.b"],
+          ["effect", "<read-out-on>"], ["column", "trees.c"],
           ["effect", "<counted-otherwise>"], ["descriptor", "plots.c"],
           ["effect", "<withheld-on>"], ["table", "trees"],
           ["effect", "<identifiers-on>"], ["column", "trees.a"],
           ["effect", "<memberships-on>"], ["relationship", "rel:trees.a"],
+          ["effect", "<read-out-off>"], ["column", "trees.d"],
           ["effect", "<edit-serves>"],
         ],
       ],
@@ -301,7 +303,7 @@ describe("why an edit is not offered, and what is sent", () => {
   });
 
   it("the bound of one confirmation: the changes, the tables, the proposals and what is named of what is hidden together, at it and one over, whichever is the last", async () => {
-    const hides = ["withheld.on", "withheld.off", "identifiers.on", "identifiers.off", "memberships.on", "memberships.off", "counting"];
+    const hides = ["withheld.on", "withheld.off", "identifiers.on", "identifiers.off", "memberships.on", "memberships.off", "read_out.on", "read_out.off", "counting"];
     const lists: Readonly<Record<string, () => unknown>> = {
       changes: () => ({ descriptor: "t", pointer: "/x", happened: "removed" }),
       rebuilds: () => "t",
@@ -311,7 +313,7 @@ describe("why an edit is not offered, and what is sent", () => {
       ...Object.fromEntries(hides.map((name) => [name, () => "t"])),
     };
     const names = Object.keys(lists);
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(14);
     const each = Math.floor(CHANGES_MAX / names.length);
     const body = (extra: string | null): Json => {
       const made = (name: string): readonly unknown[] => Array.from({ length: each + (name === names[0] ? CHANGES_MAX - each * names.length : 0) + (name === extra ? 1 : 0) }, () => lists[name]?.());

@@ -133,13 +133,17 @@ const ROWS: readonly (readonly [before: boolean, after: boolean, way: Way, sente
   [true, false, "less", held("row-ids-off")],
 ];
 
-/** Each list of ids: the member and its side, what the ids are of, and what is said of them. */
+/** Each list of ids: what the ids are of, and of which side those are that may show more after, and less, and what is said of
+ * them. */
 const LISTS = {
-  withheld: { label: "Table:", off: held("withheld-off"), on: held("withheld-on") },
+  withheld: { label: "Table:", more: ["off", held("withheld-off")], less: ["on", held("withheld-on")] },
   // A column or a relationship that is gone is in `off` too, and serves nothing.
-  identifiers: { label: "Column:", off: held("identifiers-off"), on: held("identifiers-on") },
-  memberships: { label: "Relationship:", off: held("memberships-off"), on: held("memberships-on") },
+  identifiers: { label: "Column:", more: ["off", held("identifiers-off")], less: ["on", held("identifiers-on")] },
+  memberships: { label: "Relationship:", more: ["off", held("memberships-off")], less: ["on", held("memberships-on")] },
+  // It names what may be shown, and the others what may not (D485).
+  read_out: { label: "Column:", more: ["on", held("read-out-on")], less: ["off", held("read-out-off")] },
 } as const;
+const MEMBERS = ["withheld", "identifiers", "memberships", "read_out"] as const;
 /** `counting` says that a count may be served otherwise, never that one is. */
 const COUNTING = held("counted-otherwise");
 
@@ -155,34 +159,39 @@ const setting = (way: Way, sentence: string | null, name: string, before: string
 const list = (way: Way, sentence: string, label: string, ids: readonly string[]): readonly Said[] => (ids.length === 0 ? [] : [[way, [sentence, ...ids.map((id) => `${label} ${id}`)]]]);
 
 describe.each(["accept", "edit", "publish"] as const)("what %s says of what is hidden before and after it", (write) => {
-  it("over every combination of the members: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
+  it("over every combination of the members, `read_out` by a Latin square over the other lists and alone: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
     const met = new Set<string>();
     let combinations = 0;
     let quiet = 0;
     for (const [before, after, countWay, countSaid] of countsOf(write)) {
       for (const [allowed, allowedAfter, rowsWay, rowsSaid] of ROWS) {
-        for (const withheld of sidesOf("withheld")) {
-          for (const identifiers of sidesOf("identifiers")) {
-            for (const memberships of sidesOf("memberships")) {
+        for (const [first, withheld] of sidesOf("withheld").entries()) {
+          for (const [second, identifiers] of sidesOf("identifiers").entries()) {
+            for (const [third, memberships] of sidesOf("memberships").entries()) {
               for (const counting of [[], ["counted 1", "counted 2"]]) {
-                combinations += 1;
-                const sides = { withheld, identifiers, memberships };
-                const count = (value: number | null): string => (value === null ? "none" : String(value));
-                const rows = (value: boolean): string => (value ? "allowed" : "not allowed");
-                const said: readonly Said[] = [
-                  setting(countWay, countSaid, "min_cell_count", count(before), count(after)),
-                  setting(rowsWay, rowsSaid, "Row ids", rows(allowed), rows(allowedAfter)),
-                  ...(["withheld", "identifiers", "memberships"] as const).flatMap((member) => [...list("more", LISTS[member].off, LISTS[member].label, sides[member].off), ...list("less", LISTS[member].on, LISTS[member].label, sides[member].on)]),
-                  ...list("more", COUNTING, "Descriptor:", counting),
-                ];
-                const of = (wanted: Way): readonly string[] => said.flatMap(([way, found]) => (way === wanted ? found : []));
-                const moves = said.some(([way]) => way !== "stays");
-                quiet += moves ? 0 : 1;
-                const none = moves && before === null && after === null ? [NO_COUNT] : [];
-                const expected = moves ? [SIDES[write], ...of("more"), ...of("less"), ...none, ...of("stays"), SERVES[write]] : [SIDES[write], NOTHING, ...of("stays")];
-                const found = await lines(write, { min_cell_count: { before, after }, allow_row_ids: { before: allowed, after: allowedAfter }, withheld, identifiers, memberships, counting });
-                expect(found, JSON.stringify([before, after, allowed, allowedAfter, sides, counting])).toEqual(expected);
-                found.forEach((line) => met.add(line));
+                // One of its four for each three of the others, so that each meets each of every other member's; and all four
+                // where the others are empty, so that it is named alone too.
+                const alone = first + second + third === 0;
+                for (const readOut of sidesOf("read_out").filter((_, fourth) => alone || fourth === (first + second + third) % 4)) {
+                  combinations += 1;
+                  const sides = { withheld, identifiers, memberships, read_out: readOut };
+                  const count = (value: number | null): string => (value === null ? "none" : String(value));
+                  const rows = (value: boolean): string => (value ? "allowed" : "not allowed");
+                  const said: readonly Said[] = [
+                    setting(countWay, countSaid, "min_cell_count", count(before), count(after)),
+                    setting(rowsWay, rowsSaid, "Row ids", rows(allowed), rows(allowedAfter)),
+                    ...MEMBERS.flatMap((member) => (["more", "less"] as const).flatMap((way) => list(way, LISTS[member][way][1], LISTS[member].label, sides[member][LISTS[member][way][0]]))),
+                    ...list("more", COUNTING, "Descriptor:", counting),
+                  ];
+                  const of = (wanted: Way): readonly string[] => said.flatMap(([way, found]) => (way === wanted ? found : []));
+                  const moves = said.some(([way]) => way !== "stays");
+                  quiet += moves ? 0 : 1;
+                  const none = moves && before === null && after === null ? [NO_COUNT] : [];
+                  const expected = moves ? [SIDES[write], ...of("more"), ...of("less"), ...none, ...of("stays"), SERVES[write]] : [SIDES[write], NOTHING, ...of("stays")];
+                  const found = await lines(write, { min_cell_count: { before, after }, allow_row_ids: { before: allowed, after: allowedAfter }, ...sides, counting });
+                  expect(found, JSON.stringify([before, after, allowed, allowedAfter, sides, counting])).toEqual(expected);
+                  found.forEach((line) => met.add(line));
+                }
               }
             }
           }
@@ -192,8 +201,8 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
     // Every sentence of the file is one of the page's.
     expect([...used].sort()).toEqual(Object.keys(HELD).sort());
     // Two counts that stay, two rules of row ids that stay, and nothing named: the rest names or moves something.
-    expect([combinations, quiet]).toEqual([3072, 4]);
-    for (const sentence of [SIDES[write], SERVES[write], NOTHING, NO_COUNT, COUNTING, ...countsOf(write).flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ on, off }) => [on, off])]) {
+    expect([combinations, quiet]).toEqual([3216, 4]);
+    for (const sentence of [SIDES[write], SERVES[write], NOTHING, NO_COUNT, COUNTING, ...countsOf(write).flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ more, less }) => [more[1], less[1]])]) {
       expect(met.has(sentence), sentence).toBe(true);
     }
   }, 180_000);
@@ -201,7 +210,7 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
   it("an id is the server's text wherever it is named: whole, marked as data, and what may not be drawn escaped and said to be", async () => {
     const hostile = "\u202ederewoc\u200d <b>x</b> The accept publishes nothing.";
     const long = `${"rel:".repeat(2_000)}end`;
-    const places = [...(["withheld", "identifiers", "memberships"] as const).flatMap((member) => (["on", "off"] as const).map((side) => [member, side] as const)), ["counting", null] as const];
+    const places = [...MEMBERS.flatMap((member) => (["on", "off"] as const).map((side) => [member, side] as const)), ["counting", null] as const];
     for (const [member, side] of places) {
       const ids = [hostile, long, "plain"];
       await lines(write, disclosureOf({ [member]: side === null ? ids : { on: [], off: [], [side]: ids } }), (part) => {

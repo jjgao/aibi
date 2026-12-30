@@ -453,6 +453,25 @@ def test_an_answer_gives_up_what_it_names(server: Server) -> None:
     }
 
 
+def test_an_answer_keeps_what_it_names(server: Server, file: File) -> None:
+    """An id of which one of two is kept is asked for again, with both to keep: what is named of an
+    id is the whole answer for it."""
+    file.import_(code=marks("10115", "10117", "10119", "NA"))
+    server.curate("d", *OF_CODE)
+    body = file.write(code=SWAPPED["both"])
+    given = keeping(file.send(body).json()["refusals"])
+    both = given["keeps"]["t.code"]
+    assert both == ["/fields/datatype", "/fields/missing_codes"]
+    given["expected"] = server.store.latest("d").manifest
+    for one in both:
+        refused = file.send(body, **{**given, "keeps": {"t.code": [one]}})
+        assert codes(refused) == moved("t.code")
+        [each] = refused.json()["refusals"]
+        assert ending(each) == [at for at in both if at != one]
+        assert keeping([each])["keeps"] == {"t.code": both}
+    assert codes(file.send(body, **given)) == []
+
+
 def test_the_same_of_a_table_s_and_a_relationship_s(server: Server, file: File) -> None:
     """``same`` beside ``gives_up.settings``: each answers for its own id alone."""
     file.import_(code=ZIPS, more=AREAS)
@@ -728,15 +747,25 @@ def test_a_limit_that_is_reached_is_refused_as_it_is(
     real = run.check_writes
 
     def reached(descriptors: Any, *given: Any, **named: Any) -> Any:
-        if any(e.status == "asserted" for each in descriptors for e in each.curation.values()):
+        if any(
+            entry.status == "asserted" and at == of[0]
+            for each in descriptors
+            for at, entry in each.curation.items()
+        ):
             limit: list[Segment] = [text("Too many steps")]
             return [Refusal(code=RefusalCode.LIMIT_EXCEEDED, path=None, message=limit)]
         return real(descriptors, *given, **named)
 
+    of = ["/fields/role"]
     file.import_(code=ZIPS)
     server.curate("d", confirm("t.code", "datatype"), set_("t", "role", "event"))
+    body = file.write(code=ODD)
+    kept = keeping(file.send(body).json()["refusals"])
+    kept["expected"] = server.store.latest("d").manifest
     monkeypatch.setattr(run, "check_writes", reached)
-    assert codes(file.send(file.write(code=ODD))) == [("LIMIT_EXCEEDED", None)]
+    assert codes(file.send(body)) == [("LIMIT_EXCEEDED", None)]
+    of[0] = "/fields/datatype"
+    assert codes(file.send(body, **kept)) == [("LIMIT_EXCEEDED", None)], "nor ends what is kept"
 
 
 def test_the_server_running_out_of_memory_is_refused_as_it_was(

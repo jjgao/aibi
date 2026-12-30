@@ -1475,6 +1475,7 @@ export interface components {
             readonly identifiers: components["schemas"]["IdentifiersChange"];
             readonly memberships: components["schemas"]["MembershipsChange"];
             readonly min_cell_count: components["schemas"]["CellCountChange"];
+            readonly read_out: components["schemas"]["ReadOutChange"];
             readonly withheld: components["schemas"]["WithheldChange"];
         };
         /**
@@ -2777,6 +2778,23 @@ export interface components {
             readonly lt?: (string | number) | components["schemas"]["ParameterReference"];
             readonly lte?: (string | number) | components["schemas"]["ParameterReference"];
         } & unknown;
+        /**
+         * ReadOutChange
+         * @description The columns whose values ``summary.distribution`` and ``compare.columns`` withhold under a
+         *     smallest count, on one side alone, for what the values tell: they name a unit (§8.4, D484), or
+         *     the column is an identifier (§5.4) where the dataset allows no row ids (D485). By id, whichever
+         *     descriptor makes the difference: ``identifier`` of another column of the key, a key, a
+         *     relationship. Only a column that both sides have, of a datatype these analyses read on both. It
+         *     does not say that some form of the column runs, and does not name one that a change lets be
+         *     read for another reason, such as a coverage or a list of values: ``counting``, ``withheld``,
+         *     ``memberships`` or ``identifiers`` has the descriptor that changed.
+         */
+        readonly ReadOutChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
+        };
         /** Readback */
         readonly Readback: {
             /** Cohorts */

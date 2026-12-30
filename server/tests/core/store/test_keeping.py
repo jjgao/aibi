@@ -346,6 +346,16 @@ def test_a_refusal_is_laid_at_what_differs_from_the_importer_s() -> None:
     assert settings.ends == {"p.age/fields/units", "p.age/fields/datatype"}
 
 
+def test_what_only_the_importer_says_is_lost_whatever_its_value() -> None:
+    """The next re-import would follow the importer there, and nobody would be asked."""
+    [age] = [each for each in release() if each.id == "p.age"]
+    held = asserted(age, "/fields/datatype")
+    settings = Settings([held], [], [age])
+    assert settings.lost([held], []) == {}
+    [lost] = settings.lost([age], [])["p.age"]
+    assert lost.at == "p.age/fields/datatype"
+
+
 def test_the_digest_of_a_source_is_of_its_bytes_and_of_who_read_it() -> None:
     def digest(content: str = "0", by: str = "importer:core.csv@1", name: str = "p") -> str:
         sources = (SourceEntry(name=name, kind="text", hash=content * 64),)

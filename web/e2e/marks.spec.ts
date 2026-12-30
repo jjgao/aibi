@@ -32,6 +32,8 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
     "session_changes.disclosure.identifiers.on[]",
     "session_changes.disclosure.memberships.off[]",
     "session_changes.disclosure.memberships.on[]",
+    "session_changes.disclosure.read_out.off[]",
+    "session_changes.disclosure.read_out.on[]",
     "session_changes.disclosure.withheld.off[]",
     "session_changes.disclosure.withheld.on[]",
     "session_changes.draft",
