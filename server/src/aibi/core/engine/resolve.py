@@ -136,6 +136,9 @@ UNCONFIRMED = frozenset({"imported_default", "proposed", "undeclared"})
 _NUMERIC = ("number", "integer", "time_offset")
 _MEMBERSHIPS = ("category", "boolean", "list<category>")
 """The datatypes whose categories a variable's ``each`` asks about (D380)."""
+READ_OUT = frozenset({*_MEMBERSHIPS, *_NUMERIC})
+"""The datatypes of the columns whose values ``summary.distribution`` and ``compare.columns``
+read out: a string's and a date's they never do."""
 _ORDERED = ("number", "integer", "date", "datetime", "time_offset")
 _LISTED = 64
 """Alternatives listed in a refusal before the rest are counted."""
@@ -611,7 +614,9 @@ def bounded_rows(release: Release, path: Path, datatype: str | None) -> bool:
     return not open_path(release, path)
 
 
-def naming_columns(release: Release, table: str) -> frozenset[str]:
+def naming_columns(
+    release: Release, table: str, apart: Callable[[str], frozenset[str]] | None = None
+) -> frozenset[str]:
     """The table's columns whose values tell its rows apart, so that a value names a unit or a
     group of them (§8.4, D484), which an analysis reads out of no output under a disclosure
     setting. By the descriptors alone, never by the rows:
@@ -634,7 +639,8 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
 
     It is no reading of §5.4's identifier columns (``identifying``), which it neither holds (a
     key's ``kind`` beside the foreign key ``tree``) nor is held by (what a key is derived
-    from), and which every other rule reads."""
+    from), and which every other rule reads. ``apart`` is ``_apart`` of the release, given where
+    many tables are asked of, so that a parent of several is read once."""
     joining = release.joining(table)
     outright = {
         column
@@ -646,7 +652,7 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
         outright.update(fields.child_columns if fields.child_table == table else ())
         outright.update(fields.parent_columns if fields.parent_table == table else ())
     named = set(outright)
-    varied = _varied(release, table, outright)
+    varied = _varied(release, table, outright, apart or cache(partial(_apart, release)))
     for unique in unique_columns(release, table):
         if varied.isdisjoint(unique):
             named.update(unique)
@@ -665,7 +671,9 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
     return frozenset(named)
 
 
-def _varied(release: Release, table: str, outright: Set[str]) -> set[str]:
+def _varied(
+    release: Release, table: str, outright: Set[str], apart: Callable[[str], frozenset[str]]
+) -> set[str]:
     """The identifiers outright (``naming_columns``) that any number of a table's rows can differ
     in while they agree in every other column, by the descriptors: a stored column of a free
     datatype (``FREE_DATATYPES``) none of whose values the table's own descriptors list
@@ -680,7 +688,6 @@ def _varied(release: Release, table: str, outright: Set[str]) -> set[str]:
 
     Each parent is read once, however many relationships and columns lead to it (``_apart``)."""
     limited = _limited(release, table)
-    apart = cache(partial(_apart, release))
     bound: set[str] = set()
     for link in release.joining(table):
         fields = link.fields
@@ -697,6 +704,17 @@ def _apart(release: Release, table: str) -> frozenset[str]:
     restricted = _restricted(release, table)
     shared = set(release.columns(table)).intersection(*unique_columns(release, table))
     return frozenset(column for column in shared if _free(release, table, column, restricted))
+
+
+def naming_everywhere(release: Release) -> frozenset[str]:
+    """Every table's ``naming_columns``, by descriptor id. Each parent is read once, however many
+    tables refer to it, so that the work grows with the release (D485)."""
+    apart = cache(partial(_apart, release))
+    return frozenset(
+        f"{table}.{column}"
+        for table in release.table_ids
+        for column in naming_columns(release, table, apart)
+    )
 
 
 def names_units(release: Release, column: str) -> bool:
@@ -3797,6 +3815,7 @@ __all__ = [
     "levels",
     "names_units",
     "naming_columns",
+    "naming_everywhere",
     "open_path",
     "open_step",
     "pack_failed",

@@ -230,6 +230,10 @@ export const SAID = {
     "Under a smallest count, how units spread over the categories of these relationships' rows may be refused before, and not after. It may be shown over each one that is still there:",
   "memberships-on":
     "Under a smallest count, how units spread over the categories of these relationships' rows may be refused after, and not before. Fewer answers may show it; this does not hide it from every answer:",
+  "read-out-on":
+    "Under a smallest count, a distribution or a comparison withholds the values of these columns before, because they may tell records apart, and not after. They may be shown:",
+  "read-out-off":
+    "Under a smallest count, a distribution or a comparison withholds the values of these columns after, because they may tell records apart, and not before. Fewer answers may show them; this does not hide them from every answer:",
   "counted-otherwise":
     "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown. Each is named whatever its rows hold: this does not say that one is shown:",
   "confirms-field": "its value stays, and is recorded as stated by whoever confirms it",

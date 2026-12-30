@@ -60,6 +60,8 @@ LISTS: dict[str, tuple[str | None, str]] = {
     "IdentifiersChange.off": ("MAX_CHANGES_BYTES", PAGE),
     "MembershipsChange.on": ("MAX_CHANGES_BYTES", PAGE),
     "MembershipsChange.off": ("MAX_CHANGES_BYTES", PAGE),
+    "ReadOutChange.on": ("MAX_CHANGES_BYTES", PAGE),
+    "ReadOutChange.off": ("MAX_CHANGES_BYTES", PAGE),
     "DisclosureChange.counting": ("MAX_CHANGES_BYTES", PAGE),
     "DraftSide.value": ("MAX_CHANGES_BYTES", ITEM),
     "DraftValue.value": ("MAX_CHANGES_BYTES", ITEM),

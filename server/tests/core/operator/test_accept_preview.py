@@ -35,6 +35,7 @@ from aibi.core.schema.operator import (
     DraftValue,
     IdentifiersChange,
     MembershipsChange,
+    ReadOutChange,
     RowIdsChange,
     WithheldChange,
 )
@@ -558,6 +559,7 @@ NOTHING = DisclosureChange(
     withheld=WithheldChange(on=[], off=[]),
     identifiers=IdentifiersChange(on=[], off=[]),
     memberships=MembershipsChange(on=[], off=[]),
+    read_out=ReadOutChange(on=[], off=[]),
     counting=[],
 )
 A_PREVIEW = AcceptPreview(
@@ -612,6 +614,7 @@ OTHERWISE: dict[str, list[Any]] = {
         NOTHING.model_copy(update={"withheld": WithheldChange(on=["sites"], off=[])}),
         NOTHING.model_copy(update={"identifiers": IdentifiersChange(on=["sites.a"], off=[])}),
         NOTHING.model_copy(update={"memberships": MembershipsChange(on=[], off=["rel:a.b"])}),
+        NOTHING.model_copy(update={"read_out": ReadOutChange(on=["sites.a"], off=[])}),
         NOTHING.model_copy(update={"counting": ["sites.a"]}),
     ],
     "no_longer_accepted": [[2], [2, 3]],

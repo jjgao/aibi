@@ -223,11 +223,12 @@ jobs:
     # its cost cells against main's path (D449), the statements' brute force of a table
     # withheld under k (D451), the public queue's class test, its repointing brute force and the
     # per-unit calibration over a withheld child (D453), and which columns name units held to the
-    # gate over every small set of descriptors (D484), in two legs of whole files, which
+    # gate over every small set of descriptors (D484) and which of them an edit withholds or
+    # no longer does (D485), in two legs of whole files, which
     # tests/core/test_package.py holds to every module of tests/core/domain, each once. One job
     # took 20 to 27.4 minutes on CI on 2026-12-26 and ran over its step's 30 once, with no test
     # failed; its files on main took 353 and 240 s (leg 1) and 186, 176, 150 and 140 s (leg 2);
-    # D484's takes 113 s locally and is in leg 1.
+    # D484's takes 113 s locally and is in leg 1; D485's takes 221 s and is in leg 2.
     # Each leg's step has 30 minutes and its job 35 (D340). The journals' sweep through the tools
     # is flagsweep's, and the label histories are the `histories` job's.
     runs-on: ubuntu-latest
@@ -244,6 +245,7 @@ jobs:
           - shard: 2
             tests: >-
               tests/core/domain/test_grouped_costs.py
+              tests/core/domain/test_read_out_domain.py
               tests/core/domain/test_unit_answers.py
               tests/core/domain/test_withheld_notes.py
               tests/core/domain/test_withheld_sweep.py

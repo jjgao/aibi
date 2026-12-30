@@ -4302,6 +4302,9 @@
           "min_cell_count": {
             "$ref": "#/components/schemas/CellCountChange"
           },
+          "read_out": {
+            "$ref": "#/components/schemas/ReadOutChange"
+          },
           "withheld": {
             "$ref": "#/components/schemas/WithheldChange"
           }
@@ -4312,6 +4315,7 @@
           "withheld",
           "identifiers",
           "memberships",
+          "read_out",
           "counting"
         ],
         "title": "DisclosureChange",
@@ -10672,6 +10676,42 @@
           }
         },
         "title": "Range",
+        "type": "object"
+      },
+      "ReadOutChange": {
+        "additionalProperties": false,
+        "description": "The columns whose values ``summary.distribution`` and ``compare.columns`` withhold under a\nsmallest count, on one side alone, for what the values tell: they name a unit (§8.4, D484), or\nthe column is an identifier (§5.4) where the dataset allows no row ids (D485). By id, whichever\ndescriptor makes the difference: ``identifier`` of another column of the key, a key, a\nrelationship. Only a column that both sides have, of a datatype these analyses read on both. It\ndoes not say that some form of the column runs, and does not name one that a change lets be\nread for another reason, such as a coverage or a list of values: ``counting``, ``withheld``,\n``memberships`` or ``identifiers`` has the descriptor that changed.",
+        "properties": {
+          "off": {
+            "items": {
+              "maxLength": 129,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Off",
+            "type": "array"
+          },
+          "on": {
+            "items": {
+              "maxLength": 129,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "off"
+        ],
+        "title": "ReadOutChange",
         "type": "object"
       },
       "Readback": {

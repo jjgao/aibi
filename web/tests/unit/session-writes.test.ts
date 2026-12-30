@@ -89,7 +89,7 @@ describe("what a discard shows", () => {
       }
     }
     expect(same.filter((path) => !OF_A_PUBLISH(path)).sort()).toEqual(["state"]);
-    expect(same.filter(OF_A_PUBLISH)).toHaveLength(12);
+    expect(same.filter(OF_A_PUBLISH)).toHaveLength(14);
   }, 60_000);
 
   it("changes, or is not offered, without each optional member of the listing", async () => {

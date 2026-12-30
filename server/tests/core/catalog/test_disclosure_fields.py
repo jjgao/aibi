@@ -17,10 +17,11 @@ the other's lack or suppress was **hidden** there and is shown here, whatever hi
 read both ways, so each field is given and taken away.
 
 What must hold: where a fact was hidden before and is shown after, ``disclosure`` names the
-descriptor that was changed, or the setting; the memberships it says are withheld or served are
-those that ``run_analysis`` refuses (``WITHHELD_UNDER_K``) and serves; and it names a descriptor
-exactly where a field that is not of the words changed. The oracle reads answers and the edits, and
-nothing of ``disclosure_between``'s own sorting. What it shares with it: the descriptors.
+descriptor that was changed, or the setting, or the column that it brings back (D485); the
+memberships it says are withheld or served, by their relationship or their column, are those that
+``run_analysis`` refuses (``WITHHELD_UNDER_K``) and serves; and it names a descriptor exactly where
+a field that is not of the words changed. The oracle reads answers and the edits, and nothing of
+``disclosure_between``'s own sorting. What it shares with it: the descriptors.
 """
 
 import json
@@ -526,6 +527,12 @@ CASES = [
         set_("trees.height", "missing_codes", {"1": "UNKNOWN", "2": "NOT_ASSESSED"}),
     ),
     case("an identifier", "column.identifier", set_("trees.variety", "identifier", True)),
+    case(
+        "a mark in a key",
+        "column.identifier",
+        set_("harvests.harvest_id", "identifier", True),
+        first=[set_("harvests", "primary_key", ["harvest_id", "grade"])],
+    ),
     case(
         "an identifier that a key makes one",
         "column.identifier",
@@ -1099,7 +1106,7 @@ def test_nothing_at_all_is_served_otherwise_where_words_alone_changed(pairs: lis
 def named(found: DisclosureChange) -> set[str]:
     k, rows = found.min_cell_count, found.allow_row_ids
     settings = {"dataset"} if k.before != k.after or rows.before != rows.after else set[str]()
-    sides = found.withheld, found.identifiers, found.memberships
+    sides = found.withheld, found.identifiers, found.memberships, found.read_out
     return settings | {*found.counting} | {one for side in sides for one in (*side.on, *side.off)}
 
 
@@ -1113,6 +1120,10 @@ def test_what_was_hidden_and_is_shown_is_never_without_a_word_of_it(pairs: list[
         for found, before, after in ways(pair):
             seen = shown(before, after)
             if seen:
+                if pair.case.name == "a mark in a key":
+                    # The column was an identifier already (§5.4): what it brings back is named.
+                    edited = {"harvests.grade"}
+                    assert found.read_out.on == ["harvests.grade"], seen[:3]
                 assert edited <= named(found), (pair.case.name, seen[:3])
                 showed |= pair.case.of
     # So that the assertion above was met by something: each field but these brought something back.
@@ -1133,17 +1144,25 @@ def test_the_memberships_named_are_those_that_the_analyses_withhold_and_serve(
     met: set[tuple[bool, bool]] = set()
     for pair in pairs:
         for found, before, after in ways(pair):
-            sides = [each.refused.get(MEMBERSHIPS) for each in (before, after)]
+            refused = [each.refused.get(MEMBERSHIPS) for each in (before, after)]
             if None in (found.min_cell_count.before, found.min_cell_count.after):
                 continue
-            if not set(sides) <= {None, "WITHHELD_UNDER_K"}:
+            if not set(refused) <= {None, "WITHHELD_UNDER_K"}:
                 # The trees are no unit, or no path leads to their harvests.
                 assert LINK in found.counting or named(found) & {"trees", "harvests"}
                 continue
-            was, now = (side is not None for side in sides)
+            was, now = (one is not None for one in refused)
             met.add((was, now))
-            assert (LINK in found.memberships.on) == (now and not was), pair.case.name
-            assert (LINK in found.memberships.off) == (was and not now), pair.case.name
+            moved = (now and not was, was and not now)
+            sides = found.memberships
+            if pair.case.name == "a mark in a key":
+                # The step is open on both sides: it is the column that is read, or is not (D485).
+                assert LINK not in {*sides.on, *sides.off}
+                grades = "harvests.grade"
+                assert (grades in found.read_out.off, grades in found.read_out.on) == moved
+                assert True in moved
+                continue
+            assert (LINK in sides.on, LINK in sides.off) == moved, pair.case.name
     assert met >= {(False, False), (True, False), (False, True)}
 
 
