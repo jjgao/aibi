@@ -557,28 +557,6 @@ def reimport_dataset(
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
         settings = Settings(before, tombstones, result.descriptors, mine.pointers)
-        alone: list[Sequence[Descriptor]] = []
-
-        def plain() -> Sequence[Descriptor]:
-            """The descriptors that a plain import of the source would publish, built once; where
-            that would be refused, all that the importer proposes, which hides more."""
-            if not alone:
-                try:
-                    alone.append(
-                        store.import_release(
-                            pin,
-                            dataset,
-                            result.descriptors,
-                            result.sources,
-                            result.layouts,
-                            reshaped=result.reshaped,
-                        ).descriptors
-                    )
-                except BuildRefused:
-                    alone.append(result.descriptors)
-                except MemoryError:
-                    raise _out_of_memory(result, given) from None
-            return alone[0]
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
@@ -617,7 +595,7 @@ def reimport_dataset(
                 raise _Unheld(found, carried.changes) from None
             except MemoryError:
                 raise _out_of_memory(result, given) from None
-            if settings.shows(built, carried.tombstones, plain):
+            if settings.shows(built, carried.tombstones):
                 raise _Unheld((), carried.changes)
             if _unchanged(built.manifest, base):
                 raise refused(

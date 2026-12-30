@@ -143,7 +143,13 @@ def step(
     named, which a re-import toggles (the same source again would change nothing)."""
     if name == "R":
         pack["parents"] = OTHER[pack["parents"]]
-        reimport(world, dataset, variant, title, pack["parents"])
+        try:
+            reimport(world, dataset, variant, title, pack["parents"])
+        except ImportRefused as refused:
+            # The pack says now what the operator had said: another name makes it a release.
+            if [each.code for each in refused.refusals] != [RefusalCode.NO_CHANGE]:
+                raise
+            reimport(world, dataset, variant, f"{title} {n}", pack["parents"])
     elif name == "P":
         world.curate(dataset, _repoint(world, dataset))
     elif name == "A":

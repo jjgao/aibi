@@ -49,6 +49,14 @@ PAIRED = {
 HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
     "a parent's type": ([confirm("one.pid", "datatype")], [RELATED, IN_DIGITS], [True]),
     "a parent whole": ([confirm("one.pid"), confirm("one")], [RELATED, IN_DIGITS], [True]),
+    "a parent's type, beside what is set on the child": (
+        [
+            confirm("one.pid", "datatype"),
+            {"op": "set", "descriptor": "two.pid", "pointer": "/fields/identifier", "value": False},
+        ],
+        [RELATED, IN_DIGITS],
+        [True],
+    ),
     "a type, and a relationship that is new": (
         [confirm("one.pid", "datatype")],
         [two({"pid": KEYS, "w": AB}, "pid", ["x", "y", "z"] * 2), IN_DIGITS],
@@ -73,6 +81,20 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
         ],
         [PAIRED, {**PAIRED, "two": {"code": DIGITS, **RELATED["two"]}}],
         [True],
+    ),
+    "a relationship to a key that is kept, and is none then": (
+        [confirm("one", "primary_key"), confirm("rel:two.pid")],
+        [RELATED, {**RELATED, "one": {"id": each("i"), **RELATED["one"]}}],
+        [True],
+    ),
+    "a relationship of tables without a row, and then with": (
+        [confirm("one", "primary_key"), confirm("rel:two.pid")],
+        [
+            RELATED,
+            {table: {name: [] for name in columns} for table, columns in RELATED.items()},
+            {**RELATED, "one": {"id": each("i"), **RELATED["one"]}},
+        ],
+        [False, True],
     ),
     "a relationship that is removed": (
         [{"op": "remove_descriptor", "descriptor": "rel:two.pid"}],

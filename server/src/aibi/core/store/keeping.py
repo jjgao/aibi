@@ -7,8 +7,9 @@ not allow **ends**: the importer's is taken there, or nothing, and ``asked`` ref
 (``CURATION_MOVED``) at the id of what it was set on, unless ``gives_up.settings`` names that.
 
 ``shows`` finds what would have readers see what the importer's own reading would not have them
-see. It compares two releases of the same cells: the one built, and the **plain** one, of the
-importer's own proposals, each after the gate and without what that dropped.
+see. It compares the release that was built, after the gate and without what that dropped, with the
+**plain** one: the importer's own proposals, as they are. One that the gate would drop, which the
+core's importer makes none of, hides more, so that at most more is asked.
 
 - A setting is **moved** where the importer infers another thing there now than when it was set.
   Its entry holds that, or its tombstone, and a re-import that keeps it in silence does not write
@@ -42,7 +43,7 @@ table or a column that is gone is ``moves``'s to ask for (D476), and a table's
 ``withhold_under_k`` is ``protection``'s (D472).
 """
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from pydantic import JsonValue
@@ -206,21 +207,16 @@ class Settings:
                 )
         return found
 
-    def shows(
-        self,
-        built: Built,
-        tombstones: Sequence[Tombstone],
-        imported: Callable[[], Sequence[Descriptor]],
-    ) -> bool:
-        """End what is moved and has readers see what the plain release would not have them see,
-        whose descriptors ``imported`` gives where anything is; whether there is any."""
+    def shows(self, built: Built, tombstones: Sequence[Tombstone]) -> bool:
+        """End what is moved and has readers see what the plain release would not have them see;
+        whether there is any."""
         self.places = self.against(built.descriptors, tombstones)
         release = {item.id: item for item in built.descriptors}
         cells = {item.id for item in built.descriptors if _holds(built, item)}
         held = cells - _identifying(built.descriptors).keys()
         served = {each for each in held if _type(release[each]) not in NOT_SERVED}
         found = self._derived(built, served)
-        plain = imported() if any(self.places.values()) else built.descriptors
+        plain = [*self.imported.values()]
         for at, moved in self.places.items():
             identifier, slash, rest = at.partition("/")
             item = release.get(identifier)

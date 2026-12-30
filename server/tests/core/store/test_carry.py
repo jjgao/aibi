@@ -14,7 +14,7 @@ from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.release import check_release
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
-from aibi.core.store.curated import set_in
+from aibi.core.store.curated import hides, set_in
 from aibi.core.store.edits import EditRefused, apply
 from aibi.core.store.tombstones import Tombstone
 
@@ -1086,6 +1086,7 @@ def _v(**given: Any) -> dict[str, Any]:
 @example(_v(coverage=True), [6, 7], _v(coverage=True, coverage_label="Covered"), [9, 8])
 @example(_v(), [7, 10], _v(relationship_label="Linked"), [11, 9])
 @example(_v(coverage=True), [2, 8], _v(), [2])
+@example(_v(coverage=True, coverage_label="Covered"), [2, 8], _v(), [2])
 def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     first: dict[str, Any], before: list[int], second: dict[str, Any], after: list[int]
 ) -> None:
@@ -1095,7 +1096,7 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     reports each time it makes them, and a descriptor the re-import dropped arriving once the
     curation that kept it out is undone (a coverage whose relationship the operator put back); a
     dropped descriptor the operator put back is carried like any other. One that was kept only for
-    what an operator set on it (D482), and holds none of that any more, goes, as any that the
+    what an operator set on it that hides (D482), and has none of that any more, goes, as any the
     importer infers no longer, and is reported. D239's accepted limitation is left out: a field an
     operator wrote before the importer inferred it, removed after, is proposed again. The explicit
     examples: a coverage whose inference changed while its relationship's removal stood, and a
@@ -1117,7 +1118,10 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
         each.id
         for each in again[0]
         if each.id in held
-        and not any(entry.status == "asserted" for entry in each.curation.values())
+        and not any(
+            entry.status == "asserted" and hides(each.kind, pointer)
+            for pointer, entry in each.curation.items()
+        )
     }
     assert {Change(identifier, "", "removed") for identifier in unheld} <= {*unchanged.changes}
     withheld |= unheld

@@ -621,13 +621,13 @@ def test_a_check_that_names_one_thing_at_a_time_is_asked_about_at_once(
     given = body(ODD)
     builds[0] = 0
     refused = file.send(given)
-    # One for each round, and one of the importer's own proposals.
-    assert builds[0] <= ROUNDS + 2 < len(COLUMNS)
+    # One for each round, and the last.
+    assert builds[0] <= ROUNDS + 1 < len(COLUMNS)
     named = [f"t.{name}" for name in COLUMNS]
     assert codes(refused) == moved(*sorted(named))
     checks.calls = builds[0] = 0
     assert codes(file.send(given, *named)) == []
-    assert builds[0] <= ROUNDS + 2
+    assert builds[0] <= ROUNDS + 1
 
 
 def test_a_check_that_names_nothing_ends_no_floor(checked: Any) -> None:
@@ -699,7 +699,7 @@ def test_a_check_that_crashes_is_refused_as_it_is(checked: Any, builds: list[int
     builds[0] = 0
     refused = file.send(body(ODD))
     assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
-    assert builds[0] == 2
+    assert builds[0] == 1
 
 
 def test_a_limit_that_is_reached_is_refused_as_it_is(
@@ -723,7 +723,7 @@ def test_a_limit_that_is_reached_is_refused_as_it_is(
 def test_the_server_running_out_of_memory_is_refused_as_it_was(
     server: Server, file: File, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While it builds what the importer alone would give (D225)."""
+    """While it builds again, without what does not hold (D225)."""
     turns, real = itertools.count(1), Store.import_release
 
     def second(self: Store, *given: Any, **named: Any) -> Any:
@@ -737,6 +737,41 @@ def test_the_server_running_out_of_memory_is_refused_as_it_was(
     refused = file.send(file.write(code=ODD))
     assert [code for code, _ in codes(refused)] == ["LIMIT_EXCEEDED"]
     assert "import_bytes" in refused.text
+
+
+def test_a_new_token_of_the_same_file_is_asked_for_before_nothing_changed(
+    make_server: Any,
+) -> None:
+    """By a pack that reads one more token as no value than it did, of a column whose tokens the
+    operator set: with them kept, the re-import would give the release again."""
+
+    class Coding(FileImporter):
+        tokens: tuple[str, ...] = ("NA",)
+
+        def import_source(self, source: Any, options: Any) -> Any:
+            result = super().import_source(source, options)
+            found = []
+            for each in result.descriptors:
+                if each.id == "t.code":
+                    made: Any = each.model_dump(mode="json", exclude_unset=True)
+                    codes = dict.fromkeys(self.tokens, "UNKNOWN")
+                    made["fields"]["missing_codes"] = codes
+                    said = {**made["curation"]["/label"], "inferred": codes}
+                    made["curation"]["/fields/missing_codes"] = said
+                    each = type(each).model_validate(made)
+                found.append(each)
+            return replace(result, descriptors=found)
+
+    importer = Coding()
+    server = make_server(registry=pack(importer=importer))
+    file = File(server)
+    body = {**file.write(code=marks("sec0", "NA", "gone")), "pack": "own"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    server.curate("d", confirm("t.code", "missing_codes"))
+    assert codes(file.send(body)) == [("NO_CHANGE", None)]
+    importer.tokens = ("NA", "gone")
+    assert codes(file.send(body)) == moved("t.code")
+    assert codes(file.send(body, "t.code")) == []
 
 
 def test_a_token_that_was_moved_to_the_other_field_is_not_new(server: Server, file: File) -> None:

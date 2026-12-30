@@ -25,14 +25,14 @@ class Question(StrEnum):
     JOIN = "where both tables have rows: it relates them"
     CLAIM = "always: rows that are only not there would be read by it"
     EFFECT = "where a column is served, or a table's rows are counted, which else would not be"
-    NEVER = "by D472 or D476, or it reads no cell"
+    NEVER = "by D472 or D476, or no answer reads a cell otherwise by it"
 
 
 _CLAIMS = (
     "table time_column status_column event_coding entry maps_to",
     "relationship parents record_filter parent_scope",
 )
-_READS = "datatype units range permissible_values maps_to derived list_syntax absent"
+_READS = "datatype units range permissible_values derived list_syntax absent"
 _JOINS = "child_table child_columns parent_table parent_columns cardinality role"
 QUESTIONS: Mapping[str, Mapping[str, Question]] = {
     "table": {
@@ -45,7 +45,7 @@ QUESTIONS: Mapping[str, Mapping[str, Question]] = {
         **dict.fromkeys(_READS.split(), Question.READ),
         **dict.fromkeys(("missing_codes", "assumed"), Question.TOKEN),
         "identifier": Question.EFFECT,
-        "source": Question.NEVER,
+        **dict.fromkeys(("maps_to", "source"), Question.NEVER),
     },
     "relationship": dict.fromkeys(_JOINS.split(), Question.JOIN),
     "endpoint": dict.fromkeys(_CLAIMS[0].split(), Question.CLAIM),

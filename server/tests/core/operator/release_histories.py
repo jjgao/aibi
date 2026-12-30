@@ -156,6 +156,7 @@ class Histories:
         release = self.descriptors(dataset)
         tables = [each.id for each in release.values() if each.kind == "table"]
         columns = [each.id for each in release.values() if each.kind == "column"]
+        filled: set[str] = set()
         for floor in FLOORS:
             catalog = Catalog(self.server.store, registry=None, floor=floor, workers=WORKERS)
             at = str(floor)
@@ -164,7 +165,11 @@ class Histories:
                 said = catalog.describe_column(asked).statistics.distribution
                 found["describe_column", at, column] = json.loads(said.model_dump_json())
             of = catalog.describe_dataset(DescribeDataset(dataset=dataset))
+            if floor is None:
+                filled = {each.id for each in of.tables if each.rows.count}
             for edge in of.graph.edges:
+                if not {edge.child, edge.parent} <= filled:
+                    continue
                 found["joins", at, edge.relationship, edge.child, edge.parent] = True
             for table in tables:
                 mine = [each for each in columns if each.partition(".")[0] == table]
@@ -172,7 +177,7 @@ class Histories:
                     self.analysed(catalog, dataset, table, mine) if floor in self.analyses else None
                 )
                 if said is not None:
-                    found["counted", at, table] = said[0]
+                    found["counted", at, table] = said[0] and table in filled
                     for column, distribution in said[1].items():
                         found["summary.distribution", at, column] = distribution
         return found

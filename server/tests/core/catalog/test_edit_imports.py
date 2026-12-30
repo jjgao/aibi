@@ -495,7 +495,6 @@ def test_what_is_asked_for_is_what_the_new_data_does_not_allow(world: World) -> 
         "trees.tags/fields/list_syntax",
         "trees.colour/fields/permissible_values",
         "trees.width/fields/range",
-        "trees.width/fields/maps_to",
         "trees.colour/fields/missing_codes",
         "trees.flag/fields/assumed",
         "trees.kind/extensions/giving/part",
