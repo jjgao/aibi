@@ -20,10 +20,11 @@ derived columns: every key of up to three of its columns or of a derived one; no
 one that is open, bounded by a record filter, keyed by a derived column, keyed by a foreign key of
 its own, or open beside a second, bounded parent over the same column; one-to-one or not; a record
 filter on nothing, the category or the foreign key; a mark on nothing, the category or the integer;
-no derivation, or a value map of the category, of the foreign key, of one value of it, onto one
-value or of another map, a formula of one column or of two, or a ``date_diff``; and a relationship
-into it or not. ``DOMAIN`` is its size; the default run draws ``DRAWN`` of it, and ``-m domain``
-runs it whole (``tests/core/domain``).
+no derivation, or a value map of the category, of the foreign key, of one value of it, of such a
+map, onto one value or of another map, a formula of one column or of two, or a ``date_diff``;
+and a relationship into it or not. ``DOMAIN`` is its size; the default run draws ``DRAWN`` of it,
+and ``-m domain`` runs it whole (``tests/core/domain``).
+``test_naming_links`` has the foreign keys of several columns and those that share one.
 """
 
 import itertools
@@ -46,7 +47,7 @@ from aibi.core.store import derive, gate
 from aibi.core.store.tables import TypedTable
 
 ROWS = 6
-DRAWN = 700
+DRAWN = 900
 VALUES = [f"v{n}" for n in range(ROWS)]
 OWN = ("tree", "kind", "day", "flag")
 KEYS: tuple[tuple[str, ...] | None, ...] = (
@@ -68,7 +69,7 @@ LINKS: tuple[tuple[str, bool, str | None] | None, ...] = (
     *itertools.product(PARENTS, (False, True), (None, "kind", "tree")),
 )
 MARKS = (None, "kind", "day")
-DERIVED = (None, "kind", "tree", "twice", "sum", "span", "chain", "same", "few")
+DERIVED = (None, "kind", "tree", "twice", "sum", "span", "chain", "same", "few", "deep")
 DOMAIN = len(KEYS) * len(LINKS) * len(MARKS) * len(DERIVED) * 2
 
 _MAP = {value: f"m{value}" for value in VALUES}
@@ -115,6 +116,11 @@ def _derivations(shape: Shape) -> dict[str, tuple[str, Any]]:
     if shape.derived == "few":
         # Of any other tree it is UNKNOWN, which the gate refuses where it checks the column.
         return {"d": ("category", {"op": "value_map", "input": "tree", "map": {"v0": "one"}})}
+    if shape.derived == "deep":
+        return {
+            "e": ("category", {"op": "value_map", "input": "tree", "map": {"v0": "one"}}),
+            "d": ("category", {"op": "value_map", "input": "e", "map": {"one": "two"}}),
+        }
     if shape.derived == "same":
         every = dict.fromkeys(VALUES, "one")
         return {"d": ("category", {"op": "value_map", "input": "kind", "map": every})}
@@ -299,7 +305,7 @@ class Asked:
         if "plots" in self.parents:
             trees = 1
         checked = {c for unique in self.shape.unique for c in unique}
-        few = self.shape.derived == "few" and "d" in checked
+        few = self.shape.derived in ("few", "deep") and "d" in checked
         rows: list[dict[str, Any]] = []
         for index in range(ROWS):
             row: dict[str, Any] = {
@@ -409,8 +415,11 @@ def descriptors_or_none(shape: Shape) -> list[Descriptor] | None:
 
 def test_a_column_is_bound_where_the_gate_says_that_it_tells_rows_apart() -> None:
     drawn = random.Random(84).sample(shapes(), DRAWN)
-    known = Shape(("tree", "kind", "d"), ("open", False, None), None, "few", False)
-    seen = outcomes([known, *drawn])
+    known = [
+        Shape(("tree", "kind", "d"), ("open", False, None), None, derived, False)
+        for derived in ("few", "deep")
+    ]
+    seen = outcomes([*known, *drawn])
     print(DOMAIN, seen)
     assert min(seen[name] for name in ("must", "answered", "spared in a key")) > 50, seen
     assert seen["unmarked and unique"] > 20, seen

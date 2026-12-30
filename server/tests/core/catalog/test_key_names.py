@@ -17,6 +17,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -341,6 +342,10 @@ def test_a_number_that_names_a_row_is_read_out_in_no_form(ask: Any, analysis: st
             [refusal] = ask("keys", 3, unit, analysis, params)[0]
             assert refusal.code == "WITHHELD_UNDER_K"
             assert refusal.path == "/views/0/params/columns/0/column"
+            offered = [each.text for each in refusal.alternatives if hasattr(each, "text")]
+            asked = {name for each in offered for name in re.findall(r'"(\w+)"', each)}
+            served = {"count"} if "bins" in form else {"count", "some", "every"}
+            assert asked == (served if unit == "trees" else set[str]()), (form, offered)
     for k, more in ((None, {"max", "min", "mean"}), (3, set[str]())):
         [bare] = ask("keys", k, "trees", analysis, {"columns": [{"column": "crops.number"}]})[0]
         assert bare.code == "AGGREGATE_REQUIRED"
@@ -406,3 +411,91 @@ def test_a_result_computed_before_the_rule_is_not_given_and_is_explained_without
     monkeypatch.setattr(views_module, "_withheld_form", lambda *_: None)
     with pytest.raises(ValueError, match="refused for disclosure is never run"):
         call(catalog, BY_NAME["run_analysis"], body)
+
+
+def test_a_value_that_few_units_hold_places_them_and_marking_its_column_withholds_it(
+    tmp_path: Path,
+) -> None:
+    """Two of §8.4's Limits. ``visits.kind`` is answered, a key's category beside a foreign key
+    that varies, and the cohort here leaves one tree, so each kind is one visit; and ``trees.plate``
+    is one tree's in the rows, which no descriptor says. Marked ``identifier``, each is refused."""
+    (tmp_path / "imports").mkdir()
+    store, workers = Store(tmp_path / "data", clock=ticking_clock()), Kept()
+    kinds = "abcdefgh"
+    plates = [f"plate_{n}" for n in range(8)]
+    trees = [f"t{n},{'elm' if n == 0 else 'oak'},{plate}" for n, plate in enumerate(plates)]
+    visits = [
+        f"t{n},{kind},{'yes' if kind in 'cdef' else 'no'}" for n in range(8) for kind in kinds
+    ]
+    given = {"trees": ["tree_id,wood,plate", *trees], "visits": ["tree_id,kind,ill", *visits]}
+    try:
+        written = {name: ("\n".join(rows) + "\n").encode() for name, rows in given.items()}
+        World(tmp_path, store).publish("few", {f"{name}.csv": b for name, b in written.items()})
+        latest = store.latest("few")
+        assert latest is not None
+        found = [each.id for each in store.descriptors(latest.manifest)]
+        curated(store, "few", [gone(each) for each in found if each.startswith(("cov:", "rel:"))])
+        of = next(edit for edit in edits({}) if "rel:visits.of" in json.dumps(edit))
+        typed = ("trees.tree_id", "trees.wood", "trees.plate", "visits.tree_id", "visits.kind")
+        curated(
+            store,
+            "few",
+            [
+                *(set_(column, "datatype", "category") for column in typed),
+                set_("trees", "primary_key", ["tree_id"]),
+                set_("visits", "primary_key", ["tree_id", "kind"]),
+                set_("visits.kind", "permissible_values", values(*kinds)),
+                set_("trees.plate", "permissible_values", values(*plates)),
+                of,
+            ],
+        )
+        catalog = Catalog(store, workers=workers, registry=None, floor=3)
+
+        def asked(unit: str, column: str, *cohort: Json) -> Any:
+            written = {
+                "aibi": "1",
+                "dataset": "few",
+                "unit": unit,
+                "cohorts": {"some": {"all": list(cohort)}},
+                "views": [
+                    {
+                        "analysis": "summary.distribution",
+                        "cohorts": ["some"],
+                        "params": {"columns": [{"column": column}]},
+                    }
+                ],
+            }
+            body = json.dumps({"document": written}).encode()
+            said = call(catalog, BY_NAME["run_analysis"], body)
+            if isinstance(said, list):
+                return said
+            [result] = json.loads(said.model_dump_json())["results"]
+            [shown] = result["values"]["positions"][0]["columns"]
+            return [
+                ([value["data"] for value in row["values"]], row["proportion"]["numerator"])
+                for row in shown["categories"]
+                if not row.get("other_values")
+            ]
+
+        elm = {"kind": "value", "column": "trees.wood", "values": ["elm"]}
+        ill = {"kind": "value", "column": "visits.ill", "values": [True]}
+        some = {"kind": "value", "column": "trees.plate", "values": plates[2:6]}
+        for unit, column, cohort, listed in (
+            ("visits", "visits.kind", (elm, ill), [*kinds]),
+            ("trees", "trees.plate", (some,), plates),
+        ):
+            assert asked(unit, column, *cohort) == [
+                *(([value], 0) for value in listed[:2]),
+                (listed[2:6], 4),
+                *(([value], 0) for value in listed[6:]),
+            ]
+        marked = [set_(column, "identifier", True) for column in ("visits.kind", "trees.plate")]
+        curated(store, "few", marked)
+        for refused in (
+            asked("visits", "visits.kind", elm, ill),
+            asked("trees", "trees.plate", some),
+        ):
+            assert [each.code for each in refused] == ["WITHHELD_UNDER_K"]
+    finally:
+        workers.stop()
+        store.close()

@@ -647,7 +647,9 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
     "row-ids-on": {
         "Units' keys and the values of identifier columns may be shown": [
             at("row ids and no count", shows("members", "keys")),
-            # Under a count they are read out of no distribution, whatever is allowed (D484).
+            # Under a count no distribution reads them out, whatever is allowed (D484), so only
+            # without one is this seen. The sentence is said under a count too: it says more may be
+            # shown than is, which errs on the side that a confirmation should.
             at("row ids and no count", shows("varieties", "category")),
         ],
         "and used to pick units": [

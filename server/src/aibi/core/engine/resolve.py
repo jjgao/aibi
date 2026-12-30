@@ -620,10 +620,12 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
       side (a coverage's own table is in no relationship and is no unit, so no variable reads
       its columns);
     - every column of a set the gate keeps unique (``unique_columns``), but where the set also
-      holds an identifier outright that any number of rows can differ in (``_varied``): whatever
-      a cohort says without naming one, the set's other columns then hold one value in any
-      number of rows. A set held apart by another column alone, which no one marked, is not
-      spared: a cohort of one value of it leaves rows that the rest tells apart;
+      holds an identifier outright that any number of rows can differ in (``_varied``), since
+      any number of rows can then hold one value of each other column. Where a cohort leaves
+      few of that identifier's values, a value of the others can still be one row's (§8.4's
+      Limits). A set held apart by another column alone, which no one marked, is not spared: a
+      condition on it, a part of the key and no identifier, leaves each value of the rest to
+      one row, in any release;
     - whatever is derived from one of them, or one of them is derived from, through any chain:
       a value map or a formula gives the one back from the other, and a key derived from a
       column makes it unique.
@@ -644,7 +646,7 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
     named = set(outright)
     varied = _varied(release, table, outright)
     for unique in unique_columns(release, table):
-        if not any(held <= set(unique) for held in varied):
+        if varied.isdisjoint(unique):
             named.update(unique)
     tied: dict[str, set[str]] = {}
     for column in release.columns(table):
@@ -661,33 +663,35 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
     return frozenset(named)
 
 
-def _varied(release: Release, table: str, outright: Set[str]) -> list[frozenset[str]]:
-    """The sets of a table's identifiers outright that any number of its rows can differ in, by
-    the descriptors: a free column of them, and the whole foreign key to a table that
-    holds any number of rows (``_open_table``), its columns stored and none of whose values the
-    table's own descriptors list (``_limited``). A foreign key that shares a column with one that
-    is none of these is none either, since the other's parents then bound it."""
-    restricted = _restricted(release, table)
-    found = [
-        frozenset({column}) for column in outright if _free(release, table, column, restricted)
-    ]
-    links = [r for r in release.joining(table) if r.fields.child_table == table]
+def _varied(release: Release, table: str, outright: Set[str]) -> set[str]:
+    """The identifiers outright (``naming_columns``) that any number of a table's rows can differ
+    in while they agree in every other column, by the descriptors: a stored column of a free
+    datatype (``FREE_DATATYPES``) none of whose values the table's own descriptors list
+    (``_limited``), which every relationship from the table that holds it takes to a free column
+    (``free_column``) of the parent that is in each set of columns the gate keeps unique there.
+
+    Then a row of the table gives any number more: each takes a new value of the column, and for
+    each such relationship a copy of the parent's row with that value, which no check of the gate
+    refuses, since the value is in no list, and no two copies agree in a unique set. A column that
+    one relationship leaves open and another binds (its parent's rows lie in one site by a record
+    filter, say) is none of these."""
     limited = _limited(release, table)
-
-    def varies(link: RelationshipDescriptor) -> bool:
-        described = [release.column(table, column) for column in link.fields.child_columns]
-        return (
-            limited.isdisjoint(link.fields.child_columns)
-            and all(one is not None and one.fields.derived is None for one in described)
-            and _open_table(release, link.fields.parent_table)
+    into: dict[str, list[tuple[str, str]]] = {}
+    for link in release.joining(table):
+        fields = link.fields
+        if fields.child_table == table:
+            for own, other in zip(fields.child_columns, fields.parent_columns, strict=True):
+                into.setdefault(own, []).append((fields.parent_table, other))
+    return {
+        column
+        for column in outright
+        if _free(release, table, column, limited)
+        and all(
+            free_column(release, parent, other)
+            and all(other in unique for unique in unique_columns(release, parent))
+            for parent, other in into.get(column, ())
         )
-
-    bound = {column for link in links if not varies(link) for column in link.fields.child_columns}
-    return found + [
-        frozenset(link.fields.child_columns)
-        for link in links
-        if bound.isdisjoint(link.fields.child_columns)
-    ]
+    }
 
 
 def names_units(release: Release, column: str) -> bool:

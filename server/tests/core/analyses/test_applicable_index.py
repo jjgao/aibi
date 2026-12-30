@@ -1604,7 +1604,7 @@ def test_each_descriptor_is_read_a_constant_number_of_times() -> None:
     200) or their requirements (2 to 12 each, 24 to 2,400 in all): one pass indexes them, and
     each pack with a requirement predicate (one here, whatever the registry's size) copies them
     once for its view. Under *k* the tables in no relationship with a category or a boolean are
-    read again, once, for what names units there (D484: 11.8 to 12.2 reads from 6 to 480 tables).
+    read again, once, for what names units there (D484: 11.8 to 12.1 reads from 6 to 960 tables).
     A scan per unit, analysis or requirement, or of a copy, grows with them."""
     small, large = _packs(2, 2), _packs(200, 12)
     reads = {
