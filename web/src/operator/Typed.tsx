@@ -47,7 +47,7 @@ export const WORDS = {
   needed: "Your evidence for it",
   copied: "A text copied from this page is not always the same text: what is shown as an escape is copied as plain characters. A text with such characters is best given at the command line.",
   seen: "Whoever asks for the draft sees it from the moment it is written, and every reader once the draft is published, with the name you unlocked this page with. They can see your evidence too.",
-  kept: "What you type is kept by this form alone, until you leave it. If this page locks, it is gone: that is after ten minutes without a key, a click, the wheel or a touch.",
+  kept: "What you type is kept by this form alone, until you leave it. If this page locks, it is gone: that is after ten minutes without a key, a click, the wheel, a touch or a change in a field.",
   show: "Show what this would change",
   back: "Change what you typed",
   made: "What you typed is in the draft, so the form is empty. Go back to the descriptor to go on.",

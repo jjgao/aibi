@@ -204,6 +204,8 @@ describe("what the confirmation of a typed text shows", () => {
       ["somebody's over an import's", { held: { value: "x", entry: curated({ inferred }) } }, "Seen", ["name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "import-typed", "search-reads"]],
       ["somebody's own", { held: { value: "x", entry: curated({ evidence: undefined }) } }, null, ["name-replaced", "typed-seen", "import-keeps", "search-reads"]],
     ];
+    // What the edit does to its field, told apart from the others'.
+    expect(wordsOf(await prepared(await shownWith(), "Pear"), "edit")).toEqual(["sets-field"]);
     const saidOf = ["name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-replaces", "import-label", "search-reads", "search-loses"];
     for (const kind of ["dataset", "table", "column"]) {
       for (const pointer of ["/label", "/definition"] as const) {
@@ -363,10 +365,15 @@ describe("the form", () => {
     expect([asks(shown), fields(shown)[0]?.value]).toEqual([true, "Pear"]);
     await pressed(shown, WORDS.leave);
     expect([asks(shown), fields(shown).length, holds(), holding(shown.container, "Pear")]).toEqual([false, 0, false, 0]);
-    // A field emptied again holds nothing to lose.
+    // Evidence alone is a text to lose too; a field emptied again holds none.
     for (const words of ["What the draft holds", "Open trees", LABEL]) {
       await pressed(shown, words);
     }
+    type(shown, 1, "Seen");
+    await pressed(shown, "All datasets");
+    expect([asks(shown), fields(shown)[1]?.value, holds()]).toEqual([true, "Seen", true]);
+    await pressed(shown, WORDS.stay);
+    type(shown, 1, "");
     type(shown, 0, "Plum");
     type(shown, 0, "");
     await pressed(shown, "All datasets");

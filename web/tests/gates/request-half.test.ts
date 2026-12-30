@@ -226,7 +226,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     // The operator screens' seam's (D462, D465, D467, D480, D481, D483): its ten reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of and which are offered, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
     expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readText", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(66);
+    expect(inputs).toBe(83);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",
       "createCurator(#0)",

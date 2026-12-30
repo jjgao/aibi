@@ -261,6 +261,14 @@ STATED_OVER: Mapping[str, Mapping[Sourced, Held]] = {
         "a third": ("third", "proposed"),
         "none": None,
     },
+    # A source that comes to give the very text that was typed gives another value than the last
+    # import's, so the text stands on and the name goes.
+    "import-typed": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "proposed"),
+        "a third": ("third", "proposed"),
+        "none": None,
+    },
 }
 """What stands after a re-import of a field to which an import gave one value and an operator
 another, confirmed or removed since: by hand from the same sentences."""
@@ -555,18 +563,20 @@ def test_a_re_import_does_to_a_typed_text_what_the_page_says_of_it(
 
 
 @pytest.mark.parametrize("gives", ["the import's", "the stated", "a third", "none"])
-@pytest.mark.parametrize("op", ["confirm", "remove"])
+@pytest.mark.parametrize("op", ["confirm", "remove", "set"])
 def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
     world: World, op: str, gives: Sourced
 ) -> None:
-    """An import gave one value, an operator stated another, and it is confirmed or removed."""
+    """An import gave one value, an operator stated another, and it is confirmed or removed,
+    or left as it was typed (D483)."""
     cells = _cells(op, "imported")
     first = {cell: another for cell, (_, _, another) in VALUES.items()}
     world.publish("orchard", files(24), registry=registry(first), pack="giving")
     curate(world, registry(first), _stating(cells))
-    curate(world, registry(first), _editing(op, cells))
+    if op != "set":
+        curate(world, registry(first), _editing(op, cells))
     for cell in cells:
-        asked = (VALUES[cell][1], "asserted") if op == "confirm" else (MISSING, None)
+        asked = (MISSING, None) if op == "remove" else (VALUES[cell][1], "asserted")
         assert holds(world, *cell) == asked, cell
     given = {
         "the import's": first,
@@ -577,7 +587,7 @@ def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
     }[gives]
     rows = 25 if gives == "the import's" else 24
     # A smaller count than the import's, and none, are asked for before they are published (D472).
-    lower = gives == "none" or (op, gives) == ("remove", "the stated")
+    lower = gives == "none" or (op != "confirm" and gives == "the stated")
     up = GivesUp(disclosure=True) if lower else None
     reimport(world, given, rows, up)
     held = 0
@@ -594,7 +604,7 @@ def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
             assert value == (VALUES[cell][1] if whose == "stated" else THIRD[cell]), (*cell, word)
             assert status == as_what, (*cell, word)
         held += 1
-    assert held > (20 if op == "confirm" else 10)
+    assert held > {"confirm": 20, "remove": 10, "set": 2}[op]
 
 
 def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world: World) -> None:
