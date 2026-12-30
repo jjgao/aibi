@@ -183,10 +183,10 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
         ((_set("assumed", OPERATOR),), (_remove("assumed"),)),
         ("published", _reads("no", "UNKNOWN", "no")),
     ),
-    "L2 L1, the codes asserted again: they are kept (D241(b))": (
+    "L2 L1, the codes asserted again: both are asked for": (
         *L1,
         ((_set("assumed", OPERATOR),), (_set("missing_codes", BOTH),)),
-        ("published", _reads("no", "UNKNOWN", "UNKNOWN")),
+        (("asked", {"assumed", "missing_codes"}), "published", _reads("no", "UNKNOWN", "no")),
     ),
     "L1, re-tokened on the stored release: its spellings are codes there": (
         *L1,
@@ -237,7 +237,7 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
     "P3, moved into the operator's codes by hand": (
         *P3,
         ((_set("missing_codes", ONE),), (_set("missing_codes", BOTH), _set("assumed", OPERATOR))),
-        ("published", _reads("no", "UNKNOWN", "UNKNOWN")),
+        (("asked", {"missing_codes"}), "published", _reads("no", "plain", "UNKNOWN")),
     ),
     "the operator's codes, which the importer moves into its tokens (D241(b))": (
         replace(OPEN, assumed=None, missing_codes=ONE),

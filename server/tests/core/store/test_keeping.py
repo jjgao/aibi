@@ -1,174 +1,359 @@
-"""What ends of what is set where a table's rows would be counted that the importer's own reading
-makes a coverage's (``store.keeping``, SPEC D482), beside what is the operator's own there:
-that accounts for nothing, and does not hide what does. The rest is held through the server
-(``tests/core/operator/test_keep_hiding*.py``).
+"""What is asked for of what an operator set (``store.keeping``, SPEC D482): whatever is moved, on
+every field that the models have, and nothing else; and what a kept one comes to.
 
-Mutants: the coverage left out of what makes a table no unit; its relationship out of what it is
-about; what nothing accounts for shown in silence; an operator's derived columns left out of what
-names rows; asked again of what is derived from an identifier since before; that a parent, its
-columns, a relationship or a coverage tell whether a column does."""
+**The domain** of ``test_what_is_moved``: each field of the models of each kind, whatever its type,
+an extension's member and a field that no model has, by what the operator did (``DID``), by what
+the importer inferred there before, and by what it infers now. **The oracle** is the rule in a
+line: the inference is another, and what is set is not what is inferred now; only the fields that
+``curated.ALIKE`` lists, the ``withhold_under_k`` of a table and the dataset are left out.
+
+Mutants: any field, or a kind, left out; a removal, or a value that is not over an inference; what
+agrees asked for; an inference that is gone, or new, taken for the same; a kept inference not
+recorded, or that of another field."""
+
+import itertools
+from collections.abc import Iterator
+from typing import Any
 
 import pytest
-from tests.core.store.test_carry import asserted, column, described, release, table
+from pydantic import TypeAdapter
+from tests.core.store.test_carry import (
+    AT,
+    IMPORTER,
+    OPERATOR,
+    asserted,
+    column,
+    coverage,
+    described,
+    release,
+    table,
+)
 
-from aibi.core.engine.data import PRESENT
-from aibi.core.schema.descriptors import Descriptor
-from aibi.core.store.build import Built
-from aibi.core.store.keeping import Settings
-from aibi.core.store.manifest import Manifest
-from aibi.core.store.tables import ColumnReport
+from aibi.core.schema.descriptors import (
+    ColumnFields,
+    CoverageFields,
+    Descriptor,
+    EndpointFields,
+    RelationshipFields,
+    TableFields,
+)
+from aibi.core.schema.refusals import Refusal
+from aibi.core.store.carry import carry_forward
+from aibi.core.store.curated import ALIKE, followed
+from aibi.core.store.keeping import Settings, read_digest
+from aibi.core.store.manifest import Manifest, SourceEntry
 from aibi.core.store.tombstones import Tombstone
 
-LISTED = {
-    "relationship": "rel:c.p_id",
-    "parents": {"table": "listed", "parent_columns": {"id": "p_id"}},
+MODELS: dict[str, tuple[str, type[Any]]] = {
+    "table": ("p", TableFields),
+    "column": ("p.age", ColumnFields),
+    "relationship": ("rel:c.p_id", RelationshipFields),
+    "coverage": ("cov:c.p_id", CoverageFields),
+    "endpoint": ("ep:os", EndpointFields),
 }
-AGE, EMPTY = (
-    asserted(column("p.age", "date"), "/fields/datatype", "number"),
-    ColumnReport({}, {}, ()),
-)
-"""Something that is moved, on a column without a cell: it accounts for nothing."""
+OF = [
+    *(
+        (kind, f"/fields/{name}")
+        for kind, (_, model) in MODELS.items()
+        for name in model.model_fields
+        if name != "withhold_under_k"
+    ),
+    *((kind, at) for kind in MODELS for at in ("/extensions/x/y", "/fields/new", "/definition")),
+]
+DID = ("set", "removed", "nothing")
+LINKED = {"table": "listed", "parent_columns": {"id": "p_id"}}
+VALUES: dict[str, list[Any]] = {
+    "table.grain": ["One.", "Two.", "Three."],
+    "table.role": ["entity", "event", "link"],
+    "table.primary_key": [["id"], ["age"], ["age", "id"]],
+    "table.maps_to": [{"concept": f"x:{each}"} for each in "abc"],
+    "table.time_origin": ["x:a", "x:b", "x:c"],
+    "table.source": [{"kind": "file", "name": n, "original_name": f"{n}.csv"} for n in "abc"],
+    "column.datatype": ["integer", "string", "category"],
+    "column.units": ["d", "a", "1"],
+    "column.range": [{"min": 0, "max": each} for each in (1, 2, 3)],
+    "column.permissible_values": [{"values": [{"value": each}]} for each in "abc"],
+    "column.missing_codes": [{"NA": "UNKNOWN"}, {"NA": "NOT_APPLICABLE"}, {"-": "UNKNOWN"}],
+    "column.identifier": [True, False, True],
+    "column.concepts": [
+        [{"system": "S", "code": each, "label": "L", "relation": "exact"}] for each in "abc"
+    ],
+    "column.maps_to": [{"concept": f"x:{each}"} for each in "abc"],
+    "column.derived": [{"op": "value_map", "input": "id", "map": {"a": each}} for each in "abc"],
+    "column.list_syntax": [{"format": "delimited", "delimiter": each} for each in ";|/"],
+    "column.completeness": ["complete", "partial", "unknown"],
+    "column.source": [{"original_name": each} for each in "abc"],
+    "column.absent": [["a"], ["b"], ["c"]],
+    "column.assumed": [{"value": "x", "tokens": [each]} for each in "abc"],
+    "relationship.child_table": ["c", "p", "q"],
+    "relationship.child_columns": [["p_id"], ["id"], ["other"]],
+    "relationship.parent_table": ["p", "c", "q"],
+    "relationship.parent_columns": [["id"], ["age"], ["other"]],
+    "relationship.cardinality": ["many-to-one", "one-to-one", "many-to-one"],
+    "relationship.role": ["a", "b", "c"],
+    "coverage.relationship": ["rel:c.p_id", "rel:c.id", "rel:p.id"],
+    "coverage.parents": ["all", LINKED, {**LINKED, "table": "other"}],
+    "coverage.record_filter": [{"kind": [each]} for each in "abc"],
+    "coverage.parent_scope": [
+        {"kind": "value", "column": "p.age", "op": ">", "value": each} for each in (1, 2, 3)
+    ],
+    "endpoint.table": ["p", "c", "q"],
+    "endpoint.time_column": ["age", "id", "other"],
+    "endpoint.status_column": ["age", "id", "other"],
+    "endpoint.event_coding": [{"event": [each], "censored": ["0"]} for each in "abc"],
+    "endpoint.time_origin": ["x:a", "x:b", "x:c"],
+    "endpoint.entry": ["at_origin", {"column": "age"}, {"column": "id"}],
+    "endpoint.maps_to": [{"concept": f"x:{each}"} for each in "abc"],
+}
+"""Three values of each field that a model has: a field that is new fails until it is here."""
+ENDPOINT = described("endpoint", "ep:os", {"table": "p", "time_column": "age"})
+RELEASE = release(coverage("rel:c.p_id"), ENDPOINT)
 
 
-def _links(name: str, parent: str = "id") -> Descriptor:
-    fields = {"child_table": "p", "child_columns": [name], "parent_table": "q"}
-    fields |= {"parent_columns": [parent], "cardinality": "many-to-one"}
-    return described("relationship", f"rel:p.{name}", fields)
+def _with(item: Descriptor, at: str, value: Any, entry: dict[str, Any] | None) -> Descriptor:
+    """The descriptor with a value at a field, and nothing else that its model wants with it."""
+    [_, member, name, *rest] = [*at.split("/"), ""]
+    curation = {each: one for each, one in item.curation.items() if each != at}
+    if entry is not None:
+        given = {"status": "asserted", "at": AT, **entry}
+        by = OPERATOR if given["status"] == "asserted" else IMPORTER
+        curation[at] = type(item.curation["/label"]).model_validate({"by": by, **given})
+    said: dict[str, Any] = {"curation": curation}
+    model = MODELS[item.kind][1]
+    field = model.model_fields.get(name) if member == "fields" else None
+    if field is not None and (value is not None or not field.is_required()):
+        typed = TypeAdapter(field.annotation).validate_python(value)
+        said["fields"] = item.fields.model_copy(update={name: typed})
+    elif member == "extensions":
+        said["extensions"] = {} if value is None else {name: {rest[0]: value}}
+    elif member != "fields":
+        said[member] = value
+    return item.model_copy(update=said)
 
 
-@pytest.mark.parametrize("removed", ["cov:c.p_id", "rel:c.p_id"])
-@pytest.mark.parametrize("moved", [True, False])
-def test_what_makes_a_table_no_unit_is_asked_for_beside_what_does_not(
-    removed: str, moved: bool
-) -> None:
-    listed = table("listed", ["p_id"])
-    imported = release(
-        listed,
-        column("listed.p_id"),
-        column("listed.more"),
-        described("coverage", "cov:c.p_id", LISTED),
+def _cases(kind: str) -> Iterator[tuple[str, str, Any, Any, Any]]:
+    for of, at in OF:
+        if of != kind:
+            continue
+        values = VALUES.get(f"{kind}.{at.removeprefix('/fields/')}", ["a", "b", "c"])
+        says = (None, *values[:2])
+        for did, before, now in itertools.product(DID, says, says):
+            if did == "removed" and before is None:
+                continue  # Nothing was there to remove.
+            if did == "set" and at == "/fields/new":
+                continue  # A field that no model has holds no value.
+            for value in values if did == "set" else (None,):
+                yield at, did, before, now, value
+
+
+@pytest.mark.parametrize("kind", MODELS)
+def test_what_is_moved(kind: str) -> None:
+    identifier, _ = MODELS[kind]
+    seen: set[bool] = set()
+    for at, did, before, now, value in _cases(kind):
+        [item] = [each for each in RELEASE if each.id == identifier]
+        held = {} if before is None else {"inferred": before}
+        was = _with(item, at, value, held if did == "set" else None)
+        says = _with(
+            item, at, now, None if now is None else {"inferred": now, "status": "proposed"}
+        )
+        tombstones = [Tombstone(identifier, at, before, 1)] if did == "removed" else []
+        rest = [each for each in RELEASE if each.id != identifier]
+        settings = Settings([was, *rest], tombstones, [says, *rest])
+        # Of a removal there is nothing to ask where nothing is inferred: the field stays out.
+        moved = did != "nothing" and at not in ALIKE[kind] and before != now
+        moved &= now is not None if did == "removed" else value != now
+        if at == "/fields/source" and did == "set":
+            # What they left as it was follows the file.
+            moved &= before is None or now is None or followed(at, value, before, now) != now
+        place = identifier if kind == "relationship" else identifier + at
+        assert settings.moved == ({place} if moved else set()), (at, did, before, now, value)
+        assert settings.ends == settings.moved
+        seen.add(moved)
+    assert seen == {True, False}
+
+
+def test_every_kind_is_in_the_domain() -> None:
+    assert MODELS.keys() == ALIKE.keys()
+
+
+OTHER = {"rel:c.p_id": "q", "cov:c.p_id": "rel:c.id", "ep:os": "c"}
+"""Another value of the first field of each."""
+
+
+@pytest.mark.parametrize("identifier", ["rel:c.p_id", "cov:c.p_id", "ep:os"])
+@pytest.mark.parametrize("did", ["set", "removed", "own"])
+def test_what_the_importer_proposes_or_no_more_is_moved_whole(identifier: str, did: str) -> None:
+    [item] = [each for each in RELEASE if each.id == identifier]
+    rest = [each for each in RELEASE if each.id != identifier]
+    inferred = {at: entry.inferred for at, entry in item.curation.items()}
+    first = next(each for each in item.curation if each != "/label")
+    if did == "set":
+        was = asserted(item, first)
+        assert Settings([was, *rest], [], [*rest, item]).moved == set()
+        assert Settings([was, *rest], [], rest).moved == {identifier}
+        return
+    if did == "own":
+        for each in (True, False):
+            own = _with(item, first, OTHER[identifier], {}) if each else item
+            entries = {at: e.model_copy() for at, e in own.curation.items()}
+            for entry in entries.values():
+                entry.model_fields_set.discard("inferred")
+            own = own.model_copy(update={"curation": entries})
+            moved = Settings([own, *rest], [], [*rest, item]).moved
+            assert moved == {*([identifier] if each else [])}
+            assert Settings([own, *rest], [], rest).moved == set(), "it is the operator's own"
+        return
+    for other, moved in (({}, False), ({first: "another"}, True), ({"/label": "x"}, False)):
+        tombstone = Tombstone(identifier, "", {**inferred, **other}, 1)
+        settings = Settings(rest, [tombstone], [*rest, item])
+        assert settings.moved == ({identifier} if moved else set())
+        assert Settings(rest, [tombstone], rest).moved == set()
+    less = {at: value for at, value in inferred.items() if at != first}
+    tombstone = Tombstone(identifier, "", less, 1)
+    assert Settings(rest, [tombstone], [*rest, item]).moved == {identifier}, "a field came new"
+
+
+def _kept(
+    before: list[Descriptor], tombstones: list[Tombstone], imported: list[Descriptor], *at: str
+) -> tuple[dict[str, Any], tuple[Tombstone, ...]]:
+    """What a re-import has that keeps ``at``: held to ask nothing again of the same inference,
+    and once more where the importer infers what it did before."""
+    keeps = {each.partition("/")[0]: ["/" + each.partition("/")[2]] for each in at if "/" in each}
+    keeps |= {each: ["all"] for each in at if "/" not in each}
+    settings = Settings(before, tombstones, imported, keeps=keeps)
+    assert settings.moved == settings.kept == {*at}
+    carried = carry_forward(*settings.over(before, tombstones), imported, settings.ends)
+    assert not settings.lost(carried.descriptors, carried.tombstones)
+    again = Settings(carried.descriptors, carried.tombstones, imported)
+    assert again.moved == set(), "asked of the same inference again"
+    twice = carry_forward(*again.over(carried.descriptors, carried.tombstones), imported)
+    assert (twice.descriptors, twice.tombstones, twice.changes) == (
+        carried.descriptors,
+        carried.tombstones,
+        (),
     )
-    own = asserted(listed, "/fields/primary_key", ["p_id", "more"])
-    built = [
-        own if each.id == "listed" else AGE if each.id == "p.age" else each
-        for each in imported
-        if each.id not in (removed, "cov:c.p_id")
-    ]
-    [gone] = [each for each in imported if each.id == removed]
-    inferred = {pointer: entry.inferred for pointer, entry in gone.curation.items()}
-    if moved:
-        field = "/fields/parents" if removed.startswith("cov") else "/fields/cardinality"
-        inferred[field] = "another"
-    tombstone = Tombstone(removed, "", inferred, 1)
-    settings = Settings(built, [tombstone], imported)
-    report = ColumnReport({PRESENT: 3}, {}, ())
-    reports = {"listed": {"p_id": report, "more": report}, "p": {"age": EMPTY}}
-    manifest = Manifest.model_construct()
-    assert settings.shows(Built(manifest, reports, frozenset(), tuple(built)), [tombstone]) is moved
-    assert [*settings.ends] == ([removed] if moved else [])
+    return {each.id: each for each in carried.descriptors}, carried.tombstones
 
 
-def test_where_nothing_set_accounts_for_what_is_shown_all_that_is_moved_ends() -> None:
-    """The gate dropped the relationship that hides ``c.p_id``, say, for a reason nobody foresaw. A
-    relationship ends whole."""
-    link = _links("q_id")
-    linked = [link, column("p.q_id"), table("q", ["id"]), column("q.id"), column("q.name")]
-    imported = linked + [
-        column(each.id, "integer") if each.id in ("c.p_id", "p.age") else each for each in release()
-    ]
-    built = [
-        asserted(column("p.age", "date"), "/fields/datatype", "number")
-        if each.id == "p.age"
-        else each
-        for each in imported
-        if each.id != "rel:c.p_id"
-    ]
-    held = asserted(_links("q_id", "code"), "/fields/parent_columns", ["name"])
-    built = [held if each is link else each for each in built]
-    settings = Settings(built, [], imported)
-    reports = {
-        "p": {"age": EMPTY},
-        "c": {"p_id": ColumnReport({PRESENT: 3}, {}, ())},
-    }
-    assert settings.shows(Built(Manifest.model_construct(), reports, frozenset(), tuple(built)), [])
-    assert {*settings.ends} == {"p.age/fields/datatype", "rel:p.q_id"}
+def test_a_kept_value_holds_the_new_inference() -> None:
+    now = release(age="string")
+    was = release(age="integer")
+    held = [asserted(each, "/fields/datatype") if each.id == "p.age" else each for each in was]
+    found, _ = _kept(held, [], now, "p.age/fields/datatype")
+    entry = found["p.age"].curation["/fields/datatype"]
+    assert (found["p.age"].fields.datatype, entry.status) == ("integer", "asserted")
+    assert entry.inferred == "string"
+    assert Settings([*found.values()], [], was).moved == set(), "it is what is inferred again"
+    assert Settings([*found.values()], [], release(age="date")).moved == {"p.age/fields/datatype"}
 
 
-def test_what_is_derived_from_a_column_that_names_rows_is_asked_for() -> None:
-    """The importer's key is of two columns now, so that a value of either tells rows apart, and of
-    what an operator derived from one of them (D484). They kept another key, of which it says
-    nothing."""
-    parts = [column("c.site"), column("c.kind")]
-    keyed = [table("c", ["site", "kind"], role="event")]
-    imported = [each for each in release(*parts) if each.id != "c"] + keyed
-    derived = {"op": "value_map", "input": "kind", "map": {"a": "b"}}
-    group = asserted(
-        described("column", "c.group", {"datatype": "category"}, inferred=False),
-        "/fields/derived",
-        derived,
+def test_a_value_that_is_kept_over_nothing_is_the_operator_s_own() -> None:
+    [age] = [each for each in release() if each.id == "p.age"]
+    rest = [each for each in release() if each.id != "p.age"]
+    now = [*rest, described("column", "p.age", {})]
+    found, _ = _kept([*rest, asserted(age, "/fields/datatype")], [], now, "p.age/fields/datatype")
+    entry = found["p.age"].curation["/fields/datatype"]
+    assert found["p.age"].fields.datatype == "integer"
+    assert "inferred" not in entry.model_fields_set
+    assert Settings([*found.values()], [], release(age="date")).moved == {"p.age/fields/datatype"}
+
+
+def test_a_kept_removal_holds_the_new_inference() -> None:
+    was = [described("column", "p.age", {}), *(e for e in release() if e.id != "p.age")]
+    tombstone = Tombstone("p.age", "/fields/datatype", "integer", 1)
+    found, [stands] = _kept(was, [tombstone], release(age="string"), "p.age/fields/datatype")
+    assert found["p.age"].fields.datatype is None
+    assert stands.inferred == "string"
+
+
+def test_a_relationship_is_kept_whole() -> None:
+    """With what the importer says of it now where it says anything, and without what is new: a
+    field that they did not have there is none that they kept."""
+    was = release()
+    [link] = [each for each in was if each.id == "rel:c.p_id"]
+    rest = [each for each in was if each.id != "rel:c.p_id"]
+    other = described(
+        "relationship",
+        link.id,
+        {**link.fields.model_dump(exclude_unset=True), "cardinality": "one-to-one"},
     )
-    kept = asserted(table("c", ["site"], role="event"), "/fields/primary_key", ["id"])
-    built = [*(kept if each.id == "c" else each for each in imported), group]
-    report = ColumnReport({PRESENT: 3}, {}, ())
-    reports = {"c": {"site": report, "kind": report, "group": report}}
-    settings = Settings(built, [], imported)
-    assert settings.shows(Built(Manifest.model_construct(), reports, frozenset(), tuple(built)), [])
-    assert [*settings.ends] == ["c/fields/primary_key"]
+    other = _with(other, "/definition", "x", {"status": "proposed", "inferred": "x"})
+    held = asserted(link, "/fields/cardinality")
+    found, [tombstone] = _kept([*rest, held], [], [*rest, other], link.id)
+    assert found[link.id].fields.model_dump() == link.fields.model_dump()
+    assert found[link.id].curation["/fields/cardinality"].inferred == "one-to-one"
+    assert (tombstone.key, tombstone.inferred) == ((link.id, "/definition"), "x")
+    found, _ = _kept([*rest, held], [], rest, link.id)
+    assert found[link.id].fields == link.fields
+    assert all("inferred" not in e.model_fields_set for e in found[link.id].curation.values())
+    removed = Tombstone(link.id, "", {"/fields/cardinality": "many-to-one"}, 1)
+    found, [stands] = _kept(rest, [removed], [*rest, other], link.id)
+    assert link.id not in found
+    assert isinstance(stands.inferred, dict)
+    assert stands.inferred["/fields/cardinality"] == "one-to-one"
 
 
-@pytest.mark.parametrize("says", ["p.id/fields/datatype", "rel:p.id", "cov:p.q_id"])
-@pytest.mark.parametrize("moved", [True, False])
-def test_what_makes_a_part_of_a_key_name_rows_is_asked_for_beside_what_does_not(
-    says: str, moved: bool
-) -> None:
-    """``c`` is keyed by its parent and a kind. A kind names rows where only some parents can be
-    (D484): the parent's column, a relationship of the parent or a coverage of one says so. An
-    operator said otherwise, or removed what does. The role that they gave ``c`` has no part."""
-    covered = {"relationship": "rel:p.q_id", "parents": "all", "record_filter": {"id": ["a"]}}
-    said = {
-        "p.id": column("p.id", "boolean"),
-        "rel:p.id": _links("id"),
-        "cov:p.q_id": described("coverage", "cov:p.q_id", covered),
-    }
-    name, _, field = says.partition("/")
-    child = table("c", ["p_id", "kind"], role="event")
-    given = [child if each.id == "c" else each for each in release(column("c.kind", "category"))]
-    given += [table("q", ["id"]), column("q.id"), column("p.q_id"), _links("q_id")]
-    imported = [each for each in given if each.id != name] + [said[name]]
-    built = [
-        asserted(each, "/fields/role", "entity")
-        if each.id == "c"
-        else asserted(column(name, "date" if moved else "boolean"), "/" + field, "string")
-        if each.id == name
-        else each
-        for each in given
-    ]
-    tombstones: list[Tombstone] = []
-    if not field:
-        held = {pointer: entry.inferred for pointer, entry in said[name].curation.items()}
-        if moved:
-            held["/fields/cardinality" if name == "rel:p.id" else "/fields/parents"] = "another"
-        tombstones = [Tombstone(name, "", held, 1)]
-    report = ColumnReport({PRESENT: 3}, {}, ())
-    reports = {"c": {"p_id": report, "kind": report}}
-    settings = Settings(built, tombstones, imported)
-    made = Built(Manifest.model_construct(), reports, frozenset(), tuple(built))
-    assert settings.shows(made, tombstones) is moved
-    assert [*settings.ends] == ([says] if moved else [])
+def test_what_is_kept_of_a_source_follows_the_file() -> None:
+    def of(name: str = "Age", says: str = "x") -> list[Descriptor]:
+        source = {"original_name": name, "metadata": {"m": says}}
+        own = described("column", "p.age", {"datatype": "integer", "source": source})
+        return [own if each.id == "p.age" else each for each in release()]
+
+    mine = {"original_name": "Years", "metadata": {"m": "x"}}
+    held = [asserted(e, "/fields/source", mine) if e.id == "p.age" else e for e in of()]
+    assert Settings(held, [], of(says="y")).moved == set(), "they did not say another there"
+    found, _ = _kept(held, [], of("AGE", "y"), "p.age/fields/source")
+    source = found["p.age"].fields.source
+    assert (source.original_name, source.metadata) == ("Years", {"m": "y"})
 
 
-@pytest.mark.parametrize("before", [True, False])
-def test_what_was_derived_from_an_identifier_is_not_asked_for_again(before: bool) -> None:
-    """Only once the column that it is derived from is an identifier, and was none."""
-    derived = {"op": "value_map", "input": "kind", "map": {"a": "b"}}
-    group = described("column", "c.group", {"datatype": "category"}, inferred=False)
-    own = asserted(group, "/fields/derived", derived)
-    kept = [column("c.kind", identifier=True), own]
-    was = release(*(kept if before else [column("c.kind"), own]))
-    imported, built = release(column("c.kind", identifier=True)), release(*kept)
-    report = ColumnReport({PRESENT: 3}, {}, ())
-    reports = {"c": {"kind": report, "group": report}}
-    settings = Settings(was, [], imported)
-    made = Built(Manifest.model_construct(), reports, frozenset(), tuple(built))
-    assert settings.shows(made, []) is not before
-    assert [*settings.ends] == ([] if before else ["c.group"])
+def test_what_the_importer_owns_is_not_kept() -> None:
+    held = [asserted(e, "/fields/primary_key", ["age"]) if e.id == "p" else e for e in release()]
+    imported = [table("p", ["id", "age"]) if e.id == "p" else e for e in release()]
+    at = "p/fields/primary_key"
+    keeps = {"p": ["/fields/primary_key"]}
+    assert Settings(held, [], imported, keeps=keeps).ends == set()
+    settings = Settings(held, [], imported, [at], keeps)
+    assert (settings.moved, settings.ends) == ({at}, {at})
+    assert not settings.open(settings.set[at])
+
+
+def test_what_is_refused_is_not_kept() -> None:
+    held = [asserted(e, "/fields/datatype") if e.id == "p.age" else e for e in release()]
+    at = "p.age/fields/datatype"
+    settings = Settings(held, [], release(age="string"), keeps={"p.age": ["all"]})
+    assert settings.ends == set()
+    refusal = Refusal(code="INVALID_VALUE", path="/descriptors/" + at, message=[])
+    assert settings.blamed([refusal])
+    assert settings.ends == {at}
+    assert not settings.open(settings.set[at])
+    assert not settings.blamed([refusal]), "it ends once"
+
+
+def test_a_refusal_is_laid_at_what_differs_from_the_importer_s() -> None:
+    """Of a refusal at a field that nothing is set at, first what the importer reads otherwise can
+    be at fault, and what it agrees with only where there is nothing else."""
+    [age] = [each for each in release() if each.id == "p.age"]
+    both = asserted(asserted(age, "/fields/datatype"), "/fields/units", "year")
+    path = "/descriptors/p.age/fields/range"
+    refusal = Refusal(code="INVALID_VALUE", path=path, message=[])
+    settings = Settings([both], [], [age])
+    assert settings.moved == set()
+    assert settings.blamed([refusal])
+    assert settings.ends == {"p.age/fields/units"}
+    assert settings.blamed([refusal])
+    assert settings.ends == {"p.age/fields/units", "p.age/fields/datatype"}
+
+
+def test_the_digest_of_a_source_is_of_its_bytes_and_of_who_read_it() -> None:
+    def digest(content: str = "0", by: str = "importer:core.csv@1", name: str = "p") -> str:
+        sources = (SourceEntry(name=name, kind="text", hash=content * 64),)
+        item = column("p.age")
+        entries = {at: each.model_copy(update={"by": by}) for at, each in item.curation.items()}
+        built = Manifest.model_construct(sources=sources)
+        return read_digest(built, [item.model_copy(update={"curation": entries})])
+
+    assert digest() == digest()
+    assert digest().startswith("sha256:")
+    assert len({digest(), digest("1"), digest(by="importer:core.csv@2"), digest(name="q")}) == 4

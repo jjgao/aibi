@@ -1,6 +1,6 @@
 """A re-import that asks for what is set and would end (SPEC D482), answered as an operator does."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from aibi.core.importers.errors import ImportRefused
@@ -25,7 +25,32 @@ def fields(refusal: Refusal) -> set[str]:
 
 def ends(refusal: Refusal) -> list[str]:
     """What the refusal names for ``gives_up.settings``: the fields that end, or ``all``."""
-    return [each.data for each in refusal.alternatives or [] if isinstance(each, DataSegment)]
+    return ending(refusal.model_dump(mode="json"))
+
+
+def ending(refusal: Mapping[str, Any]) -> list[str]:
+    """``ends`` of a refusal as the wire has it."""
+    return answers(refusal)["gives_up.settings"]
+
+
+def answers(refusal: Mapping[str, Any]) -> dict[str, list[str]]:
+    """What a refusal's ``alternatives`` name for each member of the request."""
+    found: dict[str, list[str]] = {}
+    for each in refusal["alternatives"]:
+        if "text" in each:
+            found[each["text"]] = []
+        else:
+            found[[*found][-1]].append(each["data"])
+    return found
+
+
+def keeping(refusals: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The members of a request that keeps all that ``refusals`` say can be kept."""
+    asked = {each["path"].removeprefix("/descriptors/"): answers(each) for each in refusals}
+    keeps = {at: each["keeps"] for at, each in asked.items() if "keeps" in each}
+    reads = {one for each in asked.values() for one in each.get("read", ())}
+    assert len(reads) <= 1, "one source"
+    return {"keeps": keeps, "read": reads.pop()} if keeps else {}
 
 
 def given_up(

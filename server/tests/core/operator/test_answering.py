@@ -9,7 +9,7 @@ two, or hold what a shell or the parser would read. Those of ``aibi`` are in ``t
 
 Mutants: any one option left out; a value after its option as a word of its own; the source before
 the options, or without ``--``; an id that was refused as not asked for kept, or one that was not
-dropped."""
+dropped; what can be kept given up, or not, in either command (D482)."""
 
 import argparse
 import subprocess
@@ -21,7 +21,7 @@ from aibi.core.operator import cli
 from aibi.core.schema.output import data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
 
-RELEASE = "sha256:" + "0" * 64
+RELEASE, READ = "sha256:" + "0" * 64, "sha256:" + "1" * 64
 ODD = ("plain", "-dash", "--json", "--", "-", "a b", "a=b", "=", "it's; $(x) \\", "")
 UNSAFE = ("a\u202eb", "a\x9bb", "a\nb")
 """What a terminal would not show as it is."""
@@ -47,7 +47,13 @@ def _options() -> list[argparse.Action]:
 
 
 OPTIONS = {each.dest: each for each in _options()}
-IDS = {"gives_up": "gives_up/tables", "same": "same", "gives_up_settings": "gives_up/settings"}
+IDS = {
+    "gives_up": "gives_up/tables",
+    "same": "same",
+    "gives_up_settings": "gives_up/settings",
+    "keeps": "keeps",
+}
+BY_ID = ("gives_up_settings", "keeps")
 """The options that name ids, with their members of the request."""
 
 
@@ -55,7 +61,7 @@ def test_the_options_are_those_that_are_known_here() -> None:
     """One that is added is given a value here by what it is, and is in the command or fails."""
     assert {*OPTIONS} == {
         *("upload", "connection", "pack", "expected"),
-        *("gives_up", "gives_up_disclosure", "same", "gives_up_settings"),
+        *("gives_up", "gives_up_disclosure", "same", "gives_up_settings", "keeps", "read"),
     }
 
 
@@ -83,10 +89,22 @@ FIELDS = _asked(
 )
 
 
-def _printed(args: argparse.Namespace, *refusals: Refusal) -> dict[str, Any]:
-    """The command as a shell reads it, and then the parser."""
+MOVED = Refusal(
+    code=RefusalCode.CURATION_MOVED,
+    path="/descriptors/t.e",
+    message=[data(RELEASE)],
+    alternatives=[
+        *(text("keeps"), data("/fields/a"), data("/fields/b"), text("read"), data(READ)),
+        *(text("gives_up.settings"), data("/fields/a"), data("/fields/b"), data("/fields/c")),
+    ],
+)
+"""Two fields that can be kept, and one that cannot."""
+
+
+def _printed(args: argparse.Namespace, *refusals: Refusal, keeps: bool = False) -> dict[str, Any]:
+    """The command as a shell reads it, and then the parser: the one that keeps, or the last."""
     lines = cli._answering(args, refusals)  # pyright: ignore[reportPrivateUsage]
-    [line] = [each for each in lines if each.startswith("    aibi ")]
+    line = [each for each in lines if each.startswith("    aibi ")][0 if keeps else -1]
     read = subprocess.run(
         ["bash", "-c", f"printf '%s\\0' {line.strip()}"],
         capture_output=True,
@@ -119,6 +137,7 @@ def test_every_option_that_was_given_is_in_the_command(value: str) -> None:
             "expected": RELEASE,
             "same": [*(args.same or []), "t"],
             "gives_up_settings": [*(args.gives_up_settings or []), "t.c"],
+            "read": args.read if args.keeps else None,  # It is of what is kept alone.
         }
         assert _printed(args, SAME, LEFT) == expected, given
 
@@ -132,10 +151,38 @@ def test_the_fields_that_end_take_the_place_of_what_was_given_of_the_id() -> Non
         ]
 
 
+def test_there_is_a_command_that_keeps_what_can_be_and_one_that_gives_all_up() -> None:
+    """The first keeps, and gives up what cannot be only once that was tried: it may hold then.
+    Each has all that was given of other ids, and what is named of an id in the place of what was
+    given of it."""
+    for before in ({}, {"keeps": ["t.e/fields/z"]}, {"gives_up_settings": ["t.e"]}):
+        given = {"keeps": ["o"], "gives_up_settings": ["n"], "read": RELEASE}
+        for name in before:
+            given[name] = [*given[name], *before[name]]
+        first, last = (_printed(_args(given, "x"), MOVED, LEFT, keeps=k) for k in (True, False))
+        assert first["keeps"] == ["o", "t.e/fields/a", "t.e/fields/b"]
+        assert first["gives_up_settings"] == ["n"]
+        assert last["keeps"] == ["o"]
+        assert last["gives_up_settings"] == [
+            *("n", "t.e/fields/a", "t.e/fields/b", "t.e/fields/c", "t.c")
+        ]
+        for found in (first, last):
+            assert (found["read"], found["expected"]) == (READ, RELEASE)
+    for had in (["t.e"], ["t.e/fields/b", "t.e/fields/a"]):
+        for read in (READ, RELEASE):  # Of that source, or of another, of which nothing was kept.
+            found = _printed(_args({"keeps": had, "read": read}, "x"), MOVED, LEFT, keeps=True)
+            assert found["keeps"] == ["t.e/fields/a", "t.e/fields/b"]
+            assert found["gives_up_settings"] == (["t.e/fields/c", "t.c"] if read == READ else None)
+    found = _printed(_args({}, "x"), MOVED)
+    assert (found["keeps"], found["read"]) == (None, None)
+    lines = cli._answering(_args({}, "x"), [LEFT])  # pyright: ignore[reportPrivateUsage]
+    assert len(lines) == 2, "nothing can be kept"
+
+
 @pytest.mark.parametrize("name", IDS)
 def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
     """Of each option alone, and the others keep what they were given."""
-    at = "-b" if name == "gives_up_settings" else 1
+    at = "-b" if name in BY_ID else 1
     ids = {each: ["a", "-b", "c"] for each in IDS}
     refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/{at}")
     found = _printed(_args({**ids, "gives_up_disclosure": True}, "x"), SAME, refused)
@@ -172,7 +219,7 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
 def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
     """Where no command is printed, the ids to leave out are words that the terminal is given."""
     args = _args({name: ["a", value]}, value)
-    at = value if name == "gives_up_settings" else 1
+    at = value if name in BY_ID else 1
     refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/{at}")
     [_, line] = cli._answering(args, [SAME, refused])  # pyright: ignore[reportPrivateUsage]
     assert value not in line

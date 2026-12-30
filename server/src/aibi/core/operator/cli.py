@@ -35,7 +35,8 @@ so the server process stays the only writer of the store.
   its tables' sources had. ``aibi reimport`` sends what its flags give up of what keeps small counts
   hidden (``--gives-up TABLE``, ``--gives-up-disclosure``) and the ids that are of the same table or
   column still (``--same ID``) or on which what is set is left behind, or ends
-  (``--gives-up-settings ID``), both of the release that asked (``--expected``, D476, D482), and
+  (``--gives-up-settings ID``), or stays over what the importer infers now (``--keeps ID``, of the
+  source that asked, ``--read``), all of the release that asked (``--expected``, D476, D482), and
   ``aibi import`` whether it starts anew (``--after-withdrawal``): the server refuses what is lost
   and not named, and the CLI never tries again with a flag by itself.
 - **What other edits would change** (``--preview`` on the six commands that make them, D471) is
@@ -472,11 +473,25 @@ def _parser() -> _Parser:
                 "from being shown can be shown (gives_up.settings); once for each",
             )
             importing.add_argument(
+                "--keeps",
+                action="append",
+                metavar="ID[/FIELD]",
+                help="a field that the server asks about, or an id alone for all of it, whose "
+                "setting is applied to the new data over what the importer infers now, and is not "
+                "asked for while that is inferred (keeps); with --read; once for each",
+            )
+            importing.add_argument(
+                "--read",
+                metavar="DIGEST",
+                help="the digest (sha256:<hex>) that the refusal names of the source as it was "
+                "read: of another, what --keeps names is asked for again (read)",
+            )
+            importing.add_argument(
                 "--expected",
                 metavar="RELEASE",
                 help="the manifest (sha256:<hex>) of the latest release: refused if it is another "
-                "now. --same and --gives-up-settings need the one that they answer about, which "
-                "the server's refusal names",
+                "now. --same, --keeps and --gives-up-settings need the one that they answer "
+                "about, which the server's refusal names",
             )
     withdraw = commands.add_parser("withdraw", help="withdraw a release")
     withdraw.add_argument("dataset")
@@ -780,6 +795,10 @@ class _Run:
             tables = cast(list[str], self.args.gives_up or [])
             disclosure = cast(bool, self.args.gives_up_disclosure)
             settings = cast(list[str], self.args.gives_up_settings or [])
+            if keeps := cast(list[str], self.args.keeps or []):
+                options["keeps"] = _settled(keeps)
+            if self.args.read is not None:
+                options["read"] = cast(str, self.args.read)
             if tables or disclosure or settings:
                 options["gives_up"] = {
                     "tables": [*tables],
@@ -1473,8 +1492,8 @@ def _left_out(count: int) -> str:
 
 
 def _settled(settings: Sequence[str]) -> dict[str, JsonValue]:
-    """What ends of each id (``gives_up.settings``): the pointers after it, or, of an id alone, all
-    that is set on it."""
+    """What ends or is kept of each id (``gives_up.settings``, ``keeps``): the pointers after it,
+    or, of an id alone, all that is set on it."""
     found: dict[str, JsonValue] = {}
     for each in settings:
         identifier, slash, rest = each.partition("/")
@@ -1507,40 +1526,54 @@ _GIVEN_UP = "  given up, as asked"
 _SAYS = {
     "same": "says that every id after --same is of the same table or column still (its values are "
     "shown where they come under another id too)",
+    "keeps": "keeps every field after --keeps, and of an id alone all that is asked for on it, "
+    "over what the importer infers now, of the source that was asked about alone; what does not "
+    "hold so is asked for then",
     "gives_up_settings": "gives up every field after --gives-up-settings, and of an id alone all "
     "that is set on it, so that what it hid can be shown, now or in a later release",
 }
 """What the command of ``_answering`` states, by the option that states it."""
 
 
+def _asks(refusal: Refusal) -> dict[str, list[str]]:
+    """What a refusal's ``alternatives`` name for each member that would answer it."""
+    found: dict[str, list[str]] = {}
+    for each in refusal.alternatives:
+        if isinstance(each, TextSegment):
+            found[each.text] = []
+        elif found:
+            found[[*found][-1]].append(each.data)
+    return found
+
+
 def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[str]:
-    """The command that answers what a re-import was asked (D476), whole: the one that was given,
-    with each id that is asked about, and the release that it is asked about, which each refusal
-    names last. Where no line that can be printed gives the same source again, what to add to the
-    command that was run, and what to leave out."""
+    """The commands that answer what a re-import was asked (D476, D482), whole: the one that was
+    given, with each id that is asked about, and the release that it is asked about, which each
+    refusal names last. Where something can be kept, the one that keeps it is first, and gives up
+    nothing until that was tried, since what would end with it may hold then; the last one gives all
+    of it up. Where no line that can be printed gives
+    the same source again, what to add to the command that was run, and what to leave out."""
     asked = [each for each in refusals if each.code == RefusalCode.CURATION_MOVED]
     if args.command != "reimport" or not asked:
         return []
     [*_, release] = [part.data for part in asked[0].message if isinstance(part, DataSegment)]
     unasked = {each.path for each in refusals if each.code == RefusalCode.INVALID_VALUE}
-    given = cast(
-        dict[str, list[str] | None],
-        {
-            "gives_up": args.gives_up,
-            "same": args.same,
-            "gives_up_settings": args.gives_up_settings,
-        },
-    )
+    read = next((one for each in asked for one in _asks(each).get("read", ())), None)
     left_out: list[str] = []
 
     def kept(name: str, member: str) -> list[str]:
         """The ids that were given and that the server did not answer to be asked for."""
-        ids = list(enumerate(given[name] or []))
-        settings = name == "gives_up_settings"
+        ids = list(enumerate(cast(list[str] | None, getattr(args, name)) or []))
+        settled = name in ("gives_up_settings", "keeps")
         refused = {
             at
             for at, each in ids
-            if f"/{member}/{escape_token(each.partition('/')[0]) if settings else at}" in unasked
+            if any(
+                path == f"/{member}/{at}"
+                or (settled and f"{path}/".startswith(f"/{member}/{_place(each)}/"))
+                for path in unasked
+                if path is not None
+            )
         }
         left_out.extend(f"{_flag(name)}={each}" for at, each in ids if at in refused)
         return [each for at, each in ids if at not in refused]
@@ -1555,40 +1588,65 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         words.append("--gives-up-disclosure")
     elif args.gives_up_disclosure:
         left_out.append("--gives-up-disclosure")
-    added = [f"--expected={release}"]
-    says: list[str] = []
-    for name, member in (("same", "same"), ("gives_up_settings", "gives_up.settings")):
-        had = kept(name, member.replace(".", "/"))
-        new: list[str] = []
-        for each in asked:
-            if [a.text for a in each.alternatives if isinstance(a, TextSegment)] != [member]:
-                continue
-            identifier = (each.path or "").removeprefix("/descriptors/")
-            if name == "gives_up_settings":
-                # All that ends, in the place of what was given of it.
-                had = [one for one in had if one.partition("/")[0] != identifier]
-                ends = [a.data for a in each.alternatives if isinstance(a, DataSegment)]
-                new += [identifier if end == ALL else identifier + end for end in ends]
-            else:
-                new.append(identifier)
-        words += [f"{_flag(name)}={each}" for each in had]
-        added += [f"{_flag(name)}={each}" for each in new]
-        says += [_SAYS[name]] if had or new else []
+    given = {
+        "same": kept("same", "same"),
+        "keeps": kept("keeps", "keeps"),
+        "gives_up_settings": kept("gives_up_settings", "gives_up/settings"),
+    }
     of = ["--", cast(str, args.dataset), cast(str, args.source)]
-    if any(escaped(word) != word for word in (*words, *of)):
-        without = f", and without {escaped(' '.join(left_out))}" if left_out else ""
-        again = f"the same command, with {' '.join(added)}{without}"
-    else:
-        again = _command("reimport", *words, *added, *of)
+
+    kept_so = {*(cast(list[str] | None, args.keeps) or [])} if read == args.read else set[str]()
+    tried = all(
+        {identifier, identifier + one} & kept_so
+        for each in asked
+        for identifier in [(each.path or "").removeprefix("/descriptors/")]
+        for one in _asks(each).get("keeps", ())
+    )
+
+    def answer(keeps: bool) -> list[str]:
+        had = {name: [*ids] for name, ids in given.items()}
+        new: dict[str, list[str]] = {name: [] for name in given}
+        for each in asked:
+            members, identifier = _asks(each), (each.path or "").removeprefix("/descriptors/")
+            if "same" in members:
+                new["same"].append(identifier)
+                continue
+            # All that is asked for, in the place of what was given of it.
+            for name in ("keeps", "gives_up_settings"):
+                had[name] = [one for one in had[name] if one.partition("/")[0] != identifier]
+            stays = members.get("keeps", []) if keeps else []
+            ends = [one for one in members["gives_up.settings"] if one not in stays]
+            ends = ends if tried or not keeps else []
+            for name, fields in (("keeps", stays), ("gives_up_settings", ends)):
+                new[name] += [identifier if one == ALL else identifier + one for one in fields]
+        added = [f"--expected={release}"]
+        source = cast(str | None, read or args.read)
+        if source is not None and (had["keeps"] or new["keeps"]):
+            added.append(f"--read={source}")
+        flags = [f"{_flag(name)}={each}" for name in given for each in had[name]]
+        added += [f"{_flag(name)}={each}" for name in given for each in new[name]]
+        says = [_SAYS[name] for name in given if had[name] or new[name]]
+        if any(escaped(word) != word for word in (*words, *flags, *of)):
+            without = f", and without {escaped(' '.join(left_out))}" if left_out else ""
+            again = f"the same command, with {' '.join(added)}{without}"
+        else:
+            again = _command("reimport", *words, *flags, *added, *of)
+        return [f"This {', and '.join(says)}:", f"    {again}"]
+
     return [
-        f"This {', and '.join(says)}:",
-        f"    {again}",
+        *(answer(keeps=True) if read is not None else ()),
+        *answer(keeps=False),
         *(
             ["  What else is refused above it does not give up."]
             if any(each.code == RefusalCode.PROTECTION_LOST for each in refusals)
             else []
         ),
     ]
+
+
+def _place(setting: str) -> str:
+    """The id that a setting is on, as a path has it."""
+    return escape_token(setting.partition("/")[0])
 
 
 def _flag(name: str) -> str:
@@ -1649,7 +1707,7 @@ def _settings(published: ImportPublished, settings: Sequence[str]) -> list[str]:
         for part in ("", each.pointer)
     }
     of = [each for each in settings if each in changed or published.changes_truncated]
-    said = f"{_GIVEN_UP}: what was set and could not be kept, on "
+    said = f"{_GIVEN_UP}: what was set, on "
     return [said + ", ".join(map(escaped, of))] if of else []
 
 

@@ -1,9 +1,10 @@
 """The ways on from a re-import that asks for what an operator set on something that is there still
 (SPEC D482), each as the refusal says it, and what the answer then tells.
 
-Mutants: more given up than was asked for; what was not asked for accepted, or given up without
-the release that asked; a cell's text in a refusal or a note; the CLI's line of what was kept left
-out."""
+Mutants: what is kept asked for again; a keep of another source, of another reading of it, or of a
+release that is not the latest; more given up than was asked for; what was not asked for accepted,
+or given up without the release that asked; a cell's text in a refusal or a note; the CLI's line of
+what was kept left out."""
 
 import itertools
 import json
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import answers, keeping
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     codes,
@@ -72,6 +74,16 @@ class File:
             }
         return self.server.post("/operator/datasets/d/reimport", {**body, **given})
 
+    def keep(self, body: Json, *settings: str, **given: Any) -> Any:
+        """The re-import, keeping all that it says can be, and giving up what is on ``settings``."""
+        refused = self.send(body)
+        assert refused.status_code == 409, "nothing was asked"
+        given = {**keeping(refused.json()["refusals"]), **given}
+        for each in settings:
+            given["keeps"].pop(each, None)
+        given["expected"] = self.server.store.latest("d").manifest
+        return self.send(body, *settings, **given)
+
 
 @pytest.fixture
 def file(server: Server) -> File:
@@ -108,22 +120,25 @@ def lists(server: Server, *values: str) -> bool:
 def test_a_column_that_was_hidden_by_its_type_stays_so_whatever_its_cells_are(
     server: Server, file: File, how: str
 ) -> None:
-    """The case that this began with: one cell of postcodes that is no number. Nothing is asked, the
-    answer says what was kept, and the same file again changes nothing."""
+    """The case that this began with: one cell of postcodes that is no number. It is asked for once
+    of each other reading, and stays as it is by an answer that gives nothing up."""
     edit = {"op": "remove", "descriptor": "t.code", "pointer": "/fields/datatype"}
     file.import_(code=ZIPS)
     server.curate("d", set_("t.code", "datatype", "string") if how == "set" else edit)
-    # What the importer infers of each: a category twice, text, whole numbers, a category.
+    # What the importer infers of each: a category twice, text, whole numbers twice, a category.
     said = []
-    for cells in (ODD, AREAS, TEXT, ZIPS[::-1], AREAS):
+    for cells in (ODD, AREAS, TEXT, ZIPS, ZIPS[::-1], AREAS):
         body = file.write(code=cells)
         answer = file.send(body)
-        said.append(told(answer).get("t.code/fields/datatype"))
+        said.append(answer.status_code == 409)
+        if said[-1]:
+            assert codes(answer) == moved("t.code")
+            assert told(file.keep(body)).get("t.code/fields/datatype") == "kept"
         assert field(server, "datatype") == ("string" if how == "set" else None)
         assert not lists(server, *cells)
         assert codes(file.send(body)) == [("NO_CHANGE", None)]
-    # Told while the importer infers another thing than when it was set, and than what is set.
-    assert said == ["kept", "kept", None if how == "set" else "kept", None, "kept"]
+    # Text is what was set; what is inferred of numbers is what it was when that was kept last.
+    assert said == [True, False, how == "removed", True, False, True]
 
 
 def test_a_column_without_a_value_for_once_is_hidden_when_they_return(
@@ -141,43 +156,39 @@ def test_a_column_without_a_value_for_once_is_hidden_when_they_return(
 
 
 def test_an_identifier_hides_what_is_given_up(server: Server, file: File) -> None:
-    """What the refusal says: set ``identifier`` in a session, send the file again, and give up what
-    does not hold. Nothing is shown at any step, nor by a later file."""
+    """Whoever gives a type up can hide the column by ``identifier`` first, over which no file ever
+    infers another thing. Nothing is shown at any step, nor asked by a later file."""
     file.import_(code=AREAS)
-    assert lists(server, "sec1")
     server.curate("d", {"op": "confirm", "descriptor": "t.code", "pointers": ["/fields/datatype"]})
     server.curate("d", set_("t.code", "permissible_values", {"values": [{"value": "sec1"}]}))
-    # One twice: the importer says itself of values that are all different that they identify.
-    assert codes(file.send(file.write(code=TEXT))) == []
-    assert not lists(server, *TEXT)
     body = file.write(code=[*TEXT[:-1], "u0"])
-    refused = file.send(body)
-    assert codes(refused) == moved("t.code")
-    said = words(refused.json()["refusals"][0])
-    assert "set identifier on it in a curation session, and re-import once that is" in said
+    assert codes(file.send(body)) == moved("t.code")
     server.curate("d", hide("t.code"))
-    # Nothing of it is served now, by either type.
-    assert told(file.send(body))["t.code/fields/datatype"] == "kept"
+    assert codes(file.send(body, "t.code")) == []
     assert field(server, "identifier") is True
+    assert (field(server, "datatype"), field(server, "permissible_values")) == ("string", None)
     for cells in (AREAS, ZIPS):
         assert codes(file.send(file.write(code=cells))) == []
         assert not lists(server, *cells)
 
 
-def test_a_new_missing_token_is_added_and_then_nothing_is_asked(server: Server, file: File) -> None:
+def test_a_new_missing_token_is_added_and_kept_and_then_nothing_is_asked(
+    server: Server, file: File
+) -> None:
     file.import_(code=CODED)
     codes_: Json = {"NA": "UNKNOWN", "sec1": "NOT_APPLICABLE"}
     server.curate("d", set_("t.code", "missing_codes", codes_))
     body = file.write(code=[*CODED[:-1], "N/A"])
     refused = file.send(body)
     assert codes(refused) == moved("t.code")
-    said = words(refused.json()["refusals"][0])
-    assert "a new token as missing" in said
-    assert "add what the importer reads as missing to it in a curation session" in said
-    server.curate("d", set_("t.code", "missing_codes", {**codes_, "N/A": "UNKNOWN"}))
-    assert codes(file.send(body)) == []
-    assert field(server, "missing_codes") == {**codes_, "N/A": "UNKNOWN"}
-    assert not lists(server, "sec1", "N/A")
+    both = {**codes_, "N/A": "UNKNOWN"}
+    server.curate("d", set_("t.code", "missing_codes", both))
+    # It is not what the importer infers now, which has not been in view.
+    assert codes(file.keep(body)) == []
+    for cells in (body, file.write(code=[*CODED[1:], "N/A"])):
+        assert codes(file.send(cells)) in ([], [("NO_CHANGE", None)])
+        assert field(server, "missing_codes") == both
+        assert not lists(server, "sec1", "N/A")
 
 
 def test_what_is_given_up_is_what_was_asked_for_and_nothing_else(
@@ -219,12 +230,15 @@ def test_a_check_s_refusal_ends_the_field_that_it_names_alone(server: Server, fi
     assert (field(server, "primary_key", "t"), field(server, "role", "t")) == (["id"], "event")
 
 
-def test_what_an_operator_made_a_value_is_no_new_token(server: Server, file: File) -> None:
-    """They took ``NA`` out of the missing codes, where it is a value: a file that has it as before
-    beside one spelling fewer asks for nothing."""
+def test_a_spelling_that_the_importer_reads_no_more_is_asked_for(
+    server: Server, file: File
+) -> None:
+    """Of tokens, whatever the operator made of them, as of any field."""
     file.import_(code=[*CODED[:-2], "N/A", "N/A"])
     server.curate("d", set_("t.code", "missing_codes", {"sec1": "UNKNOWN"}))
-    assert codes(file.send(file.write(code=CODED))) == []
+    body = file.write(code=CODED)
+    assert codes(file.send(body)) == moved("t.code")
+    assert codes(file.keep(body)) == []
     assert field(server, "missing_codes") == {"sec1": "UNKNOWN"}
 
 
@@ -283,15 +297,127 @@ def test_what_is_not_set_is_not_given_up(server: Server, file: File) -> None:
     assert field(server, "missing_codes") == {"10119": "UNKNOWN"}
 
 
-def test_nothing_is_asked_of_what_neither_would_show(server: Server, file: File) -> None:
-    """A key, by the operator's setting and by the importer's reading, whose type is another now."""
-    file.import_()
-    server.curate("d", set_("t.id", "datatype", "category"))
-    body = file.write()
-    path = file_of(body)
-    path.write_text(path.read_text().replace("r", "4"))
-    assert told(file.send(body))["t.id/fields/datatype"] == "kept"
-    assert not lists(server, "41")
+def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File) -> None:
+    """Of the file as it was read. One that was changed in between is asked about, whatever of it
+    is moved, and nothing of the answer is taken; so is one that asks for nothing said to be kept.
+    What a field was given up for in the same request is given up."""
+    file.import_(code=ZIPS, more=ZIPS)
+    pointers = {"pointers": ["/fields/datatype"]}
+    server.curate(
+        "d",
+        {"op": "confirm", "descriptor": "t.code", **pointers},
+        {"op": "confirm", "descriptor": "t.more", **pointers},
+    )
+    path = file_of(body := file.write(code=AREAS, more=AREAS))
+    refused = file.send(body)
+    given = keeping(refused.json()["refusals"])
+    assert given["keeps"] == {f"t.{name}": ["/fields/datatype"] for name in ("code", "more")}
+    given["expected"] = server.store.latest("d").manifest
+    written = path.read_text()
+    for changed in (written.replace("sec1", "sec9"), file_of(file.write(code=TEXT)).read_text()):
+        path.write_text(changed)
+        answer = file.send(body, **given)
+        assert {*codes(answer)} >= {*moved("t.code")}
+        assert "The source is not the one that was asked about, so nothing was kept" in words(
+            answer.json()["refusals"][0]
+        )
+        assert server.store.latest("d").manifest == given["expected"]
+    path.write_text(written)
+    other = {**given, "read": f"sha256:{'0' * 64}"}
+    assert codes(file.send(body, **other)) == moved("t.code", "t.more")
+    some = {**given, "keeps": {"t.code": ["all"]}, "gives_up": {"settings": {"t.more": ["all"]}}}
+    assert told(file.send(body, **some)) == {
+        "t.code/fields/datatype": "kept",
+        "t.more/fields/datatype": "proposed",
+    }
+    assert [field(server, "datatype", at) for at in ("t.code", "t.more")] == ["integer", "category"]
+
+
+def test_what_is_not_asked_for_is_not_kept(server: Server, file: File) -> None:
+    """A field that nothing is set at, one that holds, and an id of which nothing is asked."""
+    file.import_(code=ZIPS)
+    server.curate(
+        "d",
+        {"op": "confirm", "descriptor": "t.code", "pointers": ["/fields/datatype"]},
+        set_("t.code", "missing_codes", {"10119": "UNKNOWN"}),
+    )
+    body = file.write(code=AREAS)
+    given = keeping(file.send(body).json()["refusals"])
+    names = ["/fields/units", "/fields/datatype", "/fields/missing_codes", "/SECRET"]
+    given |= {
+        "keeps": {"t.code": names, "t": ["all"]},
+        "expected": server.store.latest("d").manifest,
+    }
+    assert codes(file.send(body, **given)) == [
+        ("INVALID_VALUE", "/keeps/t.code/0"),
+        ("INVALID_VALUE", "/keeps/t.code/2"),
+        ("INVALID_VALUE", "/keeps/t.code/3"),
+        ("INVALID_VALUE", "/keeps/t/0"),
+    ]
+    assert codes(file.send(body, **{**given, "keeps": {"t.code": ["all"]}})) == []
+
+
+@pytest.mark.parametrize(
+    ("given", "at"),
+    [
+        ({"keeps": {"t.code": ["all"]}}, "/read"),
+        ({"read": f"sha256:{'0' * 64}"}, "/read"),
+        ({"both": ["all"]}, "/keeps/t.code"),
+        ({"both": ["/fields/datatype"]}, "/keeps/t.code"),
+        ({"keeps": {"t.code": ["/fields/a", "/fields/a"]}}, "/keeps/t.code/1"),
+        ({"keeps": {"t.code": ["all"]}, "expected": None}, "/expected"),
+    ],
+)
+def test_a_request_that_keeps_says_of_what_and_nothing_twice(
+    server: Server, file: File, given: Json, at: str
+) -> None:
+    file.import_(code=ZIPS)
+    if both := given.get("both"):
+        given = {
+            "keeps": {"t.code": ["/fields/datatype"]},
+            "gives_up": {"settings": {"t.code": both}},
+        }
+    if "keeps" in given and at != "/read":
+        given = {**given, "read": f"sha256:{'0' * 64}"}
+    given = {"expected": server.store.latest("d").manifest, **given}
+    refused = file.send(file.write(code=AREAS), **given)
+    assert refused.status_code != 200
+    assert at in {path for _, path in codes(refused)}, refused.text
+
+
+def test_what_is_kept_ends_where_the_new_data_does_not_allow_it(server: Server, file: File) -> None:
+    """A key whose rows repeat: it can only be given up then, or set in a session; what was kept
+    beside it stays kept, as the next answer says too."""
+    file.import_(code=TEXT, more=ZIPS)
+    server.curate(
+        "d",
+        set_("t", "primary_key", ["code"]),
+        {"op": "confirm", "descriptor": "t.more", "pointers": ["/fields/datatype"]},
+    )
+    at = file_of(body := file.write(code=[*TEXT[:-1], "u0"], more=AREAS))
+    lines = at.read_text().splitlines()
+    first = ["first", *(f"z{row}" for row in range(ROWS))]
+    turned = [f"{one},{line}" for one, line in zip(first, lines, strict=True)]
+    at.write_text("\n".join([*turned, ""]))
+    assert codes(file.send(body)) == moved("t", "t.more")
+    refused = file.keep(body)
+    assert codes(refused) == moved("t")
+    [each] = refused.json()["refusals"]
+    assert "does not hold with the new data, and would end" in words(each)
+    assert answers(each) == {"gives_up.settings": ["/fields/primary_key"]}
+    said = told(file.keep(body, "t"))
+    assert said["t.more/fields/datatype"] == "kept"
+    assert said["t/fields/primary_key"] == "proposed"
+
+
+def test_what_was_kept_is_in_the_audit(server: Server, file: File) -> None:
+    file.import_(code=ZIPS)
+    server.curate("d", {"op": "confirm", "descriptor": "t.code", "pointers": ["/fields/datatype"]})
+    assert codes(file.keep(file.write(code=AREAS))) == []
+    [(detail,)] = server.store.db.connection.execute(
+        "SELECT detail FROM audit WHERE action = 'reimport'"
+    ).fetchall()
+    assert json.loads(detail)["keeps"] == {"t.code": ["/fields/datatype"]}
 
 
 def test_an_answer_is_of_the_release_that_asked(server: Server, file: File) -> None:
@@ -337,8 +463,9 @@ def test_no_cell_is_in_a_refusal_or_a_note(server: Server, file: File) -> None:
     refused = file.send(body)
     assert codes(refused) == moved("t.code", "t.more")
     [first, second] = [words(each) for each in refused.json()["refusals"]]
-    assert "a new token" in first
-    assert "the importer reads the column as [category] now" in second
+    assert "[t.code/fields/missing_codes] (the importer infers something else there now)" in first
+    says = "[t.more/fields/datatype] (set to [integer], and the importer infers [category] now)"
+    assert says in second
     answer = file.send(body, "t.code", "t.more")
     notes = [each for each in answer.json()["notes"] if each["kind"] == "reimported"]
     ended = [each for each in notes if "given up" in json.dumps(each)]
@@ -357,7 +484,7 @@ def test_no_cell_is_in_a_refusal_or_a_note(server: Server, file: File) -> None:
 def test_the_cli_s_command_answers_for_a_relationship(
     server: Server, file: File, run_cli: Cli
 ) -> None:
-    """Its id has a colon; and what was kept is said."""
+    """Its id has a colon; what was kept is said, and is in the next command that is printed."""
 
     def people(cells: Cells, code: Cells) -> str:
         body = file.write(who=cells, code=code)
@@ -373,9 +500,15 @@ def test_the_cli_s_command_answers_for_a_relationship(
     refused = run_cli("reimport", "d", people([*first[:-1], "p99"], AREAS))
     assert refused.code == 1
     assert "--gives-up-settings=rel:t.who" in command(refused.err)
-    done = run_cli(*command(refused.err))
+    assert "--keeps=t.code/fields/datatype" in command(refused.err, keeps=True)
+    # The importer proposes the relationship no more, and what is kept of it is refused.
+    again = run_cli(*command(refused.err, keeps=True))
+    assert again.code == 1
+    assert "No parent row has the foreign key of 1 row" in again.err
+    assert "--keeps=rel:t.who" not in again.err
+    done = run_cli(*command(again.err))
     assert done.code == 0, done.err
-    assert "given up, as asked: what was set and could not be kept, on rel:t.who" in done.out
+    assert "given up, as asked: what was set, on rel:t.who" in done.out
     assert "1 kept as set, though the importer reads the new data otherwise: t.code/" in done.out
     assert "rel:t.who" not in descriptors(server)
 
@@ -384,11 +517,11 @@ def test_the_cli_prints_what_ended_and_not_what_was_named(
     server: Server, file: File, run_cli: Cli
 ) -> None:
     """The file is another between the refusal and the answer, and less ends by it."""
-    file.import_(code=CODED)
+    file.import_(code=AREAS)
     server.curate(
         "d",
         {"op": "confirm", "descriptor": "t.code", "pointers": ["/fields/datatype"]},
-        set_("t.code", "missing_codes", {"NA": "UNKNOWN", "sec1": "UNKNOWN"}),
+        set_("t.code", "missing_codes", {"sec1": "UNKNOWN"}),
     )
     path = file_of(body := file.write(code=[*ZIPS[:-1], "N/A"]))
     refused = run_cli("reimport", "d", body["source"]["path"])
@@ -403,4 +536,4 @@ def test_the_cli_prints_what_ended_and_not_what_was_named(
     [line] = [each for each in done.out.splitlines() if "given up, as asked" in each]
     assert "t.code/fields/datatype" in line
     assert "missing_codes" not in line
-    assert field(server, "missing_codes") == {"NA": "UNKNOWN", "sec1": "UNKNOWN"}
+    assert field(server, "missing_codes") == {"sec1": "UNKNOWN"}

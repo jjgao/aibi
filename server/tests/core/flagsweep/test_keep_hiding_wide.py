@@ -4,6 +4,8 @@ run has six changes of four, which each mutant named there fails. And the histor
 ``tests/core/operator/test_keep_hiding_histories.py`` by every pair of names, and more random ones,
 each with analyses too, without a floor and at 3.
 
+What is asked for is given up, or kept.
+
 Minutes long, so the ``flagsweep`` marker deselects it from the default run, and CI's ``flagsweep``
 job runs it."""
 
@@ -23,17 +25,19 @@ HEADERS = (
 )
 
 
+@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("next_", NOW)
-def test_what_is_set_is_kept_or_asked_for(server: Any, next_: str) -> None:
-    check(server, next_, HEADERS, (None,))
+def test_what_is_set_is_kept_or_asked_for(server: Any, next_: str, keeps: bool) -> None:
+    check(server, next_, HEADERS, (None,), keeps=keeps)
 
 
+@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("name", HISTORIES)
 @pytest.mark.parametrize("tables", NAMES)
-def test_what_a_plain_import_hides_is_hidden_or_asked_for(
-    server: Any, name: str, tables: tuple[str, str]
+def test_what_a_plain_import_serves_is_served_or_asked_for(
+    server: Any, name: str, tables: tuple[str, str], keeps: bool
 ) -> None:
-    check_written(server, name, tables)
+    check_written(server, name, tables, keeps=keeps)
 
 
 @pytest.mark.parametrize("first", range(30, 90, 20))

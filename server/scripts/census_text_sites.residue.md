@@ -34,7 +34,8 @@ converted below).
 | core/schema/loading.py | _loaded_request | text | `problem.message` |
 | core/schema/loading.py | load_descriptor | text | `problem.message` |
 | core/store/edits.py | _Draft._validated | text | `error.message` |
-Census: 6 sites of 459; 36 wrappers
+| core/store/keeping.py | unset | text | `says` |
+Census: 7 sites of 463; 36 wrappers
 <!-- census:end -->
 
 All six are library messages that pass as text; A2 converts them.

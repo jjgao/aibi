@@ -1,10 +1,10 @@
-"""No re-import shows more than a plain import of its files would, unasked: histories that are
-written out, by tables' names that are words of ids as well, and random ones (SPEC D482,
+"""No re-import serves another thing than a plain import of its files would, unasked: histories
+that are written out, by tables' names that are words of ids as well, and random ones (SPEC D482,
 ``release_histories.py``). The default run has a part of these; the ``flagsweep`` job has the rest
 (``tests/core/flagsweep/test_keep_hiding_wide.py``).
 
-Mutants: each part of the comparison of the two releases left out (``keeping.Settings.shows``); an
-inference that is taken by what is kept in silence; ids that are compared by a prefix."""
+Mutants: a move of any field not asked for; an inference that is taken by what was not asked for,
+or not taken by what is kept; ids that are compared by a prefix."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -94,7 +94,7 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
             {table: {name: [] for name in columns} for table, columns in RELATED.items()},
             {**RELATED, "one": {"id": each("i"), **RELATED["one"]}},
         ],
-        [False, True],
+        [True, False],
     ),
     "a relationship that is removed": (
         [{"op": "remove_descriptor", "descriptor": "rel:two.pid"}],
@@ -111,7 +111,7 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
             {"one": {"ssn": SSN, "id": KEYS, "code": AB}},
             {"one": {"ssn": DIGITS, "id": KEYS, "code": AB}},
         ],
-        [False, True],
+        [True, False],
     ),
     "a name among booleans": (
         [confirm("one.code", "datatype")],
@@ -128,7 +128,7 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
             {"one": {"id": KEYS, "code": of("")}},
             {"one": {"id": KEYS, "code": NAMED}},
         ],
-        [False, True],
+        [True, False],
     ),
     "a type and a key": (
         TYPED,
@@ -140,15 +140,26 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
     ),
 }
 """By name: what is set over the first files, the files, and whether each of the others is asked
-about. The tables are ``one`` and ``two``."""
+about, where what it asks for is given up. The tables are ``one`` and ``two``."""
+KEPT = {
+    "a relationship of tables without a row, and then with": [True, True],
+    "a name among booleans, after none": [True, True],
+}
+"""The same where it is kept: what is new to the importer again is asked for again."""
 
 
 def check_written(
-    server: Any, name: str, tables: tuple[str, str], analyses: Any = (None, 3)
+    server: Any,
+    name: str,
+    tables: tuple[str, str],
+    analyses: Any = (None, 3),
+    *,
+    keeps: bool = False,
 ) -> None:
     edits, files, asked = HISTORIES[name]
+    asked = KEPT.get(name, asked) if keeps else asked
     called: dict[str, str] = dict(zip(("one", "two"), tables, strict=True))
-    assert Histories(server, analyses).follow("d", called, edits, *files) == asked
+    assert Histories(server, analyses, keeps).follow("d", called, edits, *files) == asked
 
 
 def check_random(server: Any, seeds: range, analyses: Any = ()) -> None:
@@ -160,9 +171,12 @@ def check_random(server: Any, seeds: range, analyses: Any = ()) -> None:
     assert histories.excused < 10 * histories.steps
 
 
+@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("name", HISTORIES)
-def test_what_a_plain_import_hides_is_hidden_or_asked_for(server: Any, name: str) -> None:
-    check_written(server, name, NAMES[0])
+def test_what_a_plain_import_serves_is_served_or_asked_for(
+    server: Any, name: str, keeps: bool
+) -> None:
+    check_written(server, name, NAMES[0], keeps=keeps)
 
 
 @pytest.mark.parametrize("tables", NAMES[1:])

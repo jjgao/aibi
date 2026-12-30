@@ -2512,6 +2512,6 @@ def test_the_carry_of_the_filter(world: Any, registry: PackRegistry) -> None:
         if n.kind == "reimported" and n.subject == f"{COVERAGE}/fields/record_filter"
     ]
     assert said == [
-        "What was set here did not hold with the new data, and was given up, as the request says: "
+        "What was set here was given up, as the request says: "
         "the importer's proposal is taken, or nothing where it has none"
     ]

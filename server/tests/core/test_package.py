@@ -1313,7 +1313,6 @@ CHANGES = "aibi.core.store.changes"
 PROTECTION = "aibi.core.store.protection"
 MOVES = "aibi.core.store.moves"
 KEEPING = "aibi.core.store.keeping"
-SHOWN = "aibi.core.store.shown"
 
 
 def _importers_of_changes(root: Path, wanted: str = CHANGES) -> set[str]:
@@ -1343,7 +1342,6 @@ def test_the_operator_router_alone_imports_what_a_draft_changes() -> None:
     }
     for module in (MOVES, KEEPING):
         assert _importers_of_changes(src, module) == {"aibi.core.importers.run"}
-    assert _importers_of_changes(src, SHOWN) == {KEEPING}
 
 
 @pytest.mark.parametrize("path", ["api/extra/__init__.py", "assistant.py", "store/more.py"])

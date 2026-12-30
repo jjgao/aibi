@@ -2,40 +2,24 @@
 D482).
 
 Everything that is set and hides (``curated.ALIKE`` lists the rest) is in the new release as well,
-or the re-import asks. ``carry`` keeps it, whatever the importer infers now. What the new data does
-not allow **ends**: the importer's is taken there, or nothing, and ``asked`` refuses
-(``CURATION_MOVED``) at the id of what it was set on, unless ``gives_up.settings`` names that.
+or the re-import asks. A setting is **moved** where the importer infers something else there now
+than when it was set, confirmed or removed, and what is set is not what it infers now. The entry,
+and the tombstone of a removal, hold what was inferred then (``carry``), however many files are
+read meanwhile. What is moved is asked for, whatever its field, and whether or not anything more
+would be shown: what a reader gets of a release depends on the type, the key, the relationships,
+the tokens and what a pack reads, and a rule that says which of these a field decides is wrong
+wherever it leaves one out. What is not moved is the operator's own, in view when they set it.
 
-``shows`` finds what would have readers see what the importer's own reading would not have them
-see. It compares the release that was built, after the gate and without what that dropped, with the
-**plain** one: the importer's own proposals, as they are. One that the gate would drop, which the
-core's importer makes none of, hides more, so that at most more is asked.
+There are two answers for each field. **Kept**, it is applied to the new data, and what the importer
+infers now is recorded with it, so that it isn't asked for while that is inferred. A keep holds
+only for the source that was asked about, by ``read_digest``. **Given up**, it ends, and the
+importer's is taken there, or nothing.
 
-- A setting is **moved** where the importer infers another thing there now than when it was set.
-  Its entry holds that, or its tombstone, and a re-import that keeps it in silence does not write
-  what it infers instead: over any number of files the last one is compared with the one that the
-  operator had in view, never with the file before. For the tokens that are no value, only a new
-  one moves it: fewer hide no less.
-- What is moved, and says another thing than the importer does, ends by the ``Question`` of its
-  field (``shown``): one that decides how cells are read, where the column is served; what relates
-  tables, where both have rows; what a coverage, an endpoint or a pack's extension says, always.
-- Where a column is served that the plain release has as an identifier, or the rows of a table are
-  counted that it does not count, whatever is moved of what makes it so there ends (``_blamed``): a
-  table's key and its columns; a relationship or a coverage, removed or dropped too, with what is
-  set on either end. Where nothing accounts for it, all that is moved ends.
-- So it is of a column whose values name rows in the plain release (``resolve.naming_columns``,
-  D484), which no analysis reads out under a disclosure setting, and do not in the one built. What
-  makes that so is on its table, on the parents of that, or relates them (``_near``). It is asked
-  whether or not such a setting is made now, since one can be at any time.
-- What is set and not moved is the operator's own, and is never asked for.
-
-No cell is compared: a boolean that a kept category would list is asked for as it is.
-
-``blamed`` finds the rest, from why a release was refused: the field that a refusal names, where
+What the new data does not allow **ends** as well, kept or not, and can only be given up:
+``blamed`` finds it, from why a release was refused: the field that a refusal names, where
 something set stands there; else whatever is set on the descriptor and is not what the importer
-infers as well; else (``without``) all that was kept against the importer, without which the
-release is what the importer's own proposals give. A relationship ends whole, since each of its
-fields is a part of one statement.
+infers as well. A relationship ends whole, since each of its fields is a part of one statement, and
+so does what the importer proposes no more.
 
 ``lost`` decides, and by no cause: it compares what is set in the release that is replaced with the
 one that was built. So what ends in a way that nobody thought of is asked for too. What is about a
@@ -44,44 +28,26 @@ table or a column that is gone is ``moves``'s to ask for (D476), and a table's
 """
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from typing import cast
 
 from pydantic import JsonValue
 
-from aibi.core.engine.data import PRESENT, Release, Units
-from aibi.core.engine.resolve import naming_columns
-from aibi.core.schema.descriptors import (
-    ColumnDescriptor,
-    CoverageDescriptor,
-    Descriptor,
-    RelationshipDescriptor,
-    TableDescriptor,
-    derived_inputs,
-)
+from aibi.core.schema.descriptors import ColumnDescriptor, Descriptor, TableDescriptor
+from aibi.core.schema.digests import hashed
 from aibi.core.schema.jsonio import canonical, escape_token, unescape_token
 from aibi.core.schema.operator import ALL, GivesUp
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
-from aibi.core.store.build import Built
 from aibi.core.store.carry import WAY_ON, Change
-from aibi.core.store.curated import (
-    ASSUMED,
-    CODES,
-    FLAG,
-    KINDS,
-    Set,
-    about,
-    followed,
-    hides,
-    no_value,
-    set_in,
-)
-from aibi.core.store.shown import NOT_SERVED, Question, question
+from aibi.core.store.curated import FLAG, KINDS, Set, followed, hides, recalled, set_in
+from aibi.core.store.manifest import Manifest
 from aibi.core.store.statistics import identifiers
 from aibi.core.store.tombstones import Tombstone
 
+Settled = Mapping[str, Collection[str]]
+"""What an answer gives: by the id, the pointers of its fields, or ``ALL``."""
 Reason = Sequence[Segment]
-_IDENTIFIER = "/fields/identifier"
 _OUTSIDE = (RefusalCode.PACK_FAILED, RefusalCode.LIMIT_EXCEEDED)
 """The refusals that nothing which is set is to blame for: a pack's fault, and a bound."""
 _LISTED = 5
@@ -97,19 +63,18 @@ def _value(item: Descriptor, pointer: str) -> JsonValue:
     return found
 
 
-def _inferred(item: Descriptor, pointer: str) -> JsonValue:
-    entry = item.curation.get(pointer)
-    if entry is None or "inferred" not in entry.model_fields_set:
-        return _value(item, pointer)
-    return entry.inferred
-
-
-def _said(item: Descriptor | None, pointer: str) -> bytes | None:
+def _infers(item: Descriptor | None, pointer: str) -> tuple[JsonValue] | None:
     """What an importer infers there; ``None`` where it infers nothing."""
     entry = None if item is None else item.curation.get(pointer)
     if item is None or entry is None:
         return None
-    return canonical(_inferred(item, pointer))
+    return (entry.inferred if "inferred" in entry.model_fields_set else _value(item, pointer),)
+
+
+def _other(left: tuple[JsonValue] | None, right: tuple[JsonValue] | None) -> bool:
+    if left is None or right is None:
+        return left is not right
+    return canonical(left[0]) != canonical(right[0])
 
 
 def _dataset(at: str) -> bool:
@@ -117,8 +82,17 @@ def _dataset(at: str) -> bool:
     return at.partition("/")[0] == "dataset"
 
 
+def read_digest(built: Manifest, imported: Sequence[Descriptor]) -> str:
+    """The digest of a source as it was read: its raw snapshots' digests, which the release holds
+    too, and which version of which importer read them. It is of no cell's value alone."""
+    by: set[JsonValue] = {entry.by for item in imported for entry in item.curation.values()}
+    sources: list[JsonValue] = [[each.name, each.kind, each.hash] for each in built.sources]
+    return f"sha256:{hashed([sorted(by, key=str), sources])}"
+
+
 class Settings:
-    """What is set in the release that a re-import replaces, by its place, and what of it ends."""
+    """What is set in the release that a re-import replaces, by its place, and what of it ends:
+    what is moved, but what ``keeps`` has, and what was refused."""
 
     def __init__(
         self,
@@ -126,9 +100,11 @@ class Settings:
         tombstones: Sequence[Tombstone],
         imported: Sequence[Descriptor],
         owned: Collection[str] = (),
+        keeps: Settled | None = None,
     ) -> None:
         self.before = {item.id: item for item in before}
         self.imported = {item.id: item for item in imported}
+        self.removed = {each.key: each.inferred for each in tombstones}
         gone = {
             item.id
             for item in before
@@ -144,182 +120,145 @@ class Settings:
         }
         self.owned = owned
         """The fields that are the importer's own, whatever is set there (D401)."""
-        self.ends: dict[str, Reason] = {}
-        """What ends, a descriptor's id or with a pointer, and why."""
-        self.places: dict[str, bool] = {}
-        self.tokens: dict[str, int] = {}
-        """Of what is moved by them, how many new tokens the importer reads as no value."""
+        self.moved = {self._whole(at) for at, each in self.set.items() if self._moves(each)}
+        given = keeps or {}
+        self.kept = {
+            at
+            for at in self.moved - {*owned}
+            if (parts := at.partition("/"))[2] in {each[1:] for each in given.get(parts[0], ())}
+            or ALL in given.get(parts[0], ())
+        }
+        self.stale = False
+        """Whether what the request keeps is of another source, and so was left out."""
+        self.refused: dict[str, Reason] = {}
+        """What the new data does not allow, a descriptor's id or with a pointer, and why."""
+
+    @property
+    def ends(self) -> set[str]:
+        return (self.moved - self.kept) | self.refused.keys()
 
     def _of(self, identifier: str) -> list[Set]:
         return [each for at, each in self.set.items() if at.partition("/")[0] == identifier]
 
-    # --- What shows more -------------------------------------------------------------------------
+    # --- What is moved ---------------------------------------------------------------------------
 
-    def _known(self, item: Descriptor, removed: Mapping[str, JsonValue]) -> frozenset[str]:
-        """The tokens that are no value of a column by what is set there, or were by what the
-        importer inferred when it was set."""
-        known: set[str] = set()
-        for pointer in (CODES, ASSUMED):
-            known |= no_value(pointer, _value(item, pointer))
-            known |= no_value(pointer, _inferred(item, pointer))
-            known |= no_value(pointer, removed.get(pointer))
-        return frozenset(known)
-
-    def against(
-        self, built: Sequence[Descriptor], tombstones: Sequence[Tombstone]
-    ) -> dict[str, bool]:
-        """What is set in ``built`` and says another thing than the importer does now, by its
-        place, and whether it is moved."""
-        found: dict[str, bool] = {}
-        removed: dict[str, dict[str, JsonValue]] = {}
-        for each in tombstones:
-            removed.setdefault(each.descriptor, {})[each.pointer] = each.inferred
-        for item in built:
-            now, gone = self.imported.get(item.id), removed.get(item.id, {})
-            places = {
-                pointer: canonical(_inferred(item, pointer))
-                if "inferred" in entry.model_fields_set
-                else None
-                for pointer, entry in item.curation.items()
-                if entry.status == "asserted"
-            } | {pointer: canonical(inferred) for pointer, inferred in gone.items()}
-            for pointer, had in places.items():
-                says = _said(now, pointer)
-                value = None if pointer in gone else canonical(_value(item, pointer))
-                if not hides(item.kind, pointer) or pointer == FLAG or value == says:
-                    continue
-                if pointer in (CODES, ASSUMED):
-                    codes = None if now is None else _inferred(now, pointer)
-                    if not (new := no_value(pointer, codes) - self._known(item, gone)):
-                        continue
-                    self.tokens[item.id + pointer] = len(new)
-                    found[item.id + pointer] = True
-                else:
-                    found[item.id + pointer] = had != says
-        kept = {item.id for item in built}
-        for identifier, now in self.imported.items():
-            if "" in (gone := removed.get(identifier, {})) and identifier not in kept:
-                was = cast(dict[str, JsonValue], gone[""] or {})
-                found[identifier] = any(
-                    (canonical(was[pointer]) if pointer in was else None) != _said(now, pointer)
-                    for pointer in {*was, *now.curation}
-                    if hides(now.kind, pointer)
+    def _moves(self, each: Set) -> bool:
+        """Whether the importer infers something else there now than when it was set or removed,
+        and what is set is not what it infers now."""
+        identifier, slash, rest = each.at.partition("/")
+        pointer = slash + rest
+        was, now = self.before.get(identifier), self.imported.get(identifier)
+        if each.removed:
+            held = self.removed[(identifier, pointer)]
+            if pointer:
+                says = _infers(now, pointer)
+                return (
+                    now is not None
+                    and says is not None
+                    and hides(now.kind, pointer)
+                    and _other((held,), says)
                 )
-        return found
-
-    def shows(self, built: Built, tombstones: Sequence[Tombstone]) -> bool:
-        """End what is moved and has readers see what the plain release would not have them see;
-        whether there is any."""
-        self.places = self.against(built.descriptors, tombstones)
-        release = {item.id: item for item in built.descriptors}
-        cells = {item.id for item in built.descriptors if _holds(built, item)}
-        held = cells - _identifying(built.descriptors).keys()
-        served = {each for each in held if _type(release[each]) not in NOT_SERVED}
-        found = self._derived(built, served)
-        plain = [*self.imported.values()]
-        for at, moved in self.places.items():
-            identifier, slash, rest = at.partition("/")
-            item = release.get(identifier)
-            asked = question("" if item is None else item.kind, slash + rest)
-            if not moved or item is None or asked in (Question.EFFECT, Question.NEVER):
-                continue
-            if asked in (Question.READ, Question.TOKEN):
-                columns = served if asked is Question.READ else held
-                table = isinstance(item, TableDescriptor)
-                due = identifier in ({*map(_table, columns)} if table else columns)
-                place = at
-            else:
-                due = asked is Question.CLAIM or _joined(built, item)
-                place = identifier if asked is Question.JOIN else self._whole(at)
-            if due:
-                found[place] = self._reason(at, asked)
-        hidden = _identifying(plain)
-        for column in sorted(served & hidden.keys()):
-            for source in hidden[column]:
-                named = self._naming(source, column, plain)
-                found |= dict.fromkeys(self._blamed(named), _bares(column))
-        mine, theirs = (Units.of(side, under_k=False) for side in (built.descriptors, plain))
-        for table in {*mine.allowed} - {*theirs.allowed}:
-            if _rows(built, table):
-                for source in [
-                    each
-                    for each in plain
-                    if each.id == table
-                    or (isinstance(each, CoverageDescriptor) and table in each.fields.tables())
-                ]:
-                    named = self._naming(source, table, plain)
-                    found |= dict.fromkeys(self._blamed(named), _counts(table))
-        typed = {each for each in cells if _type(release[each]) not in NOT_SERVED}
-        for column in sorted((typed & _names(built.descriptors, plain)) - (served & hidden.keys())):
-            near = _near(_table(column), [*built.descriptors, *plain])
-            named = {
-                at
-                for at in self.places
-                if {identifier := at.partition("/")[0], _table(identifier)} & near
-            }
-            found |= dict.fromkeys(self._blamed(named), _tells(column))
-        return self._end({at: reason for at, reason in found.items() if at not in self.ends})
-
-    def _naming(self, source: Descriptor, name: str, plain: Sequence[Descriptor]) -> set[str]:
-        """What is set, by its place, of what ``source``, of the plain release, says of ``name``
-        there, a column or a table."""
-        if isinstance(source, ColumnDescriptor):
-            return {source.id + _IDENTIFIER}
-        ids = {source.id, name} | about(source, plain)
-        if isinstance(source, CoverageDescriptor):
-            ids.add(source.fields.relationship)
-        return {at for at in self.places if at.partition("/")[0] in ids}
-
-    def _blamed(self, named: Collection[str]) -> set[str]:
-        """What ends of the places that may account for something: those that are moved; all that
-        is moved where none of them is set; and nothing where they are the operator's own."""
-        moved = {at for at, moved in self.places.items() if moved}
-        if self.places.keys() & named:
-            moved &= {*named}
-        return {self._whole(at) for at in moved}
+            whole = held if isinstance(held, dict) else {}
+            return now is not None and any(
+                _other((whole[at],) if at in whole else None, _infers(now, at))
+                for at in {*whole, *now.curation}
+                if hides(now.kind, at)
+            )
+        assert was is not None
+        if not pointer:
+            # No importer inferred it when it was set.
+            return now is not None and any(
+                _other((_value(was, at),) if at in was.curation else None, _infers(now, at))
+                for at in {*was.curation, *now.curation}
+                if hides(was.kind, at)
+            )
+        if now is None:
+            return True
+        had, says, value = was.curation[pointer], _infers(now, pointer), _value(was, pointer)
+        before = (had.inferred,) if "inferred" in had.model_fields_set else None
+        if before is not None and says is not None:
+            value, before = (
+                followed(pointer, value, before[0], says[0]),
+                (recalled(pointer, value, before[0], says[0]),),
+            )
+        return _other(before, says) and _other((value,), says)
 
     def _whole(self, at: str) -> str:
-        """A relationship ends whole, and so does what the importer does not propose."""
+        """A relationship ends or is kept whole, and so is what the importer does not propose."""
         identifier = at.partition("/")[0]
-        now = self.imported.get(identifier)
-        return identifier if now is None or isinstance(now, RelationshipDescriptor) else at
+        whole = identifier not in self.imported or _kind(identifier) == "relationship"
+        return identifier if whole else at
 
-    def _derived(self, built: Built, served: Collection[str]) -> dict[str, Reason]:
-        """A column that an operator derived, of one that is served no more and was: no importer
-        reads it, and it would show that one's values still."""
-        before = [*self.before.values()]
-        was, now = _identifying(before), _identifying(built.descriptors)
-        return {
-            item.id: _bares(column)
-            for item in built.descriptors
-            if item.id in served and isinstance(item, ColumnDescriptor) and item.fields.derived
-            for _, name in derived_inputs(item.fields.derived)
-            if (column := f"{_table(item.id)}.{name}") in now and column not in was
-        }
+    def over(
+        self, before: Sequence[Descriptor], tombstones: Sequence[Tombstone]
+    ) -> tuple[list[Descriptor], list[Tombstone]]:
+        """What the release that is replaced has, with what the importer infers now recorded at
+        what is kept, over which ``carry`` then keeps it as it does over an inference that is the
+        same; where it infers nothing now, what is kept is the operator's own from here on. What is
+        kept whole gets no field besides: one that it infers now and that is not there is removed
+        from it."""
+        return (
+            [self._recorded(item) for item in before],
+            [
+                *(
+                    replace(each, inferred=self._now(each))
+                    if {each.descriptor, each.descriptor + each.pointer} & self.kept
+                    else each
+                    for each in tombstones
+                ),
+                *(
+                    Tombstone(
+                        item.id,
+                        at,
+                        cast(tuple[JsonValue], _infers(now, at))[0],
+                        cast(int, item.version),
+                    )
+                    for item in before
+                    if item.id in self.kept and (now := self.imported.get(item.id)) is not None
+                    for at in sorted(now.curation.keys() - item.curation.keys())
+                    if (item.id, at) not in self.removed
+                ),
+            ],
+        )
 
-    def _reason(self, at: str, asked: Question) -> Reason:
-        if at in self.tokens:
-            return _tokens(self.tokens[at])
-        identifier, slash, rest = at.partition("/")
-        if asked is not Question.READ:
-            covers = _kind(identifier) == "coverage"
-            return _JOINS if asked is Question.JOIN else _CLAIMED if covers else _SAYS
-        now = self.imported.get(identifier)
-        if slash + rest != "/fields/datatype" or not isinstance(now, ColumnDescriptor):
-            return _READS
-        return _types(now.fields.datatype)
+    def _now(self, each: Tombstone) -> JsonValue:
+        now = self.imported.get(each.descriptor)
+        if now is None or each.pointer:
+            return (_infers(now, each.pointer) or (each.inferred,))[0]
+        return {at: cast(tuple[JsonValue], _infers(now, at))[0] for at in sorted(now.curation)}
 
-    def _end(self, found: Mapping[str, Reason]) -> bool:
-        new = {at: reason for at, reason in found.items() if at not in self.ends}
-        self.ends |= new
-        return bool(new)
+    def _recorded(self, item: Descriptor) -> Descriptor:
+        whole = item.id in self.kept
+        places = [each for each in item.curation if whole or item.id + each in self.kept]
+        if not places:
+            return item
+        written = cast(dict[str, JsonValue], item.model_dump(mode="json"))
+        entries = cast(dict[str, dict[str, JsonValue]], written["curation"])
+        for pointer in places:
+            says, had = _infers(self.imported.get(item.id), pointer), entries[pointer]
+            if says is None:
+                had.pop("inferred", None)
+                continue
+            if pointer == "/fields/source" and "inferred" in had:
+                fields = cast(dict[str, JsonValue], written["fields"])
+                fields["source"] = followed(pointer, fields["source"], had["inferred"], says[0])
+            had["inferred"] = says[0]
+        return type(item).model_validate(written)
+
+    def reported(self) -> list[Change]:
+        """The changes that say what was kept, as the request asks."""
+        return [
+            Change(identifier, slash + rest, "kept")
+            for at in sorted(self.kept)
+            for identifier, slash, rest in [at.partition("/")]
+        ]
 
     # --- What was refused ----------------------------------------------------------------------
 
-    def blamed(self, refusals: Sequence[Refusal], kept: Sequence[Change] | None = None) -> bool:
-        """End what a release was refused for; whether there is any. Given ``kept``, the changes of
-        the carry, only what was kept against the importer can be blamed."""
-        against = {each.descriptor + each.pointer for each in kept or () if each.happened == "kept"}
+    def blamed(self, refusals: Sequence[Refusal], *, pack: bool = False) -> bool:
+        """End what a release was refused for; whether there is any. Of a ``pack``'s check only
+        what was kept as the request asks can be blamed: that a pack is not installed, say, ends
+        nothing else."""
         found: dict[str, Reason] = {}
         for refusal in refusals:
             tokens = (refusal.path or "").split("/")[2:]
@@ -327,43 +266,39 @@ class Settings:
                 continue
             identifier, written = unescape_token(tokens[0]), "/" + "/".join(tokens[1:])
             here = self._of(identifier)
-            if kept is not None:
-                here = [each for each in here if {each.at, identifier} & against]
-            if _kind(identifier) == "relationship" or identifier not in self.imported:
+            if pack:
+                here = [each for each in here if {each.at, identifier} & self.kept]
+            if self._whole(identifier + written) == identifier:
                 at = [identifier] if here else []
             else:
                 here = [each for each in here if each.at not in self.ends]
                 at = [each.at for each in here if self._is_at(each.at, identifier + written)]
                 at = at or [each.at for each in here if not self._agrees(each)]
                 at = at or [each.at for each in here]
-            message = [each for each in refusal.message if each != WAY_ON]
-            found |= {each: message for each in at if each not in self.ends | found}
-        self.ends |= found
+            found |= {each: _words(refusal) for each in at if each not in self.ends | found.keys()}
+        self.refused |= found
         return bool(found)
 
-    def without(
-        self, kept: Sequence[Change], refusals: Sequence[Refusal], *, every: bool = False
-    ) -> bool:
-        """End all that was kept against the importer, and, with ``every``, all else that is set and
+    def without(self, refusal: Refusal, *, every: bool = False) -> bool:
+        """End all that was kept as the request asks, and, with ``every``, all else that is set and
         is not what the importer infers; whether there is any."""
-        found = {
-            each.descriptor + each.pointer
-            for each in kept
-            if each.happened == "kept" and each.pointer != FLAG
-        }
+        found = {*self.kept}
         if every:
-            found |= {at for at, each in self.set.items() if not self._agrees(each)}
-        found = {at.partition("/")[0] if _kind(at) == "relationship" else at for at in found}
-        message = [each for each in refusals[0].message if each != WAY_ON] if refusals else ()
-        return self._end(dict.fromkeys(sorted(found), message))
+            found |= {self._whole(at) for at, each in self.set.items() if not self._agrees(each)}
+        found -= self.ends
+        self.refused |= dict.fromkeys(sorted(found), _words(refusal))
+        return bool(found)
 
     def _agrees(self, each: Set) -> bool:
         """Whether the importer's reading has the same value there, so that nothing fails by it."""
         identifier, slash, rest = each.at.partition("/")
-        was, now = self.before.get(identifier), self.imported.get(identifier)
-        if each.removed or not slash or was is None or now is None:
+        was, says = (
+            self.before.get(identifier),
+            _infers(self.imported.get(identifier), slash + rest),
+        )
+        if each.removed or not slash or was is None:
             return False
-        return canonical(_value(was, slash + rest)) == canonical(_inferred(now, slash + rest))
+        return not _other((_value(was, slash + rest),), says)
 
     @staticmethod
     def _is_at(at: str, path: str) -> bool:
@@ -374,7 +309,8 @@ class Settings:
     def lost(
         self, built: Sequence[Descriptor], tombstones: Sequence[Tombstone]
     ) -> dict[str, list[Set]]:
-        """What is set, by the descriptor it is on, and is not in the release that was built."""
+        """What is set, by the descriptor it is on, and is not in the release that was built. What
+        was kept, and went with something else that ended, cannot be kept."""
         after = {item.id: item for item in built}
         removed = {each.key for each in tombstones}
         found: dict[str, list[Set]] = {}
@@ -389,89 +325,136 @@ class Settings:
                 stands = now is not None and self._stands(was, now, pointer)
             if not stands:
                 found.setdefault(identifier, []).append(each)
+                if (whole := self._whole(at)) in self.kept:
+                    self.refused.setdefault(whole, _RESTS)
         return found
 
     def _stands(self, was: Descriptor, now: Descriptor, pointer: str) -> bool:
         if not pointer:
             return all(self._stands(was, now, each) for each in was.curation)
         value = _value(was, pointer)
-        if pointer == "/fields/source" and was.id in self.imported:
-            given = _inferred(self.imported[was.id], pointer)
-            value = followed(pointer, value, _inferred(was, pointer), given)
-            return canonical(value) == canonical(_value(now, pointer))
+        says, entry = _infers(self.imported.get(was.id), pointer), was.curation.get(pointer)
+        if says is not None and entry is not None and "inferred" in entry.model_fields_set:
+            value = followed(pointer, value, entry.inferred, says[0])
+            if pointer == "/fields/source":
+                return canonical(value) == canonical(_value(now, pointer))
         had, has = was.curation.get(pointer), now.curation.get(pointer)
         settled = had is not None and has is not None and had.status == has.status
         return settled and canonical(value) == canonical(_value(now, pointer))
 
-    def hidden(self, column: str) -> bool:
-        """Whether an operator said that a column is an identifier, which no cell ends."""
-        was, at = self.before.get(column), column + _IDENTIFIER
-        set_ = isinstance(was, ColumnDescriptor) and was.fields.identifier is True
-        return set_ and at in self.set and at not in self.ends
-
     def reason(self, each: Set) -> Reason:
-        identifier = each.at.partition("/")[0]
-        ends = self.ends.get(each.at) or self.ends.get(identifier)
-        return ends or (_OWNED if each.at in self.owned else _RESTS)
+        found = self.refused.get(each.at) or self.refused.get(each.at.partition("/")[0])
+        return found or (_OWNED if each.at in self.owned else _RESTS)
+
+    def open(self, each: Set) -> bool:
+        """Whether what ends is moved alone, so that it can be kept."""
+        at = self._whole(each.at)
+        refused = {at, at.partition("/")[0]} & self.refused.keys()
+        return at in self.moved and not refused and each.at not in self.owned
+
+    def keepable(self, identifier: str) -> list[str]:
+        """The pointers of what can be kept of what is on a descriptor, or ``ALL``."""
+        found = [self._whole(each.at) for each in self._of(identifier) if self.open(each)]
+        return sorted({at.removeprefix(identifier) or ALL for at in found})
+
+    def moves(self, each: Set) -> Reason:
+        """What a field was set to, and what the importer infers there now: by name of what is no
+        cell's, a type or the columns of a key, and of anything else only whether it infers any."""
+        identifier, slash, rest = each.at.partition("/")
+        pointer = slash + rest
+        if self._whole(each.at) == identifier:
+            now = self.imported.get(identifier)
+            return (
+                text("the importer says otherwise now" if now else "the importer has none now"),
+            )
+        says = _infers(self.imported.get(identifier), pointer)
+        named = pointer in _NAMED
+        mine: Reason = (text("removed"),) if each.removed else ()
+        if named and not each.removed:
+            mine = (text("set to "), data(_plain(_value(self.before[identifier], pointer))))
+        if says is None:
+            theirs: Reason = (text("the importer infers nothing there now"),)
+        elif named:
+            theirs = (text("the importer infers "), data(_plain(says[0])), text(" now"))
+        else:
+            theirs = (text("the importer infers something else there now"),)
+        return (*mine, *([text(", and ")] if mine else ()), *theirs)
 
 
 def asked(
     settings: Settings,
     lost: Mapping[str, Sequence[Set]],
     built: Sequence[Descriptor],
-    given: Mapping[str, Collection[str]],
+    given: Settled,
     release: str,
+    read: str,
 ) -> list[Refusal]:
     """The refusals of a re-import that loses what is set and does not say so in ``given``, which
-    has the fields by the id; ``release`` is the manifest of the release that they are of. An id of
-    which more ends than ``given`` has is asked for again, with all that ends."""
+    has the fields by the id; ``release`` is the manifest of the release that they are of, and
+    ``read`` the digest of the source (``read_digest``). An id of which more ends than ``given``
+    has is asked for again, with all that ends and all that can be kept, what the request keeps
+    already among it: what is named of an id is the whole answer for it."""
     was, now = identifiers(settings.before.values()), identifiers(built)
     bared = {
         f"{table}.{column}"
         for table, columns in was.items()
         for column in columns - now.get(table, set())
     }
-    return [
-        Refusal(
-            code=RefusalCode.CURATION_MOVED,
-            path=f"/descriptors/{identifier}",
-            message=_message(settings, identifier, found, bared, release),
-            alternatives=[text("gives_up.settings"), *map(data, ending)],
+    found: list[Refusal] = []
+    for identifier, ended in sorted(lost.items()):
+        ending = _ending(settings, identifier, ended)
+        if ALL in (said := given.get(identifier, ())) or {*ending} <= {*said}:
+            continue
+        kept = settings.keepable(identifier)
+        ways = [text(KEEPS), *map(data, kept), text(READ), data(read)] if kept else []
+        found.append(
+            Refusal(
+                code=RefusalCode.CURATION_MOVED,
+                path=f"/descriptors/{identifier}",
+                message=_message(settings, identifier, ended, bared, release),
+                alternatives=[*ways, text(SETTINGS), *map(data, ending)],
+            )
         )
-        for identifier, found in sorted(lost.items())
-        if ALL not in (said := given.get(identifier, ()))
-        if not {*(ending := _ending(settings, identifier, found))} <= {*said}
-    ]
+    return found
 
 
-def unset(settings: Settings, lost: Collection[str], given: GivesUp) -> list[Refusal]:
+def unset(
+    settings: Settings, lost: Collection[str], given: GivesUp, keeps: Settled
+) -> list[Refusal]:
     """The refusals of the fields that a request gives up of an id that is asked for, at which
-    nothing is set; one that is set, and holds, may be named, as where the file was changed."""
+    nothing is set, and of those that it keeps and that are not asked for. One that is set, and
+    holds, may be given up, as where the file was changed; a keep is of the source that was."""
+    ups = {at: fields for at, fields in given.settings.items() if at in lost}
+    known = settings.set.keys() | {at + ALL for at in ups}
+    asks = settings.moved | {at.partition("/")[0] + ALL for at in settings.moved}
     return [
         Refusal(
             code=RefusalCode.INVALID_VALUE,
-            path=f"/gives_up/settings/{escape_token(identifier)}/{index}",
+            path=f"{path}/{escape_token(identifier)}/{index}",
             message=[
-                text("Nothing is set on "),
+                text(says),
                 data(identifier),
                 text(" at "),
                 data(each),
-                text(", so it is not given up. Name only what is asked for. Nothing was published"),
+                text(". Name only what is asked for. Nothing was published"),
             ],
         )
-        for identifier, fields in given.settings.items()
-        if identifier in lost
+        for path, of, says, may in (
+            ("/gives_up/settings", ups, "Nothing is set that could be given up on ", known),
+            ("/keeps", keeps, "The re-import does not ask what is to be kept on ", asks),
+        )
+        for identifier, fields in of.items()
         for index, each in enumerate(fields)
-        if each != ALL and identifier + each not in settings.set
+        if identifier + each not in may
     ]
 
 
 def _ending(settings: Settings, identifier: str, found: Sequence[Set]) -> list[str]:
     """The pointers of the fields of a descriptor that end, or ``ALL``."""
-    whole = identifier in settings.ends or all(
-        each.at == identifier and not each.removed for each in found
+    whole = identifier in settings.ends or (
+        bool(found) and all(each.at == identifier and not each.removed for each in found)
     )
-    return [ALL] if whole else sorted(each.at.removeprefix(identifier) for each in found)
+    return [ALL] if whole and found else sorted(each.at.removeprefix(identifier) for each in found)
 
 
 def outside(refusals: Sequence[Refusal]) -> bool:
@@ -481,31 +464,24 @@ def outside(refusals: Sequence[Refusal]) -> bool:
 
 # --- What a refusal says -------------------------------------------------------------------------
 
+KEEPS, READ, SETTINGS = "keeps", "read", "gives_up.settings"
+"""What the ``alternatives`` name, each before what the request gives in it."""
+_NAMED = ("/fields/datatype", "/fields/identifier", "/fields/primary_key", "/fields/role")
+"""The fields whose values a refusal names: a type, a yes or no, columns' ids and a role. Of any
+other a value may be a cell's."""
 _RESTS: Reason = (text("the release cannot hold it with what else is in it now"),)
 """Where nothing was refused for it: what it names is not there, say."""
-_CLAIMED: Reason = (
-    text(
-        "the importer reads otherwise now what the source covers, and rows that are only not there "
-        "would count as none"
-    ),
-)
-_SAYS: Reason = (text("the importer says otherwise now what this says of the data"),)
 _OWNED: Reason = (text("the importer lays the table out itself now, and says this of it"),)
 
 
-def _tokens(count: int) -> Reason:
-    if count == 1:
-        return (
-            text(
-                "the importer reads a new token as missing, which is not among these, and would "
-                "be read as a value"
-            ),
-        )
-    return (
-        text("the importer reads "),
-        data(str(count)),
-        text(" new tokens as missing, which are not among these, and would be read as values"),
-    )
+def _words(refusal: Refusal) -> Reason:
+    return [each for each in refusal.message if each != WAY_ON]
+
+
+def _plain(value: JsonValue) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return ", ".join(map(str, value)) if isinstance(value, list) else str(value)
 
 
 def _kind(at: str) -> str | None:
@@ -514,142 +490,18 @@ def _kind(at: str) -> str | None:
     return KINDS.get(prefix) if colon else None
 
 
-def _table(column: str) -> str:
-    return column.partition(".")[0]
-
-
-def _identifying(descriptors: Sequence[Descriptor]) -> dict[str, list[Descriptor]]:
-    """The identifier columns of a release, by id, each with what makes it one."""
-    found: dict[str, list[Descriptor]] = {}
-    for item in descriptors:
-        for table, columns in identifiers([item]).items():
-            for column in columns:
-                found.setdefault(f"{table}.{column}", []).append(item)
-    return found
-
-
-def _names(built: Sequence[Descriptor], plain: Sequence[Descriptor]) -> set[str]:
-    """The columns that name rows in the plain release, with what an operator derived there, and
-    not in the one that was built (D484)."""
-    there = {item.id for item in plain}
-    derived = [
-        item
-        for item in built
-        if isinstance(item, ColumnDescriptor) and item.fields.derived and item.id not in there
-    ]
-    mine, theirs = (
-        Release(dataset="", manifest="", descriptors=tuple(side), tables={})
-        for side in (built, [*plain, *derived])
-    )
-    return {
-        f"{table}.{column}"
-        for table in theirs.table_ids
-        for column in naming_columns(theirs, table) - naming_columns(mine, table)
-    }
-
-
-def _near(table: str, descriptors: Sequence[Descriptor]) -> set[str]:
-    """The ids of all that ``naming_columns`` reads of a table: it and its parents, whose columns
-    go with them, what relates either to any table, and what covers that."""
-    links = [each for each in descriptors if isinstance(each, RelationshipDescriptor)]
-    tables = {table, *(x.fields.parent_table for x in links if x.fields.child_table == table)}
-    related = {x.id for x in links if {x.fields.child_table, x.fields.parent_table} & tables}
-    return (
-        tables
-        | related
-        | {
-            each.id
-            for each in descriptors
-            if isinstance(each, CoverageDescriptor) and each.fields.relationship in related
-        }
-    )
-
-
-def _rows(built: Built, table: str) -> int:
-    reports = [*built.reports.get(table, {}).values()]
-    return sum(reports[0].states.values()) if reports else 0
-
-
-def _type(item: Descriptor) -> str | None:
-    return item.fields.datatype if isinstance(item, ColumnDescriptor) else None
-
-
-def _holds(built: Built, item: Descriptor) -> bool:
-    """Whether a column has a cell that is not missing."""
-    if not isinstance(item, ColumnDescriptor):
-        return False
-    table, _, name = item.id.partition(".")
-    report = built.reports.get(table, {}).get(name)
-    # Without a report nothing is known of its cells. One that the type cannot read is a cell.
-    return report is None or report.states.get(PRESENT, 0) + report.unparsed_cells > 0
-
-
-def _joined(built: Built, item: Descriptor) -> bool:
-    """Whether a relationship has a row of either table to join, by what its columns hold."""
-    if not isinstance(item, RelationshipDescriptor):
-        return True
-    release = {each.id: each for each in built.descriptors}
-    ends = (
-        (item.fields.child_table, item.fields.child_columns),
-        (item.fields.parent_table, item.fields.parent_columns),
-    )
-    return all(
-        _holds(built, release[f"{table}.{name}"]) for table, columns in ends for name in columns
-    )
-
-
-def _types(datatype: str | None) -> Reason:
-    if datatype is None:
-        return (text("the importer reads the column as no type now"),)
-    if datatype == "string":
-        return (text("the importer reads the column as text now, whose values are not listed"),)
-    return (text("the importer reads the column as "), data(datatype), text(" now"))
-
-
-_READS: Reason = (text("the importer reads the column otherwise now"),)
-_JOINS: Reason = (text("the importer relates the tables otherwise now, or not at all"),)
-
-
-def _bares(column: str) -> Reason:
-    return (
-        text("the importer makes "),
-        data(column),
-        text(" an identifier now, whose values are not listed, and with this they would be"),
-    )
-
-
-def _tells(column: str) -> Reason:
-    return (
-        text("by what the importer says now the values of "),
-        data(column),
-        text(
-            " tell the rows of its table apart, so that no analysis gives them under a disclosure "
-            "setting, and with this they would be given"
-        ),
-    )
-
-
-def _counts(table: str) -> Reason:
-    return (
-        text("the importer gives "),
-        data(table),
-        text(" no key now, or says that it only tells what was covered: its rows are not counted "),
-        text("as units then, and with this they would be"),
-    )
-
-
-_COLUMN = (
-    "To keep the column's values from being listed whatever it holds, set identifier on it in a "
-    "curation session, and re-import once that is published. "
-)
-_HIDDEN = "The column stays an identifier, whose values are not listed. "
 _BARED = (
     ". To keep their values from being listed whatever they hold, set identifier on them in a "
     "curation session, and re-import once that is published: this can be given up then. "
 )
-_TOKEN = (
-    "To keep it, add what the importer reads as missing to it in a curation session, and re-import "
-    "once that is published; or, where that is a value, give this up and set it again. "
+_STALE = "The source is not the one that was asked about, so nothing was kept. "
+_KEEP = (
+    "To keep it, name it in keeps as alternatives does, with read: it is applied to the new data "
+    "as it stands, and is not asked for again while the importer infers the same. "
+)
+_GIVE_UP = (
+    "To give it up, name it in gives_up.settings as alternatives does: the importer's reading is "
+    "taken there then, and what this kept from being shown can be shown. "
 )
 
 
@@ -660,62 +512,71 @@ def _message(
     bared: Collection[str],
     release: str,
 ) -> list[Segment]:
-    said: list[Segment] = [
-        text("What is set on "),
-        data(identifier),
-        text(" does not hold with the new data, and would end: "),
-    ]
-    whole = _ending(settings, identifier, found) == [ALL]
-    of: dict[tuple[Segment, ...], list[Set]] = {}
-    for each in found:
-        of.setdefault(tuple(settings.reason(each)), []).append(each)
-    for index, (reason, some) in enumerate(of.items()):
-        said += [text("; ")] if index else []
-        said += [text("all of it")] if whole else _some([(each.at, each.removed) for each in some])
-        said += [text(", since "), *reason]
-    said.append(text(". " if whole else ". What else is set on it is kept. "))
-    if any(each.at.endswith((CODES, ASSUMED)) for each in found):
-        said.append(text(_TOKEN))
-    named = sorted({name for each in found for name in each.about} & {*bared} - {identifier})
+    moved = [each for each in found if settings.open(each)]
+    fails = [each for each in found if not settings.open(each)]
+    said: list[Segment] = [text(_STALE)] if settings.stale else []
+    if moved:
+        said += [
+            text("What the importer infers is no longer what it was when this was set on "),
+            data(identifier),
+            text(": "),
+            *_each(settings, identifier, moved, {each.at: settings.moves(each) for each in moved}),
+            text(". "),
+        ]
+    if fails:
+        said += [
+            text("What is set on "),
+            data(identifier),
+            text(" does not hold with the new data, and would end: "),
+            *_each(settings, identifier, fails, {each.at: settings.reason(each) for each in fails}),
+            text(". "),
+        ]
+    if ALL not in _ending(settings, identifier, found):
+        said.append(text("What else is set on it is kept. "))
+    named = sorted({name for each in fails for name in each.about} & {*bared} - {identifier})
     if named:
         said += [
             text(
                 "These columns would be identifiers no more, and their values can be listed then: "
-            )
+            ),
+            *_some([[data(name)] for name in named]),
+            text(_BARED),
         ]
-        said += [*_some([(name, False) for name in named]), text(_BARED)]
-    elif isinstance(column := settings.imported.get(identifier), ColumnDescriptor):
-        if settings.hidden(identifier):
-            said.append(text(_HIDDEN))
-        elif column.fields.assumed is None:
-            # An assumption that the importer declares goes with no identifier (D450).
-            said.append(text(_COLUMN))
     return [
         *said,
-        text("To publish without it, name "),
-        data(identifier),
-        text(" in gives_up.settings with what alternatives names, and as expected "),
+        *([text(_KEEP)] if moved else ()),
+        text(_GIVE_UP),
+        text("Either is of the release that is replaced: name as expected "),
         data(release),
-        text(
-            ". The importer's reading is taken there then, and what this kept from being shown "
-            "can be shown. Nothing was published"
-        ),
+        text(". Nothing was published"),
     ]
 
 
-def _some(names: Sequence[tuple[str, bool]]) -> list[Segment]:
-    """The first of ``names``, each with whether it was removed, and how many more there are."""
+def _each(
+    settings: Settings, identifier: str, found: Sequence[Set], why: Mapping[str, Reason]
+) -> list[Segment]:
+    """Each field with its reason, one reason once for all that have it; or all of it."""
+    of: dict[tuple[Segment, ...], list[Set]] = {}
+    for each in found:
+        of.setdefault(tuple(why[each.at]), []).append(each)
+    whole = ALL in _ending(settings, identifier, found)
+    said: list[Segment] = []
+    for reason, some in of.items():
+        said += [text("; ")] if said else []
+        said += [text("all of it")] if whole else _some([[data(each.at)] for each in some])
+        said += [text(" ("), *reason, text(")")]
+    return said
+
+
+def _some(names: Sequence[Sequence[Segment]]) -> list[Segment]:
+    """The first of ``names``, and how many more there are."""
     said = [
         part
-        for index, (name, removed) in enumerate(names[:_LISTED])
-        for part in (
-            *([text(", ")] if index else ()),
-            data(name),
-            *([text(" (removed)")] if removed else ()),
-        )
+        for index, name in enumerate(names[:_LISTED])
+        for part in (*([text(", ")] if index else ()), *name)
     ]
     more = len(names) - _LISTED
     return [*said, *([text(" and "), data(str(more)), text(" more")] if more > 0 else ())]
 
 
-__all__ = ["Settings", "asked", "outside", "unset"]
+__all__ = ["Settings", "asked", "outside", "read_digest", "unset"]

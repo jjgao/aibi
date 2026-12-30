@@ -374,19 +374,30 @@ class Orchard:
         send = partial(
             reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
         )
-        try:
-            return send()
-        except ImportRefused as error:
-            if {code for code, _ in _refusals(error)} != {"CURATION_MOVED"}:
-                raise
-            asked = {str(each.path).removeprefix("/descriptors/"): each for each in error.refusals}
-        same = {at for at, each in asked.items() if each.alternatives == [text("same")]}
-        assert same <= renamed
-        latest = self.store.latest(dataset)
-        assert latest is not None
-        self.ended = {at: fields(each) for at, each in asked.items() if at not in {*same, *gone}}
-        given_up = GivesUp(settings={each: ["all"] for each in sorted(asked.keys() - same)})
-        return send(same=sorted(same), gives_up=given_up, expected=latest.manifest)
+        same: set[str] = set()
+        while True:
+            latest = self.store.latest(dataset)
+            assert latest is not None
+            given: dict[str, Any] = {"expected": latest.manifest} if same or self.ended else {}
+            if self.ended:
+                given["gives_up"] = GivesUp(settings={each: ["all"] for each in self.ended})
+            try:
+                published = send(same=sorted(same), **given)
+                break
+            except ImportRefused as error:
+                if {code for code, _ in _refusals(error)} != {"CURATION_MOVED"}:
+                    raise
+                asked = [(str(e.path).removeprefix("/descriptors/"), e) for e in error.refusals]
+            # What is set on a column that may be another is asked about once that is answered.
+            assert not {at for at, _ in asked} & self.ended.keys(), "an answer once"
+            same |= {at for at, each in asked if each.alternatives == [text("same")]}
+            assert same <= renamed
+            ends = {at: fields(each) for at, each in asked if each.alternatives != [text("same")]}
+            assert ends or not given
+            self.ended |= ends
+        for each in gone:
+            self.ended.pop(each, None)
+        return published
 
     def curate(self, dataset: str, *groups: Sequence[dict[str, JsonValue]]) -> None:
         """Changes of at most ``MAX_CHANGE_EDITS`` edits in one real session, published, each
@@ -698,11 +709,6 @@ def returned(value: JsonValue, status: str) -> Outcome:
     return ("returned", value, status, False)
 
 
-def kept(value: JsonValue) -> Outcome:
-    """Reported ``kept``: the operator's value over another inference, or none (D482)."""
-    return ("kept", value, ASSERTED, False)
-
-
 def asked(value: JsonValue, status: str) -> Outcome:
     """The re-import asks for what is set; given up, the importer's new proposal is there."""
     return ("asked", value, status, False)
@@ -710,8 +716,6 @@ def asked(value: JsonValue, status: str) -> Outcome:
 
 ENDED: Outcome = ("asked", None, None, False)
 """The re-import asks for what is set; given up, the field is gone."""
-OUT: Outcome = ("kept", None, None, True)
-"""Reported ``kept``: the tombstone stands, over the inference it was made over."""
 ABSENT: Outcome = ("carried", None, None, False)
 """Nothing reported, no value and no tombstone."""
 STANDING: Outcome = ("carried", None, None, True)
@@ -742,6 +746,9 @@ NO_ABSENT_UNLESS_CATEGORY = at_curation(
 )
 """As ``NO_ABSENT``, and D401's column is a ``category``."""
 
+HEADED: Outcome = asked(RENAMED, IMPORTED)
+"""The re-import asks; given up, the header is the new file's."""
+
 # fmt: off
 ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("datatype", "absent", "new"): {
@@ -768,18 +775,18 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>list": carried(STR, ASSERTED),
     },
     ("datatype", "asserted", "different"): {
-        "cat>str": carried(STR, ASSERTED), "cat>list": kept(STR),
+        "cat>str": carried(STR, ASSERTED), "cat>list": asked(LIST, PROP),
         "str>cat": carried(CAT, ASSERTED), "str>list": asked(LIST, PROP),
-        "list>cat": kept(STR), "list>str": carried(STR, ASSERTED),
+        "list>cat": asked(CAT, PROP), "list>str": carried(STR, ASSERTED),
     },
     ("datatype", "asserted", "new"): {
-        "none>cat": carried(STR, ASSERTED), "none>str": carried(STR, ASSERTED),
-        "none>list": carried(STR, ASSERTED),
+        "none>cat": asked(CAT, PROP), "none>str": carried(STR, ASSERTED),
+        "none>list": asked(LIST, PROP),
     },
     ("datatype", "asserted", "gone"): {
-        "cat>none": kept(STR),
-        "str>none": kept(CAT),
-        "list>none": kept(STR),
+        "cat>none": ENDED,
+        "str>none": ENDED,
+        "list>none": ENDED,
     },
     ("datatype", "asserted", "none"): {
         "none>none": carried(STR, ASSERTED),
@@ -790,21 +797,21 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     },
     ("datatype", "confirmed", "different"): {
         "cat>str": asked(STR, PROP), "cat>list": asked(LIST, PROP),
-        "str>cat": kept(STR), "str>list": kept(STR),
+        "str>cat": asked(CAT, PROP), "str>list": asked(LIST, PROP),
         "list>cat": asked(CAT, PROP), "list>str": asked(STR, PROP),
     },
     ("datatype", "confirmed", "gone"): {
-        "cat>none": kept(CAT),
-        "str>none": kept(STR),
+        "cat>none": ENDED,
+        "str>none": ENDED,
         "list>none": ENDED,
     },
     ("datatype", "tombstoned", "equal"): {
         "cat>cat": STANDING, "str>str": STANDING, "list>list": STANDING,
     },
     ("datatype", "tombstoned", "different"): {
-        "cat>str": OUT, "cat>list": OUT,
-        "str>cat": OUT, "str>list": OUT,
-        "list>cat": OUT, "list>str": OUT,
+        "cat>str": asked(STR, PROP), "cat>list": asked(LIST, PROP),
+        "str>cat": asked(CAT, PROP), "str>list": asked(LIST, PROP),
+        "list>cat": asked(CAT, PROP), "list>str": asked(STR, PROP),
     },
     ("datatype", "tombstoned", "gone"): {
         "cat>none": STANDING,
@@ -820,11 +827,11 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("units", "asserted", "none"): {
         "none>none": carried("1", ASSERTED), "none>cat": ENDED,
         "none>str": ENDED, "none>list": ENDED,
-        "cat>none": carried("1", ASSERTED), "cat>cat": carried("1", ASSERTED), "cat>str": ENDED,
+        "cat>none": ENDED, "cat>cat": carried("1", ASSERTED), "cat>str": ENDED,
         "cat>list": ENDED,
-        "str>none": carried("1", ASSERTED), "str>cat": ENDED, "str>str": carried("1", ASSERTED),
+        "str>none": ENDED, "str>cat": ENDED, "str>str": carried("1", ASSERTED),
         "str>list": ENDED,
-        "list>none": carried("1", ASSERTED), "list>cat": ENDED, "list>str": ENDED,
+        "list>none": ENDED, "list>cat": ENDED, "list>str": ENDED,
         "list>list": carried("1", ASSERTED),
     },
     ("range", "absent", "none"): {
@@ -836,11 +843,11 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("range", "asserted", "none"): {
         "none>none": carried(RANGE, ASSERTED), "none>cat": ENDED,
         "none>str": ENDED, "none>list": ENDED,
-        "cat>none": carried(RANGE, ASSERTED), "cat>cat": carried(RANGE, ASSERTED), "cat>str": ENDED,
+        "cat>none": ENDED, "cat>cat": carried(RANGE, ASSERTED), "cat>str": ENDED,
         "cat>list": ENDED,
-        "str>none": carried(RANGE, ASSERTED), "str>cat": ENDED, "str>str": carried(RANGE, ASSERTED),
+        "str>none": ENDED, "str>cat": ENDED, "str>str": carried(RANGE, ASSERTED),
         "str>list": ENDED,
-        "list>none": carried(RANGE, ASSERTED), "list>cat": ENDED, "list>str": ENDED,
+        "list>none": ENDED, "list>cat": ENDED, "list>str": ENDED,
         "list>list": carried(RANGE, ASSERTED),
     },
     ("permissible_values", "absent", "none"): {
@@ -854,7 +861,7 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "none>str": ENDED, "none>list": carried(LISTED, ASSERTED),
         "cat>none": ENDED, "cat>cat": carried(LISTED, ASSERTED), "cat>str": ENDED,
         "cat>list": carried(LISTED, ASSERTED),
-        "str>none": carried(LISTED, ASSERTED), "str>cat": carried(LISTED, ASSERTED),
+        "str>none": ENDED, "str>cat": carried(LISTED, ASSERTED),
         "str>str": carried(LISTED, ASSERTED), "str>list": carried(LISTED, ASSERTED),
         "list>none": ENDED, "list>cat": carried(LISTED, ASSERTED), "list>str": ENDED,
         "list>list": carried(LISTED, ASSERTED),
@@ -940,14 +947,14 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>str": asked(NA, DEFAULT), "list>list": asked(NA, DEFAULT),
     },
     ("missing_codes", "asserted", "gone"): {
-        "none>none": kept(NA_NOT_APPLICABLE), "none>cat": kept(NA_NOT_APPLICABLE),
-        "none>str": kept(NA_NOT_APPLICABLE), "none>list": kept(NA_NOT_APPLICABLE),
-        "cat>none": kept(NA_NOT_APPLICABLE), "cat>cat": kept(NA_NOT_APPLICABLE),
-        "cat>str": kept(NA_NOT_APPLICABLE), "cat>list": kept(NA_NOT_APPLICABLE),
-        "str>none": kept(NA_NOT_APPLICABLE), "str>cat": kept(NA_NOT_APPLICABLE),
-        "str>str": kept(NA_NOT_APPLICABLE), "str>list": kept(NA_NOT_APPLICABLE),
-        "list>none": kept(NA_NOT_APPLICABLE), "list>cat": kept(NA_NOT_APPLICABLE),
-        "list>str": kept(NA_NOT_APPLICABLE), "list>list": kept(NA_NOT_APPLICABLE),
+        "none>none": ENDED, "none>cat": ENDED,
+        "none>str": ENDED, "none>list": ENDED,
+        "cat>none": ENDED, "cat>cat": ENDED,
+        "cat>str": ENDED, "cat>list": ENDED,
+        "str>none": ENDED, "str>cat": ENDED,
+        "str>str": ENDED, "str>list": ENDED,
+        "list>none": ENDED, "list>cat": ENDED,
+        "list>str": ENDED, "list>list": ENDED,
     },
     ("missing_codes", "asserted", "none"): {
         "none>none": carried(DASH, ASSERTED), "none>cat": carried(DASH, ASSERTED),
@@ -980,10 +987,10 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>str": asked(BOTH, DEFAULT), "list>list": asked(BOTH, DEFAULT),
     },
     ("missing_codes", "confirmed", "gone"): {
-        "none>none": kept(NA), "none>cat": kept(NA), "none>str": kept(NA), "none>list": kept(NA),
-        "cat>none": kept(NA), "cat>cat": kept(NA), "cat>str": kept(NA), "cat>list": kept(NA),
-        "str>none": kept(NA), "str>cat": kept(NA), "str>str": kept(NA), "str>list": kept(NA),
-        "list>none": kept(NA), "list>cat": kept(NA), "list>str": kept(NA), "list>list": kept(NA),
+        "none>none": ENDED, "none>cat": ENDED, "none>str": ENDED, "none>list": ENDED,
+        "cat>none": ENDED, "cat>cat": ENDED, "cat>str": ENDED, "cat>list": ENDED,
+        "str>none": ENDED, "str>cat": ENDED, "str>str": ENDED, "str>list": ENDED,
+        "list>none": ENDED, "list>cat": ENDED, "list>str": ENDED, "list>list": ENDED,
     },
     ("missing_codes", "tombstoned", "equal"): {
         "none>none": STANDING, "none>cat": STANDING, "none>str": STANDING, "none>list": STANDING,
@@ -1031,8 +1038,8 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "str>str": carried(True, ASSERTED), "list>str": carried(True, ASSERTED),
     },
     ("identifier", "asserted", "gone"): {
-        "str>none": kept(False), "str>cat": kept(False), "str>str": kept(False),
-        "str>list": kept(False),
+        "str>none": ENDED, "str>cat": ENDED, "str>str": ENDED,
+        "str>list": ENDED,
     },
     ("identifier", "asserted", "none"): {
         "none>none": carried(True, ASSERTED), "none>cat": carried(True, ASSERTED),
@@ -1048,8 +1055,8 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "str>str": carried(True, ASSERTED),
     },
     ("identifier", "confirmed", "gone"): {
-        "str>none": kept(True), "str>cat": kept(True), "str>str": kept(True),
-        "str>list": kept(True),
+        "str>none": ENDED, "str>cat": ENDED, "str>str": ENDED,
+        "str>list": ENDED,
     },
     ("identifier", "tombstoned", "equal"): {
         "str>str": STANDING,
@@ -1137,9 +1144,9 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
     ("list_syntax", "asserted", "none"): {
         "none>none": carried(SYNTAX, ASSERTED), "none>cat": ENDED,
         "none>str": ENDED,
-        "cat>none": carried(SYNTAX, ASSERTED), "cat>cat": carried(SYNTAX, ASSERTED),
+        "cat>none": ENDED, "cat>cat": carried(SYNTAX, ASSERTED),
         "cat>str": ENDED,
-        "str>none": carried(SYNTAX, ASSERTED), "str>cat": ENDED,
+        "str>none": ENDED, "str>cat": ENDED,
         "str>str": carried(SYNTAX, ASSERTED),
     },
     ("list_syntax", "confirmed", "equal"): {
@@ -1155,7 +1162,7 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>list": STANDING,
     },
     ("list_syntax", "tombstoned", "different"): {
-        "list>list": OUT,
+        "list>list": ENDED,
     },
     ("list_syntax", "tombstoned", "gone"): {
         "list>none": STANDING, "list>cat": STANDING, "list>str": STANDING,
@@ -1207,12 +1214,12 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>str": carried(HUE, ASSERTED), "list>list": carried(HUE, ASSERTED),
     },
     ("source", "asserted", "different"): {
-        "none>none": kept(HUE), "none>cat": kept(HUE), "none>str": kept(HUE),
-        "none>list": kept(HUE),
-        "cat>none": kept(HUE), "cat>cat": kept(HUE), "cat>str": kept(HUE), "cat>list": kept(HUE),
-        "str>none": kept(HUE), "str>cat": kept(HUE), "str>str": kept(HUE), "str>list": kept(HUE),
-        "list>none": kept(HUE), "list>cat": kept(HUE), "list>str": kept(HUE),
-        "list>list": kept(HUE),
+        "none>none": HEADED, "none>cat": HEADED, "none>str": HEADED,
+        "none>list": HEADED,
+        "cat>none": HEADED, "cat>cat": HEADED, "cat>str": HEADED, "cat>list": HEADED,
+        "str>none": HEADED, "str>cat": HEADED, "str>str": HEADED, "str>list": HEADED,
+        "list>none": HEADED, "list>cat": HEADED, "list>str": HEADED,
+        "list>list": HEADED,
     },
     ("source", "confirmed", "equal"): {
         "none>none": carried(HEADER, ASSERTED), "none>cat": carried(HEADER, ASSERTED),
@@ -1241,10 +1248,10 @@ ROWS: dict[tuple[str, str, str], dict[str, Outcome]] = {
         "list>none": STANDING, "list>cat": STANDING, "list>str": STANDING, "list>list": STANDING,
     },
     ("source", "tombstoned", "different"): {
-        "none>none": OUT, "none>cat": OUT, "none>str": OUT, "none>list": OUT,
-        "cat>none": OUT, "cat>cat": OUT, "cat>str": OUT, "cat>list": OUT,
-        "str>none": OUT, "str>cat": OUT, "str>str": OUT, "str>list": OUT,
-        "list>none": OUT, "list>cat": OUT, "list>str": OUT, "list>list": OUT,
+        "none>none": HEADED, "none>cat": HEADED, "none>str": HEADED, "none>list": HEADED,
+        "cat>none": HEADED, "cat>cat": HEADED, "cat>str": HEADED, "cat>list": HEADED,
+        "str>none": HEADED, "str>cat": HEADED, "str>str": HEADED, "str>list": HEADED,
+        "list>none": HEADED, "list>cat": HEADED, "list>str": HEADED, "list>list": HEADED,
     },
     ("absent", "absent", "none"): {
         "none>none": ABSENT, "none>cat": ABSENT, "none>str": ABSENT, "none>list": ABSENT,
@@ -1292,121 +1299,121 @@ TYPED_EXPECTED: dict[Cell, Outcome] = {
     ("permissible_values", "asserted", "none", "none>int"): ENDED,
     ("list_syntax", "asserted", "none", "none>int"): ENDED,
     ("datatype", "absent", "new", "none>int"): proposed("integer", PROP),
-    ("datatype", "asserted", "new", "none>int"): carried(STR, ASSERTED),
+    ("datatype", "asserted", "new", "none>int"): asked("integer", PROP),
     ("units", "asserted", "none", "none>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "none>num"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "none>num"): ENDED,
     ("list_syntax", "asserted", "none", "none>num"): ENDED,
     ("datatype", "absent", "new", "none>num"): proposed("number", PROP),
-    ("datatype", "asserted", "new", "none>num"): carried(STR, ASSERTED),
+    ("datatype", "asserted", "new", "none>num"): asked("number", PROP),
     ("units", "asserted", "none", "none>date"): ENDED,
     ("range", "asserted", "none", "none>date"): ENDED,
     ("permissible_values", "asserted", "none", "none>date"): ENDED,
     ("list_syntax", "asserted", "none", "none>date"): ENDED,
     ("datatype", "absent", "new", "none>date"): proposed("date", PROP),
-    ("datatype", "asserted", "new", "none>date"): carried(STR, ASSERTED),
+    ("datatype", "asserted", "new", "none>date"): asked("date", PROP),
     ("units", "asserted", "none", "none>bool"): ENDED,
     ("range", "asserted", "none", "none>bool"): ENDED,
     ("permissible_values", "asserted", "none", "none>bool"): ENDED,
     ("list_syntax", "asserted", "none", "none>bool"): ENDED,
     ("datatype", "absent", "new", "none>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "new", "none>bool"): carried(STR, ASSERTED),
+    ("datatype", "asserted", "new", "none>bool"): asked("boolean", PROP),
     ("units", "asserted", "none", "cat>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "cat>int"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "cat>int"): ENDED,
     ("list_syntax", "asserted", "none", "cat>int"): ENDED,
     ("datatype", "proposed", "different", "cat>int"): proposed("integer", PROP),
-    ("datatype", "asserted", "different", "cat>int"): kept(STR),
+    ("datatype", "asserted", "different", "cat>int"): asked("integer", PROP),
     ("datatype", "confirmed", "different", "cat>int"): asked("integer", PROP),
-    ("datatype", "tombstoned", "different", "cat>int"): OUT,
+    ("datatype", "tombstoned", "different", "cat>int"): asked("integer", PROP),
     ("units", "asserted", "none", "cat>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "cat>num"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "cat>num"): ENDED,
     ("list_syntax", "asserted", "none", "cat>num"): ENDED,
     ("datatype", "proposed", "different", "cat>num"): proposed("number", PROP),
-    ("datatype", "asserted", "different", "cat>num"): kept(STR),
+    ("datatype", "asserted", "different", "cat>num"): asked("number", PROP),
     ("datatype", "confirmed", "different", "cat>num"): asked("number", PROP),
-    ("datatype", "tombstoned", "different", "cat>num"): OUT,
+    ("datatype", "tombstoned", "different", "cat>num"): asked("number", PROP),
     ("units", "asserted", "none", "cat>date"): ENDED,
     ("range", "asserted", "none", "cat>date"): ENDED,
     ("permissible_values", "asserted", "none", "cat>date"): ENDED,
     ("list_syntax", "asserted", "none", "cat>date"): ENDED,
     ("datatype", "proposed", "different", "cat>date"): proposed("date", PROP),
-    ("datatype", "asserted", "different", "cat>date"): kept(STR),
+    ("datatype", "asserted", "different", "cat>date"): asked("date", PROP),
     ("datatype", "confirmed", "different", "cat>date"): asked("date", PROP),
-    ("datatype", "tombstoned", "different", "cat>date"): OUT,
+    ("datatype", "tombstoned", "different", "cat>date"): asked("date", PROP),
     ("units", "asserted", "none", "cat>bool"): ENDED,
     ("range", "asserted", "none", "cat>bool"): ENDED,
     ("permissible_values", "asserted", "none", "cat>bool"): ENDED,
     ("list_syntax", "asserted", "none", "cat>bool"): ENDED,
     ("datatype", "proposed", "different", "cat>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "different", "cat>bool"): kept(STR),
+    ("datatype", "asserted", "different", "cat>bool"): asked("boolean", PROP),
     ("datatype", "confirmed", "different", "cat>bool"): asked("boolean", PROP),
-    ("datatype", "tombstoned", "different", "cat>bool"): OUT,
+    ("datatype", "tombstoned", "different", "cat>bool"): asked("boolean", PROP),
     ("units", "asserted", "none", "str>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "str>int"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "str>int"): ENDED,
     ("list_syntax", "asserted", "none", "str>int"): ENDED,
     ("datatype", "proposed", "different", "str>int"): proposed("integer", PROP),
     ("datatype", "asserted", "different", "str>int"): asked("integer", PROP),
-    ("datatype", "confirmed", "different", "str>int"): kept(STR),
-    ("datatype", "tombstoned", "different", "str>int"): OUT,
+    ("datatype", "confirmed", "different", "str>int"): asked("integer", PROP),
+    ("datatype", "tombstoned", "different", "str>int"): asked("integer", PROP),
     ("units", "asserted", "none", "str>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "str>num"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "str>num"): ENDED,
     ("list_syntax", "asserted", "none", "str>num"): ENDED,
     ("datatype", "proposed", "different", "str>num"): proposed("number", PROP),
     ("datatype", "asserted", "different", "str>num"): asked("number", PROP),
-    ("datatype", "confirmed", "different", "str>num"): kept(STR),
-    ("datatype", "tombstoned", "different", "str>num"): OUT,
+    ("datatype", "confirmed", "different", "str>num"): asked("number", PROP),
+    ("datatype", "tombstoned", "different", "str>num"): asked("number", PROP),
     ("units", "asserted", "none", "str>date"): ENDED,
     ("range", "asserted", "none", "str>date"): ENDED,
     ("permissible_values", "asserted", "none", "str>date"): ENDED,
     ("list_syntax", "asserted", "none", "str>date"): ENDED,
     ("datatype", "proposed", "different", "str>date"): proposed("date", PROP),
     ("datatype", "asserted", "different", "str>date"): asked("date", PROP),
-    ("datatype", "confirmed", "different", "str>date"): kept(STR),
-    ("datatype", "tombstoned", "different", "str>date"): OUT,
+    ("datatype", "confirmed", "different", "str>date"): asked("date", PROP),
+    ("datatype", "tombstoned", "different", "str>date"): asked("date", PROP),
     ("units", "asserted", "none", "str>bool"): ENDED,
     ("range", "asserted", "none", "str>bool"): ENDED,
     ("permissible_values", "asserted", "none", "str>bool"): ENDED,
     ("list_syntax", "asserted", "none", "str>bool"): ENDED,
     ("datatype", "proposed", "different", "str>bool"): proposed("boolean", PROP),
     ("datatype", "asserted", "different", "str>bool"): asked("boolean", PROP),
-    ("datatype", "confirmed", "different", "str>bool"): kept(STR),
-    ("datatype", "tombstoned", "different", "str>bool"): OUT,
+    ("datatype", "confirmed", "different", "str>bool"): asked("boolean", PROP),
+    ("datatype", "tombstoned", "different", "str>bool"): asked("boolean", PROP),
     ("units", "asserted", "none", "list>int"): carried("1", ASSERTED),
     ("range", "asserted", "none", "list>int"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "list>int"): ENDED,
     ("list_syntax", "asserted", "gone", "list>int"): ENDED,
     ("datatype", "proposed", "different", "list>int"): proposed("integer", PROP),
-    ("datatype", "asserted", "different", "list>int"): kept(STR),
+    ("datatype", "asserted", "different", "list>int"): asked("integer", PROP),
     ("datatype", "confirmed", "different", "list>int"): asked("integer", PROP),
-    ("datatype", "tombstoned", "different", "list>int"): OUT,
+    ("datatype", "tombstoned", "different", "list>int"): asked("integer", PROP),
     ("units", "asserted", "none", "list>num"): carried("1", ASSERTED),
     ("range", "asserted", "none", "list>num"): carried(RANGE, ASSERTED),
     ("permissible_values", "asserted", "none", "list>num"): ENDED,
     ("list_syntax", "asserted", "gone", "list>num"): ENDED,
     ("datatype", "proposed", "different", "list>num"): proposed("number", PROP),
-    ("datatype", "asserted", "different", "list>num"): kept(STR),
+    ("datatype", "asserted", "different", "list>num"): asked("number", PROP),
     ("datatype", "confirmed", "different", "list>num"): asked("number", PROP),
-    ("datatype", "tombstoned", "different", "list>num"): OUT,
+    ("datatype", "tombstoned", "different", "list>num"): asked("number", PROP),
     ("units", "asserted", "none", "list>date"): ENDED,
     ("range", "asserted", "none", "list>date"): ENDED,
     ("permissible_values", "asserted", "none", "list>date"): ENDED,
     ("list_syntax", "asserted", "gone", "list>date"): ENDED,
     ("datatype", "proposed", "different", "list>date"): proposed("date", PROP),
-    ("datatype", "asserted", "different", "list>date"): kept(STR),
+    ("datatype", "asserted", "different", "list>date"): asked("date", PROP),
     ("datatype", "confirmed", "different", "list>date"): asked("date", PROP),
-    ("datatype", "tombstoned", "different", "list>date"): OUT,
+    ("datatype", "tombstoned", "different", "list>date"): asked("date", PROP),
     ("units", "asserted", "none", "list>bool"): ENDED,
     ("range", "asserted", "none", "list>bool"): ENDED,
     ("permissible_values", "asserted", "none", "list>bool"): ENDED,
     ("list_syntax", "asserted", "gone", "list>bool"): ENDED,
     ("datatype", "proposed", "different", "list>bool"): proposed("boolean", PROP),
-    ("datatype", "asserted", "different", "list>bool"): kept(STR),
+    ("datatype", "asserted", "different", "list>bool"): asked("boolean", PROP),
     ("datatype", "confirmed", "different", "list>bool"): asked("boolean", PROP),
-    ("datatype", "tombstoned", "different", "list>bool"): OUT,
+    ("datatype", "tombstoned", "different", "list>bool"): asked("boolean", PROP),
 }
 # fmt: on
 """Every typed cell's outcome, read off the real run and checked against ``carry.py``."""
@@ -2119,22 +2126,17 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "operator, kept": (
         "b",
-        "When the inference differs, the value is kept (`kept`), its entry holding the new "
-        "inference: of a `source`, what the operator left as the importer had it follows the "
-        "new proposal.",
-    ),
-    "operator, kept without": (
-        "b",
-        "When the inference goes, the value is kept too, with the inference it held.",
+        "Where the importer infers another now, or none, it is asked for (D482). Kept over "
+        "that, as the request says, it stays as it stands (`kept`), its entry holding the new "
+        "inference, or none; of a `source`, what the operator left as the importer had it "
+        "follows the new proposal, and is not asked for.",
     ),
     "operator, ended": (
         "b",
-        "It ends, and is asked for, where the new data does not allow it: a typed `datatype` that "
-        "cannot read a cell which is a value to the importer; a `category` or a list where the "
-        "importer reads text; `missing_codes` over which it reads a new token as missing; and a "
-        "list's `datatype` or `list_syntax` where the importer infers no list, since neither holds "
-        "without the other. Remedy: set `identifier`, which no file ends, before giving it up; or "
-        "set the value again after that.",
+        "Given up, it ends, and so does a list's `datatype` or `list_syntax` where the other "
+        "ends, since neither holds without it. Kept, it ends still where a check refuses it over "
+        "the new data, and can then only be given up; cells that a kept `datatype` cannot read "
+        "are counted as such (§5.3), and are no such refusal.",
     ),
     "uninferred, carried": (
         "c",
@@ -2150,20 +2152,20 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "units, range": (
         "c",
-        "So `units` (with `datatype: number`) and `range` (with `datatype: integer`) end with"
-        " their companion, wherever it cannot read the new cells: they are carried over cells"
-        " that are numbers, and over none.",
+        "So `units` (with `datatype: number`) and `range` (with `datatype: integer`) end with "
+        "their companion, once the importer infers another datatype or none, unless what takes "
+        "its place admits them: they stay with it where it is kept.",
     ),
     "list_syntax": (
         "c",
         "`list_syntax` (with `datatype: list<category>`) ends with its companion where the "
-        "importer reads text, over a column inferred a category before.",
+        "importer infers no list.",
     ),
     "permissible_values": (
         "c",
         "`permissible_values` end where the datatype gives way to one that admits none: the "
-        "importer's own `category` or list, inferred a string, none or a typed datatype; an "
-        "asserted `category` stays, and they with it.",
+        "importer's own `category` or list, or an asserted `category` that ends, now a string, "
+        "none or a typed datatype.",
     ),
     "admitted": (
         "c",
@@ -2189,18 +2191,17 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "tombstone": (
         "d",
-        "A tombstone** stands, whatever the importer infers (a removed `datatype` publishes "
-        "the column with none): where the inference differs it holds the new one (`kept`), "
-        "and where it goes, the one it held (D240). But a removal of `missing_codes` ends, "
-        "and is asked for, where the importer reads a token as missing that it did not "
-        "(`returned`, once given up).",
+        "A tombstone** stands while the inference holds, and where it goes, with the one it "
+        "held (a removed `datatype` publishes the column with none). Where the importer infers "
+        "another now, it is asked for (D482): kept, it holds the new one (`kept`, D240); given "
+        "up, the importer's is back (`returned`).",
     ),
     "assumed": (
         "c",
         "An operator's `assumed` (D450, with its companion `datatype: category` where the "
         "column was not inferred one) ends whenever the column's datatype is no longer a "
         "category after (a) or (b): the importer's category inferred a string, a list or "
-        "none, or an asserted `category` that ends where the importer reads text; it is "
+        "none, or an asserted `category` that ends for one of these; it is "
         "carried while the column stays a category, an asserted one included.",
     ),
     "absent": (
@@ -2312,12 +2313,9 @@ def statement_of(cell: Cell, outcome: Outcome) -> str:
     if state in ("imported", DEFAULT, "proposed") or (state == "absent" and relation == "new"):
         return "importer"
     if state in ("asserted", "confirmed") and relation in ("equal", "different", "gone"):
-        kept = "operator, kept without" if relation == "gone" else "operator, kept"
         if (field, state, outcome[0]) == ("source", "confirmed", "proposed"):
-            return kept
-        return {"carried": "operator, carried", "asked": "operator, ended", "kept": kept}[
-            outcome[0]
-        ]
+            return "operator, kept"
+        return {"carried": "operator, carried", "asked": "operator, ended"}[outcome[0]]
     if state == "asserted":
         return "admitted" if outcome[0] == "carried" else "uninferred, carried"
     assert (state, outcome) == ("absent", ABSENT), (cell, outcome)

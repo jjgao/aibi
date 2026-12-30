@@ -909,7 +909,7 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
 const SEARCHED: readonly (string | null)[] = ["/definition", "/fields/name", "/fields/description", "/fields/domain_tags", "/fields/grain"];
 
 /** The fields, by the kind, that no public tool serves less by: the server's closed list, `curated.ALIKE` (D476), without a
- * provenance, which no edit has. A field that is not here is said to be kept or asked for, as the server treats it. */
+ * provenance, which no edit has. A field that is not here is said to be asked for, as the server treats it. */
 const HIDES_NOTHING: Readonly<Record<Exclude<WordOf<"DraftDescriptorShown.kind">, "dataset">, readonly (string | null)[]>> = {
   table: ["/label", "/definition", "/fields/grain", "/fields/maps_to", "/fields/time_origin"],
   column: ["/label", "/definition", "/fields/concepts", "/fields/completeness"],
@@ -920,8 +920,9 @@ const HIDES_NOTHING: Readonly<Record<Exclude<WordOf<"DraftDescriptorShown.kind">
 
 /** What a re-import makes of a field that was confirmed or removed. It compares what the source gives now with what an import
  * gave last, which the entry holds (`inferred`): a value that no import gave is never replaced, and once it is removed nothing
- * keeps the source's out (D239, D240). What stands on any descriptor but the dataset is kept whatever the source gives, or
- * asked for, unless it can hide nothing (`HIDES_NOTHING`), and what is removed there stays out (D482). Three fields have a
+ * keeps the source's out (D239, D240). What stands on any descriptor but the dataset is kept while the source gives the
+ * same, and asked for once it does not, unless it can hide nothing (`HIDES_NOTHING`), as all can that the page
+ * removes, which stays out (D482). Three fields have a
  * rule of their own: which packs a dataset uses is never the source's to say, a table that is withheld stays so (D451), and
  * how a file is read follows the file. A text that a person typed is compared as any (D483). */
 function importWords(op: AskedEdit["op"], kind: WordOf<"DraftDescriptorShown.kind"> | null, field: ReturnType<typeof fieldOf>, inferred: boolean): readonly Word[] {

@@ -14,8 +14,9 @@ from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.release import check_release
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
-from aibi.core.store.curated import hides, set_in
+from aibi.core.store.curated import set_in
 from aibi.core.store.edits import EditRefused, apply
+from aibi.core.store.keeping import Settings
 from aibi.core.store.tombstones import Tombstone
 
 AT = "2026-01-01T00:00:00Z"
@@ -428,9 +429,9 @@ def test_a_field_set_again_after_an_import_that_did_not_infer_it_survives_that_i
     assert carried.changes == (Change("p", "/fields/grain", "kept"),)
 
 
-def test_a_descriptor_put_again_after_an_import_that_did_not_propose_it_survives_that_import() -> (
-    None
-):
+def test_a_descriptor_put_again_after_an_import_that_did_not_propose_it_is_kept_or_goes() -> None:
+    """It has what was inferred when it was removed, so it is asked for once (D482), and is the
+    operator's own from then on."""
     base = release(coverage("rel:c.p_id"))
     removed = curated(
         carry_forward(base, [], base), {"op": "remove_descriptor", "descriptor": "cov:c.p_id"}
@@ -440,10 +441,19 @@ def test_a_descriptor_put_again_after_an_import_that_did_not_propose_it_survives
     written = coverage("rel:c.p_id").model_dump(mode="json")
     del written["version"], written["curation"]
     again = curated(lacking, {"op": "put", "descriptor": written})
-    carried = carry_forward(*again, release())
-    assert "cov:c.p_id" in by_id(carried)
-    assert (carried.descriptors, carried.tombstones) == again
-    assert carried.changes == (Change("cov:c.p_id", "", "kept"),)
+    gone = carry_forward(*again, release())
+    assert Change("cov:c.p_id", "", "removed") in gone.changes
+    asked = Settings(*again, release(), keeps={"cov:c.p_id": ["all"]})
+    assert asked.moved == asked.kept == {"cov:c.p_id"}
+    kept = carry_forward(*asked.over(*again), release())
+    assert "cov:c.p_id" in by_id(kept)
+    assert not Settings(kept.descriptors, kept.tombstones, release()).moved
+    after = carry_forward(kept.descriptors, kept.tombstones, release())
+    assert (after.descriptors, after.tombstones, after.changes) == (
+        kept.descriptors,
+        kept.tombstones,
+        (),
+    )
 
 
 def test_a_descriptor_removed_after_an_import_that_did_not_infer_one_field_stays_removed() -> None:
@@ -1087,6 +1097,7 @@ def _v(**given: Any) -> dict[str, Any]:
 @example(_v(), [7, 10], _v(relationship_label="Linked"), [11, 9])
 @example(_v(coverage=True), [2, 8], _v(), [2])
 @example(_v(coverage=True, coverage_label="Covered"), [2, 8], _v(), [2])
+@example(_v(), [7], _v(relationship=False), [9, 8])
 def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     first: dict[str, Any], before: list[int], second: dict[str, Any], after: list[int]
 ) -> None:
@@ -1095,12 +1106,12 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     again, and what an operator set kept where the importer infers nothing, which a re-import
     reports each time it makes them, and a descriptor the re-import dropped arriving once the
     curation that kept it out is undone (a coverage whose relationship the operator put back); a
-    dropped descriptor the operator put back is carried like any other. One that was kept only for
-    what an operator set on it that hides (D482), and has none of that any more, goes, as any the
-    importer infers no longer, and is reported. D239's accepted limitation is left out: a field an
-    operator wrote before the importer inferred it, removed after, is proposed again. The explicit
-    examples: a coverage whose inference changed while its relationship's removal stood, and a
-    relationship that returned and was dropped, each put back by the operator."""
+    dropped descriptor the operator put back is carried like any other. One that they put back while
+    the importer does not infer it goes, and is asked for (D482): it has what was inferred when it
+    was removed; and a coverage of it goes with it. D239's accepted limitation is left out: a field
+    an operator wrote before the importer inferred it, removed after, is proposed again. The
+    explicit examples: a coverage whose inference changed while its relationship's removal stood,
+    and a relationship that returned and was dropped, each put back by the operator."""
     base = variant(first)
     curated = _curate(*_released(base), before)
     try:
@@ -1113,18 +1124,12 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     unchanged = carry_forward(*again, variant(second))
     dropped = {c.descriptor for c in carried.changes if (c.pointer, c.happened) == ("", "dropped")}
     withheld = dropped - {descriptor.id for descriptor in again[0]}
-    held = {c.descriptor for c in carried.changes if (c.pointer, c.happened) == ("", "kept")}
-    unheld = {
-        each.id
-        for each in again[0]
-        if each.id in held
-        and not any(
-            entry.status == "asserted" and hides(each.kind, pointer)
-            for pointer, entry in each.curation.items()
-        )
-    }
-    assert {Change(identifier, "", "removed") for identifier in unheld} <= {*unchanged.changes}
-    withheld |= unheld
+    unheld = {c.descriptor for c in unchanged.changes if (c.pointer, c.happened) == ("", "removed")}
+    proposed = {descriptor.id for descriptor in variant(second)}
+    assert unheld <= {each.descriptor for each in carried.tombstones} - proposed
+    gone = {c.descriptor for c in unchanged.changes if (c.pointer, c.happened) == ("", "gone")}
+    assert gone <= {f"cov:{each.removeprefix('rel:')}" for each in unheld}
+    withheld |= unheld | gone
 
     def kept(descriptors: tuple[Descriptor, ...]) -> list[Descriptor]:
         return [descriptor for descriptor in descriptors if descriptor.id not in withheld]

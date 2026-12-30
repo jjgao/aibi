@@ -13,6 +13,7 @@ field that it stands at is held by ``test_edit_imports.py``.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
@@ -20,6 +21,7 @@ import pytest
 from pydantic import TypeAdapter
 from tests.core.catalog.test_cohorts import answer, catalog_of
 from tests.core.catalog.world import ADA, World, orchard_files
+from tests.core.importers.asking import keeping
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -146,9 +148,10 @@ class Scene:
         directory: str = "orchard",
         name: str | None = None,
         gives_up: str | None = None,
+        keeps: str | None = None,
     ) -> None:
         """The dataset imported again from this directory's files, by the importer as it is now,
-        and by the answer that what is set on ``gives_up`` may end."""
+        and by the answer that what is set on ``gives_up`` may end, or that ``keeps`` is kept."""
         self.world.write(directory, files)
         confinement = Confinement.of(self.world.root / "imports")
         source = confinement.confine(self.world.root / "imports" / directory)
@@ -164,7 +167,14 @@ class Scene:
         if gives_up is not None:
             shown = self.store.resolve("orchard").manifest
             answer = {"gives_up": GivesUp(settings={gives_up: ["all"]}), "expected": shown}
-        reimport_dataset(*given, registry=self.registry, pack="guessing", **answer)
+        send = partial(reimport_dataset, *given, registry=self.registry, pack="guessing")
+        if keeps is not None:
+            with pytest.raises(ImportRefused) as asked:
+                send()
+            named = keeping([each.model_dump(mode="json") for each in asked.value.refusals])
+            assert [*named["keeps"]] == [keeps]
+            answer = {**named, "expected": self.store.resolve("orchard").manifest}
+        send(**answer)
 
     def published(self, descriptor: str, pointer: str) -> tuple[Any, str | None]:
         """What the latest release holds of a field, and its entry's status."""
@@ -402,21 +412,26 @@ def _heights(rows: int, write: Callable[[int], str]) -> dict[str, bytes]:
     return {**files, "trees.csv": "\n".join([header, *written, ""]).encode()}
 
 
-def kept_or_asked_for(scene: Scene) -> None:
-    """How a column is read: kept where the source would read it otherwise and nothing more is shown
-    by it; and else asked for, with nothing published before the answer."""
+def kept_as_it_was(scene: Scene) -> None:
+    """How a column is read, while its cells are what they were to the importer."""
     assert scene.published(HEIGHT, READ_AS)[0] == "number"
     scene.curate(set_(HEIGHT, READ_AS, "string"))
-    scene.reimport(_heights(25, str))
+    scene.reimport(_heights(25, lambda n: str(1.5 + n % 7)))
     assert scene.published(HEIGHT, READ_AS) == ("string", "asserted")
-    scene.curate(set_(HEIGHT, READ_AS, "number"))
-    before = scene.store.resolve("orchard")
-    words = _heights(26, lambda n: f"about {n % 20}")
-    with pytest.raises(ImportRefused, match=f"CURATION_MOVED at /descriptors/{HEIGHT}"):
-        scene.reimport(words)
-    assert scene.store.resolve("orchard") == before
-    scene.reimport(words, gives_up=HEIGHT)
-    assert scene.published(HEIGHT, READ_AS) == ("string", "proposed")
+
+
+def kept_or_asked_for(scene: Scene) -> None:
+    """And once they are not: asked for, nothing published before the answer, and then either."""
+    scene.curate(set_(HEIGHT, READ_AS, "string"))
+    whole = _heights(26, lambda n: str(n % 20))
+    for keeps, stands in ((HEIGHT, ("string", "asserted")), (None, ("number", "proposed"))):
+        before = scene.store.resolve("orchard")
+        with pytest.raises(ImportRefused, match=f"CURATION_MOVED at /descriptors/{HEIGHT}"):
+            scene.reimport(whole)
+        assert scene.store.resolve("orchard") == before
+        scene.reimport(whole, keeps=keeps, gives_up=None if keeps else HEIGHT)
+        assert scene.published(HEIGHT, READ_AS) == stands
+        whole = _heights(27, lambda n: str(1.5 + n % 7))
 
 
 def follows_its_file(scene: Scene) -> None:
@@ -439,6 +454,32 @@ def follows_its_file(scene: Scene) -> None:
     found, status = scene.published("trees", "/fields/source")
     assert (found["parse"]["quote"], found["parse"]["delimiter"]) == ("'", "|")
     assert status == "asserted"
+
+
+def asks_for_what_was_changed(scene: Scene) -> None:
+    """The encoding that an operator set, over a file that has a third."""
+    was = scene.published("trees", "/fields/source")[0]
+    scene.curate(
+        set_("trees", "/fields/source", {**was, "parse": {**was["parse"], "encoding": "cp1252"}})
+    )
+    before = scene.store.resolve("orchard")
+    files = orchard_files(25)
+    third = {**files, "trees.csv": files["trees.csv"].decode().encode("utf-8-sig")}
+    with pytest.raises(ImportRefused, match="CURATION_MOVED at /descriptors/trees"):
+        scene.reimport(third)
+    assert scene.store.resolve("orchard") == before
+    scene.reimport(third, gives_up="trees")
+    assert scene.published("trees", "/fields/source")[0]["parse"]["encoding"] == "utf-8-sig"
+
+
+def stays_or_is_asked_for(scene: Scene) -> None:
+    """Words, and a mark that a source comes to give otherwise."""
+    stays(scene)
+    mark = (VARIETY, "/fields/identifier")
+    scene.registry = guessing(None)
+    scene.curate(set_(*mark, value=True))
+    scene.reimport(orchard_files(28))
+    assert scene.published(*mark) == (True, "asserted")
 
 
 def stays(scene: Scene) -> None:
@@ -737,12 +778,15 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         "That one replaces it, confirmed by nobody, and is published at once.": yields,
     },
     "import-holds": {
-        "A re-import keeps this value, whatever its source gives here, or asks before it ends it: "
-        "nothing is published until that is answered.": kept_or_asked_for,
+        "A re-import keeps this value.": kept_as_it_was,
+        "Once its source gives something else here, it asks whether to keep this or to give it up, "
+        "and nothing is published until that is answered.": kept_or_asked_for,
     },
     "import-follows": {
         "A re-import takes what its source gives here now, and keeps what an operator has changed "
-        "in it, or asks before it ends that.": follows_its_file,
+        "in it.": follows_its_file,
+        "Once the source gives something else there, it asks whether to keep that or to give it "
+        "up.": asks_for_what_was_changed,
     },
     "import-label": {
         "A dataset's label comes from the name of its file, unless the import gives another.": (
@@ -750,9 +794,11 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         ),
     },
     "import-keeps": {
-        "A re-import does not replace this value, whatever its source gives.": stays,
-        "It can end with a table or a column that is no longer in the source, or, once that is "
-        "asked and answered, where the new data does not allow it.": goes_with_its_column,
+        "A re-import does not replace or end this value, whatever its source gives, without asking "
+        "first.": stays_or_is_asked_for,
+        "It can end with a table or a column that is no longer in the source.": (
+            goes_with_its_column
+        ),
     },
     "import-withholds": {
         "A re-import does not end a withhold_under_k that is true, whatever its source gives;": (

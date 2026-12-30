@@ -5,6 +5,7 @@
     "EditsPreviewRequest.draft",
     "OpenRequest.release",
     "ReimportRequest.expected",
+    "ReimportRequest.read",
     "SessionChange.edits_content",
     "SessionChange.expected",
     "SessionChange.state",
@@ -32,6 +33,7 @@
       "read": "manifest"
     },
     "ReimportRequest.expected": null,
+    "ReimportRequest.read": null,
     "SessionChange.edits_content": [
       {
         "operation": "accept_preview",
@@ -93,6 +95,7 @@
   },
   "until": {
     "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
+    "ReimportRequest.read": "a screen re-imports (M5.5-import): the digest of the source that a refusal names, never one of a response (D482)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }

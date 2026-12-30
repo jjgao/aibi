@@ -1,19 +1,20 @@
 """Random histories of a dataset, by which a re-import is held to what a plain import of the same
-files shows (SPEC D482).
+files serves (SPEC D482).
 
 **A history** (``Histories.run``): two tables in a relationship, by names that are words of ids as
 well (``NAMES``); one to six edits of random fields, which a session takes or refuses; and then
 three files after one another, in each of which some columns have other cells (``CELLS``), or stand
-in another order, with an edit or two between. What a re-import asks for is given up, as an operator
-does. ``Histories.follow`` is one that is written out.
+in another order, with an edit or two between. What a re-import asks for is given up, or kept, all
+of it that can be, as an operator does. ``Histories.follow`` is one that is written out.
 
 **The oracle** knows no field, no inference by name and nothing of ``keeping``. It reads what the
-tools serve (``shown``), without a floor and at 2, 3 and 5: of each column ``describe_column`` and
-``summary.distribution``; of each table, whether its rows are counted; and of ``describe_dataset``,
-which tables join and what is covered. Where the release serves more than the plain import does,
-something set on what it is about (the column, its table, or what relates that) was in the
-operator's view: the plain import of the file that was the latest when they set it infers there
-what the plain import of this one does. And what was not asked for still stands."""
+tools serve (``served``), without a floor and at 2, 3 and 5: of each column all that
+``describe_column`` says of its cells, their states among it, and ``summary.distribution``; of each
+table, whether its rows are counted, and the names that ``summary.members`` gives them; and of
+``describe_dataset``, which tables join. Where the release serves another thing than the plain
+import does, whether more or less, something set on what it is about (the column, its table, or
+what relates that) was in the operator's view: the plain import of the file that was the latest when
+they set it, or kept it, infers there what the plain import of this one does."""
 
 import csv
 import io
@@ -25,6 +26,7 @@ import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from tests.core.importers.asking import answers, ending, keeping
 from tests.core.operator.test_every_field import WORKERS
 
 from aibi.core.catalog.analyses import run_analysis
@@ -83,33 +85,26 @@ FIELDS: list[tuple[str, Any]] = [
 ]
 WORD = r"\b{}\b"
 KEYS = [["pid"], ["vid"], ["pid", "vid"], ["pid", "code"], ["code"]]
-RANKS = ("none", "histogram", "categories")
 Tables = dict[str, dict[str, list[str]]]
 Shown = dict[tuple[str, ...], Any]
 
 
-def rank(shown: Json) -> int:
-    """How much a distribution shows; an empty list of values shows none."""
-    return 0 if shown.get("categories") == [] else RANKS.index(shown["kind"])
-
-
-def values(shown: Json) -> set[str]:
-    return {json.dumps(each["value"]) for each in shown.get("categories") or () if "value" in each}
-
-
-def shows_more(mine: Any, theirs: Any) -> bool:
-    if isinstance(mine, bool):
-        return mine and not theirs
-    if mine is None or theirs is None:
-        return theirs is None and mine is not None and rank(mine) > 0
-    return rank(mine) > rank(theirs) or bool(values(mine) - values(theirs))
+def bare(said: Any) -> Any:
+    """What a tool says without its references, which name the release."""
+    if isinstance(said, dict):
+        return {name: bare(each) for name, each in said.items() if name != "reference"}
+    return [bare(each) for each in said] if isinstance(said, list) else said
 
 
 class Histories:
-    def __init__(self, server: Server, analyses: Sequence[int | None] = (None,)) -> None:
+    def __init__(
+        self, server: Server, analyses: Sequence[int | None] = (None,), keeps: bool = False
+    ) -> None:
         self.server = server
         self.analyses = analyses
         """The floors at which analyses are run as well, which take most of the time."""
+        self.keeps = keeps
+        """Whether what a re-import asks for is kept, where it can be, or given up."""
         self.turns = itertools.count(1)
         self.asked = self.steps = self.excused = 0
 
@@ -162,8 +157,8 @@ class Histories:
             at = str(floor)
             for column in columns:
                 asked = DescribeColumn(dataset=dataset, column=column)
-                said = catalog.describe_column(asked).statistics.distribution
-                found["describe_column", at, column] = json.loads(said.model_dump_json())
+                said = catalog.describe_column(asked).statistics
+                found["describe_column", at, column] = bare(json.loads(said.model_dump_json()))
             of = catalog.describe_dataset(DescribeDataset(dataset=dataset))
             if floor is None:
                 filled = {each.id for each in of.tables if each.rows.count}
@@ -171,6 +166,8 @@ class Histories:
                 if not {edge.child, edge.parent} <= filled:
                     continue
                 found["joins", at, edge.relationship, edge.child, edge.parent] = True
+            for table in tables if floor is None else ():
+                found["summary.members", at, table] = self.members(catalog, dataset, table)
             for table in tables:
                 mine = [each for each in columns if each.partition(".")[0] == table]
                 said = (
@@ -181,6 +178,28 @@ class Histories:
                     for column, distribution in said[1].items():
                         found["summary.distribution", at, column] = distribution
         return found
+
+    @staticmethod
+    def members(catalog: Catalog, dataset: str, table: str) -> Any:
+        """The names of a table's first rows; ``None`` where it is refused."""
+        document = {
+            "aibi": "1",
+            "dataset": dataset,
+            "unit": table,
+            "cohorts": {"every": {"all": []}},
+            "views": [
+                {
+                    "analysis": "summary.members",
+                    "cohorts": ["every"],
+                    "params": {"offset": 0, "limit": 5},
+                }
+            ],
+        }
+        try:
+            [result] = run_analysis(catalog, RunAnalysis(document=document)).results
+        except ToolRefused:
+            return None
+        return bare(json.loads(result.values.model_dump_json()))["positions"]
 
     @staticmethod
     def analysed(
@@ -285,7 +304,8 @@ class Histories:
             alone = f"{dataset}x{step}"
             self.import_(alone, body)
             plain = self.descriptors(alone)
-            if self.send(dataset, body, in_view):
+            self.keeps = chance.random() < 0.5
+            if self.send(dataset, body, plain, in_view):
                 self.judge((seed, step), dataset, alone, plain, in_view)
 
     def follow(
@@ -319,8 +339,9 @@ class Histories:
         for step, body in enumerate(bodies[1:]):
             alone, asked = f"{dataset}x{step}", self.asked
             self.import_(alone, body)
-            if self.send(dataset, body, in_view):
-                self.judge((dataset, step), dataset, alone, self.descriptors(alone), in_view)
+            plain = self.descriptors(alone)
+            if self.send(dataset, body, plain, in_view):
+                self.judge((dataset, step), dataset, alone, plain, in_view)
             found.append(self.asked > asked)
         return found
 
@@ -352,33 +373,53 @@ class Histories:
         for each in pointers or [*release[item].curation]:
             in_view[item, each] = self.inferred(plain, (item, each))
 
-    def send(self, dataset: str, body: Json, in_view: dict[tuple[str, str], Any]) -> bool:
-        """Whether the re-import published, once what it asked for was given up."""
+    def send(
+        self,
+        dataset: str,
+        body: Json,
+        plain: Mapping[str, Any],
+        in_view: dict[tuple[str, str], Any],
+    ) -> bool:
+        """Whether the re-import published, once what it asked for was answered."""
         at = f"/operator/datasets/{dataset}/reimport"
         answer = self.server.post(at, body)
         self.steps += 1
         if answer.status_code == 200:
             return True
-        refusals = answer.json()["refusals"]
-        found = {each["code"] for each in refusals}
+        found = {each["code"] for each in answer.json()["refusals"]}
         if found == {"NO_CHANGE"}:
             return False
-        assert found == {"CURATION_MOVED"}, answer.text
         self.asked += 1
-        given = {
-            each["path"].split("/")[2]: [one["data"] for one in each["alternatives"][1:]]
-            for each in refusals
-        }
-        gives = {
-            "expected": self.server.store.latest(dataset).manifest,
-            "gives_up": {"settings": given},
-        }
-        answer = self.server.post(at, {**body, **gives})
+        kept: Json = {}
+        ends: Json = {}
+        read: str | None = None
+        # First all that can be is kept, and then what does not hold so is given up.
+        for _ in range(5):
+            refusals = answer.json()["refusals"]
+            assert {each["code"] for each in refusals} == {"CURATION_MOVED"}, answer.text
+            read = keeping(refusals).get("read", read)
+            asked = {each["path"].removeprefix("/descriptors/"): each for each in refusals}
+            stays = {at: answers(each).get("keeps", []) for at, each in asked.items()}
+            stays = {at: each for at, each in stays.items() if each and self.keeps}
+            tried = all({*each} <= {*kept.get(at, ())} for at, each in stays.items())
+            kept = {at: each for at, each in kept.items() if at not in asked} | stays
+            ends = {at: each for at, each in ends.items() if at not in asked}
+            for at_, each in asked.items() if tried else ():
+                if left := [one for one in ending(each) if one not in stays.get(at_, ())]:
+                    ends[at_] = left
+            given: Json = {"expected": self.server.store.latest(dataset).manifest}
+            given |= {"keeps": kept, "read": read} if kept else {}
+            given |= {"gives_up": {"settings": ends}} if ends else {}
+            answer = self.server.post(at, {**body, **given})
+            if answer.status_code == 200:
+                break
         assert answer.status_code == 200, answer.text
-        for item, pointers in given.items():
-            for place in [each for each in in_view if each[0] == item]:
-                if "all" in pointers or place[1] in pointers:
-                    del in_view[place]
+        for place in list(in_view):
+            identifier, pointer = place
+            if {pointer, "all"} & {*ends.get(identifier, ())}:
+                del in_view[place]
+            elif {pointer, "all"} & {*kept.get(identifier, ())}:
+                in_view[place] = self.inferred(plain, place)
         return True
 
     def judge(
@@ -391,23 +432,17 @@ class Histories:
     ) -> None:
         mine, theirs = self.shown(dataset), self.shown(alone)
         same = {place[0] for place, was in in_view.items() if self.inferred(plain, place) == was}
-        for at, found in mine.items():
-            if not shows_more(found, theirs.get(at)):
+        for at in sorted(mine.keys() | theirs.keys()):
+            if mine.get(at) == theirs.get(at):
                 continue
             tables = {each.partition(".")[0] for each in at[2:] if ":" not in each}
             about = {*at[2:], *tables}
             for each in {**self.descriptors(dataset), **plain}.values():
-                if (
-                    each.kind == "relationship"
-                    and {
-                        each.fields.child_table,
-                        each.fields.parent_table,
-                    }
-                    & tables
-                ):
-                    about |= {each.id, *({each.fields.parent_table} if at[0] != "joins" else ())}
-            if at[0] == "summary.distribution" and at[1] != "None":
-                # What names a row is said by all that is set on the table and its parents (D484).
-                about |= {place for place in same if place.partition(".")[0] in tables | about}
-            assert same & about, (*case, at, found, theirs.get(at), sorted(in_view))
+                if each.kind == "relationship":
+                    ends = {each.fields.child_table, each.fields.parent_table}
+                    if ends & tables:
+                        about |= {each.id, *ends}
+            # What names a row is said by all that is set on the table and its parents (D484).
+            about |= {place for place in same if place.partition(".")[0] in about}
+            assert same & about, (*case, at, mine.get(at), theirs.get(at), sorted(in_view))
             self.excused += 1

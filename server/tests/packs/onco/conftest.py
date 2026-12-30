@@ -173,6 +173,8 @@ class World:
         pack: str | None = None,
         gives_up: Sequence[str] | GivesUp = (),
         expected: str | None = None,
+        keeps: Mapping[str, Sequence[str]] | None = None,
+        read: str | None = None,
     ) -> Published:
         """``directory`` re-imported as ``dataset``'s next release (D238-D242), giving up the
         tables ``gives_up`` (D472), or what it says."""
@@ -190,6 +192,8 @@ class World:
             pack=pack,
             gives_up=gives_up if isinstance(gives_up, GivesUp) else GivesUp(tables=list(gives_up)),
             expected=expected,
+            keeps=keeps,
+            read=read,
         )
 
     def write(self, dataset: str, files: Mapping[str, bytes]) -> Path:

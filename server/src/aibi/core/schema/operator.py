@@ -207,7 +207,7 @@ Ended = Annotated[
     Field(min_length=1, max_length=MAX_GIVEN_UP),
     LimitName(GIVEN_UP),
 ]
-"""What ends of what is set on an id: fields' pointers, each once, or ``all``."""
+"""What ends, or is kept, of what is set on an id: fields' pointers, each once, or ``all``."""
 
 
 class GivesUp(_Request):
@@ -218,7 +218,7 @@ class GivesUp(_Request):
     that the re-import asks about, what the refusal named: of a table or a column that is gone,
     ``all``, whatever is set on it, on a column of it, or names it, which is left behind (D476); of
     what is there still, a relationship, a coverage or an endpoint too, the pointers of the fields
-    whose setting does not hold with the new data, or ``all``. That ends, and nothing else: where
+    that are not to be kept, or cannot be, or ``all``. That ends, and nothing else: where
     more would end than is given, the re-import asks again (D482). Either can show what it hid, now
     or in a later release. An id that is not asked about is refused."""
 
@@ -261,15 +261,25 @@ class ReimportRequest(_Importing):
     """A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
     A browser's request must give it, and so must one that gives ``same`` or
-    ``gives_up.settings``, which answer what was asked of that release; any other may leave it out.
+    ``gives_up.settings`` or ``keeps``, which answer what was asked of that release; any other may
+    leave it out.
     ``gives_up`` names what the new release loses of what keeps small counts hidden: without it
     nothing is published that loses any (``PROTECTION_LOST``, D472).
     ``same`` names the ids, of tables and of columns, that the re-import asks about and that are of
     the same table or column still: what is set on one that is not named, or names it, is given to
-    no other (``CURATION_MOVED``, D476)."""
+    no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
+    the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
+    with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
+    which importer: of another, what is kept is asked for again."""
 
     expected: Sha256 | None = None
     gives_up: GivesUp | None = None
+    keeps: Annotated[
+        dict[SettingRef, Ended],
+        Field(max_length=MAX_GIVEN_UP),
+        LimitName(GIVEN_UP),
+    ] = Field(default_factory=dict[SettingRef, Ended])
+    read: Sha256 | None = None
     same: Annotated[
         list[SourceRef],
         Field(max_length=MAX_SAME_IDS, json_schema_extra={"uniqueItems": True}),
@@ -282,6 +292,18 @@ class ReimportRequest(_Importing):
         for index, each in _again(self.same):
             error = problem("duplicate_entry", "An id is named twice: ", shown=each)
             found.add(("same", index), error)
+        if bool(self.keeps) != (self.read is not None):
+            says = "keeps is given with read, the digest that the refusal names, and read with it"
+            found.add(("read",), problem("keeps_read", says))
+        ends = self.gives_up.settings if self.gives_up else {}
+        for identifier, kept in self.keeps.items():
+            for index, each in _again(kept):
+                error = problem("duplicate_entry", "A field is kept twice: ", shown=each)
+                found.add(("keeps", identifier, index), error)
+            also = ends.get(identifier, ())
+            if also and (ALL in (*also, *kept) or {*also} & {*kept}):
+                error = problem("kept_and_given_up", "Both kept and given up: ", shown=identifier)
+                found.add(("keeps", identifier), error)
         found.raise_any()
         return self
 

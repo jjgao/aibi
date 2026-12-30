@@ -1241,10 +1241,12 @@ def test_settings_give_up_no_table_that_is_withheld(server: Server, sources: Sou
 # --- The CLI --------------------------------------------------------------------------------------
 
 
-def command(err: str) -> list[str]:
-    """The command that a refusal prints, as a shell reads it, without ``aibi`` itself."""
-    [line] = [each for each in err.splitlines() if each.startswith("    aibi ")]
-    return shlex.split(line)[1:]
+def command(err: str, *, keeps: bool = False) -> list[str]:
+    """The command that a refusal prints and that gives up what is asked for, or, with ``keeps``,
+    the one that keeps what can be, as a shell reads it, without ``aibi`` itself."""
+    lines = [each for each in err.splitlines() if each.startswith("    aibi ")]
+    assert len(lines) in ((2,) if keeps else (1, 2))
+    return shlex.split(lines[0 if keeps else -1])[1:]
 
 
 def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
@@ -1279,7 +1281,7 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     done = run_cli(*command(refused.err))
     assert done.code == 0, done.err
     assert "the same still, as said: visits, visits.code" in done.out
-    assert "given up, as asked: what was set and could not be kept, on t.code" in done.out
+    assert "given up, as asked: what was set, on t.code" in done.out
     again = run_cli(*command(refused.err))
     assert again.code != 0
     assert "CONFLICT" in again.err

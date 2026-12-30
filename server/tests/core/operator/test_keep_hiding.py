@@ -30,7 +30,7 @@ that is asked for than it did when that was set; or, with all the settings of th
 hand over the new cells, the session refuses them.
 
 Mutants: what is confirmed left out; a setting that ends in silence, by field; a removal consumed;
-a question of ``shown.QUESTIONS`` never asked; only the first re-import judged."""
+a move that is not asked for; only the first re-import judged."""
 
 import csv
 import io
@@ -40,6 +40,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import answers, ending, keeping
 from tests.core.operator.test_every_field import (
     COLUMN,
     COLUMNS,
@@ -191,6 +192,7 @@ def check(
     headers: Sequence[str],
     floors: Sequence[int | None],
     tools: Sequence[tuple[str, int]] = (),
+    keeps: bool = False,
 ) -> None:
     sources = Sources(server)
     all_ = {
@@ -229,25 +231,43 @@ def check(
         body = write(sources, made)
         answer = server.post("/operator/datasets/d/reimport", body)
         ends: dict[str, set[str]] = {}
+        stays: dict[str, set[str]] = {}
         given: Json = {}
+        if keeps and answer.status_code == 409:
+            refusals = answer.json()["refusals"]
+            if given := keeping(refusals):
+                stays = {
+                    at.removeprefix("p."): {each.removeprefix("/fields/") for each in fields_}
+                    for at, fields_ in given["keeps"].items()
+                }
+                given["expected"] = server.store.latest("d").manifest
+                answer = server.post("/operator/datasets/d/reimport", {**body, **given})
         if answer.status_code == 409:
             refusals = answer.json()["refusals"]
             if [each["code"] for each in refusals] == ["NO_CHANGE"]:
                 continue
             assert {each["code"] for each in refusals} == {"CURATION_MOVED"}
+            settings_: Json = {}
             for each in refusals:
                 name = each["path"].removeprefix("/descriptors/p.")
                 parts = {part.get("data", "") for part in each["message"]}
                 ends[name] = {field for field in COLUMN if f"p.{name}/fields/{field}" in parts}
                 assert ends[name] <= {of(edit) for edit in held[name]}, "asked for what is not set"
                 assert ends[name], each
-                given[f"p.{name}"] = named = [part["data"] for part in each["alternatives"][1:]]
+                settings_[f"p.{name}"] = named = ending(each)
+                kept = answers(each).get("keeps", [])
+                assert not keeps or not {*named} & {*kept}
+                if keeps and kept:
+                    given["keeps"][f"p.{name}"] = kept
+                elif keeps:
+                    given["keeps"].pop(f"p.{name}", None)
                 assert {*named} == {f"/fields/{field}" for field in ends[name]}
             answer = server.post(
                 "/operator/datasets/d/reimport",
                 {
                     **body,
-                    "gives_up": {"settings": given},
+                    **(given if given.get("keeps") else {}),
+                    "gives_up": {"settings": settings_},
                     "expected": server.store.latest("d").manifest,
                 },
             )
@@ -268,6 +288,7 @@ def check(
             name
             for name, some in held.items()
             if {of(each) for each in some if were[name].get(of(each)) != now[name].get(of(each))}
+            if name not in stays
         }
         ours, plainly = (forms(server, each, sorted(read_so)) for each in ("d", plain))
         for name in sorted(read_so):
@@ -290,6 +311,11 @@ CHANGES = ("integer_many", "text_few", "text_many", "list_few", "odd cells", "an
 @pytest.mark.parametrize("next_", CHANGES)
 def test_what_is_set_is_kept_or_asked_for(server: Server, next_: str) -> None:
     check(server, next_, HEADERS, (None, 3))
+
+
+@pytest.mark.parametrize("next_", CHANGES)
+def test_what_is_kept_as_the_request_says_is_kept_or_refused(server: Server, next_: str) -> None:
+    check(server, next_, HEADERS, (None, 3), keeps=True)
 
 
 def test_so_do_the_analyses_and_the_counts(server: Server) -> None:

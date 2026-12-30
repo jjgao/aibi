@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import answers, ending, keeping
 from tests.core.operator.test_curation_moved import codes, descriptors, set_
 
 Json = dict[str, Any]
@@ -211,8 +212,12 @@ def _at(release: Mapping[str, Json], identifier: str, pointer: str) -> Any:
     return found
 
 
+@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("next_", NEXT)
-def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: str) -> None:
+def test_what_is_set_between_tables_is_kept_or_asked_for(
+    server: Server, next_: str, keeps: bool
+) -> None:
+    """And with ``keeps``, all that can be kept is: what is asked for then does not hold."""
     files = Files(server)
     made = NEXT[next_]
     for at, (name, edits) in enumerate(SET.items()):
@@ -222,6 +227,12 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: 
         assert files.takes(dataset, edits), (name, files.said)
         body = files.write(made)
         answer = server.post(f"/operator/datasets/{dataset}/reimport", body)
+        given: Json = {}
+        if keeps and answer.status_code == 409 and codes(answer) != [("NO_CHANGE", None)]:
+            given = keeping(answer.json()["refusals"])
+            if given:
+                given["expected"] = server.store.latest(dataset).manifest
+                answer = server.post(f"/operator/datasets/{dataset}/reimport", {**body, **given})
         files.import_(anew, made)
         now = said(server, anew)
         again = by_hand(edits, were, now)
@@ -232,9 +243,7 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: 
             continue
         assert {code for code, _ in codes(answer)} == {"CURATION_MOVED"}, (name, answer.text)
         ids = {
-            each["path"].removeprefix("/descriptors/"): [
-                part["data"] for part in each["alternatives"][1:]
-            ]
+            each["path"].removeprefix("/descriptors/"): ending(each)
             for each in answer.json()["refusals"]
         }
         news = [
@@ -243,7 +252,15 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: 
             for pointer in pointers
         ]
         assert not fits or any(news), f"{name}: asked for nothing"
-        given = {"gives_up": {"settings": ids}, "expected": server.store.latest(dataset).manifest}
+        for each in answer.json()["refusals"] if given else ():
+            kept = answers(each).get("keeps")
+            assert not kept or kept == given["keeps"][each["path"].removeprefix("/descriptors/")]
+            at_ = each["path"].removeprefix("/descriptors/")
+            given["keeps"] = {k: v for k, v in given["keeps"].items() if k != at_}
+            given["keeps"] |= {at_: kept} if kept else {}
+        assert not (given and fits), f"{name}: what is kept holds"
+        given = given if given.get("keeps") else {}
+        given |= {"gives_up": {"settings": ids}, "expected": server.store.latest(dataset).manifest}
         answer = server.post(f"/operator/datasets/{dataset}/reimport", {**body, **given})
         assert answer.status_code == 200, (name, answer.text)
         files.import_(plain, made)
@@ -253,6 +270,58 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: 
             for pointer in pointers:
                 case = (name, each, pointer)
                 assert _at(after, each, pointer) == _at(theirs, each, pointer), case
+
+
+def test_a_new_token_in_a_foreign_key_is_asked_for_and_not_the_relationship(
+    server: Server,
+) -> None:
+    """Once it is a missing code again the relationship holds, and the operator's word of it is
+    not lost; kept as it is, the token has no parent, and the relationship is asked for as well."""
+    files = Files(server)
+    tokens = {
+        mark: but("visits.csv", "pid", [*marks("p", 8)[:-5], *[mark] * 5]) for mark in ("NA", "N/A")
+    }
+    confirmed = [{**confirm("visits.pid"), "pointers": ["/fields/missing_codes"]}, confirm(REL)]
+    for dataset, keeps in (("given", False), ("kept", True)):
+        files.import_(dataset, tokens["NA"])
+        assert files.takes(dataset, confirmed), files.said
+        body = files.write(tokens["N/A"])
+        at = f"/operator/datasets/{dataset}/reimport"
+        refused = server.post(at, body)
+        assert codes(refused) == [("CURATION_MOVED", "/descriptors/visits.pid")]
+        [each] = refused.json()["refusals"]
+        assert ending(each) == ["/fields/missing_codes"]
+        given = keeping([each]) if keeps else {"gives_up": {"settings": {"visits.pid": ["all"]}}}
+        given["expected"] = server.store.latest(dataset).manifest
+        answer = server.post(at, {**body, **given})
+        if keeps:
+            assert codes(answer) == [("CURATION_MOVED", f"/descriptors/{REL}")]
+            given["gives_up"] = {"settings": {REL: ["all"]}}
+            answer = server.post(at, {**body, **given})
+        assert answer.status_code == 200, answer.text
+        release = {
+            each.id: each
+            for each in server.store.descriptors(server.store.latest(dataset).manifest)
+        }
+        assert (REL in release) is not keeps
+        if not keeps:
+            assert {each.status for each in release[REL].curation.values()} == {"asserted"}
+
+
+def test_what_the_gate_drops_is_not_said_to_be_added(server: Server) -> None:
+    """The operator's own type, over whole numbers that a new table refers to: the release has no
+    such relationship (D482's limit), and what it says of it is that it was dropped."""
+    files = Files(server)
+    people = {**PEOPLE, "pid": [700 + row for row in range(ROWS)]}
+    files.import_("d", {"people.csv": people})
+    assert files.takes("d", [set_("people.pid", "datatype", "string")]), files.said
+    visits = {**VISITS, "pid": [700 + row % 8 for row in range(ROWS)]}
+    body = files.write({"people.csv": people, "visits.csv": visits})
+    answer = server.post("/operator/datasets/d/reimport", body)
+    assert answer.status_code == 200, answer.text
+    assert REL not in descriptors(server)
+    of = [each["happened"] for each in answer.json()["changes"] if each["descriptor"] == REL]
+    assert of == ["dropped"]
 
 
 def test_descriptors_are_read(server: Server) -> None:
