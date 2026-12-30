@@ -418,7 +418,7 @@ describe("what a lock leaves for the collector", () => {
       expect(await standing()).toEqual([0, 0]);
       page.end();
       clearFates();
-    });
+    }, 30_000); // two snapshots of the heap: about 3 s alone, more on a loaded machine
   }
 
   it("control: an answer kept in a module's variable is held, all of it", async () => {

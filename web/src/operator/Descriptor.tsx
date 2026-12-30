@@ -44,7 +44,7 @@ export const OFFERS = {
   offered: "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field.",
   behind: "To write, confirm or remove a field, read this again first: something was sent to this dataset since.",
   "not-held": "To write, confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
-  other: "This page confirms and removes nothing of a relationship, a coverage or an endpoint.",
+  other: "This page writes, confirms and removes nothing of a relationship, a coverage or an endpoint.",
 } as const;
 
 /** What is said beside the ways to write a text anew, and to confirm with evidence (D483): fixed. */

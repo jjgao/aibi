@@ -10,7 +10,8 @@
  *
  * A field draws its text in the direction of the first strong letter (`dir="auto"`), as a `<bdi>` draws a text from data: so
  * what is typed stands in the order in which the confirmation shows it (D483). A field of several lines would give each
- * paragraph its own; `operator.css` gives it one, as a `<bdi>` has.
+ * paragraph its own; `operator.css` gives it one, as a `<bdi>` has. The two differ where a character that is shown as an escape
+ * stands before the first strong letter: the escape's own letter comes first there, and the shown text runs left to right.
  */
 import type { ReactElement, ReactNode } from "react";
 

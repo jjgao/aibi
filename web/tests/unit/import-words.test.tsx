@@ -22,7 +22,7 @@ import { ACTIONS, LABELS, SAID, Sure, TITLES as PARTS, UNSENT, WORDS as SURE } f
 import { bare, buttons, holding, never, opened, press, refusal, reply, said, type Server, server, settle, TOKEN } from "./operator-support";
 import { render } from "./render";
 
-const ACTIVITY = "after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.";
+const ACTIVITY = "after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.";
 
 /** What a person must be told, from D473 and its plan and never from the tables held: each sentence with its reason. */
 const MUST = {

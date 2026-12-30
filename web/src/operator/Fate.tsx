@@ -38,7 +38,7 @@ type Showing = Parameters<typeof fates.held>[0];
 export const TOLD = {
   import_dataset: {
     out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
-    slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
     refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
     gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does (aibi reimport).",
@@ -147,7 +147,7 @@ export const TOLD = {
 export const EARLY = {
   uploading: {
     out: "The file is being sent to the server. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported.",
-    slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    slow: "The file is still being sent, or the server has not answered yet: a large file can take many minutes. Nothing is imported until all of it has arrived. If this page locks or closes before that, the sending stops and nothing is imported. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     unknown: "Nothing was imported: no answer that this page can use came, so the import of the file was not sent. The file may be on the server. A file that changed after it was chosen can be why. To try again, choose the file again.",
   },
   uploaded: {

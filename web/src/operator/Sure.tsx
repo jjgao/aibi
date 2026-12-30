@@ -186,7 +186,7 @@ export const SAID = {
     "The import sets no limit on what readers see. One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn.",
   "file-stays": "The server keeps the file, even where the import is refused. No command deletes the file of a dataset that has no release.",
   locks:
-    "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
   publishes:
     "The draft becomes the dataset's next release at once, under the next label, which the server gives. Readers who name no release are served it from then on. The release the session was opened from stays published for whoever names it. The session ends.",
   "marks-accepted": "The proposals accepted in it, all of them listed above, are marked accepted. None of them can be opened again.",

@@ -106,17 +106,19 @@ export function Leave({ onLeave, onStay }: { readonly onLeave: () => void; reado
 }
 
 /** The form, and under it what the text would change. `read` shows a read and what became of it; `onUnsent` is told whether
- * the form holds a text that is not known to be in the draft. */
+ * the form holds a text that is not known to be in the draft, as the fields change, and `onMade` that the draft has it. */
 export function TypedForm({
   shown,
   typing,
   read,
   onUnsent,
+  onMade,
 }: {
   readonly shown: ShownDescriptor;
   readonly typing: Typing;
   readonly read: (store: Store<ReadOutcome<Preview>>, show: (preview: Preview) => ReactElement, onAgain: () => void) => ReactElement;
   readonly onUnsent: (unsent: boolean) => void;
+  readonly onMade: () => void;
 }): ReactElement {
   const [text, setText] = useState<Typed>(UNTYPED);
   const [evidence, setEvidence] = useState<Typed>(UNTYPED);
@@ -251,8 +253,12 @@ export function TypedForm({
                   setEnded(made ? "made" : "unmade");
                   setWhy(null);
                   setAsked(null);
+                  // Nobody pressed the button that comes back: the focus stays with the notice, or the question at leaving.
+                  setTries(0);
                   if (made) {
-                    typed({ text: UNTYPED, evidence: UNTYPED });
+                    setText(UNTYPED);
+                    setEvidence(UNTYPED);
+                    onMade();
                   }
                 }}
               />

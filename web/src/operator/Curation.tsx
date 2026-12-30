@@ -456,6 +456,10 @@ export function Curation(): ReactElement {
       setLeaving(null);
     }
   };
+  // The form's own write was made while the question stood: nothing is left to lose, so the person goes where they were going.
+  if (leaving !== null && !unsent) {
+    move(leaving.to);
+  }
   const go = (to: Place): void => {
     if (unsent) {
       setLeaving((before) => ({ to, by: (before?.by ?? 0) + 1 }));
@@ -774,6 +778,9 @@ export function Curation(): ReactElement {
               </>
             )}
             onUnsent={typed}
+            onMade={() => {
+              setUnsent(false);
+            }}
           />
         </section>
       ) : place.at === "accept" ? (

@@ -217,13 +217,20 @@ for (const [pointer, words] of [["/label", "Change the label…"], ["/definition
   });
 }
 
-/** Texts by the direction that a paragraph of them has: that of the first strong letter, and of every line of the text. */
-const DIRECTIONS: readonly (readonly [given: string, direction: string])[] = [
+/** Texts by the direction that a field gives them, that of the first strong letter, on every line; and the confirmation's where
+ * it is another: an escape that stands before that letter begins with a letter of its own. */
+const DIRECTIONS: readonly (readonly [given: string, direction: string, confirmed?: string])[] = [
   ["\u05e9\u05dc\u05d5\u05dd!", "rtl"],
   ["\u05e9\u05dc\u05d5\u05dd trees\nand trees \u05e9", "rtl"],
   ["12 (\u0634\u062c\u0631)", "rtl"],
   ["trees \u05e9\u05dc\n\u05e9\u05dc\u05d5\u05dd trees", "ltr"],
   ["Pears!", "ltr"],
+  ["\t\u05e9\u05dc\u05d5\u05dd", "rtl"],
+  ["\u00a0\u05e9\u05dc\u05d5\u05dd", "rtl", "ltr"],
+  ["\u200b\u05e9\u05dc\u05d5\u05dd", "rtl", "ltr"],
+  ["\u200fPears!", "rtl", "ltr"],
+  // After the first strong letter an escape changes nothing.
+  ["\u05e9\u05dc\u200f\u05d5\u05dd", "rtl"],
 ];
 
 test("a text is drawn in one direction in the field and in the confirmation, by its first strong letter, on every line", async ({ page, origin, watcher }) => {
@@ -231,16 +238,16 @@ test("a text is drawn in one direction in the field and in the confirmation, by 
   const directionOf = (at: Locator): Promise<string> => at.evaluate((element) => getComputedStyle(element).direction);
   for (const [words, line] of [["Change the label…", true], ["Change the definition…", false]] as const) {
     await button(page, words).click();
-    for (const [given, direction] of DIRECTIONS) {
+    for (const [given, direction, confirmed = direction] of DIRECTIONS) {
       const typed = line ? given.replace("\n", " ") : given;
       await text(page).fill(typed);
       await evidence(page).fill(given);
       await button(page, SHOW).click();
-      // The whole text's own element, in the exact form: the innermost that holds its first line.
-      const exact = confirmation(page).locator("bdi.data").filter({ hasText: typed.split("\n")[0] ?? "" });
+      // The whole text's own elements, in the exact form: those that hold a word of it.
+      const exact = confirmation(page).locator("bdi.data").filter({ hasText: /[\u05d0-\u05ea\u0620-\u064a]{2,}|Pears/u.exec(typed)?.[0] ?? "" });
       await expect(exact.first()).toBeVisible();
       const drawn = await exact.evaluateAll((all) => all.map((element) => getComputedStyle(element).direction));
-      expect([drawn.length > 1, ...new Set(drawn)], typed).toEqual([true, direction]);
+      expect([drawn.length > 1, ...new Set(drawn)], typed).toEqual([true, confirmed]);
       for (const field of [text(page), evidence(page)]) {
         // `plaintext` would give each line of a field a direction of its own.
         expect([await directionOf(field), await field.evaluate((element) => getComputedStyle(element).unicodeBidi)], typed).toEqual([direction, "isolate"]);
@@ -266,6 +273,32 @@ test("a text that an input method is still composing is sent as it stands in the
   const [edit] = (asked.postDataJSON() as { edits: { value: string }[] }).edits;
   await expect(text(page)).toHaveValue(edit?.value ?? "none");
   await expect(confirmation(page)).toContainText(edit?.value ?? "none");
+  watcher.clean();
+});
+
+test("a change that is made while the question at leaving stands: the page goes where the person was going, with the focus, and says that it was made", async ({ page, origin, watcher }) => {
+  await atItems(page, origin);
+  await button(page, "Change the label…").click();
+  await text(page).focus();
+  await page.keyboard.type("Pears of the north");
+  let answer = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(`${origin}${CHANGE}`, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await button(page, SHOW).click();
+  await send(page).click();
+  await button(page, "Back to the descriptor").press("Enter");
+  await expect(page.getByText(SAYS.leaving)).toBeFocused();
+  answer();
+  await expect(page.locator(".fate").last().getByRole("status")).toHaveText(SAYS.done);
+  await expect(page.getByText(SAYS.leaving)).toHaveCount(0);
+  await expect(shown(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(shown(page)).toContainText("Pears of the north");
   watcher.clean();
 });
 

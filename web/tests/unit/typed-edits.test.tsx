@@ -19,7 +19,8 @@
  * a preview of an earlier text shown beside a later one; the field open to change under a preview; the text cleared by a
  * refusal, a cancel or an unknown end, or kept after a done one; a way out that does not ask, or asks with nothing typed;
  * the question at leaving kept over an emptied field, or not put anew by a second way out; another write of the page taken
- * for the form's; a number of the words that is not the client's;
+ * for the form's; a number of the words that is not the client's; the question left standing, or its place forgotten, once the
+ * write that was out is made, or dropped by a write that was not; the focus taken from the question or a notice by a write's end;
  * "Stay here" that leaves; a lock that says nothing, or says it where nothing was typed, or keeps the text.
  */
 import { readFileSync } from "node:fs";
@@ -31,6 +32,7 @@ import { TYPED_LIMITS } from "../../src/api/curator";
 import { IDLE_LIMIT_MS, operator } from "../../src/api/operator";
 import { heldAt, readEdit, readText, refusesText } from "../../src/api/reads";
 import { fates, type Group, prepareEdit, prepareImport, sendPrepared } from "../../src/api/writes";
+import { REFUSED } from "../../src/operator/Edits";
 import { TOLD } from "../../src/operator/Fate";
 import { DROPPED, WORDS as LOCKED } from "../../src/operator/LockedFate";
 import { ACTIONS } from "../../src/operator/Sure";
@@ -405,8 +407,44 @@ describe("the form", () => {
       expect([asks(shown), asked !== undefined && document.activeElement === asked], way).toEqual([true, true]);
       fields(shown)[0]?.focus();
     }
+    // Only an emptied field answers it, no other typing.
+    type(shown, 0, "Pears of the south");
+    expect([asks(shown), document.activeElement === fields(shown)[0]]).toEqual([true, true]);
     await pressed(shown, WORDS.leave);
     expect([asks(shown), heading(shown)]).toEqual([false, bare("Dataset orchard")]);
+  });
+
+  it.each([
+    ["made", () => reply(200, editedJson()), "done"],
+    ["refused", () => reply(422, refusal("INVALID_VALUE")), "refused"],
+    ["unknown", () => reply(500, "{}"), "unknown"],
+  ] as const)("a write that ends while the question at leaving stands, %s: the page goes where the person was going only if nothing is left to lose", async (end, answer, state) => {
+    for (const [way, place] of [["All datasets", "Datasets"], ["This dataset", "Dataset orchard"]] as const) {
+      // After a cancel too: the button that comes back then takes the focus for a press, and never for a write's end.
+      for (const cancelled of [false, true]) {
+        const shown = await form(LABEL);
+        type(shown, 0, "Pear");
+        if (cancelled) {
+          await pressed(shown, SHOW);
+          await pressed(shown, "Cancel");
+        }
+        let ends: (response: Response) => void = () => undefined;
+        given.change = () => new Promise<Response>((resolve) => (ends = resolve));
+        await pressed(shown, SHOW);
+        await pressed(shown, ACTIONS.set.send);
+        await pressed(shown, way);
+        const focused = (): string => bare(document.activeElement?.textContent ?? "");
+        expect([asks(shown), focused(), fields(shown)[0]?.value]).toEqual([true, bare(WORDS.leaving), "Pear"]);
+        ends(answer());
+        await settle();
+        expect([...shown.container.querySelectorAll(".fate [role='status']")].map((one) => one.textContent)).toContain(TOLD.set[state]);
+        const wanted = end === "made" ? [false, bare(place), bare(place), undefined, false] : [true, bare(WORDS.leaving), bare("Change the label of trees in the draft of the dataset orchard"), "Pear", true];
+        expect([asks(shown), focused(), heading(shown), fields(shown)[0]?.value, holds()], `${way} ${String(cancelled)}`).toEqual(wanted);
+        await lock();
+        shown.unmount();
+        fates.dismissDropped();
+      }
+    }
   });
 
   it("while its own write is out the form says no end and offers no change; another write of the page changes nothing here", async () => {
@@ -460,8 +498,28 @@ describe("the form", () => {
     await pressed(shown, SHOW);
     await pressed(shown, ACTIONS.set.send);
     expect(said(shown.container)).toContain(bare(WORDS.unmade));
+    expect(back()).not.toBe(bare(SHOW));
     await pressed(shown, SHOW);
     expect(said(shown.container)).not.toContain(bare(WORDS.unmade));
+    // The notice of the write that was refused still stands: that one is not out.
+    await pressed(shown, WORDS.back);
+    expect(back()).toBe(bare(SHOW));
+  });
+
+  it("a preview that the server had no place for is told apart from one it refused; to read it again gives its heading the focus anew", async () => {
+    const shown = await form(LABEL);
+    type(shown, 0, "Pear");
+    const says = (): readonly boolean[] => [REFUSED.busy, REFUSED.no].map((words) => said(shown.container).includes(bare(words)));
+    const headed = (): boolean => document.activeElement?.tagName === "H3" && document.activeElement.textContent === WORDS.show;
+    given.edits = () => reply(503, refusal("BUSY"));
+    await pressed(shown, SHOW);
+    expect([says(), headed()]).toEqual([[true, false], true]);
+    given.edits = () => reply(422, refusal("INVALID_VALUE"));
+    // As a person's press has it, whose button then goes.
+    [...shown.container.querySelectorAll("button")].find((button) => button.textContent === "Read again")?.focus();
+    expect(headed()).toBe(false);
+    await pressed(shown, "Read again");
+    expect([says(), headed()]).toEqual([[false, true], true]);
   });
 
   it("asks for evidence as what may be given with a text, and as what is needed of a confirmation", async () => {
@@ -480,6 +538,16 @@ describe("the form", () => {
     for (const of of ["/label", "/definition", "evidence"] as const) {
       expect(/[0-9][0-9,]*/u.exec(NO_TEXT.long[of])?.[0], of).toBe(TYPED_LIMITS[of].toLocaleString("en-US"));
     }
+  });
+
+  it("what a lock said it dropped is still said after a later lock that drops nothing", async () => {
+    const first = await form(LABEL);
+    type(first, 0, "Quince");
+    await lock();
+    const shown = await form(LABEL);
+    expect(fates.live().length).toBeGreaterThan(0);
+    await lock();
+    expect(said(shown.container)).toContain(bare(DROPPED));
   });
 
   it("a lock says that it dropped a text that was not known to be in the draft, there alone, until it is dismissed; and keeps nothing of it", async () => {
