@@ -86,7 +86,7 @@ import bisect
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal, NamedTuple, cast
 
 from aibi.core.analyses import stats
 from aibi.core.analyses.common import (
@@ -104,7 +104,13 @@ from aibi.core.analyses.disclosure import CategoryShown, Split, membership_shown
 from aibi.core.engine.canonical import CanonicalVariable, category_key
 from aibi.core.engine.memberships import bounded_rows, fixed
 from aibi.core.engine.readback import variable_readback
-from aibi.core.engine.resolve import ResolvedVariable, aggregates_of, aggregates_taken
+from aibi.core.engine.resolve import (
+    ResolvedVariable,
+    aggregates_of,
+    aggregates_taken,
+    names_units,
+    reads_out,
+)
 from aibi.core.engine.variables import Joint, Materialised, Membership, RowCounts, Value
 from aibi.core.engine.worker import CallerDeadline
 from aibi.core.schema.analyses import (
@@ -312,23 +318,55 @@ WITHHELD_MEMBERSHIPS = (
 reaches."""
 
 
-def withheld_under_k(variable: CanonicalVariable) -> str | None:
+NAMES_UNITS = (
+    "the column's values tell units apart (an identifier, a relationship's column, a key's, or "
+    "one derived from or into such), so a row of one, or a count hidden beside it, would name "
+    "who is in a cohort; where a unit has one value, compare.existence with known of a condition "
+    "on the column counts the units that have it"
+)
+"""Why an analysis withholds the values of a column that names units."""
+
+
+class Withheld(NamedTuple):
+    """A variable withheld under any disclosure setting by what its descriptors say: the member
+    of it that is refused, why, and the decision."""
+
+    member: Literal["column", "each"]
+    because: str
+    decision: str
+
+
+def withheld_under_k(variable: CanonicalVariable) -> Withheld | None:
     """Why the analysis withholds a variable under any disclosure setting whatever its cohorts'
     sizes, by what its descriptors say rather than by a member of its parameters
-    (``registry.withheld_form``), or ``None``: memberships where the descriptors may bound the
-    rows each unit reaches (``memberships.bounded_rows``: not a list, and its path not one down
-    step from the unit whose child's every set of columns the gate keeps unique holds a free
-    column, ``resolve.open_path``), whose TRUE counts then may sum to at most that bound times the
-    units, so that shown ones bound a hidden one (10 units under *k* = 3, one row each: 5, 4 and
-    a hidden one give it 1, since 0 would be shown; two rows each, four categories: 10, 5, 4 and
-    a hidden one give it 1, D383). Phase 2 refuses them at ``…/each`` (``views._withheld_form``),
-    and ``summarise`` and ``run_analysis`` assert none runs."""
-    if memberships(variable) and bounded_rows(variable.resolved):
-        return WITHHELD_MEMBERSHIPS
+    (``registry.withheld_form``), or ``None``. First, for ``compare.columns`` too, any form that
+    reads values out (``resolve.reads_out``) of a column whose values name units
+    (``resolve.names_units``, D484): the pass keeps a hidden count from being known to be one
+    unit's, which a value that one unit holds gives. It is told of a column the analysis
+    summarises, since any other is refused for its datatype. Then memberships where the
+    descriptors may bound the rows each unit reaches (``memberships.bounded_rows``: not a list, and
+    its path not one down step from the unit whose child's every set of columns the gate keeps
+    unique holds a free column, ``resolve.open_path``), whose TRUE counts then may sum to at most
+    that bound times the units, so that shown ones bound a hidden one (10 units under *k* = 3, one
+    row each: 5, 4 and a hidden one give it 1, since 0 would be shown; two rows each, four
+    categories: 10, 5, 4 and a hidden one give it 1, D383). Phase 2 refuses them at ``…/column``
+    and ``…/each`` (``views._withheld_form``), and ``summarise``, ``compare_columns`` and
+    ``run_analysis`` assert none runs."""
+    resolved = variable.resolved
+    if (
+        reads_out(resolved)
+        and resolved.datatype in (*SUMMARISED, "list<category>")
+        and names_units(resolved.release, resolved.column)
+    ):
+        return Withheld("column", NAMES_UNITS, "D484")
+    if memberships(variable) and bounded_rows(resolved):
+        return Withheld("each", WITHHELD_MEMBERSHIPS, "D383")
     return None
 
 
-def forms_under_k(variable: CanonicalVariable, written: Variable | None = None) -> list[str]:
+def forms_under_k(
+    variable: CanonicalVariable, written: Variable | None = None, *, draws: bool = True
+) -> list[str]:
     """The forms of a variable the analysis withholds which it gives under a disclosure setting
     in its place, each of which runs there and the analysis reads (``summarises``: an aggregate
     or a question). For memberships where the descriptors bound the rows each unit reaches
@@ -342,9 +380,12 @@ def forms_under_k(variable: CanonicalVariable, written: Variable | None = None) 
     it takes, ``aggregates_taken``), with ``bins`` where its histogram would otherwise take edges
     from the data (``needs_edges``: always for ``count``, whose values have no range, and for a
     number's ``max``, ``min`` and ``mean`` where its column declares none), and ``some`` and
-    ``every`` with ``values``. Of the variable as ``written``, its ``where`` and ``bins`` are
+    ``every`` with ``values``. For a column whose values name units (``names_units``, D484),
+    of those only ``count``, ``some`` and ``every``, and nothing where it holds one value per
+    unit, which takes no aggregate. Of the variable as ``written``, its ``where`` and ``bins`` are
     kept: ``some`` and ``every``, which take neither, are not offered beside them, and an
-    aggregate whose values are categories is offered without the ``bins``."""
+    aggregate whose values are categories is offered without the ``bins``. An analysis that
+    draws no histogram (``draws``: ``compare.columns`` draws none) reads no ``bins``."""
     if memberships(variable):
         return [
             f'aggregate: "{name}" with values'
@@ -356,17 +397,22 @@ def forms_under_k(variable: CanonicalVariable, written: Variable | None = None) 
         return []
     numeric = descriptor.fields.datatype in _NUMBERS
     ranged = _range_of(descriptor) is not None
+    if variable.resolved.kind == "column":
+        return []
+    named = names_units(variable.resolved.release, variable.resolved.column)
     where = written is not None and written.where is not None
     binned = written is not None and written.bins is not None
     found: list[str] = []
     for name in aggregates_taken(descriptor) if where else aggregates_of(variable.resolved):
+        if named and name in ("max", "min", "mean"):
+            continue
         given = f'aggregate: "{name}"'
         if name in ("some", "every"):
             if where or binned:
                 continue
             given += " with values"
         elif name == "count" or numeric:
-            if not binned and (name == "count" or not ranged):
+            if draws and not binned and (name == "count" or not ranged):
                 given += " with bins"
         elif binned:
             given += " without bins"
@@ -868,8 +914,8 @@ def summarise(
         raise ValueError("a count of rows is never summarised under a disclosure setting (D379)")
     if k is not None and any(withheld_under_k(variable) for variable in variables):
         raise ValueError(
-            "memberships whose rows per unit the descriptors bound are never summarised under a "
-            "disclosure setting (D383)"
+            "a column whose values name units (D484), and memberships whose rows per unit the "
+            "descriptors bound (D383), are never summarised under a disclosure setting"
         )
     population = populations(positions, k)
     at_positions: list[DistributionPosition] = []

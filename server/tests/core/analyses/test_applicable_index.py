@@ -41,6 +41,7 @@ does (a plain loop over fixed seeds, or no draw at all):
 """
 
 import inspect
+import itertools
 import random
 import sys
 import threading
@@ -666,7 +667,8 @@ def test_the_tables_with_categories_are_all_of_them_not_the_first_eight() -> Non
         descriptors.append(build.table(f"u{number}", None))
         descriptors.append(_column(f"u{number}.c0", "category", "asserted"))
     descriptors.append(build.table("t8", ["c0"]))
-    descriptors.append(_column("t8.c0", "category", "asserted"))
+    descriptors.append(build.column("t8.c0", "integer"))
+    descriptors.append(_column("t8.c1", "category", "asserted"))
     assert is_the_scan(None, descriptors, None, 3)
     found, _ = outcome(Quick(None), descriptors, None, 3)
     judged = next(one for one in found if one["analysis"] == "compare.columns")
@@ -766,6 +768,35 @@ def test_endpoints_count_under_their_table_not_under_their_id(tables: int, named
         descriptors.append(build.descriptor("endpoint", f"ep:{identity}", fields))
     packs = registry_of({"p": [[{"role": "e", "kind": "endpoint", "on": "unit"}, _INTEGER]]})
     assert _same_as_the_scan(packs, descriptors)[0]["status"] == "available"
+
+
+MARKED: dict[bool, dict[str, Any]] = {False: {}, True: {"identifier": True}}
+
+
+def test_a_category_that_names_units_is_none_to_compare_under_k() -> None:
+    """A table in no relationship over every key of up to two of its three columns, every
+    datatype of two and every marks: ``compare.columns`` applies under *k* where some category
+    names no unit, and wherever it did without *k* (D484; ``applicability_oracle._names``)."""
+    given = ("category", "boolean", "list<category>", "integer")
+    columns = ("a", "b", "c")
+    keys = [key for size in (1, 2) for key in itertools.combinations(columns, size)]
+    seen: Counter[str] = Counter()
+    for key, first, second, marks in itertools.product(
+        keys, given, given, itertools.product((False, True), repeat=3)
+    ):
+        descriptors = [
+            build.dataset(),
+            build.table("t", key),
+            *(
+                build.column(f"t.{name}", datatype, **MARKED[marked])
+                for name, datatype, marked in zip(
+                    columns, (first, second, "integer"), marks, strict=True
+                )
+            ),
+        ]
+        seen[_compare_columns(descriptors, None, 3)["status"]] += 1
+        assert _compare_columns(descriptors, None, None)["status"] == "available"
+    assert min(seen["available"], seen["unavailable"]) > 100, seen
 
 
 def test_only_compare_columns_shows_categories_under_k() -> None:
@@ -1284,7 +1315,8 @@ def test_each_analysis_is_judged_where_the_scan_judged_it(
         ),
     ]
     held = _held(analyses, data.draw)
-    index = registry._index(descriptors, unit, Units.of(descriptors, under_k=False))
+    units = Units.of(descriptors, under_k=False)
+    index = registry._index(descriptors, unit, units, under_k=k is not None)
     if not index.units:
         return
     rowless = registry._rowless(descriptors)
@@ -1445,8 +1477,9 @@ def test_the_tables_with_categories_past_the_128th_unit_are_found_under_k() -> N
     for number in range(200):
         name = f"t{number:03d}"
         descriptors.append(build.table(name, ["c0"]))
+        descriptors.append(build.column(f"{name}.c0", "integer"))
         descriptors.append(
-            _column(f"{name}.c0", "category" if number == 150 else "integer", "asserted")
+            _column(f"{name}.c1", "category" if number == 150 else "integer", "asserted")
         )
     found, _ = outcome(Quick(None), descriptors, None, 3)
     assert found == outcome(QuickScan(None), descriptors, None, 3)[0]
@@ -1567,19 +1600,21 @@ def _reads(tables: int, packs: PackRegistry) -> float:
 
 
 def test_each_descriptor_is_read_a_constant_number_of_times() -> None:
-    """Reads per descriptor do not grow with the units (3 to 120 tables), the analyses (2 to
+    """Reads per descriptor do not grow with the units (6 to 120 tables), the analyses (2 to
     200) or their requirements (2 to 12 each, 24 to 2,400 in all): one pass indexes them, and
     each pack with a requirement predicate (one here, whatever the registry's size) copies them
-    once for its view. A scan per unit, analysis or requirement, or of a copy, grows with them."""
+    once for its view. Under *k* the tables in no relationship with a category or a boolean are
+    read again, once, for what names units there (D484: 11.8 to 12.1 reads from 6 to 960 tables).
+    A scan per unit, analysis or requirement, or of a copy, grows with them."""
     small, large = _packs(2, 2), _packs(200, 12)
     reads = {
         (tables, size): _reads(tables, packs)
-        for tables in (3, 120)
+        for tables in (6, 120)
         for size, packs in (("small", small), ("large", large))
     }
     least = min(reads.values())
     assert max(reads.values()) <= least + 1, reads
-    assert max(reads.values()) <= 12, reads
+    assert max(reads.values()) <= 13, reads
 
 
 def _work(

@@ -15,6 +15,7 @@ import pytest
 import aibi
 from aibi.core.analyses import registry
 from aibi.core.analyses.registry import CORE, DISCLOSED, REFUSED, Analyses, DisclosureClass
+from aibi.core.engine import build
 from aibi.core.schema.descriptors import AnalysisDescriptor
 from aibi.core.schema.pack_api import (
     AnalysisInputs,
@@ -465,4 +466,56 @@ def test_phase_2_refuses_no_memberships_of_a_one_to_many_path_under_any_setting(
             ("columns", 2, "count"),
             CORE["summary.distribution"].withheld_forms["columns/*/count"],
         )
+    )
+
+
+BADGE = build.column("customers.badge", "category", identifier=True)
+
+
+@pytest.mark.parametrize("analysis", ["summary.distribution", "compare.columns"])
+@pytest.mark.parametrize("setting", list(SETTINGS))
+def test_a_column_whose_values_name_units_is_withheld_under_every_source_of_k(
+    check: Check, shop: Shop, setting: str, analysis: str
+) -> None:
+    """D484: exactly where some *k* binds, at the column, by the setting that binds; the analysis
+    stays available, and the first withheld member in the columns' order is the one refused."""
+    disclosure, floor, published = SETTINGS[setting]
+    release = shop(survived="delayed", disclosure=disclosure, extras=[BADGE])
+    written = document(analysis)
+    written["views"][0]["params"] = {"columns": [TIER, {"column": BADGE.id}]}
+    found = check(written, release, floor=floor, published=published)
+    if setting == "none":
+        assert found.refusals == []
+        return
+    [refusal] = found.refusals
+    if setting == "no row ids":
+        assert refusal.code == RefusalCode.ROW_IDS_NOT_ALLOWED
+        return
+    assert (refusal.code, refusal.path) == (
+        RefusalCode.WITHHELD_UNDER_K,
+        "/views/0/params/columns/1/column",
+    )
+    said = "".join(part.model_dump().get("text", "") for part in refusal.message)
+    assert f"({SOURCES[setting]})" in said
+    assert "(§8.4, D484)" in said
+    assert refusal.alternatives == []
+    assert _statuses(release, Analyses(), 3)[analysis][0] != "unavailable"
+    if analysis == "summary.distribution":
+        written["views"][0]["params"] = {"columns": [ROWS, {"column": BADGE.id}]}
+        [first] = check(written, release, floor=floor, published=published).refusals
+        assert first.path == "/views/0/params/columns/0/count"
+
+
+def test_a_list_whose_items_name_units_is_withheld_in_its_memberships(
+    check: Check, shop: Shop
+) -> None:
+    listed = build.column("customers.badges", "list<category>", identifier=True)
+    release = shop(survived="delayed", extras=[listed])
+    written = document("summary.distribution")
+    written["views"][0]["params"] = {"columns": [{"column": listed.id, "each": "category"}]}
+    assert check(written, release, floor=None, published=None).refusals == []
+    [refusal] = check(written, release, floor=3, published=None).refusals
+    assert (refusal.code, refusal.path) == (
+        RefusalCode.WITHHELD_UNDER_K,
+        "/views/0/params/columns/0/column",
     )

@@ -13,7 +13,8 @@
  *   draft's view choices are of its own unit's options or the draft is refused. It gives, frozen:
  *   the dataset's id (`idOf`, or `null`); the units, each a graph table of the table grammar with
  *   its view columns (the columns whose id's table part is the unit's, of `DATATYPES.view`'s
- *   datatypes, or of `view_under_k`'s when the answer's `disclosure.min_cell_count` is not `null`);
+ *   datatypes, or, when the answer's `disclosure.min_cell_count` is not `null`, of `view_under_k`'s
+ *   and no `identifier`, whose values the server withholds there, D484);
  *   the leaf columns (every column of `DATATYPES.leaf`'s datatypes); each option with its id's box
  *   and its name (D441: a column's own label; a unit's, the label of the first `TableOut` whose id is
  *   the table's by `sameText`, or `null` when none is), shown and never written; and booleans of the page's own
@@ -151,7 +152,8 @@ export function optionsOf(answer: Answered<"describe_dataset">): Options {
         continue;
       }
       const datatype = datatypeOf(column);
-      const made = datatype !== null && viewTypes.includes(datatype) ? choiceFor(column.id, "view", source) : null;
+      const offered = datatype !== null && viewTypes.includes(datatype) && !(underK && column.identifier);
+      const made = offered ? choiceFor(column.id, "view", source) : null;
       if (made === null) {
         leftView = true;
         continue;

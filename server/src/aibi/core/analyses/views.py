@@ -1031,29 +1031,35 @@ def _withheld_form(
     member in the columns' order refused, offering ``some`` and ``every`` with ``values`` where the
     path allows them (``resolve.aggregates_of``), each a question's split, which the pass protects
     one at a time (D329). Leaving ``count`` or ``each`` out is none of them: the column is
-    multi-valued, so without an aggregate it is refused (``resolve._not_single``)."""
+    multi-valued, so without an aggregate it is refused (``resolve._not_single``). Both analyses
+    withhold a column whose values name units, in every form that reads them out (D484), refused
+    at ``…/column`` before the variable's ``count`` or ``each``, which would be refused without
+    it too, offering ``count``, ``some`` and ``every`` where the column takes an aggregate."""
     if k is None:
         return None
-    candidates: list[tuple[tuple[str | int, ...], str]] = []
+    candidates: list[tuple[tuple[str | int, ...], str, str]] = []
     found = withheld_form(view.analysis, view.params, k)
     if found is not None:
         place, because = found
-        candidates.append((("views", view.index, "params", *place), because))
-    if isinstance(view.params, DistributionParams):
+        candidates.append((("views", view.index, "params", *place), because, "D379"))
+    if isinstance(view.params, DistributionParams | ColumnsParams):
         candidates += [
-            ((*given.at, "each"), why)
+            ((*given.at, why.member), why.because, why.decision)
             for given, variable in zip(view.variables, variables, strict=True)
             if (why := distribution.withheld_under_k(variable)) is not None
         ]
     if not candidates:
         return None
-    at, because = min(candidates, key=lambda candidate: _column_of(candidate[0]))
-    decision = "D383" if at[-1] == "each" else "D379"
+    at, because, decision = min(
+        candidates, key=lambda candidate: (_column_of(candidate[0]), candidate[0][-1] != "column")
+    )
     alternatives: list[Segment] = [
         text(form)
         for given, variable in zip(view.variables, variables, strict=True)
         if at[: len(given.at)] == given.at
-        for form in distribution.forms_under_k(variable, given.variable)
+        for form in distribution.forms_under_k(
+            variable, given.variable, draws=isinstance(view.params, DistributionParams)
+        )
     ]
     dataset = cohort.resolved.release.dataset_descriptor
     settings = None if dataset is None else dataset.fields.disclosure
