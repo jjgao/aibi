@@ -160,7 +160,7 @@ def owned(
                 continue
             if had == value and held_entry and entry and held_entry.get("status") == "asserted":
                 # What an operator confirmed stays theirs: another value is asked for (D482).
-                entry = {**held_entry, "inferred": cast(Json, entry).get("inferred", value)}
+                continue
             for part, put in (("fields", value), ("curation", entry)):
                 held = cast(Json, dumped[part])
                 key = name if part == "fields" else pointer

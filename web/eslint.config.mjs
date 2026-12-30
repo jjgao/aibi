@@ -544,7 +544,7 @@ const WRITERS = [
   { file: "src/operator/Publish.tsx", names: ["changesNothing", "preparePublish", "NotOffered", "Prepared"] },
   { file: "src/operator/Import.tsx", names: ["prepareImport", "NotOffered", "Prepared", "Published"] },
   { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
-  { file: "src/operator/Fate.tsx", names: ["fates", "Fate", "FateState", "Phase"] },
+  { file: "src/operator/Fate.tsx", names: ["fates", "keepsTyped", "Fate", "FateState", "Phase"] },
   { file: "src/operator/Released.tsx", names: ["Released"] },
   { file: "src/operator/LockedFate.tsx", names: ["fates", "PastFate", "Phase"] },
 ];

@@ -2,7 +2,7 @@
   "confirms-field": "its value stays, and is recorded as stated by whoever confirms it",
   "edits": "This is written into the session's draft, and nowhere else: the published release does not change. It is published with the rest of the draft, or deleted if the session is discarded.",
   "name-replaced": "Somebody stated this value already. Their name is replaced by the one below.",
-  "evidence-dropped": "The evidence it has now is not kept: a confirmation from this page gives none.",
+  "evidence-dropped": "The evidence it has now is not kept.",
   "settles": "This descriptor then counts as settled by one field more. Analyses may no longer say that they rest on something unconfirmed.",
   "maps": "The catalogue finds the dataset by a mapping's concept only once the mapping is confirmed and published. A pack can refuse a question, or answer it otherwise, until the mapping is confirmed: of the draft, it may then answer as soon as this is made.",
   "import-replaces": "A re-import keeps this value and its confirmation as long as its source gives here what the last import gave. If it gives another value, that may replace this one; if it gives none, this one may be removed. The confirmation then goes too, and what the re-import makes is published at once.",
@@ -16,5 +16,13 @@
   "import-out": "What an import gave here stays out, whatever the source of a re-import gives, until an operator sets a value here.",
   "import-gives": "No import gave this value, so nothing keeps the field out later: a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at once.",
   "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
+  "sets-field": "it is given the text below, in place of any value it has now",
+  "typed-edges": "This text begins or ends with a space, a tab or a line break. That is kept.",
+  "typed-blank": "This text is nothing but spaces, tabs or line breaks. It is kept as it is.",
+  "typed-spelled": "This text has, as plain characters, what this page writes for a character that may not be drawn (such as \\u200b). It is kept as those plain characters.",
+  "typed-seen": "Whoever is served this descriptor sees this text and the name below: from now on whoever asks for the draft, and every reader once the draft is published.",
+  "evidence-seen": "Readers see this evidence too, unless a smallest count applies to what they are served: then it is left out for them, and operators still see it.",
+  "import-typed": "A re-import keeps this text as long as its source gives here what the last import gave. If it gives another value, that may replace this text; if it gives none, this text may be removed. Your name and any evidence then go too, and what the re-import makes is published at once.",
+  "search-reads": "Once the draft is published, the catalogue's search reads this text in place of the one before.",
   "offered": "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field."
 }

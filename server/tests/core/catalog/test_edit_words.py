@@ -576,6 +576,123 @@ def searched(scene: Scene) -> None:
     assert scene.finds(text=GUESSED)
 
 
+def typed_in(scene: Scene) -> None:
+    """A text over a value, and one where there is none, each stated by whoever gives it."""
+    scene.open()
+    for pointer in ("/label", "/definition"):
+        scene.change(set_(VARIETY, pointer, "Typedwords"))
+        held = scene.held(VARIETY, pointer)
+        assert held is not None
+        assert held.entry is not None
+        assert (held.value, held.entry.status, held.entry.by) == ("Typedwords", "asserted", ADA)
+    scene.change(remove(VARIETY, "/definition"))
+    scene.change(set_(VARIETY, "/definition", "Otherwords"))
+    held = scene.held(VARIETY, "/definition")
+    assert held is not None
+    assert held.value == "Otherwords"
+
+
+def kept_as_it_is(*texts: str) -> Callable[[Scene], None]:
+    """Each of these is held, and once published served, as it was given."""
+
+    def claim(scene: Scene) -> None:
+        for typed in texts:
+            scene.open()
+            scene.change(set_(VARIETY, "/definition", typed, evidence=typed))
+            held = scene.held(VARIETY, "/definition")
+            assert held is not None
+            assert held.entry is not None
+            assert (held.value, held.entry.evidence) == (typed, typed)
+            scene.publish()
+            assert described(scene, "latest") == (typed, ADA, typed)
+
+    return claim
+
+
+def described(scene: Scene, release: str) -> tuple[Any, Any, Any]:
+    """The variety's definition as a public tool serves it, whose it is and with what evidence."""
+    body = {"dataset": "orchard", "column": VARIETY}
+    body |= {"release": release} if release != "latest" else {}
+    found = scene.asked("describe_column", body)["descriptor"]
+    entry = found["curation"]["/definition"]
+    return found["definition"], entry["by"], entry.get("evidence")
+
+
+def seen_by_readers(scene: Scene) -> None:
+    before = described(scene, "latest")
+    scene.open()
+    scene.change(STATED)
+    assert described(scene, "draft") == ("Statedwords", ADA, "A book.")
+    assert described(scene, "latest") == before
+    scene.publish()
+    assert described(scene, "latest") == ("Statedwords", ADA, "A book.")
+
+
+def seen_without_its_evidence(scene: Scene) -> None:
+    """Under a smallest count a reader is served the text and the name, and no evidence; an operator
+    all three."""
+    scene.curate(STATED)
+    assert described(scene, "latest") == ("Statedwords", ADA, "A book.")
+    scene.curate(set_("dataset", "/fields/disclosure", {"min_cell_count": 5}))
+    assert described(scene, "latest") == ("Statedwords", ADA, None)
+    scene.open()
+    held = scene.held(VARIETY, "/definition")
+    assert held is not None
+    assert held.entry is not None
+    assert held.entry.evidence == "A book."
+
+
+def the_dataset(scene: Scene) -> tuple[Any, Any, Any]:
+    """The latest release's definition of the dataset, whose it is and with what evidence."""
+    manifest = scene.store.resolve("orchard").manifest
+    [found] = [one for one in scene.store.descriptors(manifest) if one.id == "dataset"]
+    entry = found.curation["/definition"]
+    return found.definition, entry.by, entry.evidence
+
+
+# Of the dataset: a text typed on a table or a column stays where the source gives none (D482), and
+# the page says "import-yields" of it.
+
+
+def stays_while_the_source_does(scene: Scene) -> None:
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 25, GUESSED, "dataset") == ("Statedwords", "asserted")
+    assert the_dataset(scene) == ("Statedwords", ADA, "A book.")
+
+
+def typed_over(scene: Scene) -> None:
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 25, "Otherwords", "dataset") == ("Otherwords", "proposed")
+
+
+def typed_out(scene: Scene) -> None:
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 25, None, "dataset") == (None, None)
+
+
+def goes_with_its_name(scene: Scene) -> None:
+    """The release that the re-import published, with no session of anybody's, has neither."""
+    typed_over(scene)
+    _, by, evidence = the_dataset(scene)
+    assert by != ADA
+    assert evidence != "A book."
+    # The very text that was typed, from the source: the text stands, and is nobody's statement.
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 26, "Statedwords", "dataset") == ("Statedwords", "proposed")
+
+
+def read_by_the_search(scene: Scene) -> None:
+    for at, descriptor in enumerate(("dataset", "trees", VARIETY)):
+        for pointer in ("/label", "/definition"):
+            before, after = (f"{word}{at}{pointer[1:]}" for word in ("Before", "After"))
+            scene.curate(set_(descriptor, pointer, before))
+            scene.open()
+            scene.change(set_(descriptor, pointer, after))
+            assert (scene.finds(text=before), scene.finds(text=after)) == (True, False)
+            scene.publish()
+            assert (scene.finds(text=before), scene.finds(text=after)) == (False, True)
+
+
 CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
     "confirms-field": {
         "its value stays, and is recorded as stated by whoever confirms it": restated,
@@ -591,7 +708,7 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         "Somebody stated this value already. Their name is replaced by the one below.": restated,
     },
     "evidence-dropped": {
-        "The evidence it has now is not kept: a confirmation from this page gives none.": restated,
+        "The evidence it has now is not kept.": restated,
     },
     "settles": {
         "This descriptor then counts as settled by one field more.": one_field_more,
@@ -666,6 +783,44 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
     "search-loses": {
         "Once the draft is published, the catalogue's search no longer finds the dataset by this "
         "text, unless the text stands elsewhere in it too.": searched,
+    },
+    "sets-field": {"it is given the text below, in place of any value it has now": typed_in},
+    "typed-edges": {
+        "This text begins or ends with a space, a tab or a line break. That is kept.": (
+            kept_as_it_is(" a", "a ", "\ta", "a\t", "\na", "a\n", " a\n")
+        ),
+    },
+    "typed-blank": {
+        "This text is nothing but spaces, tabs or line breaks. It is kept as it is.": (
+            kept_as_it_is(" ", "\t", "\n", " \t\n ")
+        ),
+    },
+    "typed-spelled": {
+        "This text has, as plain characters, what this page writes for a character that may not be "
+        "drawn (such as \\u200b). It is kept as those plain characters.": (
+            kept_as_it_is("\\u200b", "a\\x00b", "\\U000e0041")
+        ),
+    },
+    "typed-seen": {
+        "Whoever is served this descriptor sees this text and the name below: from now on whoever "
+        "asks for the draft, and every reader once the draft is published.": seen_by_readers,
+    },
+    "evidence-seen": {
+        "Readers see this evidence too, unless a smallest count applies to what they are served: "
+        "then it is left out for them, and operators still see it.": seen_without_its_evidence,
+    },
+    "import-typed": {
+        "A re-import keeps this text as long as its source gives here what the last import gave.": (
+            stays_while_the_source_does
+        ),
+        "If it gives another value, that may replace this text;": typed_over,
+        "if it gives none, this text may be removed.": typed_out,
+        "Your name and any evidence then go too, and what the re-import makes is published at "
+        "once.": goes_with_its_name,
+    },
+    "search-reads": {
+        "Once the draft is published, the catalogue's search reads this text in place of the one "
+        "before.": read_by_the_search,
     },
 }
 

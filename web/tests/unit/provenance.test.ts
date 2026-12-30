@@ -757,7 +757,7 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     for (const shown of every) {
       for (const field of every) {
         const before = sent.length;
-        const outcome = await client.previewEdit("remove", shown.node, field.node);
+        const outcome = await client.previewEdit("remove", shown.node, field.node, null);
         if (outcome.kind === "invalid") {
           expect(sent.length).toBe(before);
           continue;
@@ -784,7 +784,7 @@ describe("a descriptor and a field go back from the nodes that name them alone (
       overrides[at("/t")] = () => json(200, { ...WHOLE, fields: [{ pointer }] });
       const session = pick(body(await client.dataset("d")), "session");
       const shown = body(await client.descriptor(session, pick(body(await client.descriptors(session, null)), "descriptors", 0)));
-      const outcome = await client.previewEdit("confirm", shown, pick(shown, "fields", 0));
+      const outcome = await client.previewEdit("confirm", shown, pick(shown, "fields", 0), null);
       expect(outcome.kind === "invalid" ? outcome.what : null, JSON.stringify(pointer).slice(0, 40)).toBe(wanted ? null : "member");
     }
   });
@@ -794,14 +794,14 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     const shown = (await read(client))["shown"]?.root ?? null;
     const field = pick(shown, "fields", 0);
     const before = sent.length;
-    expect(await client.previewEdit("confirm", shown, field)).toEqual(INVALID("session"));
+    expect(await client.previewEdit("confirm", shown, field, null)).toEqual(INVALID("session"));
     await hold(client, "d", { ...RAW_STATE.session, session: RAW_STATE.session.session + 1, draft: SESSION_DRAFT }, HANDLE_OPEN);
-    expect(await client.previewEdit("confirm", shown, field)).toEqual(INVALID("session"));
+    expect(await client.previewEdit("confirm", shown, field, null)).toEqual(INVALID("session"));
     const other = await unlocked();
     const node = (await read(other.client))["shown"]?.root ?? null;
     await hold(other.client, "d", { ...RAW_STATE.session, draft: DRAFT_3 }, HANDLE_OPEN);
     const asked = sent.length;
-    expect(await other.client.previewEdit("confirm", node, pick(node, "fields", 0))).toEqual(INVALID("session"));
+    expect(await other.client.previewEdit("confirm", node, pick(node, "fields", 0), null)).toEqual(INVALID("session"));
     expect([before > 0, sent.length]).toEqual([true, asked]);
   });
 });

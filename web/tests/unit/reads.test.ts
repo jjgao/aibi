@@ -78,19 +78,22 @@ interface Sent {
 }
 
 let sent: Sent[] = [];
-let answer: (url: string) => Response | Promise<Response>;
+let answer: (url: string, body?: string) => Response | Promise<Response>;
 
 const text = (status: number, body: string, headers: Record<string, string> = {}): Response => new Response(status === 204 || status === 205 || status === 304 ? null : body, { status, headers: { "Content-Type": "application/json", ...headers } });
 
+/** What the server answers for a text that is typed (D483): as for the confirmation of the same field, of the edit that was asked. */
+const TYPED = JSON.stringify({ ...(JSON.parse(EDIT) as object), edits: [{ op: "set", descriptor: "sites", pointer: "/definition", value: "Typed" }] });
+
 /** The server: the fixtures at their paths; any other dataset's answers are `d`'s, under its own name. */
-function served(url: string): Response {
+function served(url: string, body = ""): Response {
   if (url === "/operator/csrf") {
     return text(200, JSON.stringify({ csrf: CSRF }));
   }
   const at = decodeURIComponent(url);
   const found = ANSWERS.find((one) => one.path === at && (one.method === "GET" || one.operation === "edits_preview"));
   if (found !== undefined) {
-    return text(found.status, found.body);
+    return text(found.status, body.includes('"op":"set"') ? TYPED : found.body);
   }
   const dataset = /^\/operator\/datasets\/([a-z]+)/u.exec(url)?.[1] ?? "";
   return text(200, (/\/queue(\?|$)/u.test(url) ? QUEUE : /\/changes\?/u.test(url) ? CHANGES : STATE).replace('"dataset":"d"', `"dataset":"${dataset}"`));
@@ -101,7 +104,7 @@ beforeEach(() => {
   answer = served;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit): Promise<Response> => {
     sent.push({ url, method: init?.method ?? "GET" });
-    return url === "/operator/csrf" ? served(url) : answer(url);
+    return url === "/operator/csrf" ? served(url) : answer(url, typeof init?.body === "string" ? init.body : "");
   });
 });
 
@@ -139,7 +142,7 @@ async function given(outcome: (loaded: { readonly decode: (text: string) => Json
   vi.resetModules();
   const held: Outcome[] = [];
   const read = (): Promise<Outcome> => (held[0] === undefined ? Promise.reject(new Error("no outcome")) : Promise.resolve(held[0]));
-  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read, descriptors: read, descriptor: read, previewEdit: read } }));
+  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read, descriptors: read, descriptor: read, previewEdit: read, previewText: read } }));
   const loaded = await load();
   held.push(outcome({ decode: (body) => loaded.decoder.decode(body) }));
   return loaded;
@@ -257,7 +260,18 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       const shown = await sitesOf(loaded);
       sent = [];
       const field = ((shown as ShownDescriptor | undefined)?.fields ?? []).find(({ pointer }) => loaded.box.readText(pointer) === "/definition");
-      return loaded.reads.readEdit("confirm", shown, field as ShownDescriptor["fields"][number]);
+      return loaded.reads.readEdit("confirm", shown, field as ShownDescriptor["fields"][number], null);
+    },
+  },
+  readText: {
+    operation: "edits_preview",
+    url: "/operator/datasets/d/session/preview",
+    method: "POST",
+    call: async (loaded) => {
+      const shown = await sitesOf(loaded);
+      sent = [];
+      // Where the client is a stand-in, no descriptor was read: one without a field, of which the seam finds no value.
+      return loaded.reads.readText("/definition", "operator" in loaded ? shown : ({ fields: [] } as unknown as ShownDescriptor), "Typed", null);
     },
   },
 };
@@ -302,7 +316,7 @@ describe("a read of the server's own answer (D462)", () => {
     const read = CALLS[name];
     const value = ok(await (read?.call(loaded) ?? Promise.reject(new Error("no read"))));
     expect(sent).toEqual([{ url: read?.url, method: read?.method ?? "GET" }]);
-    expect(unboxed(value, loaded)).toEqual(JSON.parse(read?.url.endsWith("&after=dataset") === true ? PART_AFTER : BODIES[read?.operation ?? "queue"]));
+    expect(unboxed(value, loaded)).toEqual(JSON.parse(read?.url.endsWith("&after=dataset") === true ? PART_AFTER : name === "readText" ? TYPED : BODIES[read?.operation ?? "queue"]));
   });
 
   it("the fixtures hold what the reads are for: two labels, an open session, fields, proposals and notes", () => {
@@ -480,6 +494,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     ["readDescriptors", 0, 2],
     ["readDescriptor", 0, 7],
     ["readEdit", 0, 1],
+    ["readText", 0, 1],
   ])("every object of %s's answer: %i sent, %i of another origin, every other no node", async (name, ok_, origin) => {
     const loaded = await page();
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
@@ -709,7 +724,7 @@ describe("what a draft holds is asked by the list's own nodes alone (D480, D471)
       [PART, () => loaded.reads.readDescriptors(session, null)],
       [DESCRIPTOR, () => loaded.reads.readDescriptor(session, listed)],
       [PREVIEW, () => loaded.reads.readPreview(proposal)],
-      [EDIT, () => loaded.reads.readEdit("confirm", shown, field)],
+      [EDIT, () => loaded.reads.readEdit("confirm", shown, field, null)],
     ] as const;
     for (const [body, read] of reads) {
       expect(body).toContain('"session":2,');
@@ -753,18 +768,18 @@ describe("what a draft holds is asked by the list's own nodes alone (D480, D471)
 });
 
 describe("nothing the seam exports writes (D462)", () => {
-  it("its run-time exports are nine reads, the words' door and what may be edited; and every read, called, sends GETs alone, but for the one preview that is a POST", async () => {
+  it("its run-time exports are ten reads, the words' door, what may be edited and what may be typed; and every read, called, sends GETs alone, but for the preview of an edit, which is a POST", async () => {
     const loaded = await page();
-    expect(Object.keys(loaded.reads).sort()).toEqual([...new Set(NAMES.map((name) => name.replace(/,.*$/u, ""))), "REMOVABLE", "editOf", "editsOf", "fieldOf", "wordOf"].sort());
+    expect(Object.keys(loaded.reads).sort()).toEqual([...new Set(NAMES.map((name) => name.replace(/,.*$/u, ""))), "REMOVABLE", "editOf", "editsOf", "fieldOf", "heldAt", "refusesText", "wordOf"].sort());
     const urls = new Set<string>();
     for (const name of NAMES) {
       sent = [];
       await CALLS[name]?.call(loaded);
       expect(sent.length, name).toBeGreaterThan(0);
-      expect(sent.filter(({ method }) => method !== "GET").map(({ url }) => url), name).toEqual(name === "readEdit" ? ["/operator/datasets/d/session/preview"] : []);
+      expect(sent.filter(({ method }) => method !== "GET").map(({ url }) => url), name).toEqual(name === "readEdit" || name === "readText" ? ["/operator/datasets/d/session/preview"] : []);
       sent.forEach(({ url }) => urls.add(url));
     }
-    expect([...urls].sort()).toEqual(Object.values(CALLS).map(({ url }) => url).sort());
+    expect([...urls].sort()).toEqual([...new Set(Object.values(CALLS).map(({ url }) => url))].sort());
   });
 });
 

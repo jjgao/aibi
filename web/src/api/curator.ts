@@ -41,7 +41,7 @@
  * clock (`performance.now`) with the last activity: ten minutes or more on either, or a wall
  * clock earlier than the last activity, locks (a suspended laptop's timers do not run and its
  * monotonic clock may not advance; its wall clock does). Activity is a trusted input event alone
- * (`isTrusted`: a key, a pointer, a wheel, a touch), never a request or a timer, and an event that
+ * (`isTrusted`: a key, a pointer, a wheel, a touch, a text put into a field), never a request or a timer, and an event that
  * comes once the limit is past locks rather than counting. `pagehide` locks; a `pageshow` that
  * restores the page from the back/forward cache (`persisted`) locks too.
  *
@@ -71,7 +71,10 @@
  * would change of the draft held, by the nodes of what that draft holds of its descriptor (`descriptor`), and is given an
  * answer only where it is of that dataset, session, draft and edit; the edit is kept here, frozen, beside the answer's node.
  * `change` takes that node and nothing else, once, and sends the edit kept for it, so that what is sent is what the answer
- * is of. No caller gives a pointer, an id or a value. A session's node read before a write of this page's to the held session
+ * is of. No caller gives an id; the one value a caller gives is a text that a person typed (`previewText`, D483), for the
+ * label or the definition, which this module names itself, and the evidence for either or for a confirmation. Each is refused
+ * before anything is sent where the server would refuse it whatever the draft holds (`refusesText`), so that a token pasted
+ * into the wrong field leaves by no request; what it would then store is compared with what was typed, as every edit is. A session's node read before a write of this page's to the held session
  * ended is read at the draft which that write left (`draftAt`), so that a person goes on from where they are.
  *
  * **An import (D473)** is two requests, each a member of its own. `upload` sends a chosen `File` to a dataset's
@@ -145,8 +148,9 @@ export const NAME_LIMIT = 200;
  * `ImportRequest`). */
 export const IMPORT_NAME_LIMIT = 4096;
 
-/** The trusted input events that are activity. */
-export const ACTIVITY_EVENTS = Object.freeze(["keydown", "pointerdown", "wheel", "touchstart"] as const);
+/** The trusted input events that are activity: `input` too, since dictation and an input method's own window give text
+ * without a key (D483). */
+export const ACTIVITY_EVENTS = Object.freeze(["keydown", "pointerdown", "wheel", "touchstart", "input"] as const);
 
 /** Why the client is locked: never unlocked yet, forgotten, idle, its token refused, too many
  * refused tokens from this address, the page hidden, or the page restored from the cache. */
@@ -223,9 +227,17 @@ export type Unlocked =
   | { readonly kind: "invalid"; readonly what: Invalid };
 
 /** The edits a browser's change carries (D481), one at a time and each made here alone, from what a draft holds: a removal
- * and a confirmation of one field. `set` waits for M5.5-act-b4t and `put` and `remove_descriptor` for M5.5-act-b5
- * (D462, D464), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
-type Edit = Schemas["RemoveField"] | (Schemas["Confirm"] & { readonly pointers: readonly string[] });
+ * and a confirmation of one field, and a label or a definition that a person typed (D483). `put` and `remove_descriptor`
+ * wait for M5.5-act-b5 (D462, D464), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
+type Edit = Schemas["RemoveField"] | (Schemas["Confirm"] & { readonly pointers: readonly string[] }) | (Schemas["SetField"] & { readonly pointer: TypedPointer; readonly value: string });
+
+/** The fields whose text a person types here (D483), and the most code points of each, and of an evidence: the server's own. */
+export const TYPED_LIMITS = Object.freeze({ "/label": 4096, "/definition": 10_000, evidence: 10_000 } as const);
+export type TypedPointer = Exclude<keyof typeof TYPED_LIMITS, "evidence">;
+
+/** Why the server would refuse a typed text, whatever the draft holds: `empty`; `long`, over its bound; `code`, one that holds
+ * half a character or one that Unicode keeps for no text; `secret`, one that holds a token's or a handle's form. */
+export type Untypable = "empty" | "long" | "code" | "secret";
 
 /** What the shell shows: whether the client is locked, and why. */
 export interface View {
@@ -364,19 +376,21 @@ function decodedHolds(text: string, found: (value: string) => boolean): boolean 
 /** Whether a text holds a token's or a handle's shape standing alone (the server's `holds_secret`). */
 const holdsSecret = (text: string): boolean => decodedHolds(text, (value) => SECRET_ALONE.test(value));
 
-/** Whether a name an import carries is one the server takes: 1 to 4,096 code points, no lone surrogate and no
- * noncharacter (its `is_text`), no secret's shape, and not the token held, inside a longer word either (its
+/** Why a text that a person gave is not one the server takes, or `null`: it takes 1 to `limit` code points, no lone surrogate
+ * and no noncharacter (its `is_text`), no secret's shape, and not the token held, inside a longer word either (its
  * `holds_token_of`). Anything else, a line feed or a bidi control, it takes as it is. */
-function validImportName(name: string, token: string | null): boolean {
-  const { length } = Array.from(name);
-  return (
-    length >= 1 &&
-    length <= IMPORT_NAME_LIMIT &&
-    !/[\p{Surrogate}\p{Noncharacter_Code_Point}]/u.test(name) &&
-    !holdsSecret(name) &&
-    (token === null || !decodedHolds(name, (value) => value.includes(token)))
-  );
+function untypable(text: string, limit: number, token: string | null): Untypable | null {
+  if (text === "") {
+    return "empty";
+  }
+  if (holdsSecret(text) || (token !== null && decodedHolds(text, (value) => value.includes(token)))) {
+    return "secret";
+  }
+  return /[\p{Surrogate}\p{Noncharacter_Code_Point}]/u.test(text) ? "code" : Array.from(text).length > limit ? "long" : null;
 }
+
+/** Whether a name an import carries is one the server takes. */
+const validImportName = (name: string, token: string | null): boolean => untypable(name, IMPORT_NAME_LIMIT, token) === null;
 
 /** The name with the file's extension after it, where it does not end so: the server names the file's table after the
  * name less its last ending, puts the extension there and bounds that too. This is never shorter than that. */
@@ -619,10 +633,15 @@ export interface Curator {
    * era, of the session and the draft held. */
   readonly acceptProposal: (preview: JsonOut) => Promise<WriteOutcome>;
   /** Read what confirming or removing a field would change of the draft of the session this client holds (D471, D481):
-   * `shown` is a descriptor of that draft this client read (`descriptor`), and `field` an element of its `fields`. One at
-   * a time, with `preview`. */
-  readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut) => Promise<Outcome>;
-  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit` gave, once in an era, of
+   * `shown` is a descriptor of that draft this client read (`descriptor`), and `field` an element of its `fields`; `evidence`
+   * is what a person typed for a confirmation, `null` for none (D483). One at a time, with `preview`. */
+  readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;
+  /** The same of a label or a definition that a person typed, `text`, with evidence or none (D483). */
+  readonly previewText: (pointer: "/label" | "/definition", shown: JsonOut, text: string, evidence: string | null) => Promise<Outcome>;
+  /** Why the server would refuse a typed text, whatever the draft holds, `null` for nothing (D483): `previewEdit` and
+   * `previewText` ask the same. */
+  readonly refusesText: (of: keyof typeof TYPED_LIMITS, text: string) => Untypable | null;
+  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit` or `previewText` gave, once in an era, of
    * the session and the draft held. */
   readonly change: (preview: JsonOut) => Promise<WriteOutcome>;
   /** What the client would refuse of an import before it sends anything, `null` for nothing (D473): `upload` asks the
@@ -1053,6 +1072,43 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     }
   }
 
+  const refusedText = (of: keyof typeof TYPED_LIMITS, text: string): Untypable | null => untypable(text, TYPED_LIMITS[of], held?.token ?? null);
+
+  /** Ask what one edit of a descriptor of the draft held would change; `make` builds it of the descriptor's id. */
+  async function askEdit(shown: JsonOut, evidence: string | null, make: (descriptor: string) => Edit): Promise<Outcome> {
+    const of = descriptorAt(shown, "Edit.descriptor", era);
+    const drafted = digestAt(shown, "EditsPreviewRequest.draft", era);
+    if (typeof of === "string") {
+      return { kind: "invalid", what: of };
+    }
+    if (typeof drafted === "string") {
+      return { kind: "invalid", what: drafted };
+    }
+    const hold = holding(shown);
+    if (hold === null) {
+      return { kind: "invalid", what: "session" };
+    }
+    const { dataset, descriptor } = of;
+    const { session, draft } = hold;
+    const made = make(descriptor);
+    if (evidence !== null && (made.op === "remove" || refusedText("evidence", evidence) !== null)) {
+      return { kind: "invalid", what: "edits" };
+    }
+    const edit: Edit = Object.freeze(evidence === null || made.op === "remove" ? made : { ...made, evidence });
+    return ask(
+      routed(() => routes.edits_preview({ dataset })),
+      session,
+      (body) => {
+        const same = member(body, "dataset") === dataset && member(body, "draft") === draft && isOf(edit, member(body, "edits"));
+        if (same && typeof body === "object" && body !== null) {
+          previewed.set(body, edit);
+        }
+        return same;
+      },
+      { draft, edits: [edit] },
+    );
+  }
+
   /** The draft a session's node is read at: the one it shows, or, where this page holds that session and a write of its own
    * ended since, the one that write left, so that a person goes on from there (D481). */
   function draftAt(found: { readonly dataset: string; readonly digest: string; readonly node: JsonOut }): string {
@@ -1321,43 +1377,20 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       spent.add(node);
       return write(route, dataset, written({ operation: "accept", dataset, node }, settle), { ...body, edits: [{ op: "accept", proposal: found.id, content: content.digest }] });
     },
-    async previewEdit(op, shown, field) {
-      const of = descriptorAt(shown, "Edit.descriptor", era);
+    async previewEdit(op, shown, field, evidence) {
       const at = pointerAt(field, era);
-      const drafted = digestAt(shown, "EditsPreviewRequest.draft", era);
-      if (typeof of === "string") {
-        return { kind: "invalid", what: of };
-      }
       if (typeof at === "string") {
         return { kind: "invalid", what: at };
-      }
-      if (typeof drafted === "string") {
-        return { kind: "invalid", what: drafted };
       }
       if (!nodesAt(shown, "fields[]").includes(at.node)) {
         return { kind: "invalid", what: "origin" };
       }
-      const hold = holding(shown);
-      if (hold === null) {
-        return { kind: "invalid", what: "session" };
-      }
-      const { dataset, descriptor } = of;
-      const { session, draft } = hold;
-      const edit: Edit = op === "confirm" ? Object.freeze({ op: "confirm", descriptor, pointers: Object.freeze([at.pointer]) }) : Object.freeze({ op: "remove", descriptor, pointer: at.pointer });
-      const outcome = await ask(
-        routed(() => routes.edits_preview({ dataset })),
-        session,
-        (body) => {
-          const same = member(body, "dataset") === dataset && member(body, "draft") === draft && isOf(edit, member(body, "edits"));
-          if (same && typeof body === "object" && body !== null) {
-            previewed.set(body, edit);
-          }
-          return same;
-        },
-        { draft, edits: [edit] },
-      );
-      return outcome;
+      return askEdit(shown, evidence, (descriptor) => (op === "confirm" ? { op, descriptor, pointers: Object.freeze([at.pointer]) } : { op, descriptor, pointer: at.pointer }));
     },
+    async previewText(pointer, shown, text, evidence) {
+      return refusedText(pointer, text) === null ? askEdit(shown, evidence, (descriptor) => ({ op: "set", descriptor, pointer, value: text })) : { kind: "invalid", what: "edits" };
+    },
+    refusesText: refusedText,
     async change(preview) {
       const change = changing(preview);
       if (change.kind === "unsent") {

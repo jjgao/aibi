@@ -33,6 +33,7 @@ export const TITLES = {
   release: "The release it is opened from",
   accepting: "What accepting it changes in the draft",
   edit: "The field",
+  typed: "What you typed, as the draft would keep it",
   editing: "What it changes in the draft",
   tables: "What else of the draft it changes",
   disclosure: "What is hidden, before and after",
@@ -185,7 +186,7 @@ export const SAID = {
     "The import sets no limit on what readers see. One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn.",
   "file-stays": "The server keeps the file, even where the import is refused. No command deletes the file of a dataset that has no release.",
   locks:
-    "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel or a touch; moving the mouse does not count.",
+    "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
   publishes:
     "The draft becomes the dataset's next release at once, under the next label, which the server gives. Readers who name no release are served it from then on. The release the session was opened from stays published for whoever names it. The session ends.",
   "marks-accepted": "The proposals accepted in it, all of them listed above, are marked accepted. None of them can be opened again.",
@@ -234,7 +235,15 @@ export const SAID = {
   "confirms-field": "its value stays, and is recorded as stated by whoever confirms it",
   edits: "This is written into the session's draft, and nowhere else: the published release does not change. It is published with the rest of the draft, or deleted if the session is discarded.",
   "name-replaced": "Somebody stated this value already. Their name is replaced by the one below.",
-  "evidence-dropped": "The evidence it has now is not kept: a confirmation from this page gives none.",
+  "evidence-dropped": "The evidence it has now is not kept.",
+  "sets-field": "it is given the text below, in place of any value it has now",
+  "typed-edges": "This text begins or ends with a space, a tab or a line break. That is kept.",
+  "typed-blank": "This text is nothing but spaces, tabs or line breaks. It is kept as it is.",
+  "typed-spelled": "This text has, as plain characters, what this page writes for a character that may not be drawn (such as \\u200b). It is kept as those plain characters.",
+  "typed-seen": "Whoever is served this descriptor sees this text and the name below: from now on whoever asks for the draft, and every reader once the draft is published.",
+  "evidence-seen": "Readers see this evidence too, unless a smallest count applies to what they are served: then it is left out for them, and operators still see it.",
+  "import-typed": "A re-import keeps this text as long as its source gives here what the last import gave. If it gives another value, that may replace this text; if it gives none, this text may be removed. Your name and any evidence then go too, and what the re-import makes is published at once.",
+  "search-reads": "Once the draft is published, the catalogue's search reads this text in place of the one before.",
   settles: "This descriptor then counts as settled by one field more. Analyses may no longer say that they rest on something unconfirmed.",
   maps: "The catalogue finds the dataset by a mapping's concept only once the mapping is confirmed and published. A pack can refuse a question, or answer it otherwise, until the mapping is confirmed: of the draft, it may then answer as soon as this is made.",
   "import-replaces": "A re-import keeps this value and its confirmation as long as its source gives here what the last import gave. If it gives another value, that may replace this one; if it gives none, this one may be removed. The confirmation then goes too, and what the re-import makes is published at once.",
@@ -257,6 +266,7 @@ export const ACTIONS = {
   open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
   accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
   confirm: { send: "Confirm this field in the draft", out: "The confirmation is being sent. What becomes of it is told at the top of these screens." },
+  set: { send: "Write this text into the draft", out: "The change is being sent. What becomes of it is told at the top of these screens." },
   remove: { send: "Remove this field from the draft", out: "The removal is being sent. What becomes of it is told at the top of these screens." },
   publish: { send: "Publish this draft as a release", out: "The publish is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
@@ -302,6 +312,7 @@ export const UNSENT = {
   },
   confirm: EDIT,
   remove: EDIT,
+  set: EDIT,
   publish: {
     busy: BUSY,
     spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
@@ -401,7 +412,7 @@ function Part({ group }: { readonly group: Group }): ReactElement {
 }
 
 /** One write to confirm, from nothing. */
-function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly onClose: (sent: boolean) => void }): ReactElement {
+function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly onClose: (sent: boolean, made: boolean) => void }): ReactElement {
   const [out, setOut] = useState(false);
   const [why, setWhy] = useState<Extract<Sending, { readonly kind: "unsent" }>["why"] | null>(null);
   const [tries, setTries] = useState(0);
@@ -417,7 +428,7 @@ function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly on
         return;
       }
       if (sending.kind === "sent") {
-        onClose(true);
+        onClose(true, sending.made);
         return;
       }
       setOut(false);
@@ -444,7 +455,7 @@ function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly on
           <button
             type="button"
             onClick={() => {
-              onClose(false);
+              onClose(false, false);
             }}
           >
             {WORDS.cancel}
@@ -456,7 +467,7 @@ function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly on
   );
 }
 
-/** The confirmation of a prepared write; `onClose` with whether it was sent. */
-export function Sure({ prepared, onClose }: { readonly prepared: Prepared; readonly onClose: (sent: boolean) => void }): ReactElement {
+/** The confirmation of a prepared write; `onClose` with whether it was sent, and whether the server said that it was made. */
+export function Sure({ prepared, onClose }: { readonly prepared: Prepared; readonly onClose: (sent: boolean, made: boolean) => void }): ReactElement {
   return <Asked key={keyOf(prepared.serial)} prepared={prepared} onClose={onClose} />;
 }

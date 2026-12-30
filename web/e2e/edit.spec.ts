@@ -31,7 +31,7 @@ const TOLD = {
   locked: "A confirmation of a field was being sent when this page locked. Nothing is known of it:",
   over: "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated the field, and at the time you sent this, it was made and published.",
   no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on.",
-  notHeld: "To confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
+  notHeld: "To write, confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
 } as const;
 
 const { stateOf, ended, trail } = sessionsOf(DATASET);
@@ -128,7 +128,7 @@ test("a field is confirmed and another removed, by the keyboard and with everyth
   await atItems(page);
   const { session } = await stateOf(request, origin);
   // Every field can be confirmed, and few removed: no key, no label and no setting of disclosure is one.
-  const stated = [...(await heldOf(request, origin))].flatMap(([pointer, held]) => (held?.entry === undefined ? [] : [`Confirm ${pointer}…`]));
+  const stated = [...(await heldOf(request, origin))].flatMap(([pointer, held]) => (held?.entry === undefined ? [] : [`Confirm ${pointer}…`, `Confirm ${pointer} with evidence…`]));
   expect(stated).toContain("Confirm /fields/primary_key…");
   expect(await shown(page).getByRole("button", { name: /^Confirm /u }).allTextContents()).toEqual(stated);
   expect(await shown(page).getByRole("button", { name: /^Remove /u }).allTextContents()).toEqual(["Remove /definition…", "Remove /fields/grain…"]);
@@ -144,7 +144,7 @@ test("a field is confirmed and another removed, by the keyboard and with everyth
   await button(page, "Confirm /label…").press("Enter");
   const asked = confirmation(page);
   await expect(sendConfirm(page)).toBeVisible();
-  for (const words of ["Things <b>of note</b>", EVIDENCE, `operator:${CLI}`, `operator:${NAME}`, NAME, session?.draft ?? "none", "In the draft now:", "Afterwards:", "Their name is replaced by the one below.", "a confirmation from this page gives none."]) {
+  for (const words of ["Things <b>of note</b>", EVIDENCE, `operator:${CLI}`, `operator:${NAME}`, NAME, session?.draft ?? "none", "In the draft now:", "Afterwards:", "Their name is replaced by the one below.", "The evidence it has now is not kept."]) {
     await expect(asked).toContainText(words);
   }
   expect(await asked.locator("b").count()).toBe(0);

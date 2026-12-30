@@ -179,6 +179,18 @@ def test_a_claim_of_what_is_covered_ends_with_the_inference_it_was_set_over(
         ), case
 
 
+def test_a_claim_that_no_importer_made_stays_the_operator_s(
+    lifecycle: Lifecycle, roots: Roots, birds: Birds
+) -> None:
+    """Though it makes another later: it was set over no inference (D239)."""
+    source, later = surveys(roots, birds)
+    first = packs(birds, {**FIRST, "protocol": None})
+    lifecycle.import_(source, dataset="d", registry=first, pack="birds")
+    change(lifecycle.store, "d", first, edit(TABLE, PROTOCOL, "travelling"))
+    lifecycle.reimport(later, dataset="d", registry=packs(birds, FIRST), pack="birds")
+    assert said(lifecycle.store, "d", TABLE, PROTOCOL) == "travelling"
+
+
 def test_what_hides_nothing_follows_the_importer_while_it_infers_anything(
     lifecycle: Lifecycle, roots: Roots, birds: Birds
 ) -> None:

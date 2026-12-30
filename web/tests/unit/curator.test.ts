@@ -1197,7 +1197,7 @@ describe("the idle lock", () => {
     }
   });
 
-  it.each(["mousemove", "scroll", "focus", "click", "input", "keyup", "message"])("%s, trusted, is no activity", async (type) => {
+  it.each(["mousemove", "scroll", "focus", "click", "change", "keyup", "message"])("%s, trusted, is no activity", async (type) => {
     const { client, clocks, window, document } = await unlocked();
     clocks.advance(IDLE_LIMIT_MS - 1000);
     window.fire(type, { isTrusted: true });
@@ -1395,7 +1395,7 @@ describe("an opening is held from its own answer alone, and nothing of that answ
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "publish", "queue", "queueAt", "recordedAs", "refuses", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "previewText", "publish", "queue", "queueAt", "recordedAs", "refuses", "refusesText", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();
@@ -1653,10 +1653,10 @@ describe("an unlock a subscriber locked does not report unlocked (m12a)", () => 
 });
 
 describe("the idle constants are pinned (m12c)", () => {
-  it("are ten minutes, fifteen seconds, 200 code points and the four trusted inputs", () => {
+  it("are ten minutes, fifteen seconds, 200 code points and the five trusted inputs", () => {
     expect(IDLE_LIMIT_MS).toBe(600_000);
     expect(IDLE_CHECK_MS).toBe(15_000);
     expect(NAME_LIMIT).toBe(200);
-    expect([...ACTIVITY_EVENTS]).toEqual(["keydown", "pointerdown", "wheel", "touchstart"]);
+    expect([...ACTIVITY_EVENTS]).toEqual(["keydown", "pointerdown", "wheel", "touchstart", "input"]);
   });
 });

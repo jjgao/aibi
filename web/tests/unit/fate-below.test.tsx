@@ -45,6 +45,7 @@ const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   discard: { operation: "discard", session: session.session },
   confirm: { operation: "confirm", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
   remove: { operation: "remove", session: session.session, descriptor: boxText(TREES), pointer: boxText("/definition") },
+  set: { operation: "set", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
 };
 
 const refused = { kind: "refused", status: 409, refusals: [], retryAfter: null } as const;
@@ -112,15 +113,17 @@ describe("what a notice says is below", () => {
           expect(rest.includes(there), `${name}: ${words}`).toBe(true);
           expect(rest.indexOf(there), `${name}: ${words}`).toBeGreaterThan(rest.indexOf(bare(line)));
         }
-        // Whatever else is said to be below is of neither kind, and has to be thought about here.
-        expect(/\bbelow\b/u.test(points.reduce((left, [words]) => left.replaceAll(words, ""), line)), name).toBe(false);
+        // Whatever else is said to be below is of neither kind, and has to be thought about here. The form of a typed text is
+        // the page's and not the notice's, and is said to be there only if it is (D483: `typed-edits.test.tsx`).
+        const rests = line.replace("from the form if it still stands below", "");
+        expect(/\bbelow\b/u.test(points.reduce((left, [words]) => left.replaceAll(words, ""), rests)), name).toBe(false);
         if (points.length > 0) {
           pointing.push(`${about.operation} ${state.kind}`);
         }
         shown.unmount();
       }
     }
-    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown"]);
+    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "set unknown"]);
     // Every notice there is was laid out.
     const all = [...Object.values(TOLD), ...Object.values(EARLY)].flatMap((told): readonly string[] => Object.values(told));
     expect([...all, WITHDRAWN].filter((text) => !lines.has(text))).toEqual([]);
