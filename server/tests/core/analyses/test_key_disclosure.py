@@ -160,7 +160,9 @@ def test_a_known_value_that_many_units_hold_places_no_unit_but_with_all_of_them(
     form: str, distributed: Callable[..., Any], summarised: Callable[..., Any]
 ) -> None:
     """Who asks knows every unit's value, as they know the category in a key of parent and
-    category. Where three units hold each value, an answer under *k* of 3 or more places a unit only
+    category. Any subset of the units can be the cohort here, which a condition on what several
+    units share does not leave so (``catalog/test_key_names.py`` pins such a case, at any *k*).
+    Where three units hold each value, an answer under *k* of 3 or more places a unit only
     where the cohort is every unit of one value and no other. Where a value is one unit's, or two
     units', as it can be in a cohort that leaves few parents, more is told: D484 answers it all the
     same, and §8.4's Limits say so. ``PLACED`` pins how much, in every form."""

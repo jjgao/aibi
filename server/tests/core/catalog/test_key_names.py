@@ -8,7 +8,8 @@ wherever it stands, in a result, a caveat, a readback or a refusal. What may be 
 view itself writes, and what a coverage's record filter lists, which its caveat quotes.
 
 A refusal at the column says what is served in its place, and each form it offers is asked too. A
-key's other column, which any number of units can share (``visits.kind``), is answered.
+key's other column, which any number of units can share (``visits.kind``), is answered, and what
+that can tell where units' values depend on one another, §8.4's Limit, is pinned.
 
 Mutants: a kind of such column left out; a form let through, or ``count`` refused; one analysis
 only; the setting of the dataset, or the floor, not read; a form offered that is refused."""
@@ -17,6 +18,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
@@ -413,24 +415,21 @@ def test_a_result_computed_before_the_rule_is_not_given_and_is_explained_without
         call(catalog, BY_NAME["run_analysis"], body)
 
 
-def test_a_value_that_few_units_hold_places_them_and_marking_its_column_withholds_it(
-    tmp_path: Path,
-) -> None:
-    """Two of §8.4's Limits. ``visits.kind`` is answered, a key's category beside a foreign key
-    that varies, and the cohort here leaves one tree, so each kind is one visit; and ``trees.plate``
-    is one tree's in the rows, which no descriptor says. Marked ``identifier``, each is refused."""
-    (tmp_path / "imports").mkdir()
-    store, workers = Store(tmp_path / "data", clock=ticking_clock()), Kept()
-    kinds = "abcdefgh"
-    plates = [f"plate_{n}" for n in range(8)]
-    trees = [f"t{n},{'elm' if n == 0 else 'oak'},{plate}" for n, plate in enumerate(plates)]
-    visits = [
-        f"t{n},{kind},{'yes' if kind in 'cdef' else 'no'}" for n in range(8) for kind in kinds
-    ]
+VISITS = "abcdefgh"
+PLATES = [f"plate_{n}" for n in range(8)]
+ILL: Json = {"kind": "value", "column": "visits.ill", "values": [True]}
+
+
+@contextmanager
+def visited(root: Path, trees: list[str], visits: list[str], floor: int) -> Iterator[Any]:
+    """The tools over trees and their visits, keyed by tree and kind, under a floor; and what
+    edits the release that they read."""
+    (root / "imports").mkdir(exist_ok=True)
+    store, workers = Store(root / "data", clock=ticking_clock()), Kept()
     given = {"trees": ["tree_id,wood,plate", *trees], "visits": ["tree_id,kind,ill", *visits]}
     try:
         written = {name: ("\n".join(rows) + "\n").encode() for name, rows in given.items()}
-        World(tmp_path, store).publish("few", {f"{name}.csv": b for name, b in written.items()})
+        World(root, store).publish("few", {f"{name}.csv": b for name, b in written.items()})
         latest = store.latest("few")
         assert latest is not None
         found = [each.id for each in store.descriptors(latest.manifest)]
@@ -444,32 +443,33 @@ def test_a_value_that_few_units_hold_places_them_and_marking_its_column_withhold
                 *(set_(column, "datatype", "category") for column in typed),
                 set_("trees", "primary_key", ["tree_id"]),
                 set_("visits", "primary_key", ["tree_id", "kind"]),
-                set_("visits.kind", "permissible_values", values(*kinds)),
-                set_("trees.plate", "permissible_values", values(*plates)),
+                set_("visits.kind", "permissible_values", values(*VISITS)),
+                set_("trees.plate", "permissible_values", values(*PLATES)),
                 of,
             ],
         )
-        catalog = Catalog(store, workers=workers, registry=None, floor=3)
+        catalog = Catalog(store, workers=workers, registry=None, floor=floor)
 
-        def asked(unit: str, column: str, *cohort: Json) -> Any:
-            written = {
+        def said(tool: str, unit: str, cohort: tuple[Json, ...], *views: Json) -> Any:
+            document = {
                 "aibi": "1",
                 "dataset": "few",
                 "unit": unit,
                 "cohorts": {"some": {"all": list(cohort)}},
-                "views": [
-                    {
-                        "analysis": "summary.distribution",
-                        "cohorts": ["some"],
-                        "params": {"columns": [{"column": column}]},
-                    }
-                ],
+                "views": list(views),
             }
-            body = json.dumps({"document": written}).encode()
-            said = call(catalog, BY_NAME["run_analysis"], body)
-            if isinstance(said, list):
-                return said
-            [result] = json.loads(said.model_dump_json())["results"]
+            body = json.dumps({"document": document}).encode()
+            answer = call(catalog, BY_NAME[tool], body)
+            return answer if isinstance(answer, list) else json.loads(answer.model_dump_json())
+
+        def asked(unit: str, column: str, *cohort: Json) -> Any:
+            """The categories' values and TRUE counts, or the refusals."""
+            params = {"columns": [{"column": column}]}
+            view = {"analysis": "summary.distribution", "cohorts": ["some"], "params": params}
+            answer = said("run_analysis", unit, cohort, view)
+            if isinstance(answer, list):
+                return answer
+            [result] = answer["results"]
             [shown] = result["values"]["positions"][0]["columns"]
             return [
                 ([value["data"] for value in row["values"]], row["proportion"]["numerator"])
@@ -477,25 +477,66 @@ def test_a_value_that_few_units_hold_places_them_and_marking_its_column_withhold
                 if not row.get("other_values")
             ]
 
-        elm = {"kind": "value", "column": "trees.wood", "values": ["elm"]}
-        ill = {"kind": "value", "column": "visits.ill", "values": [True]}
-        some = {"kind": "value", "column": "trees.plate", "values": plates[2:6]}
+        def size(unit: str, *cohort: Json) -> Any:
+            [counted] = said("count_cohort", unit, cohort)["counts"]
+            return counted["count"]["population"]["n_true"]
+
+        def mark(*columns: str) -> None:
+            curated(store, "few", [set_(column, "identifier", True) for column in columns])
+
+        yield asked, size, mark
+    finally:
+        workers.stop()
+        store.close()
+
+
+def test_a_value_that_few_units_hold_places_them_and_marking_its_column_withholds_it(
+    tmp_path: Path,
+) -> None:
+    """Two of §8.4's Limits. ``visits.kind`` is answered, a key's category beside a foreign key
+    that varies, and the cohort here leaves one tree, so each kind is one visit; and ``trees.plate``
+    is one tree's in the rows, which no descriptor says. Marked ``identifier``, each is refused."""
+    trees = [f"t{n},{'elm' if n == 0 else 'oak'},{plate}" for n, plate in enumerate(PLATES)]
+    visits = [
+        f"t{n},{kind},{'yes' if kind in 'cdef' else 'no'}" for n in range(8) for kind in VISITS
+    ]
+    elm = {"kind": "value", "column": "trees.wood", "values": ["elm"]}
+    some = {"kind": "value", "column": "trees.plate", "values": PLATES[2:6]}
+    with visited(tmp_path, trees, visits, 3) as (asked, _, mark):
         for unit, column, cohort, listed in (
-            ("visits", "visits.kind", (elm, ill), [*kinds]),
-            ("trees", "trees.plate", (some,), plates),
+            ("visits", "visits.kind", (elm, ILL), [*VISITS]),
+            ("trees", "trees.plate", (some,), PLATES),
         ):
             assert asked(unit, column, *cohort) == [
                 *(([value], 0) for value in listed[:2]),
                 (listed[2:6], 4),
                 *(([value], 0) for value in listed[6:]),
             ]
-        marked = [set_(column, "identifier", True) for column in ("visits.kind", "trees.plate")]
-        curated(store, "few", marked)
+        mark("visits.kind", "trees.plate")
         for refused in (
-            asked("visits", "visits.kind", elm, ill),
+            asked("visits", "visits.kind", elm, ILL),
             asked("trees", "trees.plate", some),
         ):
             assert [each.code for each in refused] == ["WITHHELD_UNDER_K"]
-    finally:
-        workers.stop()
-        store.close()
+
+
+@pytest.mark.parametrize("k", FLOORS)
+@pytest.mark.parametrize("last", [False, True], ids=["last tree out", "last tree in"])
+def test_kinds_that_nearly_the_same_trees_hold_place_a_tree_in_a_cohort_of_any_size(
+    tmp_path: Path, last: bool, k: int
+) -> None:
+    """The same Limit with many trees and nothing hidden. Every tree has kind ``a`` and all but
+    the last have ``b``, and the cohort is by a condition on the tree. The two counts differ by one
+    where the last tree is in it, and are equal where it is out. Marking the column withholds the
+    counts, and the cohort's size, which §8.4 always shows, still differs."""
+    ill = {1, 3, 5, 6, 8, 10, 13 if last else 12}
+    trees = [f"t{n},{'elm' if n in ill else 'oak'},{PLATES[0]}" for n in range(14)]
+    visits = [f"t{n},{kind},no" for kind in "ab" for n in range(14 if kind == "a" else 13)]
+    elm = {"kind": "value", "column": "trees.wood", "values": ["elm"]}
+    with visited(tmp_path, trees, visits, k) as (asked, size, mark):
+        shown = asked("visits", "visits.kind", elm)
+        assert shown[:2] == [(["a"], 7), (["b"], 6 if last else 7)]
+        assert {count for _, count in shown[2:]} == {0}
+        mark("visits.kind")
+        assert [each.code for each in asked("visits", "visits.kind", elm)] == ["WITHHELD_UNDER_K"]
+        assert size("visits", elm) == (13 if last else 14)

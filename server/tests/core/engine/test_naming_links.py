@@ -17,9 +17,16 @@ no two of one value, tells rows apart and must be bound. The other way round, a 
 identifier outright, or in a key that the oracle finds such a column in, or tied to one by a
 derivation, but for the losses that D484 states (``LOSSES``), which are counted.
 
+Three more classes are judged by the same gate, each with the same shape left open beside it
+(``FURTHER``): a parent that a table further up binds, a record filter of two columns, and a
+relationship whose sides name their columns the other way round.
+
 Mutants: a foreign key that varies whenever its parent's table is open; one that shares a column
 never varying (``test_a_foreign_key_that_shares_a_column_can_vary``); a parent's column that need
-not be in each of its unique sets; a derivation followed for one step.
+not be in each of its unique sets; a derivation followed for one step. In ``FURTHER``: a parent's
+own foreign key left unread; one column of a record filter read; a parent's column looked up by
+the child's name. In the count of reads: a parent read again for each relationship, for each
+column, or for each pair of them.
 """
 
 import itertools
@@ -34,7 +41,7 @@ from typing import Any
 import pytest
 
 from aibi.core.engine import build
-from aibi.core.engine.data import present
+from aibi.core.engine.data import Release, present
 from aibi.core.engine.resolve import naming_columns
 from aibi.core.schema.descriptors import ColumnDescriptor, Descriptor
 from aibi.core.schema.release import check_release
@@ -353,3 +360,140 @@ def test_a_foreign_key_that_shares_a_column_can_vary(
     release = build.release(descriptors(shape), {}, check=False)
     assert ("kind" not in naming_columns(release, "crops")) is spared
     assert Asked(shape).takes(frozenset({"kind"})) is spared
+
+
+# --- Further shapes, asked of the same gate -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Further:
+    """Relationships in the order that their parents' rows are made, each a child table, its
+    columns, a parent, its columns and the columns that its coverage filters to ``v0``."""
+
+    tables: Mapping[str, tuple[str, ...]]
+    """Each parent table's columns, which are its key."""
+    links: tuple[tuple[str, tuple[str, ...], str, tuple[str, ...], tuple[str, ...]], ...]
+    spared: Mapping[str, bool]
+    """Whether ``kind`` is spared, for the key of ``kind`` and each of ``a`` and ``b``."""
+    lost: bool = False
+    """Whether the gate takes many of a kind and the rule doesn't spare it (D484's losses)."""
+
+
+UP = (("crops", ("a",), "plots", ("id",), ()), ("plots", ("id",), "farms", ("id",), ()))
+ALIKE = {"plots": ("id",), "farms": ("id",), "roots": ("id",)}
+TURNED = ("crops", BOTH, "plots", ("b", "a"), ())
+FURTHER = {
+    "free two links up": Further(ALIKE, UP, {"a": False}, lost=True),
+    "bound two links up": Further(
+        ALIKE, (*UP, ("farms", ("id",), "roots", ("id",), ("id",))), {"a": False}
+    ),
+    "a filter of neither": Further(
+        {"plots": BOTH}, (("crops", BOTH, "plots", BOTH, ()),), {"a": True, "b": True}
+    ),
+    "a filter of both": Further(
+        {"plots": BOTH}, (("crops", BOTH, "plots", BOTH, BOTH),), {"a": False, "b": False}
+    ),
+    "a filter of both, turned": Further(
+        {"plots": BOTH}, (("crops", BOTH, "plots", BOTH, ("b", "a")),), {"a": False, "b": False}
+    ),
+    "crossed names": Further({"plots": BOTH}, (TURNED,), {"a": True, "b": True}),
+    "crossed names, the parent's b bound": Further(
+        {"plots": BOTH, "roots": ("id",)},
+        (TURNED, ("plots", ("b",), "roots", ("id",), ("b",))),
+        {"a": False, "b": True},
+    ),
+    "crossed names, the parent's a bound": Further(
+        {"plots": BOTH, "roots": ("id",)},
+        (TURNED, ("plots", ("a",), "roots", ("id",), ("a",))),
+        {"a": True, "b": False},
+    ),
+}
+
+
+def further(shape: Further, key: tuple[str, ...]) -> list[Descriptor]:
+    found = [build.dataset(), _table("crops", key)]
+    found += [_column(f"crops.{name}", "category") for name in (*BOTH, "kind")]
+    used = {parent for _, _, parent, _, _ in shape.links}
+    for id, columns in shape.tables.items():
+        if id in used:
+            found.append(_table(id, columns))
+            found += [_column(f"{id}.{name}", "category") for name in columns]
+    for child, own, parent, into, limits in shape.links:
+        found.append(_link(child, own, parent, into))
+        held = {name: ["v0"] for name in limits} or None
+        found.append(build.coverage(f"rel:{child}.to_{parent}", "all", record_filter=held))
+    return found
+
+
+def takes_many_of_a_kind(shape: Further, key: tuple[str, ...], differs: str) -> bool:
+    """Whether the gate takes ``ROWS`` crops of one kind that differ in one column, with the rows
+    of every parent that they need."""
+    cells = {name: [f"v{n if name == differs else 0}" for n in range(ROWS)] for name in BOTH}
+    given = {"crops": {**cells, "kind": ["k0"] * ROWS}}
+    for child, own, parent, into, _ in shape.links:
+        rows = dict.fromkeys(zip(*(given[child][name] for name in own), strict=True))
+        given[parent] = {name: [row[i] for row in rows] for i, name in enumerate(into)}
+    tables = {
+        id: _typed(id, tuple(held), list(zip(*held.values(), strict=True)))
+        for id, held in given.items()
+    }
+    return gate.check(further(shape, key), tables, mode="import").refusals == ()
+
+
+@pytest.mark.parametrize("name", FURTHER)
+def test_what_binds_a_parent_further_up_in_two_columns_or_under_another_name(name: str) -> None:
+    shape = FURTHER[name]
+    for column, spared in shape.spared.items():
+        key = (column, "kind")
+        found = further(shape, key)
+        assert check_release(found) == []
+        rule = naming_columns(build.release(found, {}, check=False), "crops")
+        assert ("kind" not in rule) is spared, key
+        assert takes_many_of_a_kind(shape, key, column) is (spared or shape.lost), key
+
+
+# --- The work -------------------------------------------------------------------------------------
+
+
+def _reads(monkeypatch: pytest.MonkeyPatch, links: int, columns: int) -> Counter[str]:
+    """How often one call asks for each table's relationships, where ``links`` relationships of
+    ``columns`` columns each lead from ``crops`` to one parent and as many to another."""
+    into = tuple(f"p{n}" for n in range(columns))
+    own = [
+        (parent, link, tuple(f"{parent}{link}c{n}" for n in range(columns)))
+        for parent in ("plots", "beds")
+        for link in range(links)
+    ]
+    found = [build.dataset(), _table("crops", ("kind", *own[0][2]))]
+    found += [
+        _column(f"crops.{name}", "category") for name in ("kind", *(c for o in own for c in o[2]))
+    ]
+    for parent in ("plots", "beds"):
+        found.append(_table(parent, into))
+        found += [_column(f"{parent}.{name}", "category") for name in into]
+    found += [
+        build.relationship("crops", list(names), parent, list(into), role=f"{parent}_{link}")
+        for parent, link, names in own
+    ]
+    release = build.release(found, {}, check=False)
+    asked: Counter[str] = Counter()
+    real = Release.joining
+
+    def counted(self: Release, table: str) -> Any:
+        asked[table] += 1
+        return real(self, table)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Release, "joining", counted)
+        assert "kind" not in naming_columns(release, "crops")
+    return asked
+
+
+def test_a_parent_is_read_once_however_many_relationships_and_columns_lead_to_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    once = _reads(monkeypatch, 1, 1)
+    assert once["plots"] == once["beds"] > 0
+    assert _reads(monkeypatch, 6, 1) == once
+    assert _reads(monkeypatch, 1, 6) == once
+    assert _reads(monkeypatch, 5, 4) == once

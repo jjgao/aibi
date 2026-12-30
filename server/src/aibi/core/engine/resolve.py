@@ -621,11 +621,13 @@ def naming_columns(release: Release, table: str) -> frozenset[str]:
       its columns);
     - every column of a set the gate keeps unique (``unique_columns``), but where the set also
       holds an identifier outright that any number of rows can differ in (``_varied``), since
-      any number of rows can then hold one value of each other column. Where a cohort leaves
-      few of that identifier's values, a value of the others can still be one row's (§8.4's
-      Limits). A set held apart by another column alone, which no one marked, is not spared: a
-      condition on it, a part of the key and no identifier, leaves each value of the rest to
-      one row, in any release;
+      any number of rows can then hold one value of each other column. Where the rows' values
+      depend on one another (a cohort that leaves few of that identifier's values, or values
+      that nearly the same parents hold), an answer about the others can still place a row
+      (§8.4's Limits), as it can in a table that the descriptors bound to a few rows. A set held
+      apart by another column alone, which no one marked, is not spared: a condition on it, a
+      part of the key and no identifier, leaves each value of the rest to one row, in any
+      release;
     - whatever is derived from one of them, or one of them is derived from, through any chain:
       a value map or a formula gives the one back from the other, and a key derived from a
       column makes it unique.
@@ -674,24 +676,27 @@ def _varied(release: Release, table: str, outright: Set[str]) -> set[str]:
     each such relationship a copy of the parent's row with that value, which no check of the gate
     refuses, since the value is in no list, and no two copies agree in a unique set. A column that
     one relationship leaves open and another binds (its parent's rows lie in one site by a record
-    filter, say) is none of these."""
+    filter, say) is none of these.
+
+    Each parent is read once, however many relationships and columns lead to it (``_apart``)."""
     limited = _limited(release, table)
-    into: dict[str, list[tuple[str, str]]] = {}
+    apart = cache(partial(_apart, release))
+    bound: set[str] = set()
     for link in release.joining(table):
         fields = link.fields
         if fields.child_table == table:
-            for own, other in zip(fields.child_columns, fields.parent_columns, strict=True):
-                into.setdefault(own, []).append((fields.parent_table, other))
-    return {
-        column
-        for column in outright
-        if _free(release, table, column, limited)
-        and all(
-            free_column(release, parent, other)
-            and all(other in unique for unique in unique_columns(release, parent))
-            for parent, other in into.get(column, ())
-        )
-    }
+            pairs = zip(fields.child_columns, fields.parent_columns, strict=True)
+            open_ones = apart(fields.parent_table)
+            bound.update(own for own, other in pairs if other not in open_ones)
+    return {c for c in outright - bound if _free(release, table, c, limited)}
+
+
+def _apart(release: Release, table: str) -> frozenset[str]:
+    """The free columns of a table (``free_column``) that are in each set of its columns that the
+    gate keeps unique, so that any number of its rows can differ in one of them alone."""
+    restricted = _restricted(release, table)
+    shared = set(release.columns(table)).intersection(*unique_columns(release, table))
+    return frozenset(column for column in shared if _free(release, table, column, restricted))
 
 
 def names_units(release: Release, column: str) -> bool:
