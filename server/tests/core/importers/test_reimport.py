@@ -99,7 +99,7 @@ def test_a_removed_proposal_stays_removed_whatever_is_inferred(
     other = lifecycle.reimport(library_variant(source="library_next"))
     assert descriptors(store, other.manifest)["members.age"].fields.datatype is None
     [standing] = store.tombstones(other.manifest)
-    assert (standing.key, standing.inferred) == (("members.age", "/fields/datatype"), "number")
+    assert (standing.key, standing.inferred) == (("members.age", "/fields/datatype"), "integer")
     assert ("members.age", "/fields/datatype", "kept") in [
         (c.descriptor, c.pointer, c.happened) for c in other.changes
     ]
@@ -471,8 +471,8 @@ def test_a_pack_s_changed_coverage_of_a_relationship_whose_removal_stands_stays_
     lifecycle: Lifecycle, roots: Roots, birds: Birds, store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """D240, D482: the coverage's inference changed but its relationship's did not; both removals
-    stand, the coverage's with its new inference. Re-importing the same survey again changes
-    nothing."""
+    stand, the coverage's with what was inferred when it was removed. Re-importing the same survey
+    changes nothing."""
 
     def survey(**changes: Any) -> Path:
         return roots.write("survey.json", json.dumps(birds.survey(**changes)).encode())
@@ -493,19 +493,21 @@ def test_a_pack_s_changed_coverage_of_a_relationship_whose_removal_stands_stays_
     sessions.publish(store, "d", opened.handle, draft, ADA, registry=birds.registry)
     removed = store.tombstones(draft)
     _birds_coverage_changed(birds, monkeypatch)
-    published = lifecycle.reimport(survey(), registry=birds.registry, pack="birds")
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(survey(), registry=birds.registry, pack="birds")
+    assert codes(refused) == [("NO_CHANGE", None)]
+    sites = [{"site_id": "s1", "habitat": "wood"}, {"site_id": "s2", "habitat": "heath"}]
+    published = lifecycle.reimport(survey(sites=sites), registry=birds.registry, pack="birds")
     found = descriptors(store, published.manifest)
     assert not {"cov:counts.checklist_id", "rel:counts.checklist_id"} & found.keys()
     coverage, relationship = store.tombstones(published.manifest)
-    assert relationship in removed
+    assert (coverage, relationship) == removed
     assert coverage.key == ("cov:counts.checklist_id", "")
-    assert isinstance(coverage.inferred, dict)
-    assert coverage.inferred["/fields/parents"] == "all"
     assert [(c.descriptor, c.pointer, c.happened) for c in published.changes] == [
         ("cov:counts.checklist_id", "", "kept")
     ]
     with pytest.raises(ImportRefused) as refused:
-        lifecycle.reimport(survey(), registry=birds.registry, pack="birds")
+        lifecycle.reimport(survey(sites=sites), registry=birds.registry, pack="birds")
     assert codes(refused) == [("NO_CHANGE", None)]
 
 

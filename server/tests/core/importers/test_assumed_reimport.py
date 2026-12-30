@@ -101,7 +101,7 @@ CASES: dict[str, tuple[Ledger, Ledger, tuple[dict[str, JsonValue], ...], Any]] =
     "new": (replace(OPEN, assumed=None), OPEN, (), ("published", ASSUMED, "imported")),
     "gone": (OPEN, replace(OPEN, assumed=None), (), ("published", None, None)),
     "asserted over an inference, different": (
-        OPEN, replace(OPEN, assumed=TOKENS), (_set("assumed", {"value": "yes", "tokens": [""]}),),
+        OPEN, replace(NEXT, assumed=TOKENS), (_set("assumed", {"value": "yes", "tokens": [""]}),),
         ("published", {"value": "yes", "tokens": [""]}, "asserted"),
     ),
     "asserted, no inference": (

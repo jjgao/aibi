@@ -53,7 +53,9 @@ A removal is an operator's word, as a value is: its tombstone is kept, whatever 
 now, also when it infers nothing, or does not propose the descriptor (D240, D482). It goes where
 what it is of is gone from the source, where the descriptor is added without the field's removal
 (above), and where it ends. A tombstone holds, as an entry does, what was inferred when the removal
-was made, which an edit that lifts it records in its entry (D245).
+was made, which an edit that lifts it records in its entry (D245); of a field that hides nothing,
+whose entry follows the importer, what is inferred now, so that the same files change nothing once
+it is lifted.
 
 A narrowing field is the exception (D451): its removal, and another value than its narrowing one,
 are what shows, so they go where the inference differs or is absent, and the tombstone is consumed.
@@ -87,7 +89,7 @@ Versions are the caller's (``writes.versions``, D243).
 """
 
 from collections.abc import Mapping, Sequence, Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 from pydantic import JsonValue, TypeAdapter
@@ -312,13 +314,20 @@ class _Carrying:
             if not self.leaves(item.id, written)
         )
 
-    def stands(self, tombstone: Tombstone, inferred: JsonValue) -> None:
-        """A removal the importer proposes ``inferred`` over, which holds what it inferred when
-        it was made. That of a descriptor may hold more, of a field that is inferred no longer."""
-        held = tombstone.inferred
-        if tombstone.pointer == "" and isinstance(held, dict) and isinstance(inferred, dict):
-            held = {written: held[written] for written in inferred if written in held}
+    def stands(self, kind: str, tombstone: Tombstone, inferred: JsonValue) -> None:
+        """A removal the importer proposes ``inferred`` over. Of a field that can hide something it
+        holds what was inferred when it was made; of any other, and of one that a removed descriptor
+        did not have, what is inferred now, as an entry would. That of a descriptor may hold more,
+        of a field that is inferred no longer."""
+        held, latest = tombstone.inferred, inferred
+        if tombstone.pointer:
+            latest = held if hides(kind, tombstone.pointer) else inferred
+        elif isinstance(held, dict) and isinstance(inferred, dict):
+            stay = {at for at in held if at not in inferred or hides(kind, at)}
+            latest = {**inferred, **{at: held[at] for at in stay}}
+            held = {at: held[at] for at in inferred if at in held}
         if not _same(held, inferred):
+            self.tombstones[tombstone.key] = replace(tombstone, inferred=latest)
             self.changes[tombstone.key] = "kept"
 
     def arrive(self, identifier: str) -> None:
@@ -326,7 +335,7 @@ class _Carrying:
         whole = self.tombstones.get((identifier, ""))
         if identifier in self.standing:
             assert whole is not None
-            return self.stands(whole, _inferences(new))
+            return self.stands(cast(str, new["kind"]), whole, _inferences(new))
         if whole is not None:
             del self.tombstones[whole.key]
         if _names(new.get("fields"), self.standing):
@@ -373,7 +382,7 @@ class _Carrying:
                 has, proposal = _field(new, tombstone.pointer)
                 if has:
                     entry = _curation(new).get(tombstone.pointer, {})
-                    self.stands(tombstone, entry.get("inferred", proposal))
+                    self.stands(cast(str, new["kind"]), tombstone, entry.get("inferred", proposal))
                 continue
             del self.tombstones[tombstone.key]
             if _field(found, tombstone.pointer)[0]:
@@ -462,7 +471,7 @@ class _Carrying:
         kind = cast(str, before["kind"])
         if from_tombstone and _operators(kind, written):
             if inferred is not None:
-                self.stands(cast(Tombstone, tombstone), inferred[0])
+                self.stands(kind, cast(Tombstone, tombstone), inferred[0])
             return None
         said = entry is not None and entry["status"] == "asserted" and _operators(kind, written)
         if said and (inferred is None or hides(kind, written)):

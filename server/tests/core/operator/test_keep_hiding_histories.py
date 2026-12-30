@@ -41,6 +41,11 @@ IN_DIGITS = two({"pid": DIGITS, "w": AB}, "pid", DIGITS)
 RELATED = two({"pid": KEYS, "w": AB}, "pid", KEYS)
 CODED = {"op": "set", "descriptor": "one.code", "pointer": "/fields/identifier", "value": True}
 TYPED = [confirm("one", "primary_key"), confirm("one.w", "datatype")]
+PAIRED = {
+    **RELATED,
+    "two": {**RELATED["two"], "code": [str(row // 5) for row in range(ROWS)]},
+}
+"""``pid`` and ``code`` tell the rows of the second apart, and neither does alone."""
 HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
     "a parent's type": ([confirm("one.pid", "datatype")], [RELATED, IN_DIGITS], [True]),
     "a parent whole": ([confirm("one.pid"), confirm("one")], [RELATED, IN_DIGITS], [True]),
@@ -55,6 +60,18 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
             two({"id": KEYS, "code": of(*DIGITS[:20])}, "code", DIGITS),
             two({"code": DIGITS, "id": KEYS}, "code", DIGITS),
         ],
+        [True],
+    ),
+    "a key of two columns, one of which is a key then": (
+        [
+            {
+                "op": "set",
+                "descriptor": "two",
+                "pointer": "/fields/primary_key",
+                "value": ["pid", "code"],
+            }
+        ],
+        [PAIRED, {**PAIRED, "two": {"code": DIGITS, **RELATED["two"]}}],
         [True],
     ),
     "a relationship that is removed": (
@@ -104,7 +121,9 @@ HISTORIES: Mapping[str, tuple[list[Json], list[Tables], list[bool]]] = {
 about. The tables are ``one`` and ``two``."""
 
 
-def check_written(server: Any, name: str, tables: tuple[str, str], analyses: Any = (None,)) -> None:
+def check_written(
+    server: Any, name: str, tables: tuple[str, str], analyses: Any = (None, 3)
+) -> None:
     edits, files, asked = HISTORIES[name]
     called: dict[str, str] = dict(zip(("one", "two"), tables, strict=True))
     assert Histories(server, analyses).follow("d", called, edits, *files) == asked

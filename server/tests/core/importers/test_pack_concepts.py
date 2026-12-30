@@ -377,8 +377,8 @@ def test_with_a_reference_of_no_inference_every_stale_reference_is_edited_by_han
 ) -> None:
     """(b) The operator's derived column refuses the re-import; a session that rewrites it
     alone cannot publish while the importer's own stale reference remains, since a publish
-    checks every descriptor; one that rewrites both publishes, and the re-import then succeeds
-    with the importer's new mapping."""
+    checks every descriptor; one that rewrites both publishes, and then the re-import has nothing to
+    refuse or to change: the operator said what the importer's new mapping says."""
     v1 = packs(birds, V1)
     lifecycle.import_(survey(roots, birds), registry=v1, pack="birds")
     handle, draft = change(store, v1, {"op": "put", "descriptor": DERIVED})
@@ -399,7 +399,9 @@ def test_with_a_reference_of_no_inference_every_stale_reference_is_edited_by_han
         mapped("sites.habitat", "birds:habitat_type"),
     )
     assert publish(store, v2, handle, draft) == 3
-    assert lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds").label == 4
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds")
+    assert codes(refused) == [("NO_CHANGE", None)]
     assert maps_to(store, "sites.habitat")["concept"] == "birds:habitat_type"
     assert maps_to(store, "sites.wooded")["concept"] == "birds:habitat_type"
 

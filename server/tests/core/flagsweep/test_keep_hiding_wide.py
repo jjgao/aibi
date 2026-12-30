@@ -33,7 +33,7 @@ def test_what_is_set_is_kept_or_asked_for(server: Any, next_: str) -> None:
 def test_what_a_plain_import_hides_is_hidden_or_asked_for(
     server: Any, name: str, tables: tuple[str, str]
 ) -> None:
-    check_written(server, name, tables, (None, 3))
+    check_written(server, name, tables)
 
 
 @pytest.mark.parametrize("first", range(30, 90, 20))

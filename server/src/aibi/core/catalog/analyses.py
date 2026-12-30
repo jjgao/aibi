@@ -507,7 +507,7 @@ def _analysed(catalog: Catalog, request: RunAnalysis, *, cached: bool) -> Analys
                     or withheld_form(view.analysis, view.params, view.disclosure)
                     or (
                         view.disclosure is not None
-                        and isinstance(view.params, DistributionParams)
+                        and isinstance(view.params, DistributionParams | ColumnsParams)
                         and any(distribution.withheld_under_k(one) for one in view.variables)
                     )
                 ):

@@ -119,7 +119,7 @@ describe("the fixed words", () => {
   noDataset: "This dataset's id cannot be sent in a document: the builder is not offered.",
   leaves: "Conditions are offered on columns of text and of categories only.",
   view: "Only the unit table's columns of categories, booleans, numbers and time offsets are offered for the distribution.",
-  underK: "Under this dataset's disclosure setting only the unit table's columns of categories and booleans are offered for the distribution.",
+  underK: "Under this dataset's disclosure setting only the unit table's columns of categories and booleans are offered for the distribution, and none that identifies records.",
   partial: "Only the columns of this page of the dataset's description are offered.",
   tables: "A table whose id this page cannot send is not offered.",
   oneLine: "One line.",

@@ -22,6 +22,10 @@ importer's own proposals, each after the gate and without what that dropped.
   counted that it does not count, whatever is moved of what makes it so there ends (``_blamed``): a
   table's key and its columns; a relationship or a coverage, removed or dropped too, with what is
   set on either end. Where nothing accounts for it, all that is moved ends.
+- So it is of a column whose values name rows in the plain release (``resolve.naming_columns``,
+  D484), which no analysis reads out under a disclosure setting, and do not in the one built. What
+  makes that so is on its table, on the parents of that, or relates them (``_near``). It is asked
+  whether or not such a setting is made now, since one can be at any time.
 - What is set and not moved is the operator's own, and is never asked for.
 
 No cell is compared: a boolean that a kept category would list is asked for as it is.
@@ -43,7 +47,8 @@ from typing import cast
 
 from pydantic import JsonValue
 
-from aibi.core.engine.data import PRESENT, Units
+from aibi.core.engine.data import PRESENT, Release, Units
+from aibi.core.engine.resolve import naming_columns
 from aibi.core.schema.descriptors import (
     ColumnDescriptor,
     CoverageDescriptor,
@@ -211,8 +216,8 @@ class Settings:
         whose descriptors ``imported`` gives where anything is; whether there is any."""
         self.places = self.against(built.descriptors, tombstones)
         release = {item.id: item for item in built.descriptors}
-        held = {item.id for item in built.descriptors if _holds(built, item)}
-        held -= _identifying(built.descriptors).keys()
+        cells = {item.id for item in built.descriptors if _holds(built, item)}
+        held = cells - _identifying(built.descriptors).keys()
         served = {each for each in held if _type(release[each]) not in NOT_SERVED}
         found = self._derived(built, served)
         plain = imported() if any(self.places.values()) else built.descriptors
@@ -235,7 +240,8 @@ class Settings:
         hidden = _identifying(plain)
         for column in sorted(served & hidden.keys()):
             for source in hidden[column]:
-                found |= dict.fromkeys(self._blamed(source, column, plain), _bares(column))
+                named = self._naming(source, column, plain)
+                found |= dict.fromkeys(self._blamed(named), _bares(column))
         mine, theirs = (Units.of(side, under_k=False) for side in (built.descriptors, plain))
         for table in {*mine.allowed} - {*theirs.allowed}:
             if _rows(built, table):
@@ -245,24 +251,36 @@ class Settings:
                     if each.id == table
                     or (isinstance(each, CoverageDescriptor) and table in each.fields.tables())
                 ]:
-                    found |= dict.fromkeys(self._blamed(source, table, plain), _counts(table))
+                    named = self._naming(source, table, plain)
+                    found |= dict.fromkeys(self._blamed(named), _counts(table))
+        typed = {each for each in cells if _type(release[each]) not in NOT_SERVED}
+        for column in sorted((typed & _names(built.descriptors, plain)) - (served & hidden.keys())):
+            near = _near(_table(column), [*built.descriptors, *plain])
+            named = {
+                at
+                for at in self.places
+                if {identifier := at.partition("/")[0], _table(identifier)} & near
+            }
+            found |= dict.fromkeys(self._blamed(named), _tells(column))
         return self._end({at: reason for at, reason in found.items() if at not in self.ends})
 
-    def _blamed(self, source: Descriptor, name: str, plain: Sequence[Descriptor]) -> set[str]:
-        """What is moved of what ``source``, of the plain release, says of ``name`` there, a column
-        or a table; all that is moved where nothing that is set accounts for it."""
+    def _naming(self, source: Descriptor, name: str, plain: Sequence[Descriptor]) -> set[str]:
+        """What is set, by its place, of what ``source``, of the plain release, says of ``name``
+        there, a column or a table."""
         if isinstance(source, ColumnDescriptor):
-            named = {source.id + _IDENTIFIER}
-        else:
-            ids = {source.id, name} | about(source, plain)
-            if isinstance(source, CoverageDescriptor):
-                ids.add(source.fields.relationship)
-            named = {at for at in self.places if at.partition("/")[0] in ids}
+            return {source.id + _IDENTIFIER}
+        ids = {source.id, name} | about(source, plain)
+        if isinstance(source, CoverageDescriptor):
+            ids.add(source.fields.relationship)
+        return {at for at in self.places if at.partition("/")[0] in ids}
+
+    def _blamed(self, named: Collection[str]) -> set[str]:
+        """What ends of the places that may account for something: those that are moved; all that
+        is moved where none of them is set; and nothing where they are the operator's own."""
         moved = {at for at, moved in self.places.items() if moved}
-        if named & moved or not named & self.places.keys():
-            moved = named & moved or moved
-            return {self._whole(at) for at in moved}
-        return set()
+        if self.places.keys() & named:
+            moved &= {*named}
+        return {self._whole(at) for at in moved}
 
     def _whole(self, at: str) -> str:
         """A relationship ends whole, and so does what the importer does not propose."""
@@ -514,6 +532,43 @@ def _identifying(descriptors: Sequence[Descriptor]) -> dict[str, list[Descriptor
     return found
 
 
+def _names(built: Sequence[Descriptor], plain: Sequence[Descriptor]) -> set[str]:
+    """The columns that name rows in the plain release, with what an operator derived there, and
+    not in the one that was built (D484)."""
+    there = {item.id for item in plain}
+    derived = [
+        item
+        for item in built
+        if isinstance(item, ColumnDescriptor) and item.fields.derived and item.id not in there
+    ]
+    mine, theirs = (
+        Release(dataset="", manifest="", descriptors=tuple(side), tables={})
+        for side in (built, [*plain, *derived])
+    )
+    return {
+        f"{table}.{column}"
+        for table in theirs.table_ids
+        for column in naming_columns(theirs, table) - naming_columns(mine, table)
+    }
+
+
+def _near(table: str, descriptors: Sequence[Descriptor]) -> set[str]:
+    """The ids of all that ``naming_columns`` reads of a table: it and its parents, whose columns
+    go with them, what relates either to any table, and what covers that."""
+    links = [each for each in descriptors if isinstance(each, RelationshipDescriptor)]
+    tables = {table, *(x.fields.parent_table for x in links if x.fields.child_table == table)}
+    related = {x.id for x in links if {x.fields.child_table, x.fields.parent_table} & tables}
+    return (
+        tables
+        | related
+        | {
+            each.id
+            for each in descriptors
+            if isinstance(each, CoverageDescriptor) and each.fields.relationship in related
+        }
+    )
+
+
 def _rows(built: Built, table: str) -> int:
     reports = [*built.reports.get(table, {}).values()]
     return sum(reports[0].states.values()) if reports else 0
@@ -564,6 +619,17 @@ def _bares(column: str) -> Reason:
         text("the importer makes "),
         data(column),
         text(" an identifier now, whose values are not listed, and with this they would be"),
+    )
+
+
+def _tells(column: str) -> Reason:
+    return (
+        text("by what the importer says now the values of "),
+        data(column),
+        text(
+            " tell the rows of its table apart, so that no analysis gives them under a disclosure "
+            "setting, and with this they would be given"
+        ),
     )
 
 

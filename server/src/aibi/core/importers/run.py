@@ -617,13 +617,13 @@ def reimport_dataset(
                 raise _Unheld(found, carried.changes) from None
             except MemoryError:
                 raise _out_of_memory(result, given) from None
+            if settings.shows(built, carried.tombstones, plain):
+                raise _Unheld((), carried.changes)
             if _unchanged(built.manifest, base):
                 raise refused(
                     RefusalCode.NO_CHANGE,
                     "The re-import gives the latest published release again: nothing changed",
                 )
-            if settings.shows(built, carried.tombstones, plain):
-                raise _Unheld((), carried.changes)
             try:
                 _check(store, dataset, built, validators, operation)
             except ImportRefused as error:

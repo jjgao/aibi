@@ -82,7 +82,7 @@ FIELDS: list[tuple[str, Any]] = [
     ("permissible_values", {"values": [{"value": "w0"}]}),
 ]
 WORD = r"\b{}\b"
-KEYS = [["pid"], ["vid"], ["pid", "vid"], ["code"]]
+KEYS = [["pid"], ["vid"], ["pid", "vid"], ["pid", "code"], ["code"]]
 RANKS = ("none", "histogram", "categories")
 Tables = dict[str, dict[str, list[str]]]
 Shown = dict[tuple[str, ...], Any]
@@ -401,5 +401,8 @@ class Histories:
                     & tables
                 ):
                     about |= {each.id, *({each.fields.parent_table} if at[0] != "joins" else ())}
+            if at[0] == "summary.distribution" and at[1] != "None":
+                # What names a row is said by all that is set on the table and its parents (D484).
+                about |= {place for place in same if place.partition(".")[0] in tables | about}
             assert same & about, (*case, at, found, theirs.get(at), sorted(in_view))
             self.excused += 1

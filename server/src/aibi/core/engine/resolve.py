@@ -478,21 +478,29 @@ def _restricted(release: Release, table: str) -> set[str]:
     child. In a table a pack unpivoted (a column with ``absent`` values, D401), that column
     (``absent_rows``) and the table's key, whose cells its coverage lists (``declarations``),
     are restricted too."""
-    found: set[str] = set()
-    reshaped = [
-        column
-        for column in release.columns(table)
-        if (described := release.column(table, column)) is not None
-        and described.fields.absent is not None
-    ]
-    if reshaped:
-        found.update(reshaped)
-        table_described = release.table(table)
-        found.update((table_described and table_described.fields.primary_key) or ())
+    found = _limited(release, table)
+    if any(_absent(release, table, column) for column in release.columns(table)):
+        found.update(release.primary_key(table) or ())
+    for other in release.joining(table):
+        found.update(other.fields.child_columns if other.fields.child_table == table else ())
+    return found
+
+
+def _absent(release: Release, table: str, column: str) -> bool:
+    described = release.column(table, column)
+    return described is not None and described.fields.absent is not None
+
+
+def _limited(release: Release, table: str) -> set[str]:
+    """The columns of a table whose values its own descriptors may list (``_restricted``): one
+    with ``absent`` values, those that the record filter of a coverage of a relationship from it
+    names, and those that a derived column the gate checks reads, directly or through others."""
+    found = {column for column in release.columns(table) if _absent(release, table, column)}
+    checked = {column for unique in unique_columns(release, table) for column in unique}
     for other in release.joining(table):
         if other.fields.child_table != table:
             continue
-        found.update(other.fields.child_columns)
+        checked.update(other.fields.child_columns)
         coverage = release.coverage(other.id)
         filters = None if coverage is None else coverage.fields.record_filter
         found.update(filters or {})
@@ -502,8 +510,7 @@ def _restricted(release: Release, table: str) -> set[str]:
         if (described := release.column(table, column)) is not None
         and (derived := described.fields.derived) is not None
     }
-    checked = found | {column for unique in unique_columns(release, table) for column in unique}
-    pending = [column for column in checked if column in derivations]
+    pending = [column for column in found | checked if column in derivations]
     seen: set[str] = set()
     while pending:
         column = pending.pop()
@@ -602,6 +609,107 @@ def bounded_rows(release: Release, path: Path, datatype: str | None) -> bool:
     if datatype == "list<category>":
         return False
     return not open_path(release, path)
+
+
+def naming_columns(release: Release, table: str) -> frozenset[str]:
+    """The table's columns whose values tell its rows apart, so that a value names a unit or a
+    group of them (§8.4, D484), which an analysis reads out of no output under a disclosure
+    setting. By the descriptors alone, never by the rows:
+
+    - an identifier outright: marked ``identifier``, or a column of a relationship on either
+      side (a coverage's own table is in no relationship and is no unit, so no variable reads
+      its columns);
+    - every column of a set the gate keeps unique (``unique_columns``), but where the set also
+      holds an identifier outright that any number of rows can differ in (``_varied``), since
+      any number of rows can then hold one value of each other column. Where the rows' values
+      depend on one another (a cohort that leaves few of that identifier's values, or values
+      that nearly the same parents hold), an answer about the others can still place a row
+      (§8.4's Limits), as it can in a table that the descriptors bound to a few rows. A set held
+      apart by another column alone, which no one marked, is not spared: a condition on it, a
+      part of the key and no identifier, leaves each value of the rest to one row, in any
+      release;
+    - whatever is derived from one of them, or one of them is derived from, through any chain:
+      a value map or a formula gives the one back from the other, and a key derived from a
+      column makes it unique.
+
+    It is no reading of §5.4's identifier columns (``identifying``), which it neither holds (a
+    key's ``kind`` beside the foreign key ``tree``) nor is held by (what a key is derived
+    from), and which every other rule reads."""
+    joining = release.joining(table)
+    outright = {
+        column
+        for column in release.columns(table)
+        if (found := release.column(table, column)) is not None and found.fields.identifier
+    }
+    for other in joining:
+        fields = other.fields
+        outright.update(fields.child_columns if fields.child_table == table else ())
+        outright.update(fields.parent_columns if fields.parent_table == table else ())
+    named = set(outright)
+    varied = _varied(release, table, outright)
+    for unique in unique_columns(release, table):
+        if varied.isdisjoint(unique):
+            named.update(unique)
+    tied: dict[str, set[str]] = {}
+    for column in release.columns(table):
+        described = release.column(table, column)
+        if described is not None and described.fields.derived is not None:
+            for _, read in derived_inputs(described.fields.derived):
+                tied.setdefault(column, set()).add(read)
+                tied.setdefault(read, set()).add(column)
+    pending = list(named)
+    while pending:
+        reached = tied.get(pending.pop(), set()) - named
+        named |= reached
+        pending += reached
+    return frozenset(named)
+
+
+def _varied(release: Release, table: str, outright: Set[str]) -> set[str]:
+    """The identifiers outright (``naming_columns``) that any number of a table's rows can differ
+    in while they agree in every other column, by the descriptors: a stored column of a free
+    datatype (``FREE_DATATYPES``) none of whose values the table's own descriptors list
+    (``_limited``), which every relationship from the table that holds it takes to a free column
+    (``free_column``) of the parent that is in each set of columns the gate keeps unique there.
+
+    Then a row of the table gives any number more: each takes a new value of the column, and for
+    each such relationship a copy of the parent's row with that value, which no check of the gate
+    refuses, since the value is in no list, and no two copies agree in a unique set. A column that
+    one relationship leaves open and another binds (its parent's rows lie in one site by a record
+    filter, say) is none of these.
+
+    Each parent is read once, however many relationships and columns lead to it (``_apart``)."""
+    limited = _limited(release, table)
+    apart = cache(partial(_apart, release))
+    bound: set[str] = set()
+    for link in release.joining(table):
+        fields = link.fields
+        if fields.child_table == table:
+            pairs = zip(fields.child_columns, fields.parent_columns, strict=True)
+            open_ones = apart(fields.parent_table)
+            bound.update(own for own, other in pairs if other not in open_ones)
+    return {c for c in outright - bound if _free(release, table, c, limited)}
+
+
+def _apart(release: Release, table: str) -> frozenset[str]:
+    """The free columns of a table (``free_column``) that are in each set of its columns that the
+    gate keeps unique, so that any number of its rows can differ in one of them alone."""
+    restricted = _restricted(release, table)
+    shared = set(release.columns(table)).intersection(*unique_columns(release, table))
+    return frozenset(column for column in shared if _free(release, table, column, restricted))
+
+
+def names_units(release: Release, column: str) -> bool:
+    """Whether a column, by its descriptor id, is one of its table's ``naming_columns``."""
+    table, _, name = column.partition(".")
+    return name in naming_columns(release, table)
+
+
+def reads_out(variable: "ResolvedVariable") -> bool:
+    """Whether a variable's values are read out of its column: the column's own, an aggregate's,
+    its rows' and its categories'. ``count`` reads none, and ``some`` and ``every`` answer about
+    the values the document gives."""
+    return variable.kind != "question" and variable.function != "count"
 
 
 def _ordered(descriptor: ColumnDescriptor) -> tuple[str, ...] | None:
@@ -2074,7 +2182,10 @@ class _Resolver:
         columns, whose rows they pool as ``count`` does; the memberships of categories, booleans
         or a list, where the variable has none of the members they take none of (``where``,
         ``bins``, ``values``, ``empty``). Beside ``bins``, which divide numbers, only the forms
-        whose values are numbers (``_divided``). Of those, the ones the view's analysis reads
+        whose values are numbers (``_divided``). Under a disclosure setting, of a column whose
+        values name units (``names_units``, D484), only the forms that read none out
+        (``reads_out``): ``count``, ``some`` and ``every``. Of those, the ones the view's
+        analysis reads
         (``_reads``), each as it would resolve (``_as_offered``)."""
         variable = given.variable
         scopes = _scopes(context.release, path)
@@ -2085,9 +2196,13 @@ class _Resolver:
             pooled = self._pooled(context, variable, descriptor, path, given.at)
         datatype = base.datatype
         binned = variable.bins is not None
+        under_k = context.dataset in self.under_k
+        named = under_k and names_units(context.release, base.column)
         offered: list[Segment] = []
         for name in aggregates_taken(descriptor):
             if name == variable.aggregate or (binned and not _divided(name, datatype)):
+                continue
+            if named and name in ("max", "min", "mean"):
                 continue
             if variable.where is None:
                 if name not in over:
@@ -2101,7 +2216,6 @@ class _Resolver:
                 continue
             if self._reads(given, _as_offered(base, descriptor, path, name, pooled)):
                 offered.append(text(name))
-        under_k = context.dataset in self.under_k
         descriptive = not given.independent and not under_k
         if (
             rows
@@ -2117,6 +2231,7 @@ class _Resolver:
             each
             and not given.independent
             and not (under_k and bounded_rows(context.release, path, datatype))
+            and not named
             and datatype in _MEMBERSHIPS
             and (down_steps(path) or datatype == "list<category>")
             and all(
@@ -3680,9 +3795,12 @@ __all__ = [
     "free_column",
     "identifying",
     "levels",
+    "names_units",
+    "naming_columns",
     "open_path",
     "open_step",
     "pack_failed",
+    "reads_out",
     "resolve",
     "typed_constant",
     "unique_columns",

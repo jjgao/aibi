@@ -148,17 +148,19 @@ def test_curation_survives_an_unchanged_inference_with_its_entry_verbatim() -> N
     assert carried["p.age"] == base[3]
 
 
-def test_what_an_operator_set_is_kept_over_a_changed_inference_which_its_entry_then_holds() -> None:
-    """D482, where it can hide something; what the importer proposed takes the new proposal."""
+def test_what_an_operator_set_is_kept_over_a_changed_inference_and_its_entry_too() -> None:
+    """D482, where it can hide something, with what was inferred when it was set; what the importer
+    proposed takes the new proposal."""
     base = release()
     base[3] = asserted(base[3], "/fields/datatype")
     carried = carry_forward(base, [], release(age="number"))
     age = by_id(carried)["p.age"]
     assert age.fields.datatype == "integer"
     entry = age.curation["/fields/datatype"]
-    assert (entry.status, entry.inferred) == ("asserted", "number")
+    assert (entry.status, entry.inferred) == ("asserted", "integer")
     assert carried.changes == (Change("p.age", "/fields/datatype", "kept"),)
-    assert carry_forward(carried.descriptors, (), release(age="number")).changes == ()
+    again = carry_forward(carried.descriptors, (), release(age="number"))
+    assert (again.descriptors, again.changes) == (carried.descriptors, carried.changes)
     proposed = carry_forward(release(), [], release(age="number"))
     assert by_id(proposed)["p.age"].fields.datatype == "number"
     assert proposed.changes == (Change("p.age", "/fields/datatype", "proposed"),)
@@ -224,7 +226,7 @@ def test_a_field_the_importer_no_longer_infers_is_removed() -> None:
 
 
 def test_a_removed_field_stays_removed_whatever_is_inferred() -> None:
-    """D240, D482: its tombstone holds the latest inference that there was."""
+    """D240, D482: of a field that hides nothing its tombstone holds the latest inference."""
     tombstone = Tombstone("p", "/fields/grain", "One row per id", 1)
     base, new = release(), release()
     new[1] = table("p", ["id"], grain="One row per id")
@@ -480,7 +482,7 @@ def test_a_field_tombstone_keeps_the_field_out_of_a_descriptor_new_to_the_releas
     other = replace(tombstone, inferred="the inference then")
     stays = carry_forward(release(), [other], release(coverage("rel:c.p_id")))
     assert by_id(stays)["cov:c.p_id"].fields.parents is None
-    assert stays.tombstones == (tombstone,)
+    assert stays.tombstones == (other,)
     assert stays.changes == (
         Change("cov:c.p_id", "", "added"),
         Change("cov:c.p_id", "/fields/parents", "kept"),
@@ -787,7 +789,7 @@ def test_a_descriptor_naming_one_whose_removal_stands_is_dropped_or_stays_remove
     ]
     stays = carry_forward(base, tombstones, [*release(), cov])
     assert not {"rel:c.p_id", "cov:c.p_id"} & by_id(stays).keys()
-    assert stays.tombstones == (replace(tombstones[0], inferred=_inferred(cov)), tombstones[1])
+    assert stays.tombstones == tuple(tombstones)
     assert stays.changes == (Change("cov:c.p_id", "", "kept"),)
     carried = carry_forward(base, tombstones, [*release(), cov], {"cov:c.p_id"})
     assert not {"rel:c.p_id", "cov:c.p_id"} & by_id(carried).keys()
@@ -796,8 +798,8 @@ def test_a_descriptor_naming_one_whose_removal_stands_is_dropped_or_stays_remove
 
 
 def test_a_coverage_put_back_over_a_removal_survives_the_same_files() -> None:
-    """The coverage's tombstone takes the inference of the latest import, which goes into the
-    operator's entry when the coverage is put back, so that the same files change nothing."""
+    """The coverage's tombstone holds what was inferred when it was removed, which goes into the
+    operator's entry when the coverage is put back, and the same files change nothing."""
     base = [d for d in release() if d.id != "rel:c.p_id"]
     rel = relationship("c", "p_id", "p")
     cov = coverage("rel:c.p_id")
@@ -812,7 +814,7 @@ def test_a_coverage_put_back_over_a_removal_survives_the_same_files() -> None:
         {"op": "put", "descriptor": _written(cov)},
     )
     parents = {d.id: d for d in again[0]}["cov:c.p_id"].curation["/fields/parents"]
-    assert (parents.status, parents.inferred) == ("asserted", "all")
+    assert (parents.status, parents.inferred) == ("asserted", ["x"])
     carried = carry_forward(*again, [*release(), cov])
     assert (carried.descriptors, carried.tombstones, carried.changes) == (*again, ())
 
