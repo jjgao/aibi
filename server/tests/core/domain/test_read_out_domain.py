@@ -1,9 +1,10 @@
 """Every edit (SPEC D485, ``test_read_out.edits``) of every release of ``test_naming_links`` with a
 stored key and at most one parent: the columns that the edit names are those that ``run_analysis``
-refuses on one side alone for what their values tell, and no edit uncovers a column with every
-list empty. Left out are what differs in names alone (the second parent of each sort, and the key
-of ``b`` for that of ``a``) and the marked releases, which the marks make. About a minute and a
-half."""
+refuses on one side alone for what their values tell, and no edit uncovers a column without a name,
+or a setting, among what may show more. Marks, keys and relationships are edited where neither side
+allows row ids too. Left out are what differs in names alone (the second parent of each sort, and
+the key of ``b`` for that of ``a``) and the marked releases, which the marks make. About three and a
+half minutes."""
 
 import pytest
 from tests.core.engine.test_naming_links import descriptors, shapes
@@ -13,7 +14,7 @@ from tests.core.store.test_read_out import (
     Asked,
     asked,
     both,
-    edits,
+    edited,
     outcomes,
 )
 
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.domain
 __all__ = ["asked"]
 
 SHAPES = 46
-EDITS = 1094
+EDITS = 1744
 
 
 def test_every_edit_names_the_columns_withheld_on_one_side_alone_and_uncovers_none_in_silence(
@@ -37,8 +38,8 @@ def test_every_edit_names_the_columns_withheld_on_one_side_alone_and_uncovers_no
     assert len(drawn) == SHAPES
     pairs = [
         pair
-        for before in map(descriptors, drawn)
-        for name, after in edits(before)
+        for shape in drawn
+        for name, before, after in edited(descriptors(shape))
         for pair in both(name, before, after)
     ]
     assert len(pairs) == 2 * EDITS

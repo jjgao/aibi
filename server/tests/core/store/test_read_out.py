@@ -6,22 +6,24 @@ published release under a smallest count of 2, 3 or 5. **What is named:** ``on``
 that is refused before the edit for what its values tell (D484, or an identifier where row ids are
 not allowed) and is not after it, ``off`` the other way about, and nothing else is in either; a
 column that a side does not reach by any form is not held, and those are counted. **No silence:**
-where a column is answered after the edit and was not before, for any reason, some list names
-something.
+where a column is answered after the edit and was not before, for any reason, something is told that
+may show more: a name in a list that says so, or a setting that moves to it (``_more``).
 
 The releases are those of ``test_naming_links``, a table with a key beside foreign keys that share
 its columns; the edits (``edits``) every kind of edit that moves a column, one draft of two edits
-among them, each taken as it is and undone, so that a mark, a key, a relationship, its coverage
-and its filter are all both made and taken away. The default run draws some pairs of each kind;
-``tests/core/domain`` takes every edit of every release with at most one parent. ``OTHERWISE`` has
-edits that uncover a column for another reason, which ``counting`` tells by the descriptor that
-changed: scope columns with a step or a lookup after them, more steps than a clause or a path may
-have, an order, a datatype, more categories than are listed, values that are not permitted.
+among them, each taken as it is and undone, so that a mark, a key, a relationship, its coverage and
+its filter are all both made and taken away. Marks, keys and relationships are edited where neither
+side allows row ids too. The default run draws some pairs of each kind; ``tests/core/domain`` takes
+every edit of every release with at most one parent. ``OTHERWISE`` has edits that uncover a column
+for another reason, which ``counting`` tells by the descriptor that changed: scope columns with a
+step or a lookup after them, more steps than a clause or a path may have, an order, a datatype, more
+categories than are listed, values that are not permitted.
 
 Mutants: §5.4's identifier columns named in place of what names a unit, or beside it where row ids
-are allowed; not named where they are not, or by the other side's setting; the sides swapped, or
-one of them empty; a column of one side alone named; a text's named, a coverage table's, or no
-list's, number's or time offset's; ``counting`` without a coverage, a column or a table.
+are allowed; not named where they are not, or by the other side's setting or marks; the sides
+swapped, or one of them empty; a column of one side alone named; a text's named, a coverage table's,
+one's of no datatype, or no list's, number's or time offset's; ``counting`` without a coverage, a
+column or a table.
 """
 
 import itertools
@@ -42,6 +44,7 @@ from aibi.core.catalog.service import Catalog
 from aibi.core.engine import build
 from aibi.core.engine.resolve import READ_OUT
 from aibi.core.schema.descriptors import Descriptor
+from aibi.core.schema.operator import DisclosureChange
 from aibi.core.schema.release import check_release
 from aibi.core.store.changes import disclosure_between
 from aibi.core.store.store import Store
@@ -57,6 +60,24 @@ def edits(given: Sequence[Descriptor]) -> Iterator[Edit]:
     for name, made in _edits(given):
         if not check_release(made):
             yield name, made
+
+
+def without_row_ids(given: Sequence[Descriptor]) -> list[Descriptor]:
+    return _put(given, build.dataset(disclosure=NO_ROW_IDS))
+
+
+def edited(
+    given: Sequence[Descriptor],
+) -> Iterator[tuple[str, Sequence[Descriptor], Sequence[Descriptor]]]:
+    """Each edit of a release, before and after, and of the release that allows no row ids. There
+    the table has a category of no key too: the shapes' others are texts, or in every key, so that
+    no mark alone would move one of them."""
+    for name, made in edits(given):
+        yield name, given, made
+    off = [*without_row_ids(given), build.column("crops.sort", "category")]
+    for name, made in edits(off):
+        if name in MOVES_IDENTIFIERS:
+            yield name + OFF, off, made
 
 
 def _edits(given: Sequence[Descriptor]) -> Iterator[Edit]:
@@ -83,9 +104,7 @@ def _edits(given: Sequence[Descriptor]) -> Iterator[Edit]:
                     ],
                 )
         elif found.kind == "dataset":
-            changed.append(
-                ("row ids", {"disclosure": {"min_cell_count": 2, "allow_row_ids": False}})
-            )
+            changed.append(("row ids", {"disclosure": NO_ROW_IDS}))
         elif found.kind == "table":
             changed.append(("a key", {"primary_key": None}))
             changed.append(("a withheld table", {"withhold_under_k": True}))
@@ -111,7 +130,13 @@ def _edits(given: Sequence[Descriptor]) -> Iterator[Edit]:
 TOLD_OTHERWISE = ("a datatype", "a withheld table")
 """The kinds that move no column's values into or out of what names units: ``counting`` tells the
 one, and ``withheld`` the other."""
+NO_ROW_IDS = {"min_cell_count": 2, "allow_row_ids": False}
+MOVES_IDENTIFIERS = ("a mark", "a key", "a relationship")
+OFF = ", row ids off on both sides"
+"""The kinds of edit that move an identifier of §5.4 are taken of each release where it allows no
+row ids too, so that each side's own identifiers are what is withheld there."""
 KINDS = (
+    *(name + OFF for name in MOVES_IDENTIFIERS),
     "a mark",
     "a datatype",
     "a list and a key",
@@ -184,14 +209,21 @@ def outcomes(asked: Asked, pairs: Sequence[tuple[str, Sequence[Descriptor], Sequ
             kept, keeps = column in was.withheld, column in now.withheld
             assert (column in told.on) == (kept and not keeps), (column, shown)
             assert (column in told.off) == (keeps and not kept), (column, shown)
-        lists = found.withheld, found.identifiers, found.memberships, told
-        named = [*found.counting, *(one for each in lists for one in (*each.on, *each.off))]
         if now.read - was.read:
-            assert named, shown
+            assert _more(found), shown
             seen[name, "uncovers"] += 1
             seen[name, "otherwise"] += not told.on
         seen[name, "shows" if told.on else "keeps" if told.off else "same"] += 1
     return seen
+
+
+def _more(found: DisclosureChange) -> bool:
+    """Whether something is told that may show more after: a name in a list that says so, by hand
+    from what each member's own description says of its sides, or a setting that moves to it."""
+    k, rows = found.min_cell_count, found.allow_row_ids
+    lists = found.withheld.off, found.identifiers.off, found.memberships.off, found.read_out.on
+    named = any(lists) or bool(found.counting)
+    return named or k.before != k.after or (rows.after and not rows.before)
 
 
 def both(name: str, before: Sequence[Descriptor], after: Sequence[Descriptor]):
@@ -207,6 +239,30 @@ def test_a_mark_on_one_column_of_a_key_names_the_others_that_can_be_read_again(
     told = disclosure_between(before, after)
     assert told.read_out.on == ["crops.kind"]
     assert not {*told.identifiers.off, *told.memberships.off, *told.counting}
+
+
+def test_a_mark_where_neither_side_allows_row_ids_names_the_column_by_its_own_side(
+    asked: Asked,
+) -> None:
+    before = without_row_ids(descriptors(Links(None, ("a", "kind"), None, None, None, None)))
+    after = _put(before, build.column("crops.b", "category", identifier=True))
+    outcomes(asked, both("a mark", before, after))
+    marking = disclosure_between(before, after).read_out
+    unmarking = disclosure_between(after, before).read_out
+    assert (marking.on, marking.off) == ([], ["crops.b"])
+    assert (unmarking.on, unmarking.off) == (["crops.b"], [])
+
+
+def test_a_refusal_of_a_column_in_a_where_is_not_one_of_the_column_asked_for(asked: Asked) -> None:
+    """The largest number of a unit's rows is asked where a scope column has a value, and that
+    column is an identifier: without row ids it is refused, and the number's values tell nothing."""
+    joined, _ = line(["down"], 0)
+    before = _put(joined, build.column("t1.s", "category", identifier=True))
+    after = without_row_ids(before)
+    outcomes(asked, both("row ids", before, after))
+    assert "t1.n" in asked.of(before).read
+    assert "t1.n" not in asked.of(after).read | asked.of(after).withheld
+    assert disclosure_between(before, after).read_out.off == []
 
 
 def _put(given: Sequence[Descriptor], *new: Descriptor) -> list[Descriptor]:
@@ -306,6 +362,7 @@ def test_a_mark_names_the_column_of_every_datatype_that_is_read_and_none_of_a_co
     # The coverage table's own scope column is of its key, and named on both sides.
     joined, _ = line(["down"], 0)
     joined.append(build.column("asked.c", "category"))
+    joined.append(build.column("t0.u", None))
     before = _put(
         joined, build.column("t0.o", "time_offset", units="d"), build.column("t0.p", "boolean")
     )
@@ -354,10 +411,9 @@ def test_an_edit_of_any_kind_names_each_column_that_is_withheld_on_one_side_alon
 ) -> None:
     draw = random.Random(485)
     drawn = draw.sample(shapes(), 40)
-    pools: dict[str, list[tuple[str, list[Descriptor], list[Descriptor]]]] = {}
+    pools: dict[str, list[tuple[str, Sequence[Descriptor], Sequence[Descriptor]]]] = {}
     for shape in drawn:
-        before = descriptors(shape)
-        for name, after in edits(before):
+        for name, before, after in edited(descriptors(shape)):
             pools.setdefault(name, []).append((name, before, after))
     assert pools.keys() == {*KINDS}
     pairs = [

@@ -30,6 +30,8 @@ FIRST = {"integer": "0", "time_offset": "0", "date": "2024-01-01", "boolean": "t
 Ask = dict[str, Any]
 EACH: Ask = {"each": "category"}
 FORMS: Sequence[Ask] = ({}, EACH, {"aggregate": "max"})
+ASKED = "/views/0/params/columns/0"
+"""Where a document has the one variable that it asks for."""
 SYNTAX = {"format": "delimited", "delimiter": ";"}
 ORDER = {"values": [{"value": "v0"}, {"value": "v1"}], "ordered": True}
 
@@ -187,7 +189,10 @@ def _said(catalog: Catalog, name: str, unit: str, asked: Ask) -> str | None:
     found = call(catalog, BY_NAME["run_analysis"], body)
     if not isinstance(found, list):
         return "read"
-    refused = {(str(one.code), (one.path or "").rsplit("/", 1)[-1]) for one in found}
-    if refused & {("WITHHELD_UNDER_K", "column"), ("ROW_IDS_NOT_ALLOWED", "column")}:
+    # The whole path: a column in a ``where`` is refused at ``column`` too, and is another one.
+    refused = {(str(one.code), one.path) for one in found}
+    if refused & {
+        (code, f"{ASKED}/column") for code in ("WITHHELD_UNDER_K", "ROW_IDS_NOT_ALLOWED")
+    }:
         return "withheld"
-    return "bounded" if ("WITHHELD_UNDER_K", "each") in refused else None
+    return "bounded" if ("WITHHELD_UNDER_K", f"{ASKED}/each") in refused else None
