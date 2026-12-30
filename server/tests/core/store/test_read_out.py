@@ -6,8 +6,11 @@ edit and was refused before it, ``off`` the other way about, and nothing else is
 releases are those of ``test_naming_links``, a table with a key beside foreign keys that share its
 columns; the edits (``edits``) every kind of edit that moves a column, one draft of two edits
 among them, each taken as it is and undone, so that a mark, a key, a relationship, its coverage
-and its filter are all both made and taken away. The default run draws some pairs of each kind;
-``tests/core/domain`` takes every edit of every release with at most one parent.
+and its filter are all both made and taken away. ``test_what_a_form_needs`` adds what those
+releases don't hold: scope columns, a lookup after a step, longer lines of steps than a clause or
+a path may have, an ordered category and a time offset below more steps than one. The default run
+draws some pairs of each kind; ``tests/core/domain`` takes every edit of every release with at most
+one parent.
 
 Mutants: §5.4's identifier columns read in place of what names a unit; the sides swapped; the
 edited descriptor's table alone; the parents of one side answered for the other; the marks left
@@ -24,7 +27,7 @@ from typing import Any
 import pytest
 from tests.core.catalog.test_disclosure_fields import Kept
 from tests.core.catalog.world import ticking_clock
-from tests.core.engine.read_out import publish, read_out
+from tests.core.engine.read_out import ORDER, line, publish, read_out
 from tests.core.engine.test_naming_links import Links, descriptors, shapes
 
 from aibi.core.catalog.service import Catalog
@@ -69,6 +72,10 @@ def _edits(given: Sequence[Descriptor]) -> Iterator[Edit]:
                         for one in among(at, build.descriptor("column", found.id, items))
                     ],
                 )
+        elif found.kind == "dataset":
+            changed.append(
+                ("row ids", {"disclosure": {"min_cell_count": 2, "allow_row_ids": False}})
+            )
         elif found.kind == "table":
             changed.append(("a key", {"primary_key": None}))
             changed.append(("a withheld table", {"withhold_under_k": True}))
@@ -101,6 +108,7 @@ KINDS = (
     "a cardinality",
     "a coverage",
     "a record filter",
+    "row ids",
 )
 
 
@@ -185,6 +193,58 @@ def test_a_table_without_a_key_is_read_out_only_from_the_units_that_reach_it(ask
         outcomes(asked, both("a key", before, after))
         named.append(disclosure_between(before, after).read_out.off)
     assert named == [["crops.b", "crops.kind"], ["crops.kind"], []]
+
+
+def _put(given: Sequence[Descriptor], *new: Descriptor) -> list[Descriptor]:
+    by_id = {one.id: one for one in new}
+    return [by_id.get(one.id, one) for one in given]
+
+
+Pair = tuple[Sequence[Descriptor], Sequence[Descriptor]]
+
+
+def _needs() -> Iterator[tuple[str, Pair, list[str]]]:
+    """Releases before and after an edit, and the columns that it lets be read out."""
+
+    def keyed(table: int) -> Descriptor:
+        return build.table(f"t{table}", ["k"])
+
+    for name, after in ("a step after", "down"), ("a lookup after", "up"):
+        scoped, _ = line(["down", after], 0)
+        covered = _put(scoped, build.coverage("rel:t1.r0", "all"))
+        yield f"{name} a scoped one, covered", (scoped, covered), ["t2.n", "t2.o"]
+        # With a key the table is a unit, whose own columns are read as they are.
+        yield (
+            f"{name} a scoped one, keyed",
+            (scoped, _put(scoped, keyed(2))),
+            [
+                "t2.n",
+                "t2.o",
+                "t2.s",
+            ],
+        )
+    deep, _ = line(["down"] * 9)
+    yield "nine down", (deep, _put(deep, keyed(1))), ["t2.s", "t8.l", "t9.n", "t9.o"]
+    far, _ = line(["up"] * 17)
+    yield "seventeen up", (far, _put(far, keyed(1))), ["t17.l", "t17.n", "t17.o", "t17.s"]
+    two, _ = line(["down", "down"])
+    plain = _put(two, build.column("t2.o", "category"), build.column("t2.n", "string"))
+    ordered = _put(plain, build.column("t2.o", "category", permissible_values=ORDER))
+    yield "an order", (plain, ordered), ["t2.o"]
+    offset = _put(plain, build.column("t2.n", "time_offset", units="d"))
+    yield "a time offset", (plain, offset), ["t2.n"]
+
+
+NEEDS = [pytest.param(pair, named, id=name) for name, pair, named in _needs()]
+
+
+@pytest.mark.parametrize(("pair", "named"), NEEDS)
+def test_what_a_form_needs(asked: Asked, pair: Pair, named: list[str]) -> None:
+    before, after = pair
+    assert not check_release(before)
+    assert not check_release(after)
+    outcomes(asked, both("a form", before, after))
+    assert disclosure_between(before, after).read_out.on == named
 
 
 def test_an_edit_of_any_kind_names_each_column_that_an_analysis_reads_out_on_one_side_alone(

@@ -159,7 +159,7 @@ const setting = (way: Way, sentence: string | null, name: string, before: string
 const list = (way: Way, sentence: string, label: string, ids: readonly string[]): readonly Said[] => (ids.length === 0 ? [] : [[way, [sentence, ...ids.map((id) => `${label} ${id}`)]]]);
 
 describe.each(["accept", "edit", "publish"] as const)("what %s says of what is hidden before and after it", (write) => {
-  it("over every combination of the members, `read_out` by a Latin square over the other lists: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
+  it("over every combination of the members, `read_out` by a Latin square over the other lists and alone: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
     const met = new Set<string>();
     let combinations = 0;
     let quiet = 0;
@@ -169,29 +169,29 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
           for (const [second, identifiers] of sidesOf("identifiers").entries()) {
             for (const [third, memberships] of sidesOf("memberships").entries()) {
               for (const counting of [[], ["counted 1", "counted 2"]]) {
-                // One of its four for each three of the others, so that each meets each of every other member's.
-                const readOut = sidesOf("read_out")[(first + second + third) % 4];
-                if (readOut === undefined) {
-                  throw new Error("a list has four sides");
+                // One of its four for each three of the others, so that each meets each of every other member's; and all four
+                // where the others are empty, so that it is named alone too.
+                const alone = first + second + third === 0;
+                for (const readOut of sidesOf("read_out").filter((_, fourth) => alone || fourth === (first + second + third) % 4)) {
+                  combinations += 1;
+                  const sides = { withheld, identifiers, memberships, read_out: readOut };
+                  const count = (value: number | null): string => (value === null ? "none" : String(value));
+                  const rows = (value: boolean): string => (value ? "allowed" : "not allowed");
+                  const said: readonly Said[] = [
+                    setting(countWay, countSaid, "min_cell_count", count(before), count(after)),
+                    setting(rowsWay, rowsSaid, "Row ids", rows(allowed), rows(allowedAfter)),
+                    ...MEMBERS.flatMap((member) => (["more", "less"] as const).flatMap((way) => list(way, LISTS[member][way][1], LISTS[member].label, sides[member][LISTS[member][way][0]]))),
+                    ...list("more", COUNTING, "Descriptor:", counting),
+                  ];
+                  const of = (wanted: Way): readonly string[] => said.flatMap(([way, found]) => (way === wanted ? found : []));
+                  const moves = said.some(([way]) => way !== "stays");
+                  quiet += moves ? 0 : 1;
+                  const none = moves && before === null && after === null ? [NO_COUNT] : [];
+                  const expected = moves ? [SIDES[write], ...of("more"), ...of("less"), ...none, ...of("stays"), SERVES[write]] : [SIDES[write], NOTHING, ...of("stays")];
+                  const found = await lines(write, { min_cell_count: { before, after }, allow_row_ids: { before: allowed, after: allowedAfter }, ...sides, counting });
+                  expect(found, JSON.stringify([before, after, allowed, allowedAfter, sides, counting])).toEqual(expected);
+                  found.forEach((line) => met.add(line));
                 }
-                combinations += 1;
-                const sides = { withheld, identifiers, memberships, read_out: readOut };
-                const count = (value: number | null): string => (value === null ? "none" : String(value));
-                const rows = (value: boolean): string => (value ? "allowed" : "not allowed");
-                const said: readonly Said[] = [
-                  setting(countWay, countSaid, "min_cell_count", count(before), count(after)),
-                  setting(rowsWay, rowsSaid, "Row ids", rows(allowed), rows(allowedAfter)),
-                  ...MEMBERS.flatMap((member) => (["more", "less"] as const).flatMap((way) => list(way, LISTS[member][way][1], LISTS[member].label, sides[member][LISTS[member][way][0]]))),
-                  ...list("more", COUNTING, "Descriptor:", counting),
-                ];
-                const of = (wanted: Way): readonly string[] => said.flatMap(([way, found]) => (way === wanted ? found : []));
-                const moves = said.some(([way]) => way !== "stays");
-                quiet += moves ? 0 : 1;
-                const none = moves && before === null && after === null ? [NO_COUNT] : [];
-                const expected = moves ? [SIDES[write], ...of("more"), ...of("less"), ...none, ...of("stays"), SERVES[write]] : [SIDES[write], NOTHING, ...of("stays")];
-                const found = await lines(write, { min_cell_count: { before, after }, allow_row_ids: { before: allowed, after: allowedAfter }, ...sides, counting });
-                expect(found, JSON.stringify([before, after, allowed, allowedAfter, sides, counting])).toEqual(expected);
-                found.forEach((line) => met.add(line));
               }
             }
           }
@@ -201,7 +201,7 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
     // Every sentence of the file is one of the page's.
     expect([...used].sort()).toEqual(Object.keys(HELD).sort());
     // Two counts that stay, two rules of row ids that stay, and nothing named: the rest names or moves something.
-    expect([combinations, quiet]).toEqual([3072, 4]);
+    expect([combinations, quiet]).toEqual([3216, 4]);
     for (const sentence of [SIDES[write], SERVES[write], NOTHING, NO_COUNT, COUNTING, ...countsOf(write).flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ more, less }) => [more[1], less[1]])]) {
       expect(met.has(sentence), sentence).toBe(true);
     }

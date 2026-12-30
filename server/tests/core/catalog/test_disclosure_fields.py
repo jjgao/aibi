@@ -1144,19 +1144,25 @@ def test_the_memberships_named_are_those_that_the_analyses_withhold_and_serve(
     met: set[tuple[bool, bool]] = set()
     for pair in pairs:
         for found, before, after in ways(pair):
-            sides = [each.refused.get(MEMBERSHIPS) for each in (before, after)]
+            refused = [each.refused.get(MEMBERSHIPS) for each in (before, after)]
             if None in (found.min_cell_count.before, found.min_cell_count.after):
                 continue
-            if not set(sides) <= {None, "WITHHELD_UNDER_K"}:
+            if not set(refused) <= {None, "WITHHELD_UNDER_K"}:
                 # The trees are no unit, or no path leads to their harvests.
                 assert LINK in found.counting or named(found) & {"trees", "harvests"}
                 continue
-            was, now = (side is not None for side in sides)
+            was, now = (one is not None for one in refused)
             met.add((was, now))
-            grades = "harvests.grade"
-            refused = LINK in found.memberships.on or grades in found.read_out.off
-            given = LINK in found.memberships.off or grades in found.read_out.on
-            assert (refused, given) == (now and not was, was and not now), pair.case.name
+            moved = (now and not was, was and not now)
+            sides = found.memberships
+            if pair.case.name == "a mark in a key":
+                # The step is open on both sides: it is the column that is read, or is not (D485).
+                assert LINK not in {*sides.on, *sides.off}
+                grades = "harvests.grade"
+                assert (grades in found.read_out.off, grades in found.read_out.on) == moved
+                assert True in moved
+                continue
+            assert (LINK in sides.on, LINK in sides.off) == moved, pair.case.name
     assert met >= {(False, False), (True, False), (False, True)}
 
 

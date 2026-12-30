@@ -231,9 +231,9 @@ export const SAID = {
   "memberships-on":
     "Under a smallest count, how units spread over the categories of these relationships' rows may be refused after, and not before. Fewer answers may show it; this does not hide it from every answer:",
   "read-out-on":
-    "Under a smallest count, how units spread over the values of these columns may be refused before, and not after. It may be shown for each one:",
+    "Under a smallest count, how units spread over the values of these columns, in a distribution or a comparison, may be refused before, and not after. It may be shown for each one:",
   "read-out-off":
-    "Under a smallest count, how units spread over the values of these columns may be refused after, and not before. Fewer answers may show it; this does not hide it from every answer:",
+    "Under a smallest count, how units spread over the values of these columns, in a distribution or a comparison, may be refused after, and not before. Fewer answers may show it; this does not hide it from every answer:",
   "counted-otherwise":
     "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown. Each is named whatever its rows hold: this does not say that one is shown:",
   "confirms-field": "its value stays, and is recorded as stated by whoever confirms it",

@@ -1,7 +1,8 @@
 """The columns whose values the analyses read out of a published release under a smallest count
 (SPEC D485), found by asking ``run_analysis`` for each: every column, for every table as the unit,
 over a shortest path there, in the forms of §9.2 that give a value: as it is where each
-unit has one, and else by ``each`` and by ``max``. (``min`` and ``mean`` are refused where ``max``
+unit has one, and else by ``each`` and by ``max``, with a ``where`` on the scope columns of the
+last step's coverage where it has them. (``min`` and ``mean`` are refused where ``max``
 is of the numbers here, and ``count: "rows"`` under every smallest count, D379.) It reads no rule
 of the resolver's: a column is read out where some form of it is answered.
 
@@ -24,11 +25,58 @@ from aibi.core.store.build import Layout
 from aibi.core.store.sources import TextSource
 from aibi.core.store.store import Store
 
-FIRST = {"integer": "0", "date": "2024-01-01", "boolean": "true"}
+FIRST = {"integer": "0", "time_offset": "0", "date": "2024-01-01", "boolean": "true"}
 """A table's one row, by datatype: a value that every list of ``test_naming_links`` has."""
 Ask = dict[str, Any]
 EACH: Ask = {"each": "category"}
 FORMS: Sequence[Ask] = ({}, EACH, {"aggregate": "max"})
+SYNTAX = {"format": "delimited", "delimiter": ";"}
+ORDER = {"values": [{"value": "v0"}, {"value": "v1"}], "ordered": True}
+
+
+def line(ways: Sequence[str], scoped: int | None = None) -> tuple[list[Descriptor], list[Ask]]:
+    """Tables ``t0``, ``t1`` and so on, each joined to the next by a step ``up`` or ``down``, and
+    the path along them: ``t0`` alone has a key. The coverage of the step at ``scoped`` has a scope
+    column."""
+    made: list[Descriptor] = [build.dataset()]
+    path: list[Ask] = []
+    for n in range(len(ways) + 1):
+        made += [
+            build.table(f"t{n}", None if n else ["k"]),
+            build.column(f"t{n}.k", "string"),
+            build.column(f"t{n}.p", "string"),
+            build.column(f"t{n}.s", "category"),
+            build.column(f"t{n}.n", "integer"),
+            build.column(f"t{n}.o", "category", permissible_values=ORDER),
+            build.column(f"t{n}.l", "list<category>", list_syntax=SYNTAX),
+        ]
+    for n, way in enumerate(ways):
+        child, parent = (n + 1, n) if way == "down" else (n, n + 1)
+        made.append(build.relationship(f"t{child}", ["p"], f"t{parent}", ["k"], role=f"r{n}"))
+        path.append({"rel": f"rel:t{child}.r{n}", "dir": way})
+        if n == scoped:
+            listed = {"table": "asked", "parent_columns": {"p": "k"}, "scope_columns": {"s": "s"}}
+            made += [
+                build.table("asked", ["p", "s"], role="coverage"),
+                build.column("asked.p", "string"),
+                build.column("asked.s", "category"),
+                build.coverage(path[-1]["rel"], listed),
+            ]
+    return made, path
+
+
+def scope_of(descriptors: Sequence[Descriptor], link: str) -> list[Ask]:
+    """The conditions that list a value of each scope column of a relationship's coverage: none
+    where it has no scope columns."""
+    for found in descriptors:
+        if found.kind == "coverage" and found.fields.relationship == link:
+            columns = getattr(found.fields.parents, "scope_columns", None) or {}
+            child = link.removeprefix("rel:").split(".")[0]
+            return [
+                {"kind": "value", "column": f"{child}.{name}", "values": ["v0"]}
+                for name in columns.values()
+            ]
+    return []
 
 
 def publish(store: Store, name: str, descriptors: Sequence[Descriptor]) -> None:
@@ -40,9 +88,8 @@ def publish(store: Store, name: str, descriptors: Sequence[Descriptor]) -> None:
             columns.setdefault(found.id.split(".")[0], []).append(found)
         if found.kind == "table":
             source = {"kind": "file", "name": found.id, "original_name": "t.csv", "parse": PARSE}
-            more: dict[str, Any] = (
-                {"withhold_under_k": True} if found.fields.withhold_under_k else {}
-            )
+            more: dict[str, Any] = {"role": found.fields.role}
+            more |= {"withhold_under_k": True} if found.fields.withhold_under_k else {}
             found = build.table(found.id, found.fields.primary_key, source=source, **more)
         made.append(found)
     texts: dict[str, TextSource] = {}
@@ -86,6 +133,11 @@ def read_out(catalog: Catalog, name: str, descriptors: Sequence[Descriptor]) -> 
             for column, form in itertools.product(columns.get(table, ()), FORMS):
                 if column.id not in read and _gives(column, path, form):
                     asked = {"column": column.id, **({"via": path} if path else {}), **form}
+                    if "aggregate" in form and path and path[-1]["dir"] == "down":
+                        where = scope_of(descriptors, path[-1]["rel"])
+                        asked |= {"where": where} if where else {}
+                    if form != EACH and column.fields.datatype in ("integer", "time_offset"):
+                        asked["bins"] = [0, 1]
                     read |= {column.id} if _answered(catalog, name, unit, asked) else set()
     return read
 

@@ -2776,9 +2776,9 @@ export interface components {
         /**
          * ReadOutChange
          * @description The columns of one side alone over whose values an analysis may show how units spread under a
-         *     smallest count, by id: those that name no unit, in a table that a unit reaches (§8.4, D484,
-         *     D485). A column is here whichever descriptor makes the difference: a key, a relationship, a
-         *     coverage, or ``identifier`` of another column of its key.
+         *     smallest count, by id: those that name no unit and of which some form runs for a unit (§8.4,
+         *     D484, D485). A column is here whichever descriptor makes the difference: a key, a relationship,
+         *     a coverage, ``allow_row_ids``, or ``identifier`` of another column of its key.
          */
         readonly ReadOutChange: {
             /** Off */

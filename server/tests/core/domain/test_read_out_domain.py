@@ -12,7 +12,7 @@ pytestmark = pytest.mark.domain
 __all__ = ["asked"]
 
 SHAPES = 46
-EDITS = 1048
+EDITS = 1094
 
 
 def test_every_edit_names_the_columns_that_it_lets_be_read_out_or_keeps(asked: Asked) -> None:

@@ -840,10 +840,10 @@ REST = {
     "relationships' rows …. …:",
     "memberships-on": "Under a smallest count, how units spread over the categories of these "
     "relationships' rows …, …. …; …:",
-    "read-out-on": "Under a smallest count, how units spread over the values of these columns …. "
-    "…:",
-    "read-out-off": "Under a smallest count, how units spread over the values of these columns …, "
-    "…. …; …:",
+    "read-out-on": "Under a smallest count, how units spread over the values of these columns, in "
+    "a distribution or a comparison, …. …:",
+    "read-out-off": "Under a smallest count, how units spread over the values of these columns, "
+    "in a distribution or a comparison, …, …. …; …:",
     "counted-otherwise": "…, so …. Each is named whatever its rows hold: …:",
     "hides-same": "…, and ….",
 }
