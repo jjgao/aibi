@@ -81,6 +81,19 @@ class State:
         found |= {"loans.loan_id"} if self.keyed else set()
         return found | ({"loans.book_id"} if self.related else set())
 
+    @property
+    def read_out(self) -> set[str]:
+        """By hand: the numbers, the list and the category, where some table that is the unit gives
+        them. A member's loans are of any number of books' genres, two steps away (D383)."""
+        units = {"members", "books", *(["loans"] if self.keyed else [])} - self.withheld
+        found: set[str] = set()
+        if units & {"members", "loans"} or (self.related and units):
+            found |= {"members.age", "members.age_months", "members.interests"}
+            found |= {"loans.days", "loans.overdue"} | (set() if self.keyed else {"loans.loan_id"})
+        if not self.text and ("books" in units or (self.related and "loans" in units)):
+            found.add("books.genre")
+        return found
+
 
 SETTINGS = [(None, True), *itertools.product((2, 5), (True, False))]
 FLAGS = [frozenset(some) for n in range(4) for some in itertools.combinations(TABLES, n)]
@@ -228,6 +241,10 @@ def said(was: State, now: State) -> Json:
         },
         # The loans' key is a free one, and without it nothing bounds them (D383).
         "memberships": {"on": [], "off": []},
+        "read_out": {
+            "on": sorted(now.read_out - was.read_out),
+            "off": sorted(was.read_out - now.read_out),
+        },
         "counting": sorted(
             name for name, held in was.counted().items() if held != now.counted()[name]
         ),

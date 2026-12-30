@@ -37,6 +37,7 @@ from aibi.core.schema.operator import (
     DraftValue,
     IdentifiersChange,
     MembershipsChange,
+    ReadOutChange,
     RowIdsChange,
     WithheldChange,
 )
@@ -542,6 +543,7 @@ A_DISCLOSURE = DisclosureChange(
     withheld=WithheldChange(on=["sites"], off=["visits"]),
     identifiers=IdentifiersChange(on=["sites.name"], off=["visits.site_id"]),
     memberships=MembershipsChange(on=["rel:visits.site_id"], off=["rel:visits.of"]),
+    read_out=ReadOutChange(on=["sites.kind"], off=["visits.kind"]),
     counting=["sites.name"],
 )
 A_PAGE = DraftChanges(
@@ -607,6 +609,7 @@ OTHERWISE: dict[tuple[type[BaseModel], str], list[Any]] = {
     (DisclosureChange, "memberships"): [
         MembershipsChange(on=["rel:visits.of"], off=["rel:visits.site_id"])
     ],
+    (DisclosureChange, "read_out"): [ReadOutChange(on=["visits.kind"], off=["sites.kind"])],
     (DisclosureChange, "counting"): [[], ["sites.b"], ["sites.b", "sites.name"]],
     (CellCountChange, "before"): [None, 2, 3],
     (CellCountChange, "after"): [None, 5, 3],
@@ -618,6 +621,8 @@ OTHERWISE: dict[tuple[type[BaseModel], str], list[Any]] = {
     (IdentifiersChange, "off"): [[], ["visits.b"], ["visits.b", "visits.site_id"]],
     (MembershipsChange, "on"): [[], ["rel:visits.b"], ["rel:visits.b", "rel:visits.site_id"]],
     (MembershipsChange, "off"): [[], ["rel:visits.b"], ["rel:visits.b", "rel:visits.of"]],
+    (ReadOutChange, "on"): [[], ["sites.b"], ["sites.b", "sites.kind"]],
+    (ReadOutChange, "off"): [[], ["visits.b"], ["visits.b", "visits.kind"]],
 }
 """Other values of every member of the answer's models. ``DraftChanges.next`` is not among them:
 the CLI follows it, and prints every page (``test_the_cli_prints_every_page_as_one_listing``)."""
@@ -654,6 +659,7 @@ def test_every_member_of_the_answer_changes_the_text_when_it_changes() -> None:
         *(DraftAccepted, DisclosureChange, CellCountChange, RowIdsChange, WithheldChange),
         IdentifiersChange,
         MembershipsChange,
+        ReadOutChange,
     }
     written = cli._changes([A_PAGE])  # pyright: ignore[reportPrivateUsage]
     met: set[tuple[str, str]] = set()
@@ -669,12 +675,13 @@ def disclosures() -> Iterator[DisclosureChange]:
     def sides(on: str, off: str) -> list[tuple[list[str], list[str]]]:
         return list(itertools.product(([], [on]), ([], [off])))
 
-    for k, rows, tables, columns, steps, counting in itertools.product(
+    for k, rows, tables, columns, steps, read, counting in itertools.product(
         itertools.product((None, 2, 5), repeat=2),
         itertools.product((True, False), repeat=2),
         sides("sites", "visits"),
         sides("sites.name", "visits.name"),
         sides("rel:visits.of", "rel:visits.site_id"),
+        sides("sites.kind", "visits.kind"),
         ([], ["sites.name"]),
     ):
         yield DisclosureChange(
@@ -683,14 +690,15 @@ def disclosures() -> Iterator[DisclosureChange]:
             withheld=WithheldChange(on=tables[0], off=tables[1]),
             identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
             memberships=MembershipsChange(on=steps[0], off=steps[1]),
+            read_out=ReadOutChange(on=read[0], off=read[1]),
             counting=counting,
         )
 
 
 ORDER = (
     *("count-moves", "count-off", "count-on", "row-ids-on"),
-    *("withheld-off", "identifiers-off", "memberships-off", "counted-otherwise"),
-    *("row-ids-off", "withheld-on", "identifiers-on", "memberships-on"),
+    *("withheld-off", "identifiers-off", "memberships-off", "read-out-on", "counted-otherwise"),
+    *("row-ids-off", "withheld-on", "identifiers-on", "memberships-on", "read-out-off"),
     *("count-none", "hides-same"),
 )
 """The page's order (D467): what may show more, what may show less, and what is so of neither."""
@@ -713,9 +721,9 @@ def printed(change: DisclosureChange) -> list[str]:
         )
     ]
     ids: dict[str, list[str]] = {"counted-otherwise": change.counting}
-    for name in ("withheld", "identifiers", "memberships"):
-        sides = getattr(change, name)
-        ids |= {f"{name}-on": sides.on, f"{name}-off": sides.off}
+    for name in ("withheld", "identifiers", "memberships", "read_out"):
+        sides, word = getattr(change, name), name.replace("_", "-")
+        ids |= {f"{word}-on": sides.on, f"{word}-off": sides.off}
     told = {*said_of(change)}
     assert told <= {*ORDER}
     lines = settings + [
@@ -731,7 +739,7 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
     sentences that ``test_disclosure_words.py`` holds."""
     every = list(disclosures())
     texts = {"\n".join(cli._disclosure(each)) for each in every}  # pyright: ignore[reportPrivateUsage]
-    assert len(texts) == len(every) == 9 * 4 * 4 * 4 * 4 * 2
+    assert len(texts) == len(every) == 9 * 4 * 4 * 4 * 4 * 4 * 2
     for each in every:
         lines = cli._disclosure(each)  # pyright: ignore[reportPrivateUsage]
         page = A_PAGE.model_copy(update={"disclosure": each})

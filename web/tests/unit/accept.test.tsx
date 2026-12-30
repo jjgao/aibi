@@ -154,7 +154,7 @@ const FULL = previewOf({
   statistics: ["tab:plots"],
   report_may_change: true,
   other_may_change: true,
-  disclosure: { min_cell_count: { before: 5, after: 5 }, allow_row_ids: { before: true, after: true }, withheld: { on: ["fruits"], off: ["trees"] }, identifiers: { on: [], off: [] }, memberships: { on: [], off: [] }, counting: ["trees.height"] },
+  disclosure: { min_cell_count: { before: 5, after: 5 }, allow_row_ids: { before: true, after: true }, withheld: { on: ["fruits"], off: ["trees"] }, identifiers: { on: [], off: [] }, memberships: { on: [], off: [] }, read_out: { on: [], off: [] }, counting: ["trees.height"] },
   no_longer_accepted: [7],
   accepted_again: [8],
 });

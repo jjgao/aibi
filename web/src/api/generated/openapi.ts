@@ -1475,6 +1475,7 @@ export interface components {
             readonly identifiers: components["schemas"]["IdentifiersChange"];
             readonly memberships: components["schemas"]["MembershipsChange"];
             readonly min_cell_count: components["schemas"]["CellCountChange"];
+            readonly read_out: components["schemas"]["ReadOutChange"];
             readonly withheld: components["schemas"]["WithheldChange"];
         };
         /**
@@ -2772,6 +2773,19 @@ export interface components {
             readonly lt?: (string | number) | components["schemas"]["ParameterReference"];
             readonly lte?: (string | number) | components["schemas"]["ParameterReference"];
         } & unknown;
+        /**
+         * ReadOutChange
+         * @description The columns of one side alone over whose values an analysis may show how units spread under a
+         *     smallest count, by id: those that name no unit, in a table that a unit reaches (§8.4, D484,
+         *     D485). A column is here whichever descriptor makes the difference: a key, a relationship, a
+         *     coverage, or ``identifier`` of another column of its key.
+         */
+        readonly ReadOutChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
+        };
         /** Readback */
         readonly Readback: {
             /** Cohorts */

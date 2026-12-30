@@ -1192,6 +1192,11 @@ _DISCLOSED = {
     "memberships-on": "Under a smallest count, how units spread over the categories of these "
     "relationships' rows may be refused after, and not before. Fewer answers may show it; this "
     "does not hide it from every answer:",
+    "read-out-on": "Under a smallest count, how units spread over the values of these columns may "
+    "be refused before, and not after. It may be shown for each one:",
+    "read-out-off": "Under a smallest count, how units spread over the values of these columns "
+    "may be refused after, and not before. Fewer answers may show it; this does not hide it from "
+    "every answer:",
     "counted-otherwise": "These may be counted otherwise after, so a count, a bin or a category "
     "that is hidden before may be shown. Each is named whatever its rows hold: this does not "
     "say that one is shown:",
@@ -1249,12 +1254,14 @@ def _disclosure(found: DisclosureChange) -> list[str]:
     named("withheld-off", found.withheld.off)
     named("identifiers-off", found.identifiers.off)
     named("memberships-off", found.memberships.off)
+    named("read-out-on", found.read_out.on)
     named("counted-otherwise", found.counting)
     if rows.before and not rows.after:
         said.append(f"  {_DISCLOSED['row-ids-off']}")
     named("withheld-on", found.withheld.on)
     named("identifiers-on", found.identifiers.on)
     named("memberships-on", found.memberships.on)
+    named("read-out-off", found.read_out.off)
     if not said:
         return [*lines, f"  {_DISCLOSED['hides-same']}"]
     if k.before is None and k.after is None:

@@ -27,10 +27,11 @@ difference no reader sees (a missing code no cell holds) sets one too.
 **Disclosure** (``disclosure_between``, D468) is told by itself, since the flags are about what is
 stored and a setting changes what is served of it: the dataset's ``min_cell_count`` and
 ``allow_row_ids`` on both sides, and the tables that declare ``withhold_under_k``, the identifier
-columns and the relationships whose memberships are withheld (D383) of one side alone. It is one
-function over two sets of descriptors, which reads each by the function that the catalogue, the
-statistics or the analyses read it by. A listing gives it of the base against the draft, and a
-preview of the draft against what the accept, or the edits, make of it.
+columns, the relationships whose memberships are withheld (D383) and the columns whose values may be
+read out (D485) of one side alone. It is one function over two sets of descriptors, which reads each
+by the function that the catalogue, the statistics or the analyses read it by. A listing gives it of
+the base against the draft, and a preview of the draft against what the accept, or the edits, make
+of it.
 
 Under a count that stays, much else can bring back what was hidden: a declared range gives a
 histogram its bins, a declared value leaves the pool of the others, a missing code or a key moves a
@@ -118,7 +119,7 @@ from typing import Literal, cast
 from pydantic import JsonValue
 
 from aibi.core.engine.data import Release, dataset_disclosure, withheld_tables
-from aibi.core.engine.resolve import bounded_steps
+from aibi.core.engine.resolve import bounded_steps, read_out_columns
 from aibi.core.schema.curation import Accept, DraftEdit, Edit, ReleaseKind
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
@@ -142,6 +143,7 @@ from aibi.core.schema.operator import (
     EditsPreview,
     IdentifiersChange,
     MembershipsChange,
+    ReadOutChange,
     RowIdsChange,
     WithheldChange,
 )
@@ -458,13 +460,16 @@ def disclosure_between(
         withheld_tables(after, under_k=True),
     )
     columns = _on_off(_identifiers(before), _identifiers(after))
-    steps = _on_off(_bounded(before), _bounded(after))
+    old, new = _described(before), _described(after)
+    steps = _on_off(bounded_steps(old), bounded_steps(new))
+    read = _on_off(read_out_columns(old), read_out_columns(new))
     return DisclosureChange(
         min_cell_count=CellCountChange(before=was.min_cell_count, after=now.min_cell_count),
         allow_row_ids=RowIdsChange(before=was.allow_row_ids, after=now.allow_row_ids),
         withheld=WithheldChange(on=tables[0], off=tables[1]),
         identifiers=IdentifiersChange(on=columns[0], off=columns[1]),
         memberships=MembershipsChange(on=steps[0], off=steps[1]),
+        read_out=ReadOutChange(on=read[0], off=read[1]),
         counting=_counted_otherwise(before, after),
     )
 
@@ -481,13 +486,11 @@ def _accounted(found: DisclosureChange, tables: Iterable[str]) -> DisclosureChan
     return found.model_copy(update={"counting": sorted({*found.counting, *more})})
 
 
-def _bounded(descriptors: Sequence[Descriptor]) -> Set[str]:
-    """The relationships over which memberships are withheld under any *k*, by what the analyses
-    ask (``resolve.bounded_steps``, which is ``open_path`` of each): it reads descriptors alone, so
-    the release has no table."""
-    return bounded_steps(
-        Release(dataset="", manifest="", descriptors=tuple(descriptors), tables={})
-    )
+def _described(descriptors: Sequence[Descriptor]) -> Release:
+    """A release of descriptors alone, of which the analyses' own rules are asked: over which
+    relationships memberships are withheld under any *k* (``resolve.bounded_steps``, which is
+    ``open_path`` of each) and which columns' values may be read out (``read_out_columns``)."""
+    return Release(dataset="", manifest="", descriptors=tuple(descriptors), tables={})
 
 
 def _counted_otherwise(before: Sequence[Descriptor], after: Sequence[Descriptor]) -> list[str]:

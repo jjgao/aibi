@@ -76,7 +76,7 @@ const FULL = previewOf({
   statistics: ["tab:plots"],
   report_may_change: true,
   other_may_change: true,
-  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["trees"], off: ["plots"] }, identifiers: { on: ["trees.a"], off: ["trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, counting: ["plots.c"] },
+  disclosure: { min_cell_count: { before: 5, after: 2 }, allow_row_ids: { before: false, after: true }, withheld: { on: ["trees"], off: ["plots"] }, identifiers: { on: ["trees.a"], off: ["trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, read_out: { on: ["trees.c"], off: ["trees.d"] }, counting: ["plots.c"] },
   no_longer_accepted: [7],
   accepted_again: [8],
 });
@@ -192,10 +192,12 @@ describe("what an accept shows", () => {
           ["effect", "<withheld-off>"], ["table", "plots"],
           ["effect", "<identifiers-off>"], ["column", "trees.b"],
           ["effect", "<memberships-off>"], ["relationship", "rel:trees.b"],
+          ["effect", "<read-out-on>"], ["column", "trees.c"],
           ["effect", "<counted-otherwise>"], ["descriptor", "plots.c"],
           ["effect", "<withheld-on>"], ["table", "trees"],
           ["effect", "<identifiers-on>"], ["column", "trees.a"],
           ["effect", "<memberships-on>"], ["relationship", "rel:trees.a"],
+          ["effect", "<read-out-off>"], ["column", "trees.d"],
           ["effect", "<accept-serves>"],
         ],
       ],
@@ -337,6 +339,7 @@ describe("what an accept shows", () => {
           withheld: { on: texts(), off: texts() },
           identifiers: { on: texts(), off: texts() },
           memberships: { on: texts(), off: texts() },
+          read_out: { on: texts(), off: texts() },
           counting: texts(),
         },
         no_longer_accepted: numbers(),
@@ -349,7 +352,7 @@ describe("what an accept shows", () => {
 });
 
 /** The lists of ids that a preview's `disclosure` has, each by its path there, and one with what is given for each. */
-const ID_LISTS: readonly string[] = ["withheld.on", "withheld.off", "identifiers.on", "identifiers.off", "memberships.on", "memberships.off", "counting"];
+const ID_LISTS: readonly string[] = ["withheld.on", "withheld.off", "identifiers.on", "identifiers.off", "memberships.on", "memberships.off", "read_out.on", "read_out.off", "counting"];
 const hidden = (ids: (name: string) => readonly unknown[]): unknown => ID_LISTS.reduce<unknown>((made, name) => put(made, name.split("."), { to: ids(name) }), disclosureOf());
 
 describe("the bounds of one accept", () => {
@@ -364,7 +367,7 @@ describe("the bounds of one accept", () => {
       ...Object.fromEntries(ID_LISTS.map((name) => [name, () => "t"])),
     };
     const names = Object.keys(lists);
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(14);
     // As many in each list, and what is left over in the first: the bound itself.
     const each = Math.floor(CHANGES_MAX / names.length);
     const body = (extra: string | null): Json => {

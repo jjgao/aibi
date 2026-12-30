@@ -799,6 +799,20 @@ class MembershipsChange(Output):
     there may be shown."""
 
 
+class ReadOutChange(Output):
+    """The columns of one side alone over whose values an analysis may show how units spread under a
+    smallest count, by id: those that name no unit, in a table that a unit reaches (§8.4, D484,
+    D485). A column is here whichever descriptor makes the difference: a key, a relationship, a
+    coverage, or ``identifier`` of another column of its key."""
+
+    on: list[ColumnRef]
+    """Those of after alone, a column that is new among them: what is refused of one before may be
+    shown."""
+    off: list[ColumnRef]
+    """Those of before alone, one that is gone among them. Fewer answers may show their values; it
+    does not hide them from every answer."""
+
+
 class DisclosureChange(Output):
     """What one set of descriptors declares of disclosure and what another does (D468), each side's
     settings written out whether or not they differ. It is what the dataset declares: the
@@ -813,6 +827,9 @@ class DisclosureChange(Output):
     identifiers: IdentifiersChange
     memberships: MembershipsChange
     """Whether or not a ``min_cell_count`` is declared, as ``withheld``."""
+    read_out: ReadOutChange
+    """Whether or not a ``min_cell_count`` is declared, as ``withheld``. Here ``on`` is what may be
+    shown, where ``on`` of the members above is what may not."""
     counting: list[DescriptorId]
     """The descriptors that may be counted otherwise, by id: those of one side alone, and those of
     which any member differs but the ones that only describe (a label, a definition, a citation) and
@@ -1141,6 +1158,7 @@ __all__ = [
     "ProposersRan",
     "PruneRequest",
     "Pruned",
+    "ReadOutChange",
     "Refusals",
     "ReimportRequest",
     "RejectProposals",

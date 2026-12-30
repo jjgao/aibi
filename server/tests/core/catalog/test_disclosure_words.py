@@ -291,6 +291,9 @@ def naming(on: bool = True) -> Json:
 
 ONE_A_TREE = set_("harvests", "primary_key", ["tree_id"])
 """With it a tree has one harvest at most, which bounds the memberships (D383)."""
+GRADE_IN_KEY = set_("harvests", "primary_key", ["harvest_id", "grade"])
+HARVESTS_NAMED = set_("harvests.harvest_id", "identifier", True)
+"""With it any number of harvests can have one grade, whatever the key holds (D484)."""
 MANY_A_TREE = set_("harvests", "primary_key", ["harvest_id"])
 THREE = set_("trees.variety", "permissible_values", values("apple", "pear", "plum"))
 ASSUMED = set_("trees.variety", "assumed", {"value": "plum", "tokens": ["quince"]})
@@ -323,6 +326,7 @@ SETTINGS = [
     Setting("an identifier, no count", (), naming()),
     Setting("an identifier under a floor", (), naming(), floor=2),
     Setting("no identifier", (declared(3), naming()), naming(False)),
+    Setting("a mark in a key", (declared(3), GRADE_IN_KEY), HARVESTS_NAMED),
     Setting("bounded", (declared(3),), ONE_A_TREE),
     Setting("bounded no longer", (declared(3), ONE_A_TREE), MANY_A_TREE),
     Setting("a range", (declared(3),), set_("trees.height", "range", {"min": 0, "max": 20})),
@@ -522,8 +526,8 @@ def said(told: DisclosureChange, write: Write = "accept") -> list[str]:
     its = "publish-" if write == "publish" else ""
     k, rows = told.min_cell_count, told.allow_row_ids
     words = [
-        f"{what}-{side}"
-        for what in ("withheld", "identifiers", "memberships")
+        f"{what.replace('_', '-')}-{side}"
+        for what in ("withheld", "identifiers", "memberships", "read_out")
         for side in ("on", "off")
         if getattr(getattr(told, what), side)
     ]
@@ -703,6 +707,18 @@ CLAIMS: dict[str, dict[str, Sequence[Check]]] = {
         "Fewer answers may show it": [loses(MEMBERSHIPS)],
         "this does not hide it from every answer": [still(MEMBERSHIPS, "trees of grade a")],
     },
+    "read-out-on": {
+        "It may be shown for each one": [
+            at("a mark in a key", shows(MEMBERSHIPS)),
+            at("no identifier", shows("varieties")),
+            at("no identifier", shows("sorts")),
+        ],
+    },
+    "read-out-off": {
+        "may be refused after": [loses("varieties"), loses("sorts")],
+        "Fewer answers may show it": [loses("varieties")],
+        "this does not hide it from every answer": [still("varieties", "apples", "of a sort")],
+    },
     "counted-otherwise": {
         "a count, a bin or a category that is hidden before may be shown": [
             shows("plums"),
@@ -784,6 +800,8 @@ ALLOWED: dict[str, dict[str, str]] = {
     "identifiers-on": {"and not before": "a setting"},
     "memberships-off": {"may be refused before, and not after": "of the rule that binds them"},
     "memberships-on": {"and not before": "of the rule that binds them"},
+    "read-out-on": {"may be refused before, and not after": "of the rule that binds them"},
+    "read-out-off": {"and not before": "of the rule that binds them"},
     "counted-otherwise": {"These may be counted otherwise after": "why the claim is so"},
     "hides-same": {
         "Neither setting changes": "a setting",
@@ -822,6 +840,10 @@ REST = {
     "relationships' rows …. …:",
     "memberships-on": "Under a smallest count, how units spread over the categories of these "
     "relationships' rows …, …. …; …:",
+    "read-out-on": "Under a smallest count, how units spread over the values of these columns …. "
+    "…:",
+    "read-out-off": "Under a smallest count, how units spread over the values of these columns …, "
+    "…. …; …:",
     "counted-otherwise": "…, so …. Each is named whatever its rows hold: …:",
     "hides-same": "…, and ….",
 }
