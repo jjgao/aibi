@@ -98,7 +98,7 @@ from aibi.core.schema.loading import load_descriptor
 from aibi.core.schema.output import TextSegment, text
 from aibi.core.schema.refusals import Refusal, RefusalCode, finish_refusals
 from aibi.core.schema.release import check_release
-from aibi.core.store.curated import followed, hides, set_in
+from aibi.core.store.curated import followed, hides, recalled, set_in
 from aibi.core.store.edits import curated_pointers, remove_field
 from aibi.core.store.tombstones import Tombstone, ordered
 
@@ -460,11 +460,14 @@ class _Carrying:
         said = entry is not None and entry["status"] == "asserted" and _operators(kind, written)
         if said and (inferred is None or hides(kind, written)):
             assert entry is not None
-            now = {**entry, **({} if inferred is None else {"inferred": inferred[0]})}
-            kept = value if inferred is None else followed(written, value, inference, inferred[0])
+            now, kept, mine = dict(entry), value, False
+            if inferred is not None:
+                kept = followed(written, value, inference, inferred[0])
+                now["inferred"] = recalled(written, value, inference, inferred[0])
+                mine = not _same(now["inferred"], inferred[0])
             if inferred is None or not _same(kept, proposal):
                 self.changes[(identifier, written)] = "kept"
-            elif not _same(kept, value):
+            elif not _same(kept, value) and not mine:
                 self.changes[(identifier, written)] = "proposed"
                 return ("new", proposal, cast(JsonValue, proposed))
             return ("base", kept, cast(JsonValue, now))

@@ -170,7 +170,8 @@ def test_a_claim_of_what_is_covered_ends_with_the_inference_it_was_set_over(
         theirs = said(lifecycle.store, fresh, descriptor, pointer)
         gone = descriptor == COV and not claims.get("covers", True)
         # A removal of what the importer says no more has nothing to end.
-        changed = gone or (theirs != inferred and not (theirs is None and left is None))
+        # What it says now as the operator does ends nothing either.
+        changed = gone or (theirs != inferred and theirs != left)
         case = f"{name}, {what}"
         assert set(ended) == ({descriptor} if changed else set()), (case, ended)
         assert said(lifecycle.store, dataset, descriptor, pointer) == (

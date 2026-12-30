@@ -977,11 +977,12 @@ def test_a_changed_value_of_the_importer_s_field_publishes_with_a_note(
     assert found[pointer.rsplit("/", 1)[1]] == value
 
 
-def test_the_importer_s_entry_replaces_an_operator_s_of_the_absent_values(
+def test_what_an_operator_confirmed_of_the_absent_values_stays_theirs(
     lifecycle: Lifecycle, grid: Grid, store: Store
 ) -> None:
-    """An operator may confirm the column's ``absent`` (the importer's field, D401); a re-import
-    gives the importer's entry back (D239), and the next one of the same bytes is ``NO_CHANGE``."""
+    """An operator may confirm the column's ``absent`` (the importer's field, D401): it stays
+    theirs over a re-import of the same value (D482), which is ``NO_CHANGE``, so that another value
+    is asked for whatever came in between."""
     path = _orchard(grid)
     lifecycle.import_(path, registry=grid.registry, pack="grid")
     opened = open_session(store, "d", ADA)
@@ -992,18 +993,8 @@ def test_the_importer_s_entry_replaces_an_operator_s_of_the_absent_values(
     publish(store, "d", opened.handle, draft, ADA)
     confirmed = _entry_of(store, draft, "yields.grade", "/fields/absent")
     assert confirmed.by == ADA
-    published = lifecycle.reimport(
-        path, registry=grid.with_change(_stamped(LATER)), pack="grid", at=LATER
-    )
-    entry = _entry_of(store, published.manifest, "yields.grade", "/fields/absent")
-    assert (entry.by, entry.status, entry.at) == ("importer:grid@1.0.0", "imported", LATER)
     with pytest.raises(ImportRefused) as refused:
-        lifecycle.reimport(
-            path,
-            registry=grid.with_change(_stamped("2026-03-01T00:00:00Z")),
-            pack="grid",
-            at="2026-03-01T00:00:00Z",
-        )
+        lifecycle.reimport(path, registry=grid.with_change(_stamped(LATER)), pack="grid", at=LATER)
     assert [r.code for r in refused.value.refusals] == ["NO_CHANGE"]
 
 

@@ -207,7 +207,7 @@ def test_a_table_that_is_gone_takes_what_names_it_with_it(
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(without)
     assert codes(refused) == [("CURATION_MOVED", "/descriptors/copies")]
-    published = lifecycle.reimport(without, gives_up=GivesUp(settings=["copies"]))
+    published = lifecycle.reimport(without, gives_up=GivesUp(settings={"copies": ["all"]}))
     found = descriptors(store, published.manifest)
     assert not [identifier for identifier in found if "copies" in identifier]
     assert "ep:copied" not in found
@@ -335,7 +335,7 @@ def test_a_derived_column_whose_input_is_gone_goes_with_it(
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(variant)
     assert codes(refused) == [("CURATION_MOVED", "/descriptors/members.age")]
-    published = lifecycle.reimport(variant, gives_up=GivesUp(settings=["members.age"]))
+    published = lifecycle.reimport(variant, gives_up=GivesUp(settings={"members.age": ["all"]}))
     assert "members.age2" not in descriptors(store, published.manifest)
     assert Change("members.age2", "", "gone") in published.changes
 

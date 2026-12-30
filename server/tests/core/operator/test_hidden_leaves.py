@@ -238,7 +238,7 @@ def test_a_relationship_hides_both_its_ends_and_goes_with_either(run: Run, what:
     }
     alone = "By that alone these columns, which are there, are identifiers, and not listed: p.who. "
     assert (alone in said[asked]) is (asked != "p.who")
-    given: Json = {"gives_up": {"settings": [*said]}}
+    given: Json = {"gives_up": {"settings": {each: ["all"] for each in said}}}
     assert run.server.post(route, {**body, **given}).status_code == 200
     assert bool(run.serves(dataset)) is (asked != "p.who")
 
@@ -255,7 +255,10 @@ def test_a_table_that_is_gone_is_named_alone_for_all_its_columns(run: Run) -> No
     said = "".join(str(part.get("text", part.get("data"))) for part in refusal["message"])
     assert "What is set on it or its columns, or names them, would be left behind: " in said
     assert "w.c12/fields/identifier and 35 more. " in said
-    assert run.server.post(route, {**body, "gives_up": {"settings": ["w"]}}).status_code == 200
+    assert (
+        run.server.post(route, {**body, "gives_up": {"settings": {"w": ["all"]}}}).status_code
+        == 200
+    )
 
 
 @pytest.mark.parametrize(

@@ -59,7 +59,8 @@ from typing import Literal
 
 from aibi.core.engine.data import withheld_tables
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
-from aibi.core.schema.operator import GivesUp
+from aibi.core.schema.jsonio import escape_token
+from aibi.core.schema.operator import ALL, GivesUp
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.curated import KEY, KINDS, Set, set_in
@@ -397,6 +398,7 @@ def unanswered(
     ``same`` does not answer for, each that is gone and that ``gives_up.settings`` does not, and
     each id of either that it is not asked for. ``lost`` are the ids that ``keeping`` asks for."""
     said, given_up = set(same), set(given.tables)
+    left = {each for each, ended in given.settings.items() if ALL in ended}
     refusals = [
         Refusal(
             code=RefusalCode.INVALID_VALUE,
@@ -413,14 +415,14 @@ def unanswered(
     refusals += [
         Refusal(
             code=RefusalCode.INVALID_VALUE,
-            path=f"/gives_up/settings/{index}",
+            path=f"/gives_up/settings/{escape_token(each)}",
             message=[
                 text("The re-import does not ask whether what is set on this id is left behind: "),
                 data(each),
                 text(f". Name only what it asks for. {_NOTHING}"),
             ],
         )
-        for index, each in enumerate(given.settings)
+        for each in given.settings
         if each not in found.gone and each not in lost
     ]
     open_: set[str] = set()
@@ -443,9 +445,9 @@ def unanswered(
             code=RefusalCode.CURATION_MOVED,
             path=f"/descriptors/{each}",
             message=_renamed_column(each, found) if "." in each else _renamed(each, found),
-            alternatives=[text(SETTINGS)],
+            alternatives=[text(SETTINGS), data(ALL)],
         )
-        for each in sorted(found.gone.keys() - {*given.settings})
+        for each in sorted(found.gone.keys() - left)
         # Of a table that is asked for, the columns are asked for once that is answered.
         if each.partition(".")[0] not in open_
     ]
@@ -657,7 +659,7 @@ def _leave(identifier: str, gone: Gone, found: Moves) -> list[Segment]:
     return [
         text("To publish without what is set, name "),
         data(identifier),
-        text(" in gives_up.settings"),
+        text(f" in {SETTINGS} with {ALL}"),
         *_bound(found),
         text("What can be shown then, wherever it is now or comes back later, under any name: "),
         *_parted(shown, "; "),

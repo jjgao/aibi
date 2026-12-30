@@ -55,7 +55,7 @@ def libraries(lifecycle: Lifecycle, library_variant: Variant, store: Store) -> l
     found.append(lifecycle.reimport(library_variant(source="library_next"), dataset="lib"))
     without = library_variant(without=["copies.csv"])
     # What was removed on the copies is left behind with them, which has to be said (D476).
-    gone = GivesUp(settings=["copies"])
+    gone = GivesUp(settings={"copies": ["all"]})
     return [*found, lifecycle.reimport(without, dataset="lib", gives_up=gone)]
 
 
@@ -71,7 +71,7 @@ def tokens(lifecycle: Lifecycle, roots: Roots, store: Store) -> list[Published]:
     codes = {"op": "remove", "descriptor": "t.v", "pointer": "/fields/missing_codes"}
     curate(store, "tokens", codes)
     again = written("a", "b", "a", "NA", "N/A")
-    given = GivesUp(settings=["t.v"])
+    given = GivesUp(settings={"t.v": ["all"]})
     return [*found, lifecycle.reimport(again, dataset="tokens", gives_up=given)]
 
 

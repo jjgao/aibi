@@ -163,7 +163,7 @@ class Scene:
         answer: Any = {}
         if gives_up is not None:
             shown = self.store.resolve("orchard").manifest
-            answer = {"gives_up": GivesUp(settings=[gives_up]), "expected": shown}
+            answer = {"gives_up": GivesUp(settings={gives_up: ["all"]}), "expected": shown}
         reimport_dataset(*given, registry=self.registry, pack="guessing", **answer)
 
     def published(self, descriptor: str, pointer: str) -> tuple[Any, str | None]:

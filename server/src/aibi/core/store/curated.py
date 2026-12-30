@@ -119,6 +119,33 @@ def _changed(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
     return found
 
 
+def recalled(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    """What the entry of an operator's ``value`` holds as inferred, where the importer inferred
+    ``before`` and infers ``now``: that, but of a ``source`` what it inferred of each member that
+    they changed, while it infers the same as they said. So a member stays one that they changed,
+    once an import has agreed with it (``followed``)."""
+    if pointer != "/fields/source":
+        return now
+    return _recalled(value, before, now)
+
+
+def _recalled(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    if not (isinstance(value, dict) and isinstance(before, dict) and isinstance(now, dict)):
+        agrees = canonical(value) == canonical(now) and canonical(value) != canonical(before)
+        return before if agrees else now
+    absent = object()
+    found: dict[str, JsonValue] = {}
+    for name in {**now, **before}:
+        mine, was, new = (side.get(name, absent) for side in (value, before, now))
+        if absent in (mine, was, new):
+            chosen = was if mine is new and was is not new else new
+        else:
+            chosen = _recalled(*(cast(JsonValue, each) for each in (mine, was, new)))
+        if chosen is not absent:
+            found[name] = cast(JsonValue, chosen)
+    return found
+
+
 def _whole(tombstone: Tombstone) -> Descriptor | None:
     """The descriptor whose removal ``tombstone`` records, as far as its inferences give it."""
     prefix = tombstone.descriptor.partition(":")[0]
@@ -254,4 +281,4 @@ def _of(item: Descriptor, about: _About, *, imports: bool) -> list[Set]:
     return found
 
 
-__all__ = ["ALIKE", "FLAG", "KEY", "KINDS", "Set", "followed", "hides", "set_in"]
+__all__ = ["ALIKE", "FLAG", "KEY", "KINDS", "Set", "followed", "hides", "recalled", "set_in"]

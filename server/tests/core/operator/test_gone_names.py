@@ -107,7 +107,7 @@ def test_what_names_a_column_that_is_gone_is_given_up_with_it(
     said = words(answer.json()["refusals"][0])
     assert (f"[{who}]" if who.startswith("rel:") else f"[{who}/fields/{field}]") in said
     assert value() != had
-    assert codes(archives.send(new, gives_up={"settings": ["people.mrn"]})) == []
+    assert codes(archives.send(new, gives_up={"settings": {"people.mrn": ["all"]}})) == []
     assert value() == had
 
 
@@ -162,7 +162,7 @@ def test_a_relationship_is_never_of_two_tables_at_once(
     held = descriptors(server)[REL].curation
     said_of = {pointer for pointer, entry in held.items() if entry.status == "asserted"}
     assert said_of
-    given = archives.send(new, gives_up={"settings": gone.split()})
+    given = archives.send(new, gives_up={"settings": {each: ["all"] for each in gone.split()}})
     assert codes(given) == []
     found = descriptors(server)
 
@@ -218,7 +218,7 @@ def test_a_key_and_a_relationship_of_what_is_gone_are_given_up_with_it(
     answer = archives.send(new)
     named = ["people", "people.mrn", REL]
     assert codes(answer) == moved(*named)
-    assert codes(archives.send(new, gives_up={"settings": named})) == []
+    assert codes(archives.send(new, gives_up={"settings": {each: ["all"] for each in named}})) == []
     found = descriptors(server)
     assert "people.own" not in found
     assert found["people"].fields.primary_key == found[REL].fields.parent_columns == ["pid"]
@@ -250,7 +250,7 @@ def test_a_session_is_a_way_on_from_what_the_release_holds(
     assert "[people/fields/primary_key]" in words(answer.json()["refusals"][0])
     server.curate("d", set_("people", "primary_key", ["pid"]))
     assert codes(archives.send(new)) == moved("people.mrn")
-    assert codes(archives.send(new, gives_up={"settings": ["people.mrn"]})) == []
+    assert codes(archives.send(new, gives_up={"settings": {"people.mrn": ["all"]}})) == []
 
 
 # --- Where it may be -----------------------------------------------------------------------------

@@ -93,6 +93,7 @@ from aibi.core.schema.limits import (
     MAX_CHANGE_EDITS,
     MAX_GIVEN_UP,
     MAX_NAME,
+    MAX_POINTER,
     MAX_REPLACED_IMPORTERS,
     MAX_SAME_IDS,
     MAX_STRING,
@@ -199,16 +200,27 @@ class ImportRequest(_Importing):
     after_withdrawal: StrictBool = False
 
 
+ALL = "all"
+"""What a refusal names, and ``gives_up.settings`` gives, where all that is set on an id ends."""
+Ended = Annotated[
+    list[Annotated[str, Field(pattern="^(?:all|/.+)$", max_length=MAX_POINTER)]],
+    Field(min_length=1, max_length=MAX_GIVEN_UP),
+    LimitName(GIVEN_UP),
+]
+"""What ends of what is set on an id: fields' pointers, each once, or ``all``."""
+
+
 class GivesUp(_Request):
     """What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
     ``withhold_under_k`` it drops, or lets go to another table (D476), and those that are not
     withheld and may have a withheld one's rows, by id and each once, and, with ``disclosure``, the
-    dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids
-    that the re-import asks about: of a table or a column that is gone, whatever is set on it, on a
-    column of it, or names it, is left behind (D476); of what is there still, a relationship, a
-    coverage or an endpoint too, what was set on it and does not hold with the new data ends, and
-    nothing else (D482). Either can show what it hid, now or in a later release. It names exactly
-    what is lost."""
+    dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` gives, by the id
+    that the re-import asks about, what the refusal named: of a table or a column that is gone,
+    ``all``, whatever is set on it, on a column of it, or names it, which is left behind (D476); of
+    what is there still, a relationship, a coverage or an endpoint too, the pointers of the fields
+    whose setting does not hold with the new data, or ``all``. That ends, and nothing else: where
+    more would end than is given, the re-import asks again (D482). Either can show what it hid, now
+    or in a later release. An id that is not asked about is refused."""
 
     tables: Annotated[
         list[TableId],
@@ -217,17 +229,18 @@ class GivesUp(_Request):
     ] = Field(default_factory=list[TableId])
     disclosure: StrictBool = False
     settings: Annotated[
-        list[SettingRef],
-        Field(max_length=MAX_GIVEN_UP, json_schema_extra={"uniqueItems": True}),
+        dict[SettingRef, Ended],
+        Field(max_length=MAX_GIVEN_UP),
         LimitName(GIVEN_UP),
-    ] = Field(default_factory=list[SettingRef])
+    ] = Field(default_factory=dict[SettingRef, Ended])
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         found = Problems("GivesUp")
-        for index, each in _again(self.settings):
-            error = problem("duplicate_entry", "An id is given up twice: ", shown=each)
-            found.add(("settings", index), error)
+        for identifier, ended in self.settings.items():
+            for index, each in _again(ended):
+                error = problem("duplicate_entry", "A field is given up twice: ", shown=each)
+                found.add(("settings", identifier, index), error)
         for index, table in _again(self.tables):
             error = problem("duplicate_entry", "A table is given up twice: ", shown=table)
             found.add(("tables", index), error)
@@ -1095,6 +1108,7 @@ class Refusals(Output):
 
 
 __all__ = [
+    "ALL",
     "HANDLE_RE",
     "UPLOAD_EXTENSIONS",
     "UPLOAD_NAME_RE",

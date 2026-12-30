@@ -965,7 +965,7 @@ def test_what_was_given_up_is_audited_as_it_was_sent(desk: Desk) -> None:
     assert [detail["base"] for detail in details] == [base, second]
     assert [detail.get("gives_up") for detail in details] == [
         None,
-        {"tables": ["visits_1", "visits"], "disclosure": True, "settings": []},
+        {"tables": ["visits_1", "visits"], "disclosure": True, "settings": {}},
     ]
     actors = desk.server.store.db.connection.execute(
         "SELECT DISTINCT actor FROM audit WHERE action = 'reimport'"
@@ -989,7 +989,7 @@ def test_an_erased_word_leaves_the_tables_given_up_as_they_were(
     assert erased.status_code == 200, erased.text
     assert erased.json()["redacted"]
     given = [detail.get("gives_up") for detail in audited(server, "reimport")]
-    assert given == [{"tables": ["visits"], "disclosure": False, "settings": []}, None]
+    assert given == [{"tables": ["visits"], "disclosure": False, "settings": {}}, None]
 
 
 @pytest.mark.parametrize("word", ["gives_up", "after_withdrawal"])
@@ -1016,7 +1016,7 @@ def test_an_erased_word_that_is_a_member_s_name_leaves_the_audit_s_members(
     assert erased.json()["redacted"]
     assert [detail.get("after_withdrawal") for detail in audited(server, "import")] == [None, True]
     given = [detail.get("gives_up") for detail in audited(server, "reimport")]
-    assert given == [{"tables": ["sites", "places"], "disclosure": False, "settings": []}, None]
+    assert given == [{"tables": ["sites", "places"], "disclosure": False, "settings": {}}, None]
 
 
 # --- Many tables ---------------------------------------------------------------------------------

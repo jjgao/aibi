@@ -23,6 +23,11 @@ def fields(refusal: Refusal) -> set[str]:
     } or {"*"}
 
 
+def ends(refusal: Refusal) -> list[str]:
+    """What the refusal names for ``gives_up.settings``: the fields that end, or ``all``."""
+    return [each.data for each in refusal.alternatives or [] if isinstance(each, DataSegment)]
+
+
 def given_up(
     store: Store, dataset: str, send: Callable[..., Any]
 ) -> tuple[Any, dict[str, set[str]]]:
@@ -38,5 +43,7 @@ def given_up(
         asked = {str(each.path).removeprefix("/descriptors/"): each for each in error.refusals}
     latest = store.latest(dataset)
     assert latest is not None
-    published = send(gives_up=GivesUp(settings=sorted(asked)), expected=latest.manifest)
+    published = send(
+        gives_up=GivesUp(settings={at: ends(asked[at]) for at in asked}), expected=latest.manifest
+    )
     return published, {at: fields(each) for at, each in asked.items()}

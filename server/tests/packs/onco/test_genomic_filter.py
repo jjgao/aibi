@@ -776,7 +776,7 @@ CLAIMS: Mapping[tuple[str, str], Mapping[str, Any]] = {
 """Rule A for a flag whose fresh value is false and whose operator's value is the claim (D458): the
 operator sets it true, a re-import whose inference stays false carries it (D241), even where the
 set of samples left out changed (``moved``: ``n``'s sample fixed, another left out), and one whose
-inference turns true writes the importer's value."""
+inference turns true agrees with it, so that the claim is asked for when it turns false again."""
 
 
 """Per required member, by its table and name: the predictor's study that writes it, its fresh
@@ -812,9 +812,10 @@ def test_every_required_member_through_every_state(
     a re-import whose inference is unchanged does not restore it (a tombstone, D240) while one
     whose inference changed does; a session re-adds it; a session refuses an invalid value and the
     member on another table; an operator's value is carried through a re-import while the
-    importer's inference is unchanged, and asked for and replaced where it changes (what is set
-    there claims that the data hold what is not there, D482; and it stays the importer's after:
-    a second change brings the inference back)."""
+    importer's inference is unchanged, and asked for and replaced where it changes to another value
+    (what is set there claims that the data hold what is not there, D482; and it stays the
+    importer's after: a second change brings the inference back). Where it changes to the
+    operator's own value nothing is asked, and the change back is what asks."""
     from aibi.packs.onco import required
 
     assert set(STATES) == {(r.table, r.member) for r in required.REQUIRED}
@@ -968,7 +969,9 @@ def _through_every_state(
         outcome(latest(carried))
         assert asked[-1] == {}
     assert value(reimport(carried, changed)) == changed_value
-    assert asked[-1] == ended
+    # What the source gives as the operator does stays the operator's, and is asked for later.
+    agrees = state["other"] == changed_value
+    assert asked[-1] == ({} if agrees else ended)
     assert value(reimport(carried, unchanged)) == state["fresh"]
-    assert asked[-1] == {}
+    assert asked[-1] == (ended if agrees else {})
     outcome(latest(carried))

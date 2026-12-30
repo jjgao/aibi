@@ -129,7 +129,6 @@ NOT_WALKED: dict[str, str] = {
     "aibi.core.operator.client.Refused": "an exception holding refusals the CLI validated",
     "aibi.core.schema.pack_api.Refused": "a pack's exception; its refusals are read as instances",
     "aibi.core.importers.run._Unheld": "an exception holding validated refusals, for one round",
-    "aibi.core.importers.run._Cells": "takes an import's result to read its cells; writes nothing",
     "aibi.core.store.build.BuildRefused": "an exception holding validated refusals",
     "aibi.core.store.carry.CarryRefused": "an exception holding a message of segments",
     "aibi.core.store.edits.EditRefused": "an exception holding a message of segments",

@@ -155,8 +155,12 @@ def owned(
             had = cast(Json, dumped["fields"]).get(name)
             value = cast(Json, given["fields"]).get(name)
             entry = cast(Json, given["curation"]).get(pointer)
-            if had == value and _unchanged(cast(Json, dumped["curation"]).get(pointer), entry):
+            held_entry = cast(Json | None, cast(Json, dumped["curation"]).get(pointer))
+            if had == value and _unchanged(held_entry, entry):
                 continue
+            if had == value and held_entry and entry and held_entry.get("status") == "asserted":
+                # What an operator confirmed stays theirs: another value is asked for (D482).
+                entry = {**held_entry, "inferred": cast(Json, entry).get("inferred", value)}
             for part, put in (("fields", value), ("curation", entry)):
                 held = cast(Json, dumped[part])
                 key = name if part == "fields" else pointer

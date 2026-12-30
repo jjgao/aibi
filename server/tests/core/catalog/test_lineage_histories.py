@@ -133,7 +133,7 @@ def reimport(world: World, dataset: str, variant: str, title: str, parents: str)
         if asked != [(RefusalCode.CURATION_MOVED, f"/descriptors/{COVERAGE}")]:
             raise
         shown = world.store.resolve(dataset).manifest
-        again(gives_up=GivesUp(settings=[COVERAGE]), expected=shown)
+        again(gives_up=GivesUp(settings={COVERAGE: ["all"]}), expected=shown)
 
 
 def step(

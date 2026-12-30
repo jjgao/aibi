@@ -55,8 +55,8 @@ Json = dict[str, Any]
 MISSING: Any = object()
 Gives = Literal["the same", "another", "none"]
 Stands = Literal["the confirmed value", "the source's value", "nothing"]
-ASKED = "import-holds"
-"""The one sentence that says that a re-import may ask."""
+ASKED = ("import-holds", "import-keeps")
+"""The sentences that say that a re-import may ask: of what an import gave, and of what none did."""
 
 FIXTURE = Path(__file__).resolve().parents[4] / "web" / "tests" / "fixtures" / "import-words.json"
 SAID: Mapping[str, Mapping[str, Mapping[str, Mapping[str, list[str]]]]] = json.loads(
@@ -454,7 +454,10 @@ def answered(
     ids = {str(one.path).split("/")[2] for one in refused.refusals}
     parts = [part for one in refused.refusals for part in one.message]
     said = {part.data for part in parts if isinstance(part, DataSegment)}
-    settings = {"settings": sorted(ids), **({} if up is None else {"disclosure": True})}
+    settings = {
+        "settings": {each: ["all"] for each in sorted(ids)},
+        **({} if up is None else {"disclosure": True}),
+    }
     reimport(world, given, rows, GivesUp.model_validate(settings))
     return {at for at in said if "/" in at and at.partition("/")[0] in ids}
 
@@ -467,8 +470,10 @@ def test_what_is_asked_for_is_what_the_new_data_does_not_allow(world: World) -> 
     curate(world, registry(first), _editing("confirm", cells))
     another = {cell: VALUES[cell][2] for cell in VALUES}
     assert answered(world, another, 24) == {
-        # Text, whose values are not listed; new tokens; and what a pack reads as it likes.
+        # Text, whose values are not listed; cells that it splits into fewer items; new tokens; and
+        # what a pack reads as it likes.
         "trees.kind/fields/datatype",
+        "trees.tags/fields/list_syntax",
         "trees.colour/fields/missing_codes",
         "trees.flag/fields/assumed",
         "trees.kind/extensions/giving/part",
@@ -582,7 +587,7 @@ def test_a_re_import_does_what_the_page_says_of_it(
         [word] = [one for one in SAID[cell[0]][cell[1]][op][had] if one != "import-label"]
         wanted = AFTER[word][gives]
         if VALUES[cell][0] + cell[1] in asked:
-            assert word == ASKED, cell
+            assert word in ASKED, cell
             wanted = AFTER["import-replaces"][gives]
         if gives == "none" and cell[1] in ALWAYS:
             wanted = AFTER[word]["another"]
@@ -623,7 +628,7 @@ def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
         [word] = [one for one in SAID[cell[0]][cell[1]][op]["imported"] if one != "import-label"]
         wanted = STATED_OVER[word][gives]
         if VALUES[cell][0] + cell[1] in asked_for:
-            assert word == ASKED, cell
+            assert word in ASKED, cell
             wanted = STATED_OVER["import-replaces"][gives]
         value, status = holds(world, *cell)
         if wanted is None:
@@ -701,7 +706,7 @@ def test_what_is_on_a_table_or_a_column_ends_with_it_and_is_asked_for_first_wher
     withheld = {RefusalCode.PROTECTION_LOST} if gone == "the table" else set[RefusalCode]()
     assert set(asked) == {RefusalCode.CURATION_MOVED} | withheld
     up = GivesUp(
-        settings=sorted(asked[RefusalCode.CURATION_MOVED]),
+        settings={each: ["all"] for each in sorted(asked[RefusalCode.CURATION_MOVED])},
         tables=["trees", "woods"] if withheld else [],
     )
     reimport(world, first, 25, up, source)

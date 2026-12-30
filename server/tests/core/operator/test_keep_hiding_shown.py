@@ -1,0 +1,759 @@
+"""What is kept at a re-import shows no more than the importer's reading would, an answer gives up
+what it names and nothing else, and two re-imports do what one does (SPEC D482).
+
+**No more than the importer** (``test_nothing_that_is_kept_shows_more``). The domain: a column that
+the importer reads as each type, its datatype confirmed or set to another, and next the cells of
+each other type, by a file importer and by a pack's that declares text. The oracle is a plain import
+of the same cells: where nobody was asked, what is served of the column is no more than there,
+without a floor and at 2, 3 and 5 (``test_keep_hiding.more``). ``test_keep_hiding`` has the same
+oracle over every field.
+
+**What an answer names** (``test_an_answer_gives_up_what_it_names``): every pair of files that end
+something else of one column, the second in the first's place once that was refused.
+
+**Two steps** (``test_an_import_that_agrees_in_between_changes_nothing``): with a re-import in
+between whose inference is what is set, the one after it asks for and serves the same as without.
+
+Mutants: a form of ``shown.FORMS`` lower or higher; the comparison left out for a type, a list, a
+key, ``identifier`` or a table that becomes a unit; the fields that an answer names not compared; an
+agreement that takes the importer's entry; the last round that ends no more than the others; a
+pack's crash that ends what is set."""
+
+import itertools
+import json
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.core.operator.harness import Cli
+from tests.core.operator.test_curation_moved import (
+    codes,
+    command,
+    descriptors,
+    hide,
+    moved,
+    set_,
+    words,
+)
+from tests.core.operator.test_every_field import WORKERS
+from tests.core.operator.test_keep_hiding import more
+from tests.core.operator.test_keep_hiding_ways import (
+    AREAS,
+    ODD,
+    ROWS,
+    TEXT,
+    ZIPS,
+    Cells,
+    File,
+    field,
+    marks,
+    told,
+)
+
+import aibi
+from aibi.core.catalog.cohorts import count_cohort
+from aibi.core.catalog.service import Catalog, ToolRefused
+from aibi.core.importers import run
+from aibi.core.importers.files import FileImporter
+from aibi.core.schema.catalog import (
+    DescribeColumn,
+    DescribeDataset,
+    QueueRequest,
+    SearchCatalog,
+)
+from aibi.core.schema.cohorts import CountCohort
+from aibi.core.schema.output import Segment, text
+from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
+from aibi.core.schema.refusals import Refusal, RefusalCode
+from aibi.core.store.store import Store
+
+Json = dict[str, Any]
+Server = Any
+CELLS: dict[str, Cells] = {
+    "date": [f"19{50 + row // 2}-0{row % 9 + 1}-1{row % 7}" for row in range(ROWS)],
+    "few dates": marks("1950-03-04", "1961-05-06", "1972-07-08"),
+    "datetime": [f"2020-01-0{row % 9 + 1}T1{row % 7}:00:00" for row in range(ROWS)],
+    "integer": [str(4_000_001 + 37 * row) for row in range(ROWS)],
+    "few integers": ZIPS,
+    "number": [str(100.5 + row) for row in range(ROWS)],
+    "boolean": marks("true", "false"),
+    "category": AREAS,
+    "string": TEXT,
+}
+"""Cells that the importer reads as each type, all of which a category or text can hold."""
+
+
+def kind(name: str) -> str:
+    """What the importer reads the cells of that name as."""
+    return name.removeprefix("few ").removesuffix("s")
+
+
+@pytest.fixture
+def file(server: Server) -> File:
+    return File(server)
+
+
+def confirm(descriptor: str, *names: str) -> Json:
+    pointers = {"pointers": [f"/fields/{each}" for each in names]} if names else {}
+    return {"op": "confirm", "descriptor": descriptor, **pointers}
+
+
+def shown(server: Server, dataset: str, column: str = "t.code") -> list[Json]:
+    """The column's distribution, without a floor and with each."""
+    found: list[Json] = []
+    for floor in (None, 2, 3, 5):
+        catalog = Catalog(server.store, registry=None, floor=floor)
+        said = catalog.describe_column(DescribeColumn(dataset=dataset, column=column)).statistics
+        found.append(json.loads(said.distribution.model_dump_json()))
+    return found
+
+
+def plainly(server: Server, body: Json, column: str = "t.code") -> list[Json]:
+    """The same of a plain import of the same file."""
+    turn = f"plain{next(TURNS)}"
+    answer = server.post(f"/operator/datasets/{turn}/import", body)
+    assert answer.status_code == 200, answer.text
+    return shown(server, turn, column)
+
+
+def descriptors_of(server: Server, dataset: str) -> dict[str, Any]:
+    latest = server.store.latest(dataset)
+    return {each.id: each for each in server.store.descriptors(latest.manifest)}
+
+
+TURNS = itertools.count(1)
+
+
+class Declaring:
+    """The file importer, or, with ``said``, one that declares the type of ``t.code``."""
+
+    said: str | None = None
+
+    def import_source(self, source: Any, options: Any) -> Any:
+        result = FileImporter().import_source(source, options)
+        found = []
+        for each in result.descriptors:
+            if each.id == "t.code" and self.said is not None:
+                made: Any = each.model_dump(mode="json", exclude_unset=True)
+                made["fields"]["datatype"] = self.said
+                entry = {**made["curation"]["/label"], "inferred": self.said}
+                made["curation"]["/fields/datatype"] = entry
+                each = type(each).model_validate(made)
+            found.append(each)
+        return replace(result, descriptors=found)
+
+
+def pack(**given: Any) -> PackRegistry:
+    manifest = PackManifest(id="own", version="1.0.0", results_version=1, requires_core=">=0")
+    return PackRegistry([Pack(manifest=manifest, **given)], core_version=aibi.__version__)
+
+
+# --- No more than the importer --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("first", ["category", "few integers", "boolean", "date"])
+def test_nothing_that_is_kept_shows_more(server: Server, file: File, first: str) -> None:
+    asked, dataset = {}, "/operator/datasets/{}/{}".format
+    sets = [confirm("t.code", "datatype"), set_("t.code", "datatype", "category")]
+    for (name, cells), (how, edit) in itertools.product(CELLS.items(), enumerate(sets)):
+        at = f"d{next(TURNS)}"
+        body = file.write(code=CELLS[first])
+        assert server.post(dataset(at, "import"), body).status_code == 200
+        if how and first == "category":
+            continue
+        server.curate(at, edit)
+        body = file.write(code=cells)
+        answer = server.post(dataset(at, "reimport"), body)
+        asked[name, how] = codes(answer) not in ([], [("NO_CHANGE", None)])
+        if asked[name, how]:
+            assert codes(answer) == moved("t.code"), answer.text
+        elif how == 0 or kind(name) != kind(first):
+            # Else the importer infers what it did when that was set, which is not judged again.
+            assert not more(shown(server, at), plainly(server, body)), (first, name, how)
+    # What shows as much as the importer's reading is not asked for.
+    assert not asked[first, 0]
+    assert any(asked.values())
+
+
+def named(server: Server, dataset: str, cells: Cells) -> set[tuple[str, int | None, str]]:
+    """The cells that the tools name which give no column's distribution, by the tool and floor."""
+    found = set[tuple[str, int | None, str]]()
+    for floor in (None, 3):
+        catalog = Catalog(server.store, registry=None, floor=floor, workers=WORKERS)
+        hits = catalog.search_catalog(SearchCatalog()).hits
+        answers = {
+            "describe_dataset": catalog.describe_dataset(DescribeDataset(dataset=dataset)),
+            "search_catalog": next(each for each in hits if each.dataset == dataset),
+            "curation_queue": catalog.curation_queue(QueueRequest(dataset=dataset)),
+        }
+        for tool, answer in answers.items():
+            said = answer.model_dump_json()
+            found |= {(tool, floor, cell) for cell in {*cells} if cell and cell in said}
+    return found
+
+
+@pytest.mark.parametrize("next_", ["string", "few integers", "date"])
+def test_no_other_tool_names_more_cells(server: Server, file: File, next_: str) -> None:
+    """After a category is kept, or given up where that is asked for."""
+    file.import_(code=CELLS["category"])
+    server.curate("d", confirm("t.code", "datatype"))
+    body = file.write(code=CELLS[next_])
+    if codes(file.send(body)):
+        assert codes(file.send(body, "t.code")) == []
+    answer = server.post("/operator/datasets/plain/import", body)
+    assert answer.status_code == 200, answer.text
+    # None names a cell at all, by the kept reading or by the importer's.
+    assert named(server, "d", CELLS[next_]) == named(server, "plain", CELLS[next_]) == set()
+
+
+@pytest.mark.parametrize("next_", ["the same", "none"])
+@pytest.mark.parametrize("first", ["few integers", "date", "boolean", "category"])
+def test_nor_where_a_pack_s_importer_declares_text(
+    make_server: Any, first: str, next_: str
+) -> None:
+    """Though there is no cell yet: the next file has some, over the same inference."""
+    importer = Declaring()
+    server = make_server(registry=pack(importer=importer))
+    file = File(server)
+    body = {**file.write(code=CELLS[first]), "pack": "own"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    server.curate("d", confirm("t.code", "datatype"))
+    importer.said = "string"
+    cells = CELLS[first][::-1] if next_ == "the same" else marks("")
+    body = {**file.write(code=cells), "pack": "own"}
+    refused = file.send(body)
+    assert codes(refused) == moved("t.code")
+    assert "the importer reads the column as text now" in words(refused.json()["refusals"][0])
+    assert codes(file.send(body, "t.code")) == []
+    assert shown(server, "d") == [{"kind": "none", "reason": "text"}] * 4
+
+
+def table(server: Server, file: File, **columns: Cells) -> Json:
+    """A table of these columns, in this order, and no other."""
+    at = server.imports / f"q{next(file.turns)}"
+    at.mkdir()
+    rows = [",".join(row) for row in zip(*columns.values(), strict=True)]
+    (at / "t.csv").write_text("\n".join([",".join(columns), *rows, ""]))
+    return {"source": {"path": str(at)}}
+
+
+KEYS = [f"r{row}" for row in range(ROWS)]
+
+
+@pytest.mark.parametrize("how", ["confirmed", "set", "removed"])
+def test_a_key_that_is_kept_bares_no_column_that_the_importer_makes_one(
+    server: Server, file: File, how: str
+) -> None:
+    file.import_(code=AREAS)
+    server.curate(
+        "d",
+        {
+            "confirmed": confirm("t", "primary_key"),
+            "set": set_("t", "primary_key", ["id", "code"]),
+            "removed": {"op": "remove", "descriptor": "t", "pointer": "/fields/primary_key"},
+        }[how],
+    )
+    body = table(server, file, ssn=CELLS["integer"], id=KEYS, code=AREAS)
+    refused = file.send(body)
+    assert codes(refused) == moved("t"), refused.text
+    assert "the importer makes [t.ssn] an identifier now" in words(refused.json()["refusals"][0])
+    assert codes(file.send(body, "t")) == []
+    assert shown(server, "d", "t.ssn") == plainly(server, body, "t.ssn")
+
+
+def test_a_key_is_kept_where_the_new_one_is_hidden_as_well(server: Server, file: File) -> None:
+    """Nothing is asked where the column says itself that it is an identifier, or is text."""
+    file.import_(code=AREAS)
+    server.curate("d", confirm("t", "primary_key"))
+    body = table(server, file, words=TEXT, id=KEYS, code=AREAS)
+    assert codes(file.send(body)) == []
+    assert not more(shown(server, "d", "t.words"), plainly(server, body, "t.words"))
+
+
+def test_a_column_that_was_said_to_be_no_identifier_is_asked_for_when_it_becomes_one(
+    make_server: Any,
+) -> None:
+    class Naming(Declaring):
+        def import_source(self, source: Any, options: Any) -> Any:
+            result = super().import_source(source, options)
+            found = [
+                type(each).model_validate(
+                    {
+                        **(made := each.model_dump(mode="json", exclude_unset=True)),
+                        "fields": {**made["fields"], "identifier": self.said is not None},
+                        "curation": {
+                            **made["curation"],
+                            "/fields/identifier": {
+                                **made["curation"]["/label"],
+                                "inferred": self.said is not None,
+                            },
+                        },
+                    }
+                )
+                if each.id == "t.code"
+                else each
+                for each in FileImporter().import_source(source, options).descriptors
+            ]
+            return replace(result, descriptors=found)
+
+    importer = Naming()
+    server = make_server(registry=pack(importer=importer))
+    file = File(server)
+    body = {**file.write(code=AREAS), "pack": "own"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    server.curate("d", confirm("t.code", "identifier"))
+    importer.said = "category"
+    body = {**file.write(code=AREAS[::-1]), "pack": "own"}
+    refused = file.send(body)
+    assert codes(refused) == moved("t.code")
+    [each] = refused.json()["refusals"]
+    assert [part["data"] for part in each["alternatives"][1:]] == ["/fields/identifier"]
+    assert codes(file.send(body, "t.code")) == []
+    assert field(server, "identifier") is True
+
+
+@pytest.mark.parametrize("rows", [ROWS, 0])
+@pytest.mark.parametrize("how", ["no key", "coverage"])
+def test_a_table_is_no_unit_that_the_importer_makes_none(
+    make_server: Any, how: str, rows: int
+) -> None:
+    """By a pack's importer that gives a table no key any more, or says that it only tells what
+    was covered, where the operator confirmed its key or its role. Of a table without a row the
+    second is asked about, since the next file has some over the same inference; and the first
+    not, since what was inferred before stands (a file's table without rows has no key)."""
+
+    class Saying(FileImporter):
+        role = "entity"
+        keyed = True
+
+        def import_source(self, source: Any, options: Any) -> Any:
+            result = super().import_source(source, options)
+            found = []
+            for each in result.descriptors:
+                if each.id == "t":
+                    made: Any = each.model_dump(mode="json", exclude_unset=True)
+                    made["fields"]["role"] = self.role
+                    said = {**made["curation"]["/label"], "inferred": self.role}
+                    made["curation"]["/fields/role"] = said
+                    if not self.keyed:
+                        made["fields"].pop("primary_key", None)
+                        made["curation"].pop("/fields/primary_key", None)
+                    each = type(each).model_validate(made)
+                found.append(each)
+            return replace(result, descriptors=found)
+
+    def counted() -> bool:
+        """Whether a cohort of the table's rows is counted."""
+        written = {"aibi": "1", "dataset": "d", "unit": "t", "cohorts": {"every": {"all": []}}}
+        catalog = Catalog(server.store, registry=None, workers=WORKERS)
+        try:
+            found = count_cohort(catalog, CountCohort(document=written))
+        except ToolRefused:
+            return False
+        return found.counts[0].count.population.n_true == ROWS
+
+    importer = Saying()
+    server = make_server(registry=pack(importer=importer))
+    file = File(server)
+    body = {**file.write(code=AREAS), "pack": "own"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    name = "primary_key" if how == "no key" else "role"
+    server.curate("d", confirm("t", name))
+    importer.keyed, importer.role = how != "no key", "coverage" if how == "coverage" else "entity"
+    body = {**table(server, file, id=KEYS[:rows], code=AREAS[::-1][:rows]), "pack": "own"}
+    refused = file.send(body)
+    if how == "no key" and not rows:
+        assert codes(refused) == []
+        body = {**file.write(code=AREAS), "pack": "own"}
+        refused = file.send(body)
+    assert codes(refused) == moved("t"), refused.text
+    [each] = refused.json()["refusals"]
+    assert [part["data"] for part in each["alternatives"][1:]] == [f"/fields/{name}"]
+    assert "its rows are not counted as units then" in words(each)
+    assert counted() or not rows
+    assert codes(file.send(body, "t")) == []
+    assert not counted()
+
+
+# --- What an answer names -------------------------------------------------------------------------
+
+SWAPPED: dict[str, Cells] = {
+    "as it was": marks("10115", "10117", "10119", "NA")[::-1],
+    "words": [*marks("10115", "10117", "10119", "NA")[:-4], "x1", "x2", "x3", "x4"],
+    "a token": [*marks("10115", "10117", "10119", "NA")[:-1], "N/A"],
+    "both": [*marks("10115", "10117", "10119", "NA")[:-5], "N/A", "x1", "x2", "x3", "x4"],
+}
+OF_CODE = [
+    confirm("t.code", "datatype"),
+    set_("t.code", "missing_codes", {"NA": "UNKNOWN", "10119": "UNKNOWN"}),
+]
+
+
+def test_an_answer_gives_up_what_it_names(server: Server) -> None:
+    """Every pair, the second file where the first was."""
+    ends: dict[str, set[str]] = {}
+    for asks, then in [*zip(SWAPPED, SWAPPED, strict=True), *itertools.permutations(SWAPPED, 2)]:
+        at = f"/operator/datasets/s{next(TURNS)}"
+        file = File(server)
+        file.turns = TURNS
+        body = file.write(code=marks("10115", "10117", "10119", "NA"))
+        assert server.post(f"{at}/import", body).status_code == 200
+        dataset = at.rpartition("/")[2]
+        server.curate(dataset, *OF_CODE)
+        body = file.write(code=SWAPPED[asks])
+        refused = server.post(f"{at}/reimport", body)
+        if refused.status_code == 200:
+            ends[asks] = set()
+            continue
+        assert codes(refused) == moved("t.code")
+        named = [part["data"] for part in refused.json()["refusals"][0]["alternatives"][1:]]
+        ends[asks] = {*named}
+        if asks == then:
+            continue
+        cells = Path(file.write(code=SWAPPED[then])["source"]["path"], "t.csv").read_text()
+        Path(body["source"]["path"], "t.csv").write_text(cells)
+        given: Json = {
+            "expected": server.store.latest(dataset).manifest,
+            "gives_up": {"settings": {"t.code": named}},
+        }
+        answer = server.post(f"{at}/reimport", {**body, **given})
+        left = ends[then] - {*named}
+        if not ends[then]:  # Nothing is asked for: the answer is to nothing.
+            assert codes(answer) == [("INVALID_VALUE", "/gives_up/settings/t.code")]
+        elif left:
+            assert codes(answer) == moved("t.code"), (asks, then)
+            again = answer.json()["refusals"][0]["alternatives"][1:]
+            assert {part["data"] for part in again} == ends[then], "the full list, and no less"
+        else:
+            happened = told(answer)
+            gone = {"/fields/datatype", "/fields/missing_codes"} & ends[then]
+            now = descriptors_of(server, dataset)["t.code"].curation
+            assert {each for each in gone if now[each].status != "asserted"} == gone, happened
+            for each in {"/fields/datatype", "/fields/missing_codes"} - gone:
+                assert now[each].status == "asserted", (asks, then, each)
+    assert ends == {
+        "as it was": set(),
+        "words": {"/fields/datatype"},
+        "a token": {"/fields/missing_codes"},
+        "both": {"/fields/datatype", "/fields/missing_codes"},
+    }
+
+
+def test_the_same_of_a_table_s_and_a_relationship_s(server: Server, file: File) -> None:
+    """``same`` beside ``gives_up.settings``: each answers for its own id alone."""
+    file.import_(code=ZIPS, more=AREAS)
+    server.curate("d", confirm("t.code", "datatype"), hide("t.more"))
+    # Another header, which takes the id, and cells of the other that are no numbers.
+    body = table(server, file, **{"id": KEYS, "code": ODD, "more!": AREAS})
+    assert codes(file.send(body)) == moved("t.code", "t.more")
+    given: Json = {"expected": server.store.latest("d").manifest, "same": ["t.more"]}
+    assert codes(file.send(body, **given)) == moved("t.code")
+    settings = {"gives_up": {"settings": {"t.code": ["/fields/datatype"]}}}
+    assert codes(file.send(body, **settings, expected=given["expected"])) == moved("t.more")
+    assert codes(file.send(body, **given, **settings)) == []
+    assert field(server, "identifier", "t.more") is True
+
+
+def test_the_cli_s_command_runs_as_it_is_printed(server: Server, file: File, run_cli: Cli) -> None:
+    """Of two fields that end, and then of the file that ends another as well."""
+    file.import_(code=marks("10115", "10117", "10119", "NA"))
+    server.curate("d", *OF_CODE)
+    body = file.write(code=SWAPPED["words"])
+    path = body["source"]["path"]
+    refused = run_cli("reimport", "d", path)
+    assert "--gives-up-settings=t.code/fields/datatype" in command(refused.err)
+    cells = Path(file.write(code=SWAPPED["both"])["source"]["path"], "t.csv").read_text()
+    Path(path, "t.csv").write_text(cells)
+    again = run_cli(*command(refused.err))
+    assert again.code == 1
+    printed = [each for each in command(again.err) if each.startswith("--gives-up-settings")]
+    assert printed == [
+        f"--gives-up-settings=t.code/fields/{each}" for each in ("datatype", "missing_codes")
+    ]
+    done = run_cli(*command(again.err))
+    assert done.code == 0, done.err
+
+
+# --- Two steps ------------------------------------------------------------------------------------
+
+AGREES: dict[str, tuple[Cells, Json, Cells]] = {
+    "text": (ZIPS, set_("t.code", "datatype", "string"), TEXT),
+    "a category": (ZIPS, set_("t.code", "datatype", "category"), AREAS),
+    "a number": (ZIPS, set_("t.code", "datatype", "number"), CELLS["number"]),
+    "codes": (
+        ZIPS,
+        set_("t.code", "missing_codes", {"NA": "UNKNOWN"}),
+        [*ZIPS[:-1], "NA"],
+    ),
+}
+"""The first cells, what is set over them, and cells of which the importer infers that."""
+
+
+@pytest.mark.parametrize("name", AGREES)
+def test_an_import_that_agrees_in_between_changes_nothing(server: Server, name: str) -> None:
+    first, edit, agree = AGREES[name]
+    file = File(server)
+    for of, cells in {**CELLS, "a token": [*ZIPS[:-1], "N/A"], "odd": ODD}.items():
+        if cells == first and name != "a category":
+            continue  # What was inferred when it was set: one step has nothing new to ask about.
+        found: list[Any] = []
+        for between in (False, True):
+            at = f"/operator/datasets/m{next(TURNS)}"
+            assert server.post(f"{at}/import", file.write(code=first)).status_code == 200
+            server.curate(at.rpartition("/")[2], edit)
+            if between:
+                answer = server.post(f"{at}/reimport", file.write(code=agree))
+                assert answer.status_code == 200, (name, answer.text)
+            answer = server.post(f"{at}/reimport", file.write(code=cells))
+            [ends] = [
+                [part["data"] for part in each["alternatives"][1:]]
+                for each in answer.json().get("refusals", [{"alternatives": []}])
+                if answer.status_code == 200 or each["code"] != "NO_CHANGE"
+            ] or [[]]
+            fields = descriptors_of(server, at.rpartition("/")[2])["t.code"].fields
+            made = fields.model_dump(mode="json") if answer.status_code == 200 else None
+            found.append((ends, made))
+        if codes(answer) == [("NO_CHANGE", None)]:
+            assert found[0][0] == [], (name, of)
+        elif kind(of) == "integer" or of == "a token":
+            # What it inferred when that was set: one step asks nothing, and two may.
+            assert found[0][0] in ([], found[1][0]), (name, of)
+        else:
+            assert found[0] == found[1], (name, of)
+
+
+@pytest.mark.parametrize("comma", [",", ";"])
+def test_an_encoding_that_was_set_is_kept_after_a_file_that_has_it(
+    server: Server, file: File, comma: str
+) -> None:
+    """Though the file that has it differs in something else that nobody set, which follows it."""
+    file.import_(code=marks("a", "b", "c"))
+    source = descriptors(server)["t"].fields.source.model_dump(mode="json")
+    source["parse"]["encoding"] = "cp1252"
+    server.curate("d", {**set_("t", "source", source)})
+
+    def send(encoding: str, cells: Cells) -> Any:
+        body = file.write(code=cells)
+        at = Path(body["source"]["path"], "t.csv")
+        apart = comma if encoding == "cp1252" else ","
+        at.write_bytes(at.read_text().replace(",", apart).encode(encoding))
+        return file.send(body)
+
+    for encoding, cells in (
+        ("cp1252", marks("é", "b", "ü")),
+        ("utf-8", marks("a", "b", "d")),
+        ("cp1252", marks("é", "b", "ö")),
+        ("ascii", marks("a", "b", "f")),
+    ):
+        assert codes(send(encoding, cells)) == []
+        kept = descriptors(server)["t"].fields.source.parse.encoding
+        assert kept == "cp1252", encoding
+
+
+# --- The rounds -----------------------------------------------------------------------------------
+
+COLUMNS = [f"c{at}" for at in range(12)]
+
+
+class Checks:
+    """A pack's validator that fails in the way named by ``mode``."""
+
+    mode = "ok"
+    calls = 0
+
+    def validate_source(self, source: Any, result: Any) -> list[Refusal]:
+        return []
+
+    def validate_descriptors(self, release: Any) -> list[Refusal]:
+        self.calls += 1
+        if self.mode == "crashes":
+            raise RuntimeError("x")
+        for each in release.descriptors.values():
+            status = each.curation.get("/fields/datatype")
+            if self.mode == "ok" or status is None or status.status != "asserted":
+                continue
+            path = f"/{each.id}/fields/datatype" if self.mode == "one" else None
+            return [Refusal(code="own.NO", path=path, message=[text("no")])]
+        return []
+
+
+@pytest.fixture
+def builds(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    count, real = [0], Store.import_release
+
+    def counted(self: Store, *given: Any, **named: Any) -> Any:
+        count[0] += 1
+        return real(self, *given, **named)
+
+    monkeypatch.setattr(Store, "import_release", counted)
+    return count
+
+
+@pytest.fixture
+def checked(make_server: Any) -> tuple[Any, File, Checks, Callable[..., Json]]:
+    checks = Checks()
+    server = make_server(registry=pack(importer=FileImporter(), validator=checks))
+    file = File(server)
+
+    def body(cells: Cells) -> Json:
+        return {**file.write(**dict.fromkeys(COLUMNS, cells)), "pack": "own"}
+
+    assert server.post("/operator/datasets/d/import", body(ZIPS)).status_code == 200
+    each = [set_(f"t.{name}", "datatype", "string") for name in COLUMNS]
+    server.curate("d", *each, set_("t", "withhold_under_k"))
+    return server, file, checks, body
+
+
+def test_a_check_that_names_one_thing_at_a_time_is_asked_about_at_once(
+    checked: Any, builds: list[int]
+) -> None:
+    _, file, checks, body = checked
+    checks.mode = "one"
+    given = body(ODD)
+    builds[0] = 0
+    refused = file.send(given)
+    assert builds[0] <= 9 < len(COLUMNS)
+    named = [f"t.{name}" for name in COLUMNS]
+    assert codes(refused) == moved(*sorted(named))
+    checks.calls = builds[0] = 0
+    assert codes(file.send(given, *named)) == []
+    assert builds[0] <= 9
+
+
+def test_a_check_that_names_nothing_ends_no_floor(checked: Any) -> None:
+    """All that was kept against the importer is asked for, but ``withhold_under_k``, which is
+    given up by another answer (D472)."""
+    server, file, checks, body = checked
+    checks.mode = "nothing named"
+    given, named = body(ODD), [f"t.{name}" for name in COLUMNS]
+    refused = file.send(given)
+    assert codes(refused) == moved(*sorted(named))
+    assert codes(file.send(given, *named)) == []
+    assert field(server, "withhold_under_k", "t") is True
+
+
+def test_nor_a_floor_that_the_importer_gave_and_an_operator_confirmed(make_server: Any) -> None:
+    """The one that ``withhold_under_k`` is kept over: the importer gives none any more (D451)."""
+
+    class Withholding(FileImporter):
+        withholds = True
+
+        def import_source(self, source: Any, options: Any) -> Any:
+            result = super().import_source(source, options)
+            found = []
+            for each in result.descriptors:
+                if each.id == "t" and self.withholds:
+                    made: Any = each.model_dump(mode="json", exclude_unset=True)
+                    made["fields"]["withhold_under_k"] = True
+                    said = {**made["curation"]["/label"], "inferred": True}
+                    made["curation"]["/fields/withhold_under_k"] = said
+                    each = type(each).model_validate(made)
+                found.append(each)
+            return replace(result, descriptors=found)
+
+    importer, checks = Withholding(), Checks()
+    server = make_server(registry=pack(importer=importer, validator=checks))
+    file = File(server)
+    body = {**file.write(code=ZIPS), "pack": "own"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    server.curate("d", confirm("t", "withhold_under_k"), set_("t.code", "datatype", "string"))
+    importer.withholds, checks.mode = False, "nothing named"
+    body = {**file.write(code=ODD), "pack": "own"}
+    assert codes(file.send(body)) == moved("t.code")
+    assert codes(file.send(body, "t.code")) == []
+    assert field(server, "withhold_under_k", "t") is True
+
+
+def test_after_the_last_round_all_that_may_be_to_blame_is_asked_for(
+    server: Server, file: File, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is set and is not what the importer infers, whether or not it inferred anything."""
+    file.import_(code=ZIPS)
+    server.curate("d", confirm("t", "primary_key"), set_("t.code", "units", "d"))
+    server.curate("d", set_("t.code", "identifier", True))
+    twice = [KEYS[0], *KEYS[:-1]]
+    body = table(server, file, id=twice, code=ZIPS)
+    assert codes(file.send(body)) == moved("t")
+    monkeypatch.setattr("aibi.core.importers.run.ROUNDS", 1)
+    refused = file.send(body)
+    assert codes(refused) == moved("t", "t.code")
+    # Its being an identifier ends too, so nothing says that it stays one.
+    of = refused.json()["refusals"][1]
+    assert "/fields/identifier" in [part.get("data") for part in of["alternatives"]]
+    assert "stays an identifier" not in words(of)
+
+
+def test_a_check_that_crashes_is_refused_as_it_is(checked: Any, builds: list[int]) -> None:
+    _, file, checks, body = checked
+    checks.mode = "crashes"
+    builds[0] = 0
+    refused = file.send(body(ODD))
+    assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
+    assert builds[0] == 1
+
+
+def test_a_limit_that_is_reached_is_refused_as_it_is(
+    server: Server, file: File, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By the release with what is kept: to end that would hide the reason."""
+    real = run.check_writes
+
+    def reached(descriptors: Any, *given: Any, **named: Any) -> Any:
+        if any(e.status == "asserted" for each in descriptors for e in each.curation.values()):
+            limit: list[Segment] = [text("Too many steps")]
+            return [Refusal(code=RefusalCode.LIMIT_EXCEEDED, path=None, message=limit)]
+        return real(descriptors, *given, **named)
+
+    file.import_(code=ZIPS)
+    server.curate("d", confirm("t.code", "datatype"))
+    monkeypatch.setattr(run, "check_writes", reached)
+    assert codes(file.send(file.write(code=ODD))) == [("LIMIT_EXCEEDED", None)]
+
+
+def test_the_server_running_out_of_memory_is_refused_as_it_was(
+    server: Server, file: File, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the cells are compared, which the build does as it reads them (D225)."""
+
+    def none(*_: Any) -> None:
+        raise MemoryError
+
+    file.import_(code=ZIPS)
+    server.curate("d", confirm("t.code", "datatype"))
+    monkeypatch.setattr("aibi.core.store.shown.Compared.cell", none)
+    refused = file.send(file.write(code=ODD))
+    assert [code for code, _ in codes(refused)] == ["LIMIT_EXCEEDED"]
+    assert "import_bytes" in refused.text
+
+
+def test_a_token_that_was_moved_to_the_other_field_is_not_new(server: Server, file: File) -> None:
+    """Said to be a value by ``assumed``, it is no token that the missing codes lack."""
+    file.import_(code=marks("sec0", "sec1", "sec2"))
+    server.curate(
+        "d",
+        set_("t.code", "missing_codes", {"gone": "UNKNOWN"}),
+        set_("t.code", "assumed", {"value": "none", "tokens": ["NA"]}),
+    )
+    assert codes(file.send(file.write(code=marks("NA", "sec1", "sec2", "sec3")))) == []
+    refused = file.send(file.write(code=[*marks("NA", "sec1", "sec2", "sec3")[:-1], "N/A"]))
+    assert codes(refused) == moved("t.code")
+
+
+# --- Withdrawn in between --------------------------------------------------------------------
+
+
+def test_a_release_that_was_withdrawn_in_between(server: Server, file: File) -> None:
+    """The release that is replaced is the latest that is published, with what is set in it."""
+    file.import_(code=ZIPS)
+    server.curate("d", confirm("t.code", "datatype"))
+    assert codes(file.send(file.write(code=ZIPS[::-1]))) == []
+    refused = file.send(body := file.write(code=ODD))
+    assert codes(refused) == moved("t.code")
+    asked = server.store.latest("d").manifest
+    answer = server.post("/operator/datasets/d/withdraw", {"release": 3})
+    assert answer.status_code == 200, answer.text
+    assert codes(file.send(body, "t.code", expected=asked)) == [("CONFLICT", None)]
+    assert codes(file.send(body)) == moved("t.code")
+    assert codes(file.send(body, "t.code")) == []

@@ -66,15 +66,21 @@ def _args(given: dict[str, Any], source: str) -> argparse.Namespace:
     )
 
 
-def _asked(code: RefusalCode, path: str, member: str = "") -> Refusal:
+def _asked(code: RefusalCode, path: str, member: str = "", *ended: str) -> Refusal:
     said = [text("asked of "), data(RELEASE)]
     return Refusal(
-        code=code, path=path, message=said, alternatives=[text(member)] if member else []
+        code=code,
+        path=path,
+        message=said,
+        alternatives=[*([text(member)] if member else []), *map(data, ended)],
     )
 
 
 SAME = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t", "same")
-LEFT = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t.c", "gives_up.settings")
+LEFT = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t.c", "gives_up.settings", "all")
+FIELDS = _asked(
+    RefusalCode.CURATION_MOVED, "/descriptors/t.d", "gives_up.settings", "/fields/a", "/fields/b"
+)
 
 
 def _printed(args: argparse.Namespace, *refusals: Refusal) -> dict[str, Any]:
@@ -117,11 +123,21 @@ def test_every_option_that_was_given_is_in_the_command(value: str) -> None:
         assert _printed(args, SAME, LEFT) == expected, given
 
 
+def test_the_fields_that_end_take_the_place_of_what_was_given_of_the_id() -> None:
+    """All of them, once each, where the file ends more, less or others than before (D482)."""
+    for before in ([], ["t.d"], ["t.d/fields/a"], ["t.d/fields/z", "t.d/fields/a"]):
+        args = _args({"gives_up_settings": ["t.e/fields/a", *before]}, "x")
+        assert _printed(args, FIELDS)["gives_up_settings"] == [
+            *("t.e/fields/a", "t.d/fields/a", "t.d/fields/b"),
+        ]
+
+
 @pytest.mark.parametrize("name", IDS)
 def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
     """Of each option alone, and the others keep what they were given."""
+    at = "-b" if name == "gives_up_settings" else 1
     ids = {each: ["a", "-b", "c"] for each in IDS}
-    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/1")
+    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/{at}")
     found = _printed(_args({**ids, "gives_up_disclosure": True}, "x"), SAME, refused)
     left = {each: [one for one in ids[each] if each != name or one != "-b"] for each in IDS}
     assert found["gives_up_disclosure"]
@@ -156,7 +172,8 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
 def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
     """Where no command is printed, the ids to leave out are words that the terminal is given."""
     args = _args({name: ["a", value]}, value)
-    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/1")
+    at = value if name == "gives_up_settings" else 1
+    refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/{at}")
     [_, line] = cli._answering(args, [SAME, refused])  # pyright: ignore[reportPrivateUsage]
     assert value not in line
     option = OPTIONS[name].option_strings[0]

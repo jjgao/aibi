@@ -103,8 +103,9 @@ from aibi.core.operator.client import (
 )
 from aibi.core.schema.curation import CurationQueue
 from aibi.core.schema.ids import is_identifier
-from aibi.core.schema.jsonio import JsonError, parse_json
+from aibi.core.schema.jsonio import JsonError, escape_token, parse_json
 from aibi.core.schema.operator import (
+    ALL,
     AcceptPreview,
     Datasets,
     DatasetState,
@@ -462,11 +463,12 @@ def _parser() -> _Parser:
             importing.add_argument(
                 "--gives-up-settings",
                 action="append",
-                metavar="ID",
-                help="what the server asks about: a table (TABLE) or column (TABLE.COLUMN) that "
-                "is gone, so that what is set on it, or names it, is left behind; or one that is "
-                "there, or a relationship, coverage or endpoint (rel:…, cov:…, ep:…), on which "
-                "something set does not hold with the new data, so that this ends. What it kept "
+                metavar="ID[/FIELD]",
+                help="what the server asks about: a field of a table (TABLE), a column "
+                "(TABLE.COLUMN), a relationship, a coverage or an endpoint (rel:…, cov:…, ep:…), "
+                "as the refusal names it (TABLE.COLUMN/fields/datatype), whose setting does not "
+                "hold with the new data, so that it ends; or an id alone, so that all that is set "
+                "on it ends, or, where it is gone, is left behind with what names it. What it kept "
                 "from being shown can be shown (gives_up.settings); once for each",
             )
             importing.add_argument(
@@ -782,7 +784,7 @@ class _Run:
                 options["gives_up"] = {
                     "tables": [*tables],
                     "disclosure": disclosure,
-                    **({"settings": [*settings]} if settings else {}),
+                    **({"settings": _settled(settings)} if settings else {}),
                 }
             if self.args.expected is not None:
                 options["expected"] = cast(str, self.args.expected)
@@ -1468,6 +1470,17 @@ def _left_out(count: int) -> str:
     return f"  … the server's answer leaves out {count} of them"
 
 
+def _settled(settings: Sequence[str]) -> dict[str, JsonValue]:
+    """What ends of each id (``gives_up.settings``): the pointers after it, or, of an id alone, all
+    that is set on it."""
+    found: dict[str, JsonValue] = {}
+    for each in settings:
+        identifier, slash, rest = each.partition("/")
+        ended = cast(list[JsonValue], found.setdefault(identifier, []))
+        ended.append(slash + rest or ALL)
+    return found
+
+
 def _given_up(
     tables: Sequence[str],
     *,
@@ -1498,8 +1511,8 @@ _GIVEN_UP = "  given up, as asked"
 _SAYS = {
     "same": "says that every id after --same is of the same table or column still (its values are "
     "shown where they come under another id too)",
-    "gives_up_settings": "gives up, on every id after --gives-up-settings, what is set there and "
-    "would be left behind or end, so that what it hid can be shown, now or in a later release",
+    "gives_up_settings": "gives up every field after --gives-up-settings, and of an id alone all "
+    "that is set on it, so that what it hid can be shown, now or in a later release",
 }
 """What the command of ``_answering`` states, by the option that states it."""
 
@@ -1527,7 +1540,12 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     def kept(name: str, member: str) -> list[str]:
         """The ids that were given and that the server did not answer to be asked for."""
         ids = list(enumerate(given[name] or []))
-        refused = {at for at, _ in ids if f"/{member}/{at}" in unasked}
+        settings = name == "gives_up_settings"
+        refused = {
+            at
+            for at, each in ids
+            if f"/{member}/{escape_token(each.partition('/')[0]) if settings else at}" in unasked
+        }
         left_out.extend(f"{_flag(name)}={each}" for at, each in ids if at in refused)
         return [each for at, each in ids if at not in refused]
 
@@ -1545,11 +1563,18 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     says: list[str] = []
     for name, member in (("same", "same"), ("gives_up_settings", "gives_up.settings")):
         had = kept(name, member.replace(".", "/"))
-        new = [
-            (each.path or "").removeprefix("/descriptors/")
-            for each in asked
-            if [a.text for a in each.alternatives if isinstance(a, TextSegment)] == [member]
-        ]
+        new: list[str] = []
+        for each in asked:
+            if [a.text for a in each.alternatives if isinstance(a, TextSegment)] != [member]:
+                continue
+            identifier = (each.path or "").removeprefix("/descriptors/")
+            if name == "gives_up_settings":
+                # All that ends, in the place of what was given of it.
+                had = [one for one in had if one.partition("/")[0] != identifier]
+                ends = [a.data for a in each.alternatives if isinstance(a, DataSegment)]
+                new += [identifier if end == ALL else identifier + end for end in ends]
+            else:
+                new.append(identifier)
         words += [f"{_flag(name)}={each}" for each in had]
         added += [f"{_flag(name)}={each}" for each in new]
         says += [_SAYS[name]] if had or new else []

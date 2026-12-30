@@ -194,6 +194,7 @@ forbidden_modules = [
     "aibi.core.store.protection",
     "aibi.core.store.redaction",
     "aibi.core.store.sessions",
+    "aibi.core.store.shown",
     "aibi.core.store.statistics",
     "aibi.core.store.store",
     "aibi.core.store.tables",
@@ -225,6 +226,7 @@ forbidden_modules = [
     "aibi.core.store.protection",
     "aibi.core.store.sessions",
     "aibi.core.store.erasure",
+    "aibi.core.store.shown",
     "aibi.core.api",
 ]
 
@@ -247,6 +249,7 @@ forbidden_modules = [
     "aibi.core.store.protection",
     "aibi.core.store.erasure",
     "aibi.core.store.sessions",
+    "aibi.core.store.shown",
     "aibi.core.operator",
     "aibi.core.importers",
 ]

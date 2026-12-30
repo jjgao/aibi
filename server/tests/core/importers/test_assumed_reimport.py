@@ -159,6 +159,7 @@ def test_an_identifier_is_asked_for_where_an_assumption_comes(world: World) -> N
     said = "".join(getattr(part, "text", "") for part in refusal.message)
     assert (refusal.code, refusal.path) == ("CURATION_MOVED", f"/descriptors/{COLUMN}")
     assert "set identifier" not in said
+    assert "stays an identifier" not in said
 
 
 @pytest.mark.parametrize("case", sorted(CASES))

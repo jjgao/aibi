@@ -223,7 +223,12 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(server: Server, next_: 
             continue
         assert {code for code, _ in codes(answer)} == {"CURATION_MOVED"}, (name, answer.text)
         assert not fits, f"{name}: asked for nothing"
-        ids = [path.removeprefix("/descriptors/") for _, path in codes(answer)]
+        ids = {
+            each["path"].removeprefix("/descriptors/"): [
+                part["data"] for part in each["alternatives"][1:]
+            ]
+            for each in answer.json()["refusals"]
+        }
         given = {"gives_up": {"settings": ids}, "expected": server.store.latest(dataset).manifest}
         answer = server.post(f"/operator/datasets/{dataset}/reimport", {**body, **given})
         assert answer.status_code == 200, (name, answer.text)

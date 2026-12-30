@@ -386,10 +386,11 @@ class Store:
         tombstones: Iterable[Tombstone] = (),
         revise: Callable[[tuple[Descriptor, ...]], Sequence[Descriptor]] | None = None,
         reshaped: Mapping[str, Reshaped] | None = None,
+        read: Callable[[str, Parsed], None] | None = None,
     ) -> Built:
         """Build a release from new raw snapshots, through the validation gate, with the
         importer's ``notes`` in its import report and ``tombstones``; its blobs stay pinned by
-        ``pin``. ``revise`` and ``reshaped`` are ``build.import_release``'s."""
+        ``pin``. ``revise``, ``reshaped`` and ``read`` are ``build.import_release``'s."""
         return build.import_release(
             self.blobs,
             dataset,
@@ -401,6 +402,7 @@ class Store:
             notes=notes,
             revise=revise,
             reshaped=reshaped or {},
+            read=read,
         )
 
     def change_release(

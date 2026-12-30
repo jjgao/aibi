@@ -64,7 +64,11 @@ class File:
         """The re-import, giving up what is set on ``settings`` in the release that asked."""
         if settings:
             of = self.server.store.latest("d").manifest
-            given = {"expected": of, "gives_up": {"settings": [*settings]}, **given}
+            given = {
+                "expected": of,
+                "gives_up": {"settings": {each: ["all"] for each in settings}},
+                **given,
+            }
         return self.server.post("/operator/datasets/d/reimport", {**body, **given})
 
 
@@ -162,7 +166,10 @@ def test_an_identifier_hides_what_is_given_up(server: Server, file: File) -> Non
     server.curate("d", hide("t.code"))
     again = file.send(body)
     assert codes(again) == moved("t.code")
-    assert "[t.code/fields/identifier]" not in words(again.json()["refusals"][0])
+    said = words(again.json()["refusals"][0])
+    assert "[t.code/fields/identifier]" not in said
+    assert "The column stays an identifier, whose values are not listed. " in said
+    assert "in a curation session" not in said
     assert told(file.send(body, "t.code"))["t.code/fields/datatype"] == "proposed"
     assert field(server, "identifier") is True
     for cells in (AREAS, ZIPS):
@@ -256,10 +263,10 @@ def test_what_was_not_asked_for_is_not_given_up(server: Server, file: File) -> N
     body = file.write(code=AREAS, more=AREAS)
     refused = file.send(body, "t.more", "t")
     assert codes(refused) == [
-        ("INVALID_VALUE", "/gives_up/settings/0"),
-        ("INVALID_VALUE", "/gives_up/settings/1"),
+        ("INVALID_VALUE", "/gives_up/settings/t"),
+        ("INVALID_VALUE", "/gives_up/settings/t.more"),
     ]
-    assert codes(file.send(body, expected=None, gives_up={"settings": ["t.code"]})) != []
+    assert codes(file.send(body, expected=None, gives_up={"settings": {"t.code": ["all"]}})) != []
     assert codes(file.send(body)) == []
     assert not lists(server, "sec1")
 

@@ -67,7 +67,15 @@ from aibi.core.store import gate, statistics, tables
 from aibi.core.store.blobs import BlobStore, Holder
 from aibi.core.store.gate import GateResult
 from aibi.core.store.manifest import Declared, Manifest, SourceColumn, SourceEntry, TableEntry
-from aibi.core.store.sources import RawSource, SourceError, decode, encode, parse, settings_problem
+from aibi.core.store.sources import (
+    Parsed,
+    RawSource,
+    SourceError,
+    decode,
+    encode,
+    parse,
+    settings_problem,
+)
 from aibi.core.store.tables import ColumnReport, TableError, TypedTable
 
 REPORT_FORMAT = "aibi.import-report/2"
@@ -123,12 +131,14 @@ def import_release(
     notes: Sequence[ImportNote] = (),
     revise: Callable[[tuple[Descriptor, ...]], Sequence[Descriptor]] | None = None,
     reshaped: Mapping[str, Reshaped] | None = None,
+    read: Callable[[str, Parsed], None] | None = None,
 ) -> Built:
     """A release built from new raw snapshots, through the validation gate, with its import
     report, which holds ``notes``. ``reshaped`` holds what a pack's importer declared it dropped
     from each table it unpivoted, which the gate checks the coverage against (D401). ``revise``
     is given the descriptors the gate left and returns those written, changed in nothing the
-    gate or the build reads (a re-import's versions, D243). Raises ``BuildRefused``."""
+    gate or the build reads (a re-import's versions, D243). ``read`` is given each table as it is
+    read, before it is typed (D482). Raises ``BuildRefused``."""
     index = _Index(descriptors)
     _refuse_if(check_release(descriptors))
     refusals: list[Refusal] = []
@@ -161,6 +171,7 @@ def import_release(
             ) from None
         entries.append(SourceEntry(name=name, kind=source.kind, hash=blobs.put(stored, holder)))
     builder = _Builder(blobs, index, holder, gate.needed(descriptors))
+    builder.read = read
     builder.declared = {
         table: Declared(column=found.column, dropped=found.dropped, digest=found.digest)
         for table, found in (reshaped or {}).items()
@@ -671,6 +682,8 @@ class _Builder:
         self.holder = holder
         self.keep = keep
         """The columns of each table the gate reads, kept in memory once it is built."""
+        self.read: Callable[[str, Parsed], None] | None = None
+        """Given each table as it is read."""
         self.entries: list[TableEntry] = []
         self.reports: dict[str, Mapping[str, ColumnReport]] = {}
         self.rebuilt: set[str] = set()
@@ -731,6 +744,8 @@ class _Builder:
                 text("The parse settings give other source columns; changing them is a re-import"),
             )
             raise BuildRefused([_refusal(RefusalCode.COLUMNS_CHANGED, settings_path, message)])
+        if self.read is not None:
+            self.read(table, parsed)
         fields = self.index.column_fields(table)
         try:
             typed = tables.build_table(table, parsed, [column for column, _ in columns], fields)
