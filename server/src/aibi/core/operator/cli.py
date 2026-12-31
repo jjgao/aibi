@@ -1559,8 +1559,8 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     given, with each id that is asked about, and the release that it is asked about, which each
     refusal names last. Where something can be kept, the one that keeps it is first, and gives up
     nothing until that was tried, since what would end with it may hold then; the last one gives all
-    of it up. Where no line that can be printed gives
-    the same source again, what to add to the command that was run, and what to leave out."""
+    of it up. Where no line that can be printed gives the same source again, what to add to the
+    command that was run, and what to leave out."""
     asked = [each for each in refusals if each.code == RefusalCode.CURATION_MOVED]
     if args.command != "reimport" or not asked:
         return []
@@ -1569,9 +1569,9 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     read = next((one for each in asked for one in _asks(each).get("read", ())), None)
     left_out: list[str] = []
 
-    def kept(name: str, member: str) -> list[str]:
+    def kept(name: str, member: str, given: list[str] | None) -> list[str]:
         """The ids that were given and that the server did not answer to be asked for."""
-        ids = list(enumerate(cast(list[str] | None, getattr(args, name)) or []))
+        ids = list(enumerate(given or []))
         settled = name in ("gives_up_settings", "keeps")
         refused = {
             at
@@ -1591,15 +1591,15 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     words = ["--upload"] if args.upload else []
     words += ["--connection"] if args.connection else []
     words += [] if args.pack is None else [f"--pack={args.pack}"]
-    words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables")]
+    words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables", args.gives_up)]
     if args.gives_up_disclosure and "/gives_up/disclosure" not in unasked:
         words.append("--gives-up-disclosure")
     elif args.gives_up_disclosure:
         left_out.append("--gives-up-disclosure")
     given = {
-        "same": kept("same", "same"),
-        "keeps": kept("keeps", "keeps"),
-        "gives_up_settings": kept("gives_up_settings", "gives_up/settings"),
+        "same": kept("same", "same", args.same),
+        "keeps": kept("keeps", "keeps", args.keeps),
+        "gives_up_settings": kept("gives_up_settings", "gives_up/settings", args.gives_up_settings),
     }
     of = ["--", cast(str, args.dataset), cast(str, args.source)]
 
