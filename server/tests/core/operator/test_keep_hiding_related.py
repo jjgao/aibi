@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import answers, ending, keeping
+from tests.core.importers.asking import ending, keeping, tries
 from tests.core.operator.test_curation_moved import codes, descriptors, set_
 
 Json = dict[str, Any]
@@ -101,6 +101,9 @@ SET: dict[str, list[Json]] = {
     "a role": [set_("visits", "role", "event")],
     "a table confirmed": [confirm("visits")],
     "a relationship confirmed": [confirm(REL)],
+    "one field of a relationship confirmed": [
+        {**confirm(REL), "pointers": ["/fields/cardinality"]}
+    ],
     "a relationship to another key": TO_MRN,
     "a relationship and all it needs": [confirm(REL), confirm("people"), confirm("visits")],
     "a relationship removed": remove(REL),
@@ -184,7 +187,12 @@ def by_hand(edits: list[Json], were: Mapping[str, Json], now: Mapping[str, Json]
         name = edit["descriptor"]
         if edit["op"] == "confirm":
             if name.startswith("rel:"):
-                found.append(put("relationship", name, **were[name]["fields"]))
+                # What was not confirmed on it is the importer's, as long as it proposes it.
+                fields = dict(were[name]["fields"])
+                if name in now and "pointers" in edit:
+                    said_of = {each.removeprefix("/fields/") for each in edit["pointers"]}
+                    fields = now[name]["fields"] | {k: fields[k] for k in said_of}
+                found.append(put("relationship", name, **fields))
                 continue
             pointers = [each.removeprefix("/fields/") for each in edit.get("pointers", ())]
             some = {k: v for k, v in were[name]["fields"].items() if k != "source"}
@@ -258,17 +266,16 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(
             for pointer in ("/fields/parent_table", "/fields/parent_columns")
         ]
         assert not fits or any(news), f"{name}: asked for nothing"
-        for each in answer.json()["refusals"] if given else ():
-            kept = answers(each).get("keeps")
-            assert not kept or kept == given["keeps"][each["path"].removeprefix("/descriptors/")]
-            at_ = each["path"].removeprefix("/descriptors/")
-            given["keeps"] = {k: v for k, v in given["keeps"].items() if k != at_}
-            given["keeps"] |= {at_: kept} if kept else {}
         assert not (given and fits), f"{name}: what is kept holds"
-        given = given if given.get("keeps") else {}
-        given |= {"gives_up": {"settings": ids}, "expected": server.store.latest(dataset).manifest}
-        answer = server.post(f"/operator/datasets/{dataset}/reimport", {**body, **given})
-        assert answer.status_code == 200, (name, answer.text)
+        latest = server.store.latest(dataset).manifest
+        for tried in tries(answer.json()["refusals"], given):
+            sent = {**body, **tried, "expected": latest}
+            again = server.post(f"/operator/datasets/{dataset}/reimport", sent)
+            if again.status_code == 200:
+                ids = tried["gives_up"]["settings"]
+                break
+        else:
+            pytest.fail(f"{name}: none is enough: {answer.text}")
         files.import_(plain, made)
         after = said(server, dataset)
         theirs = said(server, plain)

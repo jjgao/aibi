@@ -638,13 +638,44 @@ def _pointing_at_age(descriptors: list[Descriptor]) -> list[Descriptor]:
 
 def test_a_failing_new_proposal_that_its_descriptor_needs_goes_back_to_the_base_s() -> None:
     """D239: a descriptor the base has is not dropped for a new guess; the field goes back to the
-    base's value and entry, so the coverage an operator confirmed stays."""
+    base's value, so the coverage an operator confirmed stays. The entry has what the importer
+    infers now (D482), and the proposal is tried again at the next import."""
     base = release(coverage("rel:c.p_id"))
     base[8] = asserted(base[8], "/fields/parents")
     assert check_release(base) == []
-    carried = carry_forward(base, [], _pointing_at_age(release(coverage("rel:c.p_id"))))
-    assert list(carried.descriptors) == sorted(base, key=lambda d: d.id)
+    new = _pointing_at_age(release(coverage("rel:c.p_id")))
+    carried = carry_forward(base, [], new)
+    link = by_id(carried)["rel:c.p_id"]
+    assert link.fields == base[7].fields
+    [entry] = [e for at, e in link.curation.items() if at == "/fields/parent_columns"]
+    assert (entry.status, entry.inferred) == ("proposed", ["age"])
+    rest = [d for d in carried.descriptors if d.id != link.id]
+    assert rest == sorted((d for d in base if d.id != link.id), key=lambda d: d.id)
     assert carried.changes == (Change("rel:c.p_id", "/fields/parent_columns", "dropped"),)
+    again = carry_forward(carried.descriptors, [], new)
+    assert again == carried, "tried again, and the release is the same"
+    holds = [d for d in carried.descriptors if d.id != "cov:c.p_id"]
+    holds = [table("p", ["age"]) if d.id == "p" else d for d in holds]
+    new = [table("p", ["age"]) if d.id == "p" else d for d in new if d.id != "cov:c.p_id"]
+    tried = by_id(carry_forward(holds, [], new))["rel:c.p_id"]
+    assert tried.fields.parent_columns == ["age"], "taken once it holds, though it is no other"
+
+
+def test_a_guess_that_is_not_what_its_importer_infers_is_carried_where_that_says_the_same() -> None:
+    """A pack's entry may have another ``inferred`` than its value. The same proposal changes
+    nothing; and another value over the same inference is the importer's new word."""
+
+    def packed(units: str) -> list[Descriptor]:
+        dumped = column("p.age", "integer", units=units).model_dump(mode="json")
+        dumped["curation"]["/fields/units"]["inferred"] = "years"
+        return [_ADAPTER.validate_python(dumped) if d.id == "p.age" else d for d in release()]
+
+    [age] = [each for each in packed("a") if each.id == "p.age"]
+    same = carry_forward(packed("a"), [], packed("a"))
+    assert (by_id(same)["p.age"], same.changes) == (age, ())
+    other = carry_forward(packed("a"), [], packed("mo"))
+    assert by_id(other)["p.age"].fields.units == "mo"
+    assert other.changes == (Change("p.age", "/fields/units", "proposed"),)
 
 
 def test_a_descriptor_that_names_a_dropped_one_is_dropped_with_it() -> None:
@@ -1102,6 +1133,7 @@ def _v(**given: Any) -> dict[str, Any]:
 @example(_v(coverage=True), [2, 8], _v(), [2])
 @example(_v(coverage=True, coverage_label="Covered"), [2, 8], _v(), [2])
 @example(_v(), [7], _v(relationship=False), [9, 8])
+@example(_v(relationship=False), [10], _v(), [1, 9])
 def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     first: dict[str, Any], before: list[int], second: dict[str, Any], after: list[int]
 ) -> None:
@@ -1109,12 +1141,15 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     curated release back, byte for byte. The only changes are the importer's proposals dropped
     again, and what an operator set kept where the importer infers nothing, which a re-import
     reports each time it makes them, and a descriptor the re-import dropped arriving once the
-    curation that kept it out is undone (a coverage whose relationship the operator put back); a
-    dropped descriptor the operator put back is carried like any other, and so is one that they put
-    back while the importer does not infer it. D239's accepted limitation is left out: a field that
-    an operator wrote where no importer infers anything, removed after, is proposed once one does.
+    curation that kept it out is undone (a coverage whose relationship the operator put back).
+    What is set where the carry dropped the importer's proposal altogether is left out by its
+    inference alone (D482): the release has no entry that says what was proposed, so the next
+    re-import records it there, and asks; the one after that gives the same release. D239's
+    accepted limitation is left out: a field that an operator wrote where no importer infers
+    anything, removed after, is proposed once one does.
     The explicit examples: a coverage whose inference changed while its relationship's removal
-    stood, and a relationship that returned and was dropped, each put back by the operator."""
+    stood, and a relationship that returned and was dropped, each put back by the operator; and
+    one that was dropped as it arrived, and that the operator then wrote."""
     base = variant(first)
     curated = _curate(*_released(base), before)
     try:
@@ -1128,10 +1163,22 @@ def test_re_importing_the_same_files_after_curating_a_re_import_changes_nothing(
     dropped = {c.descriptor for c in carried.changes if (c.pointer, c.happened) == ("", "dropped")}
     withheld = dropped - {descriptor.id for descriptor in again[0]}
 
-    def kept(descriptors: tuple[Descriptor, ...]) -> list[Descriptor]:
-        return [descriptor for descriptor in descriptors if descriptor.id not in withheld]
+    nowhere = {(c.descriptor, c.pointer) for c in carried.changes if c.happened == "dropped"}
+    nowhere -= {(d.id, at) for d in carried.descriptors for at in ("", *d.curation)}
+
+    def kept(descriptors: tuple[Descriptor, ...]) -> list[dict[str, Any]]:
+        """As they are, but for the inference at what was dropped and is in no entry."""
+        found = [d.model_dump(mode="json") for d in descriptors if d.id not in withheld]
+        for each in found:
+            for at, entry in each["curation"].items():
+                if {(each["id"], ""), (each["id"], at)} & nowhere:
+                    entry.pop("inferred", None)
+        return found
 
     assert kept(unchanged.descriptors) == kept(again[0])
+    if nowhere:
+        third = carry_forward(unchanged.descriptors, unchanged.tombstones, variant(second))
+        assert third.descriptors == unchanged.descriptors, "recorded once"
     assert unchanged.tombstones == again[1]
     said = [c for c in unchanged.changes if c.descriptor not in withheld]
     assert all(c.happened in ("dropped", "kept") for c in said)

@@ -468,9 +468,9 @@ def _parser() -> _Parser:
                 help="what the server asks about: a field of a table (TABLE), a column "
                 "(TABLE.COLUMN), a relationship, a coverage or an endpoint (rel:…, cov:…, ep:…), "
                 "as the refusal names it (TABLE.COLUMN/fields/datatype), whose setting does not "
-                "hold with the new data, so that it ends; or an id alone, so that all that is set "
-                "on it ends, or, where it is gone, is left behind with what names it. What it kept "
-                "from being shown can be shown (gives_up.settings); once for each",
+                "hold with the new data, or may not, so that it ends; or an id alone, for all that "
+                "is asked about on it: where the id is gone, all that is set on it or names it. "
+                "What it kept from being shown can be shown (gives_up.settings); once for each",
             )
             importing.add_argument(
                 "--keeps",
@@ -1502,7 +1502,7 @@ def _left_out(count: int) -> str:
 
 def _settled(settings: Sequence[str]) -> dict[str, JsonValue]:
     """What ends or is kept of each id (``gives_up.settings``, ``keeps``): the pointers after it,
-    or, of an id alone, all that is set on it."""
+    or, of an id alone, all that is asked about on it."""
     found: dict[str, JsonValue] = {}
     for each in settings:
         identifier, slash, rest = each.partition("/")
@@ -1539,7 +1539,7 @@ _SAYS = {
     "over what the importer infers now, of the source that was asked about alone; what does not "
     "hold so is asked for then",
     "gives_up_settings": "gives up every field after --gives-up-settings, and of an id alone all "
-    "that is set on it, so that what it hid can be shown, now or in a later release",
+    "that is asked about on it, so that what it hid can be shown, now or in a later release",
 }
 """What the command of ``_answering`` states, by the option that states it."""
 
@@ -1560,8 +1560,9 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     given, with each id that is asked about, and the release that it is asked about, which each
     refusal names last. Where something can be kept, the one that keeps it is first, and gives up
     nothing until that was tried, since what would end with it may hold then; the last one gives all
-    of it up. Where no line that can be printed gives the same source again, what to add to the
-    command that was run, and what to leave out."""
+    of it up. What only may be why the release was refused is in neither, and is listed after them,
+    to add what is enough. Where no line that can be printed gives the same source again, what to
+    add to the command that was run, and what to leave out."""
     asked = [each for each in refusals if each.code == RefusalCode.CURATION_MOVED]
     if args.command != "reimport" or not asked:
         return []
@@ -1624,7 +1625,7 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
             for name in ("keeps", "gives_up_settings"):
                 had[name] = [one for one in had[name] if one.partition("/")[0] != identifier]
             stays = members.get("keeps", []) if keeps else []
-            ends = [one for one in members["gives_up.settings"] if one not in stays]
+            ends = [one for one in members.get("gives_up.settings", ()) if one not in stays]
             ends = ends if tried or not keeps else []
             for name, fields in (("keeps", stays), ("gives_up_settings", ends)):
                 new[name] += [identifier if one == ALL else identifier + one for one in fields]
@@ -1640,11 +1641,30 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
             again = f"the same command, with {' '.join(added)}{without}"
         else:
             again = _command("reimport", *words, *flags, *added, *of)
+        if not says:
+            return ["With one of what is listed below added:", f"    {again}"]
         return [f"This {', and '.join(says)}:", f"    {again}"]
 
+    may = [
+        f"    {escaped(_word(up))}{instead if one in names.get('keeps', ()) else ''}"
+        for each in asked
+        for names in [_asks(each)]
+        for one in names.get("gives_up.settings, any one of", ())
+        for at in [(each.path or "").removeprefix("/descriptors/") + one.removeprefix(ALL)]
+        for up, instead in [(f"{_flag('gives_up_settings')}={at}", " (in place of its --keeps)")]
+    ]
     return [
         *(answer(keeps=True) if read is not None else ()),
         *answer(keeps=False),
+        *(
+            [
+                "Any one of these may be why the release was refused, or not. Add one at a time to "
+                "the command, and give up no more than is enough:",
+                *may,
+            ]
+            if may
+            else ()
+        ),
         *(
             ["  What else is refused above it does not give up."]
             if any(each.code == RefusalCode.PROTECTION_LOST for each in refusals)

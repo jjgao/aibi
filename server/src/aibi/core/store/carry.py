@@ -66,16 +66,16 @@ A carried value that no longer holds against the new descriptors (its model, or
 would clear (D451; no check names such a field today). A new proposal of the importer's (status
 ``proposed``) that does not hold against the carried curation is dropped, as at import: the field
 alone when its descriptor holds without it, a descriptor new to the release included; else, in a
-descriptor the base has, the field goes back to the base's value and entry; else the whole
-descriptor, when it is new to the release or a guess of the base's that holds no asserted field,
-with the descriptors that name it, unless one of those holds an asserted field. Anything else
-refuses the re-import, naming the field (``CarryRefused``, paths ``/descriptors/<id>/…``): a
-failing field of a table or source column new to the release that it cannot hold without, or that
-the importer did not merely propose, say. A result that reads as a plain value a spelling both
-the base and the importer read as no value (a missing code or an assumed token, ``""`` aside)
-refuses the re-import too, at ``/descriptors/<column>/fields/assumed`` (D241, D450), whether a
-carried field or a dropped proposal makes it one. The validation gate then runs on the result, in
-import mode (D241).
+descriptor the base has, the field goes back to the base's value, and is tried again at the next
+import; else the whole descriptor, when it is new to the release or a guess of the base's that holds
+no asserted field, with the descriptors that name it, unless one of those holds an asserted field.
+Anything else refuses the re-import, naming the field (``CarryRefused``, paths
+``/descriptors/<id>/…``): a failing field of a table or source column new to the release that it
+cannot hold without, or that the importer did not merely propose, say. A result that reads as a
+plain value a spelling both the base and the importer read as no value (a missing code or an assumed
+token, ``""`` aside) refuses the re-import too, at ``/descriptors/<column>/fields/assumed`` (D241,
+D450), whether a carried field or a dropped proposal makes it one. The validation gate then runs on
+the result, in import mode (D241).
 
 Every change is reported (``Change``): a field that took a new proposal (``proposed``), was
 removed (``removed``), returned from a tombstone (``returned``) or kept against the importer
@@ -444,7 +444,10 @@ class _Carrying:
         if from_tombstone and (mine or _held(cast(Tombstone, tombstone), inferred)):
             return None
         if inferred is not None and not from_tombstone and _same(inference, inferred[0]):
-            return ("base", value, cast(JsonValue, entry))
+            # What went back to the base's (``revert``), where nothing is set, is tried each time.
+            back = not _same(value, inference) and not _same(value, proposal)
+            if not back or any(e["status"] == "asserted" for e in _curation(before).values()):
+                return ("base", value, cast(JsonValue, entry))
         if not from_tombstone and _narrowed(before, written, value, has, proposal):
             self.changes[(identifier, written)] = "kept"
             return ("base", value, cast(JsonValue, entry))
@@ -538,13 +541,18 @@ class _Carrying:
 
     def revert(self, identifier: str, written: str) -> bool:
         """Send a field that took the importer's failing proposal back to the base's value and
-        entry; whether the base has one that is not left behind."""
+        entry, which has what the importer infers now (D482); whether the base has one that is not
+        left behind."""
         had, value = _field(self.dump(identifier, new=False), written)
         if not had or self.leaves(identifier, written):
             return False
         merged = self.out[identifier]
         _put(merged, written, value)
-        _curation(merged)[written] = _curation(self.dump(identifier, new=False))[written]
+        entry = dict(_curation(self.dump(identifier, new=False))[written])
+        entry["inferred"] = _curation(self.dump(identifier, new=True))[written].get(
+            "inferred", _field(self.dump(identifier, new=True), written)[1]
+        )
+        _curation(merged)[written] = entry
         self.fresh.discard((identifier, written))
         self.reverted.add((identifier, written))
         self.changes[(identifier, written)] = "dropped"
@@ -743,9 +751,10 @@ def _made_values(count: int) -> TextSegment:
         "release holds the column, in one session on it, move the spellings into the other field "
         "(from the missing codes into the assumption's tokens, or from the tokens into the "
         "missing codes), or remove the operator's assumption, then re-import; asserting them "
-        "again in a field the importer infers does not hold, since its change replaces them "
-        "(D241). Where the importer's own proposed assumption fails a check, as for a column new "
-        "to the release, change the curation it fails against, or the source or the pack (D450)"
+        "again in a field the importer infers is asked about at the next re-import, and holds "
+        "once it is kept (D482). Where the importer's own proposed assumption fails a check, as "
+        "for a column new to the release, change the curation it fails against, or the source or "
+        "the pack (D450)"
     )
 
 

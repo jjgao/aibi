@@ -1268,8 +1268,8 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     assert (
         "This says that every id after --same is of the same table or column still (its values are "
         "shown where they come under another id too), and gives up every field after "
-        "--gives-up-settings, and of an id alone all that is set on it, so that what it hid can be "
-        "shown, now or in a later release:\n" in refused.err
+        "--gives-up-settings, and of an id alone all that is asked about on it, so that what it "
+        "hid can be shown, now or in a later release:\n" in refused.err
     )
     assert "it does not give up" not in refused.err
     # What was given and is asked for stays in it, and what is not goes.

@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from pydantic import JsonValue, TypeAdapter
 from tests.core.catalog.world import World, ticking_clock
-from tests.core.importers.asking import given_up
+from tests.core.importers.asking import given_up, keeping
 from tests.core.importers.test_assumed_reimport import reimport
 from tests.core.ledger import PAID, REGISTRY, Ledger
 
@@ -277,6 +277,21 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
 def test_a_re_import_keeps_a_no_value_spelling_no_value(world: World, case: str) -> None:
     first, second, sessions, expected = PINNED[case]
     assert _ledger(world, first, second, *sessions) == expected
+
+
+def test_the_codes_that_are_asserted_again_hold_once_they_are_kept(world: World) -> None:
+    """As the refusal says, for a field that the importer infers otherwise (D241, D482)."""
+    first, second = L1
+    world.publish("ledger", first.write(), registry=REGISTRY, pack="ledger")
+    world.curate("ledger", _set("assumed", OPERATOR), _set("missing_codes", BOTH))
+    with pytest.raises(ImportRefused) as asked:
+        reimport(world, second)
+    latest = world.store.latest("ledger")
+    assert latest is not None
+    kept = keeping([each.model_dump(mode="json") for each in asked.value.refusals])
+    assert kept["keeps"] == {COLUMN: ["/fields/assumed", "/fields/missing_codes"]}
+    reimport(world, second, **kept, expected=latest.manifest)
+    assert _reading(world, "ledger", COLUMN) == _reads("no", "UNKNOWN", "UNKNOWN")
 
 
 def test_a_first_import_of_the_dropped_proposal_refuses(world: World) -> None:

@@ -261,7 +261,10 @@ def check(
                 assert ends[name], each
                 settings_[f"p.{name}"] = named = ending(each)
                 kept = answers(each).get("keeps", [])
-                assert not keeps(name) or not {*named} & {*kept}
+                assert not keeps(name) or not {*answers(each).get("gives_up.settings", ())} & {
+                    *kept
+                }
+                kept = [one for one in kept if one not in named]
                 if keeps(name) and kept:
                     given["keeps"][f"p.{name}"] = kept
                 elif given:

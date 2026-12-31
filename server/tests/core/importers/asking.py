@@ -1,6 +1,6 @@
 """A re-import that asks for what is set and would end (SPEC D482), answered as an operator does."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
 from aibi.core.importers.errors import ImportRefused
@@ -8,6 +8,9 @@ from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.output import DataSegment
 from aibi.core.schema.refusals import Refusal
 from aibi.core.store.store import Store
+
+ANY_OF = "gives_up.settings, any one of"
+"""What a refusal names of what only may be at fault."""
 
 
 def fields(refusal: Refusal) -> set[str]:
@@ -24,13 +27,15 @@ def fields(refusal: Refusal) -> set[str]:
 
 
 def ends(refusal: Refusal) -> list[str]:
-    """What the refusal names for ``gives_up.settings``: the fields that end, or ``all``."""
+    """What the refusal names for ``gives_up.settings``: the fields that end, or ``all``, and those
+    of which any one can be enough."""
     return ending(refusal.model_dump(mode="json"))
 
 
 def ending(refusal: Mapping[str, Any]) -> list[str]:
     """``ends`` of a refusal as the wire has it."""
-    return answers(refusal)["gives_up.settings"]
+    found = answers(refusal)
+    return [*found.get("gives_up.settings", ()), *found.get(ANY_OF, ())]
 
 
 def answers(refusal: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -51,6 +56,32 @@ def keeping(refusals: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     reads = {one for each in asked.values() for one in each.get("read", ())}
     assert len(reads) <= 1, "one source"
     return {"keeps": keeps, "read": reads.pop()} if keeps else {}
+
+
+def tries(
+    refusals: Sequence[Mapping[str, Any]], had: Mapping[str, Any]
+) -> Iterator[dict[str, Any]]:
+    """The members of each request that gives up what ``refusals`` say ends and one thing of what
+    they say may be at fault, and that keeps all else that can be, as ``had`` does of what is not
+    asked for again."""
+    asked = {each["path"].removeprefix("/descriptors/"): answers(each) for each in refusals}
+    may = [(at, one) for at, each in asked.items() for one in each.get(ANY_OF, ())]
+    old = {of: each for of, each in had.get("keeps", {}).items() if of not in asked}
+    kept = keeping(refusals) if had else {}
+    kept = {**had, **kept, "keeps": {**old, **kept.get("keeps", {})}}
+    for at, one in may or [("", "")]:
+        ups = {of: [*each.get("gives_up.settings", ())] for of, each in asked.items()}
+        ups = {of: [*each, *([one] if of == at else ())] for of, each in ups.items()}
+        ups = {of: each for of, each in ups.items() if each}
+        keeps = {
+            of: [each for each in fields_ if each not in ups.get(of, ())]
+            for of, fields_ in kept["keeps"].items()
+        }
+        keeps = {of: each for of, each in keeps.items() if each}
+        yield {
+            "gives_up": {"settings": ups},
+            **({"keeps": keeps, "read": kept["read"]} if keeps else {}),
+        }
 
 
 def given_up(

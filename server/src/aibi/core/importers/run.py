@@ -577,7 +577,8 @@ def reimport_dataset(
                 data(tables[0]),
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
-        settings = Settings(before, tombstones, result.descriptors, mine.pointers, keeps)
+        read_as = (before, tombstones, result.descriptors, mine.pointers)
+        settings = Settings(*read_as, keeps, giving.settings)
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
@@ -636,10 +637,11 @@ def reimport_dataset(
                 if not keeps or digest == read or settings.stale:
                     break
                 # Another source than was asked about: nothing of it is kept in answer.
-                settings = Settings(before, tombstones, result.descriptors, mine.pointers)
+                settings = Settings(*read_as, gives=giving.settings)
                 settings.stale, turn = True, 0
             except _Unheld as error:
-                # Each turn ends one thing more that is set, or refuses; the last, all of them.
+                # What the request gives up goes first, so that any answer that is enough is. Each
+                # turn then ends one thing more that is set, or refuses; the last, all of them.
                 if outside(error.refusals) or not settings.blamed(
                     error.refusals, pack=error.pack, last=turn >= ROUNDS
                 ):

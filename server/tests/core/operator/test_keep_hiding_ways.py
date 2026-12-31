@@ -226,7 +226,7 @@ def test_a_check_s_refusal_ends_the_field_that_it_names_alone(server: Server, fi
     said = words(refused.json()["refusals"][0])
     assert "[t/fields/primary_key]" in said
     assert "[t/fields/role]" not in said
-    assert "These columns would be identifiers no more, and their values can be listed" in said
+    assert "These columns can be identifiers no more then, and their values can be listed" in said
     assert "[t.code]" in said
     assert codes(file.send(body, "t")) == []
     assert (field(server, "primary_key", "t"), field(server, "role", "t")) == (["id"], "event")

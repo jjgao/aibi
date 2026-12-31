@@ -11,7 +11,7 @@ from typing import Any, ClassVar, cast
 
 import pytest
 from pydantic import TypeAdapter
-from tests.core.importers.asking import given_up
+from tests.core.importers.asking import answers, given_up
 from tests.core.store.desk import moved
 
 from aibi.core.engine.evaluate import evaluate
@@ -996,6 +996,27 @@ def test_what_an_operator_confirmed_of_the_absent_values_stays_theirs(
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(path, registry=grid.with_change(_stamped(LATER)), pack="grid", at=LATER)
     assert [r.code for r in refused.value.refusals] == ["NO_CHANGE"]
+
+
+def test_the_importer_s_own_field_that_an_operator_confirmed_cannot_be_kept(
+    lifecycle: Lifecycle, grid: Grid, store: Store
+) -> None:
+    """Another key of the table that the importer lays out is asked for, to be given up alone: the
+    importer's is written whatever is said (D401), so the question offers no keep (D482)."""
+    path = _orchard(grid)
+    lifecycle.import_(path, registry=grid.registry, pack="grid")
+    opened = open_session(store, "d", ADA)
+    confirm = {"op": "confirm", "descriptor": "yields", "pointers": ["/fields/primary_key"]}
+    request = ChangeRequest.model_validate({"edits": [confirm]})
+    draft = change(store, "d", opened.handle, opened.draft, request, ADA)
+    publish(store, "d", opened.handle, draft, ADA)
+    other = grid.with_change(lambda result: _SCOPE_FIRST(_KEYED(result)))
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(path, registry=other, pack="grid", at=LATER)
+    [asked] = refused.value.refusals
+    assert (asked.code, asked.path) == ("CURATION_MOVED", "/descriptors/yields")
+    assert answers(asked.model_dump(mode="json")) == {"gives_up.settings": ["/fields/primary_key"]}
+    assert "says this of it" in _said(asked)
 
 
 def test_a_pack_whose_inference_really_differs_publishes(

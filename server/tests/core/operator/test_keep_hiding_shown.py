@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ending, keeping
+from tests.core.importers.asking import ANY_OF, answers, ending, keeping
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     codes,
@@ -627,8 +627,8 @@ def test_a_check_that_names_nothing_ends_no_floor(checked: Any) -> None:
     assert field(server, "withhold_under_k", "t") is True
 
 
-def test_a_check_that_names_nothing_ends_what_was_kept(checked: Any) -> None:
-    """What the request keeps may be at fault, so it is asked for, and can only be given up."""
+def test_a_check_that_names_nothing_asks_for_what_was_kept(checked: Any) -> None:
+    """What the request keeps may be at fault, each of it: what is not can be kept still."""
     server, file, checks, body = checked
     given = body(ODD)
     kept = keeping(file.send(given).json()["refusals"])
@@ -636,7 +636,41 @@ def test_a_check_that_names_nothing_ends_what_was_kept(checked: Any) -> None:
     checks.mode = "nothing named"
     refused = file.send(given, **kept)
     assert codes(refused) == moved(*sorted(f"t.{name}" for name in COLUMNS))
-    assert not any("keeps" in str(each["alternatives"]) for each in refused.json()["refusals"])
+    for each in refused.json()["refusals"]:
+        assert answers(each) == {
+            "keeps": ["/fields/datatype"],
+            "read": [kept["read"]],
+            ANY_OF: ["/fields/datatype"],
+        }
+        assert "may be why, or not" in words(each)
+        assert "does not hold" not in words(each)
+
+
+def test_what_is_given_up_goes_first_of_a_pack_s_refusal_too(checked: Any) -> None:
+    """Nothing is moved, so the pack's refusal is refused as it is; and what the request names is
+    enough."""
+    server, file, checks, body = checked
+    given = body([*ZIPS[1:], ZIPS[0]])
+    checks.mode = "nothing named"
+    assert {code for code, _ in codes(file.send(given))} == {"own.NO"}
+    named = {f"t.{name}": ["/fields/datatype"] for name in COLUMNS}
+    said = {"gives_up": {"settings": named}, "expected": server.store.latest("d").manifest}
+    assert codes(file.send(given, **said)) == []
+
+
+def test_what_is_given_up_goes_first_where_the_source_is_another_too(checked: Any) -> None:
+    """Nothing is kept then, and what is given up is, still."""
+    server, file, checks, _ = checked
+    [moves, *rest] = COLUMNS
+    given = {**file.write(**dict.fromkeys(COLUMNS, ZIPS) | {moves: ODD}), "pack": "own"}
+    kept = keeping(file.send(given).json()["refusals"])
+    assert kept["keeps"] == {f"t.{moves}": ["/fields/datatype"]}
+    checks.mode = "nothing named"
+    named = {f"t.{name}": ["/fields/datatype"] for name in rest}
+    kept |= {"read": f"sha256:{'0' * 64}", "expected": server.store.latest("d").manifest}
+    refused = file.send(given, **kept, gives_up={"settings": named})
+    assert codes(refused) == moved(f"t.{moves}")
+    assert "The source is not the one" in words(refused.json()["refusals"][0])
 
 
 def test_nor_a_floor_that_the_importer_gave_and_an_operator_confirmed(make_server: Any) -> None:
