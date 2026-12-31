@@ -1,20 +1,25 @@
-"""What an operator set is kept at a re-import or asked for (SPEC D482), over every change of the
-cells that ``tests/core/operator/test_keep_hiding.py`` has, under eight kinds of column. The default
-run has six changes of four, which each mutant named there fails. And the histories of
-``tests/core/operator/test_keep_hiding_histories.py`` by every pair of names, and more random ones,
-each with analyses too, without a floor and at 3.
+"""What an operator set is kept at a re-import or asked for (SPEC D482), over more than the default
+run has room for. No mutant named there needs this; it holds the rule over what they do not try.
 
-What is asked for is given up, or kept.
+- ``tests/core/operator/test_keep_hiding.py`` has six changes of the cells of four kinds of column,
+  each question given up and kept. Here is the rest of every change of eight kinds: eleven changes
+  of all eight, and the six of the other four. A kind's questions are kept under every other change
+  and given up under the rest, so each setting has both answers under each change, of half of the
+  kinds each, and both answers stand in one request.
+- ``tests/core/operator/test_keep_hiding_histories.py`` has each written history under the first
+  pair of names, given up and kept, and one by the others. Here is each under the other four pairs,
+  two of them given up and two kept; and sixty more random ones; with analyses, without a floor and
+  at 3.
 
-Minutes long, so the ``flagsweep`` marker deselects it from the default run, and CI's ``flagsweep``
-job runs it."""
+About ten minutes, so the ``flagsweep`` marker deselects it from the default run, and CI's
+``flagsweep`` job runs it, in a leg of its own (D340)."""
 
 from typing import Any
 
 import pytest
+from tests.core.operator import test_keep_hiding as narrow
 from tests.core.operator.conftest import *  # noqa: F403 - the server's fixtures
 from tests.core.operator.release_histories import NAMES
-from tests.core.operator.test_keep_hiding import NOW, check
 from tests.core.operator.test_keep_hiding_histories import HISTORIES, check_random, check_written
 
 pytestmark = pytest.mark.flagsweep
@@ -23,20 +28,28 @@ HEADERS = (
     *("integer_few", "number_many", "date_few", "boolean_few"),
     *("text_few", "text_many", "text_coded", "list_few"),
 )
+CHANGES = tuple(narrow.NOW)
 
 
-@pytest.mark.parametrize("keeps", [False, True])
-@pytest.mark.parametrize("next_", NOW)
-def test_what_is_set_is_kept_or_asked_for(server: Any, next_: str, keeps: bool) -> None:
-    check(server, next_, HEADERS, (None,), keeps=keeps)
+@pytest.mark.parametrize("next_", CHANGES)
+def test_what_is_set_is_kept_or_asked_for(server: Any, next_: str) -> None:
+    done = narrow.HEADERS if next_ in narrow.CHANGES else ()
+    kept = {each for at, each in enumerate(HEADERS) if (at + CHANGES.index(next_)) % 2}
+    narrow.check(
+        server,
+        next_,
+        [each for each in HEADERS if each not in done],
+        (None,),
+        keeps=lambda name: name.rpartition("_")[0] in kept,
+    )
 
 
-@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("name", HISTORIES)
-@pytest.mark.parametrize("tables", NAMES)
+@pytest.mark.parametrize("tables", NAMES[1:])
 def test_what_a_plain_import_serves_is_served_or_asked_for(
-    server: Any, name: str, tables: tuple[str, str], keeps: bool
+    server: Any, name: str, tables: tuple[str, str]
 ) -> None:
+    keeps = (NAMES.index(tables) + list(HISTORIES).index(name)) % 2 == 1
     check_written(server, name, tables, keeps=keeps)
 
 

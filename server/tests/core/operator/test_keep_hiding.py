@@ -9,7 +9,8 @@ column's cells, the same cells with odd ones among them, with another missing to
 (``NOW``); so that the inference under what is set is the same, another, gone, or new. And after
 that the first cells again: what ended in one re-import shows in the next. The default run has four
 columns and six changes (``HEADERS``, ``CHANGES``), which each mutant fails; the ``flagsweep`` job
-has every change of eight columns (``tests/core/flagsweep/test_keep_hiding_wide.py``).
+has the rest of every change of eight columns, each question answered in one of the two ways
+(``tests/core/flagsweep/test_keep_hiding_wide.py``).
 
 **The oracle** knows neither ``curated.ALIKE``, nor ``carry``, nor what ends. It reads what the
 tools serve (``test_every_field.served``: ``describe_column`` without a floor and under one, and in
@@ -192,8 +193,10 @@ def check(
     headers: Sequence[str],
     floors: Sequence[int | None],
     tools: Sequence[tuple[str, int]] = (),
-    keeps: bool = False,
+    keeps: Callable[[str], bool] = lambda _: False,
 ) -> None:
+    """What is asked for is kept, where it can be, of the columns that ``keeps`` names, and of the
+    others given up."""
     sources = Sources(server)
     all_ = {
         f"{header}_{name}": (header, edits)
@@ -233,9 +236,10 @@ def check(
         ends: dict[str, set[str]] = {}
         stays: dict[str, set[str]] = {}
         given: Json = {}
-        if keeps and answer.status_code == 409:
+        if answer.status_code == 409:
             refusals = answer.json()["refusals"]
-            if given := keeping(refusals):
+            wanted = [each for each in refusals if keeps(each["path"].partition(".")[2])]
+            if given := keeping(wanted):
                 stays = {
                     at.removeprefix("p."): {each.removeprefix("/fields/") for each in fields_}
                     for at, fields_ in given["keeps"].items()
@@ -256,10 +260,10 @@ def check(
                 assert ends[name], each
                 settings_[f"p.{name}"] = named = ending(each)
                 kept = answers(each).get("keeps", [])
-                assert not keeps or not {*named} & {*kept}
-                if keeps and kept:
+                assert not keeps(name) or not {*named} & {*kept}
+                if keeps(name) and kept:
                     given["keeps"][f"p.{name}"] = kept
-                elif keeps:
+                elif given:
                     given["keeps"].pop(f"p.{name}", None)
                 assert {*named} == {f"/fields/{field}" for field in ends[name]}
             answer = server.post(
@@ -272,7 +276,7 @@ def check(
                 },
             )
         assert answer.status_code == 200, answer.text
-        plain, whole, anew = f"plain{turn}", f"whole{turn}", f"anew{turn}"
+        plain, whole = f"plain{turn}", f"whole{turn}"
         now = begin(plain, made)
         if ends:
             begin(whole, {name: made[name] for name in ends})
@@ -293,12 +297,12 @@ def check(
         ours, plainly = (forms(server, each, sorted(read_so)) for each in ("d", plain))
         for name in sorted(read_so):
             assert not more(ours[name], plainly[name]), (turn, name, ours[name], plainly[name])
-        begin(anew, made)
+        # The plain import, which was read, is curated now: it is an import of the same file.
         fits = make(
-            anew, {name: by_hand(some, were[name], now[name]) for name, some in held.items()}
+            plain, {name: by_hand(some, were[name], now[name]) for name, some in held.items()}
         )
         assert taken <= fits, f"kept what no session takes: {sorted(taken - fits)}"
-        kept, wants = (served(server, each, sorted(taken), floors, tools) for each in ("d", anew))
+        kept, wants = (served(server, each, sorted(taken), floors, tools) for each in ("d", plain))
         after = fields(server, "d")
         for name in sorted(taken):
             assert kept[name] == wants[name], (turn, name, now[name], after[name])
@@ -315,7 +319,7 @@ def test_what_is_set_is_kept_or_asked_for(server: Server, next_: str) -> None:
 
 @pytest.mark.parametrize("next_", CHANGES)
 def test_what_is_kept_as_the_request_says_is_kept_or_refused(server: Server, next_: str) -> None:
-    check(server, next_, HEADERS, (None, 3), keeps=True)
+    check(server, next_, HEADERS, (None, 3), keeps=lambda _: True)
 
 
 def test_so_do_the_analyses_and_the_counts(server: Server) -> None:

@@ -116,7 +116,7 @@ def test_the_million_row_tests_are_deselected_by_default_and_run_by_a_ci_job_of_
     ("name", "tests", "paths"),
     [
         ("domain", "tests/core/domain", "${{ matrix.tests }}"),
-        ("flagsweep", "tests/core/flagsweep", "tests/core/flagsweep"),
+        ("flagsweep", "tests/core/flagsweep", "${{ matrix.tests }}"),
         ("siteclass", "tests/packs/onco/siteclass", "tests/packs/onco/siteclass"),
         ("histories", "tests/core/histories", "tests/core/histories"),
         ("genomic", "tests/packs/onco/genomic", "tests/packs/onco/genomic"),
@@ -128,11 +128,11 @@ def test_the_domain_and_flag_sweep_tests_are_deselected_and_run_by_ci_jobs_of_th
     """D449 (``domain``), D451 (``flagsweep``), D453 (``histories``), D452 (``siteclass``, a pack's
     class test, read here as files alone) and D455 (``genomic``, the pack's leaf oracle):
     ``addopts`` deselects the marker, which is registered; every module under ``tests`` but its
-    conftests carries it at its top level; CI's job of that name runs them (the domain's two legs
-    their files, ``test_the_legs_of_a_job_run_each_of_its_modules_once``) with ``-m <name>`` in a
-    step that always runs and fails the job, and a later step checks its report holds a passing case
-    of every test function there and nothing else (``<name>_report.py``, so that a run selecting
-    none fails); and ``Server checks`` needs it."""
+    conftests carries it at its top level; CI's job of that name runs them (the two legs of the
+    first two their files, ``test_the_legs_of_a_job_run_each_of_its_modules_once``) with ``-m
+    <name>`` in a step that always runs and fails the job, and a later step checks its report holds
+    a passing case of every test function there and nothing else (``<name>_report.py``, so that a
+    run selecting none fails); and ``Server checks`` needs it."""
     options = tomllib.loads((SERVER / "pyproject.toml").read_text())["tool"]["pytest"]
     given = options["ini_options"]["addopts"]
     assert f"not {name}" in given[given.index("-m") + 1].split(" and ")
@@ -484,8 +484,11 @@ def test_the_check_of_the_core_shards_notices_each_way_their_matrix_drifts(name:
 
 
 LEG_RUNS = {
-    "domain": "uv run pytest ${{ matrix.tests }} -m domain --durations=0 --tb=short"
-    " -o junit_family=xunit1 --junitxml=reports/domain-${{ matrix.shard }}.xml",
+    **{
+        name: f"uv run pytest ${{{{ matrix.tests }}}} -m {name} --durations=0 --tb=short"
+        f" -o junit_family=xunit1 --junitxml=reports/{name}-${{{{ matrix.shard }}}}.xml"
+        for name in ("domain", "flagsweep")
+    },
     "other": "uv run pytest ${{ matrix.tests }} --tb=short -o junit_family=xunit1"
     " --junitxml=reports/other-${{ matrix.shard }}.xml",
 }
@@ -500,22 +503,22 @@ directory's marker (``core`` has none: its shards are ``_core_violations``' to h
 
 
 def _leg_modules(job: str, server: Path = SERVER) -> list[str]:
-    """What the legs of ``domain`` or ``other`` must run between them, each once: every test
-    module of ``tests/core/domain``, or every test module of ``tests`` outside ``OWN_JOBS``, in
-    any directory and whatever its name begins with."""
-    root = server / ("tests/core/domain" if job == "domain" else "tests")
+    """What the legs of ``domain``, ``flagsweep`` or ``other`` must run between them, each once:
+    every test module of ``tests/core/<job>``, or, for ``other``, every test module of ``tests``
+    outside ``OWN_JOBS``, in any directory and whatever its name begins with."""
+    root = server / ("tests" if job == "other" else f"tests/core/{job}")
     found = {*root.rglob("test_*.py"), *root.rglob("*_test.py")}
     names = sorted(path.relative_to(server).as_posix() for path in found)
-    if job == "domain":
+    if job != "other":
         return names
     return [name for name in names if not name.startswith(tuple(f"{own}/" for own in OWN_JOBS))]
 
 
 def _leg_violations(ci: str, job: str, server: Path = SERVER) -> list[str]:
-    """What CI's ``domain`` or ``other`` job gets wrong as a matrix of legs ``1`` to ``n``, none
-    of which cancels the others, each a list of paths (the shell's globs, no option) given to
-    pytest (``_leg_paths``) by the one command of ``LEG_RUNS``: every module of ``_leg_modules``
-    is in exactly one leg, and nothing else is."""
+    """What CI's ``domain``, ``flagsweep`` or ``other`` job gets wrong as a matrix of legs ``1`` to
+    ``n``, none of which cancels the others, each a list of paths (the shell's globs, no option)
+    given to pytest (``_leg_paths``) by the one command of ``LEG_RUNS``: every module of
+    ``_leg_modules`` is in exactly one leg, and nothing else is."""
     parsed = yaml.safe_load(ci)["jobs"][job]
     strategy = parsed["strategy"]
     found: list[str] = []
@@ -550,8 +553,8 @@ def _leg_violations(ci: str, job: str, server: Path = SERVER) -> list[str]:
 
 @pytest.mark.parametrize("job", list(LEG_RUNS))
 def test_the_legs_of_a_job_run_each_of_its_modules_once(job: str) -> None:
-    """D340: the domain's and the other tests' jobs are each a matrix of legs that between them
-    run every module they stand for exactly once."""
+    """D340: the domain's, the flag sweep's and the other tests' jobs are each a matrix of legs
+    that between them run every module they stand for exactly once."""
     assert _leg_modules(job)
     assert _leg_violations(CI.read_text(), job) == []
 
@@ -563,14 +566,35 @@ def test_the_domain_and_other_tests_modules_are_those_the_legs_are_held_to() -> 
     assert "tests/packs/test_imports.py" in others
     assert "tests/packs/onco/test_study.py" in others
     assert not [name for name in others if name.startswith(tuple(f"{own}/" for own in OWN_JOBS))]
-    assert all(name.startswith("tests/core/domain/") for name in _leg_modules("domain"))
+    for job in ("domain", "flagsweep"):
+        assert all(name.startswith(f"tests/core/{job}/") for name in _leg_modules(job))
 
 
 DOMAIN_UNIT = "              tests/core/domain/test_unit_answers.py\n"
 DOMAIN_NOTES = "              tests/core/domain/test_repointed_notes.py\n"
 FIRST_LEG = "tests: tests/packs/onco/test_[a-m]*.py\n"
 SECOND_LEG = "tests: tests/packs/onco/test_[n-z]*.py tests/packs/test_*.py\n"
+SWEEP_MOVES = "              tests/core/flagsweep/test_moves_wide.py\n"
+SWEEP_KEEPS = "            tests: tests/core/flagsweep/test_keep_hiding_wide.py\n"
 LEG_MUTANTS: dict[str, tuple[str, str, str, str]] = {
+    "a flag sweep file dropped from its leg": (
+        "flagsweep",
+        SWEEP_MOVES,
+        "",
+        "tests/core/flagsweep/test_moves_wide.py is in no leg",
+    ),
+    "a flag sweep leg dropped": (
+        "flagsweep",
+        "          - shard: 2\n" + SWEEP_KEEPS,
+        "",
+        "tests/core/flagsweep/test_keep_hiding_wide.py is in no leg",
+    ),
+    "the flag sweep's step runs one leg's files in both": (
+        "flagsweep",
+        "uv run pytest ${{ matrix.tests }} -m flagsweep",
+        "uv run pytest tests/core/flagsweep/test_moves_wide.py -m flagsweep",
+        "the tests' step does not run exactly its stated command",
+    ),
     "a domain file dropped from its leg": (
         "domain",
         DOMAIN_UNIT,
@@ -722,6 +746,7 @@ UNREAD = {
 LEG_PATHS = {
     "core": ("tests/core/test_*.py", "tests/core/"),
     "domain": ("tests/core/domain/test_unit_answers.py", "tests/core/domain/"),
+    "flagsweep": ("tests/core/flagsweep/test_moves_wide.py", "tests/core/flagsweep/"),
     "other": ("tests/packs/onco/test_[a-m]*.py", "tests/packs/onco/"),
 }
 """A path of each job's legs, and the directory an ``UNREAD`` one is written under."""
@@ -819,6 +844,7 @@ def _names_alone(tmp_path: Path) -> Path:
     [
         ("domain", "tests/core/domain/sub/test_deep.py"),
         ("domain", "tests/core/domain/answers_test.py"),
+        ("flagsweep", "tests/core/flagsweep/test_new_wide.py"),
         ("other", "tests/packs/onco/answers_test.py"),
         ("other", "tests/packs/onco/test_Upper.py"),
         ("other", "tests/packs/onco/test_2.py"),

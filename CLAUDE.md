@@ -91,7 +91,7 @@ a golden test is held to R where a reference fixture exists (`tests/core/analyse
 - Marked suites, which `addopts` deselects and CI runs in jobs of their own (commands under Tooling):
   `tests/core/determinism` (`million`: thread-count determinism over an orchard of a million trees, §9.3,
   D372), `tests/core/domain` (`domain`: grouped coverage, withheld tables and the public queue held to brute
-  forces, D449, D451, D453), `tests/core/flagsweep` (D451), `tests/core/histories` (D453),
+  forces, D449, D451, D453), `tests/core/flagsweep` (D451, D476, D482), `tests/core/histories` (D453),
   `tests/packs/onco/siteclass` (D452, D454, D458) and `tests/packs/onco/genomic` (D455 to D459; a smoke of the
   oracle stays in the default run).
 
@@ -167,7 +167,7 @@ uv run pytest tests/core # the core suite must load no pack; it fails if one is 
 uv run pytest
 uv run pytest tests/core/determinism -m million  # a million rows: about 5 minutes and 4 GB
 uv run pytest tests/core/domain -m domain       # grouped coverage's cells (D449), withheld statements (D451), notes (D453), naming columns (D484), what an edit withholds of them (D485)
-uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals through the tools (D451): ~11 minutes
+uv run pytest tests/core/flagsweep -m flagsweep # the withheld journals (D451), moved ids (D476), kept settings (D482): ~23 minutes
 uv run pytest tests/packs/onco/siteclass -m siteclass  # the SV site table's class tests (D452, D454, D458): ~8 minutes
 uv run pytest tests/core/histories -m histories # the public queue over label histories (D453): ~8 minutes
 uv run pytest tests/packs/onco/genomic -m genomic  # the onco.genomic leaf's oracle and D459's table (D455-D459): about 5 minutes

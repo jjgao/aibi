@@ -367,7 +367,7 @@ SCRIPTS = {
     "annotations.py": "annotations",
     "determinism_report.py": "count",
     "domain_report.py": "leg",
-    "flagsweep_report.py": "names",
+    "flagsweep_report.py": "leg",
     "genomic_report.py": "names",
     "histories_report.py": "names",
     "mutation_report.py": "mutation",
@@ -387,11 +387,12 @@ REPORT = re.compile(r"\.github/scripts/(\w+\.py)")
 
 def _report_command(name: str) -> str:
     """The one command CI runs a deciding script by: on its job's report, and the mutation
-    script on its leg, and the domain's on its leg's report and files."""
-    command = f"python3 ../.github/scripts/{name} reports/{name.removesuffix('_report.py')}.xml"
-    if name == "domain_report.py":
+    script on its leg, and a ``leg`` script on its leg's report and files."""
+    job = name.removesuffix("_report.py")
+    command = f"python3 ../.github/scripts/{name} reports/{job}.xml"
+    if SCRIPTS[name] == "leg":
         command = (
-            f"python3 ../.github/scripts/{name} reports/domain-${{{{ matrix.shard }}}}.xml"
+            f"python3 ../.github/scripts/{name} reports/{job}-${{{{ matrix.shard }}}}.xml"
             " ${{ matrix.tests }}"
         )
     if name == "mutation_report.py":
@@ -460,6 +461,8 @@ def test_every_deciding_script_decides_its_job() -> None:
     assert _report_violations(CI.read_text()) == []
 
 
+DOMAIN_REPORT = "domain_report.py reports/domain-${{ matrix.shard }}.xml"
+DOMAIN_FILES = DOMAIN_REPORT + " ${{ matrix.tests }}"
 REPORT_MUTANTS = {
     "its exit ignored by a further command": (
         "_report.py reports/determinism.xml\n",
@@ -490,7 +493,8 @@ REPORT_MUTANTS = {
     ),
     "the step removed": (
         "      - name: Every flag sweep test ran and passed\n"
-        "        run: python3 ../.github/scripts/flagsweep_report.py reports/flagsweep.xml\n",
+        "        run: python3 ../.github/scripts/flagsweep_report.py"
+        " reports/flagsweep-${{ matrix.shard }}.xml ${{ matrix.tests }}\n",
         "",
         "flagsweep_report.py is run by 0 steps, not one",
     ),
@@ -501,20 +505,20 @@ REPORT_MUTANTS = {
         " exact command",
     ),
     "the annotation script made to decide": (
-        " ${{ matrix.tests }}\n      - name: Failed",
-        " ${{ matrix.tests }} && python3 ../.github/scripts/annotations.py\n      - name: Failed",
+        DOMAIN_FILES + "\n      - name: Failed",
+        DOMAIN_FILES + " && python3 ../.github/scripts/annotations.py\n      - name: Failed",
         "domain: Every domain test ran and passed runs ['domain_report.py', 'annotations.py'],"
         " not one deciding script",
     ),
     "the domain script given another leg's files": (
-        " ${{ matrix.tests }}\n      - name: Failed",
-        " tests/core/domain/test_grouped_domain.py\n      - name: Failed",
+        DOMAIN_FILES + "\n      - name: Failed",
+        DOMAIN_REPORT + " tests/core/domain/test_grouped_domain.py\n      - name: Failed",
         "domain: Every domain test ran and passed does not run domain_report.py as its exact"
         " command",
     ),
     "the domain script given no files": (
-        " ${{ matrix.tests }}\n      - name: Failed",
-        "\n      - name: Failed",
+        DOMAIN_FILES + "\n      - name: Failed",
+        DOMAIN_REPORT + "\n      - name: Failed",
         "domain: Every domain test ran and passed does not run domain_report.py as its exact"
         " command",
     ),
