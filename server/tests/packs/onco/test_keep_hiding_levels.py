@@ -19,7 +19,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import answers, ends, keeping
+from tests.core.importers.asking import ANY_OF, answers, ends, keeping
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.catalog.tools import BY_NAME, call
@@ -111,19 +111,18 @@ def _taken(world: Any, registry: PackRegistry, dataset: str, edit: Json) -> bool
 
 
 def _answered(world: Any, dataset: str, send: Any, refused: ImportRefused, keeps: bool) -> bool:
-    """Whether all that is asked for could be kept. What is kept, and does not hold with the new
-    levels, is asked for once more, and given up."""
+    """Whether all that is asked for could be kept. What is kept, and may be why the new levels are
+    refused, is asked for once more, and given up."""
     latest = world.store.latest(dataset).manifest
     for turn in range(2):
         [refusal] = refused.refusals
         assert (str(refusal.code), refusal.path) == ("CURATION_MOVED", f"/descriptors/{LEVEL}")
         wire = refusal.model_dump(mode="json")
-        kept = keeping([wire]) if keeps else {}
-        left = [each for each in ends(refusal) if each not in answers(wire).get("keeps", ())]
-        assert bool(left) is (turn > 0)
+        kept = keeping([wire]) if keeps and not turn else {}
+        assert (ANY_OF in answers(wire)) is (turn > 0)
         given = {**kept, "expected": latest}
-        if left or not keeps:
-            given["gives_up"] = GivesUp(settings={LEVEL: left or ends(refusal)})
+        if not kept:
+            given["gives_up"] = GivesUp(settings={LEVEL: ends(refusal)})
         try:
             send(**given)
         except ImportRefused as again:

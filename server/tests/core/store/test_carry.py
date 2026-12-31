@@ -661,6 +661,23 @@ def test_a_failing_new_proposal_that_its_descriptor_needs_goes_back_to_the_base_
     assert tried.fields.parent_columns == ["age"], "taken once it holds, though it is no other"
 
 
+def test_what_went_back_to_the_base_s_stays_while_anything_on_its_descriptor_is_asserted() -> None:
+    """Any field of it, not only this one: the operator has seen it beside what they set."""
+    dumped = column("p.age", "integer", units="years").model_dump(mode="json")
+    dumped["curation"]["/fields/units"]["inferred"] = "mo"
+    back = _ADAPTER.validate_python(dumped)
+    new = column("p.age", "integer", units="mo")
+    for held, units in (
+        (back, "mo"),
+        (asserted(back, "/label"), "years"),
+        (asserted(back, "/fields/datatype"), "years"),
+        (asserted(back, "/fields/units"), "years"),
+    ):
+        base = [held if each.id == "p.age" else each for each in release()]
+        now = [new if each.id == "p.age" else each for each in release()]
+        assert by_id(carry_forward(base, [], now))["p.age"].fields.units == units
+
+
 def test_a_guess_that_is_not_what_its_importer_infers_is_carried_where_that_says_the_same() -> None:
     """A pack's entry may have another ``inferred`` than its value. The same proposal changes
     nothing; and another value over the same inference is the importer's new word."""

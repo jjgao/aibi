@@ -14,7 +14,7 @@
   "import-withholds": "A re-import does not end a withhold_under_k that is true, whatever its source gives; its confirmation goes if the source gives true where the last import did not. Another value than true may be replaced by the source's, and the confirmation then goes too.",
   "import-returns": "What an import gave here stays out only as long as every re-import gives the same. One that gives another value puts that in, confirmed by nobody, and publishes it at once.",
   "import-out": "What an import gave here stays out, whatever the source of a re-import gives, until an operator sets a value here.",
-  "import-gives": "No import gave this value, so nothing keeps the field out later: a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at once.",
+  "import-gives": "The last import gave nothing here, so nothing keeps the field out later: a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at once.",
   "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
   "sets-field": "it is given the text below, in place of any value it has now",
   "typed-edges": "This text begins or ends with a space, a tab or a line break. That is kept.",

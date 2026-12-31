@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import ending
 from tests.core.operator.harness import AIBI, Cli
 from tests.core.operator.test_curation_moved import codes, descriptors, hide, moved, set_, words
 
@@ -218,7 +219,12 @@ def test_a_key_and_a_relationship_of_what_is_gone_are_given_up_with_it(
     answer = archives.send(new)
     named = ["people", "people.mrn", REL]
     assert codes(answer) == moved(*named)
-    assert codes(archives.send(new, gives_up={"settings": {each: ["all"] for each in named}})) == []
+    ends = {
+        each: ending(refusal)
+        for each, refusal in zip(named, answer.json()["refusals"], strict=True)
+    }
+    assert ends == {"people": ["/fields/primary_key"], "people.mrn": ["all"], REL: ["all"]}
+    assert codes(archives.send(new, gives_up={"settings": ends})) == []
     found = descriptors(server)
     assert "people.own" not in found
     assert found["people"].fields.primary_key == found[REL].fields.parent_columns == ["pid"]

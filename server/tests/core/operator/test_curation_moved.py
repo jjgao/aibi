@@ -1268,8 +1268,8 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     assert (
         "This says that every id after --same is of the same table or column still (its values are "
         "shown where they come under another id too), and gives up every field after "
-        "--gives-up-settings, and of an id alone all that is asked about on it, so that what it "
-        "hid can be shown, now or in a later release:\n" in refused.err
+        "--gives-up-settings, and all of an id that stands alone, so that what it hid can be "
+        "shown, now or in a later release:\n" in refused.err
     )
     assert "it does not give up" not in refused.err
     # What was given and is asked for stays in it, and what is not goes.
@@ -1298,7 +1298,7 @@ def test_the_command_keeps_what_was_given_and_quotes_it(
     file.write_bytes(written.read_bytes())
     by = ("--operator", "Grace Hopper")
     refused = run_cli(*by, "reimport", "d", str(file), "--upload", "--gives-up", "seen")
-    assert "This gives up every field after --gives-up-settings, and of an id alone" in refused.err
+    assert "This gives up every field after --gives-up-settings, and all of an id" in refused.err
     found = command(refused.err)
     assert found[:7] == ["--server", BASE_URL, *by, "reimport", "--upload", "--gives-up=seen"]
     assert found[-3:] == ["--", "d", str(file)]

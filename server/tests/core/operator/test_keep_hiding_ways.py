@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import answers, keeping
+from tests.core.importers.asking import ANY_OF, answers, ending, keeping
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     codes,
@@ -64,12 +64,17 @@ class File:
         assert answer.status_code == 200, answer.text
 
     def send(self, body: Json, *settings: str, **given: Any) -> Any:
-        """The re-import, giving up what is set on ``settings`` in the release that asked."""
+        """The re-import, giving up what it asks for on ``settings`` in the release that asked."""
         if settings:
-            of = self.server.store.latest("d").manifest
+            asked = self.server.post("/operator/datasets/d/reimport", {**body, **given})
+            ends = {
+                each["path"].removeprefix("/descriptors/"): ending(each)
+                for each in asked.json().get("refusals", ())
+                if each["code"] == "CURATION_MOVED"
+            }
             given = {
-                "expected": of,
-                "gives_up": {"settings": {each: ["all"] for each in settings}},
+                "expected": self.server.store.latest("d").manifest,
+                "gives_up": {"settings": {each: ends.get(each, ["all"]) for each in settings}},
                 **given,
             }
         return self.server.post("/operator/datasets/d/reimport", {**body, **given})
@@ -166,7 +171,9 @@ def test_an_identifier_hides_what_is_given_up(server: Server, file: File) -> Non
     body = file.write(code=[*TEXT[:-1], "u0"])
     assert codes(file.send(body)) == moved("t.code")
     server.curate("d", hide("t.code"))
-    assert codes(file.send(body, "t.code")) == []
+    ends = {"t.code": ["/fields/datatype", "/fields/permissible_values"]}
+    latest = server.store.latest("d").manifest
+    assert codes(file.send(body, expected=latest, gives_up={"settings": ends})) == []
     assert field(server, "identifier") is True
     assert (field(server, "datatype"), field(server, "permissible_values")) == ("string", None)
     for cells in (AREAS, ZIPS):
@@ -216,19 +223,21 @@ def test_what_is_given_up_is_what_was_asked_for_and_nothing_else(
         assert field(server, "missing_codes", column) == {"10119": "UNKNOWN"}
 
 
-def test_a_check_s_refusal_ends_the_field_that_it_names_alone(server: Server, file: File) -> None:
-    """A key whose rows repeat, beside a role that no file is against."""
+def test_of_what_a_check_refuses_the_one_that_is_enough_ends(server: Server, file: File) -> None:
+    """A key whose rows repeat, beside a role that no file is against: a refusal does not say which
+    is at fault, and the other stays."""
     file.import_(code=TEXT)
     server.curate("d", set_("t", "primary_key", ["code"]), set_("t", "role", "event"))
     body = file.write(code=[*TEXT[:-1], "u0"])
     refused = file.send(body)
     assert codes(refused) == moved("t")
     said = words(refused.json()["refusals"][0])
-    assert "[t/fields/primary_key]" in said
-    assert "[t/fields/role]" not in said
+    assert "may be why, or not: [t/fields/primary_key], [t/fields/role] (" in said
     assert "These columns can be identifiers no more then, and their values can be listed" in said
     assert "[t.code]" in said
-    assert codes(file.send(body, "t")) == []
+    given = {"expected": server.store.latest("d").manifest}
+    given["gives_up"] = {"settings": {"t": ["/fields/primary_key"]}}
+    assert codes(file.send(body, **given)) == []
     assert (field(server, "primary_key", "t"), field(server, "role", "t")) == (["id"], "event")
 
 
@@ -264,7 +273,8 @@ def test_what_was_not_asked_for_is_not_given_up(server: Server, file: File) -> N
     file.import_(code=ZIPS, more=ZIPS)
     server.curate("d", hide("t.code"), hide("t.more"))
     body = file.write(code=AREAS, more=AREAS)
-    refused = file.send(body, "t.more", "t")
+    given: Json = {"gives_up": {"settings": {"t.more": ["all"], "t": ["all"]}}}
+    refused = file.send(body, **given, expected=server.store.latest("d").manifest)
     assert codes(refused) == [
         ("INVALID_VALUE", "/gives_up/settings/t"),
         ("INVALID_VALUE", "/gives_up/settings/t.more"),
@@ -329,7 +339,11 @@ def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File
     path.write_text(written)
     other = {**given, "read": f"sha256:{'0' * 64}"}
     assert codes(file.send(body, **other)) == moved("t.code", "t.more")
-    some = {**given, "keeps": {"t.code": ["all"]}, "gives_up": {"settings": {"t.more": ["all"]}}}
+    some = {
+        **given,
+        "keeps": {"t.code": ["all"]},
+        "gives_up": {"settings": {"t.more": ["/fields/datatype"]}},
+    }
     assert told(file.send(body, **some)) == {
         "t.code/fields/datatype": "kept",
         "t.more/fields/datatype": "proposed",
@@ -390,7 +404,7 @@ def test_a_request_that_keeps_says_of_what_and_nothing_twice(
 
 
 def test_what_is_kept_ends_where_the_new_data_does_not_allow_it(server: Server, file: File) -> None:
-    """A key whose rows repeat: it can only be given up then, or set in a session; what was kept
+    """A key whose rows repeat: it may be why, and can be kept as before if it is not; what was kept
     beside it stays kept, as the next answer says too."""
     file.import_(code=TEXT, more=ZIPS)
     server.curate(
@@ -407,8 +421,9 @@ def test_what_is_kept_ends_where_the_new_data_does_not_allow_it(server: Server, 
     refused = file.keep(body)
     assert codes(refused) == moved("t")
     [each] = refused.json()["refusals"]
-    assert "does not hold with the new data, and would end" in words(each)
-    assert answers(each) == {"gives_up.settings": ["/fields/primary_key"]}
+    assert "may be why, or not: [t/fields/primary_key] (" in words(each)
+    assert [*answers(each)] == ["keeps", "read", ANY_OF]
+    assert answers(each)[ANY_OF] == ["/fields/primary_key"]
     said = told(file.keep(body, "t"))
     assert said["t.more/fields/datatype"] == "kept"
     assert said["t/fields/primary_key"] == "proposed"
@@ -509,8 +524,11 @@ def test_the_cli_s_command_answers_for_a_relationship(
     again = run_cli(*command(refused.err, keeps=True))
     assert again.code == 1
     assert "No parent row has the foreign key of 1 row" in again.err
-    assert "--keeps=rel:t.who" not in again.err
-    done = run_cli(*command(again.err))
+    [option] = [each for each in again.err.splitlines() if each.startswith("    --gives-up")]
+    flag, _, instead = option.strip().partition(" ")
+    assert (flag, instead) == ("--gives-up-settings=rel:t.who", "(in place of its --keeps)")
+    kept = [each for each in command(again.err, keeps=True) if each != "--keeps=rel:t.who"]
+    done = run_cli(*kept[: (at := kept.index("reimport") + 1)], flag, *kept[at:])
     assert done.code == 0, done.err
     assert "given up, as asked: what was set, on rel:t.who" in done.out
     assert "1 kept as set, though the importer reads the new data otherwise: t.code/" in done.out

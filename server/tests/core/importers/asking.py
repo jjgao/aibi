@@ -10,7 +10,9 @@ from aibi.core.schema.refusals import Refusal
 from aibi.core.store.store import Store
 
 ANY_OF = "gives_up.settings, any one of"
-"""What a refusal names of what only may be at fault."""
+"""What a refusal names of what may be at fault."""
+TRIED = "given up already, and not enough"
+"""And of what the request gave up, after which the release was refused again."""
 
 
 def fields(refusal: Refusal) -> set[str]:
@@ -62,26 +64,31 @@ def tries(
     refusals: Sequence[Mapping[str, Any]], had: Mapping[str, Any]
 ) -> Iterator[dict[str, Any]]:
     """The members of each request that gives up what ``refusals`` say ends and one thing of what
-    they say may be at fault, and that keeps all else that can be, as ``had`` does of what is not
-    asked for again."""
+    they say may be at fault, and then that beside what was not enough; and that keeps all else that
+    can be, as ``had`` keeps and gives up what is not asked for again."""
     asked = {each["path"].removeprefix("/descriptors/"): answers(each) for each in refusals}
     may = [(at, one) for at, each in asked.items() for one in each.get(ANY_OF, ())]
+    tried = [(at, one) for at, each in asked.items() for one in each.get(TRIED, ())]
     old = {of: each for of, each in had.get("keeps", {}).items() if of not in asked}
+    given = had.get("gives_up", {}).get("settings", {})
+    given = {of: each for of, each in given.items() if of not in asked}
     kept = keeping(refusals) if had else {}
     kept = {**had, **kept, "keeps": {**old, **kept.get("keeps", {})}}
-    for at, one in may or [("", "")]:
-        ups = {of: [*each.get("gives_up.settings", ())] for of, each in asked.items()}
-        ups = {of: [*each, *([one] if of == at else ())] for of, each in ups.items()}
-        ups = {of: each for of, each in ups.items() if each}
-        keeps = {
-            of: [each for each in fields_ if each not in ups.get(of, ())]
-            for of, fields_ in kept["keeps"].items()
-        }
-        keeps = {of: each for of, each in keeps.items() if each}
-        yield {
-            "gives_up": {"settings": ups},
-            **({"keeps": keeps, "read": kept["read"]} if keeps else {}),
-        }
+    for beside in ([], tried) if tried else ([],):
+        for option in may or [("", "")]:
+            ups = {of: [*each.get("gives_up.settings", ())] for of, each in asked.items()}
+            for at, one in (option, *beside):
+                ups[at] = [*ups.get(at, ()), *([one] if one else ())]
+            ups = given | {of: each for of, each in ups.items() if each}
+            keeps = {
+                of: [each for each in fields_ if each not in ups.get(of, ())]
+                for of, fields_ in kept["keeps"].items()
+            }
+            keeps = {of: each for of, each in keeps.items() if each}
+            yield {
+                "gives_up": {"settings": ups},
+                **({"keeps": keeps, "read": kept["read"]} if keeps else {}),
+            }
 
 
 def given_up(

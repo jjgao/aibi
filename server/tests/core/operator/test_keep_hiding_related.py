@@ -23,6 +23,10 @@ import pytest
 from tests.core.importers.asking import ending, keeping, tries
 from tests.core.operator.test_curation_moved import codes, descriptors, set_
 
+from aibi.core.importers import run
+from aibi.core.importers.errors import refused as refused_
+from aibi.core.schema.refusals import RefusalCode
+
 Json = dict[str, Any]
 Server = Any
 Table = Mapping[str, list[Any]]
@@ -268,14 +272,20 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(
         assert not fits or any(news), f"{name}: asked for nothing"
         assert not (given and fits), f"{name}: what is kept holds"
         latest = server.store.latest(dataset).manifest
-        for tried in tries(answer.json()["refusals"], given):
-            sent = {**body, **tried, "expected": latest}
-            again = server.post(f"/operator/datasets/{dataset}/reimport", sent)
-            if again.status_code == 200:
-                ids = tried["gives_up"]["settings"]
-                break
-        else:
-            pytest.fail(f"{name}: none is enough: {answer.text}")
+        turns = [(answer, given)]
+        while True:
+            assert len(turns) < 40, f"{name}: none is enough: {answer.text}"
+            refusals, had = turns[0][0].json()["refusals"], turns.pop(0)[1]
+            for tried in tries(refusals, had):
+                sent = {**body, **tried, "expected": latest}
+                again = server.post(f"/operator/datasets/{dataset}/reimport", sent)
+                if again.status_code == 200:
+                    break
+                turns.append((again, tried))
+            else:
+                continue
+            ids = tried["gives_up"]["settings"]
+            break
         files.import_(plain, made)
         after = said(server, dataset)
         theirs = said(server, plain)
@@ -283,6 +293,88 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(
             for pointer in pointers:
                 case = (name, each, pointer)
                 assert _at(after, each, pointer) == _at(theirs, each, pointer), case
+
+
+def test_nothing_ends_that_an_answer_did_not_name_whatever_file_came_in_between(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each form of answer to the question of each file, over each other file: what ended was named
+    by its field, or by ``all`` of what ends whole, or it is asked for; and a keep, which may name
+    ``all`` of any id, keeps nothing of another file than its question's."""
+    pid = VISITS["pid"]
+    nexts = {
+        "another order": NEXT["in another order"],
+        "nobody": NEXT["one visit of nobody"],
+        "a token": but("visits.csv", "pid", [*pid[:-1], "N/A"]),
+        "numbers": {
+            "people.csv": {**PEOPLE, "pid": [*range(ROWS)]},
+            "visits.csv": {**VISITS, "pid": [row % 8 for row in range(ROWS)]},
+        },
+        "both": but("visits.csv", "pid", [*(["N/A"] * 9), *range(ROWS - 9)]),
+    }
+    files = Files(server)
+    files.import_("d", but("visits.csv", "pid", [*pid[:-1], "NA"]))
+    some = [{**confirm("visits.pid"), "pointers": ["/fields/datatype", "/fields/missing_codes"]}]
+    some += [confirm(REL), {**confirm("people"), "pointers": ["/fields/primary_key"]}]
+    assert files.takes("d", some), files.said
+    latest = server.store.latest("d").manifest
+    held = {
+        (each.id, at)
+        for each in server.store.descriptors(latest)
+        for at, entry in each.curation.items()
+        if entry.status == "asserted" and at != "/label"
+    }
+    published: list[set[tuple[str, str]]] = []
+
+    def publish(store: Any, dataset: str, built: Any, *_: Any) -> str:
+        published.append(
+            {
+                (each.id, at)
+                for each in built.descriptors
+                for at, entry in each.curation.items()
+                if entry.status == "asserted"
+            }
+        )
+        raise refused_(RefusalCode.NO_CHANGE, "It would be published")
+
+    monkeypatch.setattr(run, "_publish", publish)
+    bodies = {name: files.write(made) for name, made in nexts.items()}
+
+    def sent(name: str, **given: Any) -> Any:
+        published.clear()
+        said_ = {"expected": latest, **given} if given else {}
+        return server.post("/operator/datasets/d/reimport", {**bodies[name], **said_})
+
+    asks = {name: sent(name) for name in nexts}
+    asked = {name: [] if published else each.json()["refusals"] for name, each in asks.items()}
+    asked["another order"] = []
+    assert sum(map(bool, asked.values())) == 4
+    ended = refusing = 0
+    for name, refusals in asked.items():
+        ids = {each["path"].removeprefix("/descriptors/"): ending(each) for each in refusals}
+        every = {of: [at for each, at in held if each == of] for of in ids}
+        all_ = {of: ["all"] for of in ids}
+        kept = keeping(refusals)
+        for other in nexts if ids else ():
+            for form in (all_, ids, every, {**every, REL: ["all"]}):
+                answer = sent(other, gives_up={"settings": form})
+                case = (name, other, form)
+                assert answer.status_code in (409, 422), (case, answer.text)
+                asks = {at for code, at in codes(answer) if code == "CURATION_MOVED"}
+                for of in form.keys() - {REL} if form is all_ else ():
+                    assert not published, (case, "only what ends whole is named so")
+                    if f"/descriptors/{of}" in asks:
+                        assert ("INVALID_VALUE", f"/gives_up/settings/{of}/0") in codes(answer)
+                        refusing += 1
+                for of, at in held - published[0] if published else ():
+                    ended += 1
+                    assert {at, "all"} & {*form.get(of, ())}, case
+            for keeps in (kept["keeps"], {of: ["all"] for of in kept["keeps"]}) if kept else ():
+                answer = sent(other, **{**kept, "keeps": keeps})
+                assert not published or other == name or not asked[other], (name, other)
+                assert ("source is not the one" in answer.text) <= (other != name)
+    assert ended > 3
+    assert refusing > 3
 
 
 def test_a_new_token_in_a_foreign_key_is_asked_for_and_not_the_relationship(
@@ -304,11 +396,14 @@ def test_a_new_token_in_a_foreign_key_is_asked_for_and_not_the_relationship(
         assert codes(refused) == [("CURATION_MOVED", "/descriptors/visits.pid")]
         [each] = refused.json()["refusals"]
         assert ending(each) == ["/fields/missing_codes"]
-        given = keeping([each]) if keeps else {"gives_up": {"settings": {"visits.pid": ["all"]}}}
+        given = (
+            keeping([each]) if keeps else {"gives_up": {"settings": {"visits.pid": ending(each)}}}
+        )
         given["expected"] = server.store.latest(dataset).manifest
         answer = server.post(at, {**body, **given})
         if keeps:
-            assert codes(answer) == [("CURATION_MOVED", f"/descriptors/{REL}")]
+            both = [("CURATION_MOVED", f"/descriptors/{at}") for at in (REL, "visits.pid")]
+            assert codes(answer) == both, "either is enough"
             given["gives_up"] = {"settings": {REL: ["all"]}}
             answer = server.post(at, {**body, **given})
         assert answer.status_code == 200, answer.text

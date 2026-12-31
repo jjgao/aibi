@@ -31,7 +31,7 @@ import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from tests.core.importers.asking import answers, ending, keeping
+from tests.core.importers.asking import TRIED, answers, ending, keeping
 from tests.core.operator.test_every_field import WORKERS
 
 from aibi.core.catalog.analyses import run_analysis
@@ -414,8 +414,11 @@ class Histories:
             kept = {at: each for at, each in kept.items() if at not in asked} | stays
             ends = {at: each for at, each in ends.items() if at not in asked}
             for at_, each in asked.items() if tried else ():
-                if left := [one for one in ending(each) if one not in stays.get(at_, ())]:
+                # What may be why, or what was tried, is given up though it could be kept.
+                if left := [*ending(each), *answers(each).get(TRIED, ())]:
                     ends[at_] = left
+                    kept[at_] = [one for one in kept.get(at_, ()) if one not in left]
+            kept = {at: each for at, each in kept.items() if each}
             given: Json = {"expected": self.server.store.latest(dataset).manifest}
             given |= {"keeps": kept, "read": read} if kept else {}
             given |= {"gives_up": {"settings": ends}} if ends else {}

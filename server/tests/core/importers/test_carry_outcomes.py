@@ -66,6 +66,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue
+from tests.core.importers.asking import ends as ends_
 from tests.core.importers.asking import fields
 
 import aibi
@@ -375,12 +376,13 @@ class Orchard:
             reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
         )
         same: set[str] = set()
+        names: dict[str, list[str]] = {}
         while True:
             latest = self.store.latest(dataset)
             assert latest is not None
             given: dict[str, Any] = {"expected": latest.manifest} if same or self.ended else {}
             if self.ended:
-                given["gives_up"] = GivesUp(settings={each: ["all"] for each in self.ended})
+                given["gives_up"] = GivesUp(settings=names)
             try:
                 published = send(same=sorted(same), **given)
                 break
@@ -395,6 +397,7 @@ class Orchard:
             ends = {at: fields(each) for at, each in asked if each.alternatives != [text("same")]}
             assert ends or not given
             self.ended |= ends
+            names |= {at: ends_(each) for at, each in asked if at in ends}
         for each in gone:
             self.ended.pop(each, None)
         return published

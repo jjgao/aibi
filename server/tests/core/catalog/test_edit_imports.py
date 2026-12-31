@@ -122,8 +122,8 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
     # "What an import gave here stays out only as long as every re-import gives the same. One that
     # gives another value puts that in, confirmed by nobody, and publishes it at once."
     "import-returns": {"the same": "nothing", "another": "the source's value", "none": "nothing"},
-    # "No import gave this value, so nothing keeps the field out later: a re-import whose source
-    # gives a value puts that in, confirmed by nobody, and publishes it at once."
+    # "The last import gave nothing here, so nothing keeps the field out later: a re-import whose
+    # source gives a value puts that in, confirmed by nobody, and publishes it at once."
     "import-gives": {
         "the same": "the source's value",
         "another": "the source's value",
@@ -485,7 +485,8 @@ def answered(
     parts = [part for one in refused.refusals for part in one.message]
     said = {part.data for part in parts if isinstance(part, DataSegment)}
     asked = {at for at in said if "/" in at and at.partition("/")[0] in ids}
-    ended, settings, kept = asked, {each: ["all"] for each in sorted(ids)}, {}
+    settings = {str(one.path).split("/")[2]: ends(one) for one in refused.refusals}
+    ended, kept = asked, dict[str, Any]()
     if keeps:
         kept = keeping([one.model_dump(mode="json") for one in refused.refusals])
         try:
@@ -493,11 +494,14 @@ def answered(
             return asked, set()
         except ImportRefused as error:
             again = error.refusals
-        # What does not hold beside what the source gives, or no longer gives: a list's syntax.
-        assert {str(one.path) for one in again} == {"/descriptors/trees.tags"}
-        settings = {"trees.tags": ends(again[0])}
+        # What does not hold beside what the source gives, or no longer gives: a list's syntax. It
+        # may be why, as may what is set beside it and on the table.
+        may = {str(one.path): ends(one) for one in again}
+        assert {"/descriptors/trees.tags"} <= may.keys()
+        assert may.keys() <= {"/descriptors/trees", "/descriptors/trees.tags"}
+        settings = {"trees.tags": may["/descriptors/trees.tags"]}
         del kept["keeps"]["trees.tags"]
-        ended = {f"trees.tags{pointer}" for pointer in ends(again[0])}
+        ended = {f"trees.tags{pointer}" for pointer in settings["trees.tags"]}
     answer = {"settings": settings, **({} if up is None else {"disclosure": True})}
     reimport(world, given, rows, GivesUp.model_validate(answer), **kept)
     return asked, ended
@@ -796,7 +800,11 @@ def test_what_is_on_a_table_or_a_column_ends_with_it_and_is_asked_for_first_wher
     withheld = {RefusalCode.PROTECTION_LOST} if gone == "the table" else set[RefusalCode]()
     assert set(asked) == {RefusalCode.CURATION_MOVED} | withheld
     up = GivesUp(
-        settings={each: ["all"] for each in sorted(asked[RefusalCode.CURATION_MOVED])},
+        settings={
+            str(one.path).split("/")[2]: ends(one)
+            for one in refused.value.refusals
+            if one.code == RefusalCode.CURATION_MOVED
+        },
         tables=["trees", "woods"] if withheld else [],
     )
     reimport(world, first, 25, up, source)

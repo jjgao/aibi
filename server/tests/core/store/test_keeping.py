@@ -355,10 +355,11 @@ def test_what_is_refused_is_not_kept() -> None:
     settings = Settings(held, [], release(age="string"), keeps={"p.age": ["all"]})
     assert settings.ends == set()
     refusal = Refusal(code="INVALID_VALUE", path="/descriptors/" + at, message=[])
-    assert settings.blamed([refusal])
-    assert settings.ends == {at}
-    assert settings.how(settings.set[at]) == "fails"
-    assert not settings.blamed([refusal]), "it ends once"
+    assert settings.blamed([refusal], pack=True)
+    assert (settings.ends, settings.kept) == ({at}, set())
+    assert settings.how(settings.set[at]) == "may"
+    for pack in (True, False):
+        assert not settings.blamed([refusal], pack=pack), "it ends once"
 
 
 def test_a_refusal_is_laid_at_what_differs_from_the_importer_s() -> None:
@@ -375,38 +376,29 @@ def test_a_refusal_is_laid_at_what_differs_from_the_importer_s() -> None:
     assert not settings.blamed([refusal])
 
 
-def test_a_refusal_names_a_field_and_not_one_whose_name_begins_as_it_does() -> None:
-    """The one that it names is known to be at fault; of the other it is not said."""
-    [age] = [each for each in release() if each.id == "p.age"]
-    for name in ("a", "ab"):
-        age = _with(age, f"/extensions/x/{name}", 1, {})
-    settings = Settings([age], [], release())
-    at = "p.age/extensions/x/ab"
-    refusal = Refusal(code="INVALID_VALUE", path=f"/descriptors/{at}/of", message=[])
-    assert settings.blamed([refusal])
-    assert (settings.refused.keys(), settings.ends, settings.may) == ({at}, {at}, {})
-
-
-def test_what_is_refused_once_something_only_may_be_at_fault_is_no_more_certain() -> None:
-    """And what went with it is not asked for: it can stay where less ends."""
+def test_what_is_set_beside_what_is_refused_may_be_why_too() -> None:
+    """A refusal at one field says nothing of which is at fault, in one or in several; and what went
+    with it is not asked for: it can stay where less ends."""
     own = {"/fields/units": "year", "/fields/range": {"min": 0, "max": 1}}
     held = release()
     for at, value in own.items():
         held = [asserted(e, at, value) if e.id == "p.age" else e for e in held]
     held = [asserted(e, "/fields/role", "event") if e.id == "p" else e for e in held]
     settings = Settings(held, [], release())
-    first = Refusal(code="INVALID_VALUE", path="/descriptors/p/fields/grain", message=[])
-    named = Refusal(code="INVALID_VALUE", path="/descriptors/p.age/fields/units", message=[])
-    assert settings.blamed([first])
-    assert settings.blamed([named])
-    assert (settings.refused, settings.may.keys()) == ({}, {"p/fields/role", "p.age/fields/units"})
+    ages = {f"p.age{at}" for at in own}
+    assert settings.blamed(
+        [Refusal(code="INVALID_VALUE", path="/descriptors/p/fields/grain", message=[])]
+    )
+    assert settings.may.keys() == {"p/fields/role"}
     lost = [each.at for some in settings.lost(release(), []).values() for each in some]
-    assert sorted(lost) == ["p.age/fields/units", "p/fields/role"]
+    assert lost == ["p/fields/role"]
+    named = Refusal(code="INVALID_VALUE", path="/descriptors/p.age/fields/units", message=[])
+    assert settings.blamed([named])
+    assert settings.may.keys() == settings.ends == {"p/fields/role", *ages}
 
 
-def test_what_a_request_gives_up_by_an_id_alone_is_what_is_asked_about_on_it() -> None:
-    """A field that is named goes at the first refusal, and so does a descriptor that ends whole; of
-    another id the rest is not lost for a refusal that has nothing to do with it."""
+def test_what_a_request_gives_up_goes_first_by_its_name_and_is_said_not_to_be_enough() -> None:
+    """All of what ends whole; of another id ``all`` is no name, so nothing of it is lost."""
     held = release()
     for of, at, value in (
         ("p.age", "/fields/units", "year"),
@@ -415,17 +407,22 @@ def test_what_a_request_gives_up_by_an_id_alone_is_what_is_asked_about_on_it() -
         ("rel:c.p_id", "/fields/cardinality", "one-to-one"),
     ):
         held = [asserted(e, at, value) if e.id == of else e for e in held]
-    gives = {"p.age": ["all"], "rel:c.p_id": ["all"]}
-    settings = Settings(held, [], release(), gives=gives)
-    table_s = Refusal(code="INVALID_VALUE", path="/descriptors/p/fields/grain", message=[])
-    column_s = Refusal(code="INVALID_VALUE", path="/descriptors/p.age/fields/derived", message=[])
-    assert settings.blamed([table_s])
-    assert (settings.ends, settings.may) == ({"rel:c.p_id"}, {})
-    assert settings.blamed([column_s])
-    assert settings.ends == {"rel:c.p_id", "p.age/fields/units", "p.age/fields/range"}
-    assert settings.may == {}, "it was given up, so it is not asked about"
-    assert settings.blamed([table_s])
-    assert settings.may.keys() == {"p/fields/role"}
+    refusal = Refusal(code="INVALID_VALUE", path="/descriptors/p/fields/grain", message=[])
+    whole = Settings(held, [], release(), gives={"p.age": ["all"], "rel:c.p_id": ["all"]})
+    assert whole.blamed([refusal])
+    assert (whole.ends, whole.may) == ({"rel:c.p_id"}, {})
+    one = Settings(held, [], release(), gives={"p.age": ["/fields/units"]})
+    units = one.set["p.age/fields/units"]
+    assert one.blamed([refusal])
+    assert (one.ends, one.how(units)) == ({units.at}, "given"), "it may be enough"
+    assert one.blamed([refusal])
+    assert (one.may.keys(), one.how(units)) == ({"p/fields/role"}, "tried")
+    lost = one.lost(release(), [])
+    found = asked(one, lost, release(), {"p.age": ["/fields/units"]}, "sha256:x", "sha256:y")
+    says = {
+        each.path: [part.model_dump()["data"] for part in each.alternatives[1:]] for each in found
+    }
+    assert says == {"/descriptors/p": ["/fields/role"], "/descriptors/p.age": ["/fields/units"]}
 
 
 def test_what_is_set_on_a_relationship_may_be_why_it_is_refused() -> None:
@@ -450,9 +447,9 @@ def test_an_operator_s_word_that_holds_what_the_importer_only_proposes_is_why() 
     link = ("relationship", "rel:c.p_id", relationship("c", "p_id", "p").fields)
     cover = ("coverage", "cov:c.p_id", coverage("rel:c.p_id").fields)
     rest = [each for each in release() if each.id != "rel:c.p_id"]
-    for (kind, identifier, fields), at, refused_at, known in (
-        (link, "/fields/cardinality", "/fields/child_columns", {"rel:c.p_id"}),
-        (cover, "/fields/parents", "/fields/relationship", set[str]()),
+    for (kind, identifier, fields), at, refused_at, may in (
+        (link, "/fields/cardinality", "/fields/child_columns", "rel:c.p_id"),
+        (cover, "/fields/parents", "/fields/relationship", "cov:c.p_id/fields/parents"),
     ):
         for status in ("proposed", "imported"):
             given = fields.model_dump(mode="json", exclude_none=True)
@@ -462,9 +459,7 @@ def test_an_operator_s_word_that_holds_what_the_importer_only_proposes_is_why() 
             refusal = Refusal(code="INVALID_VALUE", path=path, message=[])
             assert not settings.blamed([refusal], pack=True), "nothing was kept"
             assert settings.blamed([refusal]) == (status == "proposed")
-            may = set[str]() if known else {identifier + at}
-            says = (known, may) if status == "proposed" else (set[str](), set[str]())
-            assert ({*settings.refused}, {*settings.may}) == says
+            assert {*settings.may} == ({may} if status == "proposed" else set())
 
 
 def test_an_operator_s_word_that_holds_what_the_importer_proposes_no_more_is_why() -> None:
@@ -474,16 +469,19 @@ def test_an_operator_s_word_that_holds_what_the_importer_proposes_no_more_is_why
     settings = Settings(held, [], now, keeps={"rel:c.p_id": ["all"]})
     path = "/descriptors/rel:c.p_id/fields/child_columns"
     assert settings.blamed([Refusal(code="INVALID_VALUE", path=path, message=[])])
-    assert ({*settings.refused}, {*settings.may}) == ({"rel:c.p_id"}, set())
+    assert {*settings.may} == {"rel:c.p_id"}
 
 
 def test_of_a_column_a_proposal_goes_alone_so_what_is_beside_it_is_not_why() -> None:
+    """What agrees may be why where it is what is refused, and not where another field is."""
     age = described("column", "p.age", {"datatype": "integer", "units": "year"})
     now = [age if each.id == age.id else each for each in release()]
     held = [asserted(e, "/fields/units") if e.id == age.id else e for e in now]
     settings = Settings(held, [], now)
-    path = "/descriptors/p.age/fields/datatype"
-    assert not settings.blamed([Refusal(code="INVALID_VALUE", path=path, message=[])])
+    for name in ("datatype", "unit", "units"):
+        path = f"/descriptors/p.age/fields/{name}"
+        refusal = Refusal(code="INVALID_VALUE", path=path, message=[])
+        assert settings.blamed([refusal]) == (name == "units"), name
 
 
 def test_a_removal_of_what_the_importer_does_not_propose_is_never_why() -> None:
@@ -513,7 +511,8 @@ def test_a_key_that_may_be_why_names_the_columns_that_it_makes_identifiers() -> 
 
 def test_an_id_and_its_field_are_not_another_id() -> None:
     """``p.x`` with ``all`` is not ``p.xall``, which is what is asked about."""
-    settings = cast(Settings, SimpleNamespace(set={"p.xall": None}, moved={"p.xall"}))
+    of: Any = {"set": {"p.xall": None}, "moved": {"p.xall"}, "whole": str}
+    settings = cast(Settings, SimpleNamespace(**of))
     [refusal] = unset(settings, [], GivesUp(), {"p.x": ["all"]})
     assert refusal.path == "/keeps/p.x/0"
     assert unset(settings, [], GivesUp(), {"p.xall": ["all"]}) == []

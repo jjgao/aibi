@@ -71,7 +71,7 @@ def tokens(lifecycle: Lifecycle, roots: Roots, store: Store) -> list[Published]:
     codes = {"op": "remove", "descriptor": "t.v", "pointer": "/fields/missing_codes"}
     curate(store, "tokens", codes)
     again = written("a", "b", "a", "NA", "N/A")
-    given = GivesUp(settings={"t.v": ["all"]})
+    given = GivesUp(settings={"t.v": ["/fields/missing_codes"]})
     return [*found, lifecycle.reimport(again, dataset="tokens", gives_up=given)]
 
 

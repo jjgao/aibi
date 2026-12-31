@@ -1,26 +1,28 @@
-"""What a release was refused for (SPEC D482): what a refusal names is known to be at fault, and
-what is set on what it is about only may be. A database declares keys and relationships, which
-arrive as ``imported``: a check refuses them rather than drop them, at descriptors on which nothing
-is set.
+"""What a release was refused for (SPEC D482): a refusal says that the release was refused, and not
+by which setting. A database declares keys and relationships, which arrive as ``imported``: a check
+refuses them rather than drop them, at descriptors on which nothing is set; and a key or a
+relationship of files that an operator confirmed is refused for a token of its column's.
 
 ``test_any_answer_that_is_enough_publishes`` runs every set of settings against every change, and
-has its oracle from the runs: a set of settings holds where a dataset that has it and nothing else
-is re-imported and nothing is asked.
+``test_the_printed_commands_lead_to_the_least_that_is_enough`` follows the CLI by every order of its
+options. Both have their oracle from the runs: a set of settings holds where a dataset that has it
+and nothing else is re-imported and nothing is asked.
 
 Mutants: what the request gives up tried after something was blamed, or of a pack's refusal not; an
-id's ``all`` taken for all that is set on it; what may be at fault said not to hold, or in the CLI's
-command; what is beside the descriptor left out, or everything asked for at once; what was refused
-once that ended said to be known."""
+id's ``all`` taken for all that is set on it; what was given up and was not enough left in the
+answer or in the command, or not said; what is beside the descriptor left out, or everything asked
+for at once."""
 
 import itertools
+import shlex
 import sqlite3
 from argparse import Namespace
-from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, answers, keeping
+from tests.core.importers.asking import ANY_OF, TRIED, answers, keeping
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import codes, descriptors, moved, served, set_, words
 from tests.core.operator.test_keep_hiding_shown import pack
@@ -89,7 +91,7 @@ def test_a_new_table_that_names_a_key_of_another_type(server: Server, run_cli: C
     [asked] = answer.json()["refusals"]
     assert answers(asked) == {ANY_OF: ["/fields/datatype"]}
     assert "may be why, or not" in words(asked)
-    assert "does not hold" not in words(asked)
+    assert "cannot be kept" not in words(asked)
     printed = run_cli("reimport", "--connection", "d", "db").err
     [head, command, *_, choice] = printed.splitlines()[-4:]
     assert head == "With one of what is listed below added:"
@@ -131,7 +133,7 @@ def test_a_relationship_that_a_refusal_names_and_the_database_declares_too(
     assert codes(asked) == moved("people.id")
     kept = {**keeping(asked.json()["refusals"]), "expected": server.store.latest("d").manifest}
     refused_ = reimport(server, "d", **kept)
-    assert codes(refused_) == moved("people.id")
+    assert codes(refused_) == moved("people.id"), "not the relationship"
     [each] = refused_.json()["refusals"]
     assert [*answers(each)] == ["keeps", "read", ANY_OF], "it may be kept, if it is not at fault"
     said = ["--connection", f"--expected={kept['expected']}", f"--read={kept['read']}"]
@@ -165,14 +167,60 @@ def hide_(column: str) -> Json:
     return set_(column, "identifier")
 
 
-SETTINGS: dict[tuple[str, str], Json] = {
+Places = frozenset[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class Domain:
+    """What is set, by what an answer names of it, and the source before and after."""
+
+    settings: dict[tuple[str, str], Json]
+    write: Callable[[Server, bool], None]
+    source: Callable[[Server], Json]
+    hidden: str = "people.name"
+
+
+def files(server: Server, new: bool) -> None:
+    """People, and visits that refer to them; of the new ones, one has the id ``p33``."""
+    at = server.imports / "files"
+    at.mkdir(exist_ok=True)
+    count = ROWS if new else ROWS - 6
+    people = "".join(f"p{row},Anna{row % 3}\n" for row in range(count))
+    visits = "".join(f"v{row},p{count - 1 - row % 4}\n" for row in range(ROWS))
+    (at / "people.csv").write_text(f"id,name\n{people}")
+    (at / "visits.csv").write_text(f"vid,people_id\n{visits}")
+
+
+LINK = "rel:visits.people_id"
+FILES = Domain(
+    {
+        ("people", "/fields/primary_key"): {
+            **{"op": "confirm", "descriptor": "people"},
+            "pointers": ["/fields/primary_key"],
+        },
+        (LINK, "all"): {"op": "confirm", "descriptor": LINK},
+        ("people.id", "/fields/missing_codes"): set_(
+            "people.id", "missing_codes", {"p33": "UNKNOWN"}
+        ),
+        ("visits", "/fields/role"): set_("visits", "role", "event"),
+    },
+    files,
+    lambda server: {"source": {"path": str(server.imports / "files")}},
+)
+DECLARED: dict[tuple[str, str], Json] = {
     ("people.id", "/fields/datatype"): set_("people.id", "datatype", "string"),
     ("notes.person", "/fields/datatype"): set_("notes.person", "datatype", "string"),
     ("notes.grade", "/fields/datatype"): set_("notes.grade", "datatype", "string"),
+    ("notes.person", "/fields/identifier"): hide_("notes.person"),
 }
 """By its place: either of the first two is at fault, and both together are not; the third is by
-itself."""
-Places = frozenset[tuple[str, str]]
+itself; and the last never is, beside the first."""
+
+
+def declared(but: int) -> Domain:
+    """A database, with all of ``DECLARED`` but one."""
+    some = {at: edit for index, (at, edit) in enumerate(DECLARED.items()) if index != but}
+    return Domain(some, lambda server, new: write(server, NEW if new else OLD), lambda _: BODY)
 
 
 def subsets(of: Places) -> Iterator[Places]:
@@ -181,67 +229,165 @@ def subsets(of: Places) -> Iterator[Places]:
         yield from map(frozenset, itertools.combinations(some, size))
 
 
-def test_any_answer_that_is_enough_publishes(
-    server: Server, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Whatever was asked; what is not named stays as it was set; and no question says that
-    something does not hold which does."""
-    published: list[dict[str, Any]] = []
+class Runs:
+    """A dataset for each set of settings, over the new source, by a re-import that stops where it
+    would publish."""
 
-    def publish(store: Any, dataset: str, built: Any, *_: Any) -> str:
-        published.append({each.id: each for each in built.descriptors})
-        raise refused(RefusalCode.NO_CHANGE, "It would be published")
+    def __init__(self, server: Server, domain: Domain, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.server, self.domain, self.source = server, domain, domain.source(server)
+        self.published: list[dict[str, Any]] = []
+        domain.write(server, False)
+        self.datasets: dict[Places, str] = {}
+        for index, held in enumerate(subsets(frozenset(domain.settings))):
+            self.datasets[held] = dataset = f"d{index}"
+            answer = server.post(f"/operator/datasets/{dataset}/import", self.source)
+            assert answer.status_code == 200, answer.text
+            edits = (domain.settings[each] for each in sorted(held))
+            server.curate(dataset, hide_(domain.hidden), *edits)
+        domain.write(server, True)
 
-    write(server, OLD)
-    datasets: dict[Places, str] = {}
-    for index, held in enumerate(subsets(frozenset(SETTINGS))):
-        datasets[held] = dataset = f"d{index}"
-        assert server.post(f"/operator/datasets/{dataset}/import", BODY).status_code == 200
-        server.curate(dataset, hide_("people.name"), *(SETTINGS[each] for each in sorted(held)))
-    write(server, NEW)
-    monkeypatch.setattr(run, "_publish", publish)
+        def publish(store: Any, dataset: str, built: Any, *_: Any) -> str:
+            self.published.append({each.id: each for each in built.descriptors})
+            raise refused(RefusalCode.NO_CHANGE, "It would be published")
 
-    def holds(held: Places, ends: Places = frozenset()) -> tuple[dict[str, Any] | None, Any]:
+        monkeypatch.setattr(run, "_publish", publish)
+        self.enough = {held for held in self.datasets if self.holds(held)[0] is not None}
+        assert frozenset() in self.enough
+
+    def holds(self, held: Places, ends: Places = frozenset()) -> tuple[Any, Any]:
+        """The release, or none, and the answer."""
         given: dict[str, list[str]] = {}
         for identifier, pointer in sorted(ends):
             given.setdefault(identifier, []).append(pointer)
-        said = gives(server, datasets[held], given) if ends else {}
-        published.clear()
-        answer = reimport(server, datasets[held], **said)
-        return (published[0] if published else None), answer
+        dataset = self.datasets[held]
+        said = gives(self.server, dataset, given) if ends else {}
+        self.published.clear()
+        at = f"/operator/datasets/{dataset}/reimport"
+        answer = self.server.post(at, {**self.source, **said})
+        return (self.published[0] if self.published else None), answer
 
-    enough = {held for held in datasets if holds(held)[0] is not None}
-    assert frozenset() in enough
-    refused_ = datasets.keys() - enough
-    assert len(refused_) == 6
+    def stays(self, release: Mapping[str, Any], held: Places) -> bool:
+        """Whether a release has each of ``held`` as it was set, and what is hidden in all."""
+        return all(
+            entry.status == "asserted"
+            for identifier, pointer in {*held, (self.domain.hidden, "/fields/identifier")}
+            for at, entry in release[identifier].curation.items()
+            if pointer in (at, "all") and at != "/label"
+        )
+
+
+@pytest.mark.parametrize("domain", [declared(3), FILES], ids=["a database", "files"])
+def test_any_answer_that_is_enough_publishes(
+    server: Server, monkeypatch: pytest.MonkeyPatch, domain: Domain
+) -> None:
+    """Whatever was asked; what is not named stays as it was set; and no question says that
+    something cannot be kept, or that what is named is at fault."""
+    runs = Runs(server, domain, monkeypatch)
+    refused_ = runs.datasets.keys() - runs.enough
+    assert len(refused_) >= 4
     for held in sorted(refused_, key=sorted):
         for ends in subsets(held):
-            release, answer = holds(held, ends)
+            release, answer = runs.holds(held, ends)
             stays = held - ends
             case = (sorted(held), sorted(ends))
-            assert (release is not None) == (stays in enough), case
             if release is not None:
-                for identifier, pointer in {*stays, ("people.name", "/fields/identifier")}:
-                    entry = release[identifier].curation[pointer]
-                    assert entry.status == "asserted", case
+                assert stays in runs.enough, case
+                assert runs.stays(release, stays), case
                 continue
             asks = answer.json()["refusals"]
-            named: dict[bool, set[tuple[str, str]]] = {True: set(), False: set()}
+            assert {each["code"] for each in asks} == {"CURATION_MOVED"}, (case, answer.text)
+            named: dict[str, set[tuple[str, str]]] = {ANY_OF: set(), TRIED: set()}
             for each in asks:
-                assert each["code"] == "CURATION_MOVED", case
-                says = answers(each)
-                assert "keeps" not in says, case
+                assert answers(each).keys() <= named.keys(), case
+                assert "cannot be kept" not in words(each), case
                 identifier = each["path"].removeprefix("/descriptors/")
-                for sure, member in ((True, "gives_up.settings"), (False, ANY_OF)):
-                    named[sure] |= {(identifier, at) for at in says.get(member, ())}
-                known = {at for at in named[True] if at[0] == identifier} - ends
-                assert ("does not hold" in words(each)) == bool(known), case
-            for each in named[True] - ends:
-                assert frozenset([each]) not in enough, (case, each)
-            assert any(
-                {*more} & (named[True] | named[False]) and stays - more in enough
-                for more in subsets(stays)
-            ), case
+                for label, some in named.items():
+                    some |= {(identifier, at) for at in answers(each).get(label, ())}
+                tried = TRIED in answers(each)
+                assert ("was given up already, and that was not enough" in words(each)) == tried
+            assert named[TRIED] == ends, case
+            assert named[ANY_OF], case
+            assert not named[ANY_OF] & ends, case
+            if stays in runs.enough:
+                pytest.fail(f"{case}: it is enough: {answer.text}")
+
+
+@pytest.mark.parametrize("domain", [declared(1), FILES], ids=["a database", "files"])
+def test_the_printed_commands_lead_to_the_least_that_is_enough(
+    server: Server, monkeypatch: pytest.MonkeyPatch, run_cli: Cli, domain: Domain
+) -> None:
+    """By whoever does as it says, in whatever order: adds one of what is listed at a time to the
+    command that was printed last, and two only once none was enough alone."""
+    runs = Runs(server, domain, monkeypatch)
+    source = runs.source["source"]
+    first = [*(["--connection"] if "connection" in source else []), "{}", *source.values()]
+    ran: dict[tuple[str, ...], tuple[Any, str]] = {}
+
+    def sent(words_: Sequence[str]) -> tuple[Any, str]:
+        if (key := tuple(words_)) not in ran:
+            runs.published.clear()
+            err = run_cli(*key).err
+            ran[key] = (runs.published[0] if runs.published else None), err
+        return ran[key]
+
+    steps = set[int]()
+    for held in sorted(runs.datasets.keys() - runs.enough, key=sorted):
+        least = min(len(ends) for ends in subsets(held) if held - ends in runs.enough)
+        for order in itertools.permutations(sorted(held)):
+            tries_: list[Places] = []
+            command = ["reimport", *(each.format(runs.datasets[held]) for each in first)]
+            release, err = sent(command)
+            while release is None:
+                lines = err.splitlines()
+                [line] = [each for each in lines if each.startswith("    aibi")]
+                listed = [each.strip() for each in lines if each.startswith("    --gives-up-set")]
+                assert "--gives-up" not in line, "of what may be why, nothing is in it"
+                flags = {
+                    (at, slash + rest or "all"): each
+                    for each in listed
+                    for at, slash, rest in [each.partition("=")[2].partition("/")]
+                }
+                again = "Add it again beside another only where neither is enough alone" in err
+                assert again == bool(tries_), "what was tried is listed as that"
+                size = 1
+                while not (
+                    left := [
+                        frozenset(some)
+                        for some in itertools.combinations([o for o in order if o in flags], size)
+                        if frozenset(some) not in tries_
+                    ]
+                ):
+                    size += 1
+                    assert size <= len(flags), (sorted(held), err)
+                tries_.append(left[0])
+                words_ = shlex.split(line)
+                at = words_.index("reimport") + 1
+                add = [flags[each] for each in sorted(left[0])]
+                release, err = sent(["reimport", *add, *words_[at:]])
+            assert len(tries_[-1]) == least, (sorted(held), tries_)
+            assert runs.stays(release, held - tries_[-1]), (sorted(held), tries_)
+            steps.add(len(tries_))
+    assert max(steps) > 1
+
+
+def test_the_cli_says_that_a_relationship_which_the_gate_dropped_was_given_up(
+    server: Server, run_cli: Cli
+) -> None:
+    """The importer proposes it again, and it doesn't hold, so the answer has it as dropped."""
+    files(server, False)
+    assert run_cli("import", "d", str(server.imports / "files")).code == 0
+    own = [FILES.settings[at] for at in ((LINK, "all"), ("people.id", "/fields/missing_codes"))]
+    server.curate("d", *own)
+    files(server, True)
+    refused_ = run_cli("reimport", "d", str(server.imports / "files"))
+    flag = f"--gives-up-settings={LINK}"
+    assert f"\n    {flag}\n" in refused_.err
+    [line] = [each for each in refused_.err.splitlines() if each.startswith("    aibi")]
+    words_ = shlex.split(line)
+    at = words_.index("reimport") + 1
+    done = run_cli("reimport", flag, *words_[at:])
+    assert done.code == 0, done.err
+    assert f"given up, as asked: what was set, on {LINK}\n" in done.out
 
 
 class Units(FileImporter):
@@ -284,11 +430,11 @@ def test_of_two_settings_on_one_column_each_is_tried_alone(make_server: Any) -> 
     }
     assert codes(tried["identifier"]) == moved("t.code")
     [asked] = tried["identifier"].json()["refusals"]
-    assert answers(asked) == {
-        "gives_up.settings": ["/fields/identifier"],
-        ANY_OF: ["/fields/datatype"],
-    }
-    assert "does not hold" not in words(asked), "it was given up, which is not said to be a cause"
+    assert answers(asked) == {ANY_OF: ["/fields/datatype"], TRIED: ["/fields/identifier"]}
+    assert "was given up already, and that was not enough: [t.code/fields/identifier]" in words(
+        asked
+    )
+    assert "Try another in its place" in words(asked)
     assert "What else is set on it is kept" not in words(asked)
     assert codes(tried["datatype"]) == []
     assert descriptors(server)["t.code"].fields.identifier is True

@@ -491,18 +491,10 @@ def _there(
     dropped, whatever the carry did with it, but one whose removal stands."""
     has = {each.id for each in built.descriptors}
     has |= {each.descriptor for each in tombstones if not each.pointer}
-    lost = {
-        each.descriptor
-        for each in changes
-        if each.descriptor not in has and each.happened not in ("removed", "gone")
-    }
-    said = [each for each in changes if each.descriptor not in lost]
-    return tuple(
-        sorted(
-            [*said, *(Change(each, "", "dropped") for each in lost)],
-            key=lambda each: (each.descriptor, each.pointer),
-        )
-    )
+    of = {each.descriptor for each in changes if each.happened not in ("removed", "gone")} - has
+    said = [each for each in changes if each.descriptor not in of]
+    said += [Change(each, "", "dropped") for each in of]
+    return tuple(sorted(said, key=lambda each: (each.descriptor, each.pointer)))
 
 
 def _unbound(latest: str) -> Refusal:

@@ -67,8 +67,9 @@ would clear (D451; no check names such a field today). A new proposal of the imp
 ``proposed``) that does not hold against the carried curation is dropped, as at import: the field
 alone when its descriptor holds without it, a descriptor new to the release included; else, in a
 descriptor the base has, the field goes back to the base's value, and is tried again at the next
-import; else the whole descriptor, when it is new to the release or a guess of the base's that holds
-no asserted field, with the descriptors that name it, unless one of those holds an asserted field.
+import unless something on the descriptor is asserted; else the whole descriptor, when it is new to
+the release or a guess of the base's that holds no asserted field, with the descriptors that name
+it, unless one of those holds an asserted field.
 Anything else refuses the re-import, naming the field (``CarryRefused``, paths
 ``/descriptors/<id>/…``): a failing field of a table or source column new to the release that it
 cannot hold without, or that the importer did not merely propose, say. A result that reads as a

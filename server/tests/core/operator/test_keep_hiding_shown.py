@@ -243,7 +243,7 @@ def test_nor_where_a_pack_s_importer_declares_text(make_server: Any, first: str)
         assert codes(refused) == moved("t.code")
         [each] = refused.json()["refusals"]
         assert "and the importer infers [string] now" in words(each)
-        given = keeping([each]) if keeps else {"gives_up": {"settings": {"t.code": ["all"]}}}
+        given = keeping([each]) if keeps else {"gives_up": {"settings": {"t.code": ending(each)}}}
         given["expected"] = server.store.latest(f"p{keeps:d}").manifest
         assert codes(server.post(f"{dataset}/reimport", {**body, **given})) == []
         text_ = [{"kind": "none", "reason": "text"}] * 4
@@ -715,7 +715,7 @@ def test_after_the_last_round_all_that_may_be_to_blame_is_asked_for(
     server.curate("d", set_("t.id", "missing_codes", {"r99": "UNKNOWN"}))
     server.curate("d", confirm("t", "primary_key"))
     body = table(server, file, id=[*KEYS[:-1], "r99"], code=ZIPS)
-    assert codes(file.send(body)) == moved("t")
+    assert codes(file.send(body)) == moved("t", "t.id"), "the key or the code"
     monkeypatch.setattr("aibi.core.importers.run.ROUNDS", 1)
     refused = file.send(body)
     assert {*codes(refused)} == {*moved("t.code", "t.id")}, "the key is what it infers"
@@ -754,8 +754,8 @@ def test_a_check_ends_nothing_that_nobody_was_asked_about(checked: Any) -> None:
 
 
 def test_another_source_is_built_anew_whatever_the_first_took(checked: Any) -> None:
-    """After as many rounds for what was kept as there are, what alone is refused of the new source
-    is asked for, and not all that is set there."""
+    """After as many rounds for what was kept as there are, what is refused of the new source may be
+    why, the key among it, and not all that is set and differs, which has no key."""
     server, file, checks, body = checked
     server.curate("d", set_("t.id", "missing_codes", {"r99": "UNKNOWN"}))
     server.curate("d", confirm("t", "primary_key"))
@@ -764,7 +764,7 @@ def test_another_source_is_built_anew_whatever_the_first_took(checked: Any) -> N
     path.write_text(path.read_text().replace(f"r{ROWS - 1},", "r99,"))
     checks.mode = "one"
     refused = file.send(given, **kept, expected=server.store.latest("d").manifest)
-    assert codes(refused) == moved("t", *sorted(f"t.{name}" for name in COLUMNS)), "not t.id"
+    assert codes(refused) == moved("t", *sorted(f"t.{name}" for name in ("id", *COLUMNS)))
     assert "The source is not the one that was asked about" in words(refused.json()["refusals"][0])
 
 

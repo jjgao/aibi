@@ -21,7 +21,7 @@ import pytest
 from pydantic import TypeAdapter
 from tests.core.catalog.test_cohorts import answer, catalog_of
 from tests.core.catalog.world import ADA, World, orchard_files
-from tests.core.importers.asking import keeping
+from tests.core.importers.asking import ends, keeping
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -164,16 +164,19 @@ class Scene:
         )
         given = (self.store, source, options, ADA)
         answer: Any = {}
-        if gives_up is not None:
-            shown = self.store.resolve("orchard").manifest
-            answer = {"gives_up": GivesUp(settings={gives_up: ["all"]}), "expected": shown}
         send = partial(reimport_dataset, *given, registry=self.registry, pack="guessing")
-        if keeps is not None:
+        if keeps is not None or gives_up is not None:
             with pytest.raises(ImportRefused) as asked:
                 send()
-            named = keeping([each.model_dump(mode="json") for each in asked.value.refusals])
-            assert [*named["keeps"]] == [keeps]
-            answer = {**named, "expected": self.store.resolve("orchard").manifest}
+            answer = {"expected": self.store.resolve("orchard").manifest}
+            if keeps is not None:
+                named = keeping([each.model_dump(mode="json") for each in asked.value.refusals])
+                assert [*named["keeps"]] == [keeps]
+                answer |= named
+            else:
+                [one] = asked.value.refusals
+                assert one.path == f"/descriptors/{gives_up}"
+                answer["gives_up"] = GivesUp(settings={str(gives_up): ends(one)})
         send(**answer)
 
     def published(self, descriptor: str, pointer: str) -> tuple[Any, str | None]:
@@ -822,7 +825,7 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         "operator sets a value here.": stays_out,
     },
     "import-gives": {
-        "No import gave this value, so nothing keeps the field out later: a re-import "
+        "The last import gave nothing here, so nothing keeps the field out later: a re-import "
         "whose source gives a value puts that in, confirmed by nobody, and publishes it "
         "at once.": not_kept_out,
     },
