@@ -13,6 +13,7 @@ recorded, or that of another field."""
 
 import itertools
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -25,6 +26,7 @@ from tests.core.store.test_carry import (
     column,
     coverage,
     described,
+    relationship,
     release,
     table,
 )
@@ -37,10 +39,11 @@ from aibi.core.schema.descriptors import (
     RelationshipFields,
     TableFields,
 )
+from aibi.core.schema.output import TextSegment, data, text
 from aibi.core.schema.refusals import Refusal
-from aibi.core.store.carry import carry_forward
+from aibi.core.store.carry import WAY_ON, carry_forward
 from aibi.core.store.curated import ALIKE, followed
-from aibi.core.store.keeping import Settings, read_digest
+from aibi.core.store.keeping import Settings, asked, read_digest
 from aibi.core.store.manifest import Manifest, SourceEntry
 from aibi.core.store.tombstones import Tombstone
 
@@ -212,6 +215,10 @@ def test_what_the_importer_proposes_or_no_more_is_moved_whole(identifier: str, d
     less = {at: value for at, value in inferred.items() if at != first}
     tombstone = Tombstone(identifier, "", less, 1)
     assert Settings(rest, [tombstone], [*rest, item]).moved == {identifier}, "a field came new"
+    tombstone = Tombstone(identifier, "", {**inferred, "/fields/more": "x"}, 1)
+    assert Settings(rest, [tombstone], [*rest, item]).moved == {identifier}, "and one went"
+    tombstone = replace(tombstone, infers=False)
+    assert Settings(rest, [tombstone], [*rest, item]).moved == {identifier}, "it came new"
 
 
 def _kept(
@@ -283,7 +290,14 @@ def test_a_relationship_is_kept_whole() -> None:
     found, [tombstone] = _kept([*rest, held], [], [*rest, other], link.id)
     assert found[link.id].fields.model_dump() == link.fields.model_dump()
     assert found[link.id].curation["/fields/cardinality"].inferred == "one-to-one"
-    assert (tombstone.key, tombstone.inferred) == ((link.id, "/definition"), "x")
+    assert (tombstone.key, tombstone.inferred, tombstone.infers) == (
+        (link.id, "/definition"),
+        "x",
+        True,
+    )
+    mine = Tombstone(link.id, "/definition", "w", 7)
+    _, [stands] = _kept([*rest, held], [mine], [*rest, other], link.id)
+    assert (stands.inferred, stands.version) == ("x", 7), "a field that they removed before"
     found, _ = _kept([*rest, held], [], rest, link.id)
     assert found[link.id].fields == link.fields
     assert all("inferred" not in e.model_fields_set for e in found[link.id].curation.values())
@@ -319,6 +333,20 @@ def test_what_the_importer_owns_is_not_kept() -> None:
     assert not settings.open(settings.set[at])
 
 
+def test_a_check_s_reason_names_ids_and_nothing_else() -> None:
+    """A check may name a cell or a token besides (``test_no_token_is_in_a_refusal``); and the way
+    on that the carry names is another than the question's."""
+    held = [asserted(e, "/fields/datatype") if e.id == "p.age" else e for e in release()]
+    said = [text("Of "), data("p.age"), text(" and "), data("c.p_id"), text(": "), data("N/A")]
+    refusal = Refusal(
+        code="INVALID_VALUE", path="/descriptors/p.age/fields/datatype", message=[*said, WAY_ON]
+    )
+    settings = Settings(held, [], release(age="string"), keeps={"p.age": ["all"]})
+    assert settings.blamed([refusal])
+    reason = settings.reason(settings.set["p.age/fields/datatype"])
+    assert [*reason] == [*said[:-1], text("a value")]
+
+
 def test_what_is_refused_is_not_kept() -> None:
     held = [asserted(e, "/fields/datatype") if e.id == "p.age" else e for e in release()]
     at = "p.age/fields/datatype"
@@ -332,8 +360,8 @@ def test_what_is_refused_is_not_kept() -> None:
 
 
 def test_a_refusal_is_laid_at_what_differs_from_the_importer_s() -> None:
-    """Of a refusal at a field that nothing is set at, first what the importer reads otherwise can
-    be at fault, and what it agrees with only where there is nothing else."""
+    """Of a refusal at a field that nothing is set at, what the importer reads otherwise can be at
+    fault, and never what it agrees with: without that, it says the same."""
     [age] = [each for each in release() if each.id == "p.age"]
     both = asserted(asserted(age, "/fields/datatype"), "/fields/units", "year")
     path = "/descriptors/p.age/fields/range"
@@ -342,8 +370,7 @@ def test_a_refusal_is_laid_at_what_differs_from_the_importer_s() -> None:
     assert settings.moved == set()
     assert settings.blamed([refusal])
     assert settings.ends == {"p.age/fields/units"}
-    assert settings.blamed([refusal])
-    assert settings.ends == {"p.age/fields/units", "p.age/fields/datatype"}
+    assert not settings.blamed([refusal])
 
 
 def test_what_only_the_importer_says_is_lost_whatever_its_value() -> None:
@@ -354,6 +381,84 @@ def test_what_only_the_importer_says_is_lost_whatever_its_value() -> None:
     assert settings.lost([held], []) == {}
     [lost] = settings.lost([age], [])["p.age"]
     assert lost.at == "p.age/fields/datatype"
+
+
+def test_what_was_kept_and_went_with_something_else_is_not_kept() -> None:
+    held = [asserted(e, "/fields/datatype") if e.id == "p.age" else e for e in release()]
+    now = release(age="string")
+    settings = Settings(held, [], now, keeps={"p.age": ["/fields/datatype"]})
+    lost = settings.lost(now, [])
+    assert [*lost] == ["p.age"]
+    assert settings.keepable("p.age") == []
+    [refusal] = asked(settings, lost, now, {}, "sha256:x", "sha256:y")
+    assert [each.text for each in refusal.alternatives if isinstance(each, TextSegment)] == [
+        "gives_up.settings"
+    ]
+
+
+LINK, COVER = relationship("c", "p_id", "p"), coverage("rel:c.p_id")
+ROLE = _with(LINK, "/fields/role", "by", {"status": "proposed", "inferred": "by"})
+END = described("endpoint", "ep:os", {"table": "p", "time_column": "age"})
+REMOVED: dict[str, tuple[Descriptor, Descriptor | None, str, str]] = {
+    "a relationship": (LINK, None, "", "says otherwise now"),
+    "a coverage": (COVER, None, "", "says otherwise now"),
+    "an endpoint": (END, None, "", "says otherwise now"),
+    "a relationship's role": (ROLE, LINK, "/fields/role", "says otherwise now"),
+    "a coverage's parents": (
+        COVER,
+        described("coverage", COVER.id, {"relationship": LINK.id}),
+        "/fields/parents",
+        "infers something else there now",
+    ),
+    "a column's type": (
+        column("p.age"),
+        described("column", "p.age", {}),
+        "/fields/datatype",
+        "infers string now",
+    ),
+}
+"""What the importer proposes, what the release has of it, the field that was removed where it is
+one, and what is said of the importer."""
+
+
+def _asked(held: list[Descriptor], tombstones: list[Tombstone], imported: list[Descriptor]) -> str:
+    """What the one question of a re-import says."""
+    settings = Settings(held, tombstones, imported)
+    built = carry_forward(*settings.over(held, tombstones), imported, settings.ends)
+    lost = settings.lost(built.descriptors, built.tombstones)
+    [refusal] = asked(settings, lost, built.descriptors, {}, "sha256:x", "sha256:y")
+    return "".join(
+        each.text if isinstance(each, TextSegment) else each.data for each in refusal.message
+    )
+
+
+@pytest.mark.parametrize("name", REMOVED)
+def test_a_question_about_a_removal_says_so(name: str) -> None:
+    """And what is in the release after each answer. One about a value that is set does not."""
+    item, left, at, says = REMOVED[name]
+    rest = [each for each in release() if each.id != item.id]
+    held, now = [*rest, *([left] if left else [])], [*rest, item]
+    tombstone = Tombstone(item.id, at, "another" if at else {"/label": "x"}, 1)
+    said = _asked(held, [tombstone], now)
+    assert f"{item.id}{at}, which was removed (the importer {says})" in said
+    assert "What was removed stays out of the release then." in said
+    assert "What was removed is in the release again then, as the importer proposes it." in said
+    if not at:
+        assert "all of it" not in said
+
+
+def test_a_question_about_what_is_set_says_what_the_importer_has() -> None:
+    [link] = [each for each in release() if each.id == "rel:c.p_id"]
+    rest = [each for each in release() if each.id != link.id]
+    other = relationship("c", "p_id", "c")
+    held = [*rest, asserted(link, "/fields/cardinality")]
+    for now, says in (
+        ([*rest, other], "the importer says otherwise now"),
+        (rest, "the importer has none now"),
+    ):
+        said = _asked(held, [], now)
+        assert f"on {link.id}: all of it ({says})" in said
+        assert "What was removed" not in said
 
 
 def test_the_digest_of_a_source_is_of_its_bytes_and_of_who_read_it() -> None:

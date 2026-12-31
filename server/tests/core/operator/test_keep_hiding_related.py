@@ -6,9 +6,9 @@ fields. ``test_keep_hiding.py`` has a column's.
 confirmed, removed), under each of ``NEXT``, the next files. **The oracle** is the same release
 made by hand: the new files imported on their own, and the same settings made there. Where nobody
 was asked, the two have the same descriptors, field by field. Where somebody was, a session refuses
-the settings over the new files, or the importer infers another thing there than when they were
-made, so that nobody is asked for nothing; and once that is given up,
-what ended is as in a release where it was never set.
+the settings over the new files, or the importer infers another thing there (or, of a coverage,
+another parent of its relationship) than when they were made, so that nobody is asked for nothing;
+and once that is given up, what ended is as in a release where it was never set.
 
 Mutants: a relationship dropped where the importer proposes it no more; a derived column kept over
 an input that it cannot read; a removal of a relationship consumed where what the importer infers of
@@ -250,6 +250,12 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(
             _at(were, each, pointer) != _at(now, each, pointer)
             for each, pointers in ids.items()
             for pointer in pointers
+        ]
+        # A coverage is of whom its relationship is to.
+        news += [
+            _at(were, of, pointer) != _at(now, of, pointer)
+            for of in ("rel:" + each[4:] for each in ids if each.startswith("cov:"))
+            for pointer in ("/fields/parent_table", "/fields/parent_columns")
         ]
         assert not fits or any(news), f"{name}: asked for nothing"
         for each in answer.json()["refusals"] if given else ():

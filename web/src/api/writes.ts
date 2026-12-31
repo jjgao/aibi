@@ -606,7 +606,7 @@ function sideItems(name: SideName, side: Side | undefined): readonly (Item | nul
 
 /** The tombstone of a member in one of the two releases, where it has one. */
 function tombstoneItems(name: SideName, tombstone: Change["tombstone_before"]): readonly (Item | null)[] {
-  return tombstone === undefined ? [] : [sideJson(`${name}-tombstone`, tombstone.inferred.value), { role: `${name}-tombstone-version`, kind: "number", shown: tombstone.version }];
+  return tombstone === undefined ? [] : [...(tombstone.inferred === undefined ? [] : [sideJson(`${name}-tombstone`, tombstone.inferred.value)]), { role: `${name}-tombstone-version`, kind: "number", shown: tombstone.version }];
 }
 
 /** The field a change or an accepted proposal is of, or that it is of the descriptor itself. */

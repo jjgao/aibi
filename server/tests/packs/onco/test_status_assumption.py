@@ -38,7 +38,6 @@ from typing import Any
 import pytest
 from tests.core.importers.asking import given_up
 
-from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.pack_api import PackRegistry
 
@@ -714,7 +713,13 @@ CARRIES: Mapping[str, tuple[str, tuple[tuple[Mapping[str, Any], ...], ...], Any]
                 set_field("assumed", {"value": "Somatic", "tokens": list(TOKENS)}),
             ),
         ),
-        "NO_CHANGE",
+        {
+            **PLAIN,
+            "datatype": ("category", "asserted"),
+            "codes": (148, "asserted"),
+            "assumed": ("Somatic", "asserted"),
+            "changes": [],
+        },
     ),
 }
 """D241's cases of the upgrade, each outcome a literal: with no curation the re-import takes the
@@ -724,7 +729,7 @@ the assumption, and are asked for and given up (``ended``, D482); so is an opera
 of the empty cell, which, carried over the pack's while the codes shrink, would make ``NA`` and
 ``na`` plain values (slice C1b); removed in a session first, the re-import takes the pack's;
 re-tokened first (the four moved from the codes into the tokens in one session), the pack says what
-the release has, and the re-import of the same study is ``NO_CHANGE``."""
+the release has, and the re-import records that alone (D482)."""
 
 
 @pytest.mark.parametrize("case", list(CARRIES))
@@ -734,13 +739,6 @@ def test_a_0_10_0_release_re_imported(
     """``CARRIES``, through the real session and the real re-import of a study published as pack
     0.10.0 read it."""
     shape, sessions, wanted = CARRIES[case]
-    if wanted == "NO_CHANGE":
-        with pytest.raises(ImportRefused, match=wanted):
-            carried(world, registry, monkeypatch, shape, *sessions)
-        latest = world.store.descriptors(world.store.latest("c").manifest)
-        [fields] = [each.fields for each in latest if each.id == STATUS]
-        assert (len(fields.missing_codes), fields.assumed.value) == (148, "Somatic")
-        return
     _, found = carried(world, registry, monkeypatch, shape, *sessions)
     assert summary(world, found) == wanted
 

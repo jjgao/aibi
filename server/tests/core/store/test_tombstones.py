@@ -21,6 +21,7 @@ TOMBSTONE = st.builds(
     st.sampled_from(["", "/label", "/fields/role", "/extensions/p/m"]),
     JSON,
     st.integers(1, 9),
+    st.booleans(),
 )
 
 
@@ -54,6 +55,8 @@ def test_two_tombstones_of_one_field_are_refused() -> None:
         b'{"tombstones":[],"format":"aibi.tombstones/1"}',
         b'{"format":"aibi.tombstones/1","tombstones":[{"descriptor":"t","inferred":1,'
         b'"pointer":"","version":true}]}',
+        b'{"format":"aibi.tombstones/1","tombstones":[{"descriptor":"t","inferred":1,"infers":true,'
+        b'"pointer":"","version":1}]}',
     ],
 )
 def test_anything_but_a_blob_encode_wrote_is_refused(data: bytes) -> None:
@@ -70,4 +73,6 @@ def test_tombstones_round_trip_and_their_bytes_are_canonical(found: list[Tombsto
     assert data is not None
     assert decode(data) == tuple(sorted(found, key=lambda t: t.key))
     assert canonical(json.loads(data)) == data
+    said = {each["descriptor"] + each["pointer"]: each for each in json.loads(data)["tombstones"]}
+    assert all(said["".join(each.key)].get("infers", True) is each.infers for each in found)
     assert encode(reversed(found)) == data

@@ -44,7 +44,7 @@ values would leave with a table or a column that is gone, unless ``gives_up.sett
 (``store.moves``, D476); and where something set that hides values, on what is there still, does not
 hold with the new data, or was set over another inference than the importer's now, unless that is
 named so too, or kept in the last case (``store.keeping``, D482). For this the release is built
-again without what an operator set that a check or the gate refuses, a round for each time that
+again without what an operator set that a check or the gate refuses, a turn for each time that
 something new does, and after ``ROUNDS`` of them without all that may be to blame; a refusal that
 nothing set is at fault for, a pack's fault and a limit among them, is the import's, as it was.
 Both hold the dataset's operation slot throughout, refused while another operation runs or a
@@ -58,7 +58,7 @@ is a typed source and ``import_bytes`` otherwise: the limits that bound what is 
 """
 
 import os
-from collections.abc import Collection, Generator, Mapping, Sequence
+from collections.abc import Collection, Generator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
@@ -107,6 +107,7 @@ from aibi.core.store.protection import impossible, unsaid
 from aibi.core.store.sessions import operator
 from aibi.core.store.sources import TypedSource
 from aibi.core.store.store import Pin, Store, StoreRefused
+from aibi.core.store.tombstones import Tombstone
 from aibi.core.store.writes import (
     by_id,
     check_writes,
@@ -160,7 +161,9 @@ _GIVEN_UP = (
 )
 
 
-def reimported_notes(changes: Sequence[Change], given_up: Collection[str] = ()) -> list[ImportNote]:
+def reimported_notes(
+    changes: Sequence[Change], given_up: Set[str] = frozenset()
+) -> list[ImportNote]:
     """A report note for each change a re-import made (D242): its subject, and a message by what
     happened, without values. ``given_up`` is what was set and ends (D482)."""
     return [
@@ -170,7 +173,8 @@ def reimported_notes(changes: Sequence[Change], given_up: Collection[str] = ()) 
             [
                 text(
                     _GIVEN_UP
-                    if {change.descriptor, change.descriptor + change.pointer} & {*given_up}
+                    if change.descriptor in given_up
+                    or change.descriptor + change.pointer in given_up
                     else _HAPPENED[change.happened]
                 )
             ],
@@ -180,9 +184,8 @@ def reimported_notes(changes: Sequence[Change], given_up: Collection[str] = ()) 
 
 
 ROUNDS = 8
-"""How many times a release is built with what is set that no refusal yet named. After that it is
-built without all of it that the importer does not infer as well. A thousand columns with every
-field set in every way take five (``test_carry_outcomes.py``)."""
+"""How many times a release is built with what is set that no refusal yet named. A pack's check may
+name one thing at a time."""
 
 
 class _Unheld(Exception):  # noqa: N818 - a refusal of one round, never raised out of a re-import
@@ -481,10 +484,13 @@ def _compared(manifest: Manifest) -> Manifest:
     return manifest.model_copy(update={"report": None, "statistics": None, "tables": tables})
 
 
-def _there(changes: Sequence[Change], built: Built) -> tuple[Change, ...]:
+def _there(
+    changes: Sequence[Change], built: Built, tombstones: Sequence[Tombstone]
+) -> tuple[Change, ...]:
     """The changes of what the release has: a descriptor that the gate dropped is said to be
-    dropped, whatever the carry did with it."""
+    dropped, whatever the carry did with it, but one whose removal stands."""
     has = {each.id for each in built.descriptors}
+    has |= {each.descriptor for each in tombstones if not each.pointer}
     lost = {
         each.descriptor
         for each in changes
@@ -583,7 +589,7 @@ def reimport_dataset(
                 carried = carry_forward(*base_of, result.descriptors, settings.ends)
             except CarryRefused as error:
                 raise _Unheld(error.refusals) from None
-            changes = [*carried.changes, *settings.reported()]
+            changes = [*dict.fromkeys([*carried.changes, *settings.reported()])]
             found = check_writes(carried.descriptors, registry, ceiling=WRITE_STEPS_MAX)
             if found:
                 found = by_id(found, carried.descriptors, "descriptors")
@@ -619,7 +625,7 @@ def reimport_dataset(
                 _check(store, dataset, built, validators, operation)
             except ImportRefused as error:
                 raise _Unheld(error.refusals, pack=True) from None
-            return replace(carried, changes=_there(changes, built)), built
+            return replace(carried, changes=_there(changes, built, carried.tombstones)), built
 
         turn = 0
         while True:
@@ -633,12 +639,9 @@ def reimport_dataset(
                 settings = Settings(before, tombstones, result.descriptors, mine.pointers)
                 settings.stale, turn = True, 0
             except _Unheld as error:
-                if outside(error.refusals):
-                    raise ImportRefused(error.refusals) from None
-                # Each round ends one thing more that is set, or refuses; the last, all of them.
-                last = turn >= ROUNDS
-                if not (not last and settings.blamed(error.refusals, pack=error.pack)) and not (
-                    settings.without(error.refusals[0], every=last and not error.pack)
+                # Each turn ends one thing more that is set, or refuses; the last, all of them.
+                if outside(error.refusals) or not settings.blamed(
+                    error.refusals, pack=error.pack, last=turn >= ROUNDS
                 ):
                     raise ImportRefused(error.refusals) from None
         replaces = Held(

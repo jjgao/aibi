@@ -43,7 +43,7 @@ def stored(descriptors: Iterable[Any], tombstones: Iterable[Any]) -> Stored:
         {found.id: found.model_dump(mode="json") for found in descriptors},
         {
             (found.descriptor, found.pointer): {
-                "inferred": found.inferred,
+                **({"inferred": found.inferred} if found.infers else {}),
                 "version": found.version,
             }
             for found in tombstones
@@ -128,6 +128,8 @@ def rebuilt(release: Stored, changes: Iterable[Json], *, forward: bool = True) -
 def _tombstone(given: Json | None) -> Json | None:
     if given is None:
         return None
+    if "inferred" not in given:
+        return dict(given)
     assert set(given["inferred"]) == {"value"}
     return {"inferred": given["inferred"]["value"], "version": given["version"]}
 

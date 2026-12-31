@@ -482,7 +482,14 @@ def test_what_happened_is_the_table_s_for_every_pair_of_sides() -> None:
 def test_a_tombstone_that_differs_is_listed_where_neither_side_has_the_descriptor(
     pointer: str,
 ) -> None:
-    states = [None, Tombstone("ep:x", pointer, None, 1), Tombstone("ep:x", pointer, None, 2)]
+    states = [
+        None,
+        *(
+            Tombstone("ep:x", pointer, None, at, infers)
+            for at in (1, 2)
+            for infers in (True, False)
+        ),
+    ]
     for one, two in itertools.permutations(states, 2):
         sides = [Contents({}, {} if held is None else {held.key: held}) for held in (one, two)]
         [change] = compared(*sides)

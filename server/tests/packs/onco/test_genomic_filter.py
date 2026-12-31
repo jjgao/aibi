@@ -969,10 +969,10 @@ def _through_every_state(
         outcome(latest(carried))
         assert asked[-1] == {}
     assert value(reimport(carried, changed)) == changed_value
-    # What the source gives as the operator does stays the operator's, and when it gives again what
-    # it did when they set it, that is what they had in view: nothing is asked.
+    # What the source gives as the operator does stays the operator's, and was in view last (D482):
+    # when it gives again what it did before, that is asked for.
     agrees = state["other"] == changed_value
     assert asked[-1] == ({} if agrees else ended)
-    assert value(reimport(carried, unchanged)) == state["other" if agrees else "fresh"]
-    assert asked[-1] == {}
+    assert value(reimport(carried, unchanged)) == state["fresh"]
+    assert asked[-1] == (ended if agrees else {})
     outcome(latest(carried))

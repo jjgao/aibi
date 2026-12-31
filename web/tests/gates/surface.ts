@@ -102,7 +102,7 @@ const STATE = `{ readonly dataset: ServerText; readonly labels: ReadonlyArray<{ 
 /** One side of a change of a draft, a tombstone of one, and a listing of a draft's changes, boxed
  * (`ReadAnswer<"session_changes">`, D465). */
 const SIDE = `{ readonly entry?: undefined | { readonly at: ServerText; readonly by: ServerText; readonly evidence?: ServerText | undefined; readonly inferred?: undefined | { readonly value: ${VALUE} }; readonly status: ServerText }; readonly value: ${VALUE} }`;
-const TOMBSTONE = `{ readonly inferred: { readonly value: ${VALUE} }; readonly version: ServerNumber }`;
+const TOMBSTONE = `{ readonly inferred?: undefined | { readonly value: ${VALUE} }; readonly version: ServerNumber }`;
 /** A change of a draft, in a listing or in a preview. */
 const CHANGE = `{ readonly after?: undefined | ${SIDE}; readonly before?: undefined | ${SIDE}; readonly descriptor: ServerText; readonly happened: ServerText; readonly kind?: ServerText | undefined; readonly pointer: ServerText; readonly tombstone_after?: undefined | ${TOMBSTONE}; readonly tombstone_before?: undefined | ${TOMBSTONE}; readonly too_large?: ServerNumber | undefined }`;
 const ON_OFF = "{ readonly off: ReadonlyArray<ServerText>; readonly on: ReadonlyArray<ServerText> }";

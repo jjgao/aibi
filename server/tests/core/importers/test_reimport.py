@@ -504,6 +504,9 @@ def test_a_pack_s_changed_coverage_of_a_relationship_whose_removal_stands_is_ask
     published = lifecycle.reimport(survey(), registry=birds.registry, pack="birds", **keeps)
     found = descriptors(store, published.manifest)
     assert not {"cov:counts.checklist_id", "rel:counts.checklist_id"} & found.keys()
+    assert [(c.descriptor, c.pointer, c.happened) for c in published.changes] == [
+        ("cov:counts.checklist_id", "", "kept")
+    ]
     coverage, relationship = store.tombstones(published.manifest)
     assert relationship == removed[1]
     assert coverage.key == removed[0].key

@@ -5045,7 +5045,7 @@
       },
       "DraftTombstone": {
         "additionalProperties": false,
-        "description": "A tombstone of the member (§12.3): the importer's inference it keeps out (at ``\"\"``, the\ndescriptor's inferences by pointer) and the descriptor's version when it was removed.",
+        "description": "A tombstone of the member (§12.3): the importer's inference it keeps out (at ``\"\"``, the\ndescriptor's inferences by pointer; absent where it inferred nothing) and the descriptor's\nversion when it was removed.",
         "properties": {
           "inferred": {
             "$ref": "#/components/schemas/DraftValue"
@@ -5059,7 +5059,6 @@
           }
         },
         "required": [
-          "inferred",
           "version"
         ],
         "title": "DraftTombstone",

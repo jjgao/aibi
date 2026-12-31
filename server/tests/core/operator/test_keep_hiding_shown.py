@@ -13,11 +13,10 @@ served of the column is no more than there, without a floor and at 2, 3 and 5
 **What an answer names** (``test_an_answer_gives_up_what_it_names``): every pair of files that end
 something else of one column, the second in the first's place once that was refused.
 
-**Two steps** (``test_an_import_that_agrees_in_between_changes_nothing``): with a re-import in
-between whose inference is what is set, the one after it asks for and serves the same as without.
+**Two steps**, with an edit in between, are in ``test_keep_hiding_seen.py``.
 
 Mutants: a move of a key, a role, ``identifier`` or a token not asked for; the fields that an
-answer names not compared; an entry or a tombstone that takes a new inference unasked; the last
+answer names not compared; the last
 round that ends no more than the others; a pack's crash that ends what is set."""
 
 import itertools
@@ -51,6 +50,7 @@ from tests.core.operator.test_keep_hiding_ways import (
     Cells,
     File,
     field,
+    file_of,
     marks,
     told,
 )
@@ -283,9 +283,13 @@ def test_a_key_is_asked_for_where_the_importer_infers_another(
     body = table(server, file, ssn=CELLS[ssn], id=KEYS, code=AREAS)
     refused = file.send(body)
     assert codes(refused) == moved("t"), refused.text
-    says = {"confirmed": "set to [id]", "set": "set to [id, code]", "removed": "removed"}[how]
+    says = {
+        "confirmed": " (set to [id], and ",
+        "set": " (set to [id, code], and ",
+        "removed": ", which was removed (",
+    }[how]
     said = words(refused.json()["refusals"][0])
-    assert f"[t/fields/primary_key] ({says}, and the importer infers [ssn] now)" in said
+    assert f"[t/fields/primary_key]{says}the importer infers [ssn] now)" in said
     assert codes(file.send(body, "t")) == []
     assert shown(server, "d", "t.ssn") == plainly(server, body, "t.ssn")
 
@@ -509,51 +513,6 @@ def test_the_cli_s_command_runs_as_it_is_printed(server: Server, file: File, run
 
 # --- Two steps ------------------------------------------------------------------------------------
 
-AGREES: dict[str, tuple[Cells, Json, Cells]] = {
-    "text": (ZIPS, set_("t.code", "datatype", "string"), TEXT),
-    "a category": (ZIPS, set_("t.code", "datatype", "category"), AREAS),
-    "a number": (ZIPS, set_("t.code", "datatype", "number"), CELLS["number"]),
-    "codes": (
-        ZIPS,
-        set_("t.code", "missing_codes", {"NA": "UNKNOWN"}),
-        [*ZIPS[:-1], "NA"],
-    ),
-}
-"""The first cells, what is set over them, and cells of which the importer infers that."""
-
-
-@pytest.mark.parametrize("name", AGREES)
-def test_an_import_that_agrees_in_between_changes_nothing(server: Server, name: str) -> None:
-    first, edit, agree = AGREES[name]
-    file = File(server)
-    for of, cells in {**CELLS, "a token": [*ZIPS[:-1], "N/A"], "odd": ODD}.items():
-        if cells == first and name != "a category":
-            continue  # What was inferred when it was set: one step has nothing new to ask about.
-        found: list[Any] = []
-        for between in (False, True):
-            at = f"/operator/datasets/m{next(TURNS)}"
-            assert server.post(f"{at}/import", file.write(code=first)).status_code == 200
-            server.curate(at.rpartition("/")[2], edit)
-            if between:
-                answer = server.post(f"{at}/reimport", file.write(code=agree))
-                assert answer.status_code == 200, (name, answer.text)
-            answer = server.post(f"{at}/reimport", file.write(code=cells))
-            [ends] = [
-                ending(each)
-                for each in answer.json().get("refusals", [])
-                if answer.status_code == 200 or each["code"] != "NO_CHANGE"
-            ] or [[]]
-            fields = descriptors_of(server, at.rpartition("/")[2])["t.code"].fields
-            made = fields.model_dump(mode="json") if answer.status_code == 200 else None
-            found.append((ends, made))
-        if codes(answer) == [("NO_CHANGE", None)]:
-            assert found[0][0] == [], (name, of)
-        elif kind(of) == "integer" or of == "a token":
-            # What it inferred when that was set: one step asks nothing, and two may.
-            assert found[0][0] in ([], found[1][0]), (name, of)
-        else:
-            assert found[0] == found[1], (name, of)
-
 
 @pytest.mark.parametrize("comma", [",", ";"])
 def test_an_encoding_that_was_set_is_kept_after_a_file_that_has_it(
@@ -605,6 +564,8 @@ class Checks:
             status = each.curation.get("/fields/datatype")
             if self.mode == "ok" or status is None or status.status != "asserted":
                 continue
+            if self.mode == "crashes on what is set":
+                raise RuntimeError("x")
             path = f"/{each.id}/fields/datatype" if self.mode == "one" else None
             return [Refusal(code="own.NO", path=path, message=[text("no")])]
         return []
@@ -738,6 +699,39 @@ def test_a_check_that_crashes_is_refused_as_it_is(checked: Any, builds: list[int
     refused = file.send(body(ODD))
     assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
     assert builds[0] == 1
+
+
+def test_a_check_that_crashes_ends_nothing_that_was_kept(checked: Any) -> None:
+    server, file, checks, body = checked
+    given = body(ODD)
+    kept = keeping(file.send(given).json()["refusals"])
+    checks.mode = "crashes on what is set"
+    refused = file.send(given, **kept, expected=server.store.latest("d").manifest)
+    assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
+
+
+def test_a_check_ends_nothing_that_nobody_was_asked_about(checked: Any) -> None:
+    """A pack that refuses what is set, where the importer reads the data as it did: the refusal is
+    the pack's, and what is set is changed in a session."""
+    _, file, checks, body = checked
+    checks.mode = "one"
+    refused = file.send(body(ZIPS[::-1]))
+    assert [code for code, _ in codes(refused)] == ["own.NO"]
+
+
+def test_another_source_is_built_anew_whatever_the_first_took(checked: Any) -> None:
+    """After as many rounds for what was kept as there are, what alone is refused of the new source
+    is asked for, and not all that is set there."""
+    server, file, checks, body = checked
+    server.curate("d", set_("t.id", "missing_codes", {"r99": "UNKNOWN"}))
+    server.curate("d", confirm("t", "primary_key"))
+    path = file_of(given := body(ODD))
+    kept = keeping(file.send(given).json()["refusals"])
+    path.write_text(path.read_text().replace(f"r{ROWS - 1},", "r99,"))
+    checks.mode = "one"
+    refused = file.send(given, **kept, expected=server.store.latest("d").manifest)
+    assert codes(refused) == moved("t", *sorted(f"t.{name}" for name in COLUMNS)), "not t.id"
+    assert "The source is not the one that was asked about" in words(refused.json()["refusals"][0])
 
 
 def test_a_limit_that_is_reached_is_refused_as_it_is(

@@ -478,7 +478,8 @@ def _parser() -> _Parser:
                 metavar="ID[/FIELD]",
                 help="a field that the server asks about, or an id alone for all of it, whose "
                 "setting is applied to the new data over what the importer infers now, and is not "
-                "asked for while that is inferred (keeps); with --read; once for each",
+                "asked for while that is inferred (keeps); it can show more of the data than what "
+                "the importer infers would; with --read; once for each",
             )
             importing.add_argument(
                 "--read",

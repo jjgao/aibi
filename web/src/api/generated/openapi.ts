@@ -1722,10 +1722,11 @@ export interface components {
         /**
          * DraftTombstone
          * @description A tombstone of the member (§12.3): the importer's inference it keeps out (at ``""``, the
-         *     descriptor's inferences by pointer) and the descriptor's version when it was removed.
+         *     descriptor's inferences by pointer; absent where it inferred nothing) and the descriptor's
+         *     version when it was removed.
          */
         readonly DraftTombstone: {
-            readonly inferred: components["schemas"]["DraftValue"];
+            readonly inferred?: components["schemas"]["DraftValue"];
             /** Version */
             readonly version: ServerNumber;
         };

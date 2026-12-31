@@ -141,15 +141,17 @@ def test_a_column_that_was_hidden_by_its_type_stays_so_whatever_its_cells_are(
     assert said == [True, False, how == "removed", True, False, True]
 
 
-def test_a_column_without_a_value_for_once_is_hidden_when_they_return(
+def test_a_column_without_a_value_for_once_is_asked_about_when_they_return(
     server: Server, file: File
 ) -> None:
-    """An export with nothing to infer from, and then one as before."""
+    """An export with nothing to infer from, and then one as before: nothing was in view last."""
     file.import_(code=AREAS)
     server.curate("d", {"op": "remove", "descriptor": "t.code", "pointer": "/fields/datatype"})
-    for cells in (marks(""), AREAS[::-1]):
-        assert codes(file.send(file.write(code=cells))) == []
-        assert not lists(server, "sec1")
+    assert codes(file.send(file.write(code=marks("")))) == []
+    body = file.write(code=AREAS[::-1])
+    assert codes(file.send(body)) == moved("t.code")
+    assert codes(file.keep(body)) == []
+    assert not lists(server, "sec1")
 
 
 # --- The ways on ----------------------------------------------------------------------------------
@@ -322,6 +324,8 @@ def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File
             answer.json()["refusals"][0]
         )
         assert server.store.latest("d").manifest == given["expected"]
+    path.write_text(file_of(file.write(code=ZIPS, more=AREAS)).read_text())
+    assert codes(file.send(body, **given)) == moved("t.more"), "nothing is asked of the first now"
     path.write_text(written)
     other = {**given, "read": f"sha256:{'0' * 64}"}
     assert codes(file.send(body, **other)) == moved("t.code", "t.more")

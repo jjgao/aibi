@@ -131,10 +131,10 @@ def _changed(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
 
 def recalled(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
     """What the entry of an operator's ``value`` holds as inferred, where the importer inferred
-    ``before`` and infers ``now``: ``before``, so that however many files are read meanwhile, what
-    it infers is compared with what it did when the value was set. Of a ``source``, that of the
-    members which they changed: the others follow the file (``followed``), and so does this."""
-    return before if pointer != "/fields/source" else _changed(before, value, now)
+    ``before`` and infers ``now``: ``now``, so that an edit made after this has in its entry what
+    was in view then. Of a ``source``, ``before`` for the members which they changed: the others
+    follow the file (``followed``), and so does this."""
+    return now if pointer != "/fields/source" else _changed(before, value, now)
 
 
 def _whole(tombstone: Tombstone) -> Descriptor | None:

@@ -230,6 +230,7 @@ def check(
     taken = make("d", held)
     held = {name: held[name] for name in sorted(taken)}
     assert len({name.rpartition("_")[2] for name in taken}) > 20
+    seen = were
     for turn, made in enumerate((then, first)):
         body = write(sources, made)
         answer = server.post("/operator/datasets/d/reimport", body)
@@ -282,8 +283,9 @@ def check(
             begin(whole, {name: made[name] for name in ends})
             fit = make(whole, {name: by_hand(held[name], were[name], now[name]) for name in ends})
             for name, ended in ends.items():
-                news = any(were[name].get(each) != now[name].get(each) for each in ended)
+                news = any(seen[name].get(each) != now[name].get(each) for each in ended)
                 assert news or name not in fit, f"asked for nothing: {name}, {ended}"
+        seen = now
         held = {
             name: [each for each in some if of(each) not in ends.get(name, ())]
             for name, some in held.items()

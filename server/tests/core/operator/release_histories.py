@@ -14,7 +14,12 @@ table, whether its rows are counted, and the names that ``summary.members`` give
 ``describe_dataset``, which tables join. Where the release serves another thing than the plain
 import does, whether more or less, something set on what it is about (the column, its table, or
 what relates that) was in the operator's view: the plain import of the file that was the latest when
-they set it, or kept it, infers there what the plain import of this one does."""
+they set it, or kept it, infers there what the plain import of this one does.
+
+**The invariant** (``Histories.recorded``), after every re-import, published or without a change:
+what is set, and can hide something, has in its entry or its tombstone what the plain import of the
+same files infers there, or that it infers nothing; but a ``source`` and ``withhold_under_k``,
+which have rules of their own."""
 
 import csv
 import io
@@ -33,6 +38,7 @@ from aibi.core.catalog.analyses import run_analysis
 from aibi.core.catalog.service import Catalog, ToolRefused
 from aibi.core.schema.catalog import DescribeColumn, DescribeDataset
 from aibi.core.schema.cohorts import RunAnalysis
+from aibi.core.store.curated import FLAG, hides
 
 Json = dict[str, Any]
 Server = Any
@@ -83,6 +89,7 @@ FIELDS: list[tuple[str, Any]] = [
     ("range", {"min": 0, "max": 50}),
     ("permissible_values", {"values": [{"value": "w0"}]}),
 ]
+OWN_RULES = ("/fields/source", FLAG)
 WORD = r"\b{}\b"
 KEYS = [["pid"], ["vid"], ["pid", "vid"], ["pid", "code"], ["code"]]
 Tables = dict[str, dict[str, list[str]]]
@@ -307,6 +314,7 @@ class Histories:
             self.keeps = chance.random() < 0.5
             if self.send(dataset, body, plain, in_view):
                 self.judge((seed, step), dataset, alone, plain, in_view)
+            self.recorded((seed, step), dataset, plain)
 
     def follow(
         self, dataset: str, called: Mapping[str, str], edits: Sequence[Json], *files: Tables
@@ -342,6 +350,7 @@ class Histories:
             plain = self.descriptors(alone)
             if self.send(dataset, body, plain, in_view):
                 self.judge((dataset, step), dataset, alone, plain, in_view)
+            self.recorded((dataset, step), dataset, plain)
             found.append(self.asked > asked)
         return found
 
@@ -421,6 +430,25 @@ class Histories:
             elif {pointer, "all"} & {*kept.get(identifier, ())}:
                 in_view[place] = self.inferred(plain, place)
         return True
+
+    def recorded(self, case: tuple[int | str, int], dataset: str, plain: Mapping[str, Any]) -> None:
+        def inferred(entry: Any) -> list[Any]:
+            return [entry.inferred] if entry and "inferred" in entry.model_fields_set else []
+
+        def now(identifier: str, at: str) -> list[Any]:
+            entries = plain[identifier].curation if identifier in plain else {}
+            if at:
+                return inferred(entries.get(at))
+            return [{each: entry.inferred for each, entry in entries.items()}] if entries else []
+
+        for item in self.descriptors(dataset).values():
+            for at, entry in item.curation.items():
+                if entry.status != "asserted" or at in OWN_RULES or not hides(item.kind, at):
+                    continue
+                assert inferred(entry) == now(item.id, at), (*case, item.id, at)
+        for each in self.server.store.tombstones(self.server.store.latest(dataset).manifest):
+            held = [each.inferred] if each.infers else []
+            assert held == now(*each.key), (*case, each)
 
     def judge(
         self,

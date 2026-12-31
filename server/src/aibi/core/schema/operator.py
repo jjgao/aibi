@@ -735,9 +735,10 @@ class DraftSide(Output):
 
 class DraftTombstone(Output):
     """A tombstone of the member (§12.3): the importer's inference it keeps out (at ``""``, the
-    descriptor's inferences by pointer) and the descriptor's version when it was removed."""
+    descriptor's inferences by pointer; absent where it inferred nothing) and the descriptor's
+    version when it was removed."""
 
-    inferred: DraftValue
+    inferred: DraftValue | None = None
     version: PositiveInt
 
 
