@@ -54,6 +54,7 @@ from pydantic import TypeAdapter, ValidationError
 from tests.core import repoint_ledger as rl
 from tests.core.catalog.journal import flag_edit
 from tests.core.catalog.world import ADA, World, ticking_clock
+from tests.core.importers.asking import ends
 from tests.core.surfaces import mask, split, surfaces
 
 from aibi.core.catalog import notes as notes_module
@@ -133,7 +134,8 @@ def reimport(world: World, dataset: str, variant: str, title: str, parents: str)
         if asked != [(RefusalCode.CURATION_MOVED, f"/descriptors/{COVERAGE}")]:
             raise
         shown = world.store.resolve(dataset).manifest
-        again(gives_up=GivesUp(settings={COVERAGE: ["all"]}), expected=shown)
+        [question] = refused.refusals
+        again(gives_up=GivesUp(settings={COVERAGE: ends(question)}), expected=shown)
 
 
 def step(
