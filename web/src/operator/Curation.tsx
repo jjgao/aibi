@@ -57,8 +57,9 @@ import { Descriptors, openOf } from "./Descriptors";
 import { Edit, Edited, EditRefused } from "./Edits";
 import { Fates, useBehind, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
+import { KeyForm, KeyOf } from "./Keys";
 import { Queue, type Queued } from "./Queue";
-import { Leave, TypedForm, TypedOf, type Typing } from "./Typed";
+import { Leave, type Reading, TypedForm, TypedOf, type Typing } from "./Typed";
 
 /** The client's reasons for a read whose fate is unknown. */
 type Unknown = Extract<ReadOutcome<unknown>, { readonly kind: "unknown" }>["reason"];
@@ -358,7 +359,7 @@ type Place =
       readonly back: () => Place;
       readonly main: Store<ReadOutcome<ReadAnswer<"edits_preview">>>;
     }
-  | { readonly at: "typed"; readonly dataset: DatasetId; readonly name: ServerText; readonly typing: Typing; readonly shown: ShownDescriptor; readonly back: () => Place }
+  | { readonly at: "typed"; readonly dataset: DatasetId; readonly name: ServerText; readonly typing: Typing | "key"; readonly shown: ShownDescriptor; readonly back: () => Place }
   | { readonly at: "accept"; readonly dataset: DatasetId; readonly name: ServerText; readonly proposal: OpenProposal; readonly main: Store<ReadOutcome<ReadAnswer<"accept_preview">>> };
 
 const toList = (): Place => ({ at: "list", main: loader(readDatasets) });
@@ -393,7 +394,7 @@ const toEdit = (dataset: DatasetId, name: ServerText, session: OpenSession, edit
   back,
   main: loader(() => (editing[1] === null ? readWhole(editing[0], shown) : readEdit(editing[0], shown, editing[1], null))),
 });
-const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing, shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
+const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing | "key", shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
 
 /** The refusals that the same request gets for good: those that say that what it was asked of is gone, and whether it was asked
@@ -448,7 +449,7 @@ function anew(place: Place): Place {
 
 /** The place, the keys of its reads (`main`'s and `beside`'s, the last one given out), and whether its heading
  * takes the focus as it is mounted: not at first, since nobody pressed anything here. */
-interface Reading {
+interface Standing {
   readonly place: Place;
   readonly main: number;
   readonly beside: number;
@@ -457,7 +458,7 @@ interface Reading {
 
 /** The screens. */
 export function Curation(): ReactElement {
-  const [{ place, main, beside, taken }, setReading] = useState((): Reading => ({ place: toList(), main: 0, beside: 1, taken: false }));
+  const [{ place, main, beside, taken }, setReading] = useState((): Standing => ({ place: toList(), main: 0, beside: 1, taken: false }));
   // Whether the form of the place holds a typed text that is not known to be in a draft, and where the person was going when
   // they were asked about it (D483), and by which press, so that each press puts the question anew; how often they stayed,
   // by which the heading takes the focus again.
@@ -500,6 +501,15 @@ export function Curation(): ReactElement {
             go(toDataset(place.dataset, place.name));
           },
         };
+  // What a form's edit would change, under the form that asked (`Would`).
+  const reading: Reading = (store, show, onAgain) => (
+    <>
+      <p className="told" role="status">
+        {TITLES.edit}: <Told store={store} />
+      </p>
+      <Read store={store} show={show} onAgain={onAgain} beside={(status) => <EditRefused busy={status === 503} />} of={of} />
+    </>
+  );
   const all = (
     <button
       type="button"
@@ -708,6 +718,9 @@ export function Curation(): ReactElement {
                 onType={(typing) => {
                   go(toTyped(place.dataset, place.name, typing, shown, () => anew(place)));
                 }}
+                onKey={() => {
+                  go(toTyped(place.dataset, place.name, "key", shown, () => anew(place)));
+                }}
                 onOpen={(named) => {
                   go(toDescriptor(place.dataset, place.name, place.session, named, { words: WORDS.toNamed, place: () => anew(place) }));
                 }}
@@ -767,7 +780,7 @@ export function Curation(): ReactElement {
           />
         </section>
       ) : place.at === "typed" ? (
-        <section className="curation" aria-label="a text that you type for the draft">
+        <section className="curation" aria-label={place.typing === "key" ? "a key that you choose for the draft" : "a text that you type for the draft"}>
           <div className="head">
             <p>
               {all}{" "}
@@ -790,27 +803,24 @@ export function Curation(): ReactElement {
             </p>
             <Fragment key={keyOf(stays)}>
               <Heading key={keyOf(main)} level={2} taken={taken}>
-                <TypedOf typing={place.typing} descriptor={place.shown.descriptor} dataset={place.name} />
+                {place.typing === "key" ? <KeyOf descriptor={place.shown.descriptor} dataset={place.name} /> : <TypedOf typing={place.typing} descriptor={place.shown.descriptor} dataset={place.name} />}
               </Heading>
             </Fragment>
           </div>
-          <TypedForm
-            key={keyOf(main)}
-            shown={place.shown}
-            typing={place.typing}
-            read={(store, show, onAgain) => (
-              <>
-                <p className="told" role="status">
-                  {TITLES.edit}: <Told store={store} />
-                </p>
-                <Read store={store} show={show} onAgain={onAgain} beside={(status) => <EditRefused busy={status === 503} />} of={of} />
-              </>
-            )}
-            onUnsent={typed}
-            onMade={() => {
-              setUnsent(false);
-            }}
-          />
+          {place.typing === "key" ? (
+            <KeyForm key={keyOf(main)} shown={place.shown} read={reading} />
+          ) : (
+            <TypedForm
+              key={keyOf(main)}
+              shown={place.shown}
+              typing={place.typing}
+              read={reading}
+              onUnsent={typed}
+              onMade={() => {
+                setUnsent(false);
+              }}
+            />
+          )}
         </section>
       ) : place.at === "accept" ? (
         <section className="curation" aria-label="what accepting a proposal would change">

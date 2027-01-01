@@ -142,6 +142,11 @@ async function previewText(client: Curator): Promise<Outcome> {
   return client.previewText("/label", pick(await descriptor(client)), "Typed", "Seen");
 }
 
+/** What the key of it would become: none (D489). */
+async function previewKey(client: Curator): Promise<Outcome> {
+  return client.previewKey(pick(await descriptor(client)), null);
+}
+
 async function descriptor(client: Curator): Promise<Outcome> {
   const session = pick(await client.dataset("d"), "session");
   return client.descriptor(session, pick(await client.descriptors(session, null), "descriptors", 0));
@@ -179,6 +184,7 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   descriptors: async (client) => client.descriptors(pick(await client.dataset("d"), "session"), null),
   descriptor,
   previewEdit,
+  previewKey,
   previewText,
   previewWhole,
 };
@@ -248,7 +254,7 @@ describe("a write that may have arrived more than once (D477)", () => {
       expect((await read(client)).kind, name).toBe("answer");
       // Three reads carry a body, so each is a POST, which the server wants an attempt's id of as of every other (D471, D477).
       const posted = requests.filter(({ method }) => method !== "GET").map(({ method, url, attempt }) => [method, url, /^[A-Za-z0-9_-]{43}$/u.test(attempt ?? "")]);
-      expect(posted, name).toEqual(["previewEdit", "previewText", "previewWhole"].includes(name) ? [["POST", "/operator/datasets/d/session/preview", true]] : []);
+      expect(posted, name).toEqual(["previewEdit", "previewKey", "previewText", "previewWhole"].includes(name) ? [["POST", "/operator/datasets/d/session/preview", true]] : []);
       expect(requests.every(({ method, attempt }) => method !== "GET" || attempt === null), name).toBe(true);
     }
   });

@@ -444,7 +444,7 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewKey: reader("previewKey", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
     const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
@@ -492,6 +492,10 @@ describe("the operator screens", () => {
     await again();
     await press(page.container, "Back to the descriptor");
     await press(page.container, "Leave, and drop what I typed");
+    await press(page.container, "Choose its key…");
+    await press(page.container, "Show what it would change to say that the table has no key…");
+    await again();
+    await press(page.container, "Back to the descriptor");
     // The same descriptor as a coverage, which is confirmed whole (D486).
     statement = true;
     await press(page.container, "Read again");
@@ -503,7 +507,7 @@ describe("the operator screens", () => {
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "previewWhole", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -520,7 +524,7 @@ describe("the operator screens", () => {
     // The eleven modules of a write (D464, D465, D467, D474, D479, D481), each with the write seam's own names alone (a lint row).
     const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
-    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Removal.tsx", "Typed.tsx", "Ways.tsx"]);
+    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Keys.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Removal.tsx", "Typed.tsx", "Ways.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");

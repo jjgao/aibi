@@ -114,10 +114,12 @@ export const UPLOAD_FORM = Object.freeze(/^[0-9a-f]{64}\.(?:csv|tsv|txt|xlsx|xls
 
 /** The feeds of a descriptor's id (D480, D481): which of a draft's is asked for, from the element that names it, in the list
  * of what the draft holds, in a queue or among the draft's changes, or among those that name another
- * (D487); which part of the list follows, from the part before; and which one an edit is of, from what the draft holds of it.
+ * (D487); which part of the list follows, from the part before; and which one an edit is of, from what the draft holds of it,
+ * which gives the names of a table's columns too, each in the form of a table's id, for a key made of them (D489).
  * It is neither a digest nor a number, so it has a table and a grammar of its own, held to the document (`request-half.test.ts`), as an upload's name has. */
 export const DESCRIPTOR_FEEDS = Object.freeze({
   "Edit.descriptor": Object.freeze({ operation: "session_descriptor", path: "", read: "descriptor" }),
+  "Edit.value": Object.freeze({ operation: "session_descriptor", path: "columns[]", read: "name" }),
   "path:descriptor": Object.freeze([
     Object.freeze({ operation: "session_descriptors", path: "descriptors[]", read: "descriptor" }),
     Object.freeze({ operation: "queue", path: "fields[]", read: "descriptor" }),

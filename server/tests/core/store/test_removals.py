@@ -67,11 +67,20 @@ MADE, ENDS = "crops.made", "ep:cut"
 
 @dataclass(frozen=True)
 class Removal:
-    """A release, and what is removed of it, by its kind."""
+    """A release, and what is removed of it, by its kind. ``test_keys.py`` has another edit in its
+    place, of the descriptor ``removed``."""
 
     given: tuple[Descriptor, ...]
     removed: str
     kind: str
+
+    @property
+    def edit(self) -> dict[str, Any]:
+        return {"op": "remove_descriptor", "descriptor": self.removed}
+
+    @property
+    def after(self) -> list[Descriptor]:
+        return [one for one in self.given if one.id != self.removed]
 
 
 def plain(given: Sequence[Descriptor]) -> list[Descriptor]:
@@ -172,7 +181,7 @@ class Asking:
     ) -> tuple[DisclosureChange, list[tuple[Said, Said]]]:
         """What the preview says of a removal, and what the tools say before it and after it."""
         name = self.named(asked.given)
-        edits = [{"op": "remove_descriptor", "descriptor": asked.removed}]
+        edits = [asked.edit]
         opened = sessions.open_session(self.store, name, ADA)
         body = EditsPreviewRequest.model_validate({"draft": opened.draft, "edits": edits})
         told = edits_preview(self.store, name, opened.draft, body.edits, ADA).disclosure
@@ -230,8 +239,7 @@ def outcomes(
     seen: Counter[tuple[str, str]] = Counter()
     for asked in pairs:
         told, sides = asking.removed(asked, ks)
-        kind = asked.kind
-        after = [one for one in asked.given if one.id != asked.removed]
+        kind, after = asked.kind, asked.after
         shown = asked.removed, [(one.id, one.fields) for one in asked.given]
         assert told.counting == [asked.removed], shown
         assert (told.withheld.on, told.withheld.off) == ([], [])
@@ -326,8 +334,7 @@ MAY_SHOW: dict[str, tuple[str, ...]] = {
 
 def lists_of(asked: Removal) -> set[str]:
     """Which lists a removal names something in, for the draw alone."""
-    after = [one for one in asked.given if one.id != asked.removed]
-    told = disclosure_between(asked.given, after)
+    told = disclosure_between(asked.given, asked.after)
     found = {name for name in MAY_SHOW["relationship"] if _named(told, name)}
     child = asked.removed.removeprefix("rel:").split(".")[0]
     others = {column.split(".")[0] for column in told.read_out.on} - {child}

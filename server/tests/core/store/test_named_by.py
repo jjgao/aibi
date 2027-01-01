@@ -11,7 +11,9 @@ both the change and ``named_by`` run.
 
 Mutants: the positions read of the list with the descriptor; no list, or one for a table or a
 source's column; ``more`` never said, or at exactly ``MAX_NAMED_BY``; one fewer or all listed;
-the release's order in place of the list's. Two live on, since nothing here tells them apart: the
+the release's order in place of the list's; ``columns`` of every table, or of another kind, or
+in the release's order, of a table whose id the other's begins with, or no more than a key can
+have. Two live on, since nothing here tells them apart: the
 refusals cut at 1,000 first (they come in the list's order, and the first 100 ids have fewer),
 and ``UNKNOWN_DESCRIPTOR`` alone counted (no removal of these drafts is refused otherwise).
 """
@@ -28,7 +30,7 @@ from tests.core.store.desk import REGISTRY, Json, desks, imported_by_a_file
 from aibi.core.engine import build
 from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
-from aibi.core.schema.limits import MAX_NAMED_BY, MAX_REFUSALS
+from aibi.core.schema.limits import MAX_COLUMNS, MAX_NAMED_BY, MAX_REFUSALS
 from aibi.core.schema.operator import EditsPreviewRequest
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.schema.refusals import Refusal
@@ -80,8 +82,18 @@ def agrees(
         if one.kind == "column" and one.fields.derived is not None
     }
     found: dict[str, list[str]] = {}
+    columns: dict[str, list[str]] = {}
+    for one in page.descriptors:
+        if one.kind == "column":
+            table, _, name = one.descriptor.partition(".")
+            columns.setdefault(table, []).append(name)
     for listed in page.descriptors:
-        named = draft_descriptor(store, dataset, opened.draft, listed.descriptor).named_by
+        shown = draft_descriptor(store, dataset, opened.draft, listed.descriptor)
+        # What the key of a table can be made of (D489), in the order of the list.
+        assert (None if shown.columns is None else [one.name for one in shown.columns]) == (
+            columns.get(listed.descriptor, []) if listed.kind == "table" else None
+        )
+        named = shown.named_by
         refusals = removal(store, dataset, opened, listed.descriptor, registry)
         at = [one.path or "" for one in refusals]
         if listed.kind in KEPT and listed.descriptor not in derived:
@@ -193,6 +205,22 @@ def test_what_names_a_descriptor_of_an_orchard_is_what_its_removal_is_refused_at
         "rel:trunks.plot": ["cov:harvests.trunk"],
         "rel:harvests.trunk": ["cov:harvests.trunk"],
     }
+
+
+def test_a_table_s_columns_are_its_own_and_all_of_them(store: Store) -> None:
+    """Beside a table whose id begins with its own, and past the columns that one key can have."""
+    names = [f"c{n:02}" for n in range(MAX_COLUMNS + 4)]
+    tables = {"trees": names, "trees_old": ["id", "old"], "tree": ["id"]}
+    given: list[Descriptor] = [build.dataset()]
+    for table, columns in tables.items():
+        given += [build.table(table, columns[:1])]
+        given += [build.column(f"{table}.{name}", "string") for name in columns]
+    publish(store, "orchard", given)
+    draft = sessions.open_session(store, "orchard", ADA).draft
+    for table, columns in tables.items():
+        shown = draft_descriptor(store, "orchard", draft, table).columns
+        assert shown is not None
+        assert [one.name for one in shown] == columns
 
 
 def test_what_names_a_descriptor_of_the_library_is_what_its_removal_is_refused_at(

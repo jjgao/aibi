@@ -9,7 +9,8 @@ and each claim is met on a store, with what is so before the edit or without it 
 after it, so that a sentence turned round fails. What each sentence on a re-import says of every
 field that it stands at is held by ``test_edit_imports.py``, and those of a relationship, a coverage
 and an endpoint alone (D486) by ``test_statement_imports.py``, and those of the removal of a whole
-descriptor (D487) by ``test_removal_words.py``.
+descriptor (D487) by ``test_removal_words.py``, and those of a table's key (D489) by
+``test_key_words.py``.
 """
 
 import json
@@ -910,11 +911,13 @@ OF_REMOVALS = {
     "no-way-back",
 }
 """What ``test_removal_words.py`` holds, by claims as here."""
+OF_KEYS = {"sets-key", "sets-no-key", "key-rows", "key-unit", "erasure-by-key"}
+"""What ``test_key_words.py`` holds, by claims as here."""
 
 
 def test_each_sentence_is_its_claims() -> None:
     assert {word: " ".join(claims) for word, claims in CLAIMS.items()} == {
         word: sentence
         for word, sentence in WORDS.items()
-        if word not in OFFERED | OF_STATEMENTS | OF_REMOVALS
+        if word not in OFFERED | OF_STATEMENTS | OF_REMOVALS | OF_KEYS
     }

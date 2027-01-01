@@ -158,11 +158,11 @@ const removedWhole = (at: string): readonly Sentence[] => [
   ),
 ];
 const typedIn = (at: string): readonly Sentence[] => [
-  { text: "Then read what its draft holds: the field has your text there, stated by you at the time you sent this, if this was made.", says: "the draft shows whether it was made", when: same },
+  { text: "Then read what its draft holds: the field has what you gave it there, stated by you at the time you sent this, if this was made.", says: "the draft shows whether it was made", when: same },
   ...ended(
     "change",
     `Look at the latest release then (${at}).`,
-    "If the field has your text there, stated by you at the time you sent this, it was made and published.",
+    "If the field has what you gave it there, stated by you at the time you sent this, it was made and published.",
     "If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.",
   ),
 ];
@@ -215,7 +215,7 @@ const locked: Readonly<Record<Operation, readonly Sentence[]>> = {
   confirm: [taken("you confirmed it in", "confirmation"), ...confirmed(FIXED)],
   remove: [taken("you removed it in", "removal"), ...removed(FIXED)],
   remove_descriptor: [taken("you removed it in", "removal"), ...removedWhole(FIXED)],
-  set: [taken("you typed it in", "change"), ...typedIn(FIXED)],
+  set: [taken("you made it in", "change"), ...typedIn(FIXED)],
   publish: [
     { text: "A new one may be this publish's or another operator's: if it holds your changes, the draft was published.", says: "it was made", when: ({ release }) => release === "its own" },
     { text: "One that was withdrawn since can have been it, and shows nothing of what it held.", says: "it was made", when: ({ release }) => release === "its own, withdrawn" },
@@ -237,7 +237,7 @@ const BEGINS: Readonly<Record<Operation, Readonly<Record<"interrupted" | "unknow
   confirm: { interrupted: `A confirmation was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a confirmation sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   remove: { interrupted: `A removal of a field was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a removal of a field sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   remove_descriptor: { interrupted: `A removal of a whole descriptor was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a removal of a whole descriptor sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
-  set: { interrupted: `A change of a label or a definition was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a change of a label or a definition sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
+  set: { interrupted: `A change of a label, a definition or a key was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a change of a label, a definition or a key sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   publish: { interrupted: `A publish of a draft was being sent when this page locked. Nothing is known of it: ${MADE_LATE} ${READ}`, unknown: `Nothing is known of a publish of a draft sent before this page locked: ${MADE_LATE} ${READ}` },
   take_over: { interrupted: "A take-over of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a take-over of a session sent before this page locked: after unlocking, read the dataset again." },
   discard: { interrupted: "A discard of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of a discard of a session sent before this page locked: after unlocking, read the dataset again." },
@@ -266,7 +266,7 @@ const done: Readonly<Record<"open" | "accept" | "confirm" | "remove" | "remove_d
     { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
   ],
   set: [
-    { text: "A change of a label or a definition sent before this page locked was made: the draft was given your text.", says: "it was made before the lock" },
+    { text: "A change of a label, a definition or a key sent before this page locked was made: the draft was given what you gave.", says: "it was made before the lock" },
     { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
   ],
   take_over: [

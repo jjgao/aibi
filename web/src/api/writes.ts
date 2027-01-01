@@ -65,7 +65,7 @@ import { listsAll, movedOf } from "./numbers";
 import { operator } from "./operator";
 import { extensionOf, latestOf, nodesAt } from "./provenance";
 import { type AskedEdit, editOf, fieldOf, isStatement, type OpenSession, type ReadAnswer, type ShownDescriptor, type ShownField, type WordOf, wordOf } from "./reads";
-import { chosenText, idOf, isWhole, kindOf, sizeOf, textIn, untoldOf, type Whole, wholeJson, wholeText } from "./text";
+import { chosenText, idOf, isWhole, kindOf, sizeOf, listIn, textIn, untoldOf, type Whole, wholeJson, wholeText } from "./text";
 import type { BoxedJson, BoxedRefusals } from "./typed";
 import type { Published, RefusedWrite, Released, WriteOperation } from "./verdict";
 
@@ -194,6 +194,11 @@ export type Word =
   | "import-goes"
   | "scope-elsewhere"
   | "erasure-loses"
+  | "erasure-by-key"
+  | "key-rows"
+  | "key-unit"
+  | "sets-key"
+  | "sets-no-key"
   | "none-unsaid"
   | "search-loses-all"
   | "proposals-stay"
@@ -1005,10 +1010,11 @@ function editWords(asked: AskedEdit, pointer: ServerText): readonly Word[] {
   return [
     ...(op !== "remove" && status === "asserted" ? (["name-replaced"] as const) : []),
     ...(op !== "remove" && entry?.evidence !== undefined ? (["evidence-dropped"] as const) : []),
-    ...(op === "set" ? (["typed-seen"] as const) : []),
+    ...(op === "set" && field !== KEY ? (["typed-seen"] as const) : []),
     ...(evidence ? (["evidence-seen"] as const) : []),
     ...(status === "imported_default" || status === "proposed" ? (["settles"] as const) : []),
     ...(op === "confirm" && field === "/fields/maps_to" ? (["maps"] as const) : []),
+    ...(op === "set" && field === KEY ? (["erasure-by-key"] as const) : []),
     ...importWords(asked, field, (entry ?? of?.tombstone)?.inferred !== undefined),
     ...(op === "confirm" || kind === null || !SEARCHED[kind].includes(field) ? [] : ([op === "remove" ? "search-loses" : "search-reads"] as const)),
   ];
@@ -1046,6 +1052,9 @@ function removalWords({ shown }: AskedEdit): readonly Word[] {
   ];
 }
 
+/** The field that has a table's key. */
+const KEY = "/fields/primary_key";
+
 /** What each edit does to its field, or to the whole descriptor. */
 const SAYS = { confirm: "confirms-field", remove: "removes-field", remove_descriptor: "removes-descriptor", set: "sets-field" } as const satisfies Readonly<Record<AskedEdit["op"], Word>>;
 
@@ -1053,7 +1062,7 @@ const SAYS = { confirm: "confirms-field", remove: "removes-field", remove_descri
 const typedItems = (role: "value" | "evidence", text: ServerText): readonly (Item | null)[] => [item(role, wholeText(text)), ...untoldOf(text).map((word) => say(`typed-${word}`))];
 
 /** The confirmation or the removal of one field of the draft this page holds, the confirmation of all of a descriptor (D486) or its removal (D487),
- * or a text written into it (D483), from what it would change (`readEdit`, `readWhole`, `readText`), with all it shows, or why it is not offered (D481). What was typed is shown from the
+ * or a text or a table's key written into it (D483, D489), from what it would change (`readEdit`, `readWhole`, `readText`, `readKey`), with all it shows, or why it is not offered (D481). What was typed is shown from the
  * server's reading of the edit. What it changes of what is hidden stands first. */
 export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEdit["op"]> {
   const node = linkedOf(preview);
@@ -1067,6 +1076,9 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
   }
   const { op, shown } = asked;
   const [value, evidence] = [textIn(read, "value"), textIn(read, "evidence")];
+  // A key (D489): the columns as the server read them, `null` for none.
+  const keyed = op === "set" && pointer !== null && fieldOf(pointer) === KEY;
+  const key = keyed ? listIn(read, "value") : null;
   const change = changingOf(preview, EDIT_SIDES);
   if (change.kind === "not-offered") {
     return change;
@@ -1075,7 +1087,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
   const groups = boundedGroups([
     session,
     disclosure,
-    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), pointer === null ? { role: "pointer", kind: "word", shown: "whole-descriptor" } : item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: whole && op === "confirm" ? "confirms-whole" : SAYS[op] }] },
+    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), pointer === null ? { role: "pointer", kind: "word", shown: "whole-descriptor" } : item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: whole && op === "confirm" ? "confirms-whole" : !keyed ? SAYS[op] : key === null ? "sets-no-key" : "sets-key" }, ...(key === null ? [] : [item("value", wholeJson(key))])] },
     ...(value === null ? [] : [{ role: "typed", items: typedItems("value", value) } as const]),
     ...(evidence === null ? [] : [{ role: "evidence", items: typedItems("evidence", evidence) } as const]),
     { role: "editing", items: changing },
@@ -1084,7 +1096,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
     { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), ...(keyed ? [say("key-unit"), ...(key === null ? [] : [say("key-rows")])] : []), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer }), dataset: preview.dataset, of: preview, node });

@@ -51,6 +51,7 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   readWhole: '(op: "confirm" | "remove_descriptor", shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   readText: '(pointer: TypedPointer, shown: ShownDescriptor, text: string, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  readKey: '(shown: ShownDescriptor, columns: readonly ShownColumn[] | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   refusesText: "no function this module declares",
   heldAt: "no function this module declares",
   REMOVABLE: "no function this module declares",
@@ -61,8 +62,8 @@ const EXPORTS: Readonly<Record<string, string>> = {
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's reads: eleven (D462, D465, D467, D480, D481, D483, D486). */
-const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "previewWhole", "queue", "queueAt"];
+/** The client's reads: twelve (D462, D465, D467, D480, D481, D483, D486, D489). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"];
 
 /** The client's members the seam may call: the reads, and why a typed text is not sent (D483). */
 const ASKING = [...READING, "refusesText"].sort();
@@ -415,7 +416,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(42);
+    expect(COMPONENTS).toHaveLength(43);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -428,7 +429,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(40);
+    expect(own).toHaveLength(41);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

@@ -37,7 +37,7 @@ import { TOLD } from "../../src/operator/Fate";
 import { DROPPED, WORDS as LOCKED } from "../../src/operator/LockedFate";
 import { ACTIONS } from "../../src/operator/Sure";
 import { NO_TEXT, WORDS } from "../../src/operator/Typed";
-import { all, leavesSaid, without } from "./groups-support";
+import { all, leavesSaid, without, wordsOf } from "./groups-support";
 import { bare, holding, press, refusal, reply, said, settle, TOKEN } from "./operator-support";
 import { type Answers, curated, descriptorOf, digest, editedJson, editPreviewOf, held, offered, readPart, readShown, readState, SESSION, type Shown, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
@@ -99,7 +99,6 @@ async function prepared(shown: Shown, text: string, evidence: string | null = nu
   return offered(prepareEdit(outcome.value)).groups;
 }
 
-const wordsOf = (groups: readonly Group[], of: Group["role"]): string[] => (JSON.stringify(all(groups.filter(({ role }) => role === of))).match(/"<[a-z-]+>"/gu) ?? []).map((word) => word.slice(2, -2));
 
 describe("which texts the page sends, and how", () => {
   it("the domain meets every verdict, for each field", () => {

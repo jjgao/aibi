@@ -19,7 +19,7 @@
     "/definition": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}, "remove": {"imported": ["import-out"], "own": ["import-gives"]}, "set": {"imported": ["import-yields"], "own": ["import-keeps"]}},
     "/fields/grain": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}, "remove": {"imported": ["import-out"], "own": ["import-gives"]}},
     "/fields/role": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
-    "/fields/primary_key": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}},
+    "/fields/primary_key": {"confirm": {"imported": ["import-holds"], "own": ["import-keeps"]}, "set": {"imported": ["import-holds"], "own": ["import-keeps"]}},
     "/fields/maps_to": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
     "/fields/time_origin": {"confirm": {"imported": ["import-yields"], "own": ["import-keeps"]}},
     "/fields/source": {"confirm": {"imported": ["import-follows"], "own": ["import-keeps"]}},

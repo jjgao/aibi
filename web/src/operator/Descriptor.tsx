@@ -55,6 +55,7 @@ export const TYPES = {
   "/label": "Change the label",
   "/definition": "Change the definition",
   evidence: "with evidence",
+  key: "Choose its key",
 } as const;
 
 /** What this page can do to the fields of a descriptor. */
@@ -65,7 +66,7 @@ function useOffer(shown: ShownDescriptor): keyof typeof OFFERS {
 }
 
 /** What can be done to the fields of a descriptor, or what is to be done first; and the way for any other edit. */
-function EditOffer({ shown, onEdit, onType, onOpen }: { readonly shown: ShownDescriptor } & Ways & Opens): ReactElement {
+function EditOffer({ shown, onEdit, onType, onKey, onOpen }: { readonly shown: ShownDescriptor } & Ways & Opens): ReactElement {
   const offer = useOffer(shown);
   const offered = offer === "offered" || offer === "statement";
   return (
@@ -101,6 +102,13 @@ function EditOffer({ shown, onEdit, onType, onOpen }: { readonly shown: ShownDes
           ))}
         </p>
       ) : null}
+      {offered && shown.columns !== undefined ? (
+        <p>
+          <button type="button" onClick={onKey}>
+            {TYPES.key}…
+          </button>
+        </p>
+      ) : null}
       {offered ? (
         <Removable
           shown={shown}
@@ -124,8 +132,9 @@ interface Ways {
   readonly onType: (typing: Typing) => void;
 }
 
-/** Where the descriptors that name this one lead (D487). */
+/** Where the descriptors that name this one lead (D487), and where the key of a table is chosen (D489). */
 interface Opens {
+  readonly onKey: () => void;
   readonly onOpen: (named: NamedDescriptor) => void;
 }
 
@@ -190,7 +199,7 @@ function Member({ shown, value, onEdit, onType }: { readonly shown: ShownDescrip
 }
 
 /** The descriptor. */
-export function Descriptor({ shown, onEdit, onType, onOpen }: { readonly shown: ShownDescriptor } & Ways & Opens): ReactElement {
+export function Descriptor({ shown, onEdit, onType, onKey, onOpen }: { readonly shown: ShownDescriptor } & Ways & Opens): ReactElement {
   const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
   const undeclared = kind === null ? null : UNDECLARED[kind];
   return (
@@ -216,7 +225,7 @@ export function Descriptor({ shown, onEdit, onType, onOpen }: { readonly shown: 
         <p>{WORDS.every}</p>
         <Whole dataset={shown.dataset} descriptor={shown.descriptor} />
         {undeclared === null ? null : <p>{undeclared}</p>}
-        <EditOffer shown={shown} onEdit={onEdit} onType={onType} onOpen={onOpen} />
+        <EditOffer shown={shown} onEdit={onEdit} onType={onType} onKey={onKey} onOpen={onOpen} />
         {shown.fields.length === 0 ? <p className="state">{WORDS.none}</p> : <Paged members={shown.fields} step={100} what={<>fields</>} each={(value) => <Member shown={shown} value={value} onEdit={onEdit} onType={onType} />} />}
       </section>
     </>
