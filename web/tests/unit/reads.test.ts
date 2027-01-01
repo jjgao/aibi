@@ -272,7 +272,7 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
     call: async (loaded) => {
       const shown = await sitesOf(loaded);
       sent = [];
-      return loaded.reads.readWhole(shown);
+      return loaded.reads.readWhole("confirm", shown);
     },
   },
   readText: {

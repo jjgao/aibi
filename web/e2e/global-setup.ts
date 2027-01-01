@@ -59,6 +59,15 @@ const FALLS: Readonly<Record<Falls, string>> = { reject: "rejects", take_over: "
 /** The datasets copied from a directory of `fixtures/` of the same name. */
 const COPIED: ReadonlySet<string> = new Set(["library", "orchard", "hostile", "hostile_values"]);
 
+/** What was picked of which bed, and each bed's plan (D487): a file each, whose rows bear the keys that `edit.spec.ts` gives
+ * them. */
+const numbered = (row: (n: number) => string): string => Array.from({ length: 6 }, (_, n) => row(n + 1)).join("");
+const BEDS: Readonly<Record<string, string>> = {
+  "plans.csv": `plan_id,drawn\n${numbered((n) => `b${String(n)},${String(2000 + n)}\n`)}`,
+  "beds.csv": `bed_id,soil\n${numbered((n) => `b${String(n)},${n % 2 === 0 ? "clay" : "sand"}\n`)}`,
+  "picks.csv": `bed_id,kind,weight\n${["pear", "plum", "fig"].map((kind) => numbered((n) => `b${String(n)},${kind},${String(n)}\n`)).join("")}`,
+};
+
 /** The second file of the hostile dataset, written into its copy and not tracked (`<` and `>` are
  * reserved on Windows, where git cannot check such a path out, and the override makes a file list
  * show another name): its name without the suffix, markup and a right-to-left override, is its
@@ -188,7 +197,9 @@ async function importDatasets(origin: string, imports: string, token: string, da
       }
     } else {
       mkdirSync(source);
-      writeFileSync(path.join(source, "items.csv"), "id,label\n1,a\n2,b\n3,c\n");
+      for (const [name, text] of Object.entries(dataset === "beds" ? BEDS : { "items.csv": "id,label\n1,a\n2,b\n3,c\n" })) {
+        writeFileSync(path.join(source, name), text);
+      }
     }
     const answer = await fetch(`${origin}/operator/datasets/${dataset}/import`, {
       method: "POST",
@@ -266,7 +277,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
       previews[bundle] = (await start(`${bundle}-previews`, bundle, "raised")).served;
       await importDatasets(previews[bundle].origin, path.join(scratch, `${bundle}-previews`, "imports"), token, ["accepts"]);
       edits[bundle] = (await start(`${bundle}-edits`, bundle, "raised")).served;
-      await importDatasets(edits[bundle].origin, path.join(scratch, `${bundle}-edits`, "imports"), token, ["amends", "orchard"]);
+      await importDatasets(edits[bundle].origin, path.join(scratch, `${bundle}-edits`, "imports"), token, ["amends", "orchard", "beds"]);
       typed[bundle] = (await start(`${bundle}-typed`, bundle, "raised")).served;
       await importDatasets(typed[bundle].origin, path.join(scratch, `${bundle}-typed`, "imports"), token, ["amends"]);
       const through = {} as Record<Cuts, Served>;

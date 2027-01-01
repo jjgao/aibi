@@ -96,6 +96,16 @@ export const TOLD = {
     unknown:
       "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: it holds no value for the field if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that. Look at the latest release then (the command below). If it holds no value for the field, that was removed and published, by you or by another operator. If it holds one, this was not made, or the draft was discarded, or the field was given a value after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
   },
+  remove_descriptor: {
+    out: "The removal is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this removal yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the removal then, and the dataset has to be read again after unlocking.",
+    done: "The draft no longer holds the descriptor. What is published does not change before the session is published.",
+    refused: "The server refused this removal, so it was not made and the draft is as it was. This page still holds the session. To try again, read what the draft holds again and remove the descriptor from there.",
+    gone: "The server refused this removal, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
+    "not-made": "The removal was not made: the server refused this page's request before it did anything. To try again, read what the draft holds again and remove the descriptor from there.",
+    unknown:
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this removal can no longer be made. Then read what its draft holds: the descriptor is not among it if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this removal may have been made before that. Look at the latest release then (the command below). If there is no descriptor with that id there, this was made and published, by you or by another operator, or that release never had it. If there is one, this was not made, or the draft was discarded, or the descriptor was written anew after it, or the release without it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
+  },
   publish: {
     out: "The publish is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this publish yet. The release may be published already: the server answers only once the packs' proposers have run. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the publish then, and the dataset has to be read again after unlocking.",
@@ -180,7 +190,7 @@ export const WORDS = {
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", remove_descriptor: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;

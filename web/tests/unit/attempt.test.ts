@@ -134,7 +134,7 @@ async function previewEdit(client: Curator): Promise<Outcome> {
 
 /** What confirming all of it would change (D486). */
 async function previewWhole(client: Curator): Promise<Outcome> {
-  return client.previewWhole(pick(await descriptor(client)));
+  return client.previewWhole("confirm", pick(await descriptor(client)));
 }
 
 /** What the label of the draft's one descriptor would become as it is typed (D483). */

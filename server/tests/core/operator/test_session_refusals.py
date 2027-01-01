@@ -74,6 +74,7 @@ PAGE = {
     "accept": "accept",
     "confirm": "confirm",
     "remove": "remove",
+    "remove_descriptor": "remove_descriptor",
     "set": "set",
     "reject": "reject",
     "take_over": "take_over",
@@ -86,9 +87,10 @@ EDITS = {
     "accept": {"op": "accept", "proposal": 1},
     "confirm": {"op": "confirm", "descriptor": "sites", "pointers": ["/label"]},
     "remove": {"op": "remove", "descriptor": "sites", "pointer": "/definition"},
+    "remove_descriptor": {"op": "remove_descriptor", "descriptor": "sites.north"},
     "set": LABEL,
 }
-"""The changes that a page sends, each of one edit (D467, D481, D483)."""
+"""The changes that a page sends, each of one edit (D467, D481, D483, D487)."""
 AFTER = {"import_dataset", "reimport", "withdraw", "erase_dataset", "open_session", "reject"}
 """The operations that Bea's session refuses to one who names no session of their own."""
 BY_HANDLE = {"change", *EDITS, "publish", "discard", "take_over"}

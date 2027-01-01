@@ -781,7 +781,7 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     for (const [name, { root, raw }] of Object.entries(answers)) {
       for (const { path, node } of walk(root, raw)) {
         const before = sent.length;
-        if ((await client.previewWhole(node)).kind === "invalid") {
+        if ((await client.previewWhole("confirm", node)).kind === "invalid") {
           expect(sent.length, `${name} ${path}`).toBe(before);
           continue;
         }
@@ -791,7 +791,7 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     }
     expect(taken).toEqual(["shown "]);
     client.forget();
-    expect((await client.previewWhole(answers["shown"]?.root ?? null)).kind).not.toBe("answer");
+    expect((await client.previewWhole("confirm", answers["shown"]?.root ?? null)).kind).not.toBe("answer");
   });
 
   it("a pointer is taken in its form alone, and only of an own member of a decoded field", async () => {

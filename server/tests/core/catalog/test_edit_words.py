@@ -8,7 +8,8 @@ by ``test_disclosure_words.py``, and what a removal is offered of (``offered``) 
 and each claim is met on a store, with what is so before the edit or without it beside what is so
 after it, so that a sentence turned round fails. What each sentence on a re-import says of every
 field that it stands at is held by ``test_edit_imports.py``, and those of a relationship, a coverage
-and an endpoint alone (D486) by ``test_statement_imports.py``.
+and an endpoint alone (D486) by ``test_statement_imports.py``, and those of the removal of a whole
+descriptor (D487) by ``test_removal_words.py``.
 """
 
 import json
@@ -898,9 +899,21 @@ OF_STATEMENTS = {
     "import-goes",
 }
 """What ``test_statement_imports.py`` holds, by claims as here."""
+OF_REMOVALS = {
+    "scope-elsewhere",
+    "none-unsaid",
+    "search-loses-all",
+    "proposals-stay",
+    "import-stays-out",
+    "import-brings",
+    "no-way-back",
+}
+"""What ``test_removal_words.py`` holds, by claims as here."""
 
 
 def test_each_sentence_is_its_claims() -> None:
     assert {word: " ".join(claims) for word, claims in CLAIMS.items()} == {
-        word: sentence for word, sentence in WORDS.items() if word not in OFFERED | OF_STATEMENTS
+        word: sentence
+        for word, sentence in WORDS.items()
+        if word not in OFFERED | OF_STATEMENTS | OF_REMOVALS
     }

@@ -49,7 +49,7 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readDescriptor: '(session: OpenSession, listed: NamedDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
   readPreview: '(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>>',
   readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
-  readWhole: '(shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  readWhole: '(op: "confirm" | "remove_descriptor", shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   readText: '(pointer: TypedPointer, shown: ShownDescriptor, text: string, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   refusesText: "no function this module declares",
   heldAt: "no function this module declares",
@@ -242,7 +242,7 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   changesNothing: "no function this module declares",
   prepareAccept: '(preview: Preview): Prepared | NotOffered<"accept">',
   prepareDiscard: '(listing: Listing): Prepared | NotOffered<"discard">',
-  prepareEdit: '(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove" | "set">',
+  prepareEdit: '(preview: EditPreview): Prepared | NotOffered<AskedEdit["op"]>',
   keepsTyped: "(now: boolean): void",
   prepareImport: '({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset">',
   prepareOpen: '(state: State): Prepared | NotOffered<"open">',
@@ -415,7 +415,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(41);
+    expect(COMPONENTS).toHaveLength(42);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -428,7 +428,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(39);
+    expect(own).toHaveLength(40);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

@@ -77,6 +77,7 @@ LISTS: dict[str, tuple[str | None, str]] = {
     "EditsPreview.no_longer_accepted": ("MAX_CHANGES_BYTES", PAGE),
     "EditsPreview.accepted_again": ("MAX_CHANGES_BYTES", PAGE),
     "DraftDescriptors.descriptors": ("MAX_CHANGES_BYTES", PAGE),
+    "NamedBy.descriptors": ("MAX_NAMED_BY", "past it, that there are more is said (D487)"),
     "DraftDescriptorShown.fields": ("MAX_CHANGES_BYTES", PAGE),
     "DraftChanged.accepted": ("MAX_CHANGE_EDITS", "one for each `accept` of the change"),
     "Datasets.datasets": (None, A_READ),

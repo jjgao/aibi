@@ -136,7 +136,7 @@ const FULL: readonly (readonly [string, unknown])[] = [
       ],
     },
   ],
-  ["DraftDescriptorShown", { dataset: "d", session: 1, draft: DIGEST, descriptor: "t", kind: "table", fields: [{ pointer: "", held: { value: null } }] }],
+  ["DraftDescriptorShown", { dataset: "d", session: 1, draft: DIGEST, descriptor: "t", kind: "table", fields: [{ pointer: "", held: { value: null } }], named_by: { descriptors: [{ descriptor: "u", kind: "relationship", label: "U" }], more: false } }],
   ["DraftChanged", { dataset: "d", draft: DIGEST, accepted: [1], edits_content: DIGEST }],
   ["Rejected", { dataset: "d", proposal: 1 }],
   ["SessionEnded", { dataset: "d", outcome: "discarded" }],

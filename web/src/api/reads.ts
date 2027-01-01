@@ -77,7 +77,8 @@ export type HeldList = ReadAnswer<"session_descriptors">;
 /** A descriptor as that list names it. */
 export type HeldDescriptor = HeldList["descriptors"][number];
 
-/** What names a descriptor, and `readDescriptor` takes: an element of that list, of a queue or of what a draft changes. */
+/** What names a descriptor, and `readDescriptor` takes: an element of that list, of a queue, of what a draft
+ * changes or of what names another (D487). */
 export type NamedDescriptor =
   | HeldDescriptor
   | ReadAnswer<"queue">["fields" | "undeclared" | "proposals"][number]
@@ -188,9 +189,9 @@ export async function readEdit(op: "confirm" | "remove", shown: ShownDescriptor,
   return asked({ op, shown, field, evidence: evidence !== null }, await operator.previewEdit(op, linkedOf(shown), linkedOf(field), evidence));
 }
 
-/** The same of the confirmation of every field of a descriptor at once (D486). */
-export async function readWhole(shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
-  return asked({ op: "confirm", shown, field: null, evidence: false }, await operator.previewWhole(linkedOf(shown)));
+/** The same of the confirmation of every field of a descriptor at once (D486), or of its removal (D487). */
+export async function readWhole(op: "confirm" | "remove_descriptor", shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
+  return asked({ op, shown, field: null, evidence: false }, await operator.previewWhole(op, linkedOf(shown)));
 }
 
 /** The same of a label or a definition that a person typed, with evidence or none (D483). */
@@ -214,9 +215,9 @@ function asked(edit: AskedEdit, given: Outcome): ReadOutcome<ReadAnswer<"edits_p
 }
 
 /** An edit as it was asked about: what it does, to which field of what a draft holds (`null`, a text where it holds
- * nothing, or a confirmation of all of it), and whether a person gave evidence. */
+ * nothing, or a confirmation or a removal of all of it), and whether a person gave evidence. */
 export interface AskedEdit {
-  readonly op: "confirm" | "remove" | "set";
+  readonly op: "confirm" | "remove" | "remove_descriptor" | "set";
   readonly shown: ShownDescriptor;
   readonly field: ShownField | null;
   readonly evidence: boolean;

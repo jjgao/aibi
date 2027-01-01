@@ -125,6 +125,7 @@ export const WORDS = {
   toHolds: "Back to what the draft holds",
   toChanges: "Back to what the draft changes",
   toDescriptor: "Back to the descriptor",
+  toNamed: "Back to the descriptor that it names",
   first: "First part of the list",
   back: "All datasets",
   accept: "Accept proposal",
@@ -298,7 +299,7 @@ function Told({ store }: { readonly store: Store<ReadOutcome<unknown>> }): React
 
 /** The way back from a descriptor: to the place it was come to from, with its reads made anew. */
 interface Back {
-  readonly words: typeof WORDS.toHolds | typeof WORDS.toChanges | typeof WORDS.toQueue;
+  readonly words: typeof WORDS.toHolds | typeof WORDS.toChanges | typeof WORDS.toQueue | typeof WORDS.toNamed;
   readonly place: () => Place;
 }
 
@@ -340,6 +341,7 @@ type Place =
       readonly at: "edit";
       readonly dataset: DatasetId;
       readonly name: ServerText;
+      readonly session: OpenSession;
       readonly editing: Editing;
       readonly shown: ShownDescriptor;
       /** The descriptor's place. */
@@ -371,14 +373,15 @@ const toDescriptor = (dataset: DatasetId, name: ServerText, session: OpenSession
   back,
   main: loader(() => readDescriptor(session, listed)),
 });
-const toEdit = (dataset: DatasetId, name: ServerText, editing: Editing, shown: ShownDescriptor, back: () => Place): Place => ({
+const toEdit = (dataset: DatasetId, name: ServerText, session: OpenSession, editing: Editing, shown: ShownDescriptor, back: () => Place): Place => ({
   at: "edit",
   dataset,
   name,
+  session,
   editing,
   shown,
   back,
-  main: loader(() => (editing[1] === null ? readWhole(shown) : readEdit(editing[0], shown, editing[1], null))),
+  main: loader(() => (editing[1] === null ? readWhole(editing[0], shown) : readEdit(editing[0], shown, editing[1], null))),
 });
 const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing, shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
@@ -425,7 +428,7 @@ function anew(place: Place): Place {
     case "descriptor":
       return toDescriptor(place.dataset, place.name, place.session, place.listed, place.back);
     case "edit":
-      return toEdit(place.dataset, place.name, place.editing, place.shown, place.back);
+      return toEdit(place.dataset, place.name, place.session, place.editing, place.shown, place.back);
     case "typed":
       return place;
     case "accept":
@@ -690,10 +693,13 @@ export function Curation(): ReactElement {
               <Descriptor
                 shown={shown}
                 onEdit={(...editing) => {
-                  go(toEdit(place.dataset, place.name, editing, shown, () => anew(place)));
+                  go(toEdit(place.dataset, place.name, place.session, editing, shown, () => anew(place)));
                 }}
                 onType={(typing) => {
                   go(toTyped(place.dataset, place.name, typing, shown, () => anew(place)));
+                }}
+                onOpen={(named) => {
+                  go(toDescriptor(place.dataset, place.name, place.session, named, { words: WORDS.toNamed, place: () => anew(place) }));
                 }}
               />
             )}
@@ -737,6 +743,13 @@ export function Curation(): ReactElement {
                 onCancel={() => {
                   go(place.back());
                 }}
+                onChanges={
+                  place.editing[0] === "remove_descriptor"
+                    ? () => {
+                        go(toDraft(place.dataset, place.name, place.session));
+                      }
+                    : undefined
+                }
               />
             )}
             onAgain={again}

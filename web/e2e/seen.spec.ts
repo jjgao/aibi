@@ -436,6 +436,58 @@ test("the confirmation of a whole coverage shows every word its DOM holds, whate
   watcher.clean();
 });
 
+test("what names a relationship, and the confirmation of its removal and what became of it, show every word their DOM holds, whatever the labels, the definition, the evidence and the values are (D487)", async ({ page, context, origin, watcher }) => {
+  const session = `${PATHS.dataset_state}/session`;
+  expectOperator(watcher, origin, [[`${session}/change`, 409]], [...Object.values(PATHS), `${session}/take-over`, `${session}/preview`]);
+  listings(watcher, context);
+  const digest = `sha256:${"0".repeat(64)}`;
+  const shown = { session: 1, base: digest, draft: digest };
+  const answers = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const [ID, FREE] = ["rel:queued.a", "rel:queued.b"];
+  await injected(page, origin, "dataset_state", { body: JSON.stringify({ ...(JSON.parse(hostile("dataset_state", LONG).body) as object), dataset: "queued", session: { ...shown, opened_by: LONG } }), places: [] });
+  await page.route(`${origin}${session}/take-over`, (route) => route.fulfill(answers({ dataset: "queued", ...shown, handle: `ses_${"A".repeat(43)}` })));
+  await page.route(`${origin}${session}/change`, (route) => route.fulfill(REFUSED));
+  await page.route(/\/session\/descriptors\?draft=/u, (route) => route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, total: 2, descriptors: [ID, FREE].map((descriptor) => ({ descriptor, kind: "relationship", label: LONG })) })));
+  const SOME = LONG.slice(0, 60);
+  const entry = { status: "asserted", by: SOME, at: "2026-12-28T00:00:00Z", evidence: SOME };
+  const fields = [
+    { pointer: "/label", held: { value: LONG, entry } },
+    { pointer: "/definition", held: { value: SOME, entry: { ...entry, status: "proposed", inferred: { value: SOME } } } },
+    { pointer: "/fields/child_columns", held: { value: [SOME, SOME], entry } },
+  ];
+  // The one that others name: a table among them, and more than are listed.
+  const names = { descriptors: ["coverage", "table", "endpoint"].map((kind, at) => ({ descriptor: `cov:queued.n${String(at)}`, kind, label: LONG })), more: true };
+  await page.route(/\/session\/descriptors\/rel/u, (route) => {
+    const free = decodeURIComponent(route.request().url()).includes(FREE);
+    return route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, descriptor: free ? FREE : ID, kind: "relationship", fields, named_by: free ? { descriptors: [], more: false } : names }));
+  });
+  const preview = JSON.parse(hostile("edits_preview", LONG.slice(0, 40)).body) as object;
+  await page.route(`${origin}${session}/preview`, (route) => {
+    const { edits } = route.request().postDataJSON() as { readonly edits: readonly unknown[] };
+    expect(edits).toEqual([{ op: "remove_descriptor", descriptor: FREE }]);
+    const changes = fields.map(({ pointer, held: before }) => ({ descriptor: FREE, kind: "relationship", pointer, happened: "curation", before }));
+    return route.fulfill(answers({ ...preview, dataset: "queued", session: 1, draft: digest, state: digest, edits_content: digest, edits, changes, no_longer_accepted: [2], accepted_again: [3] }));
+  });
+  await page.getByRole("button", { name: "Take over the session of the dataset queued…", exact: true }).click();
+  await page.getByRole("button", { name: "Take over this session", exact: true }).click();
+  await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
+  await page.getByRole("button", { name: "What the draft holds", exact: true }).click();
+  await page.getByRole("button", { name: `Open ${ID}`, exact: true }).click();
+  await expect(page.getByRole("region", { name: "what names it" }).getByRole("button")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /^Remove this/u })).toHaveCount(0);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  await page.getByRole("button", { name: "Back to what the draft holds", exact: true }).click();
+  await page.getByRole("button", { name: `Open ${FREE}`, exact: true }).click();
+  await page.getByRole("button", { name: "Remove this relationship…", exact: true }).click();
+  const send = page.getByRole("button", { name: "Remove the whole descriptor from the draft", exact: true });
+  await expect(send).toBeVisible();
+  await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await send.click();
+  await expect(page.locator(".fate", { hasText: "refused this removal" }).getByRole("button")).toHaveCount(2);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  watcher.clean();
+});
+
 /** The page asked to reject the first proposal of a queue of texts that are not hostile, but for what is given. */
 async function asked(page: Page, origin: string, over: Readonly<Record<string, unknown>>): Promise<Locator> {
   const made = hostile("queue", "x");

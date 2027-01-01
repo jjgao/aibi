@@ -18,6 +18,7 @@ import { Lined } from "../layout/Block";
  * takes nothing else that this page cannot say (`Way`). */
 export const CLI_WAYS = {
   change: ["aibi status", "aibi session take-over", "aibi session change"],
+  put: ["aibi status", "aibi session take-over", "aibi session put"],
   discard: ["aibi status", "aibi session take-over", "aibi changes", "aibi session discard"],
   publish: ["aibi status", "aibi session take-over", "aibi changes", "aibi session publish"],
   list: ["aibi changes"],
@@ -31,6 +32,7 @@ export const WAITS = "Imports into this dataset and withdrawals of its releases 
 /** The words around them: fixed. */
 export const WORDS = {
   change: "To change the draft in any other way, use the command line:",
+  put: "To write a descriptor anew from a file, use the command line:",
   discard: "To discard the draft, use the command line:",
   publish: "To publish the draft, use the command line:",
   list: "To read all of it, use the command line:",

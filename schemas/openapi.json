@@ -4857,6 +4857,9 @@
             "title": "Kind",
             "type": "string"
           },
+          "named_by": {
+            "$ref": "#/components/schemas/NamedBy"
+          },
           "session": {
             "maximum": 9007199254740991,
             "minimum": 1,
@@ -7005,6 +7008,30 @@
           "off"
         ],
         "title": "MembershipsChange",
+        "type": "object"
+      },
+      "NamedBy": {
+        "additionalProperties": false,
+        "description": "What names a descriptor of a draft, so that the draft would not be one without it (D487).",
+        "properties": {
+          "descriptors": {
+            "items": {
+              "$ref": "#/components/schemas/DraftDescriptor"
+            },
+            "maxItems": 100,
+            "title": "Descriptors",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "descriptors",
+          "more"
+        ],
+        "title": "NamedBy",
         "type": "object"
       },
       "NamedCount": {

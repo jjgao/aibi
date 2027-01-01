@@ -119,6 +119,8 @@ AFTER: Mapping[tuple[str, ...], Mapping[Gives, Stands]] = {
 
 REL, COV, EP = "rel:harvests.tree_id", "cov:trees.site_id", "ep:felled"
 IDS = {REL: "relationship", COV: "coverage", EP: "endpoint"}
+TALL = "trees.tall"
+"""A derived column, which ``test_removal_words.py`` has given besides the three."""
 FIELDS: Mapping[str, Json] = {
     REL: {
         "child_table": "harvests",
@@ -141,11 +143,16 @@ FIELDS: Mapping[str, Json] = {
         "maps_to": {"concept": "guessing:felling", "transform": None},
         "time_origin": "core:origin.birth",
     },
+    TALL: {
+        "datatype": "category",
+        "derived": {"op": "value_map", "input": "variety", "map": {"apple": "yes"}},
+    },
 }
 HIDING: Mapping[str, tuple[str, Any]] = {
     REL: ("cardinality", "one-to-one"),
     COV: ("record_filter", {"variety": ["apple", "pear", "plum", "quince"]}),
     EP: ("event_coding", {"event": ["pear", "plum"], "censored": ["apple"]}),
+    TALL: ("derived", {"op": "value_map", "input": "variety", "map": {"apple": "no"}}),
 }
 """A field of each that can hide, and another value that a source gives there."""
 STATED: Mapping[str, str] = {REL: "cardinality", COV: "parents", EP: "event_coding"}
@@ -154,20 +161,26 @@ ORIGINS = {"time_origin": "core:origin.entry"}
 
 
 class Stating:
-    """The core's file importer, which gives each of the three of ``IDS`` with these texts, or none
-    of them, and whose heights are times."""
+    """The core's file importer, which gives each of ``ids`` with these texts, or none of them, and
+    whose heights are times."""
 
     def __init__(
-        self, gives: Gives, texts: Mapping[str, str], words_alone: bool, without: str | None
+        self,
+        gives: Gives,
+        texts: Mapping[str, str],
+        words_alone: bool,
+        without: str | None,
+        ids: Mapping[str, str],
     ) -> None:
+        self.ids = ids
         self.gives, self.texts, self.words_alone = gives, texts, words_alone
         self.without = without
 
     def import_source(self, source: Any, options: Any) -> Any:
         result = FileImporter().import_source(source, options)
-        found = [self.written(one) for one in result.descriptors if one.id not in IDS]
+        found = [self.written(one) for one in result.descriptors if one.id not in self.ids]
         entry = result.descriptors[0].curation["/label"].model_dump(mode="json")
-        made = [] if self.gives == "none" else [self.stated(at, entry) for at in IDS]
+        made = [] if self.gives == "none" else [self.stated(at, entry) for at in self.ids]
         return replace(result, descriptors=[*found, *made])
 
     def written(self, descriptor: Descriptor) -> Descriptor:
@@ -194,17 +207,27 @@ class Stating:
             f"/{name}": {**entry, "status": "proposed", "inferred": value}
             for name, value in held.items()
         }
-        made = {"kind": IDS[at], "id": at, "version": 1, "fields": fields, "curation": curation}
+        made = {
+            "kind": self.ids[at],
+            "id": at,
+            "version": 1,
+            "fields": fields,
+            "curation": curation,
+        }
         return TypeAdapter[Descriptor](Descriptor).validate_python({**made, **self.texts})
 
 
 def packs(
-    gives: Gives, texts: Mapping[str, str], words_alone: bool = False, without: str | None = None
+    gives: Gives,
+    texts: Mapping[str, str],
+    words_alone: bool = False,
+    without: str | None = None,
+    ids: Mapping[str, str] = IDS,
 ) -> PackRegistry:
     manifest = PackManifest(
         id="guessing", version="1.0.0", results_version=1, requires_core=">=0.0.1"
     )
-    importer = cast(Any, Stating(gives, texts, words_alone, without))
+    importer = cast(Any, Stating(gives, texts, words_alone, without, ids))
     felling: Any = {
         "kind": "concept",
         "id": "guessing:felling",

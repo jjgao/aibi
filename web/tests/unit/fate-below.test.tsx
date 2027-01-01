@@ -45,6 +45,7 @@ const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   discard: { operation: "discard", session: session.session },
   confirm: { operation: "confirm", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
   remove: { operation: "remove", session: session.session, descriptor: boxText(TREES), pointer: boxText("/definition") },
+  remove_descriptor: { operation: "remove_descriptor", session: session.session, descriptor: boxText(TREES), pointer: null },
   set: { operation: "set", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
 };
 
@@ -123,7 +124,7 @@ describe("what a notice says is below", () => {
         shown.unmount();
       }
     }
-    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "set unknown"]);
+    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "remove_descriptor unknown", "set unknown"]);
     // Every notice there is was laid out.
     const all = [...Object.values(TOLD), ...Object.values(EARLY)].flatMap((told): readonly string[] => Object.values(told));
     expect([...all, WITHDRAWN].filter((text) => !lines.has(text))).toEqual([]);

@@ -270,6 +270,13 @@ export const SAID = {
   "import-fills": "A field of it that has no value now can come to have one that the source of a re-import gives, confirmed by nobody, without asking.",
   "import-stays": "A re-import does not replace this value, whatever its source gives.",
   "import-goes": "A re-import whose source no longer gives this relationship, coverage or endpoint can take it out without asking first, and its label and its definition with it.",
+  "scope-elsewhere": "Questions over a coverage whose scope is looked up through this relationship may be refused, or answered otherwise, afterwards.",
+  "none-unsaid": "Without it, that no row is there does not mean that there is none: answers over its relationship can change, whether or not a smallest count applies.",
+  "search-loses-all": "Once the draft is published, the catalogue's search no longer finds the dataset by this descriptor's id, by its label, by a column's definition or by a concept confirmed of it, unless these stand elsewhere in it too.",
+  "proposals-stay": "Open proposals about it stay open. While the draft does not hold it, one about a field of it is refused if it is accepted.",
+  "import-stays-out": "A re-import keeps it out while its source gives of it what the last import gave, or other words alone. Once the source gives it otherwise, the re-import asks whether to keep it out, and nothing is published until that is answered.",
+  "import-brings": "No import gave it, so nothing keeps it out later: a re-import whose source gives it puts it in, confirmed by nobody, and publishes it at once.",
+  "no-way-back": "This page cannot write it anew. The command line can, from a file that says all of it. A discard of the session undoes the removal, and every other change in its draft too.",
   "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;
 
@@ -281,6 +288,7 @@ export const ACTIONS = {
   confirm: { send: "Confirm this field in the draft", out: "The confirmation is being sent. What becomes of it is told at the top of these screens." },
   set: { send: "Write this text into the draft", out: "The change is being sent. What becomes of it is told at the top of these screens." },
   remove: { send: "Remove this field from the draft", out: "The removal is being sent. What becomes of it is told at the top of these screens." },
+  remove_descriptor: { send: "Remove the whole descriptor from the draft", out: "The removal is being sent. What becomes of it is told at the top of these screens." },
   publish: { send: "Publish this draft as a release", out: "The publish is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
   discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
@@ -328,6 +336,7 @@ export const UNSENT = {
   },
   confirm: EDIT,
   remove: EDIT,
+  remove_descriptor: { ...EDIT, spent: "Not sent: a removal was sent from this reading already. To go on, read the dataset again." },
   set: EDIT,
   publish: {
     busy: BUSY,
@@ -466,7 +475,7 @@ function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly on
       ) : (
         <p>
           <Press key={keyOf(tries)} taken={tries > 0} onPress={send}>
-            {prepared.field?.pointer === null ? CONFIRM_WHOLE : words.send}
+            {prepared.operation === "confirm" && prepared.field?.pointer === null ? CONFIRM_WHOLE : words.send}
           </Press>{" "}
           <button
             type="button"
