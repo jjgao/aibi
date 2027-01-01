@@ -1664,7 +1664,8 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         if any(escaped(word) != word for word in (*words, *flags, *of)):
             less = [each for each in had if each not in {*words, *flags, *added}]
             without = f", and without {escaped(' '.join(less))}" if less else ""
-            again = f"the same command, with {' '.join(added)}{without}"
+            more = [each for each in added if each not in had]
+            again = f"the same command, with {' '.join(more)}{without}"
         else:
             again = _command("reimport", *words, *flags, *added, *of)
         says = [_SAYS[name] for name in new if _flag(name) in has]

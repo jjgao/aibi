@@ -129,6 +129,7 @@ class Says(Covering):
 
     says: tuple[str, str, Any, str] | None = None
     turned = False
+    odd = False
 
     def import_source(self, source: Any, options: Any) -> Any:
         result = super().import_source(source, options)
@@ -139,6 +140,11 @@ class Says(Covering):
             for at, each in result.layouts.items()
             for ids, names in [[*zip(*each.columns, strict=True)]]
         }
+        if self.odd:
+            layouts = {
+                at: replace(each, columns=tuple((one, "\ud800") for one, _ in each.columns))
+                for at, each in layouts.items()
+            }
         return replace(result, layouts=layouts, descriptors=[*self.found(result.descriptors)])
 
     def found(self, descriptors_: Sequence[Any]) -> Iterator[Any]:
@@ -224,6 +230,9 @@ def test_of_a_pack_two_questions_never_have_one_read(
     importer.turned = True
     read, _ = asks(server.post("/operator/datasets/d/reimport", body))
     assert read not in {None, *(read for _, read, _ in asked)}, "it reads other columns"
+    importer.odd = True
+    found = codes(server.post("/operator/datasets/d/reimport", body))
+    assert {code for code, _ in found} == {"COLUMNS_CHANGED"}, "what has no digest is refused"
 
 
 def test_a_key_that_is_declared_after_the_question_is_asked_about(server: Server) -> None:

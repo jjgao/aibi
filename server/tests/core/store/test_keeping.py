@@ -654,11 +654,12 @@ def test_the_digest_of_a_source_is_of_its_bytes_and_of_who_read_it() -> None:
         name: str = "p",
         columns: tuple[tuple[str, str], ...] = (("age", "a"), ("sex", "s")),
         of: str = "p",
+        table: str = "p",
     ) -> str:
         read: dict[str, RawSource] = {name: TextSource(content.encode())}
         item = column("p.age")
         entries = {at: each.model_copy(update={"by": by}) for at, each in item.curation.items()}
-        laid = {"p": Layout(of, columns)}
+        laid = {table: Layout(of, columns)}
         return read_digest(
             ImportResult(read, laid, [item.model_copy(update={"curation": entries})])
         )
@@ -667,4 +668,6 @@ def test_the_digest_of_a_source_is_of_its_bytes_and_of_who_read_it() -> None:
     assert digest().startswith("sha256:")
     assert len({digest(), digest("1"), digest(by="importer:core.csv@2"), digest(name="q")}) == 4
     assert digest(columns=(("age", "s"), ("sex", "a"))) != digest(), "other columns of the file"
+    assert digest(columns=(("sex", "a"), ("age", "s"))) != digest(), "the same, read as others"
     assert digest(of="q") != digest(), "of another file, with the same columns"
+    assert digest(table="q") != digest(), "as another table"

@@ -331,6 +331,9 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
     assert line == f"{said}, and without --gives-up-disclosure"
     [_, line] = cli._answering(args, [SAME])  # pyright: ignore[reportPrivateUsage]
     assert line == said
+    args = _args({**given, **hostile, "gives_up_settings": ["t.c"]}, args.source)
+    lines = cli._answering(args, [SAME, LEFT])  # pyright: ignore[reportPrivateUsage]
+    assert lines[1] == said, "it has the other option already"
     # What the command would have no more: another source's keep, and what an id's fields replace.
     had = {"keeps": ["t.e", "o"], "read": RELEASE, "gives_up_settings": ["t.d"]}
     lines = cli._answering(_args({**had, **hostile}, args.source), [MOVED, FIELDS])  # pyright: ignore[reportPrivateUsage]

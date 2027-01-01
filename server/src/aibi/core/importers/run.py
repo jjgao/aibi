@@ -77,6 +77,7 @@ from aibi.core.schema.copiers import pack_refusals
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.guards import Hook, PackFailed
 from aibi.core.schema.ids import Rows, assignment_order
+from aibi.core.schema.jsonio import JsonError
 from aibi.core.schema.jsonschemas import WRITE_STEPS_MAX
 from aibi.core.schema.limits import DECODED_BYTES, IMPORT_BYTES
 from aibi.core.schema.operator import GivesUp
@@ -555,7 +556,7 @@ def reimport_dataset(
         if settings.moved or keeps:
             try:
                 digest = read_digest(result)
-            except SourceError:
+            except (SourceError, JsonError):
                 pass  # The build refuses it, and asks nothing beside.
             except MemoryError:
                 raise _out_of_memory(result, given) from None
