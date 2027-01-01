@@ -197,6 +197,8 @@ export type Word =
   | "erasure-by-key"
   | "key-rows"
   | "key-unit"
+  | "grain-stays"
+  | "new-unit"
   | "sets-key"
   | "sets-no-key"
   | "none-unsaid"
@@ -1055,6 +1057,9 @@ function removalWords({ shown }: AskedEdit): readonly Word[] {
 /** The field that has a table's key. */
 const KEY = "/fields/primary_key";
 
+/** The field that says what one row of a table is. */
+const GRAIN = "/fields/grain";
+
 /** What each edit does to its field, or to the whole descriptor. */
 const SAYS = { confirm: "confirms-field", remove: "removes-field", remove_descriptor: "removes-descriptor", set: "sets-field" } as const satisfies Readonly<Record<AskedEdit["op"], Word>>;
 
@@ -1079,6 +1084,9 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
   // A key (D489): the columns as the server read them, `null` for none.
   const keyed = op === "set" && pointer !== null && fieldOf(pointer) === KEY;
   const key = keyed ? listIn(read, "value") : null;
+  const has = (at: string): boolean => shown.fields.some((one) => fieldOf(one.pointer) === at && one.held !== undefined);
+  // Where the table has no key now, each of its columns comes within reach, which no list of what is hidden names (D489).
+  const unit = key !== null && !Array.isArray(asked.field?.held?.value);
   const change = changingOf(preview, EDIT_SIDES);
   if (change.kind === "not-offered") {
     return change;
@@ -1086,7 +1094,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
   const { name, session, changing, tables, disclosure, others } = change;
   const groups = boundedGroups([
     session,
-    disclosure,
+    unit ? { ...disclosure, items: [...disclosure.items.slice(0, 1), say("new-unit"), ...disclosure.items.slice(1)] } : disclosure,
     { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), pointer === null ? { role: "pointer", kind: "word", shown: "whole-descriptor" } : item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: whole && op === "confirm" ? "confirms-whole" : !keyed ? SAYS[op] : key === null ? "sets-no-key" : "sets-key" }, ...(key === null ? [] : [item("value", wholeJson(key))])] },
     ...(value === null ? [] : [{ role: "typed", items: typedItems("value", value) } as const]),
     ...(evidence === null ? [] : [{ role: "evidence", items: typedItems("evidence", evidence) } as const]),
@@ -1096,7 +1104,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
     { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), ...(keyed ? [say("key-unit"), ...(key === null ? [] : [say("key-rows")])] : []), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), ...(keyed ? [say("key-unit"), ...(has(GRAIN) ? [say("grain-stays")] : []), ...(key === null ? [] : [say("key-rows")])] : []), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer }), dataset: preview.dataset, of: preview, node });

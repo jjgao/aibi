@@ -7,18 +7,20 @@
  * Mutants: the button where no column is listed, or on a page that does not hold the session; the columns sorted, one of them
  * left out or sent twice; none sent as an empty list; another field's edit, or the order of another answer, taken; the words
  * of a text, of a key at none, or of none at a key; the rows said to have been read; the choice lost at a refusal, open to a change while an answer
- * stands, or asked about where the page holds no session; what is read again being the choice, where none was asked.
+ * stands, or asked about where the page holds no session; what was sent said to be the choice, or "no key" to be nothing;
+ * the person sent away from a choice that the draft does not admit; what is read again being the choice, where none was asked.
  */
 import { describe, expect, it } from "vitest";
 
 import { readKey } from "../../src/api/reads";
 import { prepareEdit } from "../../src/api/writes";
 import { Descriptor, TYPES } from "../../src/operator/Descriptor";
+import { REFUSED } from "../../src/operator/Edits";
 import { TOLD } from "../../src/operator/Fate";
 import { WORDS } from "../../src/operator/Keys";
 import { ACTIONS, SAID } from "../../src/operator/Sure";
 import { wordsOf } from "./groups-support";
-import { bare, HANDLE, refusal, reply, said } from "./operator-support";
+import { bare, buttons, HANDLE, refusal, reply, said } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { change, curated, descriptorOf, digest, disclosureOf, held, offered, readPart, readShown, readState, SESSION, type Shown, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
@@ -32,9 +34,9 @@ const CHOOSE = `${TYPES.key}…`;
 const NONE = `${WORDS.no}…`;
 
 /** What the draft holds of the trees: their key with this entry or, for `null`, none; and the columns that the server lists. */
-function holding(given: Typing["given"], entry: Json | null = curated({ evidence: undefined }), columns: readonly string[] | null = COLUMNS, kind = "table"): void {
+function holding(given: Typing["given"], entry: Json | null = curated({ evidence: undefined }), columns: readonly string[] | null = COLUMNS, kind = "table", value: readonly string[] | null = ["id"], more: readonly Json[] = []): void {
   given.descriptors = () => reply(200, JSON.stringify({ dataset: "orchard", session: SESSION.session, draft: SESSION.draft, total: 1, descriptors: [held("trees", kind)] }));
-  given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind, fields: [{ pointer: "/label", held: { value: "Trees", entry: curated() } }, ...(entry === null ? [] : [{ pointer: KEY, held: { value: ["id"], entry } }])], ...(columns === null ? {} : { columns: columns.map((name) => ({ name })) }) })));
+  given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind, fields: [{ pointer: "/label", held: { value: "Trees", entry: curated() } }, ...(entry === null ? [] : [{ pointer: KEY, held: { value, entry } }]), ...more], ...(columns === null ? {} : { columns: columns.map((name) => ({ name })) }) })));
 }
 
 async function shownOf(): Promise<Shown> {
@@ -48,6 +50,10 @@ async function shownOf(): Promise<Shown> {
 
 const names = (shown: Rendered): string[] => [...shown.container.querySelectorAll("button")].map((button) => bare(button.textContent));
 const chosen = (shown: Rendered): (string | null)[] => [...shown.container.querySelectorAll('[role="status"] [role="listitem"]')].map((one) => one.textContent);
+/** What stands under the form: what the key would change. */
+const under = (shown: Rendered): Element => shown.container.querySelector('section[aria-label="what the key would change"]') ?? document.createElement("p");
+/** The columns that the form says were sent. */
+const sentOf = (shown: Rendered): (string | null)[] => [...shown.container.querySelectorAll('.state [role="listitem"]')].map((one) => one.textContent);
 /** An answer that the draft's key would be this, before and after. */
 const answered = (value: readonly string[] | null, over: Json = {}): Json => ({ changes: [change({ descriptor: "trees", pointer: KEY, before: { value: ["id"] }, after: { value, entry: curated() } })], ...over });
 
@@ -68,6 +74,7 @@ describe("the key of a table", () => {
       const edits = [{ op: "set", descriptor: "trees", pointer: KEY, value }];
       expect(sent.at(-1)).toEqual(["preview", { draft: SESSION.draft, edits }]);
       const text = said(shown.container);
+      expect(text.includes(bare(SAID["new-unit"]))).toBe(false);
       const order = [SAID["identifiers-off"], "trees.tree", SAID[value === null ? "sets-no-key" : "sets-key"], ...(value === null ? [] : ["tree", "stem", "site"]), "In the draft now", "id", SAID["erasure-by-key"], SAID["key-unit"], ...(value === null ? [] : [SAID["key-rows"]]), "It is recorded as made by: Ada"];
       let from = 0;
       for (const words of order) {
@@ -140,9 +147,12 @@ describe("the key of a table", () => {
     await pressed(shown, SHOW);
     await pressed(shown, ACTIONS.set.send);
     expect(said(shown.container)).toContain(bare(WORDS.unmade));
+    expect(sentOf(shown)).toEqual(["site"]);
     expect(shown.container.querySelector(".fate")?.textContent).toContain("KEY_NOT_UNIQUE");
     expect(chosen(shown)).toEqual(["site"]);
     await pressed(shown, "Add tree");
+    // What was sent stays what it was.
+    expect([chosen(shown), sentOf(shown)]).toEqual([["site", "tree"], ["site"]]);
     await pressed(shown, SHOW);
     expect(sent.at(-1)?.[1]["edits"]).toEqual([{ op: "set", descriptor: "trees", pointer: KEY, value: ["site", "tree"] }]);
     await pressed(shown, WORDS.back);
@@ -168,6 +178,56 @@ describe("the key of a table", () => {
     await pressed(shown, SHOW);
     await pressed(shown, ACTIONS.set.send);
     expect([chosen(shown), says()]).toEqual([["site"], [false, false, true, true]]);
+    end();
+    shown.unmount();
+  });
+
+  it("where none was sent, that is what is said to have been sent, though a column is chosen", async () => {
+    const { given, echoed, end } = begin();
+    holding(given);
+    given.edits = () => echoed(answered(null));
+    given.change = () => reply(500, "{}");
+    const shown = await form(CHOOSE);
+    await pressed(shown, "Add site");
+    await pressed(shown, NONE);
+    await pressed(shown, ACTIONS.set.send);
+    expect([chosen(shown), sentOf(shown)]).toEqual([["site"], []]);
+    expect(said(shown.container)).toContain(bare(`${WORDS.unmade} ${WORDS.unmadeNone}`));
+    end();
+    shown.unmount();
+  });
+
+  it("a key that the draft does not admit: the page points to the choice, and leads away from it only where the draft moved on", async () => {
+    const { given, end } = begin();
+    holding(given);
+    const shown = await form(CHOOSE);
+    for (const [code, status, words, ways] of [
+      ["LIMIT_EXCEEDED", 422, REFUSED.form, [WORDS.back]],
+      ["PACK_FAILED", 422, REFUSED.form, [WORDS.back, "Read again"]],
+      ["CONFLICT", 409, REFUSED.no, [WORDS.back, "Read the dataset again"]],
+    ] as const) {
+      given.edits = () => reply(status, refusal(code));
+      await pressed(shown, NONE);
+      const text = said(shown.container);
+      expect([REFUSED.form, REFUSED.no].filter((one) => text.includes(bare(one))), code).toEqual([words]);
+      expect([WORDS.back, "Read again", "Read the dataset again"].filter((name) => buttons(under(shown), name).length === 1), code).toEqual(ways);
+      await pressed(shown, WORDS.back);
+    }
+    end();
+    shown.unmount();
+  });
+
+  it("of a table with more columns than the page shows at once, the last can be chosen", async () => {
+    const { given, sent, end } = begin();
+    const many = Array.from({ length: 101 }, (_, n) => `c${String(n).padStart(3, "0")}`);
+    holding(given, null, many);
+    const shown = await form(CHOOSE);
+    expect(names(shown).filter((name) => name.startsWith("Addc"))).toHaveLength(100);
+    const more = [...shown.container.querySelectorAll("button")].find((one) => one.textContent.startsWith("Show 100 more"));
+    await pressed(shown, more?.textContent ?? "none");
+    await pressed(shown, "Add c100");
+    await pressed(shown, SHOW);
+    expect(sent.at(-1)?.[1]["edits"]).toEqual([{ op: "set", descriptor: "trees", pointer: KEY, value: ["c100"] }]);
     end();
     shown.unmount();
   });
@@ -251,6 +311,34 @@ describe("what is asked and said of it", () => {
         const { groups } = offered(prepareEdit(outcome.value));
         expect(wordsOf(groups, "consequence"), JSON.stringify(entry)).toEqual(["edits", ...first, "erasure-by-key", last, "key-unit", ...(columns === null ? [] : ["key-rows"]), "readers", "asserts", "may-refuse"]);
         expect(wordsOf(groups, "edit")).toEqual([columns === null ? "sets-no-key" : "sets-key"]);
+        // That its columns come within reach stands at the top, beside what is hidden: where a key is given to a table that has none.
+        expect(wordsOf(groups, "disclosure").slice(0, 2).includes("new-unit"), JSON.stringify(entry)).toBe(entry === null && columns !== null);
+      }
+    }
+    end();
+  });
+
+  it("a table said to have no key is one without, to which a key gives its columns; and a grain that it holds is said to stay as it is, after a key or none", async () => {
+    const { given, end, echoed } = begin();
+    await takeOver();
+    const grain = { pointer: "/fields/grain", held: { value: "One row per id", entry: curated() } };
+    const gone = { pointer: "/fields/grain", tombstone: { version: 4, inferred: { value: "One row per id" } } };
+    for (const [more, stays] of [
+      [[], false],
+      [[grain], true],
+      [[gone], false],
+    ] as const) {
+      holding(given, curated({ evidence: undefined }), COLUMNS, "table", null, more);
+      const shown = await shownOf();
+      for (const columns of [(shown.columns ?? []).slice(0, 1), null]) {
+        given.edits = () => echoed(answered(columns === null ? null : ["site"]));
+        const outcome = await readKey(shown, columns);
+        if (outcome.kind !== "ok") {
+          throw new Error(outcome.kind);
+        }
+        const { groups } = offered(prepareEdit(outcome.value));
+        expect(wordsOf(groups, "disclosure").filter((word) => word === "new-unit")).toHaveLength(columns === null ? 0 : 1);
+        expect(wordsOf(groups, "consequence").includes("grain-stays")).toBe(stays);
       }
     }
     end();

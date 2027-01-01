@@ -34,7 +34,8 @@
  * a release that was withdrawn, a proposal that was decided, a descriptor that the draft has no more), or since a draft does
  * not change and the server cannot answer this of it (a 422). Beside one of them, beside an answer of another session than
  * the one asked for, and where the client refuses the node or the session a place was opened with, the page offers to read
- * the dataset again in place of "Read again". A refusal that can pass keeps "Read again".
+ * the dataset again in place of "Read again"; but under a form, whose draft is still there, neither, since what was given is
+ * to be changed. A refusal that can pass keeps "Read again".
  *
  * **What a read shows** (`Result`) is one `switch` over the seam's outcomes and the queue of calls' own
  * (`../catalogue/load.ts`), so that a new kind, reason or cause does not compile until it has words.
@@ -160,6 +161,8 @@ export type Held<T> = Exclude<Loaded<never>, { readonly kind: "done" }> | ReadOu
  * the dataset's state. */
 interface Of extends Final {
   readonly onDataset: () => void;
+  /** Whether it was asked from a form, which still has what was given. */
+  readonly form: boolean;
 }
 
 /** What one read shows, whatever became of it; `onAgain` asks for it again, `null` where the read beside it does,
@@ -175,7 +178,7 @@ export function Result<T>({
   readonly held: Held<T>;
   readonly show: (value: T) => ReactElement;
   readonly onAgain: (() => void) | null;
-  readonly beside?: ((status: number) => ReactElement | null) | null;
+  readonly beside?: ((status: number, gone: boolean) => ReactElement | null) | null;
   readonly of?: Of | null;
 }): ReactElement | null {
   const again =
@@ -211,9 +214,9 @@ export function Result<T>({
       return (
         <>
           <Refusals refused={held} />
-          {beside?.(held.status)}
+          {beside?.(held.status, gone)}
           {final ? <p className="state">{gone ? WORDS.final : WORDS.same}</p> : null}
-          {final ? toState : again}
+          {!final ? again : of.form && !gone ? null : toState}
         </>
       );
     }
@@ -274,7 +277,7 @@ function Read<T>({
   readonly store: Store<ReadOutcome<T>>;
   readonly show: (value: T) => ReactElement;
   readonly onAgain: (() => void) | null;
-  readonly beside?: ((status: number) => ReactElement | null) | null;
+  readonly beside?: ((status: number, gone: boolean) => ReactElement | null) | null;
   readonly of?: Of | null;
 }): ReactElement {
   return <Result held={useHeld(store)} show={show} onAgain={onAgain} beside={beside} of={of} />;
@@ -500,6 +503,7 @@ export function Curation(): ReactElement {
           onDataset: () => {
             go(toDataset(place.dataset, place.name));
           },
+          form: place.at === "typed",
         };
   // What a form's edit would change, under the form that asked (`Would`).
   const reading: Reading = (store, show, onAgain) => (
@@ -507,7 +511,7 @@ export function Curation(): ReactElement {
       <p className="told" role="status">
         {TITLES.edit}: <Told store={store} />
       </p>
-      <Read store={store} show={show} onAgain={onAgain} beside={(status) => <EditRefused busy={status === 503} />} of={of} />
+      <Read store={store} show={show} onAgain={onAgain} beside={(status, gone) => <EditRefused busy={status === 503} form={!gone} />} of={of} />
     </>
   );
   const all = (

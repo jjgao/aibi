@@ -28,6 +28,14 @@ ROW: Mapping[str, list[Any]] = {"given": ["h1"], "other": [11, "tree2"]}
 Claim = Callable[[World], None]
 
 
+def both(*claims: Claim) -> Claim:
+    def claim(world: World) -> None:
+        for one in claims:
+            one(world)
+
+    return claim
+
+
 def keyed(value: list[str] | None) -> Json:
     """The edit that the page sends."""
     return set_(CROPS, KEY, value)
@@ -94,38 +102,83 @@ def refused_for_its_rows(world: World) -> None:
         sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
 
 
-def a_unit_while_it_has_a_key(world: World) -> None:
-    """Counted, and its grades read, with one key or another; neither without one, also where a
-    smallest count applies, and again once it is given one."""
-    scene = scene_of(world)
-    every = {"all": []}
-    grades = {
-        "analysis": "summary.distribution",
-        "cohorts": ["c"],
-        "params": {"columns": [{"column": "harvests.grade"}]},
-    }
+Asked = Callable[..., Any]
 
-    def asked(tool: str, **more: Any) -> Any:
-        document = {
-            "aibi": "1",
-            "dataset": "orchard@draft",
-            "unit": CROPS,
-            "cohorts": {"c": every},
-            **more,
-        }
+
+def kept_open(world: World, scene: Scene, k: int | None) -> Asked:
+    """A session whose draft has this smallest count, and what asks it."""
+    scene.open()
+    if k is not None:
+        scene.change(set_("dataset", "/fields/disclosure", {"min_cell_count": k}))
+
+    def asked(tool: str, unit: str, **column: Any) -> Any:
+        params = {"columns": [column]}
+        view = {"analysis": "summary.distribution", "cohorts": ["c"], "params": params}
+        document: Json = {"aibi": "1", "dataset": "orchard@draft", "unit": unit}
+        document |= {"cohorts": {"c": {"all": []}}} | ({"views": [view]} if column else {})
         found = answer(catalog_of(world), tool, {"document": document})
         return [str(one.code) for one in found] if isinstance(found, list) else "answered"
 
+    return asked
+
+
+def a_unit_while_it_has_a_key(world: World) -> None:
+    """Counted, with one key or another; not without one, also where a smallest count applies, and
+    again once it is given one."""
+    scene = scene_of(world)
     for k in (None, 2):
-        scene.open()
-        if k is not None:
-            scene.change(set_("dataset", "/fields/disclosure", {"min_cell_count": k}))
+        asked = kept_open(world, scene, k)
         for value in (GIVEN, OTHER, None, GIVEN):
             scene.change(keyed(value))
             said = ["INVALID_UNIT"] if value is None else "answered"
-            assert asked("count_cohort") == said
-            assert asked("run_analysis", views=[grades]) == said
+            assert asked("count_cohort", CROPS) == said
         sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+
+
+def read_from_its_parent(world: World) -> None:
+    """Of each tree, with a key or none: how many harvests, the heaviest, and their grades."""
+    scene = scene_of(world)
+    down = [{"rel": "rel:harvests.tree_id", "dir": "down"}]
+    forms: list[Json] = [
+        {"column": "harvests.kg", "via": down, "count": "rows"},
+        {"column": "harvests.kg", "via": down, "aggregate": "max"},
+        {"column": "harvests.grade", "via": down, "each": "category"},
+    ]
+    asked = kept_open(world, scene, None)
+    for value in (GIVEN, None):
+        scene.change(keyed(value))
+        assert [asked("run_analysis", "trees", **form) for form in forms] == ["answered"] * 3
+
+
+def within_reach_with_a_key(world: World) -> None:
+    """A column of each sort, refused for the unit alone while there is no key, and answered with
+    one, but for what the smallest count keeps back: the key's own."""
+    scene = scene_of(world)
+    columns: list[Json] = [
+        {"column": "harvests.kg", "bins": [10, 13, 16, 20]},
+        {"column": "harvests.grade"},
+        {"column": "harvests.harvest_id"},
+    ]
+    for k in (None, 2, 5):
+        asked = kept_open(world, scene, k)
+        scene.change(set_("harvests.harvest_id", "/fields/datatype", "category"))
+        scene.change(keyed(None))
+        assert [asked("run_analysis", CROPS, **one) for one in columns] == [["INVALID_UNIT"]] * 3
+        scene.change(keyed(GIVEN))
+        last = "answered" if k is None else ["WITHHELD_UNDER_K"]
+        said = [asked("run_analysis", CROPS, **one) for one in columns]
+        assert said == ["answered", "answered", last]
+        sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+
+
+def grain_as_it_was(world: World) -> None:
+    """What the importer wrote from the key that it inferred is published as it was."""
+    scene = scene_of(world)
+    before = scene.published(CROPS, "/fields/grain")
+    assert before[0] == "One row per harvest_id"
+    for value in (OTHER, None):
+        scene.curate(keyed(value))
+        assert scene.published(CROPS, "/fields/grain") == before
 
 
 def erased(scene: Scene, row: str) -> tuple[int, ...] | str:
@@ -189,6 +242,42 @@ def left_in_the_others(world: World) -> None:
             inner.store.close()
 
 
+def in_another_order(world: World) -> None:
+    """The second release has the key (a, b), and the third and the fourth (b, a). An erasure of
+    the row (ann, bob) leaves it in the fourth, the latest; and where no release ever had it, it
+    withdraws the third for the row (bob, ann)."""
+    fill = [f"x{n},y{n},{n}" for n in range(30)]
+    ann, bob = "ann,bob,1", "bob,ann,2"
+
+    def files(*rows: str) -> dict[str, bytes]:
+        lines = "\n".join(["a,b,kg", *rows, *fill]) + "\n"
+        return {"harvests.csv": lines.encode()}
+
+    for n, (then, later, withdrew) in enumerate(
+        (
+            ((ann, bob), (ann,), (2, 3)),
+            ((bob,), (), (3,)),
+        )
+    ):
+        inner = World(world.root / f"turn{n}", Store(world.root / f"t{n}", clock=ticking_clock()))
+        try:
+            scene = Scene(inner, files(*then))
+            scene.curate(keyed(["a", "b"]))
+            scene.curate(keyed(["b", "a"]))
+            scene.reimport(files(*later))
+            key = ["ann", "bob"]
+            assert erase(scene.store, "orchard", CROPS, key, ADA).withdrawn == withdrew
+            assert scene.published(CROPS, KEY)[0] == ["b", "a"]
+            if later:
+                first = [{"kind": "value", "column": "harvests.b", "values": ["bob"]}]
+                document = {"aibi": "1", "dataset": "orchard@4", "unit": CROPS}
+                document |= {"cohorts": {"c": {"all": first}}}
+                [found] = scene.asked("count_cohort", {"document": document})["counts"]
+                assert found["count"]["size"]["numerator"] == 1
+        finally:
+            inner.store.close()
+
+
 CLAIMS: Mapping[str, Mapping[str, Claim]] = {
     "sets-key": {
         "it is given this key, its columns in this order, in place of any that it has now:": (
@@ -204,14 +293,28 @@ CLAIMS: Mapping[str, Mapping[str, Claim]] = {
         "two rows have the same key.": refused_for_its_rows,
     },
     "key-unit": {
-        "A question can count the rows of this table, or read its columns row by row, only while "
-        "the table has a key.": a_unit_while_it_has_a_key,
+        "The table can be what a question counts only while it has a key.": (
+            a_unit_while_it_has_a_key
+        ),
+        "Without one, its rows are still read in questions about a table that it leads to.": (
+            read_from_its_parent
+        ),
+    },
+    "new-unit": {
+        "This table has no key now.": given(OTHER, GIVEN),
+        "With one, each of its columns can be asked about by itself, and its values shown as far "
+        "as a smallest count allows.": within_reach_with_a_key,
+    },
+    "grain-stays": {
+        "What the table says that one of its rows is, its grain, does not change. Read it again: "
+        "it may name the key before.": grain_as_it_was,
     },
     "erasure-by-key": {
         "An erasure finds a row by the key that its table has in each release.": by_the_key_of_each,
-        "Where the releases have different keys for this table, or some have none, an erasure by "
-        "one key can leave the row in those that have another or none, and nothing says so.": (
-            left_in_the_others
+        "Where the releases have different keys for this table, the same columns in another order "
+        "too, or some have none, an erasure by one key can leave the row in those that have "
+        "another or none, or take another row for it, and nothing says so.": both(
+            left_in_the_others, in_another_order
         ),
     },
 }

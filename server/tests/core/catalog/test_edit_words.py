@@ -911,7 +911,15 @@ OF_REMOVALS = {
     "no-way-back",
 }
 """What ``test_removal_words.py`` holds, by claims as here."""
-OF_KEYS = {"sets-key", "sets-no-key", "key-rows", "key-unit", "erasure-by-key"}
+OF_KEYS = {
+    "sets-key",
+    "sets-no-key",
+    "key-rows",
+    "key-unit",
+    "new-unit",
+    "grain-stays",
+    "erasure-by-key",
+}
 """What ``test_key_words.py`` holds, by claims as here."""
 
 

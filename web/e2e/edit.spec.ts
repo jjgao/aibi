@@ -819,6 +819,10 @@ test.describe("the removal of a whole descriptor (D487), and a table's key (D489
     await button(page, "Show what it would change to say that the table has no key…").click();
     await expect(page.locator("main")).toContainText(REL);
     await expect(button(page, "Write this into the draft")).toHaveCount(0);
+    // The page points to the choice, and to nothing that drops it.
+    const under = page.locator('section[aria-label="what the key would change"]');
+    await expect(under).toContainText("What you gave still stands: go back to it above, change it, and ask again.");
+    await expect(under.getByRole("button")).toHaveText(["Change what you chose"]);
     expect((await sessionsOf("orchard").stateOf(request, origin)).session?.draft).toBe(before.session?.draft);
     watcher.clean();
   });

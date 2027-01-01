@@ -3,7 +3,8 @@ tools show of the draft before it and after it, under a smallest count of 2 to 5
 ``test_removals.py`` holds a removal, by its oracle.
 
 **The domain** (``keys``): the releases of ``test_removals``, with row ids allowed or not. Each
-table is given each key of ``KEYS`` that it has not, or none, or one where it had none: from the
+table is given each key of ``KEYS`` that it has not, its own in the other order, or none, or one
+where it had none: from the
 draft without the relationships that lead to other columns of it and, for none, without the
 endpoint over it, which is how a person gets there. The default run draws one of each sort of edit
 for each list that it can name something in; ``tests/core/domain`` takes all, each under one
@@ -23,6 +24,7 @@ from typing import Any
 
 from tests.core.engine.test_naming_links import Links, shapes
 from tests.core.store.test_removals import (
+    ELSEWHERE,
     ENDS,
     KS,
     UNNAMED,
@@ -46,11 +48,13 @@ KEYS: dict[str, tuple[Key, ...]] = {
     "plots": (("a", "b"), ("sort",), None),
     "sites": (("sort",), ("id", "sort"), None),
 }
-SORTS = ("another key", "a wider key", "no key", "a key where there was none")
+TURNED = "the same key in another order"
+SORTS = ("another key", "a wider key", "no key", TURNED, "a key where there was none")
 MAY_SHOW: dict[str, tuple[str, ...]] = {
     "another key": ("identifiers.off", "read_out.on", "memberships.off"),
     "a wider key": ("read_out.on", "memberships.off"),
     "no key": ("identifiers.off", "read_out.on", "memberships.off"),
+    TURNED: (),
     "a key where there was none": (),
 }
 """The lists in which each sort of edit names, by hand, what may be shown after."""
@@ -93,7 +97,8 @@ def keys(shape: Links) -> Iterator[Keyed]:
         for table in (one for one in given if one.kind == "table" and one.id in KEYS):
             assert table.kind == "table"
             held = table.fields.primary_key
-            for key in KEYS[table.id]:
+            turned = () if held is None or len(held) < 2 else (tuple(reversed(held)),)
+            for key in (*KEYS[table.id], *turned):
                 if key == (None if held is None else tuple(held)):
                     continue
                 gone = {one.id for one in given if _leads_elsewhere(one, table.id, key)}
@@ -101,7 +106,8 @@ def keys(shape: Links) -> Iterator[Keyed]:
                 gone |= {ENDS} if key is None and table.id == "crops" else set[str]()
                 before = tuple(one for one in given if one.id not in gone)
                 wider = key is not None and held is not None and {*held} < {*key}
-                sort = SORTS[2] if key is None else SORTS[3] if held is None else SORTS[wider]
+                sort = SORTS[2] if key is None else SORTS[4] if held is None else SORTS[wider]
+                sort = TURNED if (key,) == turned else sort
                 asked = Keyed(before, table.id, sort, key)
                 if not check_release(asked.after):
                     yield asked
@@ -141,5 +147,7 @@ def test_an_edit_of_a_key_names_all_that_the_tools_show_after_it_and_refuse_befo
 
 def only_of_a_new_unit(seen: Counter[tuple[str, str]]) -> bool:
     """Whether what the tools say nothing of before and answer after, in no list, is of a table
-    that had no key alone."""
-    return not any(seen[kind, UNNAMED] for kind in SORTS[:3])
+    that had no key alone, and then of its own columns."""
+    return not any(seen[kind, UNNAMED] for kind in SORTS[:4]) and not any(
+        seen[kind, ELSEWHERE] for kind in SORTS
+    )

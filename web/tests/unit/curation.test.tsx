@@ -173,7 +173,7 @@ describe("the operator screens", () => {
     for (const [held, words, again] of cases) {
       const pressed: string[] = [];
       const key = `${held.kind} ${"reason" in held ? held.reason : "what" in held ? held.what : ""}`;
-      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ gone: [], fixed: false, onDataset: () => pressed.push("dataset") }} />);
+      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ gone: [], fixed: false, form: false, onDataset: () => pressed.push("dataset") }} />);
       expect(page.words(), key).toBe(`${words}${anew.has(key) ? " Read the dataset again" : again ? ` ${AGAIN}` : ""}`);
       for (const button of page.container.querySelectorAll("button")) {
         button.click();
@@ -293,10 +293,17 @@ describe("the operator screens", () => {
         page.answer = () => reply(status, refusal(code));
         await press(shown.container, AGAIN);
         const words = shown.words();
+        // Under a form, of a draft that is still there, neither: what was typed is changed, and asked about again (D489).
+        const mends = place === TYPED && wanted === "same";
         expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, words.includes(WORDS.gone), words.includes(WORDS.same)], `${place}: ${name}`).toEqual(
-          wanted === null ? [1, 0, false, false] : [0, 1, wanted === "gone", wanted === "same"],
+          wanted === null ? [1, 0, false, false] : [0, mends ? 0 : 1, wanted === "gone", wanted === "same"],
         );
         page.answer = brief;
+        if (mends) {
+          await press(shown.container, "Change what you typed");
+          await press(shown.container, "Show what this would change…");
+          continue;
+        }
         if (wanted !== null) {
           const sent = page.sent.length;
           await press(shown.container, TO_STATE);

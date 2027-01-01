@@ -1,7 +1,7 @@
 """Every edit of a table's key (SPEC D489, ``test_keys.keys``) of the releases whose removals
 ``test_removals_domain.py`` takes, under a smallest count of 2 to 5 by turns: each list of what the
 server says that it lets be shown has what the tools refuse of the draft before it and show after
-it, and nothing else. About 10 minutes."""
+it, and nothing else. About 12 minutes."""
 
 from collections import Counter
 
@@ -19,7 +19,7 @@ from tests.core.store.test_removals import Asking
 pytestmark = pytest.mark.domain
 __all__ = ["asking"]
 
-EDITS = 598
+EDITS = 754
 
 
 def test_every_edit_of_a_key_names_all_that_the_tools_show_after_it_and_refuse_before(

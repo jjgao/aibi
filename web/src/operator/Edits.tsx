@@ -42,7 +42,7 @@ export const NO_EDIT = {
 } as const satisfies Readonly<Record<NotOffered<Any>["why"], string>>;
 
 /** What is said beside a refusal of the server's to work out what an edit would change: fixed. */
-export const REFUSED = { busy: ACCEPT.busy, no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on." } as const;
+export const REFUSED = { busy: ACCEPT.busy, no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on.", form: "So this page does not offer the change. Nothing was changed. What you gave still stands: go back to it above, change it, and ask again." } as const;
 
 /** What an edit is of: the field (`null` for all of them), the descriptor and the dataset. */
 export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Any; readonly pointer: ServerText | null; readonly descriptor: ServerText; readonly dataset: ServerText }): ReactElement {
@@ -103,7 +103,8 @@ export function Edit({ preview, onCancel, onSent, onChanges }: { readonly previe
   );
 }
 
-/** What is said beside the server's refusal to work out what an edit would change; `busy`, it had no place. */
-export function EditRefused({ busy }: { readonly busy: boolean }): ReactElement {
-  return <p className="state">{busy ? REFUSED.busy : REFUSED.no}</p>;
+/** What is said beside the server's refusal to work out what an edit would change; `busy`, it had no place; `form`, it was asked from a form whose
+ * draft is still there (D489). */
+export function EditRefused({ busy, form = false }: { readonly busy: boolean; readonly form?: boolean }): ReactElement {
+  return <p className="state">{busy ? REFUSED.busy : form ? REFUSED.form : REFUSED.no}</p>;
 }

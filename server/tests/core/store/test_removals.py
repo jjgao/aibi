@@ -258,7 +258,9 @@ def outcomes(
                 ]
                 # What the tools said nothing of and answer after, by no list's word.
                 unsaid = column not in said[0] and column in now.columns.read
-                seen[kind, UNNAMED] += unsaid and column not in told.read_out.on
+                unnamed = unsaid and column not in told.read_out.on
+                seen[kind, UNNAMED] += unnamed
+                seen[kind, ELSEWHERE] += unnamed and column.split(".")[0] != asked.removed
                 if any(column not in one for one in said):
                     seen[kind, "column not reached before"] += column not in said[0]
                     seen[kind, "column not reached after"] += column not in said[1]
@@ -317,6 +319,7 @@ def domain() -> list[Removal]:
 
 
 UNNAMED = "answered after, not reached before, and in no list"
+ELSEWHERE = f"{UNNAMED}, of another table than the one that is edited"
 
 
 def none_unnamed(seen: Counter[tuple[str, str]]) -> bool:

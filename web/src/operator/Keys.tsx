@@ -5,7 +5,7 @@
  * `Edits.tsx`'s one confirmation, under the choice (`Would`).
  *
  * The choice stays after a refusal, after a cancel and after an outcome that is not known, so that it can be changed
- * and sent again. It is nobody's text, and is kept nowhere else. Which keys the server takes is not worked out here.
+ * and sent again; what was sent is then said beside it, since it can be another. It is nobody's text, and is kept nowhere else. Which keys the server takes is not worked out here.
  */
 import { type ReactElement, useState } from "react";
 
@@ -32,7 +32,8 @@ export const WORDS = {
   no: "Show what it would change to say that the table has no key",
   back: "Change what you chose",
   made: "The key is in the draft. Go back to the descriptor to go on.",
-  unmade: "The notice at the top of these screens says what became of this. What you chose still stands here.",
+  unmade: "The notice at the top of these screens says what became of this. What was sent:",
+  unmadeNone: "that the table has no key.",
   lost: "This page does not hold the session at this draft any more, so this cannot be sent from here. Read the dataset again.",
 } as const;
 
@@ -45,11 +46,24 @@ export function KeyOf({ descriptor, dataset }: { readonly descriptor: ServerText
   );
 }
 
+/** Columns, in an order. */
+function Names({ columns }: { readonly columns: readonly ShownColumn[] }): ReactElement {
+  return (
+    <div role="list" className="entries">
+      {columns.map((column, index) => (
+        <div role="listitem" key={keyOf(index)}>
+          <Lined value={column.name} whole />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The choice, and under it what it would change. */
 export function KeyForm({ shown, read }: { readonly shown: ShownDescriptor; readonly read: Reading }): ReactElement {
   const [chosen, setChosen] = useState<readonly ShownColumn[]>([]);
   const [asked, setAsked] = useState<{ readonly by: number; readonly of: readonly ShownColumn[] | null; readonly store: Store<ReadOutcome<ReadAnswer<"edits_preview">>> } | null>(null);
-  const [ended, setEnded] = useState<"made" | "unmade" | null>(null);
+  const [ended, setEnded] = useState<"made" | { readonly unmade: readonly ShownColumn[] | null } | null>(null);
   // Which of the two buttons the person comes back to, and how often they did.
   const [back, setBack] = useState<{ readonly to: "key" | "none"; readonly tries: number } | null>(null);
   const held = useHeld(shown);
@@ -82,13 +96,7 @@ export function KeyForm({ shown, read }: { readonly shown: ShownDescriptor; read
         />
         <div role="status">
           <p>{chosen.length === 0 ? WORDS.none : WORDS.chosen}</p>
-          <div role="list" className="entries">
-            {chosen.map((column, index) => (
-              <div role="listitem" key={keyOf(index)}>
-                <Lined value={column.name} whole />
-              </div>
-            ))}
-          </div>
+          <Names columns={chosen} />
         </div>
         <p>
           <button
@@ -100,7 +108,14 @@ export function KeyForm({ shown, read }: { readonly shown: ShownDescriptor; read
             {WORDS.out}
           </button>
         </p>
-        {ended === "unmade" ? <p className="state">{WORDS.unmade}</p> : null}
+        {ended === null ? null : (
+          <div className="state">
+            <p>
+              {WORDS.unmade} {ended.unmade === null ? WORDS.unmadeNone : null}
+            </p>
+            {ended.unmade === null ? null : <Names columns={ended.unmade} />}
+          </div>
+        )}
         {held && asked === null ? (
           <p key={keyOf(back?.tries ?? 0)}>
             {chosen.length === 0 ? null : (
@@ -141,7 +156,7 @@ export function KeyForm({ shown, read }: { readonly shown: ShownDescriptor; read
             ask(asked.of);
           }}
           onSent={(made) => {
-            setEnded(made ? "made" : "unmade");
+            setEnded(made ? "made" : { unmade: asked.of });
             setAsked(null);
             // Nobody pressed the button that comes back: the focus stays with the notice.
             setBack(null);
