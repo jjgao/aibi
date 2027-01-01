@@ -893,6 +893,7 @@ OF_STATEMENTS = {
     "settles-all",
     "joins-elsewhere",
     "import-asks",
+    "import-fills",
     "import-stays",
     "import-goes",
 }

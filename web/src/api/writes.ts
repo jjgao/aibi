@@ -189,6 +189,7 @@ export type Word =
   | "settles-all"
   | "joins-elsewhere"
   | "import-asks"
+  | "import-fills"
   | "import-stays"
   | "import-goes"
   | HidingWord;
@@ -941,14 +942,14 @@ const HIDES_NOTHING: Readonly<Record<Exclude<WordOf<"DraftDescriptorShown.kind">
 /** Whether an import gave any field of a descriptor; one that gave none is an operator's, and is carried (D239). */
 const wasGiven = ({ fields }: ShownDescriptor): boolean => fields.some(({ held }) => held?.entry?.inferred !== undefined);
 
-/** Whether a re-import may take a relationship, a coverage or an endpoint out without asking, once its importer proposes it no
- * more (D239, D482): an import gave it, and no operator states what of it can hide anything; `all`, once all of it is stated. A
+/** Whether a re-import may take a relationship, a coverage or an endpoint that an import gave out without asking, once its
+ * importer proposes it no more (D239, D482): no operator states what of it can hide anything; `all`, once all of it is stated. A
  * removal is no reason to ask. */
 function mayGo(shown: ShownDescriptor, all: boolean): boolean {
   const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
   const words = kind === null || kind === "dataset" ? [] : HIDES_NOTHING[kind];
   const stated = ({ held }: ShownField): boolean => held !== undefined && (all || (held.entry !== undefined && wordOf(held.entry.status, "DraftEntry.status") === "asserted"));
-  return wasGiven(shown) && !shown.fields.some((one) => stated(one) && !words.includes(fieldOf(one.pointer)));
+  return !shown.fields.some((one) => stated(one) && !words.includes(fieldOf(one.pointer)));
 }
 
 /** What a re-import makes of a field that was confirmed or removed. It compares what the source gives now with what an import
@@ -1019,6 +1020,7 @@ function wholeWords({ shown }: AskedEdit): readonly (Item | null)[] {
     ...(shown.fields.some(({ pointer, held }) => held !== undefined && fieldOf(pointer) === "/fields/maps_to") ? [say("maps")] : []),
     ...(kind === "coverage" ? [say("joins-elsewhere")] : []),
     ...imports.map(say),
+    say("import-fills"),
   ];
 }
 

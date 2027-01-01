@@ -35,7 +35,7 @@ export const NO_EDIT = {
   "not-whole": "What this would change is more than this page shows for one confirmation, or a part of it cannot be shown whole, so this page does not offer it.",
   spent: "This was sent from this reading already. To go on, go back to the descriptor.",
   locked: "Not offered: this page is locked.",
-  node: "Not offered: this is not an answer that this page can send back. Go back to the descriptor, and choose the field there.",
+  node: "Not offered: this is not an answer that this page can send back. Go back to the descriptor, and ask for it again there.",
   behind: "Not offered: this was asked for before the last write sent from this page to this dataset ended, or one is out, and the draft can have changed since. Go back to the descriptor.",
   "not-held": "Not offered: this page does not hold the session this was worked out for, at that draft. Read the dataset again.",
 } as const satisfies Readonly<Record<NotOffered<Any>["why"], string>>;

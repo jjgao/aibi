@@ -81,7 +81,7 @@ const at = (pointer: string, entry?: Json): Json => ({ pointer, held: { value: "
 describe("what the confirmation of all of a descriptor says", () => {
   it("whose names it replaces, what evidence it drops and what it settles, each with the fields of which it is so and no other", async () => {
     await takeOver();
-    const mine = ["names-replaced", "evidence-all-dropped", "settles-all", "maps", "joins-elsewhere", "import-asks"];
+    const mine = ["names-replaced", "evidence-all-dropped", "settles-all", "maps", "joins-elsewhere", "import-asks", "import-fills"];
     const entries: Readonly<Record<string, readonly (readonly [Json | undefined, readonly string[]])[]>> = {
       // One that somebody stated, alone among what an import gave; one the source declares; one with no entry.
       one: [[proposed(), ["settles-all"]], [curated({ inferred: { value: 1 } }), ["names-replaced", "evidence-all-dropped"]], [proposed({ status: "imported_default" }), ["settles-all"]], [proposed({ status: "imported" }), []], [undefined, []]],
@@ -103,6 +103,7 @@ describe("what the confirmation of all of a descriptor says", () => {
             ...(mapped ? ["maps"] : []),
             ...(kind === "coverage" ? ["joins-elsewhere"] : []),
             "import-asks",
+            "import-fills",
           ];
           expect(found.slice(from, from + wanted.length), `${kind} ${name} ${String(mapped)}`).toEqual(wanted);
           expect([found[0], found.slice(from + wanted.length)]).toEqual(["edits", ["readers", "asserts", "may-refuse", "Ada"]]);
@@ -114,7 +115,7 @@ describe("what the confirmation of all of a descriptor says", () => {
   it("a removed field and a field with no value are none of these", async () => {
     await takeOver();
     const fields = [at("/label", proposed()), at("/fields/hides", proposed()), { pointer: "/fields/maps_to", tombstone: { version: 4, inferred: { value: "gone" } } }];
-    expect(effects(offered(await whole(fields, "endpoint")).groups).slice(1, 5)).toEqual(["settles-all", "/label", "/fields/hides", "import-asks"]);
+    expect(effects(offered(await whole(fields, "endpoint")).groups).slice(1, 6)).toEqual(["settles-all", "/label", "/fields/hides", "import-asks", "import-fills"]);
   });
 
   it("what a re-import does to it, and to a text of it that is confirmed, typed or removed, as the server's test meets each", async () => {
@@ -122,12 +123,12 @@ describe("what the confirmation of all of a descriptor says", () => {
       readonly does: "confirm" | "set" | "remove";
       readonly to: "a text" | "all of it";
       readonly descriptor: "imported" | "own";
-      readonly text: "imported" | "own" | "removed";
+      readonly text: "imported" | "own" | "removed" | "absent";
       readonly beside: "nothing" | "a statement" | "a removal" | "words alone";
       readonly says: readonly string[];
     }
     const rows = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/statement-words.json"), "utf8")) as readonly Row[];
-    expect(rows.length).toBe(20);
+    expect(rows.length).toBe(22);
     await takeOver();
     const inferred = { value: 1 };
     for (const kind of KINDS) {
@@ -137,7 +138,7 @@ describe("what the confirmation of all of a descriptor says", () => {
         const text = row.text === "removed" ? { pointer: "/definition", tombstone: { version: 4, inferred } } : at("/definition", row.text === "own" ? curated() : proposed());
         const besides = row.beside === "a removal" ? { pointer: "/fields/role", tombstone: { version: 4, inferred } } : null;
         const hiding = at("/fields/hides", own ? curated() : row.beside === "a statement" ? curated({ inferred }) : proposed());
-        const fields = [at("/label", own ? curated() : proposed()), text, ...(row.beside === "words alone" ? [] : [hiding]), ...(besides === null ? [] : [besides])];
+        const fields = [at("/label", own ? curated() : proposed()), ...(row.text === "absent" ? [] : [text]), ...(row.beside === "words alone" ? [] : [hiding]), ...(besides === null ? [] : [besides])];
         const words = async (): Promise<readonly string[]> => {
           if (row.to === "all of it") {
             return effects(offered(await whole(fields, kind)).groups);

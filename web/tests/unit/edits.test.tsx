@@ -83,6 +83,11 @@ describe("an edit on the fields of a descriptor", () => {
       given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind, draft: digest("7"), fields: FIELDS })));
       await cases(await shownOf(await readState()), [], OFFERS["not-held"], false);
     }
+    // And once nothing is known of a write since: the page holds nothing, and what it shows is of before that write.
+    const last = await shownOf(await readState());
+    given.takeOver = () => reply(500, "{}");
+    await takeOver();
+    await cases(last, [], OFFERS.behind, false);
     page.end();
   });
 
@@ -406,6 +411,9 @@ describe("the place of an edit", () => {
     given.takeOver = () => reply(500, "{}");
     await takeOver();
     await none(other, NO_EDIT["not-held"]);
+    // No answer that this page read: of one field or of all of a descriptor, so the words fit either.
+    await none({ ...other }, NO_EDIT.node);
+    expect(NO_EDIT.node).toContain("Go back to the descriptor, and ask for it again there.");
     page.end();
   });
 

@@ -213,7 +213,7 @@ describe("what the confirmation of a typed text shows", () => {
     // What the edit does to its field, told apart from the others'.
     expect(wordsOf(await prepared(await shownWith(), "Pear"), "edit")).toEqual(["sets-field"]);
     const { searched } = read("../fixtures/removable-fields.json") as { readonly searched: Readonly<Record<string, readonly string[]>> };
-    const saidOf = ["import-stays", "import-goes", "import-asks", "name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-yields", "import-holds", "import-replaces", "import-label", "search-reads", "search-loses"];
+    const saidOf = ["import-stays", "import-goes", "import-asks", "import-fills", "name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-yields", "import-holds", "import-replaces", "import-label", "search-reads", "search-loses"];
     for (const kind of ["dataset", "table", "column", "relationship", "coverage", "endpoint"]) {
       for (const pointer of ["/label", "/definition"] as const) {
         for (const [name, field, evidence, of] of cases) {

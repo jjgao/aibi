@@ -76,8 +76,10 @@ AFTER: Mapping[tuple[str, ...], Mapping[Gives, Stands]] = {
     # "A re-import does not replace or end what is confirmed here, whatever its source gives,
     # without asking first, and nothing is published until that is answered. Only a label, a
     # definition and a time_origin can be replaced without asking, by another one that its source
-    # gives."
-    ("import-asks",): {
+    # gives." And of each that is confirmed whole, "A field of it that has no value now can come to
+    # have one that the source of a re-import gives, confirmed by nobody, without asking"
+    # (the rows whose text is absent).
+    ("import-asks", "import-fills"): {
         "the same": "mine",
         "other words": "the source's",
         "another statement": "asked",
@@ -90,6 +92,17 @@ AFTER: Mapping[tuple[str, ...], Mapping[Gives, Stands]] = {
         "other words": "mine",
         "another statement": "asked",
         "none": "mine",
+    },
+    ("import-keeps", "import-fills"): {
+        "the same": "mine",
+        "other words": "mine",
+        "another statement": "asked",
+        "none": "mine",
+    },
+    ("import-yields", "import-goes", "import-fills"): {
+        "the same": "mine",
+        "other words": "the source's",
+        "none": "gone",
     },
     # "What an import gave here stays out, whatever the source of a re-import gives, until an
     # operator sets a value here."
@@ -231,8 +244,10 @@ def whole(at: str) -> Json:
 def edits(row: Json, at: str, pointer: str) -> tuple[list[Json], list[Json]]:
     """What was done to a descriptor before a row's edit, and that edit."""
     before: list[Json] = []
+    has = row["text"] != "absent"
     if row["descriptor"] == "own":
-        put = {"kind": IDS[at], "id": at, **MINE, "fields": FIELDS[at]}
+        texts = {name: text for name, text in MINE.items() if f"/{name}" != pointer or has}
+        put = {"kind": IDS[at], "id": at, **texts, "fields": FIELDS[at]}
         before.append({"op": "put", "descriptor": put})
     elif row["text"] == "own":
         before.append(set_(at, pointer, MINE[pointer[1:]]))
@@ -259,6 +274,7 @@ def texts_of(row: Json) -> list[str]:
     if row["beside"] == "a removal":
         return ["/label"]
     given_over = row["descriptor"] == "imported" and row["text"] in ("own", "removed")
+    given_over = given_over or row["text"] == "absent"
     return ["/definition"] if given_over or row["does"] == "remove" else ["/label", "/definition"]
 
 
@@ -267,7 +283,6 @@ CASES = [
     for number, row in enumerate(ROWS)
     for pointer in texts_of(row)
     for gives in AFTER[tuple(row["says"])]
-    if (row["beside"], gives) != ("words alone", "another statement")
 ]
 
 
@@ -277,7 +292,8 @@ def test_a_re_import_does_what_the_page_says_of_it(
 ) -> None:
     name, alone = pointer[1:], row["beside"] == "words alone"
     own, none_given = row["descriptor"] == "own", row["text"] == "own"
-    left = none_given and (not own or row["does"] == "remove")
+    absent = row["text"] == "absent"
+    left = absent or (none_given and (not own or row["does"] == "remove"))
     first = {one: text for one, text in GIVEN.items() if not (left and one == name)}
     scene = Stated(world, packs("none" if own else "the same", first, alone))
     ids = [EP] if alone else [*IDS]
@@ -316,7 +332,11 @@ def test_a_re_import_does_what_the_page_says_of_it(
         assert held is not None, at
         value, entry = getattr(held, name), held.curation.get(pointer)
         status, by = (None, None) if entry is None else (entry.status, entry.by)
-        if wanted == "nothing":
+        if absent:
+            # "A field of it that has no value now can come to have one."
+            filled = (OTHERS[name], "proposed") if gives == "other words" else (None, None)
+            assert (value, status) == filled, at
+        elif wanted == "nothing":
             assert (value, entry) == (None, None), at
         elif wanted == "the source's":
             if row["to"] == "all of it" and none_given:
@@ -331,16 +351,20 @@ def test_a_re_import_does_what_the_page_says_of_it(
             words = {"/label", "/definition", "/fields/time_origin"}
             words -= {pointer} if none_given else set[str]()
             replaced = words if wanted == "the source's" else set[str]()
+            replaced |= {pointer} if absent else set[str]()
             for other, one in held.curation.items():
                 assert (one.status == "asserted") is (other not in replaced), (at, other)
+
+
+WHOLE_OWN = ("all of it", "own", "own")
 
 
 def test_what_an_operator_added_ends_with_its_column_and_is_asked_for_first(world: World) -> None:
     """ "It can end with a table or a column that is no longer in the source", and not before it is
     asked for at the column that is gone."""
     scene = Stated(world, packs("none", {}))
-    [row] = [row for row in ROWS if (row["to"], row["descriptor"]) == ("all of it", "own")]
-    assert row["says"] == ["import-keeps"]
+    [row] = [row for row in ROWS if (row["to"], row["descriptor"], row["text"]) == WHOLE_OWN]
+    assert row["says"] == ["import-keeps", "import-fills"]
     for at in (REL, EP):
         before, edit = edits(row, at, "/label")
         scene.curate(*before, *edit)
@@ -568,8 +592,10 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
         ),
         "Only a label, a definition and a time_origin can be replaced without asking, by another "
         "one that its source gives.": words_replaced,
-        "A field that has no value now can come to have one that its source gives, confirmed by "
-        "nobody, without asking.": comes_to_have_one,
+    },
+    "import-fills": {
+        "A field of it that has no value now can come to have one that the source of a re-import "
+        "gives, confirmed by nobody, without asking.": comes_to_have_one,
     },
     "import-stays": {
         "A re-import does not replace this value, whatever its source gives.": stays_as_it_is,

@@ -120,7 +120,7 @@ describe("a session on the page", () => {
     const unseen = texts.filter((text) => /reader|hidden|hides|nobody|no one/iu.test(text));
     expect(unseen.filter((text) => /draft/iu.test(text))).toEqual([SAID.readers, SAID.publishes, SAID["accept-serves"], SAID["edit-serves"], SAID["typed-seen"], WAYS.printedHidden]);
     // What else is said to be hidden is a count or a value of before or after an accept, and no draft; and of an import, that readers see it, and what (D473, D474), or that what it puts back nobody confirmed (D481); and of an evidence, who sees it (D483).
-    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID.imports, SAID["count-moves"], SAID["count-off"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["import-asks"], SAID["hides-same"], SAID["not-undone"], SAID["publish-serves"], SAID["publish-count-on"], SAID["publish-count-off"], SAID["readers-see"], SAID["no-limit"], SAID["names-table"], SAID["names-sheets"], SAID["names-files"], SAID["import-yields"], SAID["import-returns"], SAID["import-gives"], SAID["evidence-seen"]].sort());
+    expect(unseen.filter((text) => !/draft/iu.test(text)).sort()).toEqual([SAID.imports, SAID["count-moves"], SAID["count-off"], SAID["count-on"], SAID["count-none"], SAID["withheld-off"], SAID["counted-otherwise"], SAID["import-fills"], SAID["hides-same"], SAID["not-undone"], SAID["publish-serves"], SAID["publish-count-on"], SAID["publish-count-off"], SAID["readers-see"], SAID["no-limit"], SAID["names-table"], SAID["names-sheets"], SAID["names-files"], SAID["import-yields"], SAID["import-returns"], SAID["import-gives"], SAID["evidence-seen"]].sort());
     page.end();
   });
 

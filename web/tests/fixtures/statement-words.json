@@ -15,8 +15,10 @@
   { "does": "remove", "to": "a text", "descriptor": "imported", "text": "imported", "beside": "nothing", "says": ["import-out"] },
   { "does": "remove", "to": "a text", "descriptor": "imported", "text": "own", "beside": "nothing", "says": ["import-gives"] },
   { "does": "remove", "to": "a text", "descriptor": "own", "text": "own", "beside": "nothing", "says": ["import-gives"] },
-  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "imported", "beside": "nothing", "says": ["import-asks"] },
-  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "own", "beside": "a statement", "says": ["import-asks"] },
-  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "imported", "beside": "words alone", "says": ["import-yields", "import-goes"] },
-  { "does": "confirm", "to": "all of it", "descriptor": "own", "text": "own", "beside": "nothing", "says": ["import-keeps"] }
+  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "imported", "beside": "nothing", "says": ["import-asks", "import-fills"] },
+  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "own", "beside": "a statement", "says": ["import-asks", "import-fills"] },
+  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "imported", "beside": "words alone", "says": ["import-yields", "import-goes", "import-fills"] },
+  { "does": "confirm", "to": "all of it", "descriptor": "own", "text": "own", "beside": "nothing", "says": ["import-keeps", "import-fills"] },
+  { "does": "confirm", "to": "all of it", "descriptor": "imported", "text": "absent", "beside": "nothing", "says": ["import-asks", "import-fills"] },
+  { "does": "confirm", "to": "all of it", "descriptor": "own", "text": "absent", "beside": "nothing", "says": ["import-keeps", "import-fills"] }
 ]
