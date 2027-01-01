@@ -151,6 +151,7 @@ from aibi.core.schema.operator import (
     NamedBy,
     ReadOutChange,
     RowIdsChange,
+    TableColumn,
     WithheldChange,
 )
 from aibi.core.schema.output import Output
@@ -1061,6 +1062,13 @@ def _named_by(listed: Sequence[Descriptor], descriptor: str) -> NamedBy | None:
     )
 
 
+def _columns_of(listed: Sequence[Descriptor], table: str) -> list[TableColumn]:
+    """A table's columns, in the order of the page's list (``_place``)."""
+    columns = sorted((each for each in listed if each.kind == "column"), key=_place)
+    split = [each.id.split(".", 1) for each in columns]
+    return [TableColumn(name=name) for owner, name in split if owner == table]
+
+
 def draft_descriptor(
     store: Store, dataset: str, draft: str, descriptor: str
 ) -> DraftDescriptorShown:
@@ -1095,6 +1103,7 @@ def draft_descriptor(
         descriptor=descriptor,
         kind=kind,
         named_by=_named_by(listed, descriptor),
+        columns=_columns_of(listed, descriptor) if kind == "table" else None,
         fields=[
             DraftField(
                 pointer=pointer,

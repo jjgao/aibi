@@ -44,8 +44,9 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   // it sends (D480).
   session_descriptors: ["session_descriptors.dataset", "session_descriptors.draft", "session_descriptors.next"],
   // What names a descriptor is listed where a removal would be offered, to a page that holds the session (D487): this one
-  // holds none, and `seen.spec.ts` holds the marks of that list.
+  // holds none, and `seen.spec.ts` holds the marks of that list. So are the columns of a table, which its key is chosen from (D489).
   session_descriptor: [
+    "session_descriptor.columns[].name",
     "session_descriptor.dataset",
     "session_descriptor.descriptor",
     "session_descriptor.draft",

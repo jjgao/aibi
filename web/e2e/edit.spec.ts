@@ -6,7 +6,8 @@
  * or not sent; that the way the notice tells then shows what became of it; and that the queue, and what the draft changes,
  * lead to the descriptor as the draft holds it. And the same of a relationship and a coverage confirmed whole (D486), on a
  * dataset whose relationship the server inferred. And a relationship, a coverage and a derived column removed (D487), under a
- * smallest count too, where what the page says may be shown is asked of the public tool before and after.
+ * smallest count too, where what the page says may be shown is asked of the public tool before and after; and so a table's key,
+ * chosen from its columns (D489).
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -31,7 +32,7 @@ const DEFINITION = "One thing a row.";
 
 const TOLD = {
   confirmed: "The draft holds what you confirmed as stated by you now. What is published does not change before the session is published.",
-  written: "The draft holds the text you typed now, as stated by you. What is published does not change before the session is published.",
+  written: "The draft holds what you gave it, as stated by you. What is published does not change before the session is published.",
   removed: "The draft no longer holds the field. What is published does not change before the session is published.",
   gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
   unknown: "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over:",
@@ -462,7 +463,7 @@ test.describe("a relationship and a coverage (D486)", () => {
     await button(page, "Change the definition…").press("Enter");
     await page.getByRole("textbox", { name: /^The new text/u }).fill(WRITTEN);
     await button(page, "Show what this would change…").press("Enter");
-    await button(page, "Write this text into the draft").press("Enter");
+    await button(page, "Write this into the draft").press("Enter");
     await expect(page.locator(".fate").last().getByRole("status")).toHaveText(TOLD.written);
     expect((await held(request, origin, REL))["/definition"]?.value).toBe(WRITTEN);
     await button(page, "Back to the descriptor").click();
@@ -562,7 +563,7 @@ test.describe("a relationship and a coverage (D486)", () => {
   });
 });
 
-test.describe("the removal of a whole descriptor (D487)", () => {
+test.describe("the removal of a whole descriptor (D487), and a table's key (D489)", () => {
   const REL = "rel:harvests.tree_id";
   const COV = "cov:harvests.tree_id";
   const TALL = "trees.tall";
@@ -740,6 +741,89 @@ test.describe("the removal of a whole descriptor (D487)", () => {
       await button(page, "Forget the token").click();
       await expect(status(page)).toHaveText(SHELL.forgotten);
     }
+    watcher.clean();
+  });
+
+  test("a table's key, by the keyboard, under a smallest count (D489): one that two rows have is refused and the choice stands; another of two columns, in the order they are pressed, uncovers a column, which stands by name above the button; then none; what the draft holds and the public tool answers after each", async ({ page, context, origin, watcher, request }) => {
+    const recorded = record(context);
+    const at = "/operator/datasets/beds/session";
+    expectOperator(watcher, origin, [[`${at}/change`, 422]], paths("beds"));
+    await opened(request, origin, "beds", [
+      { op: "set", descriptor: "dataset", pointer: "/fields/disclosure", value: { min_cell_count: 2 } },
+      { op: "set", descriptor: "picks.bed_id", pointer: "/fields/datatype", value: "category" },
+      { op: "set", descriptor: "picks", pointer: "/fields/primary_key", value: ["bed_id", "kind"] },
+    ]);
+    const said = async (): Promise<string> => {
+      const document = { aibi: "1", dataset: "beds@draft", unit: "picks", cohorts: { every: { all: [] } }, views: [{ analysis: "summary.distribution", cohorts: ["every"], params: { columns: [{ column: "picks.bed_id" }] } }] };
+      const body = (await (await request.post(`${origin}/api/tools/run_analysis`, { data: { document } })).json()) as { refusals?: { code: string }[] };
+      return body.refusals?.map(({ code }) => code).join(", ") ?? "answered";
+    };
+    const key = async (): Promise<unknown> => {
+      const { session } = await sessionsOf("beds").stateOf(request, origin);
+      const answer = await api(request, "GET", `${origin}${at}/descriptors/picks?draft=${session?.draft ?? ""}`, { headers: headers() });
+      return ((await answer.json()) as { fields: { pointer: string; held?: { value: unknown } }[] }).fields.find(({ pointer }) => pointer === "/fields/primary_key")?.held?.value;
+    };
+    const form = page.locator('section[aria-label="a key that you choose for the draft"]');
+    const chosen = form.getByRole("status").getByRole("listitem");
+    const asked = page.getByRole("group", { name: /^Change .*\?$/u });
+    const write = button(page, "Write this into the draft");
+    const told = page.locator(".fate").last();
+    expect([await said(), await key()]).toEqual(["WITHHELD_UNDER_K", ["bed_id", "kind"]]);
+    await begun(page, origin, "beds", "picks");
+    await button(page, "Choose its key…").press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "Choose the key of picks in the draft of the dataset beds" })).toBeFocused();
+    await expect(form.getByRole("button", { name: /^Add /u })).toHaveText([/bed_id/u, /kind/u, /weight/u]);
+    await button(page, "Add weight").press("Enter");
+    await button(page, "Show what this would change…").press("Enter");
+    await write.press("Enter");
+    await expect(told.getByRole("status")).toContainText("The server refused this change, so it was not made and the draft is as it was.");
+    await expect(told).toContainText("KEY_NOT_UNIQUE");
+    expect(await key()).toEqual(["bed_id", "kind"]);
+    await expect(chosen).toHaveText(["weight"]);
+
+    await button(page, "Add kind").press("Enter");
+    await expect(chosen).toHaveText(["weight", "kind"]);
+    await button(page, "Show what this would change…").press("Enter");
+    await expect(write).toBeVisible();
+    const words = (await asked.innerText()).replace(/\s+/gu, " ");
+    const places = ["because they may tell records apart, and not after. They may be shown: Column: picks.bed_id", "it is given this key, its columns in this order, in place of any that it has now: Value: a list: \"weight\" \"kind\"", "An erasure finds a row by the key", "The rows are read only when this is sent."].map((part) => words.indexOf(part));
+    expect(places, words.slice(0, 2_000)).toEqual([...places].sort((a, b) => a - b));
+    expect(places[0]).toBeGreaterThan(-1);
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    await page.setViewportSize({ width: 320, height: wide.height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.setViewportSize(wide);
+    expect(await said()).toBe("WITHHELD_UNDER_K");
+    await write.press("Enter");
+    await expect(told.getByRole("status")).toHaveText(TOLD.written);
+    expect([await said(), await key()]).toEqual(["answered", ["weight", "kind"]]);
+
+    await button(page, "Back to the descriptor").press("Enter");
+    await button(page, "Choose its key…").press("Enter");
+    await button(page, "Show what it would change to say that the table has no key…").press("Enter");
+    await expect(asked).toContainText("it is said to have no key, in place of any that it has now");
+    await write.press("Enter");
+    await expect(told.getByRole("status")).toHaveText(TOLD.written);
+    expect([await said(), await key()]).toEqual(["INVALID_UNIT", null]);
+    const changes = (await recorded.all()).filter((found) => found.url === `${origin}${at}/change`).map((found) => (JSON.parse(found.body ?? "null") as { edits: unknown }).edits);
+    expect(changes).toEqual([["weight"], ["weight", "kind"], null].map((value) => [{ op: "set", descriptor: "picks", pointer: "/fields/primary_key", value }]));
+    watcher.clean();
+  });
+
+  test("a table that a relationship leads to cannot be said to have no key: the server says so before there is a button, and the draft is as it was (D489)", async ({ page, origin, watcher, request }) => {
+    expectOperator(watcher, origin, [["/operator/datasets/orchard/session/preview", 422]], paths("orchard"));
+    await opened(request, origin, "orchard", [COVERAGE]);
+    const before = await sessionsOf("orchard").stateOf(request, origin);
+    await begun(page, origin, "orchard", "trees");
+    await button(page, "Choose its key…").click();
+    await button(page, "Show what it would change to say that the table has no key…").click();
+    await expect(page.locator("main")).toContainText(REL);
+    await expect(button(page, "Write this into the draft")).toHaveCount(0);
+    // The page points to the choice, and to nothing that drops it.
+    const under = page.locator('section[aria-label="what the key would change"]');
+    await expect(under).toContainText("What you gave still stands: go back to it above, change it, and ask again.");
+    await expect(under.getByRole("button")).toHaveText(["Change what you chose"]);
+    expect((await sessionsOf("orchard").stateOf(request, origin)).session?.draft).toBe(before.session?.draft);
     watcher.clean();
   });
 

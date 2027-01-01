@@ -54,6 +54,9 @@ function said(item: Item): Said {
 
 export const all = (groups: readonly Group[]): Said[] => groups.map(({ role, items }) => [role, items.map(said)] as const);
 
+/** The fixed words that the groups of a role have, in order. */
+export const wordsOf = (groups: readonly Group[], of: Group["role"]): string[] => (JSON.stringify(all(groups.filter(({ role }) => role === of))).match(/"<[a-z-]+>"/gu) ?? []).map((word) => word.slice(2, -2));
+
 /** Every text and every number a tree of `said` holds, but the page's own words and the roles. */
 export function leavesSaid(groups: readonly Group[]): string[] {
   const found: string[] = [];

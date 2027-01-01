@@ -73,6 +73,7 @@ from aibi.core.schema.descriptors import (
 from aibi.core.schema.errors import Problems, problem
 from aibi.core.schema.ids import (
     MAX_COLUMNS,
+    ColumnId,
     ColumnRef,
     DatasetId,
     DerivationId,
@@ -1076,6 +1077,12 @@ class NamedBy(Output):
     """Whether there are more."""
 
 
+class TableColumn(Output):
+    """A column of a table, by its name within it, as a key names one."""
+
+    name: ColumnId
+
+
 class DraftDescriptorShown(Output):
     """One descriptor of an open session's draft, whole: every member, by pointer (D471). Its
     ``version`` is not among them: it follows from the rest (D243)."""
@@ -1089,6 +1096,9 @@ class DraftDescriptorShown(Output):
     """What has to change before ``remove_descriptor`` can take it out: none where the list is
     empty, unless the gate or a pack's validator refuses. Absent where no edit removes it: the
     dataset, a table and a source's column."""
+    columns: list[TableColumn] | None = None
+    """Of a table, each of its columns in the draft, in the order of their ids: what its key can be
+    made of. Absent for any other kind."""
     fields: list[DraftField]
 
 

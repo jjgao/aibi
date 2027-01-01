@@ -105,6 +105,47 @@ export function Leave({ onLeave, onStay }: { readonly onLeave: () => void; reado
   );
 }
 
+/** What shows a read and what became of it. */
+export type Reading = (store: Store<ReadOutcome<Preview>>, show: (preview: Preview) => ReactElement, onAgain: () => void) => ReactElement;
+
+/** What a form's edit would change, under the form, with the way back to it (`children`), gone while the edit is out. */
+export function Would({
+  of,
+  store,
+  read,
+  name,
+  onBack,
+  onAgain,
+  onSent,
+  children,
+}: {
+  readonly of: ServerText;
+  readonly store: Store<ReadOutcome<Preview>>;
+  readonly read: Reading;
+  readonly name: "what the typed text would change" | "what the key would change";
+  readonly onBack: () => void;
+  readonly onAgain: () => void;
+  readonly onSent: (made: boolean) => void;
+  readonly children: string;
+}): ReactElement {
+  const out = useSending(of);
+  return (
+    <section aria-label={name}>
+      <Heading level={3} taken>
+        {WORDS.show}
+      </Heading>
+      {out ? null : (
+        <p>
+          <button type="button" onClick={onBack}>
+            {children}
+          </button>
+        </p>
+      )}
+      {read(store, (preview) => <Edit preview={preview} onCancel={onBack} onSent={onSent} />, onAgain)}
+    </section>
+  );
+}
+
 /** The form, and under it what the text would change. `read` shows a read and what became of it; `onUnsent` is told whether
  * the form holds a text that is not known to be in the draft, as the fields change, and `onMade` that the draft has it. */
 export function TypedForm({
@@ -116,7 +157,7 @@ export function TypedForm({
 }: {
   readonly shown: ShownDescriptor;
   readonly typing: Typing;
-  readonly read: (store: Store<ReadOutcome<Preview>>, show: (preview: Preview) => ReactElement, onAgain: () => void) => ReactElement;
+  readonly read: Reading;
   readonly onUnsent: (unsent: boolean) => void;
   readonly onMade: () => void;
 }): ReactElement {
@@ -128,7 +169,6 @@ export function TypedForm({
   const [why, setWhy] = useState<Why | null>(null);
   const [tries, setTries] = useState(0);
   const held = useHeld(shown);
-  const out = useSending(shown.descriptor);
   const setting = typing.op === "set";
   const now = setting ? heldAt(shown, typing.pointer) : typing.field;
   const typed = (next: { readonly text: Typed; readonly evidence: Typed }): void => {
@@ -232,40 +272,29 @@ export function TypedForm({
         )}
       </fieldset>
       {asked === null ? null : (
-        <section key={keyOf(asked.by)} aria-label="what the typed text would change">
-          <Heading level={3} taken>
-            {WORDS.show}
-          </Heading>
-          {out ? null : (
-            <p>
-              <button type="button" onClick={back}>
-                {WORDS.back}
-              </button>
-            </p>
-          )}
-          {read(
-            asked.store,
-            (preview) => (
-              <Edit
-                preview={preview}
-                onCancel={back}
-                onSent={(made) => {
-                  setEnded(made ? "made" : "unmade");
-                  setWhy(null);
-                  setAsked(null);
-                  // Nobody pressed the button that comes back: the focus stays with the notice, or the question at leaving.
-                  setTries(0);
-                  if (made) {
-                    setText(UNTYPED);
-                    setEvidence(UNTYPED);
-                    onMade();
-                  }
-                }}
-              />
-            ),
-            ask,
-          )}
-        </section>
+        <Would
+          key={keyOf(asked.by)}
+          of={shown.descriptor}
+          store={asked.store}
+          read={read}
+          name="what the typed text would change"
+          onBack={back}
+          onAgain={ask}
+          onSent={(made) => {
+            setEnded(made ? "made" : "unmade");
+            setWhy(null);
+            setAsked(null);
+            // Nobody pressed the button that comes back: the focus stays with the notice, or the question at leaving.
+            setTries(0);
+            if (made) {
+              setText(UNTYPED);
+              setEvidence(UNTYPED);
+              onMade();
+            }
+          }}
+        >
+          {WORDS.back}
+        </Would>
       )}
     </Keeps>
   );

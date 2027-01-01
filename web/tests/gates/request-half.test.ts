@@ -118,6 +118,7 @@ export const PINNED: Readonly<Record<string, string>> = {
   acceptProposal: "(preview: JsonOut) => Promise<WriteOutcome>",
   previewEdit: "(op: \"confirm\" | \"remove\", shown: JsonOut, field: JsonOut, evidence: null | string) => Promise<Outcome>",
   previewWhole: '(op: "confirm" | "remove_descriptor", shown: JsonOut) => Promise<Outcome>',
+  previewKey: "(shown: JsonOut, columns: null | readonly JsonOut[]) => Promise<Outcome>",
   previewText: "(pointer: \"/definition\" | \"/label\", shown: JsonOut, text: string, evidence: null | string) => Promise<Outcome>",
   change: "(preview: JsonOut) => Promise<WriteOutcome>",
   importUploaded: "(uploaded: JsonOut) => Promise<ImportOutcome>",
@@ -221,13 +222,13 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(31);
+    expect(members).toBe(32);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's (D462, D465, D467, D480, D481, D483, D486): its eleven reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of, which are offered and which descriptors are confirmed whole, and the door to their closed words; and the
+    // The operator screens' seam's (D462, D465, D467, D480, D481, D483, D486, D489): its twelve reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of, which are offered and which descriptors are confirmed whole, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readWhole", "readText", "isStatement", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(88);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readWhole", "readText", "readKey", "isStatement", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(92);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",
       "createCurator(#0)",
@@ -257,6 +258,8 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.preview(#0)",
       "operator.previewEdit(#1)",
       "operator.previewEdit(#2)",
+      "operator.previewKey(#0)",
+      "operator.previewKey(#1)",
       "operator.previewText(#1)",
       "operator.previewWhole(#1)",
       "operator.publish(#0)",
@@ -284,6 +287,8 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "readDescriptors(#1)",
       "readEdit(#1)",
       "readEdit(#2)",
+      "readKey(#0)",
+      "readKey(#1)",
       "readPreview(#0)",
       "readQueue(#0)",
       "readQueueAt(#0)",
@@ -368,6 +373,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     ["an extra handle parameter on change", "  readonly change: (preview: JsonOut) => Promise<WriteOutcome>;", "  readonly change: (preview: JsonOut, handle?: string) => Promise<WriteOutcome>;"],
     ["an edit asked about with another kind of edit", '  readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;', '  readonly previewEdit: (op: "confirm" | "remove" | "set", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;'],
     ["a text asked about for a third field", "  readonly previewText: (pointer: \"/label\" | \"/definition\", ", '  readonly previewText: (pointer: "/label" | "/definition" | "/units", '],
+    ["a key asked about with names for its columns", "columns: readonly JsonOut[] | null) => Promise<Outcome>;", "columns: readonly string[] | null) => Promise<Outcome>;"],
     ["a text asked about with a decoded node for the text", "shown: JsonOut, text: string, evidence: string | null) => Promise<Outcome>;", "shown: JsonOut, text: string | JsonOut, evidence: string | null) => Promise<Outcome>;"],
     ["an evidence that can be a decoded node", "shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;", "shown: JsonOut, field: JsonOut, evidence: JsonOut) => Promise<Outcome>;"],
     ["an extra draft parameter on preview", "  readonly preview: (proposal: JsonOut) => Promise<Outcome>;", "  readonly preview: (proposal: JsonOut, draft?: string) => Promise<Outcome>;"],
@@ -1256,6 +1262,7 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
     };
     expect(provenance.DESCRIPTOR_FEEDS).toEqual({
       "Edit.descriptor": { operation: "session_descriptor", path: "", read: "descriptor" },
+      "Edit.value": { operation: "session_descriptor", path: "columns[]", read: "name" },
       "path:descriptor": [
         { operation: "session_descriptors", path: "descriptors[]", read: "descriptor" },
         ...["fields", "undeclared", "proposals"].map((list) => ({ operation: "queue", path: `${list}[]`, read: "descriptor" })),

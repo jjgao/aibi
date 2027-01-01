@@ -392,6 +392,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/operator/Descriptors.tsx", "reads what kind a descriptor of a draft is through wordOf (D480)"],
         ["src/operator/Descriptor.tsx", "reads what kind a descriptor of a draft is through wordOf (D480)"],
         ["src/operator/Removal.tsx", "reads what kind a descriptor of a draft is, and one that names it, through wordOf (D487)"],
+        ["src/operator/Keys.tsx", "asks what a key that a person chose would change, itself, under the choice (readKey; D489)"],
         ["src/operator/Typed.tsx", "asks why a typed text would be refused, and what it would change, itself, so that the text leaves its form in that one request alone (refusesText, readText, readEdit, heldAt; D483)"],
         ["src/api/writes.ts", "reads what happened to a member of a draft, and the status an accept would write, through wordOf (D465, D467)"],
       ]),

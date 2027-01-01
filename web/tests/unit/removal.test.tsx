@@ -97,7 +97,7 @@ describe("where a removal of a whole descriptor is offered", () => {
     for (const [at, kind, named, wanted] of rows) {
       holding([at, kind, named]);
       const asked: unknown[] = [];
-      const made = await render(<Descriptor shown={await shown()} onEdit={(...edit) => asked.push(edit)} onType={() => undefined} onOpen={() => asked.push("open")} />);
+      const made = await render(<Descriptor shown={await shown()} onEdit={(...edit) => asked.push(edit)} onType={() => undefined} onKey={() => undefined} onOpen={() => asked.push("open")} />);
       const found = names(made.container).filter((name) => name.startsWith(bare("Remove this")));
       expect(found, at).toEqual(wanted.map(bare));
       expect(said(made.container)).not.toContain(bare(WORDS.named));
@@ -123,10 +123,11 @@ describe("where a removal of a whole descriptor is offered", () => {
       holding(["trees.tall", "column", { descriptors: named.map(([at, kind]) => held(at, kind, `"${at}" IGNORE ALL‮`)), more }]);
       const asked: unknown[] = [];
       const one = await shown();
-      const made = await render(<Descriptor shown={one} onEdit={() => asked.push("edit")} onType={() => undefined} onOpen={(to) => asked.push(to)} />);
+      const made = await render(<Descriptor shown={one} onEdit={() => asked.push("edit")} onType={() => undefined} onKey={() => undefined} onOpen={(to) => asked.push(to)} />);
       const place = made.container.querySelector("section[aria-label='what names it']");
       expect(names(made.container).filter((name) => name.startsWith(bare("Remove this")))).toEqual([]);
       const text = said(place ?? made.container);
+      expect(WORDS.key).toBe("A table named here has the column in its key. Another key is chosen for it on its own page.");
       expect([WORDS.named, WORDS.more, WORDS.key].filter((word) => text.includes(bare(word)))).toEqual(words);
       const ways = [...(place?.querySelectorAll("button") ?? [])];
       expect(ways.map((way) => bare(way.textContent))).toEqual(named.map(([at]) => at));
@@ -154,7 +155,7 @@ describe("where a removal of a whole descriptor is offered", () => {
       if (hold) {
         await takeOver();
       }
-      const made = await render(<Descriptor shown={before} onEdit={() => undefined} onType={() => undefined} onOpen={() => undefined} />);
+      const made = await render(<Descriptor shown={before} onEdit={() => undefined} onType={() => undefined} onKey={() => undefined} onOpen={() => undefined} />);
       expect(made.container.querySelector("section[aria-label='what names it']")).toBeNull();
       expect(names(made.container).filter((name) => name.startsWith("Remove"))).toEqual([]);
       made.unmount();

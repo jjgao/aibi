@@ -1633,6 +1633,8 @@ export interface components {
          *     ``version`` is not among them: it follows from the rest (D243).
          */
         readonly DraftDescriptorShown: {
+            /** Columns */
+            readonly columns?: readonly components["schemas"]["TableColumn"][];
             /** Dataset */
             readonly dataset: string;
             /** Descriptor */
@@ -3615,6 +3617,14 @@ export interface components {
              * @constant
              */
             readonly unmapped?: "allow";
+        };
+        /**
+         * TableColumn
+         * @description A column of a table, by its name within it, as a key names one.
+         */
+        readonly TableColumn: {
+            /** Name */
+            readonly name: string;
         };
         /**
          * TableGraph
