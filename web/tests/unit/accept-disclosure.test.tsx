@@ -1,12 +1,12 @@
 /**
- * What an accept's, an edit's and a publish's confirmation say of what is hidden before and after it (D467, D479, D481, of D468's `disclosure`): the
+ * What the confirmations of an accept, an edit, a publish and a withdrawal say of what is hidden before and after it (D467, D479, D481, D490, of D468's `disclosure`): the
  * words of the part that `Sure.tsx` renders, held to an oracle over every combination of the six members, each
- * of the settings' moves and each list empty, on one side, on the other or on both (3,072), for each of the three.
+ * of the settings' moves and each list empty, on one side, on the other or on both (3,072), for each of the four.
  *
  * The oracle is written by hand from D468's row, member by member: which sentence is said of it, and which of what
  * may show more, what shows less and what stays it is of. The sentences are those of
  * `tests/fixtures/disclosure-words.json`, the command line's too, which `server/tests/core/catalog/test_disclosure_words.py`
- * holds word for word, each part as a claim that the server's answers before and after an accept, an edit or a publish bear out, as a phrase
+ * holds word for word, each part as a claim that the server's answers before and after an accept, an edit, a publish or a withdrawal bear out, as a phrase
  * that is allowed with its reason, or as the rest: a sentence changed on the page alone fails here, and one changed in
  * the file fails there. The oracle reads neither the page's tables of words nor the seam; it shares with them the
  * shape of the answer alone. Each combination's part is compared whole, so a sentence that stands where it is not
@@ -22,10 +22,10 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { type Prepared, prepareAccept, prepareEdit, preparePublish } from "../../src/api/writes";
+import { type Prepared, prepareAccept, prepareEdit, preparePublish, prepareWithdraw } from "../../src/api/writes";
 import { Sure } from "../../src/operator/Sure";
 import { reply, type Server, server } from "./operator-support";
-import { answers, type Answers, disclosureOf, editPreviewOf, listingOf, offered, previewOf, type Queue, readListing, readPart, readShown, readState, readTheEdit, readThePreview, readTheQueue, type Shown, type State, takeOver } from "./session-support";
+import { answers, type Answers, disclosureOf, editPreviewOf, listingOf, offered, previewOf, type Queue, readListing, readPart, readShown, readState, readTheEdit, readThePreview, readTheQueue, readTheWithdrawal, type Shown, type State, takeOver, withdrawalOf } from "./session-support";
 import { render } from "./render";
 
 const PART = 'section[aria-label="What is hidden, before and after"]';
@@ -53,7 +53,7 @@ afterAll(() => {
   page.end();
 });
 
-/** Each write that says it, prepared from an answer with this `disclosure`: a preview, or a listing of the draft's changes. */
+/** Each write that says it, prepared from an answer with this `disclosure`: a preview (a withdrawal's is of the latest release), or a listing of the draft's changes. */
 const PREPARED = {
   accept: async (disclosure: unknown): Promise<Prepared> => {
     given.preview = () => reply(200, JSON.stringify(previewOf({ disclosure })));
@@ -67,6 +67,7 @@ const PREPARED = {
     given.listing = () => reply(200, JSON.stringify(listingOf({ disclosure })));
     return offered(preparePublish(await readListing(state)));
   },
+  withdraw: async (disclosure: unknown): Promise<Prepared> => offered(prepareWithdraw(await readTheWithdrawal(given, withdrawalOf({ disclosure })))),
 } as const;
 type Write = keyof typeof PREPARED;
 
@@ -101,12 +102,13 @@ function held(name: string): string {
 }
 
 /** Of an accept and of an edit: a draft is served to who asks for it (§12.3), under the published release's count too (D275). Of a publish: the next
- * release is served to who names none. Releases keep what they serve (D468). */
-const SIDES = { accept: held("accept-sides"), edit: held("edit-sides"), publish: held("publish-sides") } as const;
-const SERVES = { accept: held("accept-serves"), edit: held("edit-serves"), publish: held("publish-serves") } as const;
+ * release is served to who names none. Releases keep what they serve (D468). Of a withdrawal: the release served next is, which
+ * the first sentence says, so that there is no other (D490). */
+const SIDES = { accept: held("accept-sides"), edit: held("edit-sides"), publish: held("publish-sides"), withdraw: held("withdraw-sides") } as const;
+const SERVES = { accept: held("accept-serves"), edit: held("edit-serves"), publish: held("publish-serves"), withdraw: null } as const;
 /** A first count, or the last one gone: of a draft the latest release's count can bind too, of a release the floor alone. */
-const FIRST = { accept: held("count-on"), edit: held("count-on"), publish: held("publish-count-on") } as const;
-const LAST = { accept: held("count-off"), edit: held("count-off"), publish: held("publish-count-off") } as const;
+const FIRST = { accept: held("count-on"), edit: held("count-on"), publish: held("publish-count-on"), withdraw: held("publish-count-on") } as const;
+const LAST = { accept: held("count-off"), edit: held("count-off"), publish: held("publish-count-off"), withdraw: held("publish-count-off") } as const;
 /** D468: where nothing is named and no setting moves, and never beside a name. */
 const NOTHING = held("hides-same");
 /** D468: no count is declared on either side, and the deployment's floor is in no answer. */
@@ -158,7 +160,7 @@ const sidesOf = (member: string): readonly Side[] => [
 const setting = (way: Way, sentence: string | null, name: string, before: string, after: string): Said => [way, [...(sentence === null ? [] : [sentence]), `${name} before: ${before}`, `${name} after: ${after}`]];
 const list = (way: Way, sentence: string, label: string, ids: readonly string[]): readonly Said[] => (ids.length === 0 ? [] : [[way, [sentence, ...ids.map((id) => `${label} ${id}`)]]]);
 
-describe.each(["accept", "edit", "publish"] as const)("what %s says of what is hidden before and after it", (write) => {
+describe.each(["accept", "edit", "publish", "withdraw"] as const)("what %s says of what is hidden before and after it", (write) => {
   it("over every combination of the members, `read_out` by a Latin square over the other lists and alone: each that moves or is named with its own words and both its sides, what may show more first, and that nothing is named only where nothing is", async () => {
     const met = new Set<string>();
     let combinations = 0;
@@ -187,7 +189,7 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
                   const moves = said.some(([way]) => way !== "stays");
                   quiet += moves ? 0 : 1;
                   const none = moves && before === null && after === null ? [NO_COUNT] : [];
-                  const expected = moves ? [SIDES[write], ...of("more"), ...of("less"), ...none, ...of("stays"), SERVES[write]] : [SIDES[write], NOTHING, ...of("stays")];
+                  const expected = moves ? [SIDES[write], ...of("more"), ...of("less"), ...none, ...of("stays"), ...(SERVES[write] === null ? [] : [SERVES[write]])] : [SIDES[write], NOTHING, ...of("stays")];
                   const found = await lines(write, { min_cell_count: { before, after }, allow_row_ids: { before: allowed, after: allowedAfter }, ...sides, counting });
                   expect(found, JSON.stringify([before, after, allowed, allowedAfter, sides, counting])).toEqual(expected);
                   found.forEach((line) => met.add(line));
@@ -198,12 +200,11 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
         }
       }
     }
-    // Every sentence of the file is one of the page's.
-    // Those of a withdrawal stand on its own confirmation (D490).
-    expect([...used].sort()).toEqual(Object.keys(HELD).filter((word) => !word.startsWith("withdraw")).sort());
+    // Every sentence of the file is one of the page's: the others of a withdrawal stand in its other parts (`withdraw.test.tsx`).
+    expect([...used].sort()).toEqual(Object.keys(HELD).filter((word) => word === "withdraw-sides" || !word.startsWith("withdraw")).sort());
     // Two counts that stay, two rules of row ids that stay, and nothing named: the rest names or moves something.
     expect([combinations, quiet]).toEqual([3216, 4]);
-    for (const sentence of [SIDES[write], SERVES[write], NOTHING, NO_COUNT, COUNTING, ...countsOf(write).flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ more, less }) => [more[1], less[1]])]) {
+    for (const sentence of [SIDES[write], ...(SERVES[write] === null ? [] : [SERVES[write]]), NOTHING, NO_COUNT, COUNTING, ...countsOf(write).flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ more, less }) => [more[1], less[1]])]) {
       expect(met.has(sentence), sentence).toBe(true);
     }
   }, 180_000);

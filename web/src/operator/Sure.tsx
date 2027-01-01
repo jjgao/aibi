@@ -40,6 +40,9 @@ export const TITLES = {
   others: "The other proposals accepted in this session",
   names: "What the request names",
   file: "The file",
+  withdrawn: "The release that is withdrawn",
+  served: "What readers who name no release are served",
+  otherwise: "What else is served otherwise afterwards",
   consequence: "What this does",
 } as const satisfies Readonly<Record<Group["role"], string>>;
 
@@ -89,6 +92,10 @@ export const LABELS = {
   "release-name": "Name of the dataset:",
   report: "The import report's notes:",
   other: "Anything else of the release:",
+  gone: "Label:",
+  "served-now": "Now:",
+  "served-next": "Afterwards:",
+  "releases-state": "The dataset's releases, each published or withdrawn, as the request names them:",
   entry: "",
   "base-value": "In the release:",
   "base-status": "In the release, its status:",
@@ -192,7 +199,7 @@ export const SAID = {
   "marks-accepted": "The proposals accepted in it, all of them listed above, are marked accepted. None of them can be opened again.",
   "marks-none": "No proposal is marked accepted.",
   "not-undone":
-    "This cannot be undone. The release can be withdrawn afterwards, from the command line (aibi withdraw) and not from this page: readers who name no release are then served the latest one that is still published. What was read before a withdrawal stays read.",
+    "This cannot be undone. The release can be withdrawn afterwards, from the dataset's own page here or from the command line (aibi withdraw): readers who name no release are then served the latest one that is still published. What was read before a withdrawal stays read.",
   "others-stale":
     "Every other open proposal stays open. It is then listed as not made against the latest published release, unless it was made against the same contents or its proposer makes it again. One that changes a field of a descriptor which this draft removes, or removes that descriptor, can then only be rejected, unless the descriptor is put back first; one that proposes the whole descriptor can still be accepted, and would put it back.",
   "proposers-run": "The packs' proposers run once it is published, before the server answers, and may add proposals to the queue.",
@@ -285,6 +292,17 @@ export const SAID = {
   "import-stays-out": "A re-import does not put it back, whatever its source gives, unless an operator gives its removal up. It may ask about that, and publishes nothing until it is answered.",
   "import-brings": "The last import did not give it, so nothing keeps it out later: a re-import whose source gives it can put it in, published at once and confirmed by nobody.",
   "no-way-back": "Otherwise this page cannot write it anew. The command line can, from a file that says all of it. A discard of the session undoes the removal, and every other change in its draft too.",
+  "withdraw-sides": "Before is this release, the latest published one. After is the one served next, which readers who name no release are then served.",
+  "withdraw-tables-on": "These tables are served again:",
+  "withdraw-tables-off": "These tables are served no longer:",
+  "withdraw-tables-otherwise": "The rows of these tables are stored otherwise; the release served next may have rows, columns or values that this one has not:",
+  "withdraw-words": "Something else that is said of these differs: a label, a definition, a description, terms of use, a setting named above, or who stated a thing and whether it is confirmed. Readers are then served what the release served next says, also where that was corrected or taken out since:",
+  withdraws: "Every label of this release is withdrawn. Whoever names it then is refused, and its data is deleted, but for what another published release has too.",
+  "withdraw-final": "This cannot be undone, and this release is never published again: a re-import that would give the same one is refused. What was read before stays read.",
+  "withdraw-next": "The next session starts from the release served next, and a re-import carries over what that one says.",
+  "withdraw-none": "No release is left. An import under this id starts anew, without the curation and the settings of the releases before, from the command line alone (aibi import --after-withdrawal).",
+  "withdraw-others": "The other published releases keep their data and their settings. Where a table is withheld, a later one may list fewer notes of its import.",
+  "withdraw-erases-none": "This erases nobody: uploads, proposals and the log stay. If somebody is to be erased, do not withdraw first: an erasure (aibi erase) finds their rows, and what else names them, in the releases that are published, and withdraws those that hold them. Of a release withdrawn before, only the key that is given can be looked for (aibi erase --redact-only).",
   "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;
 
@@ -300,6 +318,7 @@ export const ACTIONS = {
   publish: { send: "Publish this draft as a release", out: "The publish is being sent. What becomes of it is told at the top of these screens." },
   take_over: { send: "Take over this session", out: "The take-over is being sent. What becomes of it is told at the top of these screens." },
   discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
+  withdraw: { send: "Withdraw this release", out: "The withdrawal is being sent. What becomes of it is told at the top of these screens." },
   reject: { send: "Reject this proposal", out: "The rejection is being sent. What becomes of it is told at the top of these screens." },
 } as const satisfies Readonly<Record<Prepared["operation"], { readonly send: string; readonly out: string }>>;
 
@@ -352,6 +371,12 @@ export const UNSENT = {
     locked: LOCKED,
     refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
   },
+  withdraw: {
+    busy: BUSY,
+    spent: "Not sent: the withdrawal was sent from this reading already. Read the dataset again; if the release is still published, it can be withdrawn from there.",
+    locked: LOCKED,
+    refused: "Not sent: the release is not one this page can send back, or a write to the dataset has ended since this was asked for. Read the dataset again, and withdraw the release from there.",
+  },
   take_over: {
     busy: BUSY,
     spent: "Not sent: a take-over was sent from this reading of the dataset already. Read the dataset again; if this session is still open and this page does not hold it, it can be taken over from there.",
@@ -397,6 +422,9 @@ function boxOf(role: Item["role"]): "value" | "evidence" | "text" {
   }
 }
 
+/** The numbers that are a release's label, written as one is named. */
+const AT: readonly Item["role"][] = ["label", "latest", "gone", "served-now", "served-next"];
+
 /** What an item shows. */
 function Shown({ item }: { readonly item: Item }): ReactElement {
   switch (item.kind) {
@@ -405,7 +433,7 @@ function Shown({ item }: { readonly item: Item }): ReactElement {
       return <Whole value={item.shown} box={box} apart={box === "evidence"} />;
     }
     case "number":
-      return item.role === "label" || item.role === "latest" ? (
+      return AT.includes(item.role) ? (
         <>
           @<Num value={item.shown} />
         </>

@@ -2,11 +2,13 @@
  * The datasets and their releases (D462, R96), over the states the server can send (`DatasetState`,
  * `core/schema/operator.py`), enumerated here: releases none, published, withdrawn, both; the latest
  * one or none; a session open or not. The list offers "Open" and the dataset's id alone; a dataset's own state offers its
- * queue where a release is published, and its queue as of each published release.
+ * queue where a release is published, and its queue as of each published release, and what withdrawing each would change
+ * (D490), but while a session is open.
  *
  * Mutants: a withdrawn-only dataset left out, or offered a queue; a status swapped, or an unknown one
  * read as published; the latest release taken from the list and not from `latest`; the session, or who
- * opened it, dropped; a queue offered in the list; an id the grammar refuses offered "Open"; the wrong
+ * opened it, dropped; a queue or a withdrawal offered in the list; a withdrawal offered while a session is open, or of a
+ * withdrawn release; an id the grammar refuses offered "Open"; the wrong
  * release handed on; the latest release or the session inside the paged part.
  */
 import { describe, expect, it } from "vitest";
@@ -37,7 +39,7 @@ const actsWords = (state: State): string => (state.session === null ? (state.lat
 const releaseWords = (state: State, offers: boolean): string =>
   state.labels.length === 0
     ? "No release."
-    : state.labels.toReversed().map((one) => `@${String(one.label)} ${one.status} · manifest ${one.manifest}${offers && one.status === "published" ? `Queue as of release @${String(one.label)}` : ""}`).join("");
+    : state.labels.toReversed().map((one) => `@${String(one.label)} ${one.status} · manifest ${one.manifest}${offers && one.status === "published" ? `Queue as of release @${String(one.label)}${state.session === null ? `Withdraw release @${String(one.label)}…` : ""}` : ""}`).join("");
 
 describe("the datasets", () => {
   it("R96: every dataset is shown with its releases, the latest published one or that there is none, and its open session, as data", async () => {
@@ -64,9 +66,10 @@ describe("the datasets", () => {
     page.unmount();
   });
 
-  it("a dataset's own state offers its queue where a release is published, and its queue as of each published one, handing on that release", async () => {
+  it("a dataset's own state offers its queue where a release is published, and its queue as of each published one and, with no session open, what withdrawing it would change, handing on that release", async () => {
     for (const state of STATES) {
       const queues: (ReleaseLabel | "latest")[] = [];
+      const withdrawn: ReleaseLabel[] = [];
       const changes: OpenSession[] = [];
       const holds: OpenSession[] = [];
       const boxedState = boxed("dataset_state", JSON.stringify(state));
@@ -78,6 +81,9 @@ describe("the datasets", () => {
           }}
           onQueueAt={(label) => {
             queues.push(label);
+          }}
+          onWithdraw={(label) => {
+            withdrawn.push(label);
           }}
           onChanges={(session) => {
             changes.push(session);
@@ -100,6 +106,11 @@ describe("the datasets", () => {
       published.forEach((label, index) => {
         expect(queues[index + 1]).toBe(label);
       });
+      const offered = state.session === null ? published : [];
+      expect(withdrawn).toHaveLength(offered.length);
+      offered.forEach((label, index) => {
+        expect(withdrawn[index]).toBe(label);
+      });
       // What the open session's draft changes is asked of the state's own session (D465).
       expect(changes).toEqual(boxedState.session === null ? [] : [boxedState.session]);
       expect(changes[0] ?? null).toBe(boxedState.session);
@@ -113,9 +124,9 @@ describe("the datasets", () => {
   it("shows a status it does not know as data, and offers nothing for it", async () => {
     const state = boxed("dataset_state", JSON.stringify(STATES[4]));
     for (const status of ["Published", "published ", "retired", ""]) {
-      const page = await render(<Dataset state={{ ...state, labels: state.labels.map((label) => ({ ...label, status: boxText(status) })) }} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
+      const page = await render(<Dataset state={{ ...state, labels: state.labels.map((label) => ({ ...label, status: boxText(status) })) }} onQueue={() => undefined} onQueueAt={() => undefined} onWithdraw={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
       expect(said(page.container)).toContain(bare(`@1 status not known to this page: ${status} · manifest ${manifest(1)}`));
-      expect([...page.container.querySelectorAll("button")].filter((button) => button.textContent.startsWith("Queue"))).toHaveLength(0);
+      expect([...page.container.querySelectorAll("button")].filter((button) => /^(Queue|Withdraw)/u.test(button.textContent))).toHaveLength(0);
       page.unmount();
     }
   });
@@ -131,7 +142,7 @@ describe("the datasets", () => {
   it("shows 100 datasets and 100 releases a step, the newest first, a dataset's latest release and session always", async () => {
     const labels = Array.from({ length: 150 }, (_, index) => release(index + 1, index === 149 ? "published" : "withdrawn"));
     const many = { dataset: "many", latest: 150, labels, session: SESSION };
-    const page = await render(<Dataset state={boxed("dataset_state", JSON.stringify(many))} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
+    const page = await render(<Dataset state={boxed("dataset_state", JSON.stringify(many))} onQueue={() => undefined} onQueueAt={() => undefined} onWithdraw={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
     expect(page.container.querySelectorAll(".release")).toHaveLength(100);
     // A notice has a person look for a release's manifest in this list: the latest one's is on its first step (D479).
     expect(said(page.container.querySelector(".release") ?? page.container)).toContain(bare(`@150 published · manifest ${labels[149]?.manifest ?? "none"}`));

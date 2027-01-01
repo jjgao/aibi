@@ -13,7 +13,7 @@ import type { components } from "../../src/api/generated/openapi";
 import * as routes from "../../src/api/generated/routes";
 import type { JsonOut } from "../../src/api/json";
 import { route } from "../../src/api/route";
-import { CONFIRM, editedJson, editOf, EDITS, hold, holds, stateOf } from "./holds";
+import { CONFIRM, editedJson, editOf, EDITS, hold, holds, RELEASES, stateOf, withdrawalOf, withdrawnJson } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const OTHER_TOKEN = `aibi_${"0therT".repeat(7)}W`;
@@ -341,7 +341,7 @@ describe("what each operation sends, and where", () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/d/session/change"] = () => json(200, editedJson("d", DRAFT_2));
     routesTo["POST /operator/datasets/d/session/publish"] = () => json(200, published(DRAFT_2));
-    routesTo["POST /operator/datasets/d/withdraw"] = () => json(200, { dataset: "d", labels: [] });
+    routesTo["POST /operator/datasets/d/withdraw"] = () => json(200, withdrawnJson("d", MANIFEST));
     await client.datasets();
     await client.dataset("d");
     await client.queue("d");
@@ -351,7 +351,7 @@ describe("what each operation sends, and where", () => {
     const listed = await listing(client, DRAFT_2);
     sent.splice(read);
     expect((await client.publish(listed)).kind).toBe("done");
-    await client.withdraw("d", MANIFEST);
+    await client.withdraw(await withdrawalOf(client, "d", MANIFEST));
     await client.open(await stateOf(client, "e", MANIFEST));
     const shown = sent.map((request) => [request.method, request.url, request.body]);
     expect(shown).toEqual([
@@ -361,7 +361,7 @@ describe("what each operation sends, and where", () => {
       ["GET", "/operator/datasets/d/queue", null],
       ["POST", "/operator/datasets/d/session/change", `{"handle":"${HANDLE}","expected":"${DRAFT}","state":"${EDITS}","edits_content":"${EDITS}","edits":[${JSON.stringify(CONFIRM)}]}`],
       ["POST", "/operator/datasets/d/session/publish", `{"handle":"${HANDLE}","expected":"${DRAFT_2}","state":"${STATE_OF}"}`],
-      ["POST", "/operator/datasets/d/withdraw", `{"release":"${MANIFEST}"}`],
+      ["POST", "/operator/datasets/d/withdraw", `{"release":"${MANIFEST}","state":"${RELEASES}"}`],
       ["POST", "/operator/datasets/e/session/open", `{"release":"${MANIFEST}"}`],
     ]);
     for (const request of sent.slice(1)) {
@@ -409,7 +409,6 @@ describe("what each operation sends, and where", () => {
     for (const outcome of [
       await client.dataset(dataset),
       await client.queue(dataset),
-      await client.withdraw(dataset, MANIFEST),
     ]) {
       expect(outcome).toEqual({ kind: "invalid", what: "dataset" });
     }
@@ -417,14 +416,34 @@ describe("what each operation sends, and where", () => {
   });
 
   it.each([["a label", "2"], ["upper-case hex", `sha256:${"C".repeat(64)}`], ["63 digits", MANIFEST.slice(0, -1)], ["empty", ""], ["a number", 2 as never]])(
-    "withdraws by a manifest alone, refusing %s unsent",
-    async (_case, manifest) => {
+    "asks about a withdrawal and sends one by digests alone, refusing %s unsent",
+    async (_case, found) => {
       const { client } = await unlocked();
+      const state = (await stateOf(client, "d", found)) as { readonly labels: readonly JsonOut[] };
+      const preview = await withdrawalOf(client, "d", MANIFEST, { state: found });
       sent = [];
-      expect(await client.withdraw("d", manifest)).toEqual({ kind: "invalid", what: "manifest" });
+      expect(await client.withdrawal(state.labels[0] ?? null)).toEqual({ kind: "invalid", what: "member" });
+      expect(await client.withdraw(preview)).toEqual({ kind: "unsent", why: "member" });
       expect(sent).toEqual([]);
     },
   );
+
+  it("takes an answer about a withdrawal only of the release it asked about, and asks one such question at a time", async () => {
+    const { client } = await unlocked();
+    const state = (await stateOf(client, "d", MANIFEST)) as { readonly labels: readonly JsonOut[] };
+    const label = state.labels[0] ?? null;
+    const at = `GET /operator/datasets/d/withdrawal?release=${encodeURIComponent(MANIFEST)}`;
+    sent = [];
+    for (const [over, kind] of [[{}, "answer"], [{ dataset: "e" }, "unknown"], [{ manifest: DRAFT }, "unknown"]] as const) {
+      routesTo[at] = () => json(200, { dataset: "d", manifest: MANIFEST, ...over });
+      expect((await client.withdrawal(label)).kind).toBe(kind);
+    }
+    const first = client.withdrawal(label);
+    expect(await client.withdrawal(label)).toEqual({ kind: "invalid", what: "busy" });
+    await first;
+    expect((await client.withdrawal(label)).kind).toBe("unknown");
+    expect(sent.map(({ method, url }) => `${method} ${url}`)).toEqual([at, at, at, at, at]);
+  });
 });
 
 describe("the secrets", () => {
@@ -661,7 +680,10 @@ describe("CSRF", () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     sent = [];
-    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
+    const [preview, other] = [await withdrawalOf(client, "d", MANIFEST), await withdrawalOf(client, "d", MANIFEST)];
+    expect(await client.withdraw(preview)).toEqual({ kind: "unknown" });
+    // Once from one answer, and from none that was asked for before it ended, whatever became of it (D490).
+    expect([await client.withdraw(preview), await client.withdraw(other)]).toEqual([{ kind: "unsent", why: "spent" }, { kind: "unsent", why: "behind" }]);
     expect(sent.map((request) => request.url)).toEqual(["/operator/datasets/d/withdraw", "/operator/csrf", "/operator/datasets/d/withdraw"]);
     expect(await holds(client, "d")).toBe(true);
     routesTo["GET /operator/datasets"] = () => json(403, refusal("CSRF_REQUIRED"));
@@ -691,7 +713,7 @@ describe("CSRF", () => {
     routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = () => json(401, refusal("TOKEN_REQUIRED"));
     sent = [];
-    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toEqual({ kind: "unknown" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(sent.length).toBe(2);
     expect(await holds(client, "d")).toBe(false);
@@ -705,7 +727,7 @@ describe("CSRF", () => {
       return json(200, { csrf: CSRF_2 });
     };
     sent = [];
-    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "stale" });
+    expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toEqual({ kind: "unknown" });
     expect(sent.length).toBe(2);
   });
 
@@ -824,10 +846,14 @@ describe("statuses and limits", () => {
       routesTo["POST /operator/datasets/d/withdraw"] = () => reply(status);
       sent = [];
       const locks = status === 401;
-      expect(await client.withdraw("d", MANIFEST), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
+      expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST)), String(status)).toEqual(locks ? { kind: "not-made", why: "token" } : { kind: "unknown" });
       expect(client.view().locked).toBe(locks);
       expect(await holds(client, "d")).toBe(!locks);
       expect(sent.length).toBe(1);
+      // A read is told why.
+      const { client: reader } = await unlocked();
+      routesTo["GET /operator/datasets"] = () => reply(status);
+      expect(await reader.datasets(), String(status)).toEqual(locks ? { kind: "locked", reason: "token" } : { kind: "unknown", reason });
     }
   });
 
@@ -836,7 +862,7 @@ describe("statuses and limits", () => {
     const { client } = await withSession();
     routesTo["POST /operator/datasets/d/withdraw"] = () => json(403, refusal("CSRF_REQUIRED"));
     routesTo["GET /operator/csrf"] = html;
-    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toEqual({ kind: "unknown" });
     expect(client.view()).toEqual({ locked: true, reason: "token" });
     expect(await holds(client, "d")).toBe(false);
     expect(await client.unlock(TOKEN, "Ada")).toEqual({ kind: "locked", reason: "token" });
@@ -876,7 +902,7 @@ describe("statuses and limits", () => {
       asked += 1;
       return asked === 1 ? json(403, refusal("CSRF_REQUIRED")) : new Response("<html>", { status: 401, headers: { "Content-Type": "text/html" } });
     };
-    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "repeated" });
+    expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toEqual({ kind: "unknown" });
     expect(asked).toBe(2);
     expect(client.view()).toEqual({ locked: true, reason: "token" });
   });
@@ -892,7 +918,7 @@ describe("statuses and limits", () => {
       });
       return answer;
     };
-    expect(await client.withdraw("d", MANIFEST)).toEqual({ kind: "unknown", reason: "failed" });
+    expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toEqual({ kind: "unknown" });
     expect(client.view().locked).toBe(false);
   });
 
@@ -959,6 +985,7 @@ describe("unknown outcomes are never sent again", () => {
     const node = await listing(client);
     const change = await edited(client);
     const state = await stateOf(client, "e", MANIFEST);
+    const withdrawal = await withdrawalOf(client, "d", MANIFEST);
     handler = (request) => (request.url === "/operator/csrf" ? json(200, { csrf: CSRF }) : reply());
     sent = [];
     const run = {
@@ -967,10 +994,10 @@ describe("unknown outcomes are never sent again", () => {
       change: () => client.change(change),
       publish: () => client.publish(node),
       discard: () => client.discard(node),
-      withdraw: () => client.withdraw("d", MANIFEST),
+      withdraw: () => client.withdraw(withdrawal),
     }[operation];
     // Of a write a screen sent the client says that nothing is known, and gives no reason (`WriteOutcome`).
-    expect(await run()).toEqual(["discard", "publish", "open", "change"].includes(operation) ? { kind: "unknown" } : { kind: "unknown", reason });
+    expect(await run()).toEqual(operation === "datasets" ? { kind: "unknown", reason } : { kind: "unknown" });
     expect(sent.length).toBe(1);
     expect(client.view().locked).toBe(false);
     if (operation === "discard" || operation === "publish" || operation === "change") {
@@ -1395,7 +1422,7 @@ describe("an opening is held from its own answer alone, and nothing of that answ
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "publish", "queue", "queueAt", "recordedAs", "refuses", "refusesText", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "publish", "queue", "queueAt", "recordedAs", "refuses", "refusesText", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw", "withdrawal"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();

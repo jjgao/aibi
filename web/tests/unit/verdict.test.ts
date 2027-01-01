@@ -15,7 +15,8 @@
  * number: its base and its draft are both the release it was sent with. An accept is as a discard, but that its
  * done keeps the hold, at the draft it gives, whichever that is; it names the one proposal, and the edits. A publish
  * is as a discard, but that its done names the session and, as its manifest, the draft; its label is any number, and
- * what the packs' proposers did any that is in form, or not there.
+ * what the packs' proposers did any that is in form, or not there. A withdrawal is as a rejection: it names the manifest and
+ * its labels.
  *
  * Mutants: any 2xx taken as done; a 5xx's reason given with it; a member not compared, or compared as a number's value (`3.0` for `3`); a
  * 5xx with refusals taken as refused; a refusal unread taken as refused; a hold made of an answer that is not
@@ -61,7 +62,7 @@ const PREVIEW = JSON.stringify({
   accepted_again: [],
 });
 
-const OPERATIONS = ["take_over", "discard", "reject", "open", "accept", "publish"] as const;
+const OPERATIONS = ["take_over", "discard", "reject", "open", "accept", "publish", "withdraw"] as const;
 type Operation = (typeof OPERATIONS)[number];
 type Body = Readonly<Record<string, unknown>>;
 
@@ -73,7 +74,10 @@ const OWN: Readonly<Record<Operation, Body>> = {
   open: { dataset: "orchard", session: 8, base: digest("a"), draft: digest("a"), handle: HANDLE_2 },
   accept: { dataset: "orchard", draft: digest("f"), accepted: [41], edits_content: digest("e") },
   publish: { dataset: "orchard", session: 3, label: 5, manifest: digest("b"), proposers: { release: digest("b"), proposals: [], skipped: [] } },
+  withdraw: { dataset: "orchard", manifest: digest("a"), labels: [41] },
 };
+/** What withdrawing the last of the releases would change (D490), which a withdrawal is sent from. */
+const WITHDRAWAL = JSON.stringify({ ...OWN.withdraw, latest: { label: 41, manifest: digest("a") }, next: null, disclosure: null, tables: null, described: null, state: digest("c") });
 /** The members whose own answer may hold any value of their form. */
 const FREE: readonly string[] = ["open session", "accept draft", "publish label", "publish proposers"];
 
@@ -185,14 +189,15 @@ async function ready(client: Curator): Promise<Readonly<Record<Operation, JsonOu
   const queue = await body(client.queue("orchard"));
   const reject = (queue["proposals"] as JsonOut[])[0] ?? null;
   const accept: JsonOut = await body(client.preview(reject));
-  answer = (url) => (url.endsWith("/datasets/orchard") ? new Response(CLOSED, { status: 200, headers: { "Content-Type": "application/json" } }) : null);
-  const open: JsonOut = await body(client.dataset("orchard"));
+  answer = (url) => (url.endsWith("/datasets/orchard") || url.includes("/withdrawal?") ? new Response(url.endsWith("/datasets/orchard") ? CLOSED : WITHDRAWAL, { status: 200, headers: { "Content-Type": "application/json" } }) : null);
+  const open = await body(client.dataset("orchard"));
+  const withdraw: JsonOut = await body(client.withdrawal((open["labels"] as JsonOut[])[1] ?? null));
   answer = () => null;
-  return { take_over: session, discard: listing, publish: listing, reject, accept, open };
+  return { take_over: session, discard: listing, publish: listing, reject, accept, open, withdraw };
 }
 
 function send(client: Curator, operation: Operation, node: JsonOut): Promise<WriteOutcome | PublishOutcome> {
-  const by = { take_over: client.takeOver, discard: client.discard, publish: client.publish, reject: client.rejectProposal, open: client.open, accept: client.acceptProposal };
+  const by = { take_over: client.takeOver, discard: client.discard, publish: client.publish, reject: client.rejectProposal, open: client.open, accept: client.acceptProposal, withdraw: client.withdraw };
   return by[operation](node);
 }
 
@@ -201,9 +206,9 @@ describe("what an answer says of a write, and what is held after it", () => {
 
   it("the cases are the operations' answers, each with every member wrong in turn, and refusals", () => {
     expect(new Set(CASES.map(({ name }) => name)).size).toBe(CASES.length);
-    // Twenty-three members: each without it, and with other values; a dataset's name 3, a number 3, an outcome 3, a digest
+    // Twenty-six members: each without it, and with other values; a dataset's name 3, a number 3, an outcome 3, a digest
     // 6, a handle 5, a list 7, what the proposers did 4; then the lists above.
-    expect(CASES.length).toBe(23 + 3 * 6 + 3 * 5 + 3 + 6 * 7 + 5 * 2 + 7 + 4 + 6 * 4 + 9 + 1 + 2 + 4);
+    expect(CASES.length).toBe(26 + 3 * 7 + 3 * 5 + 3 + 6 * 8 + 5 * 2 + 7 * 2 + 4 + 7 * 4 + 9 + 1 + 2 + 4);
   });
 
   it.each(OPERATIONS)("%s: every status with every body", async (operation) => {
@@ -214,7 +219,7 @@ describe("what an answer says of a write, and what is held after it", () => {
       for (const { name, text, own, refused: codes } of CASES) {
         const what = `${operation} answered ${String(status)} ${name}`;
         const nodes = await ready(client);
-        answer = (url) => (url.endsWith("/take-over") || url.endsWith("/discard") || url.endsWith("/publish") || url.endsWith("/reject") || url.endsWith("/open") || url.endsWith("/change") ? new Response(status === 204 ? null : text, { status, headers: { "Content-Type": "application/json" } }) : null);
+        answer = (url) => (url.endsWith("/take-over") || url.endsWith("/discard") || url.endsWith("/publish") || url.endsWith("/reject") || url.endsWith("/open") || url.endsWith("/change") || url.endsWith("/withdraw") ? new Response(status === 204 ? null : text, { status, headers: { "Content-Type": "application/json" } }) : null);
         sent = [];
         const outcome = await send(client, operation, nodes[operation]);
         const held = await holds(client, "orchard");
@@ -230,7 +235,7 @@ describe("what an answer says of a write, and what is held after it", () => {
           refused += 1;
         }
         const lost = codes?.includes("CONFLICT") === true || codes?.includes("NO_SESSION") === true;
-        const keeps = { take_over: verdict !== "unknown", discard: verdict === "refused" && !lost, publish: verdict === "refused" && !lost, reject: true, open: verdict !== "unknown", accept: verdict === "done" || (verdict === "refused" && !lost) }[operation];
+        const keeps = { take_over: verdict !== "unknown", discard: verdict === "refused" && !lost, publish: verdict === "refused" && !lost, reject: true, withdraw: true, open: verdict !== "unknown", accept: verdict === "done" || (verdict === "refused" && !lost) }[operation];
         expect(held, what).toBe(keeps);
         if (outcome.kind === "done" && "released" in outcome) {
           // The answer's own, to the member: what the server did not say is not there.
@@ -244,7 +249,7 @@ describe("what an answer says of a write, and what is held after it", () => {
     // Its own; and a discard's spelt another way, an opening's and an accept's of another number or draft, a
     // publish's of another label, with other proposals and with nothing said of them, and an answer with a handle that has a
     // member more.
-    expect([done, refused]).toEqual([{ take_over: 2, discard: 2, reject: 1, open: 3, accept: 2, publish: 4 }[operation], 6 * 10]);
+    expect([done, refused]).toEqual([{ take_over: 2, discard: 2, reject: 1, open: 3, accept: 2, publish: 4, withdraw: 1 }[operation], 6 * 10]);
   }, 120_000);
 
   it("an accept's done leaves the hold at the draft it gives, and the next write names that one", async () => {

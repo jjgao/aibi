@@ -11,7 +11,7 @@
  *
  * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its queue,
  * its queue as of a release, what its open session's draft changes, a part of the list of what that draft holds,
- * one descriptor of it (D480), a form for a text that is typed for it (D483), or what accepting a proposal into it, or an edit of one field, would change (D467, D481; the release's, the session's, the
+ * one descriptor of it (D480), a form for a text that is typed for it (D483), or what accepting a proposal into it, an edit of one field, or the withdrawal of a release would change (D467, D481, D490; the release's, the session's, the
  * proposal's, the descriptor's or the field's own node, which the seam takes and nothing else). A descriptor's place is come to
  * from the list, a queue or the draft's changes, and leads back there, read anew. Its
  * heading names it before any answer comes, by the nodes the place was opened with: the dataset's id and the
@@ -45,7 +45,7 @@ import "./operator.css";
 import { Fragment, type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, type Kind, kindOf, Num, type ServerText } from "../api";
-import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, readWhole, type ReleaseLabel, type ShownDescriptor } from "../api/reads";
+import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, readWhole, readWithdrawal, type ReleaseLabel, type ShownDescriptor } from "../api/reads";
 import { type Loaded, loader, type Store } from "../catalogue/load";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
@@ -61,6 +61,7 @@ import { Heading } from "./Focus";
 import { KeyForm, KeyOf } from "./Keys";
 import { Queue, type Queued } from "./Queue";
 import { Leave, type Reading, TypedForm, TypedOf, type Typing } from "./Typed";
+import { Refused as NotWithdrawn, Withdraw } from "./Withdraw";
 
 /** The client's reasons for a read whose fate is unknown. */
 type Unknown = Extract<ReadOutcome<unknown>, { readonly kind: "unknown" }>["reason"];
@@ -88,7 +89,6 @@ export const UNSENT_WORDS = {
   token: "Not sent: the curator token is not in its form.",
   name: "Not sent: the operator's name is not one the server accepts.",
   dataset: "Not sent: the dataset's id is not in its form.",
-  manifest: "Not sent: the release's manifest is not in its form.",
   edits: "Not sent: the edits are not ones this page sends.",
   session: "Not sent: this page holds no curation session on the dataset, or holds it at another draft than the one shown. Open the dataset again.",
   busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
@@ -133,13 +133,15 @@ export const WORDS = {
   accept: "Accept proposal",
   acceptOf: "of",
   toQueue: "Back to the queue",
+  withdraw: "Withdraw release @",
+  withdrawOf: "of",
   toDataset: "This dataset",
   nothing: "nothing is read before you ask for it.",
   beside: "Read separately from this queue; it may have changed in between:",
 } as const;
 
 /** What the standing line calls each place's own read: fixed. */
-const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", holds: "What the draft holds", descriptor: "The descriptor", accept: "What accepting the proposal would change", edit: "What the edit would change", typed: "The form" } as const;
+const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", holds: "What the draft holds", descriptor: "The descriptor", accept: "What accepting the proposal would change", edit: "What the edit would change", withdraw: "What the withdrawal would change", typed: "The form" } as const;
 
 /** What the standing line says of a read, by what the read holds: fixed. */
 export const TOLD = {
@@ -363,7 +365,8 @@ type Place =
       readonly main: Store<ReadOutcome<ReadAnswer<"edits_preview">>>;
     }
   | { readonly at: "typed"; readonly dataset: DatasetId; readonly name: ServerText; readonly typing: Typing | "key"; readonly shown: ShownDescriptor; readonly back: () => Place }
-  | { readonly at: "accept"; readonly dataset: DatasetId; readonly name: ServerText; readonly proposal: OpenProposal; readonly main: Store<ReadOutcome<ReadAnswer<"accept_preview">>> };
+  | { readonly at: "accept"; readonly dataset: DatasetId; readonly name: ServerText; readonly proposal: OpenProposal; readonly main: Store<ReadOutcome<ReadAnswer<"accept_preview">>> }
+  | { readonly at: "withdraw"; readonly dataset: DatasetId; readonly name: ServerText; readonly release: ReleaseLabel; readonly main: Store<ReadOutcome<ReadAnswer<"withdraw_preview">>> };
 
 const toList = (): Place => ({ at: "list", main: loader(readDatasets) });
 const toDataset = (dataset: DatasetId, name: ServerText): Place => ({ at: "dataset", dataset, name, main: loader(() => readDataset(dataset)) });
@@ -399,6 +402,7 @@ const toEdit = (dataset: DatasetId, name: ServerText, session: OpenSession, edit
 });
 const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing | "key", shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
+const toWithdraw = (dataset: DatasetId, name: ServerText, release: ReleaseLabel): Place => ({ at: "withdraw", dataset, name, release, main: loader(() => readWithdrawal(release)) });
 
 /** The refusals that the same request gets for good: those that say that what it was asked of is gone, and whether it was asked
  * of a thing that does not change (`fixed`: a draft, by its digest), so that what the server cannot answer of it once
@@ -424,6 +428,7 @@ export const FINAL = {
   edit: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
   typed: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
   accept: { gone: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"], fixed: true },
+  withdraw: { gone: ["UNKNOWN_RELEASE", "RELEASE_WITHDRAWN"], fixed: false },
 } as const satisfies Readonly<Record<Place["at"], Final>>;
 
 /** The place, its reads made anew. */
@@ -447,6 +452,8 @@ function anew(place: Place): Place {
       return place;
     case "accept":
       return toAccept(place.dataset, place.name, place.proposal);
+    case "withdraw":
+      return toWithdraw(place.dataset, place.name, place.release);
   }
 }
 
@@ -588,6 +595,9 @@ export function Curation(): ReactElement {
                 onQueueAt={(release) => {
                   go(toQueue(place.dataset, place.name, release));
                 }}
+                onWithdraw={(release) => {
+                  go(toWithdraw(place.dataset, place.name, release));
+                }}
                 onChanges={(session) => {
                   go(toDraft(place.dataset, place.name, session));
                 }}
@@ -597,6 +607,41 @@ export function Curation(): ReactElement {
               />
             )}
             onAgain={again}
+          />
+        </section>
+      ) : place.at === "withdraw" ? (
+        <section className="curation" aria-label="what a withdrawal would change">
+          <div className="head">
+            <p>
+              {all}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              >
+                {WORDS.toDataset}
+              </button>
+            </p>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
+              {WORDS.withdraw}
+              <Num value={place.release.label} /> {WORDS.withdrawOf} <Lined value={place.name} whole />
+            </Heading>
+          </div>
+          <Read
+            key={keyOf(main)}
+            store={place.main}
+            show={(preview) => (
+              <Withdraw
+                preview={preview}
+                onCancel={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              />
+            )}
+            onAgain={again}
+            beside={(status) => <NotWithdrawn busy={status === 503} large={status === 422} dataset={place.name} manifest={place.release.manifest} />}
+            of={of}
           />
         </section>
       ) : place.at === "draft" ? (

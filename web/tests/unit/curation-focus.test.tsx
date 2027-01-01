@@ -15,7 +15,7 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DEADLINE_MS } from "../../src/catalogue/load";
-import { bare, brief, buttons, never, opened, press, queueJson, reply, rereads, server, settle, WITHDRAWN } from "./operator-support";
+import { bare, brief as answered, buttons, DATASETS, never, opened, press, queueJson, renamed, reply, rereads, server, settle, STATE, WITHDRAWAL, WITHDRAWN } from "./operator-support";
 import type { Rendered } from "./render";
 import { answers, proposalOf, queueOf, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
@@ -33,7 +33,19 @@ const PLACES = {
   "what the draft changes": { by: ["Open d", "What the draft changes"], heading: "What the draft changes in session 2 of d", title: "What the draft changes", reads: [AGAIN] },
   "what the draft holds": { by: ["Open d", "What the draft holds"], heading: "What the draft holds in session 2 of d", title: "What the draft holds", reads: [AGAIN] },
   "a descriptor of the draft": { by: ["Open d", "What the draft holds", "Next part of the list", "Open sites"], heading: "Descriptor sites in the draft of d", title: "The descriptor", reads: [AGAIN] },
+  "what a withdrawal would change": { by: ["Open e", "Withdraw release @2…"], heading: "Withdraw release @2 of e", title: "What the withdrawal would change", reads: [AGAIN] },
 } as const;
+
+/** A second dataset, with no session open, as a withdrawal needs it (D490): the first one's answers, under its name. */
+const ENDED = JSON.stringify({ ...(JSON.parse(renamed(STATE, "e")) as object), session: null });
+const brief: typeof answered = (url) =>
+  url === "/operator/datasets"
+    ? reply(200, JSON.stringify({ datasets: [...(JSON.parse(DATASETS) as { datasets: unknown[] }).datasets, JSON.parse(ENDED) as unknown] }))
+    : url === "/operator/datasets/e"
+      ? reply(200, ENDED)
+      : url.startsWith("/operator/datasets/e/withdrawal?")
+        ? reply(200, renamed(WITHDRAWAL, "e"))
+        : answered(url);
 
 const OUTCOMES: Readonly<Record<string, readonly [() => Response | Promise<Response>, string]>> = {
   pending: [never, "being read."],
@@ -245,11 +257,12 @@ describe("the operator screens, told and not seen", () => {
     const wide = (table: string): object[] => [{ descriptor: table, kind: "table", label: "T" }, ...Array.from({ length: 101 }, (_, index) => ({ descriptor: `${table}.c${String(index)}`, kind: "column", label: "C" }))];
     const holds = JSON.stringify({ dataset: "d", session: 3, draft: digest("b"), total: 999, descriptors: [...wide("sites"), ...wide("visits"), ...Array.from({ length: 101 }, (_, index) => ({ descriptor: `ep:e${String(index)}`, kind: "endpoint", label: "E" }))], next: "ep:e100" });
     const descriptor = JSON.stringify({ dataset: "d", session: 3, draft: digest("b"), descriptor: "sites", kind: "table", fields: Array.from({ length: 101 }, () => ({ pointer: "/x", held: { value: 1 } })) });
+    const withdrawal = renamed(WITHDRAWAL, "e").replace(/"manifest":"sha256:[0-9a-f]{64}"/gu, `"manifest":"sha256:${"e".repeat(64)}"`);
     // The list and the dataset's releases are long at their own place, and as short as the way through them needs at
     // every later one: a screen's names stand against each other alone, and a long list is made anew at each way back.
     let at: string = PLACES.list.title;
     const page = server();
-    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/descriptors?") ? holds : url.includes("/descriptors/") ? descriptor : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: at === "Datasets" ? 101 : 1 }, (_, index) => state(index === 0 ? "d" : `d${String(index)}`, at === "Datasets")) }) : JSON.stringify(state("d", at === "Dataset")));
+    page.answer = (url) => reply(200, url.includes("/session/changes") ? changes : url.includes("/descriptors?") ? holds : url.includes("/descriptors/") ? descriptor : url.includes("/queue") ? queue : url === "/operator/datasets" ? JSON.stringify({ datasets: Array.from({ length: at === "Datasets" ? 101 : 2 }, (_, index) => state(index === 0 ? "d" : index === 1 ? "e" : `d${String(index)}`, at === "Datasets")) }) : url.includes("/withdrawal?") ? withdrawal : JSON.stringify(state(url.endsWith("/e") ? "e" : "d", at === "Dataset")));
     const shown = await opened();
     const counted: number[] = [];
     for (const { by, title } of Object.values(PLACES)) {
@@ -285,8 +298,9 @@ describe("the operator screens, told and not seen", () => {
     // with a rejection offered at each of the twenty proposals shown (D464); what the draft changes and its
     // accepted proposals, each longer than a step, and what a dataset's session is offered (D465); what the draft holds,
     // its two tables with a step of the columns of each, and one descriptor (D480). Each entry that is of a descriptor leads to
-    // it in the open session's draft: sixty of a queue, forty of what the draft changes (D481).
-    expect(counted).toEqual([1 + 1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 3 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20 + 60, 4, 1 + 2 + 1 + 4 + 20 + 60, 4, 1 + 2 + 2 + 1 + 40, 4, 1 + 2 + 100 + 2 + 200 + 3 + 1 + 1, 4, 1 + 3 + 1 + 1, 5]);
+    // it in the open session's draft: sixty of a queue, forty of what the draft changes (D481). And what a withdrawal would
+    // change, with its button and its Cancel (D490).
+    expect(counted).toEqual([1 + 1 + 100 + 100 + 1 + 1, 2, 1 + 1 + 1 + 3 + 100 + 1 + 1, 3, 1 + 2 + 1 + 4 + 20 + 60, 4, 1 + 2 + 1 + 4 + 20 + 60, 4, 1 + 2 + 2 + 1 + 40, 4, 1 + 2 + 100 + 2 + 200 + 3 + 1 + 1, 4, 1 + 3 + 1 + 1, 5, 1 + 2 + 2 + 1, 4]);
     await settle();
     page.end();
   });

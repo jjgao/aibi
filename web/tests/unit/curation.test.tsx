@@ -23,7 +23,7 @@ import { REFUSED } from "../../src/operator/Edits";
 import { DROPPED } from "../../src/operator/LockedFate";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief as answered, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief as answered, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, reply, rereads, type Server, server, served, settle, STATE, TOKEN, WITHDRAWAL, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -35,10 +35,14 @@ const ACCEPT = "what accepting a proposal would change";
 const EDIT = "what an edit of the draft would change";
 /** The places that show what a change would do: they are offered to the page that holds the session alone. */
 const TYPED = "what a typed evidence would change";
+/** Of a dataset with no session open, which a withdrawal waits for (D490). */
+const WITHDRAW = "what a withdrawal would change";
 const HOLDING = [ACCEPT, EDIT, TYPED];
 const EVIDENCE = "Seen in the README";
 /** The page is on the form of a typed evidence, whose preview answers of it as the server's does (D483). */
 let typing = false;
+/** The dataset has no session open, as the server answered it once one was discarded. */
+let closed = false;
 
 /** The places a person can stand in, each with the presses that lead to it from the list. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
@@ -51,11 +55,15 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   "a descriptor of the draft": ["Open d", "What the draft holds", "Next part of the list", "Open sites"],
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
   [EDIT]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition…"],
+  [WITHDRAW]: ["Open d", "Withdraw release @2…"],
   [TYPED]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition with evidence…", "Show what this would change…"],
 };
 
 /** What the server answers, and to a preview of a typed evidence that very evidence. */
 const brief: typeof answered = (url) => {
+  if (closed && url === "/operator/datasets/d") {
+    return reply(200, JSON.stringify({ ...(JSON.parse(STATE) as object), session: null }));
+  }
   if (!typing || !url.endsWith("/session/preview")) {
     return answered(url);
   }
@@ -70,6 +78,7 @@ async function goTo(page: Rendered, place: string): Promise<void> {
     });
   }
   typing = place === TYPED;
+  closed = place === WITHDRAW;
   await presses(page.container, PLACES[place] ?? []);
 }
 
@@ -127,7 +136,6 @@ describe("the operator screens", () => {
       token: "Not sent: the curator token is not in its form.",
       name: "Not sent: the operator's name is not one the server accepts.",
       dataset: "Not sent: the dataset's id is not in its form.",
-      manifest: "Not sent: the release's manifest is not in its form.",
       edits: "Not sent: the edits are not ones this page sends.",
       session: "Not sent: this page holds no curation session on the dataset, or holds it at another draft than the one shown. Open the dataset again.",
       busy: "Not sent: this page waits for its answer to another such question, and asks one at a time. Read again once that one has ended.",
@@ -201,7 +209,7 @@ describe("the operator screens", () => {
       expect(again).toEqual([AGAIN]);
       const reads = place.startsWith("queue") ? 2 : 1;
       // The release, the session or the proposal a person chose is the place itself, and is kept until they leave it.
-      const chosen = place === "queue as of a release" ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT || place === TYPED ? ["Ada Lovelace", "sha256:", "importer:aibi"] : [];
+      const chosen = place === "queue as of a release" || place === WITHDRAW ? ["sha256:"] : ["what the draft changes", "what the draft holds", "a descriptor of the draft"].includes(place) ? ["Ada Lovelace", "sha256:"] : place === ACCEPT ? ["sha256:", "agent:helper"] : place === EDIT || place === TYPED ? ["Ada Lovelace", "sha256:", "importer:aibi"] : [];
       for (const [name, came, words] of replies) {
         // The answer is there, then the same reads bring `came`: each asked once more, and no more.
         page.answer = brief;
@@ -253,6 +261,7 @@ describe("the operator screens", () => {
       [ACCEPT]: "accept_preview",
       [EDIT]: "edits_preview",
       [TYPED]: "edits_preview",
+      [WITHDRAW]: "withdraw_preview",
     };
     const drafts = ["what the draft changes", "what the draft holds", "a descriptor of the draft", ACCEPT, EDIT, TYPED];
     const GONE: Readonly<Record<string, readonly string[]>> = {
@@ -260,7 +269,8 @@ describe("the operator screens", () => {
       "409 NO_SESSION": drafts,
       "404 UNKNOWN_PROPOSAL": [ACCEPT],
       "404 NOT_FOUND": ["a descriptor of the draft"],
-      "409 RELEASE_WITHDRAWN": ["queue as of a release"],
+      "409 RELEASE_WITHDRAWN": ["queue as of a release", WITHDRAW],
+      "404 UNKNOWN_RELEASE": [WITHDRAW],
     };
     // What passes, wherever it comes: the page's own hold on the server, a limit, a place that was taken, work under way, a
     // failure; what another can still bring about; and what no request of this page's is refused with.
@@ -284,8 +294,9 @@ describe("the operator screens", () => {
         const name = `${String(status)} ${code}`;
         const gone = GONE[name] ?? [];
         const wanted = gone.includes(place) ? "gone" : SAME.includes(name) && drafts.includes(place) ? "same" : null;
-        // Each refusal that the server gives is marked, once.
-        expect([gone.length > 0, SAME.includes(name), PASSES.includes(name)].filter(Boolean).length, `${place}: ${name}`).toBe(1);
+        // Each refusal that the server gives is marked, once; one that passes at a place can be for good at another.
+        const passes = PASSES.includes(name) && !gone.includes(place);
+        expect([gone.length > 0 && !passes, SAME.includes(name), passes].filter(Boolean).length, `${place}: ${name}`).toBe(1);
         met.add(name);
         if (status === 401) {
           // The page locks, and nothing of the place is left (`curation-flow.test.tsx`).
@@ -436,6 +447,7 @@ describe("the operator screens", () => {
     let throws = 0;
     let spoil = false;
     let statement = false;
+    let ended = false;
     const outcome = (body: string) => () => {
       let taken = false;
       return Promise.resolve({
@@ -460,7 +472,7 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewKey: reader("previewKey", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: () => reader("dataset", ended ? JSON.stringify({ ...(JSON.parse(stateBody) as object), session: null }) : stateBody)(), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), withdrawal: reader("withdrawal", WITHDRAWAL), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewKey: reader("previewKey", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
     const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
@@ -523,7 +535,13 @@ describe("the operator screens", () => {
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"]);
+    // With no session open, a release can be withdrawn (D490).
+    await press(page.container, "All datasets");
+    ended = true;
+    await press(page.container, "Open d");
+    await press(page.container, "Withdraw release @2…");
+    await again();
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt", "withdrawal"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -537,8 +555,8 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The eleven modules of a write (D464, D465, D467, D474, D479, D481), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
+    // The twelve modules of a write (D464, D465, D467, D474, D479, D481, D490), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx", "Withdraw.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
     expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Keys.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Removal.tsx", "Typed.tsx", "Ways.tsx"]);
     for (const name of screens) {

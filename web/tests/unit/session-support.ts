@@ -7,7 +7,7 @@ import { act } from "react";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
-import { type NamedDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readEdit, readPreview, readQueue, readWhole, type ShownField } from "../../src/api/reads";
+import { type NamedDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readEdit, readPreview, readQueue, readWhole, readWithdrawal, type ShownField } from "../../src/api/reads";
 import { type DatasetId, idOf } from "../../src/api/text";
 import { type Prepared, prepareTakeOver, sendPrepared } from "../../src/api/writes";
 import { HANDLE, reply, type Server, TOKEN } from "./operator-support";
@@ -19,6 +19,7 @@ export type Part = ReadAnswer<"session_descriptors">;
 export type Shown = ReadAnswer<"session_descriptor">;
 export type Preview = ReadAnswer<"accept_preview">;
 export type EditPreview = ReadAnswer<"edits_preview">;
+export type Withdrawal = ReadAnswer<"withdraw_preview">;
 type Over = Readonly<Record<string, unknown>>;
 
 export const digest = (letter: string): string => `sha256:${letter.repeat(64)}`;
@@ -81,6 +82,29 @@ export const FULL_LISTING = listingOf({
   report: true,
   accepted: [{ id: 41, descriptor: "col:trees.height", pointer: "/label" }],
 });
+
+/** A release of the dataset, as a withdrawal's preview names it: each label of a manifest of its own. */
+export const released = (label: number): { readonly label: number; readonly manifest: string } => ({ label, manifest: digest(String(label % 10)) });
+/** What withdrawing `@3`, the latest release of three, would change, with something in every list: `@2` is served next (D490). */
+export const withdrawalOf = (over: Over = {}): Over => ({
+  dataset: "orchard",
+  manifest: released(3).manifest,
+  labels: [3],
+  latest: released(3),
+  next: released(2),
+  disclosure: { min_cell_count: { before: 5, after: null }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, read_out: { on: ["tab:trees.c"], off: ["tab:trees.d"] }, counting: ["tab:roots"] },
+  tables: { on: ["tab:sites"], off: ["tab:soils"], otherwise: ["tab:visits"] },
+  described: ["col:trees.height"],
+  state: digest("c"),
+  ...over,
+});
+/** The same of `@1`, which is not served to who names no release; and of `@3` with no other one left. */
+export const OLDER: Over = { manifest: released(1).manifest, labels: [1], next: released(3), disclosure: null, tables: null, described: null };
+export const LAST: Over = { next: null, disclosure: null, tables: null, described: null };
+/** What the server answers a withdrawal of `@3`. */
+export const withdrawnJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", manifest: released(3).manifest, labels: [3], ...over });
+/** A dataset of three published releases, with no session open. */
+export const threeJson = (over: Over = {}): string => stateJson({ latest: 3, labels: [1, 2, 3].map((label) => ({ ...released(label), status: "published" })), session: null, ...over });
 
 /** An open proposal, as the queue lists it. */
 export const proposalOf = (over: Over = {}): Over => ({
@@ -184,6 +208,8 @@ export interface Answers {
   preview: () => Given;
   edits: () => Given;
   change: () => Given;
+  withdrawal: (manifest: string) => Given;
+  withdraw: () => Given;
   descriptors: (after: string | null) => Given;
   descriptor: (id: string) => Given;
 }
@@ -201,6 +227,8 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     preview: () => reply(200, JSON.stringify(previewOf())),
     edits: () => reply(200, JSON.stringify(editPreviewOf())),
     change: () => reply(200, acceptedJson()),
+    withdrawal: () => reply(200, JSON.stringify(withdrawalOf())),
+    withdraw: () => reply(200, withdrawnJson()),
     descriptors: () => reply(200, JSON.stringify(partOf())),
     descriptor: (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id }))),
     ...over,
@@ -239,6 +267,12 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
     }
     if (at === "/operator/datasets/orchard/session/preview") {
       return made.edits();
+    }
+    if (at.startsWith("/operator/datasets/orchard/withdrawal?release=")) {
+      return made.withdrawal(at.slice(at.indexOf("=") + 1));
+    }
+    if (at === "/operator/datasets/orchard/withdraw") {
+      return made.withdraw();
     }
     const holds = /^\/operator\/datasets\/orchard\/session\/descriptors(?:\/([^?]+))?\?draft=[^&]+(?:&after=(.+))?$/u.exec(at);
     if (holds !== null) {
@@ -294,6 +328,18 @@ export async function readListing(state: State): Promise<Listing> {
   const outcome = state.session === null ? null : await readChanges(state.session);
   if (outcome?.kind !== "ok") {
     throw new Error(`no listing: ${outcome?.kind ?? "no session"}`);
+  }
+  return outcome.value;
+}
+
+/** What withdrawing a release of a state would change: that of the preview's manifest, which the state has as its one. */
+export async function readTheWithdrawal(given: Answers, preview: Over = withdrawalOf()): Promise<Withdrawal> {
+  given.withdrawal = () => reply(200, JSON.stringify(preview));
+  given.state = () => reply(200, threeJson({ labels: [{ label: 3, manifest: preview["manifest"], status: "published" }] }));
+  const [label] = (await readState()).labels;
+  const outcome = label === undefined ? null : await readWithdrawal(label);
+  if (outcome?.kind !== "ok") {
+    throw new Error(`no withdrawal: ${outcome?.kind ?? "no release"}`);
   }
   return outcome.value;
 }

@@ -1142,5 +1142,109 @@
       ],
       "status": 409
     }
+  },
+  "withdraw": {
+    "ended": {
+      "refusals": [
+        {
+          "alternatives": [],
+          "code": "DATASET_BUSY",
+          "message": [
+            {
+              "text": "Curation session 2 is open on the dataset, opened by "
+            },
+            {
+              "data": "operator:Bea Example"
+            },
+            {
+              "text": " at "
+            },
+            {
+              "data": "2026-12-27T09:00:00Z"
+            },
+            {
+              "text": ". It may be a colleague's, with work in it that is not published. "
+            },
+            {
+              "text": "Nothing is imported or withdrawn until it has ended"
+            }
+          ],
+          "path": null
+        }
+      ],
+      "status": 409
+    },
+    "none": {
+      "refusals": [
+        {
+          "alternatives": [],
+          "code": "DATASET_BUSY",
+          "message": [
+            {
+              "text": "Curation session 1 is open on the dataset, opened by "
+            },
+            {
+              "data": "operator:Bea Example"
+            },
+            {
+              "text": " at "
+            },
+            {
+              "data": "2026-12-27T09:00:00Z"
+            },
+            {
+              "text": ". It may be a colleague's, with work in it that is not published. "
+            },
+            {
+              "text": "Nothing is imported or withdrawn until it has ended"
+            }
+          ],
+          "path": null
+        }
+      ],
+      "status": 409
+    },
+    "taken over": {
+      "refusals": [
+        {
+          "alternatives": [],
+          "code": "DATASET_BUSY",
+          "message": [
+            {
+              "text": "Curation session 1 is open on the dataset, opened by "
+            },
+            {
+              "data": "operator:Ada Lovelace"
+            },
+            {
+              "text": " at "
+            },
+            {
+              "data": "2026-12-27T09:00:00Z"
+            },
+            {
+              "text": " and last taken over by "
+            },
+            {
+              "data": "operator:Bea Example"
+            },
+            {
+              "text": " at "
+            },
+            {
+              "data": "2026-12-27T09:00:00Z"
+            },
+            {
+              "text": ". It may be a colleague's, with work in it that is not published. "
+            },
+            {
+              "text": "Nothing is imported or withdrawn until it has ended"
+            }
+          ],
+          "path": null
+        }
+      ],
+      "status": 409
+    }
   }
 }

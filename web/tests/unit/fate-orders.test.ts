@@ -3,7 +3,7 @@
  * was made, has not arrived or is running, and where the person looks, no session is open, or the one the write was sent
  * for, or another operator's; and the release that held it stands, or was withdrawn since. The same for a write that was
  * made before the page locked, whose hold went with the lock. A rejection is of no session: its orders are of what became
- * of the proposal. An import alone is not here: nothing that a person can look up tells whose a new release is, which its
+ * of the proposal. A withdrawal's are of what became of its release, and of what was published or withdrawn beside it (D490). An import alone is not here: nothing that a person can look up tells whose a new release is, which its
  * notice says (`import-words.test.tsx`).
  *
  * Each notice is written out here as its sentences, each with when a person takes it to speak of what they see (`when`) and
@@ -430,7 +430,7 @@ describe("what to do about a write of which nothing is known", () => {
   });
 
   it("every write is here, but an import", () => {
-    expect(Object.keys(TOLD).sort()).toEqual([...OPERATIONS, "reject", "import_dataset"].sort());
+    expect(Object.keys(TOLD).sort()).toEqual([...OPERATIONS, "reject", "withdraw", "import_dataset"].sort());
     expect(Object.keys(LOCKED).sort()).toEqual(Object.keys(TOLD).sort());
     // Why: the only thing to look up is a new release, and it can be another operator's.
     expect(TOLD.import_dataset.unknown).toContain("A new release there may also be another operator's.");
@@ -664,5 +664,49 @@ describe("whose session a person is sent to", () => {
     ]) {
       expect(loose(old), old).toHaveLength(1);
     }
+  });
+
+  it("of a withdrawal: over every order, whether the release is withdrawn there, by it, by another, or not, what a person then does leaves it withdrawn or as they want it, and nothing else withdrawn", () => {
+    // What a person sees of the release, and what its sentence has them do.
+    const SENTENCES = [
+      { text: "is withdrawn there, nothing is left to do: this request did it, or another.", seen: "withdrawn" },
+      { text: "If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.", seen: "published" },
+    ] as const;
+    for (const text of [TOLD.withdraw.unknown, LOCKED.withdraw.unknown, LOCKED.withdraw.interrupted]) {
+      expect(SENTENCES.map((one) => text.split(one.text).length - 1), text).toEqual([1, 1]);
+      expect(text).toContain("it may have been made, and if not, the request may still arrive and make it.");
+      expect(text).toContain("ead the dataset again");
+    }
+    // The server, as it is: a withdrawal is made only at the releases it was worked out from (`test_withdraw.py`).
+    type Releases = Readonly<Record<string, "published" | "withdrawn">>;
+    const withdraws = (now: Releases, release: string, shown: Releases): Releases => (now[release] === "published" && JSON.stringify(now) === JSON.stringify(shown) ? { ...now, [release]: "withdrawn" } : now);
+    const START: Releases = { one: "published", two: "published" };
+    const beside: Readonly<Record<string, (now: Releases) => Releases>> = {
+      nothing: (now) => now,
+      "another published": (now) => ({ ...now, three: "published" }),
+      "the release withdrawn by another": (now) => ({ ...now, two: "withdrawn" }),
+      "another release withdrawn": (now) => ({ ...now, one: "withdrawn" }),
+    };
+    let orders = 0;
+    for (const [name, other] of Object.entries(beside)) {
+      for (const first of ["the request", "the other"] as const) {
+        for (const late of [false, true]) {
+          orders += 1;
+          const at = `${name}, ${first} first, ${late ? "the request after the person looked" : "before"}`;
+          const ask = (now: Releases): Releases => withdraws(now, "two", START);
+          const looked = late ? other(START) : first === "the request" ? other(ask(START)) : ask(other(START));
+          // They do what the sentence of what they see says: nothing, or the withdrawal again, from what they see now.
+          const did = looked["two"] === "withdrawn" ? looked : withdraws(looked, "two", looked);
+          const end = late ? ask(did) : did;
+          expect(end["two"], at).toBe("withdrawn");
+          // Nothing but that release, and what another withdrew.
+          expect(Object.keys(end).filter((release) => release !== "two" && end[release] === "withdrawn"), at).toEqual(name === "another release withdrawn" ? ["one"] : []);
+          // And where they withdraw nothing more, a late one changes only a dataset that is as it was shown.
+          const left = late ? ask(looked) : looked;
+          expect(left["two"] === "published" || looked["two"] === "withdrawn" || name === "nothing", at).toBe(true);
+        }
+      }
+    }
+    expect(orders).toBe(16);
   });
 });

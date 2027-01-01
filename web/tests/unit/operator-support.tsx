@@ -58,6 +58,9 @@ export const PART = fixture(`/operator/datasets/d/session/descriptors?draft=${(J
 export const DESCRIPTOR = fixture(`/operator/datasets/d/session/descriptors/sites?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
 /** What confirming that descriptor's definition would change of the draft, as the server answers it (D471). */
 export const EDIT = fixture("/operator/datasets/d/session/preview", "POST");
+/** What withdrawing its published release, the last one, would change, and what withdrawing one published after it would, as the
+ * server answers them once that session has ended (D490). */
+export const [WITHDRAWAL = "", WITHDRAWAL_OF_LATEST = ""] = ANSWERS.filter(({ operation }) => operation === "withdraw_preview").map(({ body }) => body);
 /** The session the state shows open, for a test that brings the page to hold it (`holds.ts`). */
 export const OPEN = (JSON.parse(STATE) as { session: { session: number; base: string; draft: string } }).session;
 

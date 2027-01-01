@@ -50,6 +50,7 @@ READS = (
     "session_descriptor",
     "accept_preview",
     "edits_preview",
+    "withdraw_preview",
 )
 LINK = "rel:visits.site_id"
 CODES = frozenset(code.name for code in RefusalCode)
@@ -225,6 +226,9 @@ def test_what_the_page_takes_as_for_good_is(
     gone = {"op": "remove_descriptor", "descriptor": LINK}
     draft = {"draft": server.change("d", opened, gone).json()["draft"]}
     server.import_("e", sites)
+    server.import_("h", sites)
+    withdrawn = {"release": server.store.resolve("h").manifest}
+    assert server.post("/operator/datasets/h/withdraw", withdrawn).status_code == 200
     ended = {"draft": first}
     confirm = {"op": "confirm", "descriptor": "sites", "pointers": ["/definition"]}
     of_none = {**confirm, "descriptor": LINK}
@@ -237,6 +241,7 @@ def test_what_the_page_takes_as_for_good_is(
     session, one, accept = "/session/changes", "/session/descriptors/sites", "/session/proposals"
     cases: list[tuple[str, str, Json, int, str]] = [
         ("d", "/queue", {"release": "1"}, 409, "RELEASE_WITHDRAWN"),
+        ("h", "/withdrawal", withdrawn, 409, "RELEASE_WITHDRAWN"),
         ("d", f"/session/descriptors/{LINK}", draft, 404, "NOT_FOUND"),
         ("d", f"{accept}/{decided}", draft, 404, "UNKNOWN_PROPOSAL"),
         ("d", f"{accept}/{lost}", draft, 422, "UNKNOWN_DESCRIPTOR"),

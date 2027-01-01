@@ -80,6 +80,7 @@ PAGE = {
     "take_over": "take_over",
     "publish": "publish",
     "discard": "discard",
+    "withdraw": "withdraw",
 }
 """The writes that a page sends, by the route's operation, as the page names them; its changes by
 the edit of each (``EDITS``)."""

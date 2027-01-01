@@ -8,7 +8,8 @@
  *
  * And how a test brings a client to hold one, of any numbers and digests, without a word to the server of the
  * test itself: a take-over of the session a state shows (an opening's draft is always its release, D466); and how it
- * comes by what an edit would change, the one thing a change is sent from (D481).
+ * comes by what an edit would change, the one thing a change is sent from (D481), and by what the withdrawal of a release
+ * would, the one thing a withdrawal is sent from (D490).
  */
 import { vi } from "vitest";
 
@@ -99,3 +100,21 @@ export async function editOf(client: Curator, dataset: string, { session, base, 
 
 /** What the server answers a change by that edit alone. */
 export const editedJson = (dataset: string, draft: string): Readonly<Record<string, unknown>> => ({ dataset, draft, accepted: [], edits_content: EDITS });
+
+/** The digest that names a dataset's releases, in every answer here to what a withdrawal would change. */
+export const RELEASES = `sha256:${"8".repeat(64)}`;
+
+/** The node of what the withdrawal of a dataset's one release would change, as this client reads it: the state, and the
+ * answer. */
+export async function withdrawalOf(client: Curator, dataset: string, manifest: string, over: Readonly<Record<string, unknown>> = {}): Promise<JsonOut> {
+  const state = (await stateOf(client, dataset, manifest)) as { readonly labels: readonly JsonOut[] };
+  const served = { dataset, manifest, labels: [1], latest: { label: 1, manifest }, next: null, disclosure: null, tables: null, described: null, state: RELEASES, ...over };
+  const outcome = await under([served], () => client.withdrawal(state.labels[0] ?? null));
+  if (outcome.kind !== "answer") {
+    throw new Error(`no withdrawal: ${outcome.kind}`);
+  }
+  return outcome.body;
+}
+
+/** What the server answers that withdrawal. */
+export const withdrawnJson = (dataset: string, manifest: string): Readonly<Record<string, unknown>> => ({ dataset, manifest, labels: [1] });

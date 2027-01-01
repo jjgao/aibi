@@ -110,7 +110,8 @@ const OPERATIONS: Readonly<Record<(typeof OPERATION_NAMES)[number], (fields: Fie
   // The state, then its draft's changes, whose listing the discard, or the publish, is sent from (D465, D479).
   discard: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.discard(listing))),
   publish: ({ dataset }) => read(operator.dataset(dataset), (state) => read(operator.changes(member(state, "session")), (listing) => operator.publish(listing))),
-  withdraw: ({ dataset, manifest }) => operator.withdraw(dataset, manifest),
+  // What the withdrawal of the release with this manifest would change, and then the withdrawal (D490).
+  withdraw: ({ dataset, manifest }) => read(operator.dataset(dataset), (state) => read(operator.withdrawal(first(state, "labels", "manifest", manifest)), (preview) => operator.withdraw(preview))),
   take_over: ({ dataset }) => read(operator.dataset(dataset), (state) => operator.takeOver(member(state, "session"))),
   reject: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => operator.rejectProposal(first(queue, "proposals", "descriptor", descriptor))),
   accept: ({ dataset, descriptor }) => read(operator.queue(dataset), (queue) => read(operator.preview(first(queue, "proposals", "descriptor", descriptor)), (preview) => operator.acceptProposal(preview))),

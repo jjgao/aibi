@@ -1,5 +1,5 @@
 /**
- * What an answer says of a write a screen sent (D464, D465, D467, D473, D479): the one place that is judged, for
+ * What an answer says of a write a screen sent (D464, D465, D467, D473, D479, D490): the one place that is judged, for
  * `curator.ts` alone, which asks in the step of its epoch check and makes, keeps or drops its hold of a
  * session from what is said here and from nothing else. `writes.ts` tells it to the screens and judges
  * nothing.
@@ -9,7 +9,7 @@
  *   node it was sent from a rejection's `proposal`, a take-over's `session`, `base` and `draft`, an opening's
  *   release, which is the new session's `base` and its `draft` alike, and of an accept the one proposal
  *   `accepted` and what names its edits; of an edit no proposal `accepted` and what names it (D481); and of a publish the session of its listing and a `manifest` that is the
- *   listing's `draft`, so that a release it did not show is never told as the one it published (D479). A number is compared by `sameId`, which gives a boolean and no digit.
+ *   listing's `draft`, so that a release it did not show is never told as the one it published (D479); and of a withdrawal the `manifest` and every one of the `labels` of its preview, in their order (D490). A number is compared by `sameId`, which gives a boolean and no digit.
  *   An upload's names the dataset, a name of the extension it was sent with, and as many bytes as the file has
  *   (`isCountOf`, a boolean too). **Of an import only the dataset, the shape and a manifest's form can be held:** its answer names
  *   neither the upload nor anything else of the request (D473).
@@ -45,7 +45,7 @@ export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "u
 
 /** A write as it was sent: its operation, the dataset its route named, and the decoded node it was sent
  * from (a proposal, a dataset state's session or its latest release, a listing of a draft's changes, a preview
- * of an accept or an edit, the answer to an import's upload); of an upload, the extension and the size of its file. */
+ * of an accept, an edit or a withdrawal, the answer to an import's upload); of an upload, the extension and the size of its file. */
 export type Written =
   | { readonly operation: WriteOperation; readonly dataset: string; readonly node: JsonOut }
   | { readonly operation: "upload"; readonly dataset: string; readonly extension: string; readonly size: number };
@@ -135,6 +135,11 @@ export function releasedOf(body: JsonOut): Released | null {
   return walked.ok && isReleased(walked.value) ? walked.value : null;
 }
 
+/** Whether two lists hold the same numbers, in one order. */
+function sameIds(a: JsonOut, b: JsonOut): boolean {
+  return isList(a) && isList(b) && a.length === b.length && a.every((one, at) => sameId(one, b[at] ?? null));
+}
+
 /** Whether a 2xx answer says that this write was done. */
 function says(write: Written, status: number, body: JsonOut): boolean {
   const { operation, dataset } = write;
@@ -175,6 +180,9 @@ function says(write: Written, status: number, body: JsonOut): boolean {
   if (operation === "publish") {
     const manifest = member(body, "manifest");
     return sameId(member(body, "session"), member(node, "session")) && typeof manifest === "string" && manifest === member(node, "draft");
+  }
+  if (operation === "withdraw") {
+    return sameMember(body, node, "manifest") && sameIds(member(body, "labels"), member(node, "labels"));
   }
   // The walk holds a discard's `outcome` to its one word.
   return operation === "discard" || (changes ? changed(body, node, operation === "accept") : sameId(member(body, "proposal"), member(node, "id")));

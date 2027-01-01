@@ -87,22 +87,31 @@
       "path": "session",
       "read": "draft"
     },
-    "WithdrawRequest.release": null,
-    "WithdrawRequest.state": null,
+    "WithdrawRequest.release": {
+      "operation": "withdraw_preview",
+      "path": "",
+      "read": "manifest"
+    },
+    "WithdrawRequest.state": {
+      "operation": "withdraw_preview",
+      "path": "",
+      "read": "state"
+    },
     "query:draft": {
       "operation": "dataset_state",
       "path": "session",
       "read": "draft"
     },
-    "query:release": null,
+    "query:release": {
+      "operation": "dataset_state",
+      "path": "labels[]",
+      "read": "manifest"
+    },
     "query:state": null
   },
   "until": {
     "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
     "ReimportRequest.read": "a screen re-imports (M5.5-import): the digest of the source that a refusal names, never one of a response (D482)",
-    "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
-    "WithdrawRequest.state": "a screen withdraws a release (M5.5): the state its preview was worked out at (D490)",
-    "query:release": "a screen withdraws a release (M5.5): the manifest whose withdrawal it asks about (D490); every other route takes its label (classes.json)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }
 }

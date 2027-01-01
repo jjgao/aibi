@@ -43,6 +43,7 @@ const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   take_over: { operation: "take_over", session: session.session },
   publish: { operation: "publish", draft: boxText(MANIFEST), session: session.session },
   discard: { operation: "discard", session: session.session },
+  withdraw: { operation: "withdraw", manifest: boxText(MANIFEST) },
   confirm: { operation: "confirm", session: session.session, descriptor: boxText(TREES), pointer: boxText("/label") },
   remove: { operation: "remove", session: session.session, descriptor: boxText(TREES), pointer: boxText("/definition") },
   remove_descriptor: { operation: "remove_descriptor", session: session.session, descriptor: boxText(TREES), pointer: null },
@@ -72,6 +73,8 @@ const IMPORTS: readonly FateState[] = [
 
 const NUMBER = bare(`${WORDS.session} ${String(OPEN.session)}`);
 const RELEASE = bare(`${WORDS.manifest} ${MANIFEST}`);
+/** Of a withdrawal, which is of a release that there is (D490). */
+const OF = bare(`${WORDS.release} ${MANIFEST}`);
 /** The command that prints the descriptor the write is of, and no other: of an accept and a rejection the proposal's, and of
  * an edit its own (`TREES`, which is the same one here). */
 const COMMAND = bare(`${LATEST} ${CLI_LATEST} orchard ${TREES}.`);
@@ -110,7 +113,8 @@ describe("what a notice says is below", () => {
         const name = `${about.operation}, ${JSON.stringify(state)}`;
         lines.add(line);
         const points = POINTS.filter(([words]) => line.includes(words));
-        for (const [words, there] of points) {
+        for (const [words, shown_] of points) {
+          const there = shown_ === RELEASE && about.operation === "withdraw" ? OF : shown_;
           expect(rest.includes(there), `${name}: ${words}`).toBe(true);
           expect(rest.indexOf(there), `${name}: ${words}`).toBeGreaterThan(rest.indexOf(bare(line)));
         }
@@ -124,7 +128,7 @@ describe("what a notice says is below", () => {
         shown.unmount();
       }
     }
-    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "remove_descriptor unknown", "set unknown"]);
+    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "withdraw unknown", "confirm unknown", "remove unknown", "remove_descriptor unknown", "set unknown"]);
     // Every notice there is was laid out.
     const all = [...Object.values(TOLD), ...Object.values(EARLY)].flatMap((told): readonly string[] => Object.values(told));
     expect([...all, WITHDRAWN].filter((text) => !lines.has(text))).toEqual([]);

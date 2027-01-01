@@ -6,8 +6,8 @@
  * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
  * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
  * (`readEdit`, D481), or the confirmation of a whole descriptor (`readWhole`, D486), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
- * `refusesText`), or a table's key (`readKey`, D489), which fields may be edited so (`editsOf`), which descriptors are confirmed whole (`isStatement`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its twelve reads, and to ask why a text would be refused
+ * `refusesText`), or a table's key (`readKey`, D489), what withdrawing a release would (`readWithdrawal`, D490), which fields may be edited so (`editsOf`), which descriptors are confirmed whole (`isStatement`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its thirteen reads, and to ask why a text would be refused
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -183,6 +183,12 @@ export async function readDescriptor(session: OpenSession, listed: NamedDescript
  * element of a queue's `proposals[]` (`readQueue`'s). */
 export async function readPreview(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>> {
   return outcomeOf("accept_preview", await operator.preview(linkedOf(proposal)));
+}
+
+/** What withdrawing a release would change (D490): `label` is an element of a dataset state's `labels[]`
+ * (`readDataset`'s), and the release is the one of its manifest, every label of it. */
+export async function readWithdrawal(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"withdraw_preview">>> {
+  return outcomeOf("withdraw_preview", await operator.withdrawal(linkedOf(label)));
 }
 
 /** What confirming or removing a field would change of the draft of the session this page holds (D471, D481): `shown` is a

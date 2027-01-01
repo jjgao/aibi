@@ -1794,7 +1794,10 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
         "SessionEnd.expected",
         "SessionEnd.state",
         "TakeOver.expected",
+        "WithdrawRequest.release",
+        "WithdrawRequest.state",
         "query:draft",
+        "query:release",
     }
     assert list(fed["until"]) == [name for name, feed in fed["from"].items() if feed is None]
     reads = {

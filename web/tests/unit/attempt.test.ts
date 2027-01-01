@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator, type ImportOutcome, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import { hold, stateOf } from "./holds";
+import { hold, stateOf, withdrawalOf, withdrawnJson } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -82,7 +82,7 @@ function done(request: Request): Response {
     case "POST /operator/datasets/d/session/discard":
       return json(200, { dataset: "d", outcome: "discarded" });
     case "POST /operator/datasets/d/withdraw":
-      return json(200, { dataset: "d", labels: [] });
+      return json(200, withdrawnJson("d", MANIFEST));
     case "GET /operator/datasets/d":
       return text(200, STATE);
     case `GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(DRAFT)}`:
@@ -124,8 +124,6 @@ interface Write {
   readonly run: (client: Curator, node: JsonOut) => Promise<Outcome | WriteOutcome | ImportOutcome>;
 }
 
-const state = async (client: Curator): Promise<JsonOut> => pick(await client.dataset("d"));
-
 /** What confirming the label of the draft's one descriptor would change. */
 async function previewEdit(client: Curator): Promise<Outcome> {
   const shown = await descriptor(client);
@@ -161,7 +159,7 @@ const WRITES: Readonly<Record<string, Write>> = {
   rejectProposal: { prepare: async (client) => pick(await client.queue("d"), "proposals", 0), run: (client, node) => client.rejectProposal(node) },
   change: { prepare: async (client) => pick(await previewEdit(client)), run: (client, node) => client.change(node) },
   publish: { prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))), run: (client, node) => client.publish(node) },
-  withdraw: { prepare: state, run: (client) => client.withdraw("d", MANIFEST) },
+  withdraw: { prepare: (client) => withdrawalOf(client, "d", MANIFEST), run: (client, node) => client.withdraw(node) },
   importUploaded: { prepare: async (client) => (await upload(client)).uploaded, run: (client, node) => client.importUploaded(node) },
 };
 const NAMES = Object.keys(WRITES);
@@ -187,6 +185,7 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   previewKey,
   previewText,
   previewWhole,
+  withdrawal: async (client) => client.withdrawal(pick(await client.dataset("d"), "labels", 0)),
 };
 const QUIET = ["refuses", "refusesText", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
 
@@ -259,7 +258,7 @@ describe("a write that may have arrived more than once (D477)", () => {
     }
   });
 
-  it.each(NAMES)("%s: is told as refused, not made or locked only where one request carried it and that one's own no is known", async (name) => {
+  it.each(NAMES)("%s: is told as refused or not made only where one request carried it and that one's own no is known", async (name) => {
     const write = WRITES[name];
     if (write === undefined) {
       throw new Error(name);
@@ -287,7 +286,7 @@ describe("a write that may have arrived more than once (D477)", () => {
       if (made) {
         expect(kind, way).toBe("done");
       } else if (not) {
-        expect(["refused", "not-made", "locked"], way).toContain(kind);
+        expect(["refused", "not-made"], way).toContain(kind);
       } else {
         expect(kind, way).toBe("unknown");
       }
@@ -302,7 +301,7 @@ describe("a write that may have arrived more than once (D477)", () => {
       }
       expect(requests.filter(({ method }) => method === "GET").every(({ attempt }) => attempt === null), way).toBe(true);
     }
-    expect([...told].sort()).toEqual(name === "withdraw" ? ["done", "locked", "refused", "unknown"] : ["done", "not-made", "refused", "unknown"]);
+    expect([...told].sort()).toEqual(["done", "not-made", "refused", "unknown"]);
     // No id was used twice: not for a resend, and not by two pages.
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -328,12 +327,12 @@ describe("a write that may have arrived more than once (D477)", () => {
       answer = done;
       const client = await ready();
       answer = () => refusal(status, "ALREADY_SENT");
-      expect(await client.withdraw("d", MANIFEST), String(status)).toMatchObject({ kind: "refused", status });
+      expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST)), String(status)).toMatchObject({ kind: "refused", status });
     }
     answer = done;
     const client = await ready();
     answer = () => json(409, { refusals: [{ code: "CONFLICT", path: null, message: [{ text: "ALREADY_SENT" }], alternatives: [] }] });
-    expect(await client.withdraw("d", MANIFEST)).toMatchObject({ kind: "refused", codes: ["CONFLICT"] });
+    expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toMatchObject({ kind: "refused", status: 409 });
   });
 
   it.each(Object.keys(READS))("%s, a read, is told what the second answer says after CSRF_REQUIRED", async (name) => {

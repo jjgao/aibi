@@ -8,7 +8,9 @@
  * release's node of the list feeds no request (D425 records no origin there), so a queue is offered from
  * a dataset's own state only. There, "Queue" reads the latest release's queue, where there is one, and
  * "Queue as of release @N" hands the release's own node back, for a release whose status the page
- * reads as published; a status it does not know is shown as data, and nothing is offered. There too, what
+ * reads as published; a status it does not know is shown as data, and nothing is offered. Such a release can be withdrawn
+ * from there too (`Withdraw.tsx`, D490), but not while a session is open, which withdrawals wait for and its own line says,
+ * nor from a state that is behind a write. There too, what
  * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, what
  * it holds (D480), and its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
  * queue's place shows the session alone, which its state was read beside. Above the list a file is imported as a
@@ -21,7 +23,7 @@ import type { ReactElement } from "react";
 import { type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type OpenSession, type ReadAnswer, type ReleaseLabel, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
-import { Behind, BEHIND, type useUnlisted } from "./Fate";
+import { Behind, BEHIND, useBehind, type useUnlisted } from "./Fate";
 import { Import } from "./Import";
 import { Open } from "./Open";
 import { Paged } from "./Paged";
@@ -43,6 +45,7 @@ export const WORDS = {
   waits: WAITS,
   queue: "Queue",
   queueAt: "Queue as of release @",
+  withdraw: "Withdraw release @",
   unknown: "status not known to this page:",
 } as const;
 
@@ -78,9 +81,33 @@ export function Session({ state }: { readonly state: State }): ReactElement {
   );
 }
 
-/** One release: its label, its status, its manifest and, where `onQueueAt` is given and the release is
- * published, its queue. */
-function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
+/** What a release of a dataset's own state leads to, each `null` where that is not offered. */
+interface Acts {
+  readonly onQueueAt: ((label: ReleaseLabel) => void) | null;
+  readonly onWithdraw: ((label: ReleaseLabel) => void) | null;
+}
+
+/** The way to what the withdrawal of a release would change. It asks by itself whether the state is behind, since a list keeps the
+ * entries it has made (`Paged.tsx`). */
+function ToWithdrawal({ state, label, onWithdraw }: { readonly state: State; readonly label: ReleaseLabel; readonly onWithdraw: (label: ReleaseLabel) => void }): ReactElement | null {
+  return useBehind(state) ? null : (
+    <>
+      {" "}
+      <button
+        type="button"
+        onClick={() => {
+          onWithdraw(label);
+        }}
+      >
+        {WORDS.withdraw}
+        <Num value={label.label} />…
+      </button>
+    </>
+  );
+}
+
+/** One release: its label, its status, its manifest and, where it is published, what it leads to. */
+function Release({ state, label, acts: { onQueueAt, onWithdraw } }: { readonly state: State; readonly label: ReleaseLabel; readonly acts: Acts }): ReactElement {
   const status = wordOf(label.status, "LabelState.status");
   return (
     <div className="release">
@@ -107,13 +134,14 @@ function Release({ label, onQueueAt }: { readonly label: ReleaseLabel; readonly 
           </button>
         </>
       ) : null}
+      {onWithdraw !== null && status === "published" && state.session === null ? <ToWithdrawal state={state} label={label} onWithdraw={onWithdraw} /> : null}
     </div>
   );
 }
 
 /** A dataset's releases, the newest first (D479: whoever is told to look for a new one finds it on the first step,
  * however many there are), a step at a time. */
-function Releases({ state, onQueueAt }: { readonly state: State; readonly onQueueAt: ((label: ReleaseLabel) => void) | null }): ReactElement {
+function Releases({ state, acts }: { readonly state: State; readonly acts: Acts }): ReactElement {
   return state.labels.length === 0 ? (
     <p className="state">{WORDS.noReleases}</p>
   ) : (
@@ -125,7 +153,7 @@ function Releases({ state, onQueueAt }: { readonly state: State; readonly onQueu
           releases of <Lined value={state.dataset} whole />
         </>
       }
-      each={(label) => <Release label={label} onQueueAt={onQueueAt} />}
+      each={(label) => <Release state={state} label={label} acts={acts} />}
     />
   );
 }
@@ -154,7 +182,7 @@ function Listed({ state, onOpen }: { readonly state: State; readonly onOpen: (da
         )}
       </p>
       <Session state={state} />
-      <Releases state={state} onQueueAt={null} />
+      <Releases state={state} acts={{ onQueueAt: null, onWithdraw: null }} />
     </div>
   );
 }
@@ -193,12 +221,14 @@ export function Dataset({
   state,
   onQueue,
   onQueueAt,
+  onWithdraw,
   onChanges,
   onHolds,
 }: {
   readonly state: State;
   readonly onQueue: () => void;
   readonly onQueueAt: (label: ReleaseLabel) => void;
+  readonly onWithdraw: (label: ReleaseLabel) => void;
   readonly onChanges: (session: OpenSession) => void;
   readonly onHolds: (session: OpenSession) => void;
 }): ReactElement {
@@ -235,7 +265,7 @@ export function Dataset({
           }}
         />
       )}
-      <Releases state={state} onQueueAt={onQueueAt} />
+      <Releases state={state} acts={{ onQueueAt, onWithdraw }} />
     </>
   );
 }

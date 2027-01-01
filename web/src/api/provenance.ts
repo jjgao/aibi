@@ -81,7 +81,8 @@ const previewed = <Read extends string>(read: Read) => Object.freeze([Object.fre
 /** The digests' feeds, by position (`digests.json`'s `from`), frozen as `FEEDS` is: the draft a session was
  * shown at; of a listing of its changes, the draft and the state it was listed at; of what an accept would
  * change, its draft, the session's state, what the proposal proposes and what names the change (D467), and the like of
- * what an edit would (D481); of a descriptor of a draft, the draft; and the manifest of a release. */
+ * what an edit would (D481); of a descriptor of a draft, the draft; the manifest of a release; and of what a withdrawal
+ * would change, the manifest and what names the releases it was worked out from (D490). */
 export const TEXT_FEEDS = Object.freeze({
   "Accept.content": Object.freeze({ operation: "accept_preview", path: "", read: "content" }),
   "EditsPreviewRequest.draft": Object.freeze({ operation: "session_descriptor", path: "", read: "draft" }),
@@ -92,7 +93,10 @@ export const TEXT_FEEDS = Object.freeze({
   "SessionEnd.expected": Object.freeze({ operation: "session_changes", path: "", read: "draft" }),
   "SessionEnd.state": Object.freeze({ operation: "session_changes", path: "", read: "state" }),
   "TakeOver.expected": Object.freeze({ operation: "dataset_state", path: "session", read: "draft" }),
+  "WithdrawRequest.release": Object.freeze({ operation: "withdraw_preview", path: "", read: "manifest" }),
+  "WithdrawRequest.state": Object.freeze({ operation: "withdraw_preview", path: "", read: "state" }),
   "query:draft": Object.freeze({ operation: "dataset_state", path: "session", read: "draft" }),
+  "query:release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "manifest" }),
 } as const satisfies Readonly<Record<string, Feeds>>);
 
 /** A position of `TEXT_FEEDS`, by its name: what `digestAt` is given in place of a feed. */
@@ -353,6 +357,23 @@ export function pointerAt(node: JsonOut, era: object): { readonly pointer: strin
 export function latestOf(state: JsonOut): JsonOut {
   const latest = isRecord(state) && Object.hasOwn(state, "latest") ? (state["latest"] ?? null) : null;
   return nodesAt(state, "labels[]").find((label) => sameId(label["label"] ?? null, latest) && label["status"] === "published") ?? null;
+}
+
+/** Which release a preview of a withdrawal is of (D490): the `latest`, with another to be served next, which the preview
+ * compares it to; the `last` one published, with none left; or an `older` one, after whose withdrawal the same is served as
+ * before. `null` where its members do not agree on one of the three. */
+export function withdrawnOf(preview: JsonOut): "latest" | "last" | "older" | null {
+  const [root] = nodesAt(preview, "");
+  const [now] = nodesAt(preview, "latest");
+  const [next] = nodesAt(preview, "next");
+  if (root === undefined || now === undefined) {
+    return null;
+  }
+  const compared = ["disclosure", "tables", "described"].filter((member) => root[member] !== null).length;
+  if (now["manifest"] === root["manifest"]) {
+    return next === undefined ? (compared === 0 ? "last" : null) : compared === 3 && next["manifest"] !== root["manifest"] ? "latest" : null;
+  }
+  return next !== undefined && compared === 0 && next["manifest"] === now["manifest"] && sameId(next["label"] ?? null, now["label"] ?? null) ? "older" : null;
 }
 
 /** What a node of this era was read from: the dataset its request named (or, of the list of datasets, the one it

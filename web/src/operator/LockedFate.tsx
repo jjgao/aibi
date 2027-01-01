@@ -90,6 +90,17 @@ export const TOLD = {
     "not-made": "Nothing was published: the server refused this page's request before it did anything.",
     unsent: "A publish of a draft was not sent: this page locked first.",
   },
+  withdraw: {
+    interrupted:
+      "A withdrawal of a release was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the release is withdrawn there, nothing is left to do: this request did it, or another. If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
+    unknown:
+      "Nothing is known of a withdrawal of a release sent before this page locked: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the release is withdrawn there, nothing is left to do: this request did it, or another. If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
+    done: "A withdrawal of a release sent before this page locked was made: the release is withdrawn, with every label it had.",
+    refused: "The server refused a withdrawal of a release sent before this page locked, so that request withdrew nothing.",
+    gone: "The server refused a withdrawal of a release sent before this page locked, so that request withdrew nothing: a release of the dataset was published or withdrawn since this page had asked what the withdrawal would change. The release may be withdrawn already, by an earlier request of yours or by another operator.",
+    "not-made": "A withdrawal of a release was not made: the server refused this page's request before it did anything.",
+    unsent: "A withdrawal of a release was not sent: this page locked first.",
+  },
   reject: {
     interrupted:
       "A rejection was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the queue again. If it still lists the proposal, this was not made so far, and can still be. If it no longer lists the proposal, that was rejected, or accepted and published, by you or by another operator. If it was accepted, the latest release (aibi show <dataset> <descriptor>, with the id of each) says who stated what was proposed, and when, unless that was changed after it, or the release that held it was withdrawn.",

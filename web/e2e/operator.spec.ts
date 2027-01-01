@@ -196,17 +196,19 @@ test.describe("the operator client, driven by the harness", () => {
     const state = (await (await api(request, "GET", `${origin}/operator/datasets/withdrawn`, { headers })).json()) as { labels: { manifest: string; status: string }[] };
     const manifest = state.labels[0]?.manifest ?? "";
     const recorded = record(context);
-    expectOperator(watcher, origin, [], ["/operator/datasets/withdrawn/withdraw"]);
+    expectOperator(watcher, origin, [], ["/operator/datasets/withdrawn/withdrawal", "/operator/datasets/withdrawn/withdraw"]);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
-    expect(await run(page, "withdraw", { dataset: "withdrawn", manifest })).toMatchObject({ kind: "answer", status: "200" });
+    expect(await run(page, "withdraw", { dataset: "withdrawn", manifest })).toMatchObject({ kind: "done" });
     const after = (await (await api(request, "GET", `${origin}/operator/datasets/withdrawn`, { headers })).json()) as { labels: { status: string }[] };
     expect(after.labels.map((label) => label.status)).toEqual(["withdrawn"]);
     const records = await recorded.all();
     checkCredentials(records, origin, token);
-    expect(records.filter((found) => found.url.endsWith("/withdraw")).map((found) => found.body)).toEqual([JSON.stringify({ release: manifest })]);
-    expect(await run(page, "withdraw", { manifest: "1" })).toMatchObject({ kind: "invalid", what: "manifest" });
+    // With the state that what it would change was read at (D490).
+    const bodies = records.filter((found) => found.url.endsWith("/withdraw")).map((found) => JSON.parse(found.body ?? "{}") as Record<string, unknown>);
+    expect(bodies).toEqual([{ release: manifest, state: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u) as unknown }]);
+    expect(await run(page, "withdraw", { manifest: "1" })).toMatchObject({ kind: "invalid", what: "node" });
     watcher.clean();
   });
 
@@ -355,19 +357,26 @@ test.describe("the operator client, driven by the harness", () => {
     watcher.clean();
   });
 
-  test("fetches the CSRF token again and sends once more on CSRF_REQUIRED alone, the same body", async ({ page, context, origin, watcher }) => {
+  test("fetches the CSRF token again and sends once more on CSRF_REQUIRED alone, the same body", async ({ page, context, origin, watcher, request }) => {
     const token = curatorToken();
     const recorded = record(context);
     const withdraw = "/operator/datasets/library/withdraw";
-    const manifest = `sha256:${"0".repeat(64)}`;
+    const state = `sha256:${"0".repeat(64)}`;
     const refusal = (code: string) => ({ status: 403, contentType: "application/json", body: JSON.stringify({ refusals: [{ code, path: null, message: [{ text: "CSRF_REQUIRED" }], alternatives: [] }] }) });
-    expectOperator(watcher, origin, [[withdraw, 403], [withdraw, 404]], []);
+    expectOperator(watcher, origin, [[withdraw, 403], [withdraw, 409]], ["/operator/datasets/library/withdrawal"]);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
+    // What the withdrawal would change, read at releases that the dataset does not have, so that the server refuses it.
+    const cli = { Authorization: `Bearer ${token}`, "Aibi-Operator": "e2e" };
+    const manifest = ((await (await api(request, "GET", `${origin}/operator/datasets/library`, { headers: cli })).json()) as { labels: { manifest: string }[] }).labels[0]?.manifest ?? "none";
+    await page.route(`${origin}${withdraw}al?*`, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...((await answer.json()) as object), state } });
+    });
     // After CSRF_REQUIRED another process answers than the one the page unlocked with: a refusal of the second
     // sending says nothing of the first (D477).
-    const unknown = { kind: "unknown", reason: "repeated" };
+    const unknown = { kind: "unknown" };
     const cases: readonly (readonly [string, (call: number) => string | null, number, number, Readonly<Record<string, string>>])[] = [
       ["CSRF_REQUIRED once, then the server, which refuses it", (call) => (call === 1 ? "CSRF_REQUIRED" : null), 2, 1, unknown],
       ["CSRF_REQUIRED every time", () => "CSRF_REQUIRED", 2, 1, unknown],
@@ -385,7 +394,7 @@ test.describe("the operator client, driven by the harness", () => {
       expect(outcome).toMatchObject(told);
       const sent = (await recorded.all()).slice(before);
       const bodies = sent.filter((request) => request.url.endsWith(withdraw)).map((request) => request.body);
-      expect(bodies).toEqual(Array.from({ length: posts }, () => JSON.stringify({ release: manifest })));
+      expect(bodies).toEqual(Array.from({ length: posts }, () => JSON.stringify({ release: manifest, state })));
       expect(sent.filter((request) => request.url.endsWith("/operator/csrf")).length).toBe(refetches);
       await page.unroute(`${origin}${withdraw}`);
     }

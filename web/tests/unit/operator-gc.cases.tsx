@@ -155,12 +155,16 @@ function done(url: string): Response {
     const { draft, edits_content } = JSON.parse(changing === "accept" ? PREVIEW : EDITING) as { draft: string; edits_content: string };
     return reply(200, JSON.stringify({ dataset: "d", draft, accepted: changing === "accept" ? [1] : [], edits_content }));
   }
+  if (url.endsWith("/withdraw")) {
+    const { labels } = JSON.parse(fixture("/operator/datasets/d")) as { labels: { label: number; manifest: string }[] };
+    return reply(200, JSON.stringify({ dataset: "d", manifest: labels.at(-1)?.manifest, labels: [labels.at(-1)?.label] }));
+  }
   return reply(200, url.endsWith("/discard") ? '{"dataset":"d","outcome":"discarded"}' : '{"dataset":"d","proposal":1}');
 }
 
 /** A queue of 25 proposals, of which the page shows 20: the server's own first proposal, again and again. */
 function long(url: string): Response {
-  if (/\/(?:take-over|discard|session\/open|session\/change)$/u.test(url)) {
+  if (/\/(?:take-over|discard|session\/open|session\/change|withdraw)$/u.test(url)) {
     return done(url);
   }
   if (url.includes("/session/changes")) {
@@ -216,8 +220,8 @@ async function locked(place: string, pending: boolean, keep: (answers: readonly 
   if (place === "a queue's later entries" || rejection !== null) {
     page.answer = long;
   }
-  if (rejection?.[1] === "/session/open") {
-    // An opening is offered where no session is open.
+  if (rejection?.[1] === "/session/open" || rejection?.[1] === "/withdraw") {
+    // An opening and a withdrawal are offered where no session is open.
     page.answer = (url) => (url === "/operator/datasets/d" ? reply(200, JSON.stringify({ ...(JSON.parse(fixture(url)) as object), session: null })) : long(url));
   }
   const inner = page.answer;
@@ -334,6 +338,7 @@ describe("what a lock leaves for the collector", () => {
     ["a take-over", "/take-over", [TAKE, ACTIONS.take_over.send], ["H2", "H3", "H2"]],
     ["a discard", "/discard", [TAKE, ACTIONS.take_over.send, "Read again", SESSION.changes, DISCARD, ACTIONS.discard.send], ["H2", "H3", "H2", "H2", "H2", "H3", "H2"]],
     ["an opening", "/session/open", [OPEN, ACTIONS.open.send], ["H2", "H3", "H2"]],
+    ["a withdrawal", "/withdraw", ["Withdraw release @2…", ACTIONS.withdraw.send], ["H2", "H2", "H2"]],
     ["an accept", "/session/change", [TAKE, ACTIONS.take_over.send, "Read again", "Queue", "Accept proposal 1…", ACTIONS.accept.send], ["H2", "H3", "H2", "H2", "H2", "H2", "H2"]],
     ["an edit", "/session/change", [TAKE, ACTIONS.take_over.send, "Read again", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition…", ACTIONS.confirm.send], ["H2", "H3", "H2", "H2", "H2", "H2", "H2", "H2", "H2"]],
   ] as const) {
