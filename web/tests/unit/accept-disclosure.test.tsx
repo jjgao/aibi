@@ -199,7 +199,8 @@ describe.each(["accept", "edit", "publish"] as const)("what %s says of what is h
       }
     }
     // Every sentence of the file is one of the page's.
-    expect([...used].sort()).toEqual(Object.keys(HELD).sort());
+    // Those of a withdrawal stand on its own confirmation (D490).
+    expect([...used].sort()).toEqual(Object.keys(HELD).filter((word) => !word.startsWith("withdraw")).sort());
     // Two counts that stay, two rules of row ids that stay, and nothing named: the rest names or moves something.
     expect([combinations, quiet]).toEqual([3216, 4]);
     for (const sentence of [SIDES[write], SERVES[write], NOTHING, NO_COUNT, COUNTING, ...countsOf(write).flatMap(([, , , one]) => one ?? []), ...ROWS.flatMap(([, , , one]) => one ?? []), ...Object.values(LISTS).flatMap(({ more, less }) => [more[1], less[1]])]) {

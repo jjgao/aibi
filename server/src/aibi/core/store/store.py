@@ -48,7 +48,8 @@ that thread.
 descriptors are verified when read.
 
 **Withdrawal** also calls the hooks registered with ``on_withdraw``, which purge the release's
-cached results (M2). **Redaction** (§12.2, Erasure) runs once no pin holds a withdrawn manifest,
+cached results (M2). It is done by then, so a refusal of a hook or of the sweep is logged, never
+answered (D490). **Redaction** (§12.2, Erasure) runs once no pin holds a withdrawn manifest,
 or a blob of it that no live release references (a query on the new release does not hold it
 off); until then it waits in the app DB, and it runs when those pins are released. After it, the
 app DB is vacuumed, so that no page keeps a copy of a row as it was before (``AppDB.vacuum``), and
@@ -62,6 +63,7 @@ checkpoint retried in the same process.
 """
 
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -72,6 +74,7 @@ from collections.abc import Callable, Collection, Generator, Iterable, Mapping, 
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from types import TracebackType
@@ -82,6 +85,7 @@ from pydantic import JsonValue
 from aibi.core.engine.data import Release
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.ids import SHA256_RE
+from aibi.core.schema.jsonio import canonical
 from aibi.core.schema.limits import CacheLimits, LogLimits
 from aibi.core.schema.output import Segment, data, plain_text, text
 from aibi.core.schema.pack_api import ImportNote, Reshaped
@@ -147,6 +151,14 @@ class StoreRefused(Exception):  # noqa: N818 - the spec's word
         segments = [text(part) if isinstance(part, str) else part for part in message]
         super().__init__(f"{code}: {plain_text(segments)}")
         self.refusal = Refusal(code=code, path=None, message=segments, limit=limit)
+
+
+@dataclass(frozen=True)
+class Withdrawal:
+    """A release withdrawn, by what the transaction wrote: its manifest and every label of it."""
+
+    manifest: str
+    labels: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -473,19 +485,23 @@ class Store:
                     "ends",
                 )
             if kind in _REFUSED_WHILE_OPEN:
-                session = self.db.open_session_of(dataset)
-                if session is not None:
-                    raise StoreRefused(
-                        RefusalCode.DATASET_BUSY,
-                        *self.whose(session),
-                        "Nothing is imported or withdrawn until it has ended",
-                    )
+                self.none_open(dataset)
             self._running[dataset] = kind
         try:
             yield
         finally:
             with self.lock:
                 del self._running[dataset]
+
+    def none_open(self, dataset: str) -> None:
+        """Refuse (``DATASET_BUSY``) what waits for a session of the dataset that is open."""
+        session = self.db.open_session_of(dataset)
+        if session is not None:
+            raise StoreRefused(
+                RefusalCode.DATASET_BUSY,
+                *self.whose(session),
+                "Nothing is imported or withdrawn until it has ended",
+            )
 
     # --- Labels (§12.3) ------------------------------------------------------------------------
 
@@ -659,26 +675,32 @@ class Store:
                 return Explained(identifier, status, derivation)
         return Explained(identifier, "issued", derivation)
 
-    def withdraw(self, dataset: str, release: int | str, by: str) -> list[int]:
-        """Withdraw a release, by label or manifest hash: every label of its manifest (§12.3),
-        in the dataset's operation slot. Returns those labels."""
+    def withdraw(
+        self, dataset: str, release: int | str, by: str, *, state: str | None = None
+    ) -> Withdrawal:
+        """Withdraw a release, by label or manifest hash: every label of its manifest (§12.3), in
+        the dataset's operation slot. Given ``state`` (``labels_state``), the labels must be those
+        it names, which is asked before which release it is: a release that somebody withdrew since
+        is a ``CONFLICT``."""
         with self.exclusive(dataset, "withdraw"):
-            manifest = self.resolve(dataset, release).manifest
             with self.db.transaction() as db:
-                withdrawn = self.record_withdrawal(db, dataset, manifest, by)
+                if state is not None and state != labels_state(self.labels(dataset)):
+                    raise StoreRefused(
+                        RefusalCode.CONFLICT,
+                        "The dataset's releases are not those shown: one was published or "
+                        "withdrawn since; ask again what the withdrawal would change",
+                    )
+                manifest = self.resolve(dataset, release).manifest
+                labels = self.record_withdrawal(db, dataset, manifest, by)
             self.withdrawn([manifest])
-        return withdrawn
+        return Withdrawal(manifest, tuple(labels))
 
     def record_withdrawal(
         self, db: sqlite3.Connection, dataset: str, manifest: str, by: str
     ) -> list[int]:
         """Withdraw a manifest in the transaction ``db``, with its audit entry; returns its
         labels. ``withdrawn`` is called once the transaction commits."""
-        withdrawn = [label.label for label in self.labels(dataset) if label.manifest == manifest]
-        if not withdrawn:
-            raise StoreRefused(RefusalCode.UNKNOWN_RELEASE, "Only a published release is withdrawn")
-        if self.db.is_withdrawn(manifest):
-            raise StoreRefused(RefusalCode.RELEASE_WITHDRAWN, "The release is withdrawn already")
+        withdrawn = withdrawable(self.labels(dataset), manifest)
         at = self.now()
         self.db.withdraw(db, manifest, at)
         detail: JsonValue = {"labels": [*withdrawn], "manifest": manifest}
@@ -686,11 +708,15 @@ class Store:
         return withdrawn
 
     def withdrawn(self, manifests: Iterable[str]) -> None:
-        """After manifests are withdrawn: call the hooks, and sweep."""
-        for manifest in manifests:
-            for hook in self._withdraw_hooks:
-                hook(manifest)
-        self.sweep()
+        """After manifests are withdrawn: call the hooks, and sweep. A refusal of one of these would
+        be answered as the withdrawal's or the erasure's own (4xx), which is done: it is logged by
+        its code, and the next runs (D490). An error that is no refusal is raised."""
+        hooks = [partial(hook, manifest) for manifest in manifests for hook in self._withdraw_hooks]
+        for step in (*hooks, self.sweep):
+            try:
+                step()
+            except StoreRefused as error:
+                _log.warning("a step after a withdrawal was refused: %s", error.refusal.code)
 
     def on_withdraw(self, hook: Callable[[str], None]) -> None:
         """Call ``hook`` with a manifest's hash after it is withdrawn (to purge caches, M2)."""
@@ -966,6 +992,32 @@ def latest_of(labels: Iterable[Label]) -> Label | None:
     withdrawn (§12.3); ``None`` where there is none."""
     published = [label for label in labels if not label.withdrawn]
     return max(published, key=lambda label: label.label) if published else None
+
+
+def withdrawable(labels: Iterable[Label], manifest: str) -> list[int]:
+    """Every label of ``manifest`` among a dataset's ``labels``, which a withdrawal withdraws;
+    refused where it has none, or is withdrawn."""
+    found = [label for label in labels if label.manifest == manifest]
+    if not found:
+        raise StoreRefused(RefusalCode.UNKNOWN_RELEASE, "Only a published release is withdrawn")
+    if found[0].withdrawn:
+        raise StoreRefused(RefusalCode.RELEASE_WITHDRAWN, "The release is withdrawn already")
+    return [label.label for label in found]
+
+
+def labels_state(labels: Iterable[Label]) -> str:
+    """What names a dataset's releases as they stand (D490): ``sha256:`` of the RFC 8785 bytes of
+    its labels in order, each with its manifest and whether it is withdrawn. A label is never used
+    again and a withdrawal never undone, so the same name is the same releases."""
+    stated: list[JsonValue] = [
+        {
+            "label": label.label,
+            "manifest": label.manifest,
+            "status": "withdrawn" if label.withdrawn else "published",
+        }
+        for label in sorted(labels, key=lambda label: label.label)
+    ]
+    return "sha256:" + hashlib.sha256(canonical(stated)).hexdigest()
 
 
 def _lock(path: Path) -> int:

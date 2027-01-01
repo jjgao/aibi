@@ -53,6 +53,7 @@ from aibi.core.schema.operator import (
     SessionPublishedOut,
     Uploaded,
     Withdrawn,
+    WithdrawPreview,
 )
 from aibi.core.schema.output import Boundary, admitted_at
 from aibi.core.schema.refusals import Refusal
@@ -274,8 +275,18 @@ class OperatorClient:
 
     # --- Withdrawal, erasure and proposals ---
 
-    def withdraw(self, dataset: str, release: int | str) -> Answer[Withdrawn]:
-        return self._post(self._dataset(dataset, "withdraw"), {"release": release}, Withdrawn)
+    def withdrawal(self, dataset: str, manifest: str) -> Answer[WithdrawPreview]:
+        """What withdrawing the release of that manifest would change (D490)."""
+        path = self._dataset(dataset, "withdrawal")
+        return self._get(path, WithdrawPreview, {"release": manifest})
+
+    def withdraw(
+        self, dataset: str, release: int | str, *, state: str | None = None
+    ) -> Answer[Withdrawn]:
+        body: dict[str, JsonValue] = {"release": release}
+        if state is not None:
+            body["state"] = state
+        return self._post(self._dataset(dataset, "withdraw"), body, Withdrawn)
 
     def erase(
         self,

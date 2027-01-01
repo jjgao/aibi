@@ -619,6 +619,23 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/operator/datasets/{dataset}/withdrawal": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Withdrawal */
+        readonly get: operations["withdraw_preview"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/operator/log/issuance": {
         readonly parameters: {
             readonly query?: never;
@@ -3150,6 +3167,16 @@ export interface components {
             readonly text?: string;
         };
         /**
+         * ServedRelease
+         * @description A release that a request naming none is served: its label and its manifest.
+         */
+        readonly ServedRelease: {
+            /** Label */
+            readonly label: ServerNumber;
+            /** Manifest */
+            readonly manifest: string;
+        };
+        /**
          * SessionChange
          * @description A change to the draft (D245), with the session's handle and the draft it expects, and what
          *     names the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``
@@ -3663,6 +3690,18 @@ export interface components {
             readonly rows: components["schemas"]["StatCount"];
         };
         /**
+         * TablesChange
+         * @description The tables that two releases store otherwise, by id. It does not say which rows.
+         */
+        readonly TablesChange: {
+            /** Off */
+            readonly off: readonly string[];
+            /** On */
+            readonly on: readonly string[];
+            /** Otherwise */
+            readonly otherwise: readonly string[];
+        };
+        /**
          * TakeOver
          * @description A take-over, with the open session and the draft it was shown (``GET …/datasets/{d}``),
          *     compared under the session's slot (D415): both, which a browser's request must give, or
@@ -3818,17 +3857,51 @@ export interface components {
              */
             readonly status: "issued" | "not_issued" | "withdrawn" | "discarded" | "unknown_release" | "erased";
         };
-        /** WithdrawRequest */
+        /**
+         * WithdrawPreview
+         * @description What withdrawing a published release would change (D490), and nothing written. It reads the
+         *     labels as one moment, which ``state`` names.
+         */
+        readonly WithdrawPreview: {
+            /** Dataset */
+            readonly dataset: string;
+            /** Described */
+            readonly described: readonly string[] | null;
+            readonly disclosure: components["schemas"]["DisclosureChange"] | null;
+            /** Labels */
+            readonly labels: readonly ServerNumber[];
+            readonly latest: components["schemas"]["ServedRelease"];
+            /** Manifest */
+            readonly manifest: string;
+            readonly next: components["schemas"]["ServedRelease"] | null;
+            /** State */
+            readonly state: string;
+            readonly tables: components["schemas"]["TablesChange"] | null;
+        };
+        /**
+         * WithdrawRequest
+         * @description The withdrawal of a release, of every label of its manifest. ``state`` is the one that
+         *     ``WithdrawPreview`` gave: given, nothing is withdrawn (``CONFLICT``) once a release of the
+         *     dataset was published or withdrawn since (D490). A browser's must give it, and a client that is
+         *     not a browser, such as the operator CLI, may leave it out.
+         */
         readonly WithdrawRequest: {
             /** Release */
             readonly release: number | string;
+            /** State */
+            readonly state?: string;
         };
-        /** Withdrawn */
+        /**
+         * Withdrawn
+         * @description A withdrawal done: the release's manifest, and every label of it.
+         */
         readonly Withdrawn: {
             /** Dataset */
             readonly dataset: string;
             /** Labels */
             readonly labels: readonly ServerNumber[];
+            /** Manifest */
+            readonly manifest: string;
         };
         /**
          * WithheldChange
@@ -9879,6 +9952,178 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["Withdrawn"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 401: {
+                headers: {
+                    /** @description The curator token's scheme */
+                    readonly "WWW-Authenticate"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 405: {
+                headers: {
+                    /** @description The methods the path takes */
+                    readonly Allow?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 408: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 411: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 500: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly 503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    readonly "Retry-After"?: string;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+            /** @description Refused (D265): the refusals, the status the first one's */
+            readonly default: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["Refusals"];
+                };
+            };
+        };
+    };
+    readonly withdraw_preview: {
+        readonly parameters: {
+            readonly query: {
+                readonly release: string;
+            };
+            readonly header: {
+                /** @description The operator's name, percent-encoded (D262) */
+                readonly "Aibi-Operator": string;
+                /** @description Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263) */
+                readonly "Aibi-CSRF"?: string;
+            };
+            readonly path: {
+                readonly dataset: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description The answer */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["WithdrawPreview"];
                 };
             };
             /** @description Refused (D265): the refusals, the status the first one's */

@@ -132,6 +132,9 @@ def asked(server: Server, sites: Path) -> dict[str, Any]:
         "issuance": post("/operator/log/issuance", {"id": ISSUANCE}),
         "prune": post("/operator/log/prune"),
         "erase_dataset": post(f"{D}/erase", {"table": "sites", "key": ["s3"]}),
+        "withdraw_preview": get(
+            f"{D}/withdrawal", params={"release": get(D).json()["labels"][2]["manifest"]}
+        ),
         "withdraw": post(f"{D}/withdraw", {"release": 3}),
     }
     return found

@@ -24,8 +24,8 @@ Server = Any
 PUBLISHED = "a part of an answer that `router._prefix` or `_ran` cuts"
 QUEUE = "the queue's own filling (D250); the web client reads 9 MiB of it (D462)"
 PAGE = (
-    "a page of a draft's changes (D463) or descriptors (D471), or a preview (D466, D471) or one "
-    "descriptor of a draft (D471), which is refused over it"
+    "a page of a draft's changes (D463) or descriptors (D471), or a preview (D466, D471, D490) or "
+    "one descriptor of a draft (D471), which is refused over it"
 )
 COUNTS = "a count's refusal alone, which no operator route gives"
 ITEM = "within an item, whose bytes the list that holds it counts"
@@ -76,6 +76,11 @@ LISTS: dict[str, tuple[str | None, str]] = {
     "EditsPreview.statistics": ("MAX_CHANGES_BYTES", PAGE),
     "EditsPreview.no_longer_accepted": ("MAX_CHANGES_BYTES", PAGE),
     "EditsPreview.accepted_again": ("MAX_CHANGES_BYTES", PAGE),
+    "WithdrawPreview.labels": ("MAX_CHANGES_BYTES", PAGE),
+    "WithdrawPreview.described": ("MAX_CHANGES_BYTES", PAGE),
+    "TablesChange.on": ("MAX_CHANGES_BYTES", PAGE),
+    "TablesChange.off": ("MAX_CHANGES_BYTES", PAGE),
+    "TablesChange.otherwise": ("MAX_CHANGES_BYTES", PAGE),
     "DraftDescriptors.descriptors": ("MAX_CHANGES_BYTES", PAGE),
     "NamedBy.descriptors": ("MAX_NAMED_BY", "past it, that there are more is said (D487)"),
     "DraftDescriptorShown.fields": ("MAX_CHANGES_BYTES", PAGE),

@@ -1,6 +1,6 @@
 """What a curation session's draft changes against its base (SPEC §11.2, §12.3, D463), what
-accepting a proposal (D466) or other edits (D471) would change of the draft, and the draft's
-descriptors.
+accepting a proposal (D466) or other edits (D471) would change of the draft, the draft's
+descriptors, and what withdrawing a release would change (D490).
 
 A stored descriptor is taken apart into its **members** (``members``), each at a JSON Pointer:
 ``/label``, ``/definition``, ``/fields/<name>`` and ``/extensions/<pack>/<name>`` with the curation
@@ -41,8 +41,8 @@ field added later is told until it is sorted. It follows no rows: a name there s
 be served otherwise, and may be a false alarm; a silence never is one, so a listing and a preview
 hold it to the flags beside it (``_accounted``): a table whose cells or statistics are, or would
 be, stored otherwise is in it where nothing named is of that table. A re-import can bring back what
-was hidden too, and is told of nowhere here: it publishes itself, and is refused while a session is
-open.
+was hidden too, and what it brings is told of nowhere here: it publishes itself, and is refused
+while a session is open. A withdrawal can undo one, and is told of below.
 
 **A draft that is a withdrawn release** is said to be on every page (``withdrawn``), read with the
 session: a publish of it is refused.
@@ -105,6 +105,18 @@ proposal is read, so a redaction that waits does not refuse them, as it does not
 and a refusal is at ``/edits/<n>/…``, as the change has it, since the reader wrote the edits. The
 answer gives them back as they were read, with what names them.
 
+**A withdrawal** (``withdraw_preview``, D490) is between two releases: the latest published one, and
+the one that is the latest without the release asked about (``latest_of``, which is what is served).
+Where they are one release, nothing changes for who names none, and where none is left there is
+nothing to compare. They may differ by a re-import, which changes rows and no descriptor, and then a
+name of a table's column does not account for its cells, as it does in a session: ``counting`` has
+every table whose cells or statistics differ. No listing shows the rest of what differs, so
+``described`` names the descriptors that ``counting`` does not, words and curation included: what
+was corrected or confirmed since is undone for who names no release. The labels and the session are
+read, and both releases pinned, under the store's lock; the rest is worked out outside it, of
+releases that do not change. It refuses what the withdrawal does (``Store.none_open``,
+``withdrawable``), and the withdrawal is refused once its labels are others (``labels_state``).
+
 **The draft's descriptors** are listed (``draft_descriptors``) in one order that follows from their
 ids and kinds, so the draft's hash names the list and the last id given is where the next page
 starts. One is given whole (``draft_descriptor``), by the ``members`` that the changes are listed
@@ -151,7 +163,10 @@ from aibi.core.schema.operator import (
     NamedBy,
     ReadOutChange,
     RowIdsChange,
+    ServedRelease,
     TableColumn,
+    TablesChange,
+    WithdrawPreview,
     WithheldChange,
 )
 from aibi.core.schema.output import Output
@@ -159,7 +174,7 @@ from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
 from aibi.core.schema.release import checked
 from aibi.core.store import sessions, statistics
-from aibi.core.store.appdb import Session
+from aibi.core.store.appdb import Label, Session
 from aibi.core.store.build import (
     BuildRefused,
     Remade,
@@ -178,7 +193,13 @@ from aibi.core.store.edits import (
 )
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.proposals import check_state, held, queued, session_state
-from aibi.core.store.store import Store, StoreRefused
+from aibi.core.store.store import (
+    Store,
+    StoreRefused,
+    labels_state,
+    latest_of,
+    withdrawable,
+)
 from aibi.core.store.tombstones import Tombstone
 from aibi.core.store.writes import by_id
 
@@ -989,6 +1010,79 @@ def edits_preview(
         accepted_again=sorted(found.now - found.was),
     )
     return _uncut(answer, _EDITS_TOO_LARGE)
+
+
+# --- What a withdrawal would change ---------------------------------------------------------------
+
+_WITHDRAWAL_TOO_LARGE = (
+    f"What withdrawing the release changes has more than {MAX_CHANGES_BYTES} bytes in JSON, and is "
+    "never given in part; `aibi withdraw` without --preview does not ask for it"
+)
+
+
+def _served(label: Label) -> ServedRelease:
+    return ServedRelease(label=label.label, manifest=label.manifest)
+
+
+def _tables_between(before: Manifest, after: Manifest, cells: Sequence[str]) -> TablesChange:
+    """``cells``, the tables that the two store otherwise, by which of the two has them."""
+    old, new = {table.id for table in before.tables}, {table.id for table in after.tables}
+    return TablesChange(
+        on=[table for table in cells if table not in old],
+        off=[table for table in cells if table not in new],
+        otherwise=[table for table in cells if table in old and table in new],
+    )
+
+
+def _differing(before: Sequence[Descriptor], after: Sequence[Descriptor]) -> set[str]:
+    """The descriptors of which any member but ``version`` is another, or that one side lacks."""
+
+    def read(descriptors: Sequence[Descriptor]) -> dict[str, bytes]:
+        return {
+            found.id: canonical(found.model_dump(mode="json", exclude={"version"}))
+            for found in descriptors
+        }
+
+    old, new = read(before), read(after)
+    return {name for name in old.keys() | new.keys() if old.get(name) != new.get(name)}
+
+
+def withdraw_preview(store: Store, dataset: str, manifest: str) -> WithdrawPreview:
+    """What withdrawing the release ``manifest`` of the dataset would change. Raises
+    ``StoreRefused``: a session is open (``DATASET_BUSY``), no label of the dataset has the manifest
+    (``UNKNOWN_RELEASE``), it is withdrawn (``RELEASE_WITHDRAWN``), or the answer is too large
+    (``LIMIT_EXCEEDED``)."""
+    with store.pin() as pin:
+        with store.lock:
+            store.none_open(dataset)
+            labels = store.labels(dataset)
+            withdrawn = withdrawable(labels, store.resolve(dataset, manifest).manifest)
+            latest = cast(Label, latest_of(labels))
+            after = latest_of(label for label in labels if label.manifest != manifest)
+            sides = None
+            if after is not None and after.manifest != latest.manifest:
+                sides = pin.manifest(latest.manifest), pin.manifest(after.manifest)
+        disclosure, tables, described = None, None, None
+        if after is not None and sides is not None:
+            flags = _flags(store, *sides)
+            was, now = store.descriptors(latest.manifest), store.descriptors(after.manifest)
+            found = disclosure_between(was, now)
+            counting = {*found.counting, *flags.cells, *flags.statistics}
+            disclosure = found.model_copy(update={"counting": sorted(counting)})
+            tables = _tables_between(*sides, flags.cells)
+            described = sorted(_differing(was, now) - counting)
+    answer = WithdrawPreview(
+        dataset=dataset,
+        manifest=manifest,
+        labels=withdrawn,
+        latest=_served(latest),
+        next=None if after is None else _served(after),
+        disclosure=disclosure,
+        tables=tables,
+        described=described,
+        state=labels_state(labels),
+    )
+    return _uncut(answer, _WITHDRAWAL_TOO_LARGE)
 
 
 # --- The draft's descriptors ----------------------------------------------------------------------

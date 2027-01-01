@@ -11,7 +11,8 @@ page of it, for the draft named, D463), the descriptors of that draft, listed an
 (D471), what accepting an open proposal would change of the draft named (D466), what a re-import
 would replace (the latest release, the names it goes by, its settings and its tables with the names
 their sources had, D472), and one issuance of the derivation log with its request, the document as
-written and the parameters used, which ``explain`` never gives a client (D302). They change no
+written and the parameters used, which ``explain`` never gives a client (D302), and what
+withdrawing a release, named by its manifest, would change (D490). They change no
 release, label, session, proposal or audit entry; the store's housekeeping when a pin is released
 may still run, as for any read. Two reads are ``POST``, since what they are asked is no part of a
 URL: an issuance (its id, D302), and what other edits would change of the draft named, which gives
@@ -30,40 +31,43 @@ a change the edits that were shown, compared here before the slot is taken, and 
 draft the operator was shown, which the store compares under the session's slot (D415): a browser's
 must (request protection's record says whether a browser sent it, ``classify``), and a client that
 is not a browser, such as the CLI, may send ``{}``. A browser's publish and its discard must
-likewise carry the ``state`` the draft's changes were listed at (D465, D468), its opening of a
-session the ``release`` it was shown as the latest, its accept the ``content`` it was shown and the
-``state`` it was shown at (D467), and its re-import the manifest of the release it was shown as the
-latest (``expected``, D470), each of which a CLI's may leave out; the importer compares the last
-under the dataset's slot, before anything of the source is read. A re-import of anyone's names in
-``gives_up`` what it loses of what keeps small counts hidden, and in ``same`` the ids it asks about
-that are of the same table or column still (``CURATION_MOVED`` otherwise, D476), and an import after
-every release was withdrawn says ``after_withdrawal`` (``PROTECTION_LOST`` otherwise, D472). Each is
-one synchronous request whose service call runs in a worker thread, which a dropped connection does
-not cancel. A body is a JSON object (``{}`` when empty), received within the deadlines of an upload
-(below, its length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in
-a worker thread, so that parsing a large body never holds up the event loop, and never by the
-framework; a body refused, or one whose stored text holds a secret's shape (``stored_secrets``), is
-answered 422 with its refusals. The service functions raise the core's refusals, which
-``api.errors`` answers.
+likewise carry the ``state`` the draft's changes were listed at (D465, D468), its withdrawal the
+``state`` of the releases it was shown, compared in the transaction that withdraws (D490), its
+opening of a session the ``release`` it was shown as the latest, its accept the ``content`` it was
+shown and the ``state`` it was shown at (D467), and its re-import the manifest of the release it was
+shown as the latest (``expected``, D470), each of which a CLI's may leave out; the importer compares
+the last under the dataset's slot, before anything of the source is read. A re-import of anyone's
+names in ``gives_up`` what it loses of what keeps small counts hidden, and in ``same`` the ids it
+asks about that are of the same table or column still (``CURATION_MOVED`` otherwise, D476), and an
+import after every release was withdrawn says ``after_withdrawal`` (``PROTECTION_LOST`` otherwise,
+D472). Each is one synchronous request whose service call runs in a worker thread, which a dropped
+connection does not cancel. A body is a JSON object (``{}`` when empty), received within the
+deadlines of an upload (below, its length at most ``max_body_bytes`` when it declares none) and read
+by ``load_request`` in a worker thread, so that parsing a large body never holds up the event loop,
+and never by the framework; a body refused, or one whose stored text holds a secret's shape
+(``stored_secrets``), is answered 422 with its refusals. The service functions raise the core's
+refusals, which ``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each
 holds a worker thread while it runs, which the reads and the other operations share. A preview, of
-an accept or of other edits, takes the one place of its own before the store is asked anything, and
-gives it back when it is worked out, whether or not the client still waits (``LIMIT_EXCEEDED``
-naming ``concurrent_previews``, D466, D471): one that a CLI asks for, in any dataset, keeps a
-browser from the next meanwhile. An import's source is an absolute path on the server, confined by a
-fresh ``Confinement`` of the upload area and the import directories (D232), an upload of the same
-dataset, or a named connection of the configuration (``INVALID_VALUE``, listing the connections, for
-a name it does not have), resolved when the import runs (``databases.resolve``, D305); its limits
-and its ``at`` are the server's. An upload declares its length in one ``Content-Length``, without
-``Transfer-Encoding`` (``LENGTH_REQUIRED``, 411, otherwise), and streams its body into the upload
-area (D234), never holding it in memory; a body that sends nothing for ``upload_idle_seconds`` is
-refused (``LIMIT_EXCEEDED`` naming ``upload_idle_seconds``, 408), and so is one that has not ended
-by its deadline, ``upload_idle_seconds`` and its declared length at ``upload_min_bytes_per_second``
-after it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``, 408): either frees its place and its
-thread. A slow upload that keeps sending is never refused for its gaps alone, and a trickle cannot
-hold a place for longer than its deadline.
+an accept, of other edits or of a withdrawal, takes the one place of its own before the store is
+asked anything, and gives it back when it is worked out, whether or not the client still waits
+(``LIMIT_EXCEEDED`` naming ``concurrent_previews``, D466, D471, D490): one that a CLI asks for, in
+any dataset, keeps a browser from the next meanwhile.
+
+An import's source is an absolute path on the server, confined by a fresh ``Confinement`` of the
+upload area and the import directories (D232), an upload of the same dataset, or a named connection
+of the configuration (``INVALID_VALUE``, listing the connections, for a name it does not have),
+resolved when the import runs (``databases.resolve``, D305); its limits and its ``at`` are the
+server's. An upload declares its length in one ``Content-Length``, without ``Transfer-Encoding``
+(``LENGTH_REQUIRED``, 411, otherwise), and streams its body into the upload area (D234), never
+holding it in memory; a body that sends nothing for ``upload_idle_seconds`` is refused
+(``LIMIT_EXCEEDED`` naming ``upload_idle_seconds``, 408), and so is one that has not ended by its
+deadline, ``upload_idle_seconds`` and its declared length at ``upload_min_bytes_per_second`` after
+it began (``LIMIT_EXCEEDED`` naming ``upload_seconds``, 408): either frees its place and its thread.
+A slow upload that keeps sending is never refused for its gaps alone, and a trickle cannot hold a
+place for longer than its deadline.
 
 What an import, a re-import, a session's publish and a run of the proposers answer is bounded once
 the release is committed (``_prefix``, D470), so that a browser that reads 8 MiB at most can read
@@ -153,6 +157,7 @@ from aibi.core.schema.operator import (
     TakeOver,
     Uploaded,
     Withdrawn,
+    WithdrawPreview,
     WithdrawRequest,
     stored_secrets,
 )
@@ -167,6 +172,7 @@ from aibi.core.store.changes import (
     draft_descriptor,
     draft_descriptors,
     edits_preview,
+    withdraw_preview,
 )
 from aibi.core.store.derivations import utc
 from aibi.core.store.edits import EditRefused, edits_content
@@ -196,6 +202,7 @@ ReleaseQuery = Annotated[
 ]
 LabelQuery = Annotated[int | None, Query(ge=1, le=MAX_SAFE_INTEGER)]
 DraftQuery = Annotated[str, Query(pattern=r"^sha256:[0-9a-f]{64}$")]
+ManifestQuery = Annotated[str, Query(pattern=r"^sha256:[0-9a-f]{64}$")]
 StateQuery = Annotated[str | None, Query(pattern=r"^sha256:[0-9a-f]{64}$")]
 StartQuery = Annotated[int | None, Query(ge=1, le=MAX_SAFE_INTEGER)]
 ExtensionQuery = Annotated[str, Query(min_length=1, max_length=16)]
@@ -320,15 +327,22 @@ def _unnamed(path: str) -> Refusal:
     )
 
 
-def _listed_to_a_browser(request: Request, ending: SessionEnd) -> None:
-    """Refuse a browser's publish or discard that does not give the ``state`` the draft's changes
-    were listed at, before the store is asked anything (D465, D468)."""
-    if ending.state is None and _by_a_browser(request):
-        raise StoreRefused(
-            RefusalCode.INVALID_VALUE,
-            "A browser's publish or discard names the state the draft's changes were listed at "
-            "(GET /operator/datasets/<dataset>/session/changes)",
-        )
+_LISTED = (
+    "A browser's publish or discard names the state the draft's changes were listed at "
+    "(GET /operator/datasets/<dataset>/session/changes)"
+)
+_PREVIEWED = (
+    "A browser's withdrawal names the state of the dataset's releases that it was shown at "
+    "(GET /operator/datasets/<dataset>/withdrawal)"
+)
+
+
+def _shown_to_a_browser(request: Request, state: str | None, needed: str) -> None:
+    """Refuse a browser's request, with ``needed``, that does not give the ``state`` it was shown
+    at, before the store is asked anything: a publish or a discard (D465, D468), a withdrawal
+    (D490)."""
+    if state is None and _by_a_browser(request):
+        raise StoreRefused(RefusalCode.INVALID_VALUE, needed)
 
 
 def _json(output: Output) -> Response:
@@ -503,7 +517,7 @@ def _state(store: Store, dataset: str) -> DatasetState:
 
 class _Places:
     """The places of what runs at once: the uploads, imports, re-imports and erasures (D266), or
-    the previews of a change (D466, D471). ``refusal`` makes the refusal of one more."""
+    the previews (D466, D471, D490). ``refusal`` makes the refusal of one more."""
 
     def __init__(self, count: int, refusal: Callable[[], StoreRefused]) -> None:
         self._refusal = refusal
@@ -669,6 +683,16 @@ def operator_router(services: Services) -> APIRouter:
         found = replaced(store, dataset, token_digest=services.token_digest)
         return _json(_replaces(dataset, found))
 
+    @router.get(
+        "/datasets/{dataset}/withdrawal",
+        response_model=WithdrawPreview,
+        operation_id="withdraw_preview",
+    )
+    def withdrawal(dataset: DatasetParameter, release: ManifestQuery) -> Response:
+        with previews.taken():
+            _known(store, dataset)
+            return _json(withdraw_preview(store, dataset, release))
+
     # --- Uploads and imports -------------------------------------------------------------
 
     @router.post(
@@ -790,7 +814,8 @@ def operator_router(services: Services) -> APIRouter:
     # --- Withdrawal, erasure and proposers -----------------------------------------------
 
     def withdrawing(dataset: str, request: WithdrawRequest, by: str) -> Withdrawn:
-        return Withdrawn(dataset=dataset, labels=store.withdraw(dataset, request.release, by))
+        done = store.withdraw(dataset, request.release, by, state=request.state)
+        return Withdrawn(dataset=dataset, manifest=done.manifest, labels=list(done.labels))
 
     @router.post(
         "/datasets/{dataset}/withdraw",
@@ -802,6 +827,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, WITHDRAW_BODY)
         if isinstance(body, Response):
             return body
+        _shown_to_a_browser(request, body.state, _PREVIEWED)
         return await answered_known(dataset, partial(withdrawing, dataset, body, by))
 
     def erasing(dataset: str, request: EraseRequest, by: str) -> ErasedOut:
@@ -1055,7 +1081,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, PUBLISH_BODY)
         if isinstance(body, Response):
             return body
-        _listed_to_a_browser(request, body)
+        _shown_to_a_browser(request, body.state, _LISTED)
         return await answered_known(dataset, partial(publishing, dataset, body, by))
 
     def discarding(dataset: str, request: SessionEnd, by: str) -> SessionEnded:
@@ -1073,7 +1099,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, DISCARD_BODY)
         if isinstance(body, Response):
             return body
-        _listed_to_a_browser(request, body)
+        _shown_to_a_browser(request, body.state, _LISTED)
         return await answered_known(dataset, partial(discarding, dataset, body, by))
 
     def taking(dataset: str, request: TakeOver, by: str) -> SessionOpened:

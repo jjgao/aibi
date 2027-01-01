@@ -12261,6 +12261,30 @@
         "title": "SearchCatalog",
         "type": "object"
       },
+      "ServedRelease": {
+        "additionalProperties": false,
+        "description": "A release that a request naming none is served: its label and its manifest.",
+        "properties": {
+          "label": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "title": "Label",
+            "type": "integer",
+            "x-aibi-server-number": true
+          },
+          "manifest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Manifest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "manifest"
+        ],
+        "title": "ServedRelease",
+        "type": "object"
+      },
       "SessionChange": {
         "additionalProperties": false,
         "description": "A change to the draft (D245), with the session's handle and the draft it expects, and what\nnames the edits that were shown (``edits_content``, as ``AcceptPreview`` and ``DraftChanged``\nhave it): given, the change is refused (``INVALID_VALUE``) where its own are others (D466).\n``state`` is the session's where they were shown (``AcceptPreview``, ``DraftChanges``): given,\nthe change is refused (``CONFLICT``) at another. The draft alone does not say which proposals\nare accepted in the session, and so not which of them an accept would open again. A browser's\nchange that accepts a proposal must give it (D467).",
@@ -14377,6 +14401,55 @@
         "title": "TableSummary",
         "type": "object"
       },
+      "TablesChange": {
+        "additionalProperties": false,
+        "description": "The tables that two releases store otherwise, by id. It does not say which rows.",
+        "properties": {
+          "off": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Off",
+            "type": "array"
+          },
+          "on": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "On",
+            "type": "array"
+          },
+          "otherwise": {
+            "items": {
+              "maxLength": 64,
+              "not": {
+                "pattern": "__"
+              },
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            "title": "Otherwise",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on",
+          "off",
+          "otherwise"
+        ],
+        "title": "TablesChange",
+        "type": "object"
+      },
       "TakeOver": {
         "additionalProperties": false,
         "description": "A take-over, with the open session and the draft it was shown (``GET …/datasets/{d}``),\ncompared under the session's slot (D415): both, which a browser's request must give, or\nneither, which only a client that is not a browser, such as the operator CLI, may.",
@@ -15468,8 +15541,109 @@
         "title": "ViewCheck",
         "type": "object"
       },
+      "WithdrawPreview": {
+        "additionalProperties": false,
+        "description": "What withdrawing a published release would change (D490), and nothing written. It reads the\nlabels as one moment, which ``state`` names.",
+        "properties": {
+          "dataset": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "described": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 1109,
+                  "not": {
+                    "pattern": "__"
+                  },
+                  "pattern": "^(?:[a-z][a-z0-9_]{0,63}(?:\\.[a-z][a-z0-9_]{0,63})?|(?:rel|cov):[a-z][a-z0-9_]{0,63}\\.[a-z][a-z0-9_]{0,63}(?:\\+[a-z][a-z0-9_]{0,63})*|ep:[a-z][a-z0-9_]{0,63})$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Described"
+          },
+          "disclosure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisclosureChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labels": {
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+              "x-aibi-server-number": true
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/ServedRelease"
+          },
+          "manifest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Manifest",
+            "type": "string"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServedRelease"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
+            "type": "string"
+          },
+          "tables": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TablesChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "dataset",
+          "manifest",
+          "labels",
+          "latest",
+          "next",
+          "disclosure",
+          "tables",
+          "described",
+          "state"
+        ],
+        "title": "WithdrawPreview",
+        "type": "object"
+      },
       "WithdrawRequest": {
         "additionalProperties": false,
+        "description": "The withdrawal of a release, of every label of its manifest. ``state`` is the one that\n``WithdrawPreview`` gave: given, nothing is withdrawn (``CONFLICT``) once a release of the\ndataset was published or withdrawn since (D490). A browser's must give it, and a client that is\nnot a browser, such as the operator CLI, may leave it out.",
         "properties": {
           "release": {
             "oneOf": [
@@ -15484,6 +15658,11 @@
               }
             ],
             "title": "Release"
+          },
+          "state": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "State",
+            "type": "string"
           }
         },
         "required": [
@@ -15494,6 +15673,7 @@
       },
       "Withdrawn": {
         "additionalProperties": false,
+        "description": "A withdrawal done: the release's manifest, and every label of it.",
         "properties": {
           "dataset": {
             "maxLength": 64,
@@ -15513,10 +15693,16 @@
             },
             "title": "Labels",
             "type": "array"
+          },
+          "manifest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Manifest",
+            "type": "string"
           }
         },
         "required": [
           "dataset",
+          "manifest",
           "labels"
         ],
         "title": "Withdrawn",
@@ -24190,6 +24376,253 @@
           }
         ],
         "summary": "Withdraw"
+      }
+    },
+    "/operator/datasets/{dataset}/withdrawal": {
+      "get": {
+        "operationId": "withdraw_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "pattern": "^[a-z](?:_?[a-z0-9])*_?$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "release",
+            "required": true,
+            "schema": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The operator's name, percent-encoded (D262)",
+            "in": "header",
+            "name": "Aibi-Operator",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required on a browser's request, one with an Origin or a Sec-Fetch-* header: the token GET /operator/csrf returns (D263)",
+            "in": "header",
+            "name": "Aibi-CSRF",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawPreview"
+                }
+              }
+            },
+            "description": "The answer"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "The curator token's scheme",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Allow": {
+                "description": "The methods the path takes",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "411": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "pattern": "^[0-9]+$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusals"
+                }
+              }
+            },
+            "description": "Refused (D265): the refusals, the status the first one's"
+          }
+        },
+        "security": [
+          {
+            "curator": []
+          }
+        ],
+        "summary": "Withdrawal"
       }
     },
     "/operator/log/issuance": {

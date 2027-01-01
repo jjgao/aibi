@@ -19,7 +19,7 @@ from aibi.core.store.blobs import CorruptBlobError, MissingBlobError
 from aibi.core.store.manifest import hex_of
 from aibi.core.store.redaction import Terms
 from aibi.core.store.sources import SourceValue
-from aibi.core.store.store import Pin, Store, StoreLockedError, StoreRefused
+from aibi.core.store.store import Pin, Store, StoreLockedError, StoreRefused, Withdrawal
 
 Library = Any
 
@@ -74,7 +74,7 @@ def test_withdrawal_applies_to_every_label_of_a_manifest(
         assert store.publish("lib", imported, "operator:ada") == 2  # the same release again
     purged: list[str] = []
     store.on_withdraw(purged.append)
-    assert store.withdraw("lib", 1, "operator:ada") == [1, 2]
+    assert store.withdraw("lib", 1, "operator:ada") == Withdrawal(imported, (1, 2))
     assert purged == [imported]
     assert [label.withdrawn for label in store.labels("lib")] == [True, True]
     assert store.resolve("lib", 2).status == "withdrawn"

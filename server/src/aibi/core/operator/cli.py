@@ -47,6 +47,9 @@ so the server process stays the only writer of the store.
   where the edits are read from a file, names them (``--edits-content``); or, where that line could
   not give them again as they were (standard input is spent, or an argument is not printed as it
   is), with what to give the command. A change request that holds an ``accept`` has no preview.
+- **What a withdrawal would change** (``aibi withdraw --preview``, D490) is printed in the page's
+  words. It ends with the same command, that names the release by its manifest and the releases
+  that it was worked out from by ``--state``: refused once one was published or withdrawn since.
 - **A command line that is printed** says who asks which server, through one function
   (``_command``): the server, the default one too, and the operator's name, always, and
   ``--ca-bundle`` where it was given; since the line may be run where the environment gives others,
@@ -134,6 +137,7 @@ from aibi.core.schema.operator import (
     SessionPublishedOut,
     Uploaded,
     Withdrawn,
+    WithdrawPreview,
 )
 from aibi.core.schema.output import DataSegment, Output, Segment, TextSegment
 from aibi.core.schema.refusals import Refusal, RefusalCode, blank, holds_secret
@@ -499,6 +503,16 @@ def _parser() -> _Parser:
     withdraw = commands.add_parser("withdraw", help="withdraw a release")
     withdraw.add_argument("dataset")
     withdraw.add_argument("release", help="a label or sha256:<hex>")
+    withdraw.add_argument(
+        "--preview",
+        action="store_true",
+        help="print what the withdrawal would change, and withdraw nothing",
+    )
+    withdraw.add_argument(
+        "--state",
+        help="the state that --preview showed: refused if a release of the dataset was published "
+        "or withdrawn since",
+    )
     erase = commands.add_parser(
         "erase",
         help="erase a person's rows (D223); the key is a JSON array read from standard input, "
@@ -838,7 +852,30 @@ class _Run:
     def withdraw(self) -> None:
         release = cast(str, self.args.release)
         pin: int | str = int(release) if release.isascii() and release.isdigit() else release
-        self.answer(self.client.withdraw(self.args.dataset, pin), _withdrawn)
+        state = cast(str | None, self.args.state)
+        if not self.args.preview:
+            self.answer(self.client.withdraw(self.args.dataset, pin, state=state), _withdrawn)
+            return
+        if state is not None:
+            raise Usage("--state names what a preview showed: give it without --preview")
+        self.withdrawal(cast(str, self.args.dataset), pin)
+
+    def withdrawal(self, dataset: str, pin: int | str) -> None:
+        """What withdrawing a release would change (D490); the server is asked by the manifest."""
+        manifest = pin
+        if isinstance(pin, int):
+            labels = self.client.dataset(dataset).value.labels
+            manifest = next((each.manifest for each in labels if each.label == pin), pin)
+            if isinstance(manifest, int):
+                raise _Moved(f"the dataset has no release @{pin}")
+        answer = self.client.withdrawal(dataset, cast(str, manifest))
+        found = answer.value
+        if found.manifest != manifest or (isinstance(pin, int) and pin not in found.labels):
+            raise Unreachable("the server answered about another release")
+        if self.args.json:
+            self.say(json_text(unbounded_json(answer.body)))
+        else:
+            self.say(*_withdrawal(found))
 
     def key(self) -> list[JsonValue]:
         """The erasure key: a JSON array of scalars, from standard input or a prompt."""
@@ -1199,6 +1236,14 @@ _DISCLOSED = {
     "(min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld "
     "tables and refused memberships among it. Where the server's floor or the latest release's "
     "count applies, some numbers that are shown may be hidden.",
+    "publish-count-on": "The dataset declares a smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and none before. Some numbers that are shown before may be hidden. "
+    "Where the server's floor hid some already, some of those may be shown, since small counts "
+    "may be pooled otherwise.",
+    "publish-count-off": "The dataset declares no smallest count besides 0 that may be shown "
+    "(min_cell_count) after, and one before. Whatever that one alone hid may be shown, withheld "
+    "tables and refused memberships among it. Where the server's floor applies, some numbers that "
+    "are shown may be hidden.",
     "count-none": "No min_cell_count is declared before or after. Without one, a published "
     "release hides nothing for a small count, unless the server has a floor of its own.",
     "row-ids-on": "Row ids are allowed after, and not before (allow_row_ids). Units' keys and the "
@@ -1238,10 +1283,35 @@ _DISCLOSED = {
     "after, but under no smaller min_cell_count than the latest published release's. Readers who "
     "do not ask for it are served by it only if the session is published. Releases that are "
     "published already go on serving what they serve now.",
+    "withdraw-sides": "Before is this release, the latest published one. After is the one served "
+    "next, which readers who name no release are then served.",
+    "withdraw-others": "The other published releases keep their data and their settings. Where a "
+    "table is withheld, a later one may list fewer notes of its import.",
+    "withdraw-tables-on": "These tables are served again:",
+    "withdraw-tables-off": "These tables are served no longer:",
+    "withdraw-tables-otherwise": "The rows of these tables are stored otherwise; the release "
+    "served next may have rows, columns or values that this one has not:",
+    "withdraw-words": "Something else that is said of these differs: a label, a definition, a "
+    "description, terms of use, a setting named above, or who stated a thing and whether it is "
+    "confirmed. Readers are then served what the release served next says, also where that was "
+    "corrected or taken out since:",
+    "withdraws": "Every label of this release is withdrawn. Whoever names it then is refused, and "
+    "its data is deleted, but for what another published release has too.",
+    "withdraw-final": "This cannot be undone, and this release is never published again: a "
+    "re-import that would give the same one is refused. What was read before stays read.",
+    "withdraw-erases-none": "This erases nobody: uploads, proposals and the log stay. If somebody "
+    "is to be erased, do not withdraw first: an erasure ({erase}) finds their rows, and what else "
+    "names them, in the releases that are published, and withdraws those that hold them. Of a "
+    "release withdrawn before, only the key that is given can be looked for ({redact}).",
+    "withdraw-next": "The next session starts from the release served next, and a re-import "
+    "carries over what that one says.",
+    "withdraw-none": "No release is left. An import under this id starts anew, without the "
+    "curation and the settings of the releases before, from the command line alone ({anew}).",
 }
-"""What is said of a change of disclosure, by the move or the list it is said of: the page's
-sentences, word for word (D467; ``web/tests/fixtures/disclosure-words.json``). None promises that
-something is hidden from every answer."""
+"""What is said of a change of disclosure, by the move or the list it is said of, and of a
+withdrawal (D490): the page's sentences, word for word (D467;
+``web/tests/fixtures/disclosure-words.json``), but that ``_command`` writes the commands a sentence
+names (``{erase}``). None promises that something is hidden from every answer."""
 
 
 def _edits_disclosure(found: DisclosureChange) -> list[str]:
@@ -1253,11 +1323,12 @@ def _edits_disclosure(found: DisclosureChange) -> list[str]:
     return [f"  {_DISCLOSED['edit-sides']}", *lines[:-1], *serves]
 
 
-def _disclosure(found: DisclosureChange) -> list[str]:
+def _disclosure(found: DisclosureChange, *, releases: bool = False) -> list[str]:
     """What changes of disclosure (D468), in the page's order: what may show more, what may show
-    less. A setting that stays is said to, so that none is left out. The answer has no floor of the
-    server's, which alone hides a small count where the dataset declares no ``min_cell_count``, so
-    the text says what holds without one."""
+    less. A setting that stays is said to, so that none is left out. Where both sides are
+    ``releases``, no other release's count can bind beside the one declared (D275). The answer has
+    no floor of the server's, which alone hides a small count where the dataset declares no
+    ``min_cell_count``, so the text says what holds without one."""
     k, rows = found.min_cell_count, found.allow_row_ids
     was, now = ("none" if count is None else str(count) for count in (k.before, k.after))
     lines = [
@@ -1277,7 +1348,8 @@ def _disclosure(found: DisclosureChange) -> list[str]:
 
     if was != now:
         word = "off" if k.after is None else "on" if k.before is None else "moves"
-        said.append(f"  {_DISCLOSED[f'count-{word}']}")
+        whose = "publish-count" if releases and word != "moves" else "count"
+        said.append(f"  {_DISCLOSED[f'{whose}-{word}']}")
     if rows.after and not rows.before:
         said.append(f"  {_DISCLOSED['row-ids-on']}")
     named("withheld-off", found.withheld.off)
@@ -1854,6 +1926,51 @@ def _ended(published: ImportPublished) -> list[str]:
 def _first(names: Sequence[str]) -> str:
     more = f" and {len(names) - 5} more" if len(names) > 5 else ""
     return ", ".join(escaped(each) for each in names[:5]) + more
+
+
+def _withdrawal(found: WithdrawPreview) -> list[str]:
+    """What withdrawing a release would change, in the page's words (D490): what is served to who
+    names no release and, where that is another release then, what changes of disclosure, the tables
+    it stores otherwise and what else it says otherwise; then what goes and what does not."""
+    labels = ", ".join(f"@{label}" for label in found.labels)
+    lines = [
+        f"Withdrawing {labels} of {escaped(found.dataset)}: {found.manifest}",
+        f"  served now where no release is named: @{found.latest.label}, {found.latest.manifest}",
+        "  served next: nothing"
+        if found.next is None
+        else f"  served next: @{found.next.label}, {found.next.manifest}",
+    ]
+    if found.disclosure is not None:
+        said = _disclosure(found.disclosure, releases=True)
+        kept = f"  {_DISCLOSED['published-keep']}"
+        lines.append(f"  {_DISCLOSED['withdraw-sides']}")
+        lines += [line for line in said if line != kept]
+    tables = found.tables
+    for word, ids in (
+        ("withdraw-tables-on", tables and tables.on),
+        ("withdraw-tables-off", tables and tables.off),
+        ("withdraw-tables-otherwise", tables and tables.otherwise),
+        ("withdraw-words", found.described),
+    ):
+        if ids:
+            lines.append(f"  {_DISCLOSED[word]} {', '.join(map(escaped, ids))}")
+    words = [
+        *(["withdraw-others"] if found.next is not None else []),
+        *("withdraws", "withdraw-final", "withdraw-erases-none"),
+        "withdraw-none" if found.next is None else "withdraw-next",
+    ]
+    commands = {
+        "erase": _command("erase", found.dataset),
+        "redact": _command("erase", found.dataset, "--redact-only"),
+        "anew": _command("import", found.dataset, "--after-withdrawal"),
+    }
+    given = ("withdraw", found.dataset, found.manifest, "--state", found.state)
+    return [
+        *lines,
+        *(f"  {_DISCLOSED[word].format_map(commands)}" for word in words),
+        "  to withdraw it while the dataset's releases are these:",
+        f"    {_command(*given)}",
+    ]
 
 
 def _withdrawn(withdrawn: Withdrawn) -> list[str]:

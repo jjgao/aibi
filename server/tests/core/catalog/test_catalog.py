@@ -936,7 +936,7 @@ def test_an_entry_built_across_a_withdrawal_of_its_release_is_not_kept(
     def racing(*args: Any) -> Any:
         found = built(*args)
         if not withdrawn:
-            withdrawn.extend(world.store.withdraw("orchard", 2, "operator:Ada"))
+            withdrawn.extend(world.store.withdraw("orchard", 2, "operator:Ada").labels)
         return found
 
     monkeypatch.setattr(indexing, "build_entry", racing)
