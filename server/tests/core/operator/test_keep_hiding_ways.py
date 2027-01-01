@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, answers, ending, keeping
+from tests.core.importers.asking import keeping, naming, others
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
+    OTHERS,
     codes,
     command,
     descriptors,
@@ -67,11 +68,7 @@ class File:
         """The re-import, giving up what it asks for on ``settings`` in the release that asked."""
         if settings:
             asked = self.server.post("/operator/datasets/d/reimport", {**body, **given})
-            ends = {
-                each["path"].removeprefix("/descriptors/"): ending(each)
-                for each in asked.json().get("refusals", ())
-                if each["code"] == "CURATION_MOVED"
-            }
+            ends = naming(asked.json().get("refusals", ()))
             given = {
                 "expected": self.server.store.latest("d").manifest,
                 "gives_up": {"settings": {each: ends.get(each, ["all"]) for each in settings}},
@@ -169,7 +166,10 @@ def test_an_identifier_hides_what_is_given_up(server: Server, file: File) -> Non
     server.curate("d", {"op": "confirm", "descriptor": "t.code", "pointers": ["/fields/datatype"]})
     server.curate("d", set_("t.code", "permissible_values", {"values": [{"value": "sec1"}]}))
     body = file.write(code=[*TEXT[:-1], "u0"])
-    assert codes(file.send(body)) == moved("t.code")
+    values = ("CONFLICTING_MEMBERS", "/descriptors/t.code/fields/permissible_values")
+    refused = file.send(body)
+    assert codes(refused) == [OTHERS, *moved("t.code"), values]
+    assert others(refused.json()["refusals"]) == [("t.code", "/fields/permissible_values")]
     server.curate("d", hide("t.code"))
     ends = {"t.code": ["/fields/datatype", "/fields/permissible_values"]}
     latest = server.store.latest("d").manifest
@@ -224,17 +224,19 @@ def test_what_is_given_up_is_what_was_asked_for_and_nothing_else(
 
 
 def test_of_what_a_check_refuses_the_one_that_is_enough_ends(server: Server, file: File) -> None:
-    """A key whose rows repeat, beside a role that no file is against: a refusal does not say which
-    is at fault, and the other stays."""
+    """A key whose rows repeat, beside a role that no file is against: the refusal is as it was, one
+    beside it names both and says of neither that it is at fault, and the other stays."""
     file.import_(code=TEXT)
     server.curate("d", set_("t", "primary_key", ["code"]), set_("t", "role", "event"))
     body = file.write(code=[*TEXT[:-1], "u0"])
     refused = file.send(body)
-    assert codes(refused) == moved("t")
-    said = words(refused.json()["refusals"][0])
-    assert "may be why, or not: [t/fields/primary_key], [t/fields/role] (" in said
-    assert "These columns can be identifiers no more then, and their values can be listed" in said
-    assert "[t.code]" in said
+    key = ("KEY_NOT_UNIQUE", "/descriptors/t/fields/primary_key")
+    assert codes(refused) == [OTHERS, key]
+    asks = refused.json()["refusals"]
+    assert others(asks) == [("t", "/fields/primary_key"), ("t", "/fields/role")]
+    said = words(asks[0])
+    assert "may be why, or none, or more than one" in said
+    assert "of a key, a relationship or a coverage, the values of the columns that it names" in said
     given = {"expected": server.store.latest("d").manifest}
     given["gives_up"] = {"settings": {"t": ["/fields/primary_key"]}}
     assert codes(file.send(body, **given)) == []
@@ -307,6 +309,35 @@ def test_what_is_not_set_is_not_given_up(server: Server, file: File) -> None:
     said["gives_up"]["settings"]["t.code"] = ["/fields/datatype", "/fields/missing_codes"]
     assert codes(file.send({**body, **said})) == []
     assert field(server, "missing_codes") == {"10119": "UNKNOWN"}
+
+
+def test_what_has_nothing_set_is_named_where_the_release_does_not_hold(
+    server: Server, file: File
+) -> None:
+    """An id that was typed wrong is said, beside what the release is refused for. One that is gone
+    is judged once a release can be built, which is then refused no more."""
+    file.import_(code=AREAS, old=AREAS)
+    server.curate("d", set_("t", "primary_key", ["id"]), set_("t.old", "identifier", True))
+    body = file.write(id=["r0", *[f"r{row}" for row in range(ROWS - 1)]], code=AREAS)
+    asked = file.send(body)
+    assert codes(asked) == moved("t", "t.old")
+    kept = keeping(asked.json()["refusals"])
+    refused = [OTHERS, ("KEY_NOT_UNIQUE", "/descriptors/t/fields/primary_key")]
+
+    def up(keeps: bool, **settings: list[str]) -> Any:
+        latest = server.store.latest("d").manifest
+        named = {each.replace("_", "."): some for each, some in settings.items()}
+        given = {"expected": latest, "gives_up": {"settings": named}}
+        return file.send(body, **given, **(kept if keeps else {}))
+
+    wrong = ("INVALID_VALUE", "/gives_up/settings/t.cod")
+    found = codes(up(True, t_cod=["all"], t_old=["all"]))
+    assert sorted(found, key=str) == sorted([*refused, wrong], key=str)
+    assert codes(up(True, t_old=["all"])) == refused
+    wrong = ("INVALID_VALUE", "/gives_up/settings/t/0")
+    assert wrong in codes(up(True, t=["/fields/grain"])), "nothing is set there"
+    assert codes(up(False, t=["/fields/primary_key"])) == moved("t.old")
+    assert codes(up(False, t=["/fields/primary_key"], t_old=["all"])) == []
 
 
 def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File) -> None:
@@ -404,8 +435,8 @@ def test_a_request_that_keeps_says_of_what_and_nothing_twice(
 
 
 def test_what_is_kept_ends_where_the_new_data_does_not_allow_it(server: Server, file: File) -> None:
-    """A key whose rows repeat: it may be why, and can be kept as before if it is not; what was kept
-    beside it stays kept, as the next answer says too."""
+    """A key whose rows repeat: once it is kept, it is refused as it was, and what is kept is named
+    beside that, whatever it is on; nor is it asked for again."""
     file.import_(code=TEXT, more=ZIPS)
     server.curate(
         "d",
@@ -417,14 +448,19 @@ def test_what_is_kept_ends_where_the_new_data_does_not_allow_it(server: Server, 
     first = ["first", *(f"z{row}" for row in range(ROWS))]
     turned = [f"{one},{line}" for one, line in zip(first, lines, strict=True)]
     at.write_text("\n".join([*turned, ""]))
-    assert codes(file.send(body)) == moved("t", "t.more")
-    refused = file.keep(body)
-    assert codes(refused) == moved("t")
-    [each] = refused.json()["refusals"]
-    assert "may be why, or not: [t/fields/primary_key] (" in words(each)
-    assert [*answers(each)] == ["keeps", "read", ANY_OF]
-    assert answers(each)[ANY_OF] == ["/fields/primary_key"]
-    said = told(file.keep(body, "t"))
+    key = ("KEY_NOT_UNIQUE", "/descriptors/t/fields/primary_key")
+    first = file.send(body)
+    assert codes(first) == moved("t", "t.more")
+    kept = {
+        **keeping(first.json()["refusals"]),
+        "expected": server.store.latest("d").manifest,
+    }
+    refused = file.send(body, **kept)
+    assert codes(refused) == [OTHERS, key]
+    every = [("t", "/fields/primary_key"), ("t.more", "/fields/datatype")]
+    assert others(refused.json()["refusals"]) == every
+    kept["keeps"].pop("t")
+    said = told(file.send(body, "t", **kept))
     assert said["t.more/fields/datatype"] == "kept"
     assert said["t/fields/primary_key"] == "proposed"
 
@@ -524,10 +560,11 @@ def test_the_cli_s_command_answers_for_a_relationship(
     again = run_cli(*command(refused.err, keeps=True))
     assert again.code == 1
     assert "No parent row has the foreign key of 1 row" in again.err
-    [option] = [each for each in again.err.splitlines() if each.startswith("    --gives-up")]
-    flag, _, instead = option.strip().partition(" ")
-    assert (flag, instead) == ("--gives-up-settings=rel:t.who", "(in place of its --keeps)")
-    kept = [each for each in command(again.err, keeps=True) if each != "--keeps=rel:t.who"]
+    listed = [each.strip() for each in again.err.splitlines() if each.startswith("    --gives-up")]
+    flag, instead = "--gives-up-settings=rel:t.who", "(in place of its --keeps)"
+    other = "--gives-up-settings=t.code/fields/datatype"
+    assert listed == [f"{flag} {instead}", f"{other} {instead}"]
+    kept = [each for each in command(again.err) if each != "--keeps=rel:t.who"]
     done = run_cli(*kept[: (at := kept.index("reimport") + 1)], flag, *kept[at:])
     assert done.code == 0, done.err
     assert "given up, as asked: what was set, on rel:t.who" in done.out

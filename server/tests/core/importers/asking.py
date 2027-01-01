@@ -10,9 +10,11 @@ from aibi.core.schema.refusals import Refusal
 from aibi.core.store.store import Store
 
 ANY_OF = "gives_up.settings, any one of"
-"""What a refusal names of what may be at fault."""
+"""What the one refusal without a path names of what may be why the release does not hold."""
 TRIED = "given up already, and not enough"
-"""And of what the request gave up, after which the release was refused again."""
+"""And of what the request gave up, without which it does not hold either."""
+Refused = Mapping[str, Any]
+"""A refusal as the wire has it."""
 
 
 def fields(refusal: Refusal) -> set[str]:
@@ -29,15 +31,57 @@ def fields(refusal: Refusal) -> set[str]:
 
 
 def ends(refusal: Refusal) -> list[str]:
-    """What the refusal names for ``gives_up.settings``: the fields that end, or ``all``, and those
-    of which any one can be enough."""
+    """What the refusal names for ``gives_up.settings``: the fields that end, or ``all``."""
     return ending(refusal.model_dump(mode="json"))
 
 
-def ending(refusal: Mapping[str, Any]) -> list[str]:
+def ending(refusal: Refused) -> list[str]:
     """``ends`` of a refusal as the wire has it."""
-    found = answers(refusal)
-    return [*found.get("gives_up.settings", ()), *found.get(ANY_OF, ())]
+    return answers(refusal).get("gives_up.settings", [])
+
+
+def questions(refusals: Sequence[Refused]) -> dict[str, dict[str, list[str]]]:
+    """What the refusals that ask of an id name, by the id; a release's own refusals are none."""
+    return {
+        each["path"].removeprefix("/descriptors/"): answers(each)
+        for each in refusals
+        if each["code"] == "CURATION_MOVED" and each["path"] is not None
+    }
+
+
+def others(refusals: Sequence[Refused], label: str = ANY_OF) -> list[tuple[str, str]]:
+    """What the refusal without a path names under ``label``, each by its id and what of it."""
+    found = [
+        answers(each)
+        for each in refusals
+        if each["code"] == "CURATION_MOVED" and each["path"] is None
+    ]
+    assert len(found) <= 1, "one names them all"
+    return [
+        (at, slash + rest or "all")
+        for one in found
+        for name in one.get(label, ())
+        for at, slash, rest in [name.partition("/")]
+    ]
+
+
+def at_fault(refusals: Sequence[Refused]) -> dict[str, list[str]]:
+    """What is listed at the very places that a release is refused at, by the id: of a check of one
+    column, which is why; of one that reads two descriptors, perhaps the other."""
+    paths = {each["path"] for each in refusals if each["code"] != "CURATION_MOVED"}
+    found: dict[str, list[str]] = {}
+    for at, one in others(refusals):
+        place = f"/descriptors/{at}{one.removeprefix('all')}"
+        if any(f"{path}/".startswith(f"{place}/") for path in paths):
+            found.setdefault(at, []).append(one)
+    return found
+
+
+def beside(refusals: Sequence[Refused]) -> list[tuple[str, str]]:
+    """What is listed on the very descriptors that a release is refused at."""
+    own = [each["path"] or "//" for each in refusals if each["code"] != "CURATION_MOVED"]
+    ids = {each.split("/")[2] for each in own}
+    return [(at, one) for at, one in others(refusals) if at in ids]
 
 
 def answers(refusal: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -51,43 +95,52 @@ def answers(refusal: Mapping[str, Any]) -> dict[str, list[str]]:
     return found
 
 
-def keeping(refusals: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def naming(refusals: Sequence[Refused]) -> dict[str, list[str]]:
+    """All that ``refusals`` name to be given up, by the id: what ends, and what may be why."""
+    found = {at: [*each.get("gives_up.settings", ())] for at, each in questions(refusals).items()}
+    for at, one in others(refusals):
+        found.setdefault(at, []).append(one)
+    return {at: each for at, each in found.items() if each}
+
+
+def keeping(refusals: Sequence[Refused]) -> dict[str, Any]:
     """The members of a request that keeps all that ``refusals`` say can be kept."""
-    asked = {each["path"].removeprefix("/descriptors/"): answers(each) for each in refusals}
+    asked = questions(refusals)
     keeps = {at: each["keeps"] for at, each in asked.items() if "keeps" in each}
     reads = {one for each in asked.values() for one in each.get("read", ())}
     assert len(reads) <= 1, "one source"
     return {"keeps": keeps, "read": reads.pop()} if keeps else {}
 
 
-def tries(
-    refusals: Sequence[Mapping[str, Any]], had: Mapping[str, Any]
-) -> Iterator[dict[str, Any]]:
-    """The members of each request that gives up what ``refusals`` say ends and one thing of what
-    they say may be at fault, and then that beside what was not enough; and that keeps all else that
-    can be, as ``had`` keeps and gives up what is not asked for again."""
-    asked = {each["path"].removeprefix("/descriptors/"): answers(each) for each in refusals}
-    may = [(at, one) for at, each in asked.items() for one in each.get(ANY_OF, ())]
-    tried = [(at, one) for at, each in asked.items() for one in each.get(TRIED, ())]
-    old = {of: each for of, each in had.get("keeps", {}).items() if of not in asked}
-    given = had.get("gives_up", {}).get("settings", {})
-    given = {of: each for of, each in given.items() if of not in asked}
-    kept = keeping(refusals) if had else {}
-    kept = {**had, **kept, "keeps": {**old, **kept.get("keeps", {})}}
+def tries(refusals: Sequence[Refused], had: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+    """The members of each request that gives up what ``refusals`` ask for and ``had`` did not keep,
+    and one thing of what may be why the release does not hold, and then that beside what was not
+    enough. Where it does not hold, what cannot be kept is asked for and not given up: it may stand
+    then."""
+    asked, may, tried = questions(refusals), others(refusals), others(refusals, TRIED)
+    keeps, ups = dict[str, list[str]](), dict[str, list[str]]()
+    for of, fields_ in had.get("keeps", {}).items():
+        can = asked.get(of, {}).get("keeps", ()) if of in asked else fields_
+        keeps[of] = [one for one in can if {one, "all"} & {*fields_}]
+    for of, fields_ in had.get("gives_up", {}).get("settings", {}).items():
+        ups[of] = [one for one in fields_ if of not in asked and (of, one) not in tried]
+    for of, each in asked.items():
+        can = [one for one in each.get("keeps", ()) if one not in keeps.get(of, ())]
+        ups[of] = can if may else each.get("gives_up.settings", [])
     for beside in ([], tried) if tried else ([],):
         for option in may or [("", "")]:
-            ups = {of: [*each.get("gives_up.settings", ())] for of, each in asked.items()}
-            for at, one in (option, *beside):
-                ups[at] = [*ups.get(at, ()), *([one] if one else ())]
-            ups = given | {of: each for of, each in ups.items() if each}
-            keeps = {
-                of: [each for each in fields_ if each not in ups.get(of, ())]
-                for of, fields_ in kept["keeps"].items()
+            gives = {of: [*each] for of, each in ups.items()}
+            for of, one in (option, *beside):
+                gives.setdefault(of, []).append(one)
+            gives = {of: left for of, each in gives.items() if (left := [e for e in each if e])}
+            stays = {
+                of: left
+                for of, each in keeps.items()
+                if (left := [e for e in each if {e, "all"}.isdisjoint(gives.get(of, ()))])
             }
-            keeps = {of: each for of, each in keeps.items() if each}
             yield {
-                "gives_up": {"settings": ups},
-                **({"keeps": keeps, "read": kept["read"]} if keeps else {}),
+                "gives_up": {"settings": gives},
+                **({"keeps": stays, "read": had["read"]} if stays else {}),
             }
 
 
@@ -96,17 +149,32 @@ def given_up(
 ) -> tuple[Any, dict[str, set[str]]]:
     """What ``send`` publishes, and what it asked for and was given up: the fields by descriptor.
 
-    ``send`` takes ``reimport_dataset``'s ``gives_up`` and ``expected``. A refusal that asks for
-    nothing set is raised, and so is one that comes after the answer."""
+    ``send`` takes ``reimport_dataset``'s ``gives_up`` and ``expected``. Where the release is
+    refused, what is set at the place of a refusal is given up as well; where nothing is, each one
+    that is listed on the same descriptor in turn. A refusal that names nothing so is raised, and
+    so is one that comes after the last answer."""
     try:
         return send(), {}
     except ImportRefused as error:
-        if {str(each.code) for each in error.refusals} != {"CURATION_MOVED"}:
+        wire = [each.model_dump(mode="json") for each in error.refusals]
+        asked = {at: each["gives_up.settings"] for at, each in questions(wire).items()}
+        fault = at_fault(wire)
+        ways = [fault] if fault else [{at: [one]} for at, one in beside(wire)] or [{}]
+        if not asked and ways == [{}]:
             raise
-        asked = {str(each.path).removeprefix("/descriptors/"): each for each in error.refusals}
     latest = store.latest(dataset)
     assert latest is not None
-    published = send(
-        gives_up=GivesUp(settings={at: ends(asked[at]) for at in asked}), expected=latest.manifest
-    )
-    return published, {at: fields(each) for at, each in asked.items()}
+    for turn, way in enumerate(ways, 1):
+        settings = {at: [*asked.get(at, ()), *way.get(at, ())] for at in {*asked, *way}}
+        try:
+            published = send(gives_up=GivesUp(settings=settings), expected=latest.manifest)
+        except ImportRefused:
+            if turn == len(ways):
+                raise
+            continue
+        named = {"all": "*"}
+        return published, {
+            at: {named.get(one, one.removeprefix("/fields/").removeprefix("/")) for one in some}
+            for at, some in settings.items()
+        }
+    raise AssertionError("there is a way, or it was raised")

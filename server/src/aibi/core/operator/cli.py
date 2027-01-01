@@ -1372,8 +1372,9 @@ def _preview(found: AcceptPreview) -> list[str]:
 
 
 _COMES_BACK = (
-    "The last import gave nothing here, so nothing keeps the field out later: a re-import whose "
-    "source gives a value puts that in, confirmed by nobody, and publishes it at once."
+    "The release has nothing here that the last import gave, so nothing keeps the field out later: "
+    "a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it "
+    "at once."
 )
 """What a removal that leaves no tombstone says (D239, D482), in the browser's words."""
 
@@ -1568,127 +1569,145 @@ def _asks(refusal: Refusal) -> dict[str, list[str]]:
 
 def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[str]:
     """The commands that answer what a re-import was asked (D476, D482), whole: the one that was
-    given, with each id that is asked about, and the release that it is asked about, which each
-    refusal names last. Where something can be kept, the one that keeps it is first, and gives up
-    nothing until that was tried, since what would end with it may hold then; the last one gives all
-    of it up. What may be why the release was refused is in neither, nor is what was given up and
-    was not enough: both are listed after them, to add what is enough. Where no line that can be
-    printed gives the same source again, what to add to the command that was run, and what to leave
-    out."""
+    given, with each id that is asked about, and the release, which each refusal names last. First
+    the one that keeps what can be kept and is not yet; then, where the release does not hold, the
+    one to add to, with what may be why; and last, where one was built, the one that gives up what
+    would end. None has what was given up and not enough. Where no line that can be printed gives
+    the same source again, what to add to the command that was run, and what to leave out."""
     asked = [each for each in refusals if each.code == RefusalCode.CURATION_MOVED]
     if args.command != "reimport" or not asked:
         return []
     [*_, release] = [part.data for part in asked[0].message if isinstance(part, DataSegment)]
     unasked = {each.path for each in refusals if each.code == RefusalCode.INVALID_VALUE}
-    read = next((one for each in asked for one in _asks(each).get("read", ())), None)
+    given = cast(
+        dict[str, list[str] | None],
+        {
+            "gives_up": args.gives_up,
+            "same": args.same,
+            "keeps": args.keeps,
+            "gives_up_settings": args.gives_up_settings,
+        },
+    )
+    asks = {(each.path or "").removeprefix("/descriptors/"): _asks(each) for each in asked}
+    # The one refusal without a path: the release does not hold.
+    unheld = asks.pop("", {})
+    may = unheld.get("gives_up.settings, any one of", [])
+    tried = unheld.get("given up already, and not enough", [])
+    built = all(
+        each.code in (RefusalCode.CURATION_MOVED, RefusalCode.PROTECTION_LOST)
+        or (each.path or "").startswith(("/gives_up/", "/keeps/", "/same/"))
+        for each in refusals
+    )
     left_out: list[str] = []
 
-    def kept(name: str, member: str, given: list[str] | None) -> list[str]:
-        """The ids that were given and that the server did not answer to be asked for."""
-        ids = list(enumerate(given or []))
-        settled = name in ("gives_up_settings", "keeps")
-        refused = {
-            at
-            for at, each in ids
-            if any(
-                path == f"/{member}/{at}"
-                or (settled and f"{path}/".startswith(f"/{member}/{_place(each)}/"))
-                for path in unasked
-                if path is not None
-            )
-        }
-        left_out.extend(f"{_flag(name)}={each}" for at, each in ids if at in refused)
-        return [each for at, each in ids if at not in refused]
+    def kept(name: str, member: str) -> list[str]:
+        """The ids that were given, less what the server doesn't ask for or found not enough."""
+        settled = name in ("keeps", "gives_up_settings")
+        ids = {each: _place(each) if settled else at for at, each in enumerate(given[name] or [])}
+        refused = [
+            each
+            for each, place in ids.items()
+            if each in tried
+            or any(f"{path}/".startswith(f"/{member}/{place}/") for path in unasked)
+        ]
+        left_out.extend(f"{_flag(name)}={each}" for each in refused)
+        return [each for each in ids if each not in refused]
 
     # Each value is one word with its option, and what has none comes after ``--``: either may
     # begin with a dash.
     words = ["--upload"] if args.upload else []
     words += ["--connection"] if args.connection else []
     words += [] if args.pack is None else [f"--pack={args.pack}"]
-    words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables", args.gives_up)]
+    words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables")]
     if args.gives_up_disclosure and "/gives_up/disclosure" not in unasked:
         words.append("--gives-up-disclosure")
     elif args.gives_up_disclosure:
         left_out.append("--gives-up-disclosure")
-    given = {
-        "same": kept("same", "same", args.same),
-        "keeps": kept("keeps", "keeps", args.keeps),
-        "gives_up_settings": kept("gives_up_settings", "gives_up/settings", args.gives_up_settings),
-    }
     of = ["--", cast(str, args.dataset), cast(str, args.source)]
 
-    kept_so = {*(cast(list[str] | None, args.keeps) or [])} if read == args.read else set[str]()
-    tried = all(
-        {identifier, identifier + one} & kept_so
-        for each in asked
-        for identifier in [(each.path or "").removeprefix("/descriptors/")]
-        for one in _asks(each).get("keeps", ())
-    )
+    def named(member: str) -> list[str]:
+        """What the server asks for, as an option names it."""
+        return [
+            at + one.removeprefix(ALL) for at, each in asks.items() for one in each.get(member, ())
+        ]
 
-    def answer(keeps: bool) -> list[str]:
-        had = {name: [*ids] for name, ids in given.items()}
-        new: dict[str, list[str]] = {name: [] for name in given}
-        for each in asked:
-            members, identifier = _asks(each), (each.path or "").removeprefix("/descriptors/")
-            if "same" in members:
-                new["same"].append(identifier)
-                continue
-            # All that is asked for, in the place of what was given of it.
-            for name in ("keeps", "gives_up_settings"):
-                had[name] = [one for one in had[name] if one.partition("/")[0] != identifier]
-            stays = members.get("keeps", []) if keeps else []
-            ends = [one for one in members.get("gives_up.settings", ()) if one not in stays]
-            ends = ends if tried or not keeps else []
-            for name, fields in (("keeps", stays), ("gives_up_settings", ends)):
-                new[name] += [identifier if one == ALL else identifier + one for one in fields]
-        added = [f"--expected={release}"]
-        source = cast(str | None, read or args.read)
-        if source is not None and (had["keeps"] or new["keeps"]):
-            added.append(f"--read={source}")
-        flags = [f"{_flag(name)}={each}" for name in given for each in had[name]]
-        added += [f"{_flag(name)}={each}" for name in given for each in new[name]]
-        says = [_SAYS[name] for name in given if had[name] or new[name]]
+    can, ends = named("keeps"), named("gives_up.settings")
+    read: str | None = next(
+        (one for each in asks.values() for one in each.get("read", ())), args.read
+    )
+    # All that is asked for comes in the place of what was given of it.
+    held = {*(given["keeps"] or ())} if read == args.read else set[str]()
+    renewed = {at for at, each in asks.items() if "same" not in each}
+    flags = [f"{_flag('same')}={each}" for each in kept("same", "same")]
+    flags += [
+        f"{_flag(name)}={each}"
+        for name, member in (("keeps", "keeps"), ("gives_up_settings", "gives_up/settings"))
+        for each in kept(name, member)
+        if each.partition("/")[0] not in renewed
+    ]
+
+    def keeps(at: str) -> bool:
+        """Whether the request keeps it already."""
+        return bool({at, at.partition("/")[0]} & held)
+
+    def answer(*, keep: bool = False, adds: bool = False) -> list[str]:
+        """The command: with all that can be kept, or with what is given up, and to be added to."""
+        # What only fell may stand once what is at fault for it is given up.
+        ups = [] if keep else [at for at in ends if not adds or (at in can and not keeps(at))]
+        new = {
+            "same": [at for at, each in asks.items() if "same" in each],
+            "keeps": [at for at in can if keep or (keeps(at) and at not in ups)],
+            "gives_up_settings": ups,
+        }
+        added = [f"{_flag(name)}={each}" for name, some in new.items() for each in some]
+        has = {each.partition("=")[0] for each in (*flags, *added)}
+        reads = [f"--read={read}"] if read is not None and "--keeps" in has else []
+        added = [f"--expected={release}", *reads, *added]
         if any(escaped(word) != word for word in (*words, *flags, *of)):
             without = f", and without {escaped(' '.join(left_out))}" if left_out else ""
             again = f"the same command, with {' '.join(added)}{without}"
         else:
             again = _command("reimport", *words, *flags, *added, *of)
-        if not says:
+        if adds:
             return ["With one of what is listed below added:", f"    {again}"]
+        says = [_SAYS[name] for name in new if _flag(name) in has]
         return [f"This {', and '.join(says)}:", f"    {again}"]
 
-    def options(label: str, says: str) -> list[str]:
+    def options(says: str, names: list[str]) -> list[str]:
         """What may be given up besides, under what is said of it."""
-        instead = " (in place of its --keeps)"
+        more, last = len(names) - _OPTIONS, ", and of --read" if len(held) == 1 else ""
         found = [
-            f"    {escaped(_word(up))}{instead if one in names.get('keeps', ()) else ''}"
-            for each in asked
-            for names in [_asks(each)]
-            for one in names.get(label, ())
-            for at in [(each.path or "").removeprefix("/descriptors/") + one.removeprefix(ALL)]
-            for up in [f"{_flag('gives_up_settings')}={at}"]
+            f"    {escaped(_word(f'--gives-up-settings={at}'))}"
+            f"{f' (in place of its --keeps{last})' if keeps(at) else ''}"
+            for at in names[:_OPTIONS]
         ]
+        found += [f"    and {more} more, all named in the alternatives above"] if more > 0 else []
         return [says, *found] if found else []
 
     return [
-        *(answer(keeps=True) if read is not None else ()),
-        *answer(keeps=False),
+        *([] if all(map(keeps, can)) else answer(keep=True)),
+        *(answer(adds=True) if may else ()),
         *options(
-            "gives_up.settings, any one of",
-            "Any one of these may be why the release was refused, or not. Add one at a time to the "
-            "command, and give up no more than is enough:",
+            "Any one of these may be why the release does not hold, or none. Add one at a time to "
+            "the command above, and give up no more than is enough:",
+            may,
         ),
         *options(
-            "given up already, and not enough",
             "Given up already, which was not enough, and left out of the command. Add it again "
             "beside another only where neither is enough alone:",
+            tried,
         ),
+        *(answer() if built and asks else ()),
         *(
             ["  What else is refused above it does not give up."]
             if any(each.code == RefusalCode.PROTECTION_LOST for each in refusals)
             else []
         ),
     ]
+
+
+_OPTIONS = 20
+"""How many of what may be given up are printed as options."""
 
 
 def _place(setting: str) -> str:
@@ -1745,8 +1764,8 @@ def _replaces(found: Replaces) -> list[str]:
 
 
 def _settings(published: ImportPublished, settings: Sequence[str]) -> list[str]:
-    """What ended of what was given up in ``settings``, by the changes that the answer lists: less
-    may, where the file was changed since it was asked for (D482)."""
+    """What ended of what was given up in ``settings``: less may, where the file was changed since
+    it was asked for (D482)."""
     changed = {
         each.descriptor + part
         for each in published.changes

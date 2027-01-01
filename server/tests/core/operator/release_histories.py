@@ -31,7 +31,7 @@ import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from tests.core.importers.asking import TRIED, answers, ending, keeping
+from tests.core.importers.asking import TRIED, keeping, naming, others, questions
 from tests.core.operator.test_every_field import WORKERS
 
 from aibi.core.catalog.analyses import run_analysis
@@ -401,25 +401,46 @@ class Histories:
         self.asked += 1
         kept: Json = {}
         ends: Json = {}
+        given: Json = {}
         read: str | None = None
         # First all that can be is kept, and then what does not hold so is given up.
-        for _ in range(5):
+        for _ in range(8):
             refusals = answer.json()["refusals"]
-            assert {each["code"] for each in refusals} == {"CURATION_MOVED"}, answer.text
+            up = "/gives_up/settings/"
+            idle = {
+                each["path"].removeprefix(up) for each in refusals if up in (each["path"] or "")
+            }
+            if idle:  # What goes with something else that was given up isn't asked for any more.
+                assert {*idle} <= {*ends}, answer.text
+                ends = {at: each for at, each in ends.items() if at not in idle}
+                given["gives_up"] = {"settings": ends}
+                answer = self.server.post(at, {**body, **given})
+                if answer.status_code == 200:
+                    break
+                continue
+            assert "CURATION_MOVED" in {each["code"] for each in refusals}, answer.text
             read = keeping(refusals).get("read", read)
-            asked = {each["path"].removeprefix("/descriptors/"): each for each in refusals}
-            stays = {at: answers(each).get("keeps", []) for at, each in asked.items()}
+            asked, named = questions(refusals), naming(refusals)
+            stays = {at: each.get("keeps", []) for at, each in asked.items()}
             stays = {at: each for at, each in stays.items() if each and self.keeps}
             tried = all({*each} <= {*kept.get(at, ())} for at, each in stays.items())
             kept = {at: each for at, each in kept.items() if at not in asked} | stays
             ends = {at: each for at, each in ends.items() if at not in asked}
-            for at_, each in asked.items() if tried else ():
-                # What may be why, or what was tried, is given up though it could be kept.
-                if left := [*ending(each), *answers(each).get(TRIED, ())]:
+            # Then all that is named by what is refused, and what was tried, though it was kept.
+            of = {
+                (each["path"] or "//").split("/")[2]
+                for each in refusals
+                if each["code"] != "CURATION_MOVED"
+            }
+            for at_, one in others(refusals, TRIED):
+                named.setdefault(at_, []).append(one)
+            whole = not {*named} & of - {*asked}
+            for at_, left in named.items() if tried else ():
+                if at_ in asked or at_ in of or whole:
                     ends[at_] = left
                     kept[at_] = [one for one in kept.get(at_, ()) if one not in left]
             kept = {at: each for at, each in kept.items() if each}
-            given: Json = {"expected": self.server.store.latest(dataset).manifest}
+            given = {"expected": self.server.store.latest(dataset).manifest}
             given |= {"keeps": kept, "read": read} if kept else {}
             given |= {"gives_up": {"settings": ends}} if ends else {}
             answer = self.server.post(at, {**body, **given})

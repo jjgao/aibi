@@ -105,6 +105,10 @@ def codes(answer: Any) -> list[tuple[str, str]]:
     return [(each["code"], each["path"]) for each in answer.json()["refusals"]]
 
 
+OTHERS = ("CURATION_MOVED", None)
+"""Of a release that does not hold: the one refusal that names all else that is set."""
+
+
 def moved(*ids: str) -> list[tuple[str, str]]:
     return [("CURATION_MOVED", f"/descriptors/{each}") for each in ids]
 

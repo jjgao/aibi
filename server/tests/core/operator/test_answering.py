@@ -13,6 +13,7 @@ dropped; what can be kept given up, or not, in either command (D482)."""
 
 import argparse
 import subprocess
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -99,6 +100,22 @@ MOVED = Refusal(
     ],
 )
 """Two fields that can be kept, and one that cannot."""
+KEPT = MOVED.model_copy(update={"alternatives": [*MOVED.alternatives[:6], data("/fields/c")]})
+"""The same once both are kept."""
+
+
+def _others(*may: str, tried: Sequence[str] = ()) -> Refusal:
+    """The refusal of a release that does not hold."""
+    said = [text("gives_up.settings, any one of"), *map(data, may)] if may else []
+    if tried:
+        said += [text("given up already, and not enough"), *map(data, tried)]
+    return Refusal(
+        code=RefusalCode.CURATION_MOVED, path=None, message=[data(RELEASE)], alternatives=said
+    )
+
+
+REFUSED = _asked(RefusalCode.DANGLING_REFERENCE, "/descriptors/rel:t.d/fields/child_columns")
+"""A release that could not be built."""
 
 
 def _printed(args: argparse.Namespace, *refusals: Refusal, keeps: bool = False) -> dict[str, Any]:
@@ -169,14 +186,65 @@ def test_there_is_a_command_that_keeps_what_can_be_and_one_that_gives_all_up() -
         for found in (first, last):
             assert (found["read"], found["expected"]) == (READ, RELEASE)
     for had in (["t.e"], ["t.e/fields/b", "t.e/fields/a"]):
-        for read in (READ, RELEASE):  # Of that source, or of another, of which nothing was kept.
-            found = _printed(_args({"keeps": had, "read": read}, "x"), MOVED, LEFT, keeps=True)
-            assert found["keeps"] == ["t.e/fields/a", "t.e/fields/b"]
-            assert found["gives_up_settings"] == (["t.e/fields/c", "t.c"] if read == READ else None)
+        found = _printed(_args({"keeps": had, "read": READ}, "x"), KEPT, LEFT, keeps=True)
+        assert found["keeps"] == ["t.e/fields/a", "t.e/fields/b"]
+        assert found["gives_up_settings"] == ["t.e/fields/c", "t.c"], "both were tried"
+        # Of another source, of which nothing was kept.
+        found = _printed(_args({"keeps": had, "read": RELEASE}, "x"), MOVED, LEFT, keeps=True)
+        assert found["keeps"] == ["t.e/fields/a", "t.e/fields/b"]
+        assert found["gives_up_settings"] is None
     found = _printed(_args({}, "x"), MOVED)
     assert (found["keeps"], found["read"]) == (None, None)
     lines = cli._answering(_args({}, "x"), [LEFT])  # pyright: ignore[reportPrivateUsage]
     assert len(lines) == 2, "nothing can be kept"
+
+
+def _lines(args: argparse.Namespace, *refusals: Refusal) -> tuple[list[str], list[str]]:
+    """The commands, by what follows ``reimport``, and the options."""
+    lines = cli._answering(args, refusals)  # pyright: ignore[reportPrivateUsage]
+    commands = [each.partition(" reimport ")[2] for each in lines if each.startswith("    aibi ")]
+    return commands, [each.strip() for each in lines if each.startswith(("    --", "    and "))]
+
+
+def test_what_may_be_why_is_added_to_the_command_that_was_given() -> None:
+    """With what is asked for and not kept given up, and without what was tried, or what only fell;
+    and one that gives up all that would end is printed only where a release was built."""
+    end = f"--expected={RELEASE}"
+    keeps = "--keeps=t.e/fields/a --keeps=t.e/fields/b"
+    ups = "--gives-up-settings=t.e/fields/a --gives-up-settings=t.e/fields/b"
+    others = _others("t.d/fields/a", "rel:t.d", "t.e/fields/a", tried=("t.b/fields/z",))
+    given = {"gives_up_settings": ["t.b/fields/z", "t.b/fields/y"]}
+    had = "--gives-up-settings=t.b/fields/y"
+    options = [f"--gives-up-settings={at}" for at in ("t.d/fields/a", "rel:t.d", "t.e/fields/a")]
+    tried = "--gives-up-settings=t.b/fields/z"
+    keep, adds = f"{had} {end} --read={READ} {keeps} -- d x", f"{had} {end} {ups} -- d x"
+    found, listed = _lines(_args(given, "x"), others, MOVED, REFUSED)
+    assert (found, listed) == ([keep, adds], [*options, tried]), "nothing was built"
+    found, listed = _lines(_args(given, "x"), others, MOVED)
+    built = f"{had} {end} {ups} --gives-up-settings=t.e/fields/c -- d x"
+    assert (found, listed) == ([keep, adds, built], [*options, tried])
+    given |= {"keeps": ["t.e/fields/a", "t.e/fields/b"], "read": READ}
+    options[-1] += " (in place of its --keeps)"
+    kept = f"{had} {end} --read={READ} {keeps} -- d x"
+    found, listed = _lines(_args(given, "x"), others, KEPT)
+    last = f"{had} {end} --read={READ} {keeps} --gives-up-settings=t.e/fields/c -- d x"
+    assert (found, listed) == ([kept, last], [*options, tried]), "it is kept already"
+    fell = MOVED.model_copy(update={"alternatives": [*MOVED.alternatives[:6], data("/fields/a")]})
+    found, _ = _lines(_args(given, "x"), others, fell)
+    last = f"{had} {end} --read={READ} --keeps=t.e/fields/b --gives-up-settings=t.e/fields/a -- d x"
+    assert found == [kept, last], "what was kept, and fell with something else"
+    assert _lines(_args({}, "x"), MOVED, REFUSED)[0] == [f"{end} --read={READ} {keeps} -- d x"]
+    assert _lines(_args({"keeps": ["t.e"], "read": READ}, "x"), _others("t"), REFUSED) == (
+        [f"--keeps=t.e {end} --read={READ} -- d x"],
+        ["--gives-up-settings=t"],
+    )
+
+
+def test_the_first_of_many_options_are_printed_and_how_many_more_there_are() -> None:
+    for count, more in ((20, []), (21, ["and 1 more, all named in the alternatives above"])):
+        names = [f"t.c{at:02}/fields/role" for at in range(count)]
+        _, listed = _lines(_args({}, "x"), _others(*names), REFUSED)
+        assert listed == [*(f"--gives-up-settings={at}" for at in names[:20]), *more]
 
 
 @pytest.mark.parametrize("name", IDS)

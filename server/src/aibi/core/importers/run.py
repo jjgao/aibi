@@ -41,12 +41,11 @@ replaced can never lose is refused before the source is read. At the same place,
 with that, it is refused (``CURATION_MOVED``) where an id that something is set on would go to a
 table or a column that is not known to be the same, unless ``same`` names it, or where what hides
 values would leave with a table or a column that is gone, unless ``gives_up.settings`` names that
-(``store.moves``, D476); and where something set that hides values, on what is there still, does not
-hold with the new data, or was set over another inference than the importer's now, unless that is
-named so too, or kept in the last case (``store.keeping``, D482). For this the release is built
-again without what an operator set that a check or the gate refuses, a turn for each time that
-something new does, and after ``ROUNDS`` of them without all that may be to blame; a refusal that
-nothing set is at fault for, a pack's fault and a limit among them, is the import's, as it was.
+(``store.moves``, D476); and where something set that hides values, on what is there still, was set
+over another inference than the importer's now, unless that is named so too, or kept, or falls with
+something else (``store.keeping``, D482). A release that does not hold is built once more, without
+what the request gives up; where it does not hold then either, one refusal beside the import's
+names all that is set.
 Both hold the dataset's operation slot throughout, refused while another operation runs or a
 session is open (D236), audit themselves as ``import`` and ``reimport``, and then run the curation
 proposers of the dataset's packs (D249).
@@ -99,13 +98,13 @@ from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.build import BuildRefused, Built
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
 from aibi.core.store.identity import Held
-from aibi.core.store.keeping import Settings, asked, outside, read_digest, unset
+from aibi.core.store.keeping import Settings, asked, read_digest
 from aibi.core.store.manifest import Manifest
-from aibi.core.store.moves import moves, unanswered
+from aibi.core.store.moves import moves, unanswered, unasked
 from aibi.core.store.proposals import ProposersRun, run_proposers
 from aibi.core.store.protection import impossible, unsaid
 from aibi.core.store.sessions import operator
-from aibi.core.store.sources import TypedSource
+from aibi.core.store.sources import SourceError, TypedSource
 from aibi.core.store.store import Pin, Store, StoreRefused
 from aibi.core.store.tombstones import Tombstone
 from aibi.core.store.writes import (
@@ -167,33 +166,15 @@ def reimported_notes(
     """A report note for each change a re-import made (D242): its subject, and a message by what
     happened, without values. ``given_up`` is what was set and ends (D482)."""
     return [
-        ImportNote(
-            "reimported",
-            change.descriptor + change.pointer,
-            [
-                text(
-                    _GIVEN_UP
-                    if change.descriptor in given_up
-                    or change.descriptor + change.pointer in given_up
-                    else _HAPPENED[change.happened]
-                )
-            ],
-        )
+        ImportNote("reimported", at, [text(_GIVEN_UP if up else _HAPPENED[change.happened])])
         for change in changes
+        for at in [change.descriptor + change.pointer]
+        for up in [{change.descriptor, at} & given_up]
     ]
 
 
-ROUNDS = 8
-"""How many times a release is built with what is set that no refusal yet named. A pack's check may
-name one thing at a time."""
-
-
-class _Unheld(Exception):  # noqa: N818 - a refusal of one round, never raised out of a re-import
-    """Why a release could not be built with what is set, and whether a ``pack``'s check says so."""
-
-    def __init__(self, refusals: Sequence[Refusal], *, pack: bool = False) -> None:
-        super().__init__()
-        self.refusals, self.pack = refusals, pack
+class _Unheld(ImportRefused):
+    """Why a release could not be built with what is set."""
 
 
 def previous_names(descriptors: Sequence[Descriptor], manifest: Manifest) -> Previous:
@@ -570,7 +551,17 @@ def reimport_dataset(
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
         read_as = (before, tombstones, result.descriptors, mine.pointers)
-        settings = Settings(*read_as, keeps, giving.settings)
+        settings, digest = Settings(*read_as, keeps, giving.settings), None
+        if settings.moved or keeps:
+            try:
+                digest = read_digest(result.sources, result.descriptors)
+            except SourceError:
+                pass  # The build refuses it, and asks nothing beside.
+            except MemoryError:
+                raise _out_of_memory(result, given) from None
+            if keeps and digest != read:
+                # Another source than was asked about: nothing of it is kept in answer.
+                settings = Settings(*read_as, gives=giving.settings, stale=True)
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
@@ -586,7 +577,7 @@ def reimport_dataset(
             found = check_writes(carried.descriptors, registry, ceiling=WRITE_STEPS_MAX)
             if found:
                 found = by_id(found, carried.descriptors, "descriptors")
-                raise _Unheld(found, pack=True)
+                raise _Unheld(found)
             try:
                 built = store.import_release(
                     pin,
@@ -617,27 +608,30 @@ def reimport_dataset(
             try:
                 _check(store, dataset, built, validators, operation)
             except ImportRefused as error:
-                raise _Unheld(error.refusals, pack=True) from None
+                raise _Unheld(error.refusals) from None
             return replace(carried, changes=_there(changes, built, carried.tombstones)), built
 
-        turn = 0
         while True:
-            turn += 1
             try:
-                carried, built = build()
-                digest = read_digest(built.manifest, result.descriptors)
-                if not keeps or digest == read or settings.stale:
-                    break
-                # Another source than was asked about: nothing of it is kept in answer.
-                settings = Settings(*read_as, gives=giving.settings)
-                settings.stale, turn = True, 0
+                made = build()
+                lost = settings.lost(made[1].descriptors, made[0].tombstones)
+                unheld = settings.fell(lost)
             except _Unheld as error:
-                # What the request gives up goes first, so that any answer that is enough is. Each
-                # turn then ends one thing more that is set, or refuses; the last, all of them.
-                if outside(error.refusals) or not settings.blamed(
-                    error.refusals, pack=error.pack, last=turn >= ROUNDS
-                ):
-                    raise ImportRefused(error.refusals) from None
+                if settings.moved and digest is None:
+                    raise
+                made, unheld, lost = None, error.refusals, settings.out()
+            # What the request gives up goes once, so that any answer that is enough is.
+            if unheld is None or not settings.take_out():
+                break
+        ids = {*lost, *(at.partition("/")[0] for at in settings.given)}
+        of = (latest.manifest, digest or "", unheld)
+        if made is None:
+            # ``same``, and what is gone, are judged of a release that could be built.
+            ids |= settings.on.keys()
+            gone = {each.id for each in before} - {each.id for each in result.descriptors}
+            found = asked(settings, ids, lost, result.descriptors, *of)
+            raise ImportRefused([*(unheld or ()), *unasked(giving, ids | gone), *found])
+        carried, built = made
         replaces = Held(
             before,
             base,
@@ -648,12 +642,10 @@ def reimport_dataset(
             built.descriptors, built.manifest, rows=partial(store.rows, built.manifest.hash)
         )
         moved = moves(replaces, builds, places, tombstones, result.descriptors, same)
-        lost = settings.lost(built.descriptors, carried.tombstones)
         refusals = [
             *unsaid(replaces, builds, giving, places, moved.withheld(same)),
-            *unanswered(moved, same, giving, lost),
-            *unset(settings, lost, giving, {} if settings.stale else keeps or {}),
-            *asked(settings, lost, built.descriptors, giving.settings, latest.manifest, digest),
+            *unanswered(moved, same, giving, ids),
+            *asked(settings, ids, lost, built.descriptors, *of),
         ]
         if refusals:
             raise ImportRefused(refusals)

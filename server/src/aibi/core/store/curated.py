@@ -204,11 +204,15 @@ class _About:
         return [] if found is None else [found]
 
 
-def about(item: Descriptor, release: Iterable[Descriptor]) -> set[str]:
-    """The tables and columns that a descriptor of ``release`` is about, a table's key named."""
-    if isinstance(item, TableDescriptor):
-        return {item.id, *_key(item.id, [*(item.fields.primary_key or ())])}
-    return _About(release).of(item)
+def about(identifiers: Iterable[str], release: Mapping[str, Descriptor]) -> set[str]:
+    """The tables and columns that these descriptors of ``release`` are about, a key's named."""
+    items, of = [release[at] for at in identifiers if at in release], _About(release.values())
+    keys = [
+        _key(item.id, [*(item.fields.primary_key or ())])
+        for item in items
+        if isinstance(item, TableDescriptor)
+    ]
+    return set[str]().union(*keys, *map(of.of, items))
 
 
 def _named(items: Sequence[Descriptor]) -> set[str]:

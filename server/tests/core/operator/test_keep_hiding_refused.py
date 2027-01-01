@@ -1,17 +1,16 @@
-"""What a release was refused for (SPEC D482): a refusal says that the release was refused, and not
-by which setting. A database declares keys and relationships, which arrive as ``imported``: a check
-refuses them rather than drop them, at descriptors on which nothing is set; and a key or a
-relationship of files that an operator confirmed is refused for a token of its column's.
+"""What a release was refused for (SPEC D482): beside the refusals, one lists all that is set, and
+does not say which is why. A database declares keys and relationships, which arrive as
+``imported``: a check refuses them rather than drop them, at descriptors on which nothing is set;
+and a key or a relationship of files that an operator confirmed is refused for a token of its
+column's.
 
 ``test_any_answer_that_is_enough_publishes`` runs every set of settings against every change, and
 ``test_the_printed_commands_lead_to_the_least_that_is_enough`` follows the CLI by every order of its
 options. Both have their oracle from the runs: a set of settings holds where a dataset that has it
 and nothing else is re-imported and nothing is asked.
 
-Mutants: what the request gives up tried after something was blamed, or of a pack's refusal not; an
-id's ``all`` taken for all that is set on it; what was given up and was not enough left in the
-answer or in the command, or not said; what is beside the descriptor left out, or everything asked
-for at once."""
+Mutants: what the request gives up not tried, or tried twice; an id's ``all`` taken for all that
+is set on it; what was given up and was not enough left in the list or the command, or not said."""
 
 import itertools
 import shlex
@@ -22,9 +21,17 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, TRIED, answers, keeping
+from tests.core.importers.asking import ANY_OF, TRIED, keeping, others
 from tests.core.operator.harness import Cli
-from tests.core.operator.test_curation_moved import codes, descriptors, moved, served, set_, words
+from tests.core.operator.test_curation_moved import (
+    OTHERS,
+    codes,
+    descriptors,
+    moved,
+    served,
+    set_,
+    words,
+)
 from tests.core.operator.test_keep_hiding_shown import pack
 from tests.core.operator.test_keep_hiding_ways import AREAS, ZIPS, File
 
@@ -40,6 +47,8 @@ Server = Any
 ROWS = 36
 BODY = {"source": {"connection": "db"}}
 FILE = "clinic.sqlite"
+HIDDEN = ("hiv", "name")
+CHILD = "rel:notes.person/fields/child_columns"
 OLD = """CREATE TABLE grades (id INTEGER PRIMARY KEY);
 CREATE TABLE notes (nid TEXT PRIMARY KEY, person INTEGER, grade INTEGER);"""
 NEW = OLD.replace("person INTEGER", "person INTEGER REFERENCES people (id)").replace(
@@ -79,7 +88,8 @@ def gives(server: Server, dataset: str, ends: Mapping[str, Sequence[str]]) -> Js
 
 
 def test_a_new_table_that_names_a_key_of_another_type(server: Server, run_cli: Cli) -> None:
-    """The question is of the key's type alone; and the command gives up nothing by itself."""
+    """The key's type is one of three settings that may be why, the nearest first; and the command
+    gives up nothing by itself."""
     write(server, "")
     assert server.post("/operator/datasets/d/import", BODY).status_code == 200
     server.curate(
@@ -87,16 +97,16 @@ def test_a_new_table_that_names_a_key_of_another_type(server: Server, run_cli: C
     )
     write(server, NEW)
     answer = reimport(server, "d")
-    assert codes(answer) == moved("people.id")
-    [asked] = answer.json()["refusals"]
-    assert answers(asked) == {ANY_OF: ["/fields/datatype"]}
-    assert "may be why, or not" in words(asked)
-    assert "cannot be kept" not in words(asked)
+    refusals = answer.json()["refusals"]
+    assert codes(answer) == [OTHERS, ("DANGLING_REFERENCE", f"/descriptors/{CHILD}")]
+    listed = ["people.id/fields/datatype", *(f"people.{at}/fields/identifier" for at in HIDDEN)]
+    assert [at + one for at, one in others(refusals)] == listed
+    assert "may be why, or none, or more than one" in words(refusals[0])
     printed = run_cli("reimport", "--connection", "d", "db").err
-    [head, command, *_, choice] = printed.splitlines()[-4:]
+    [head, command, _, *choices] = printed.splitlines()[-6:]
     assert head == "With one of what is listed below added:"
     assert "gives-up" not in command
-    assert choice == "    --gives-up-settings=people.id/fields/datatype"
+    assert choices == [f"    --gives-up-settings={each}" for each in listed]
     given = gives(server, "d", {"people.id": ["/fields/datatype"]})
     assert codes(reimport(server, "d", **given)) == []
     assert [descriptors(server)[f"people.{at}"].fields.identifier for at in ("name", "hiv")] == [
@@ -109,7 +119,8 @@ def test_a_new_table_that_names_a_key_of_another_type(server: Server, run_cli: C
 def test_a_relationship_that_a_refusal_names_and_the_database_declares_too(
     server: Server, run_cli: Cli
 ) -> None:
-    """The operator confirmed it: without that word it is refused as well, so it is no cause."""
+    """The operator confirmed it. Without that word it is refused as well, so to give it up is not
+    enough; it is listed, since nothing here judges that."""
 
     def declared(kind: str, prefix: str) -> None:
         path = server.imports / FILE
@@ -133,17 +144,21 @@ def test_a_relationship_that_a_refusal_names_and_the_database_declares_too(
     assert codes(asked) == moved("people.id")
     kept = {**keeping(asked.json()["refusals"]), "expected": server.store.latest("d").manifest}
     refused_ = reimport(server, "d", **kept)
-    assert codes(refused_) == moved("people.id"), "not the relationship"
-    [each] = refused_.json()["refusals"]
-    assert [*answers(each)] == ["keeps", "read", ANY_OF], "it may be kept, if it is not at fault"
+    refusals = refused_.json()["refusals"]
+    assert codes(refused_) == [OTHERS, ("DANGLING_REFERENCE", f"/descriptors/{CHILD}")]
+    of_id = [("people.id", f"/fields/{name}") for name in ("datatype", "source")]
+    assert others(refusals) == [*of_id, ("rel:notes.person", "all")]
     said = ["--connection", f"--expected={kept['expected']}", f"--read={kept['read']}"]
     printed = run_cli("reimport", *said, "--keeps=people.id/fields/datatype", "d", "db").err
-    [first, second] = [each for each in printed.splitlines() if each.startswith("    aibi")]
-    assert "--keeps=people.id/fields/datatype" in first
-    assert "--keeps" not in second
-    assert not [each for each in (first, second) if "--gives-up-settings" in each]
-    choice = "    --gives-up-settings=people.id/fields/datatype (in place of its --keeps)"
-    assert printed.splitlines()[-1] == choice
+    [command] = [each for each in printed.splitlines() if each.startswith("    aibi")]
+    assert "--keeps=people.id/fields/datatype" in command
+    assert "--gives-up-settings" not in command
+    assert printed.splitlines()[-3:] == [
+        "    --gives-up-settings=people.id/fields/datatype"
+        " (in place of its --keeps, and of --read)",
+        "    --gives-up-settings=people.id/fields/source",
+        "    --gives-up-settings=rel:notes.person",
+    ]
     given = gives(server, "d", {"people.id": ["/fields/datatype"]})
     assert codes(reimport(server, "d", **given)) == []
     entry = descriptors(server)["rel:notes.person"].curation["/fields/parent_columns"]
@@ -153,9 +168,9 @@ def test_a_relationship_that_a_refusal_names_and_the_database_declares_too(
 def test_the_cli_names_all_of_an_id_by_the_id_alone() -> None:
     asked = Refusal(
         code=RefusalCode.CURATION_MOVED,
-        path="/descriptors/cov:notes.person",
+        path=None,
         message=[data("sha256:x")],
-        alternatives=[text(ANY_OF), data("all")],
+        alternatives=[text(ANY_OF), data("cov:notes.person")],
     )
     given = {"command": "reimport", "dataset": "d", "source": "db", "connection": True}
     names = ("upload", "pack", "gives_up", "gives_up_disclosure", "same", "keeps", "read")
@@ -295,19 +310,11 @@ def test_any_answer_that_is_enough_publishes(
                 assert runs.stays(release, stays), case
                 continue
             asks = answer.json()["refusals"]
-            assert {each["code"] for each in asks} == {"CURATION_MOVED"}, (case, answer.text)
-            named: dict[str, set[tuple[str, str]]] = {ANY_OF: set(), TRIED: set()}
-            for each in asks:
-                assert answers(each).keys() <= named.keys(), case
-                assert "cannot be kept" not in words(each), case
-                identifier = each["path"].removeprefix("/descriptors/")
-                for label, some in named.items():
-                    some |= {(identifier, at) for at in answers(each).get(label, ())}
-                tried = TRIED in answers(each)
-                assert ("was given up already, and that was not enough" in words(each)) == tried
-            assert named[TRIED] == ends, case
-            assert named[ANY_OF], case
-            assert not named[ANY_OF] & ends, case
+            assert codes(answer)[0] == OTHERS, (case, answer.text)
+            assert len(asks) > 1, "the refusal is there too"
+            hidden = (runs.domain.hidden, "/fields/identifier")
+            assert {*others(asks)} == {*stays, hidden}, case
+            assert {*others(asks, TRIED)} == ends, case
             if stays in runs.enough:
                 pytest.fail(f"{case}: it is enough: {answer.text}")
 
@@ -418,9 +425,9 @@ def test_of_two_settings_on_one_column_each_is_tried_alone(make_server: Any) -> 
     server.curate("d", set_("t.code", "datatype", "string"), hide_("t.code"), hide_("t.email"))
     importer.on = True
     answer = server.post("/operator/datasets/d/reimport", body)
-    assert codes(answer) == moved("t.code")
-    [asked] = answer.json()["refusals"]
-    assert answers(asked) == {ANY_OF: ["/fields/datatype", "/fields/identifier"]}
+    assert codes(answer)[0] == OTHERS
+    on, beside = [("t.code", f"/fields/{at}") for at in ("datatype", "identifier")], "t.email"
+    assert others(answer.json()["refusals"]) == [*on, (beside, "/fields/identifier")]
     tried = {
         name: server.post(
             "/operator/datasets/d/reimport",
@@ -428,14 +435,11 @@ def test_of_two_settings_on_one_column_each_is_tried_alone(make_server: Any) -> 
         )
         for name in ("identifier", "datatype")
     }
-    assert codes(tried["identifier"]) == moved("t.code")
-    [asked] = tried["identifier"].json()["refusals"]
-    assert answers(asked) == {ANY_OF: ["/fields/datatype"], TRIED: ["/fields/identifier"]}
-    assert "was given up already, and that was not enough: [t.code/fields/identifier]" in words(
-        asked
-    )
-    assert "Try another in its place" in words(asked)
-    assert "What else is set on it is kept" not in words(asked)
+    refusals = tried["identifier"].json()["refusals"]
+    assert codes(tried["identifier"])[0] == OTHERS
+    assert others(refusals) == [on[0], (beside, "/fields/identifier")]
+    assert others(refusals, TRIED) == [on[1]]
+    assert "What was given up already was not enough, and is named last" in words(refusals[0])
     assert codes(tried["datatype"]) == []
     assert descriptors(server)["t.code"].fields.identifier is True
     assert "sec1" not in served(server)

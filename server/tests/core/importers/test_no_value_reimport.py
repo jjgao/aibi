@@ -91,6 +91,8 @@ def _reads(
 def _refused(error: ImportRefused | CarryRefused) -> tuple[Any, ...]:
     found: list[tuple[str | None, str]] = []
     for refusal in error.refusals:
+        if str(refusal.code) == "CURATION_MOVED":
+            continue
         assert str(refusal.code) == "INVALID_VALUE"
         [segment] = refusal.message
         assert isinstance(segment, TextSegment)

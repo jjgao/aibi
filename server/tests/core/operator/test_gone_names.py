@@ -13,9 +13,17 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ending
+from tests.core.importers.asking import others
 from tests.core.operator.harness import AIBI, Cli
-from tests.core.operator.test_curation_moved import codes, descriptors, hide, moved, set_, words
+from tests.core.operator.test_curation_moved import (
+    OTHERS,
+    codes,
+    descriptors,
+    hide,
+    moved,
+    set_,
+    words,
+)
 
 Json = dict[str, Any]
 Server = Any
@@ -217,13 +225,15 @@ def test_a_key_and_a_relationship_of_what_is_gone_are_given_up_with_it(
     server.curate("d", set_("people", "primary_key", ["own"]), set_(REL, "parent_columns", ["own"]))
     new = {"people.csv": {n: PEOPLE[n] for n in ("pid", "kind")}, "visits.csv": VISITS}
     answer = archives.send(new)
-    named = ["people", "people.mrn", REL]
-    assert codes(answer) == moved(*named)
-    ends = {
-        each: ending(refusal)
-        for each, refusal in zip(named, answer.json()["refusals"], strict=True)
-    }
-    assert ends == {"people": ["/fields/primary_key"], "people.mrn": ["all"], REL: ["all"]}
+    refusals = answer.json()["refusals"]
+    assert codes(answer)[0] == OTHERS
+    assert {each["path"].split("/")[2] for each in refusals[1:]} == {"people", REL}
+    own = [("people", "/fields/primary_key"), (REL, "all")]
+    assert others(refusals) == own
+    ends = {at: [one] for at, one in own}
+    answer = archives.send(new, gives_up={"settings": ends})
+    assert codes(answer) == moved("people.mrn"), "asked once a release can be built"
+    ends |= {"people.mrn": ["all"]}
     assert codes(archives.send(new, gives_up={"settings": ends})) == []
     found = descriptors(server)
     assert "people.own" not in found
@@ -252,8 +262,10 @@ def test_a_session_is_a_way_on_from_what_the_release_holds(
     server.curate("d", set_("people", "primary_key", ["own"]))
     new = {"people.csv": {name: PEOPLE[name] for name in ("pid", "kind")}}
     answer = archives.send(new)
-    assert codes(answer) == moved("people", "people.mrn")
-    assert "[people/fields/primary_key]" in words(answer.json()["refusals"][0])
+    [listed, refusal] = answer.json()["refusals"]
+    assert codes(answer)[0] == OTHERS
+    assert refusal["path"] == "/descriptors/people/fields/primary_key/0"
+    assert others([listed]) == [("people", "/fields/primary_key")]
     server.curate("d", set_("people", "primary_key", ["pid"]))
     assert codes(archives.send(new)) == moved("people.mrn")
     assert codes(archives.send(new, gives_up={"settings": {"people.mrn": ["all"]}})) == []

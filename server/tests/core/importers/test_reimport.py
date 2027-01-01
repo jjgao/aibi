@@ -169,7 +169,8 @@ def test_a_carried_asserted_key_that_the_new_data_break_is_asked_for(
     path.write_bytes(b"id,name\np1,Ada\np2,Grace\np3,Ada\n")
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(path)
-    assert codes(refused) == [("CURATION_MOVED", "/descriptors/people")]
+    key = ("KEY_NOT_UNIQUE", "/descriptors/people/fields/primary_key")
+    assert codes(refused) == [("CURATION_MOVED", None), key]
     published, ended = given_up(store, "d", partial(lifecycle.reimport, path))
     assert ended == {"people": {"primary_key"}}
     assert descriptors(store, published.manifest)["people"].fields.primary_key == ["id"]
@@ -770,7 +771,8 @@ def test_a_re_import_of_a_file_that_is_read_as_a_lone_surrogate_is_asked_for(
     path = surrogate(library_variant)
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(path)
-    assert codes(refused) == [("CURATION_MOVED", "/descriptors/reviews")]
+    parse = ("UNPARSEABLE_SOURCE", "/descriptors/reviews/fields/source/parse")
+    assert codes(refused) == [("CURATION_MOVED", None), parse]
     assert [label.label for label in store.labels("d")] == [1, 2]
     published, ended = given_up(store, "d", partial(lifecycle.reimport, path))
     assert (published.label, ended) == (3, {"reviews": {"source"}})

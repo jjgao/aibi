@@ -41,7 +41,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import answers, ending, keeping
+from tests.core.importers.asking import keeping, naming, questions
 from tests.core.operator.test_every_field import (
     COLUMN,
     COLUMNS,
@@ -239,7 +239,7 @@ def check(
         given: Json = {}
         if answer.status_code == 409:
             refusals = answer.json()["refusals"]
-            wanted = [each for each in refusals if keeps(each["path"].partition(".")[2])]
+            wanted = [each for each in refusals if keeps((each["path"] or "").rpartition("/p.")[2])]
             if given := keeping(wanted):
                 stays = {
                     at.removeprefix("p."): {each.removeprefix("/fields/") for each in fields_}
@@ -247,29 +247,35 @@ def check(
                 }
                 given["expected"] = server.store.latest("d").manifest
                 answer = server.post("/operator/datasets/d/reimport", {**body, **given})
-        if answer.status_code == 409:
+        settings_: Json = {}
+        while answer.status_code != 200:
             refusals = answer.json()["refusals"]
             if [each["code"] for each in refusals] == ["NO_CHANGE"]:
-                continue
-            assert {each["code"] for each in refusals} == {"CURATION_MOVED"}
-            settings_: Json = {}
-            for each in refusals:
-                name = each["path"].removeprefix("/descriptors/p.")
-                parts = {part.get("data", "") for part in each["message"]}
-                ends[name] = {field for field in COLUMN if f"p.{name}/fields/{field}" in parts}
+                break
+            assert refusals[0]["code"] == "CURATION_MOVED", answer.text
+            # Where the release is refused, all that is set on what is refused, whichever is why.
+            refused = {
+                (each["path"] or "").split("/")[2]
+                for each in refusals
+                if each["code"] != "CURATION_MOVED"
+            }
+            named = naming(refusals)
+            more_ = {
+                at: {*named[at]} - {*settings_.get(at, ())}
+                for at in named
+                if at in questions(refusals) or at in refused
+            }
+            assert any(more_.values()), answer.text
+            for at, some in more_.items():
+                name = at.removeprefix("p.")
+                settings_[at] = sorted({*settings_.get(at, ()), *some})
+                ends[name] = {each.removeprefix("/fields/") for each in settings_[at]}
                 assert ends[name] <= {of(edit) for edit in held[name]}, "asked for what is not set"
-                assert ends[name], each
-                settings_[f"p.{name}"] = named = ending(each)
-                kept = answers(each).get("keeps", [])
-                assert not keeps(name) or not {*answers(each).get("gives_up.settings", ())} & {
-                    *kept
-                }
-                kept = [one for one in kept if one not in named]
-                if keeps(name) and kept:
-                    given["keeps"][f"p.{name}"] = kept
-                elif given:
-                    given["keeps"].pop(f"p.{name}", None)
-                assert {*named} == {f"/fields/{field}" for field in ends[name]}
+                kept = {*questions(refusals).get(at, {}).get("keeps", [])}
+                if given:
+                    given["keeps"].pop(at, None)
+                if keeps(name) and (left := kept - {*settings_[at]}):
+                    given["keeps"][at] = sorted(left)
             answer = server.post(
                 "/operator/datasets/d/reimport",
                 {
@@ -279,6 +285,8 @@ def check(
                     "expected": server.store.latest("d").manifest,
                 },
             )
+        if answer.status_code != 200:
+            continue
         assert answer.status_code == 200, answer.text
         plain, whole = f"plain{turn}", f"whole{turn}"
         now = begin(plain, made)

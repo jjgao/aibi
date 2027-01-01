@@ -80,7 +80,8 @@ def outcome(
     try:
         _, ended = given_up(world.store, "ledger", partial(reimport, world, second))
     except ImportRefused as refused:
-        return ("refused", "reimport", [(str(r.code), r.path) for r in refused.refusals])
+        own = [r for r in refused.refusals if str(r.code) != "CURATION_MOVED"]
+        return ("refused", "reimport", [(str(r.code), r.path) for r in own])
     asked = [("asked", ended[COLUMN])] if ended else []
     return (*asked, "published", *paid(world))
 
@@ -155,11 +156,11 @@ def test_an_identifier_is_asked_for_where_an_assumption_comes(world: World) -> N
     world.curate("ledger", _set("identifier", True))
     with pytest.raises(ImportRefused) as raised:
         reimport(world, OPEN)
-    [refusal] = raised.value.refusals
-    said = "".join(getattr(part, "text", "") for part in refusal.message)
-    assert (refusal.code, refusal.path) == ("CURATION_MOVED", f"/descriptors/{COLUMN}")
+    [listed, refusal] = raised.value.refusals
+    said = "".join(getattr(part, "text", "") for part in listed.message)
+    assert (listed.code, listed.path) == ("CURATION_MOVED", None)
+    assert (refusal.code, refusal.path) == ("INVALID_VALUE", AT_ASSUMED)
     assert "set identifier" not in said
-    assert "stays an identifier" not in said
 
 
 @pytest.mark.parametrize("case", sorted(CASES))

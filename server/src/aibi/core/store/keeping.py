@@ -3,33 +3,29 @@ D482).
 
 Everything that is set and hides (``curated.ALIKE`` lists the rest) is in the new release as well,
 or the re-import asks. A setting is **moved** where the importer infers something else there now
-than it did of the latest file, which was in view when anything was set since, and what is set is
-not what it infers now. The entry, and the tombstone of a removal, hold that inference, or that
-there was none (``carry``). A relationship is one statement, moved whole by any field of it; and a
-coverage is moved as well where its relationship has another parent. What is moved is asked for,
-whatever its field, and whether or not anything more would be shown. What is not moved is the
-operator's own, in view when they set it, though the inputs of a derived column or of an endpoint
-may have moved.
+than it did of the latest file, which was in view when anything was set since (``carry``), and what
+is set is not what it infers now. A relationship is one statement, moved whole by any field of it;
+and a coverage is moved as well where its relationship has another parent. What is moved is asked
+for, whatever its field, and whether or not anything more would be shown.
 
 There are two answers for each field. **Kept**, it is applied to the new data, and what the importer
 infers now is recorded with it, so that it isn't asked for while that is inferred. A keep holds
 only for the source that was asked about, by ``read_digest``. **Given up**, it ends, and the
 importer's is taken there, or nothing.
 
-Where a release is refused, what the request gives up is taken out of it first (``blamed``), so that
-any answer that is enough publishes, whatever was asked. A refusal says of the rest only that the
-release was refused: a key or a relationship may fail by the types and tokens of its columns too. So
-what is set on what it is about **may** be at fault, and is asked for as that: the answer is any one
-that is enough. What was given up and was not enough is named apart.
+A build does **not hold** where it is refused, or where something set is not in it that is not
+moved, not the importer's own and not given up. What the request gives up is taken out of it then,
+once, so that any answer that is enough publishes. Where it does not hold still, no rule says which
+setting is at fault, since none would name every one: ``_others`` lists all that is set.
 
-``lost`` decides, and by no cause: it compares what is set in the release that is replaced with the
-one that was built. So what ends in a way that nobody thought of is asked for too. What is about a
-table or a column that is gone is ``moves``'s to ask for (D476), and a table's
-``withhold_under_k`` is ``protection``'s (D472).
+``lost`` compares what is set in the release that is replaced with the one that was built, so that
+what ends in a way that nobody thought of is asked for too. What is about a table or a column that
+is gone is ``moves``'s to ask for (D476), and ``withhold_under_k`` is ``protection``'s (D472).
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Literal, cast
+from hashlib import sha256
+from typing import cast
 
 from pydantic import JsonValue
 
@@ -41,20 +37,18 @@ from aibi.core.schema.descriptors import (
 )
 from aibi.core.schema.digests import hashed
 from aibi.core.schema.jsonio import canonical, escape_token, unescape_token
-from aibi.core.schema.operator import ALL, GivesUp
-from aibi.core.schema.output import Segment, TextSegment, data, text
+from aibi.core.schema.operator import ALL
+from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
-from aibi.core.store.carry import WAY_ON, Change
+from aibi.core.store.carry import Change
 from aibi.core.store.curated import FLAG, KINDS, Set, about, followed, hides, recalled, set_in
-from aibi.core.store.manifest import Manifest
+from aibi.core.store.sources import RawSource, encode
 from aibi.core.store.statistics import identifiers
 from aibi.core.store.tombstones import Tombstone
 
 Settled = Mapping[str, Collection[str]]
 """What an answer gives: by the id, the pointers of its fields, or ``ALL``."""
 Reason = Sequence[Segment]
-_OUTSIDE = (RefusalCode.PACK_FAILED, RefusalCode.LIMIT_EXCEEDED)
-"""The refusals that nothing which is set is to blame for: a pack's fault, and a bound."""
 _PARENT = ("/fields/parent_table", "/fields/parent_columns")
 _LISTED = 5
 
@@ -83,17 +77,20 @@ def _other(left: tuple[JsonValue] | None, right: tuple[JsonValue] | None) -> boo
     return canonical(left[0]) != canonical(right[0])
 
 
-def read_digest(built: Manifest, imported: Sequence[Descriptor]) -> str:
-    """The digest of a source as it was read: its raw snapshots' digests, which the release holds
-    too, and which version of which importer read them. It is of no cell's value alone."""
+def read_digest(read: Mapping[str, RawSource], imported: Sequence[Descriptor]) -> str:
+    """The digest of a source as it was read: its raw snapshots' digests, as a release's manifest
+    has them, and which version of which importer read them. It is of no cell's value alone. Raises
+    ``SourceError`` for what a build refuses."""
     by: set[JsonValue] = {entry.by for item in imported for entry in item.curation.values()}
-    sources: list[JsonValue] = [[each.name, each.kind, each.hash] for each in built.sources]
+    sources: list[JsonValue] = [
+        [name, each.kind, sha256(encode(each)).hexdigest()] for name, each in sorted(read.items())
+    ]
     return f"sha256:{hashed([sorted(by, key=str), sources])}"
 
 
 class Settings:
     """What is set in the release that a re-import replaces, by its place, and what of it ends:
-    what is moved, but what ``keeps`` has, and what may be why the release was refused."""
+    what is moved, but what ``keeps`` has, and what was taken out as the request gives it up."""
 
     def __init__(
         self,
@@ -103,10 +100,10 @@ class Settings:
         owned: Collection[str] = (),
         keeps: Settled | None = None,
         gives: Settled | None = None,
+        stale: bool = False,
     ) -> None:
         self.before = {item.id: item for item in before}
         self.imported = {item.id: item for item in imported}
-        self.ids = self.before.keys() | self.imported.keys()
         self.removed = {each.key: each for each in tombstones}
         gone = {
             item.id
@@ -124,26 +121,24 @@ class Settings:
         self.on: dict[str, list[Set]] = {}
         for at, each in self.set.items():
             self.on.setdefault(at.partition("/")[0], []).append(each)
-        self.gives = gives or {}
+        self.gives, self.keeps = gives or {}, keeps or {}
         self.owned = owned
         """The fields that are the importer's own, whatever is set there (D401)."""
-        self.moved = {self.whole(at) for at, each in self.set.items() if self._moves(each)}
-        given = keeps or {}
+        self.names = {self.whole(at) for at in self.set.keys() - {*owned}}
+        """All that is set, but where the importer's own is taken, by what ends of it at once."""
+        self.moved = self.names & {self.whole(at) for at, e in self.set.items() if self._moves(e)}
         self.kept = {
             at
-            for at in self.moved - {*owned}
-            if (parts := at.partition("/"))[2] in {each[1:] for each in given.get(parts[0], ())}
-            or ALL in given.get(parts[0], ())
+            for at in self.moved
+            for identifier, name in [_pair(at)]
+            if {name, ALL} & {*self.keeps.get(identifier, ())}
         }
-        self.stale = False
-        """Whether what the request keeps is of another source, and so was left out."""
+        self.stale = stale
+        """Whether what the request keeps is of another source, and was left out."""
         self.given: set[str] = set()
-        """What the request gives up and a refusal took out."""
-        self.may: dict[str, Reason] = {}
-        """What may be why the release was refused, and what that says. If any, what was ``given``
-        was not enough."""
+        """What the request gives up, and was taken out of a build that did not hold."""
         self.ends = self.moved - self.kept
-        """What is moved and not kept, and what was taken out where the release was refused."""
+        """What is moved and not kept, and what was taken out."""
 
     # --- What is moved ---------------------------------------------------------------------------
 
@@ -211,10 +206,9 @@ class Settings:
         self, before: Sequence[Descriptor], tombstones: Sequence[Tombstone]
     ) -> tuple[list[Descriptor], list[Tombstone]]:
         """What the release that is replaced has, with what the importer infers now recorded at
-        what is kept, over which ``carry`` then keeps it as it does over an inference that is the
-        same; where it infers nothing now, what is kept is the operator's own from here on. What is
-        kept whole gets no field besides: one that it infers now and that is not there is removed
-        from it."""
+        what is kept, over which ``carry`` keeps it as over an inference that is the same; where it
+        infers nothing now, what is kept is the operator's own from here on. What is kept whole gets
+        no field besides: one that it infers now and that is not there is removed from it."""
         return (
             [self._recorded(item) for item in before],
             [
@@ -255,72 +249,40 @@ class Settings:
             for identifier, slash, rest in [at.partition("/")]
         ]
 
-    # --- Where it is refused -------------------------------------------------------------------
+    # --- Where a build does not hold -------------------------------------------------------------
 
-    def blamed(
-        self, refusals: Sequence[Refusal], *, pack: bool = False, last: bool = False
-    ) -> bool:
-        """End one step more of what a release may be refused for; whether there is any. First what
-        the request gives up. Then what is set on the refused descriptor or on what it is about, and
-        is not as the importer has it too; or else, and at the ``last`` turn, all that is so. Of a
-        ``pack``'s check only what was kept as the request asks can be blamed: that a pack is not
-        installed, say, ends nothing else."""
-        every = set(map(self.whole, self.set)) - self.ends
-        if given := {at for at in every if (of := _pair(at))[1] in self.gives.get(of[0], ())}:
-            self.given = given
-            return self._end(given)
-        can = self.kept if pack else every
-        differ = {self.whole(at) for at, each in self.set.items() if not self._agrees(each)} & can
-        may: dict[str, Reason] = {}
-        for refusal in refusals if not last else ():
-            path = f"{(refusal.path or '').removeprefix('/descriptors/')}/"
-            identifier = path.partition("/")[0]
-            item, kind = self.imported.get(identifier), _kind(identifier)
-            near = {identifier, *(about(item, self.imported.values()) if item else ())}
-            beside = {at for at in differ if at.partition("/")[0] in near}
-            # What the importer only proposes is there by the operator's word, though that says the
-            # same: the carry drops it where nothing is set.
-            if item and any(
-                entry.status == "proposed" and path.startswith(f"{identifier}{at}/")
-                for at, entry in item.curation.items()
-            ):
-                on = {each.at for each in self.on.get(identifier, ())}
-                beside |= {self.whole(at) for at in on if kind or path.startswith(at + "/")} & can
-            may |= dict.fromkeys(beside, self._words(refusal))
-        may = may or dict.fromkeys(differ, self._words(refusals[0]))
-        self.may |= may
-        return self._end({*may})
+    def _gives(self, at: str) -> bool:
+        """Whether the request gives up what ends as ``at``, by the name that it has."""
+        identifier, name = _pair(at)
+        return name in self.gives.get(identifier, ())
 
-    def _end(self, found: set[str]) -> bool:
+    def fell(self, lost: Mapping[str, Sequence[Set]]) -> list[Refusal] | None:
+        """``None`` where the release that was built holds; else no refusal: the gate drops a
+        relationship that is only proposed, with what is set on its coverage, and refuses none."""
+        gone = {self.whole(each.at) for some in lost.values() for each in some} & self.names
+        return None if all(map(self._gives, gone - self.ends)) else []
+
+    def take_out(self) -> bool:
+        """Take out what the request gives up and is in the build; whether there was any."""
+        found = {*filter(self._gives, self.names - self.ends)}
+        self.given |= found
         self.ends |= found
-        self.kept -= found
         return bool(found)
 
-    def _words(self, refusal: Refusal) -> Reason:
-        """Why a release was refused, by the ids that it names alone: a check may name a cell or a
-        token besides."""
-        return [
-            each if isinstance(each, TextSegment) or each.data in self.ids else text("a value")
-            for each in refusal.message
-            if each != WAY_ON
-        ]
-
-    def _agrees(self, each: Set) -> bool:
-        """Whether the importer's reading has the same value there, so that nothing fails by it."""
-        identifier, slash, rest = each.at.partition("/")
-        now = self.imported.get(identifier)
-        if not slash:
-            return each.removed and now is None
-        return not _other(self._set(identifier, slash + rest), _infers(now, slash + rest))
+    def out(self) -> dict[str, list[Set]]:
+        """What is out of the build, by the descriptor that it is on."""
+        found = {
+            at: [each for each in on if self.whole(each.at) in self.ends]
+            for at, on in self.on.items()
+        }
+        return {at: each for at, each in found.items() if each}
 
     # --- What is asked for -----------------------------------------------------------------------
 
     def lost(
         self, built: Sequence[Descriptor], tombstones: Sequence[Tombstone]
     ) -> dict[str, list[Set]]:
-        """What is set, by the descriptor it is on, and is not in the release that was built. What
-        went with something that may be at fault can stay, and is asked for if it does not.
-        What was kept, and went with something else that ended, cannot be kept."""
+        """What is set, by the descriptor it is on, and is not in the release that was built."""
         after = {item.id: item for item in built}
         removed = {each.key for each in tombstones}
         found: dict[str, list[Set]] = {}
@@ -331,9 +293,8 @@ class Settings:
                 stands = (identifier, pointer) in removed
             else:
                 stands = now is not None and self._stands(self.before[identifier], now, pointer)
-            if not stands and (not self.may or self.whole(at) in self.ends):
+            if not stands:
                 found.setdefault(identifier, []).append(each)
-                self.kept.discard(self.whole(at))
         return found
 
     def _stands(self, was: Descriptor, now: Descriptor, pointer: str) -> bool:
@@ -349,22 +310,13 @@ class Settings:
         settled = had is not None and has is not None and had.status == has.status
         return settled and canonical(value) == canonical(_value(now, pointer))
 
-    def how(self, each: Set) -> Literal["fails", "may", "moved", "given", "tried"]:
-        """How it ends: it may be at fault; or it is moved, so that it can be kept; or the request
-        gave it up, and that was enough, or was not; or it cannot be kept, as what the importer owns
-        and what was kept and went with something else."""
-        at = self.whole(each.at)
-        if at in self.given:
-            return "tried" if self.may else "given"
-        if each.at in self.owned or at not in self.ends:
-            return "fails"
-        return "may" if at in self.may else "moved"
+    def falls(self, each: Set) -> bool:
+        """Whether it ends though it was to stay, or is the importer's own: no answer keeps it."""
+        return self.whole(each.at) not in self.ends
 
     def keepable(self, identifier: str) -> list[str]:
         """What an answer can keep of what is on a descriptor, what is kept already among it."""
-        moved = [each for each in self.on[identifier] if self.whole(each.at) in self.moved]
-        stay = [each for each in moved if self.whole(each.at) in self.kept]
-        return self.named([*stay, *(each for each in moved if self.how(each) != "fails")])
+        return self.named(e for e in self.on[identifier] if self.whole(e.at) in self.moved)
 
     def named(self, found: Iterable[Set]) -> list[str]:
         """The pointers of fields of one descriptor, or ``ALL``, as an answer names them."""
@@ -374,9 +326,8 @@ class Settings:
         """Why it ends. Of what is moved, what a field was set to, and what the importer infers
         there now: by name of what is no cell's, a type or the columns of a key, and of anything
         else only whether it infers any."""
-        if (how := self.how(each)) != "moved":
-            of = {"may": self.may.get(self.whole(each.at), ()), "tried": _AGAIN}
-            return of.get(how, _OWNED if each.at in self.owned else _RESTS)
+        if self.falls(each):
+            return _OWNED if each.at in self.owned else _RESTS
         identifier, slash, rest = each.at.partition("/")
         pointer = slash + rest
         if self.whole(each.at) == identifier:
@@ -386,70 +337,69 @@ class Settings:
             return (
                 text("the importer says otherwise now" if now else "the importer has none now"),
             )
-        says = _infers(self.imported.get(identifier), pointer)
+        says, said = _infers(self.imported.get(identifier), pointer), list[Segment]()
         named = pointer in _NAMED
-        mine: Reason = ()
         if named and not each.removed:
-            mine = (text("set to "), data(_plain(_value(self.before[identifier], pointer))))
+            value = _plain(_value(self.before[identifier], pointer))
+            said += [text("set to "), data(value), text(", and ")]
         if says is None:
-            theirs: Reason = (text("the importer infers nothing there now"),)
-        elif named:
-            theirs = (text("the importer infers "), data(_plain(says[0])), text(" now"))
-        else:
-            theirs = (text("the importer infers something else there now"),)
-        return (*mine, *([text(", and ")] if mine else ()), *theirs)
+            return (*said, text("the importer infers nothing there now"))
+        if named:
+            return (*said, text("the importer infers "), data(_plain(says[0])), text(" now"))
+        return (*said, text("the importer infers something else there now"))
 
 
 def asked(
     settings: Settings,
+    ids: Collection[str],
     lost: Mapping[str, Sequence[Set]],
     built: Sequence[Descriptor],
-    given: Settled,
     release: str,
     read: str,
+    unheld: Sequence[Refusal] | None,
 ) -> list[Refusal]:
-    """The refusals of a re-import that loses what is set and does not say so in ``given``, which
-    has the fields by the id; ``release`` is the manifest of the release that they are of, and
-    ``read`` the digest of the source (``read_digest``). An id of which more ends than ``given``
-    has is asked for again, with all that ends and all that can be kept, what the request keeps
-    already among it: what is named of an id is the whole answer for it, but for what may be at
-    fault, and what was given up and was not enough, which are named apart."""
+    """The refusals of a re-import that loses what is set and does not give it up, and of a name
+    that it gives of any of ``ids`` and that is not asked for (``_unset``); ``release`` is
+    the manifest of the release that they are of. An id of which more ends than is given up is asked
+    for again, with all that ends and all that can be kept: what is named of an id is the whole
+    answer for it. Where the build does not hold, by the refusals ``unheld`` or by what fell, all
+    that is moved is asked for again, since keeping it may be what is missing."""
+    holds = unheld is None
     was, now = identifiers(settings.before.values()), identifiers(built)
     bared = {
         f"{table}.{column}"
         for table, columns in was.items()
         for column in columns - now.get(table, set())
     }
-    found: list[Refusal] = []
-    for identifier, ended in sorted(lost.items()):
-        of = [settings.named(e for e in ended if settings.how(e) in hows) for _, hows in _LABELS]
-        if not of[-1] and {*settings.named(ended)} <= {*given.get(identifier, ())}:
+    found = _unset(settings, ids)
+    for identifier, every in sorted(lost.items()):
+        ended = [each for each in every if settings.whole(each.at) not in settings.given]
+        names = settings.named(every if holds else ended)
+        if not ended or (holds and {*names} <= {*settings.gives.get(identifier, ())}):
             continue
         kept = settings.keepable(identifier)
         ways: list[Segment] = (
             [text(KEEPS), *map(data, kept), text(READ), data(read)] if kept else []
         )
-        for (label, _), names in zip(_LABELS, of, strict=True):
-            ways += [label, *map(data, names)] if names else []
+        ways += [text(SETTINGS), *map(data, names)]
         found.append(
             Refusal(
                 code=RefusalCode.CURATION_MOVED,
                 path=f"/descriptors/{identifier}",
-                message=_message(settings, identifier, ended, bared, release),
+                message=_message(
+                    settings, identifier, ended, bared, release, rest=holds and ended == every
+                ),
                 alternatives=ways,
             )
         )
-    return found
+    return found if unheld is None else [*found, *_others(settings, unheld, lost, release)]
 
 
-def unset(
-    settings: Settings, lost: Collection[str], given: GivesUp, keeps: Settled
-) -> list[Refusal]:
+def _unset(settings: Settings, ids: Collection[str]) -> list[Refusal]:
     """The refusals of the fields that a request gives up of an id that is asked for, at which
     nothing is set, or ``ALL`` where it does not end whole, and of those that it keeps and that are
-    not asked for. One that is set, and holds, may be given up, as where the file was changed; a
-    keep is of the source that was."""
-    ups = {at: fields for at, fields in given.settings.items() if at in lost}
+    not asked for. One that is set, and holds, may be given up, as where the file was changed."""
+    ups = {at: fields for at, fields in settings.gives.items() if at in ids}
     known = {_pair(name) for at in settings.set for name in (at, settings.whole(at))}
     asks = {_pair(name) for at in settings.moved for name in (at, at.partition("/")[0])}
     return [
@@ -466,7 +416,7 @@ def unset(
         )
         for path, of, says, may in (
             ("/gives_up/settings", ups, "Nothing that is set has this name on ", known),
-            ("/keeps", keeps, "The re-import does not ask what is to be kept on ", asks),
+            ("/keeps", settings.keeps, "The re-import does not ask what is to be kept on ", asks),
         )
         for identifier, fields in of.items()
         for index, each in enumerate(fields)
@@ -480,9 +430,41 @@ def _pair(at: str) -> tuple[str, str]:
     return identifier, slash + rest or ALL
 
 
-def outside(refusals: Sequence[Refusal]) -> bool:
-    """Whether a release was refused for what nothing that is set is to blame for."""
-    return any(each.code in _OUTSIDE for each in refusals)
+def _others(
+    settings: Settings, refusals: Sequence[Refusal], lost: Mapping[str, Sequence[Set]], release: str
+) -> list[Refusal]:
+    """One refusal that names all else that is set and in a build that does not hold, and what was
+    given up and was not enough. What ``refusals`` name and what fell is first, with what these are
+    about: a help to read it, which it doesn't claim. No path, so that no limit leaves it out."""
+    fell = {settings.whole(each.at) for some in lost.values() for each in some}
+    paths = [(each.path or "").removeprefix("/descriptors/") for each in refusals]
+    ids = {at.partition("/")[0] for at in (*paths, *(fell - settings.ends))}
+    for of in (settings.before, settings.imported):
+        ids = ids | about(ids, of)
+    listed = sorted(
+        settings.names - settings.ends - fell, key=lambda at: (_pair(at)[0] not in ids, at)
+    )
+    tried = sorted(settings.given)
+    if not listed and not tried:
+        return []
+    return [
+        Refusal(
+            code=RefusalCode.CURATION_MOVED,
+            path=None,
+            message=[
+                text(_UNHELD),
+                *([text(_KEEPING)] if settings.ends - settings.given else ()),
+                *([text(_TRIED)] if tried else ()),
+                text(_ELSE),
+                data(release),
+                text(". Nothing was published"),
+            ],
+            alternatives=[
+                *([text(ANY_OF), *map(data, listed)] if listed else ()),
+                *([text(TRIED), *map(data, tried)] if tried else ()),
+            ],
+        )
+    ]
 
 
 # --- What a refusal says -------------------------------------------------------------------------
@@ -490,21 +472,15 @@ def outside(refusals: Sequence[Refusal]) -> bool:
 KEEPS, READ, SETTINGS = "keeps", "read", "gives_up.settings"
 """What the ``alternatives`` name, each before what the request gives in it."""
 ANY_OF = "gives_up.settings, any one of"
-"""Before what may be at fault: as ``SETTINGS``, but one that is enough is the answer."""
+"""Before what may be why a build does not hold."""
 TRIED = "given up already, and not enough"
-"""Before what the request gave up, after which the release was refused again."""
-_LABELS = (
-    (text(SETTINGS), ("fails", "moved", "given")),
-    (text(ANY_OF), ("may",)),
-    (text(TRIED), ("tried",)),
-)
+"""Before what the request gave up, without which it does not hold either."""
 _NAMED = ("/fields/datatype", "/fields/identifier", "/fields/primary_key", "/fields/role")
 """The fields whose values a refusal names: a type, a yes or no, columns' ids and a role. Of any
 other a value may be a cell's."""
 _RESTS: Reason = (text("the release cannot hold it with what else is in it now"),)
 """Of what went with something else: what it names is not there, say."""
 _OWNED: Reason = (text("the importer lays the table out itself now, and says this of it"),)
-_AGAIN: Reason = (text("the release was refused without it too"),)
 
 
 def _plain(value: JsonValue) -> str:
@@ -519,35 +495,28 @@ def _kind(at: str) -> str | None:
     return KINDS.get(prefix) if colon else None
 
 
-_SAID = {
-    "moved": (
-        text(
-            "The importer infers something else now than at the latest release, where this is set "
-            "or was removed on "
-        ),
-        text(": "),
-        text(". "),
-    ),
-    "fails": (
-        text("What is set or removed on "),
-        text(" cannot be kept, and would end: "),
-        text(". "),
-    ),
-    "may": (
-        text("The release was refused, and what is set or removed on "),
-        text(" may be why, or not: "),
-        text(". Of all that may be why, it is enough to give up what is. "),
-    ),
-    "tried": (
-        text("What is set or removed on "),
-        text(" was given up already, and that was not enough: "),
-        text(
-            ". Try another in its place, and give up both only where neither is enough alone, so "
-            "that nothing ends which holds. "
-        ),
-    ),
-}
-"""What is said of what ends, by how it does, before the id, after it, and after the fields."""
+_UNHELD = (
+    "The release does not hold as this request would build it: the other refusals say where. If "
+    "the source is wrong, correct it and re-import: nothing has to be given up for that. If it is "
+    "right, any one of what alternatives names may be why, or none, or more than one: each is an "
+    "id with the field that is set or removed there, or an id alone for all that is set on it. To "
+    "give one up, name it in gives_up.settings, and in keeps no more; give up no more than is "
+    "enough. The importer's reading is taken there then, and what it kept from being shown can be "
+    "shown: of a key, a relationship or a coverage, the values of the columns that it names too. "
+)
+_KEEPING = "Keeping what the other refusals ask about can be enough as well. "
+_TRIED = (
+    "What was given up already was not enough, and is named last: try another in its place, and "
+    "give up both only where neither is enough alone. "
+)
+_ELSE = (
+    "Where none of these is why, change what else is set, a concept or a grain say, in a curation "
+    "session. This is of the release that is replaced: name as expected "
+)
+_MOVED = (
+    "The importer infers something else now than at the latest release, where this is set or was "
+    "removed on "
+)
 _BARED = (
     ". To keep their values from being listed whatever they hold, set identifier on them in a "
     "curation session, and re-import once that is published: this can be given up then. "
@@ -572,18 +541,23 @@ def _message(
     found: Sequence[Set],
     bared: Collection[str],
     release: str,
+    *,
+    rest: bool,
 ) -> list[Segment]:
-    of = {how: [each for each in found if settings.how(each) == how] for how in (*_SAID, "given")}
+    """What is said of ``found``, which ends; whether the ``rest`` that is set there stays."""
+    falls = [each for each in found if settings.falls(each)]
+    moved = [each for each in found if each not in falls]
     said: list[Segment] = [text(_STALE)] if settings.stale else []
-    for how, (opens, goes_on, ends) in _SAID.items():
-        if some := of[how]:
+    for opens, goes_on, some in (
+        (text(_MOVED), text(": "), moved),
+        (text("What is set or removed on "), text(" would end: "), falls),
+    ):
+        if some:
             why = _each(settings, identifier, some)
-            said += [opens, data(identifier), goes_on, *why, ends]
-    if ALL not in settings.named(found) and not of["given"] and not of["tried"]:
+            said += [opens, data(identifier), goes_on, *why, text(". ")]
+    if rest and ALL not in settings.named(found):
         said.append(text("What else is set on it is kept. "))
-    named = {name for each in (*of["fails"], *of["may"]) for name in each.about} & {*bared} - {
-        identifier
-    }
+    named = {name for each in falls for name in each.about} & {*bared} - {identifier}
     if named:
         said += [
             text("These columns can be identifiers no more then, and their values can be listed: "),
@@ -592,8 +566,8 @@ def _message(
         ]
     return [
         *said,
-        *([text(_KEEP)] if of["moved"] else ()),
-        *([text(_STAYS_OUT)] if any(each.removed for each in of["moved"]) else ()),
+        *([text(_KEEP)] if settings.keepable(identifier) else ()),
+        *([text(_STAYS_OUT)] if any(each.removed for each in moved) else ()),
         text(_GIVE_UP),
         *([text(_IS_BACK)] if any(each.removed for each in found) else ()),
         text("Either is of the release that is replaced: name as expected "),
@@ -633,4 +607,4 @@ def _some(names: Sequence[Sequence[Segment]]) -> list[Segment]:
     return [*said, *([text(" and "), data(str(more)), text(" more")] if more > 0 else ())]
 
 
-__all__ = ["Settings", "asked", "outside", "read_digest", "unset"]
+__all__ = ["Settings", "asked", "read_digest"]

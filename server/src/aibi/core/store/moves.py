@@ -412,19 +412,7 @@ def unanswered(
         for index, each in enumerate(same)
         if each not in found.asked
     ]
-    refusals += [
-        Refusal(
-            code=RefusalCode.INVALID_VALUE,
-            path=f"/gives_up/settings/{escape_token(each)}",
-            message=[
-                text("The re-import does not ask whether what is set on this id is left behind: "),
-                data(each),
-                text(f". Name only what it asks for. {_NOTHING}"),
-            ],
-        )
-        for each in given.settings
-        if each not in found.gone and each not in lost
-    ]
+    refusals += unasked(given, {*found.gone, *lost})
     open_: set[str] = set()
     for each, moved in sorted(found.asked.items()):
         if each not in said and moved.left(each in given_up):
@@ -452,6 +440,23 @@ def unanswered(
         if each.partition(".")[0] not in open_
     ]
     return refusals
+
+
+def unasked(given: GivesUp, asked: Collection[str]) -> list[Refusal]:
+    """The refusals of the ids whose settings a request gives up and that are not ``asked`` for."""
+    return [
+        Refusal(
+            code=RefusalCode.INVALID_VALUE,
+            path=f"/gives_up/settings/{escape_token(each)}",
+            message=[
+                text("The re-import does not ask whether what is set on this id is left behind: "),
+                data(each),
+                text(f". Name only what it asks for. {_NOTHING}"),
+            ],
+        )
+        for each in given.settings
+        if each not in asked
+    ]
 
 
 # --- What a refusal says -------------------------------------------------------------------------
@@ -795,4 +800,5 @@ __all__ = [
     "passing",
     "set_in",
     "unanswered",
+    "unasked",
 ]

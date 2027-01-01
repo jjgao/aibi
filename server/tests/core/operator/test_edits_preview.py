@@ -400,7 +400,9 @@ def test_a_removal_that_leaves_no_tombstone_says_that_nothing_keeps_the_field_ou
     goes with its descriptor."""
     path = Path(__file__).parents[4] / "web" / "tests" / "fixtures" / "edit-words.json"
     says = json.loads(path.read_text())["import-gives"]
-    assert says.startswith("The last import gave nothing here, so nothing keeps the field out")
+    assert says.startswith(
+        "The release has nothing here that the last import gave, so nothing keeps"
+    )
     server.import_("d", sites)
     link = "rel:visits.site_id"
     server.curate("d", set_("sites", "/definition", "Where"), set_(link, "/definition", "Where"))

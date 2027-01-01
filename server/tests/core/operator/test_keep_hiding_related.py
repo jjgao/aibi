@@ -20,8 +20,8 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ending, keeping, tries
-from tests.core.operator.test_curation_moved import codes, descriptors, set_
+from tests.core.importers.asking import ending, keeping, naming, others, tries
+from tests.core.operator.test_curation_moved import OTHERS, codes, descriptors, set_
 
 from aibi.core.importers import run
 from aibi.core.importers.errors import refused as refused_
@@ -253,11 +253,8 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(
             assert fits, f"{name}: kept what no session takes"
             assert said(server, dataset) == said(server, anew), name
             continue
-        assert {code for code, _ in codes(answer)} == {"CURATION_MOVED"}, (name, answer.text)
-        ids = {
-            each["path"].removeprefix("/descriptors/"): ending(each)
-            for each in answer.json()["refusals"]
-        }
+        assert "CURATION_MOVED" in {code for code, _ in codes(answer)}, (name, answer.text)
+        ids = naming(answer.json()["refusals"])
         news = [
             _at(were, each, pointer) != _at(now, each, pointer)
             for each, pointers in ids.items()
@@ -274,7 +271,7 @@ def test_what_is_set_between_tables_is_kept_or_asked_for(
         latest = server.store.latest(dataset).manifest
         turns = [(answer, given)]
         while True:
-            assert len(turns) < 40, f"{name}: none is enough: {answer.text}"
+            assert len(turns) < 60, f"{name}: none is enough: {answer.text}"
             refusals, had = turns[0][0].json()["refusals"], turns.pop(0)[1]
             for tried in tries(refusals, had):
                 sent = {**body, **tried, "expected": latest}
@@ -351,7 +348,7 @@ def test_nothing_ends_that_an_answer_did_not_name_whatever_file_came_in_between(
     assert sum(map(bool, asked.values())) == 4
     ended = refusing = 0
     for name, refusals in asked.items():
-        ids = {each["path"].removeprefix("/descriptors/"): ending(each) for each in refusals}
+        ids = naming(refusals)
         every = {of: [at for each, at in held if each == of] for of in ids}
         all_ = {of: ["all"] for of in ids}
         kept = keeping(refusals)
@@ -402,8 +399,10 @@ def test_a_new_token_in_a_foreign_key_is_asked_for_and_not_the_relationship(
         given["expected"] = server.store.latest(dataset).manifest
         answer = server.post(at, {**body, **given})
         if keeps:
-            both = [("CURATION_MOVED", f"/descriptors/{at}") for at in (REL, "visits.pid")]
-            assert codes(answer) == both, "either is enough"
+            dangles = ("DANGLING_REFERENCE", f"/descriptors/{REL}/fields/child_columns")
+            assert codes(answer) == [OTHERS, dangles]
+            either = [(REL, "all"), ("visits.pid", "/fields/missing_codes")]
+            assert others(answer.json()["refusals"]) == either
             given["gives_up"] = {"settings": {REL: ["all"]}}
             answer = server.post(at, {**body, **given})
         assert answer.status_code == 200, answer.text

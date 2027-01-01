@@ -225,6 +225,7 @@ core/store/gate.py	_Checks.record_filter	fail	message	a number, a literal senten
 core/store/gate.py	_Checks.relationship	fail	message	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/gate.py	_Checks.unknown_groups	fail	message	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/gate.py	_Checks.unknown_parents	fail	message	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
+core/store/keeping.py	_unset	text	says	one of two literals of this function (D482)
 core/store/proposals.py	curation_queue	StoreRefused	release	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/proposals.py	reject_proposal	StoreRefused	proposal	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text
 core/store/sources.py	TooManyCells.__init__	text	limit	a number, a literal sentence, or an id the server made (a label, a session, a digest); ``build.refusal`` takes a table id as a path, not text

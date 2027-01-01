@@ -32,7 +32,7 @@ from pydantic import TypeAdapter
 from tests.core.catalog.test_edit_words import WORDS
 from tests.core.catalog.test_removable_fields import LISTED
 from tests.core.catalog.world import ADA, World
-from tests.core.importers.asking import ends, keeping
+from tests.core.importers.asking import ends, keeping, naming
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -122,8 +122,9 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
     # "What an import gave here stays out only as long as every re-import gives the same. One that
     # gives another value puts that in, confirmed by nobody, and publishes it at once."
     "import-returns": {"the same": "nothing", "another": "the source's value", "none": "nothing"},
-    # "The last import gave nothing here, so nothing keeps the field out later: a re-import whose
-    # source gives a value puts that in, confirmed by nobody, and publishes it at once."
+    # "The release has nothing here that the last import gave, so nothing keeps the field out later:
+    # a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at
+    # once."
     "import-gives": {
         "the same": "the source's value",
         "another": "the source's value",
@@ -496,10 +497,9 @@ def answered(
             again = error.refusals
         # What does not hold beside what the source gives, or no longer gives: a list's syntax. It
         # may be why, as may what is set beside it and on the table.
-        may = {str(one.path): ends(one) for one in again}
-        assert {"/descriptors/trees.tags"} <= may.keys()
-        assert may.keys() <= {"/descriptors/trees", "/descriptors/trees.tags"}
-        settings = {"trees.tags": may["/descriptors/trees.tags"]}
+        may = naming([one.model_dump(mode="json") for one in again])
+        assert "/fields/list_syntax" in may["trees.tags"]
+        settings = {"trees.tags": may["trees.tags"]}
         del kept["keeps"]["trees.tags"]
         ended = {f"trees.tags{pointer}" for pointer in settings["trees.tags"]}
     answer = {"settings": settings, **({} if up is None else {"disclosure": True})}

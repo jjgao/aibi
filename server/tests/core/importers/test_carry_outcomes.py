@@ -66,8 +66,8 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue
+from tests.core.importers.asking import at_fault, fields
 from tests.core.importers.asking import ends as ends_
-from tests.core.importers.asking import fields
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -338,6 +338,7 @@ class Orchard:
         self.store = Store(root / "store", clock=lambda: start + timedelta(seconds=next(ticks)))
         self.registry = registry()
         self.ended: dict[str, set[str]] = {}
+        self.refused: list[tuple[str, str | None]] = []
         """By column, the fields that the last re-import asked about and that were given up."""
 
     def write(self, dataset: str, columns: Mapping[str, Sequence[str]], round: str) -> Path:
@@ -387,17 +388,33 @@ class Orchard:
                 published = send(same=sorted(same), **given)
                 break
             except ImportRefused as error:
-                if {code for code, _ in _refusals(error)} != {"CURATION_MOVED"}:
+                wire = [each.model_dump(mode="json") for each in error.refusals]
+                fault = at_fault(wire)
+                self.refused = [*_refusals(error)]
+                asked = [
+                    (str(each.path).removeprefix("/descriptors/"), each)
+                    for each in error.refusals
+                    if str(each.code) == "CURATION_MOVED" and each.path
+                ]
+                if not asked and not fault:
                     raise
-                asked = [(str(e.path).removeprefix("/descriptors/"), e) for e in error.refusals]
             # What is set on a column that may be another is asked about once that is answered.
-            assert not {at for at, _ in asked} & self.ended.keys(), "an answer once"
-            same |= {at for at, each in asked if each.alternatives == [text("same")]}
+            more = {at for at, each in asked if each.alternatives == [text("same")]} - same
+            same |= more
             assert same <= renamed
             ends = {at: fields(each) for at, each in asked if each.alternatives != [text("same")]}
-            assert ends or not given
-            self.ended |= ends
-            names |= {at: ends_(each) for at, each in asked if at in ends}
+            up = {at: ends_(each) for at, each in asked if at in ends}
+            news = {
+                (at, one)
+                for at, some in (*up.items(), *fault.items())
+                for one in some
+                if one not in names.get(at, ())
+            }
+            assert news or more or not given
+            for at, one in sorted(news):
+                names.setdefault(at, []).append(one)
+                name = "*" if one == "all" else one.removeprefix("/fields/").removeprefix("/")
+                self.ended.setdefault(at, set()).add(name)
         for each in gone:
             self.ended.pop(each, None)
         return published
@@ -2010,14 +2027,14 @@ def test_permissible_values_naming_a_code_the_cells_bring_are_asked_for(
 
 def test_maps_to_refuses_the_re_import_once_its_pack_is_gone(orchard: Orchard) -> None:
     """A ``maps_to`` curated while its pack was installed refuses a re-import run with the pack
-    gone: its concept is registered by no installed pack (D405)."""
+    gone: its concept is registered by no installed pack (D405). It can be given up then (D482)."""
     orchard.import_("d", {ALONE: CATEGORY}, "first")
     orchard.curate("d", [_set(COLUMN, "maps_to", MAPPED)])
     orchard.registry = PackRegistry([], core_version=aibi.__version__)
-    with pytest.raises(ImportRefused) as error:
-        orchard.reimport("d", {ALONE: CATEGORY_AGAIN})
+    orchard.reimport("d", {ALONE: CATEGORY_AGAIN})
     path = f"{CARRIED}/fields/maps_to/concept"
-    assert _refusals(error.value) == (("UNKNOWN_DESCRIPTOR", path),)
+    assert orchard.refused == [("CURATION_MOVED", None), ("UNKNOWN_DESCRIPTOR", path)]
+    assert orchard.ended == {COLUMN: {"maps_to"}}
 
 
 def test_a_nested_operand_ends_its_derived_column(orchard: Orchard) -> None:
@@ -2136,10 +2153,9 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "operator, ended": (
         "b",
-        "Given up, it ends, and so does a list's `datatype` or `list_syntax` where the other "
-        "ends, since neither holds without it. Kept, it ends still where a check refuses it over "
-        "the new data, and can then only be given up; cells that a kept `datatype` cannot read "
-        "are counted as such (§5.3), and are no such refusal.",
+        "Given up, it ends; of a list's `datatype` and `list_syntax`, neither holds without "
+        "the other. Kept, it can be refused still by a check over the new data; cells that a "
+        "kept `datatype` cannot read are counted as such (§5.3), and are no such refusal.",
     ),
     "uninferred, carried": (
         "c",
@@ -2151,24 +2167,25 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "uninferred, refused": (
         "c",
-        "Then the field ends, and is asked for, in the words of the model's refusal (D482).",
+        "Then the re-import is refused with the model's code and path, and what is set there "
+        "is among what can be given up (D482).",
     ),
     "units, range": (
         "c",
-        "So `units` (with `datatype: number`) and `range` (with `datatype: integer`) end with "
-        "their companion, once the importer infers another datatype or none, unless what takes "
-        "its place admits them: they stay with it where it is kept.",
+        "So `units` (with `datatype: number`) and `range` (with `datatype: integer`) are "
+        "refused without their companion, once the importer infers another datatype or none, "
+        "unless what takes its place admits them: they stay with it where it is kept.",
     ),
     "list_syntax": (
         "c",
-        "`list_syntax` (with `datatype: list<category>`) ends with its companion where the "
-        "importer infers no list.",
+        "`list_syntax` (with `datatype: list<category>`) is refused without its companion "
+        "where the importer infers no list.",
     ),
     "permissible_values": (
         "c",
-        "`permissible_values` end where the datatype gives way to one that admits none: the "
-        "importer's own `category` or list, or an asserted `category` that ends, now a string, "
-        "none or a typed datatype.",
+        "`permissible_values` are refused where the datatype gives way to one that admits "
+        "none: the importer's own `category` or list, or an asserted `category` that ends, "
+        "now a string, none or a typed datatype.",
     ),
     "admitted": (
         "c",
@@ -2177,8 +2194,8 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "new code": (
         "c",
-        "A permissible value that the re-import's cells make a missing code ends them too, "
-        "all of them (a permissible value is not also a missing code).",
+        "A permissible value that the re-import's cells make a missing code is refused too, "
+        "and all of them can be given up (a permissible value is not also a missing code).",
     ),
     "outgrown": (
         "c",
@@ -2188,9 +2205,9 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     ),
     "uninferred, remedy": (
         "c",
-        "Remedy: give up what ends, and assert it again in a session where it still applies; "
-        "or, before the re-import, drop a permissible value the cells now make missing; widen"
-        " permissible values the cells outgrow.",
+        "Remedy: give it up, and assert it again in a session where it still applies; or, "
+        "before the re-import, drop a permissible value the cells now make missing; widen "
+        "permissible values the cells outgrow.",
     ),
     "tombstone": (
         "d",
@@ -2202,10 +2219,10 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
     "assumed": (
         "c",
         "An operator's `assumed` (D450, with its companion `datatype: category` where the "
-        "column was not inferred one) ends whenever the column's datatype is no longer a "
-        "category after (a) or (b): the importer's category inferred a string, a list or "
-        "none, or an asserted `category` that ends for one of these; it is "
-        "carried while the column stays a category, an asserted one included.",
+        "column was not inferred one) is refused whenever the column's datatype is no longer "
+        "a category after (a) or (b): the importer's category inferred a string, a list or "
+        "none, or an asserted `category` that ends for one of these; it is carried while the "
+        "column stays a category, an asserted one included.",
     ),
     "absent": (
         "e",
@@ -2266,11 +2283,12 @@ STATEMENTS: Mapping[str, tuple[str, str]] = {
         "g",
         ": no operation reads a list; `arith` and `unit_convert` read `integer`, `number` and"
         " `time_offset`; `date_diff` reads `date` and `datetime`; `value_map` reads any "
-        "other, no datatype included. Otherwise it ends whole, and is asked for "
-        "(`CURATION_MOVED` at `/descriptors/<derived column>`, D482); with a `unit_convert`, "
-        "the `units` of its input, which it needs, are asked for too, by (c). Remedy: "
-        "re-point the derived column at an input its operation reads, or remove it, in a "
-        "session, then re-import; or give it up.",
+        "other, no datatype included. Otherwise it refuses the re-import, `INVALID_VALUE` at "
+        "`/descriptors/<derived column>/fields/derived/<the input's place>` (`args/<i>`, "
+        "nested as `args/<i>/args/<j>`, `input`, `from`, `to`), and can be given up whole "
+        "(D482); a `unit_convert`'s input, whose `units` it needs, refuses by (c) as well. "
+        "Remedy: re-point the derived column at an input its operation reads, or remove it, "
+        "in a session, then re-import; or give it up.",
     ),
     "session": (
         "e",

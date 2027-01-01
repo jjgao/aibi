@@ -343,6 +343,7 @@ def test_a_re_import_carrying_curation_that_names_a_concept_gone_is_refused_whol
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds")
     assert codes(refused) == [
+        ("CURATION_MOVED", None),
         ("UNKNOWN_DESCRIPTOR", "/descriptors/cov:counts.checklist_id/fields/parent_scope/table"),
         ("UNKNOWN_DESCRIPTOR", "/descriptors/ep:return" + MAPS),
         ("UNKNOWN_DESCRIPTOR", "/descriptors/sites.wooded" + MAPS),
@@ -387,7 +388,8 @@ def test_with_a_reference_of_no_inference_every_stale_reference_is_edited_by_han
     v2 = packs(birds, V2, maps="birds:habitat_type", version="2.0.0")
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds")
-    assert codes(refused) == [("UNKNOWN_DESCRIPTOR", "/descriptors/sites.wooded" + MAPS)]
+    stale = ("UNKNOWN_DESCRIPTOR", "/descriptors/sites.wooded" + MAPS)
+    assert codes(refused) == [("CURATION_MOVED", None), stale]
     handle, draft = change(store, v2, mapped("sites.wooded", "birds:habitat_type"))
     with pytest.raises(EditRefused) as refused:
         publish(store, v2, handle, draft)

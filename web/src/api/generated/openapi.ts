@@ -1911,9 +1911,8 @@ export interface components {
          *     ``all``, whatever is set on it, on a column of it, or names it, which is left behind (D476); of
          *     what is there still, a relationship, a coverage or an endpoint too, the pointers of the fields
          *     that are not to be kept, or cannot be, or ``all`` where the refusal names that: of what ends
-         *     whole. That ends, and nothing else: where more would end than is given, the re-import asks
-         *     again. Where the release is refused with what is set, it is tried without what is given first,
-         *     so that any answer that is enough publishes (D482). Either can show what it hid, now or in a
+         *     whole. Any of it that is enough for a release that does not hold will do, and where more would
+         *     end than is given, the re-import asks again (D482). Either can show what it hid, now or in a
          *     later release. An id that is not asked about is refused, and ``all`` of what ends by field.
          */
         readonly GivesUp: {

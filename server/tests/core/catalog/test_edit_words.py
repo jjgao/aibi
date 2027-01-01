@@ -21,7 +21,7 @@ import pytest
 from pydantic import TypeAdapter
 from tests.core.catalog.test_cohorts import answer, catalog_of
 from tests.core.catalog.world import ADA, World, orchard_files
-from tests.core.importers.asking import ends, keeping
+from tests.core.importers.asking import at_fault, keeping, questions
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -174,9 +174,11 @@ class Scene:
                 assert [*named["keeps"]] == [keeps]
                 answer |= named
             else:
-                [one] = asked.value.refusals
-                assert one.path == f"/descriptors/{gives_up}"
-                answer["gives_up"] = GivesUp(settings={str(gives_up): ends(one)})
+                wire = [each.model_dump(mode="json") for each in asked.value.refusals]
+                named = {at: each["gives_up.settings"] for at, each in questions(wire).items()}
+                named |= at_fault(wire)
+                assert [*named] == [gives_up]
+                answer["gives_up"] = GivesUp(settings=named)
         send(**answer)
 
     def published(self, descriptor: str, pointer: str) -> tuple[Any, str | None]:
@@ -504,7 +506,7 @@ def goes_with_its_column(scene: Scene) -> None:
     scene.reimport(once)
     assert scene.published(*key) == (None, None)
     scene.curate(set_(*key, ["tree", "note"]))
-    with pytest.raises(ImportRefused, match="CURATION_MOVED at /descriptors/notes"):
+    with pytest.raises(ImportRefused, match="KEY_NOT_UNIQUE at /descriptors/notes"):
         scene.reimport(twice)
     assert scene.published(*key) == (["tree", "note"], "asserted")
     scene.reimport(twice, gives_up="notes")
@@ -825,9 +827,9 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         "operator sets a value here.": stays_out,
     },
     "import-gives": {
-        "The last import gave nothing here, so nothing keeps the field out later: a re-import "
-        "whose source gives a value puts that in, confirmed by nobody, and publishes it "
-        "at once.": not_kept_out,
+        "The release has nothing here that the last import gave, so nothing keeps the field out "
+        "later: a re-import whose source gives a value puts that in, confirmed by nobody, and "
+        "publishes it at once.": not_kept_out,
     },
     "search-loses": {
         "Once the draft is published, the catalogue's search no longer finds the dataset by this "

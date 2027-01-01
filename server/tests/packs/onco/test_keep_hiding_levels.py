@@ -19,7 +19,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, answers, ends, keeping
+from tests.core.importers.asking import ends, keeping, naming, others
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.catalog.tools import BY_NAME, call
@@ -115,14 +115,14 @@ def _answered(world: Any, dataset: str, send: Any, refused: ImportRefused, keeps
     refused, is asked for once more, and given up."""
     latest = world.store.latest(dataset).manifest
     for turn in range(2):
-        [refusal] = refused.refusals
-        assert (str(refusal.code), refusal.path) == ("CURATION_MOVED", f"/descriptors/{LEVEL}")
-        wire = refusal.model_dump(mode="json")
-        kept = keeping([wire]) if keeps and not turn else {}
-        assert (ANY_OF in answers(wire)) is (turn > 0)
+        wire = [each.model_dump(mode="json") for each in refused.refusals]
+        kept = keeping(wire) if keeps and not turn else {}
+        assert bool(others(wire)) is (turn > 0)
         given = {**kept, "expected": latest}
         if not kept:
-            given["gives_up"] = GivesUp(settings={LEVEL: ends(refusal)})
+            named = naming(wire)
+            assert named.keys() == {LEVEL}
+            given["gives_up"] = GivesUp(settings=named)
         try:
             send(**given)
         except ImportRefused as again:

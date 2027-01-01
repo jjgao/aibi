@@ -8,13 +8,14 @@ which one field is set, that follows another parent in silence; a removal that i
 one; a removal that is kept, answered as dropped; a check's token in a refusal."""
 
 import itertools
+import json
 import re
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import answers, ending, keeping
+from tests.core.importers.asking import ending, keeping, others
 from tests.core.operator.harness import Cli
-from tests.core.operator.test_curation_moved import codes, command, descriptors, set_, words
+from tests.core.operator.test_curation_moved import OTHERS, codes, command, descriptors, set_, words
 from tests.core.operator.test_every_field import WORKERS
 from tests.core.operator.test_keep_hiding_related import (
     COVERED,
@@ -220,11 +221,11 @@ def test_no_token_is_in_a_refusal(server: Server, file: File) -> None:
     server.curate("d", set_("t.code", "permissible_values", allowed))
     new = [[*AREAS[:3], "N/A"][row % 4] for row in range(ROWS)]
     refused = file.send(file.write(code=new))
-    assert codes(refused) == [("CURATION_MOVED", "/descriptors/t.code")]
-    [each] = refused.json()["refusals"]
-    assert "A permissible value is not also a missing code: a value" in words(each)
-    assert "N/A" not in refused.text
-    assert "keeps" not in answers(each)
+    [each, own] = refused.json()["refusals"]
+    assert codes(refused)[0] == OTHERS
+    assert "A permissible value is not also a missing code: " in words(own), "as it always was"
+    assert "N/A" not in json.dumps(each)
+    assert others([each]) == [("t.code", "/fields/permissible_values")]
 
 
 def test_a_draft_says_that_nothing_was_inferred_of_what_was_removed(

@@ -44,16 +44,14 @@ proposes now, and gives the descriptors to import, by descriptor id:
   keeps the field out of it, as for a descriptor in both, unless the descriptor does not hold
   without the field, when it returns.
 
-``ends`` names what an operator set and does not stay, a descriptor's id or with a pointer: the
-importer's is taken there, or nothing. It is what the importer infers otherwise than the entry has
-it, unless the request keeps it, and what the new data does not allow. ``keeping`` finds it, and
-the re-import publishes without it only where the request says so (D482).
+``ends`` names what an operator set and does not stay, a descriptor's id or with a pointer
+(``keeping``, D482): the importer's is taken there, or nothing.
 
 A removal is an operator's word, as a value is: its tombstone is kept, whatever the importer infers
-now, also when it infers nothing, or does not propose the descriptor (D240, D482). It goes where
-what it is of is gone from the source, where the descriptor is added without the field's removal
-(above), and where it ends. A tombstone holds, as an entry does, what the latest import inferred, or
-that it inferred nothing, which an edit that lifts it records in its entry (D245).
+now, also when it infers nothing, or does not propose the descriptor (D240, D482), but where what it
+is of is gone from the source, or added without the field's removal (above), and where it ends. It
+holds, as an entry does, what the latest import inferred, or that it inferred nothing, which an edit
+that lifts it records in its entry (D245).
 
 A narrowing field is the exception (D451): its removal, and another value than its narrowing one,
 are what shows, so they go where the inference differs or is absent, and the tombstone is consumed.
@@ -640,7 +638,7 @@ class _Carrying:
         written = _pointer_of(rest)
         if written is None or (identifier, written) not in self.carried:
             return refusal
-        return refusal.model_copy(update={"message": [*refusal.message, WAY_ON]})
+        return refusal.model_copy(update={"message": [*refusal.message, text(_WAY_ON)]})
 
     def resolve(self, refusal: Refusal, *, by_position: Sequence[str] | None) -> bool:
         tokens = _tokens(refusal.path or "")
@@ -727,7 +725,7 @@ class _Carrying:
         return Carried(tuple(descriptors), ordered(kept), changes)
 
 
-WAY_ON = text(
+_WAY_ON = (
     ". The latest release holds this. To go on, change or remove it there in a curation session, "
     "and re-import once that is published"
 )
@@ -828,9 +826,8 @@ def carry_forward(
     ends: Set[str] = frozenset(),
 ) -> Carried:
     """The descriptors a re-import writes, from the latest release's ``base`` and ``tombstones``
-    and the importer's ``new`` descriptors (D239). ``ends`` is what is set and does not stay,
-    moved and not kept, or not allowed by the new data (``keeping``, D482): the importer's is taken
-    there. Raises ``CarryRefused``."""
+    and the importer's ``new`` descriptors (D239), with ``ends`` as above. Raises
+    ``CarryRefused``."""
     carrying = _Carrying(base, tombstones, new, _left_behind(base, tombstones, new), ends)
     carrying.run()
     settled = carrying.settle()
@@ -839,7 +836,6 @@ def carry_forward(
 
 
 __all__ = [
-    "WAY_ON",
     "Carried",
     "CarryRefused",
     "Change",

@@ -28,9 +28,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, answers, ending, keeping
+from tests.core.importers.asking import TRIED, ending, keeping, others
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
+    OTHERS,
     codes,
     command,
     descriptors,
@@ -60,7 +61,6 @@ from aibi.core.catalog.cohorts import count_cohort
 from aibi.core.catalog.service import Catalog, ToolRefused
 from aibi.core.importers import run
 from aibi.core.importers.files import FileImporter
-from aibi.core.importers.run import ROUNDS
 from aibi.core.schema.catalog import (
     DescribeColumn,
     DescribeDataset,
@@ -71,6 +71,7 @@ from aibi.core.schema.cohorts import CountCohort
 from aibi.core.schema.output import Segment, text
 from aibi.core.schema.pack_api import Pack, PackManifest, PackRegistry
 from aibi.core.schema.refusals import Refusal, RefusalCode
+from aibi.core.store.sources import TypedSource
 from aibi.core.store.store import Store
 
 Json = dict[str, Any]
@@ -164,6 +165,35 @@ class Declaring:
 def pack(**given: Any) -> PackRegistry:
     manifest = PackManifest(id="own", version="1.0.0", results_version=1, requires_core=">=0")
     return PackRegistry([Pack(manifest=manifest, **given)], core_version=aibi.__version__)
+
+
+class Odd(FileImporter):
+    """Of a pack: what it reads holds, once ``on``, a string that no store can write."""
+
+    on = False
+
+    def import_source(self, source: Any, options: Any) -> Any:
+        result = super().import_source(source, options)
+        cells = TypedSource(("id", "code"), (("r0", "\ud800"),))
+        return replace(result, sources=dict.fromkeys(result.sources, cells)) if self.on else result
+
+
+def test_a_source_that_cannot_be_stored_is_refused_and_nothing_asked_beside(
+    make_server: Any,
+) -> None:
+    """It has no digest that an answer could carry, so no question could be answered."""
+    odd = Odd()
+    server = make_server(registry=pack(importer=odd))
+    file = File(server)
+    first = {**file.write(code=AREAS), "pack": "own"}
+    assert server.post("/operator/datasets/d/import", first).status_code == 200
+    server.curate("d", set_("t.code", "datatype", "string"))
+    body = {**file.write(code=ZIPS), "pack": "own"}
+    assert codes(file.send(body)) == moved("t.code")
+    odd.on = True
+    answer = file.send(body)
+    assert [code for code, _ in codes(answer)] == ["UNPARSEABLE_SOURCE"]
+    assert answer.status_code == 422
 
 
 # --- No more than the importer --------------------------------------------------------------------
@@ -542,7 +572,7 @@ def test_an_encoding_that_was_set_is_kept_after_a_file_that_has_it(
         assert kept == "cp1252", encoding
 
 
-# --- The rounds -----------------------------------------------------------------------------------
+# --- What a check refuses -------------------------------------------------------------------------
 
 COLUMNS = [f"c{at}" for at in range(12)]
 
@@ -598,64 +628,69 @@ def checked(make_server: Any) -> tuple[Any, File, Checks, Callable[..., Json]]:
     return server, file, checks, body
 
 
-def test_a_check_that_names_one_thing_at_a_time_is_asked_about_at_once(
-    checked: Any, builds: list[int]
+TYPE = "/fields/datatype"
+
+
+def refusals_of(answer: Any) -> list[Json]:
+    return answer.json()["refusals"]
+
+
+@pytest.mark.parametrize("mode", ["one", "nothing named"])
+def test_whatever_a_check_names_all_that_is_set_is_named_at_once(
+    checked: Any, builds: list[int], mode: str
 ) -> None:
-    _, file, checks, body = checked
-    checks.mode = "one"
-    given = body(ODD)
-    builds[0] = 0
-    refused = file.send(given)
-    # One for each round, and the last.
-    assert builds[0] <= ROUNDS + 1 < len(COLUMNS)
-    named = [f"t.{name}" for name in COLUMNS]
-    assert codes(refused) == moved(*sorted(named))
-    checks.calls = builds[0] = 0
-    assert codes(file.send(given, *named)) == []
-    assert builds[0] <= ROUNDS + 1
-
-
-def test_a_check_that_names_nothing_ends_no_floor(checked: Any) -> None:
-    """All that was kept against the importer is asked for, but ``withhold_under_k``, which is
-    given up by another answer (D472)."""
+    """A check that names one thing at a time, and one that names none. All that is kept against the
+    importer is named, but ``withhold_under_k``, which another answer gives up (D472); the release
+    is built once, and once more where something is given up."""
     server, file, checks, body = checked
-    checks.mode = "nothing named"
-    given, named = body(ODD), [f"t.{name}" for name in COLUMNS]
-    refused = file.send(given)
-    assert codes(refused) == moved(*sorted(named))
+    checks.mode = mode
+    given, named = body(ODD), sorted(f"t.{name}" for name in COLUMNS)
+    builds[0] = 0
+    assert codes(file.send(given)) == moved(*named), "it holds without what is moved"
+    assert builds[0] == 1
+    checks.mode = "ok"
+    kept = keeping(refusals_of(file.send(given)))
+    kept["expected"] = server.store.latest("d").manifest
+    checks.mode, builds[0] = mode, 0
+    refused = file.send(given, **kept)
+    path = f"/descriptors/t.{COLUMNS[0]}{TYPE}" if mode == "one" else None
+    assert codes(refused) == [OTHERS, ("own.NO", path)]
+    assert builds[0] == 1
+    assert others(refusals_of(refused)) == [(at, TYPE) for at in named]
+    [enough, *rest] = named
+    ups = {"gives_up": {"settings": {enough: [TYPE]}}}
+    keeps = {**kept, "keeps": {at: [TYPE] for at in rest}}
+    builds[0] = 0
+    refused = file.send(given, **keeps, **ups)
+    assert builds[0] == 1, "it was out of the first already, so there is no other to try"
+    assert {*codes(refused)} >= {OTHERS, *moved(enough)}, "keeping it may be what is missing"
+    assert others(refusals_of(refused)) == [(at, TYPE) for at in rest]
     assert codes(file.send(given, *named)) == []
     assert field(server, "withhold_under_k", "t") is True
 
 
-def test_a_check_that_names_nothing_asks_for_what_was_kept(checked: Any) -> None:
-    """What the request keeps may be at fault, each of it: what is not can be kept still."""
-    server, file, checks, body = checked
-    given = body(ODD)
-    kept = keeping(file.send(given).json()["refusals"])
-    kept["expected"] = server.store.latest("d").manifest
-    checks.mode = "nothing named"
-    refused = file.send(given, **kept)
-    assert codes(refused) == moved(*sorted(f"t.{name}" for name in COLUMNS))
-    for each in refused.json()["refusals"]:
-        assert answers(each) == {
-            "keeps": ["/fields/datatype"],
-            "read": [kept["read"]],
-            ANY_OF: ["/fields/datatype"],
-        }
-        assert "may be why, or not" in words(each)
-        assert "does not hold" not in words(each)
-
-
-def test_what_is_given_up_goes_first_of_a_pack_s_refusal_too(checked: Any) -> None:
-    """Nothing is moved, so the pack's refusal is refused as it is; and what the request names is
-    enough."""
+def test_what_is_given_up_goes_first_of_a_pack_s_refusal_too(
+    checked: Any, builds: list[int]
+) -> None:
+    """Nothing is moved, and what the request names is enough; or it is not, and is said to be."""
     server, file, checks, body = checked
     given = body([*ZIPS[1:], ZIPS[0]])
     checks.mode = "nothing named"
-    assert {code for code, _ in codes(file.send(given))} == {"own.NO"}
-    named = {f"t.{name}": ["/fields/datatype"] for name in COLUMNS}
-    said = {"gives_up": {"settings": named}, "expected": server.store.latest("d").manifest}
-    assert codes(file.send(given, **said)) == []
+    refused = file.send(given)
+    assert codes(refused) == [OTHERS, ("own.NO", None)]
+    named = sorted(f"t.{name}" for name in COLUMNS)
+    assert others(refusals_of(refused)) == [(at, TYPE) for at in named]
+    latest = {"expected": server.store.latest("d").manifest}
+    [one, *rest] = named
+    builds[0] = 0
+    refused = file.send(given, **latest, gives_up={"settings": {one: [TYPE]}})
+    assert builds[0] == 2
+    assert others(refusals_of(refused)) == [(at, TYPE) for at in rest]
+    assert others(refusals_of(refused), TRIED) == [(one, TYPE)]
+    builds[0] = 0
+    every = {"settings": {at: [TYPE] for at in named}}
+    assert codes(file.send(given, **latest, gives_up=every)) == []
+    assert builds[0] == 2
 
 
 def test_what_is_given_up_goes_first_where_the_source_is_another_too(checked: Any) -> None:
@@ -663,14 +698,14 @@ def test_what_is_given_up_goes_first_where_the_source_is_another_too(checked: An
     server, file, checks, _ = checked
     [moves, *rest] = COLUMNS
     given = {**file.write(**dict.fromkeys(COLUMNS, ZIPS) | {moves: ODD}), "pack": "own"}
-    kept = keeping(file.send(given).json()["refusals"])
-    assert kept["keeps"] == {f"t.{moves}": ["/fields/datatype"]}
+    kept = keeping(refusals_of(file.send(given)))
+    assert kept["keeps"] == {f"t.{moves}": [TYPE]}
     checks.mode = "nothing named"
-    named = {f"t.{name}": ["/fields/datatype"] for name in rest}
+    named = {f"t.{name}": [TYPE] for name in rest}
     kept |= {"read": f"sha256:{'0' * 64}", "expected": server.store.latest("d").manifest}
     refused = file.send(given, **kept, gives_up={"settings": named})
     assert codes(refused) == moved(f"t.{moves}")
-    assert "The source is not the one" in words(refused.json()["refusals"][0])
+    assert "The source is not the one" in words(refusals_of(refused)[0])
 
 
 def test_nor_a_floor_that_the_importer_gave_and_an_operator_confirmed(make_server: Any) -> None:
@@ -705,73 +740,68 @@ def test_nor_a_floor_that_the_importer_gave_and_an_operator_confirmed(make_serve
     assert field(server, "withhold_under_k", "t") is True
 
 
-def test_after_the_last_round_all_that_may_be_to_blame_is_asked_for(
-    server: Server, file: File, monkeypatch: pytest.MonkeyPatch
+def test_all_that_is_set_is_named_whether_or_not_the_importer_says_the_same(
+    server: Server, file: File
 ) -> None:
-    """What is set and is not what the importer infers, whether or not it inferred anything."""
     file.import_(code=ZIPS)
     server.curate("d", set_("t.code", "units", "d"), set_("t.code", "identifier", True))
     # A key without a value, by the operator's word: nothing is moved, and no check takes it.
     server.curate("d", set_("t.id", "missing_codes", {"r99": "UNKNOWN"}))
-    server.curate("d", confirm("t", "primary_key"))
-    body = table(server, file, id=[*KEYS[:-1], "r99"], code=ZIPS)
-    assert codes(file.send(body)) == moved("t", "t.id"), "the key or the code"
-    monkeypatch.setattr("aibi.core.importers.run.ROUNDS", 1)
-    refused = file.send(body)
-    assert {*codes(refused)} == {*moved("t.code", "t.id")}, "the key is what it infers"
-    ends = {each["path"].rpartition("/")[2]: ending(each) for each in refused.json()["refusals"]}
-    assert ends == {
-        "t.code": ["/fields/identifier", "/fields/units"],
-        "t.id": ["/fields/missing_codes"],
-    }
+    server.curate("d", confirm("t", "primary_key"), set_("t.code", "concepts", []))
+    refused = file.send(table(server, file, id=[*KEYS[:-1], "r99"], code=ZIPS))
+    assert others(refusals_of(refused)) == [
+        *(("t.id", "/fields/missing_codes"), ("t", "/fields/primary_key")),
+        *(("t.code", "/fields/identifier"), ("t.code", "/fields/units")),
+    ], "the key or the code; and first what the refusal is about"
 
 
-def test_a_check_that_crashes_is_refused_as_it_is(checked: Any, builds: list[int]) -> None:
+@pytest.mark.parametrize("mode", ["crashes", "crashes on what is set"])
+def test_a_check_that_crashes_may_do_so_for_what_is_set(
+    checked: Any, builds: list[int], mode: str
+) -> None:
+    """The refusal is as it was, and what is set is named beside it: a crash can be of a value that
+    the pack does not know."""
     _, file, checks, body = checked
-    checks.mode = "crashes"
+    given = body(ZIPS[::-1])
+    checks.mode = mode
+    refused = file.send(given)
+    assert codes(refused) == [OTHERS, ("PACK_FAILED", None)]
+    named = sorted(f"t.{name}" for name in COLUMNS)
+    assert others(refusals_of(refused)) == [(at, TYPE) for at in named]
     builds[0] = 0
-    refused = file.send(body(ODD))
-    assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
-    assert builds[0] == 1
+    answer = file.send(given, *named)
+    assert builds[0] == 1 + 2, "it is asked again first"
+    if mode == "crashes":
+        assert codes(answer) == [OTHERS, ("PACK_FAILED", None)]
+        assert others(refusals_of(answer)) == []
+        assert others(refusals_of(answer), TRIED) == [(at, TYPE) for at in named]
+    else:
+        assert codes(answer) == []
 
 
-def test_a_check_that_crashes_ends_nothing_that_was_kept(checked: Any) -> None:
-    server, file, checks, body = checked
-    given = body(ODD)
-    kept = keeping(file.send(given).json()["refusals"])
-    checks.mode = "crashes on what is set"
-    refused = file.send(given, **kept, expected=server.store.latest("d").manifest)
-    assert {code for code, _ in codes(refused)} == {"PACK_FAILED"}
-
-
-def test_a_check_ends_nothing_that_nobody_was_asked_about(checked: Any) -> None:
-    """A pack that refuses what is set, where the importer reads the data as it did: the refusal is
-    the pack's, and what is set is changed in a session."""
-    _, file, checks, body = checked
-    checks.mode = "one"
-    refused = file.send(body(ZIPS[::-1]))
-    assert [code for code, _ in codes(refused)] == ["own.NO"]
-
-
-def test_another_source_is_built_anew_whatever_the_first_took(checked: Any) -> None:
-    """After as many rounds for what was kept as there are, what is refused of the new source may be
-    why, the key among it, and not all that is set and differs, which has no key."""
+def test_of_another_source_nothing_is_kept_in_the_first_build(checked: Any) -> None:
+    """So what was kept is asked for again, and is not named with what may be why."""
     server, file, checks, body = checked
     server.curate("d", set_("t.id", "missing_codes", {"r99": "UNKNOWN"}))
     server.curate("d", confirm("t", "primary_key"))
     path = file_of(given := body(ODD))
-    kept = keeping(file.send(given).json()["refusals"])
+    kept = keeping(refusals_of(file.send(given)))
     path.write_text(path.read_text().replace(f"r{ROWS - 1},", "r99,"))
     checks.mode = "one"
     refused = file.send(given, **kept, expected=server.store.latest("d").manifest)
-    assert codes(refused) == moved("t", *sorted(f"t.{name}" for name in ("id", *COLUMNS)))
-    assert "The source is not the one that was asked about" in words(refused.json()["refusals"][0])
+    named = sorted(f"t.{name}" for name in COLUMNS)
+    asks = [each for each in codes(refused) if each[0] == "CURATION_MOVED"]
+    assert asks == [OTHERS, *moved(*named)]
+    assert others(refusals_of(refused)) == [
+        *(("t.id", "/fields/missing_codes"), ("t", "/fields/primary_key")),
+    ]
+    assert "The source is not the one that was asked about" in words(refusals_of(refused)[1])
 
 
 def test_a_limit_that_is_reached_is_refused_as_it_is(
     server: Server, file: File, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """By the release with what is kept: to end that would hide the reason."""
+    """And with it what is set, which can be what it takes too many steps for."""
     real = run.check_writes
 
     def reached(descriptors: Any, *given: Any, **named: Any) -> Any:
@@ -791,9 +821,12 @@ def test_a_limit_that_is_reached_is_refused_as_it_is(
     kept = keeping(file.send(body).json()["refusals"])
     kept["expected"] = server.store.latest("d").manifest
     monkeypatch.setattr(run, "check_writes", reached)
-    assert codes(file.send(body)) == [("LIMIT_EXCEEDED", None)]
+    limit = ("LIMIT_EXCEEDED", None)
+    assert codes(file.send(body)) == [OTHERS, limit, *moved("t.code")]
     of[0] = "/fields/datatype"
-    assert codes(file.send(body, **kept)) == [("LIMIT_EXCEEDED", None)], "nor ends what is kept"
+    refused = file.send(body, **kept)
+    assert codes(refused) == [OTHERS, limit]
+    assert others(refusals_of(refused)) == [("t.code", "/fields/datatype"), ("t", "/fields/role")]
 
 
 def test_the_server_running_out_of_memory_is_refused_as_it_was(
@@ -810,7 +843,9 @@ def test_the_server_running_out_of_memory_is_refused_as_it_was(
     file.import_(code=TEXT)
     server.curate("d", set_("t", "primary_key", ["code"]))
     monkeypatch.setattr(Store, "import_release", second)
-    refused = file.send(file.write(code=[*TEXT[:-1], "u0"]))
+    body = file.write(code=[*TEXT[:-1], "u0"])
+    named = {"settings": {"t": ["/fields/primary_key"]}}
+    refused = file.send(body, expected=server.store.latest("d").manifest, gives_up=named)
     assert [code for code, _ in codes(refused)] == ["LIMIT_EXCEEDED"]
     assert "import_bytes" in refused.text
 
