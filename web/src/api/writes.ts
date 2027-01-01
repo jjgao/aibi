@@ -192,6 +192,14 @@ export type Word =
   | "import-fills"
   | "import-stays"
   | "import-goes"
+  | "scope-elsewhere"
+  | "erasure-loses"
+  | "none-unsaid"
+  | "search-loses-all"
+  | "proposals-stay"
+  | "import-stays-out"
+  | "import-brings"
+  | "no-way-back"
   | HidingWord;
 
 /** What is said of what is hidden before and after a write (`hidingItems`). */
@@ -280,7 +288,7 @@ export interface Group {
 }
 
 /** What a write is, and what of the server's its fate names beside the dataset: a rejection's or an accept's
- * proposal and the descriptor it is of, the descriptor and the field of an edit (D481; `null` where it is of all of them, D486), and the draft a publish makes a release of, whose manifest is the release's (D479). */
+ * proposal and the descriptor it is of, the descriptor and the field of an edit (D481; `null` where it is of all of them, D486, D487), and the draft a publish makes a release of, whose manifest is the release's (D479). */
 export type About = NodeAbout | { readonly operation: "import_dataset" };
 
 /** A write that is of a node of an answer: every one but an import. */
@@ -289,7 +297,7 @@ type NodeAbout =
   | { readonly operation: "open" }
   | { readonly operation: "reject"; readonly proposal: ServerNumber; readonly descriptor: ServerText }
   | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly descriptor: ServerText; readonly session: ServerNumber }
-  | { readonly operation: "confirm" | "remove" | "set"; readonly session: ServerNumber; readonly descriptor: ServerText; readonly pointer: ServerText | null }
+  | { readonly operation: AskedEdit["op"]; readonly session: ServerNumber; readonly descriptor: ServerText; readonly pointer: ServerText | null }
   | { readonly operation: "take_over" | "discard"; readonly session: ServerNumber }
   | { readonly operation: "publish"; readonly draft: ServerText; readonly session: ServerNumber };
 
@@ -390,6 +398,7 @@ interface Whys {
   readonly accept: "not-whole" | "accepted" | "spent" | "locked" | "node" | "behind" | "not-held";
   readonly confirm: "not-whole" | "spent" | "locked" | "node" | "behind" | "not-held";
   readonly remove: Whys["confirm"];
+  readonly remove_descriptor: Whys["confirm"];
   readonly set: Whys["confirm"];
   readonly reject: "not-whole" | "accepted" | "spent" | "locked" | "node";
   readonly take_over: "not-whole" | "spent" | "locked" | "node" | "behind";
@@ -939,7 +948,8 @@ const HIDES_NOTHING: Readonly<Record<Exclude<WordOf<"DraftDescriptorShown.kind">
   endpoint: ["/label", "/definition", "/fields/time_origin"],
 };
 
-/** Whether an import gave any field of a descriptor; one that gave none is an operator's, and is carried (D239). */
+/** Whether the last import gave any field of a descriptor. One that it did not is an operator's and is carried (D239), or was
+ * given before and kept since over a source that gives none of it (D482). */
 const wasGiven = ({ fields }: ShownDescriptor): boolean => fields.some(({ held }) => held?.entry?.inferred !== undefined);
 
 /** Whether a re-import may take a relationship, a coverage or an endpoint that an import gave out without asking, once its
@@ -1024,21 +1034,33 @@ function wholeWords({ shown }: AskedEdit): readonly (Item | null)[] {
   ];
 }
 
-/** What each edit does to its field. */
-const SAYS = { confirm: "confirms-field", remove: "removes-field", set: "sets-field" } as const satisfies Readonly<Record<AskedEdit["op"], Word>>;
+/** What the removal of a whole descriptor does besides (D487): what a list of its own members does not say of what else reads
+ * it, by its kind, of the search, of the open proposals and of a re-import, and that this page has no way back. */
+function removalWords({ shown }: AskedEdit): readonly Word[] {
+  const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
+  return [
+    ...(kind === "relationship" ? (["scope-elsewhere", "erasure-loses"] as const) : kind === "coverage" ? (["none-unsaid"] as const) : (["search-loses-all"] as const)),
+    wasGiven(shown) ? "import-stays-out" : "import-brings",
+    "proposals-stay",
+    "no-way-back",
+  ];
+}
+
+/** What each edit does to its field, or to the whole descriptor. */
+const SAYS = { confirm: "confirms-field", remove: "removes-field", remove_descriptor: "removes-descriptor", set: "sets-field" } as const satisfies Readonly<Record<AskedEdit["op"], Word>>;
 
 /** What a person typed, whole, as the server read it, with what its exact form does not tell (D483). */
 const typedItems = (role: "value" | "evidence", text: ServerText): readonly (Item | null)[] => [item(role, wholeText(text)), ...untoldOf(text).map((word) => say(`typed-${word}`))];
 
-/** The confirmation or the removal of one field of the draft this page holds, the confirmation of all of a descriptor (D486),
+/** The confirmation or the removal of one field of the draft this page holds, the confirmation of all of a descriptor (D486) or its removal (D487),
  * or a text written into it (D483), from what it would change (`readEdit`, `readWhole`, `readText`), with all it shows, or why it is not offered (D481). What was typed is shown from the
  * server's reading of the edit. What it changes of what is hidden stands first. */
-export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove" | "set"> {
+export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEdit["op"]> {
   const node = linkedOf(preview);
   const asked = editOf(preview);
   // The client took the answer only as one of the edit that was asked for, member for member.
   const [read] = preview.edits;
-  const whole = asked?.op === "confirm" && asked.field === null;
+  const whole = asked?.op === "remove_descriptor" || (asked?.op === "confirm" && asked.field === null);
   const pointer = asked?.field?.pointer ?? textIn(read, "pointer");
   if (node === null || asked === null || (pointer === null) !== whole) {
     return notOffered("node");
@@ -1053,7 +1075,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confir
   const groups = boundedGroups([
     session,
     disclosure,
-    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), pointer === null ? { role: "pointer", kind: "word", shown: "whole-descriptor" } : item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: whole ? "confirms-whole" : SAYS[op] }] },
+    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), pointer === null ? { role: "pointer", kind: "word", shown: "whole-descriptor" } : item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: whole && op === "confirm" ? "confirms-whole" : SAYS[op] }] },
     ...(value === null ? [] : [{ role: "typed", items: typedItems("value", value) } as const]),
     ...(evidence === null ? [] : [{ role: "evidence", items: typedItems("evidence", evidence) } as const]),
     { role: "editing", items: changing },
@@ -1062,7 +1084,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confir
     { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [say("edits"), ...(pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer }), dataset: preview.dataset, of: preview, node });
@@ -1370,6 +1392,7 @@ const GONE = {
   accept: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
   confirm: ["CONFLICT", "NO_SESSION"],
   remove: ["CONFLICT", "NO_SESSION"],
+  remove_descriptor: ["CONFLICT", "NO_SESSION"],
   set: ["CONFLICT", "NO_SESSION"],
   take_over: ["CONFLICT", "NO_SESSION"],
   discard: ["CONFLICT", "NO_SESSION"],
@@ -1422,6 +1445,7 @@ function flow(operation: NodeWrite, node: JsonOut): Promise<WriteOutcome | Publi
       return operator.acceptProposal(node);
     case "confirm":
     case "remove":
+    case "remove_descriptor":
     case "set":
       return operator.change(node);
     case "take_over":

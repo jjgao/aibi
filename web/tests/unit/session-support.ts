@@ -7,7 +7,7 @@ import { act } from "react";
 
 import { boxText } from "../../src/api/box";
 import { operator } from "../../src/api/operator";
-import { type NamedDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readEdit, readPreview, readQueue, type ShownField } from "../../src/api/reads";
+import { type NamedDescriptor, type ReadAnswer, readChanges, readDataset, readDescriptor, readDescriptors, readEdit, readPreview, readQueue, readWhole, type ShownField } from "../../src/api/reads";
 import { type DatasetId, idOf } from "../../src/api/text";
 import { type Prepared, prepareTakeOver, sendPrepared } from "../../src/api/writes";
 import { HANDLE, reply, type Server, TOKEN } from "./operator-support";
@@ -322,6 +322,15 @@ export async function readThePreview(queue?: Queue): Promise<Preview> {
 export async function readTheEdit(op: "confirm" | "remove", shown: Shown, field: ShownField | undefined = shown.fields[0]): Promise<EditPreview> {
   const outcome = field === undefined ? null : await readEdit(op, shown, field, null);
   if (outcome?.kind !== "ok") {
+    throw new Error(`no preview: ${JSON.stringify(outcome)}`);
+  }
+  return outcome.value;
+}
+
+/** What the removal of all of a descriptor would change (D487). */
+export async function readTheRemoval(shown: Shown): Promise<EditPreview> {
+  const outcome = await readWhole("remove_descriptor", shown);
+  if (outcome.kind !== "ok") {
     throw new Error(`no preview: ${JSON.stringify(outcome)}`);
   }
   return outcome.value;

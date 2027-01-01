@@ -229,8 +229,8 @@ export type Unlocked =
 
 /** The edits a browser's change carries (D481), one at a time and each made here alone, from what a draft holds: a removal
  * and a confirmation of one field, a confirmation of every field of a descriptor, which names none (D486), and a label or a
- * definition that a person typed (D483). `remove_descriptor` waits for M5.5-act-b5b (D462, D464), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
-type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | (Schemas["SetField"] & { readonly pointer: TypedPointer; readonly value: string });
+ * definition that a person typed (D483). `remove_descriptor` is asked for as a whole confirmation is (D487), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
+type Edit = Schemas["RemoveField"] | Schemas["RemoveDescriptor"] | Schemas["Confirm"] | (Schemas["SetField"] & { readonly pointer: TypedPointer; readonly value: string });
 
 /** The fields whose text a person types here (D483), and the most code points of each, and of an evidence: the server's own. */
 export const TYPED_LIMITS = Object.freeze({ "/label": 4096, "/definition": 10_000, evidence: 10_000 } as const);
@@ -638,7 +638,7 @@ export interface Curator {
    * is what a person typed for a confirmation, `null` for none (D483). One at a time, with `preview`. */
   readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;
   /** The same of the confirmation of every field of a descriptor at once (D486). */
-  readonly previewWhole: (shown: JsonOut) => Promise<Outcome>;
+  readonly previewWhole: (op: "confirm" | "remove_descriptor", shown: JsonOut) => Promise<Outcome>;
   /** The same of a label or a definition that a person typed, `text`, with evidence or none (D483). */
   readonly previewText: (pointer: "/label" | "/definition", shown: JsonOut, text: string, evidence: string | null) => Promise<Outcome>;
   /** Why the server would refuse a typed text, whatever the draft holds, `null` for nothing (D483): `previewEdit` and
@@ -1094,10 +1094,11 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     const { dataset, descriptor } = of;
     const { session, draft } = hold;
     const made = make(descriptor);
-    if (evidence !== null && (made.op === "remove" || refusedText("evidence", evidence) !== null)) {
+    const removes = made.op === "remove" || made.op === "remove_descriptor";
+    if (evidence !== null && (removes || refusedText("evidence", evidence) !== null)) {
       return { kind: "invalid", what: "edits" };
     }
-    const edit: Edit = Object.freeze(evidence === null || made.op === "remove" ? made : { ...made, evidence });
+    const edit: Edit = Object.freeze(evidence === null || removes ? made : { ...made, evidence });
     return ask(
       routed(() => routes.edits_preview({ dataset })),
       session,
@@ -1390,8 +1391,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       return askEdit(shown, evidence, (descriptor) => (op === "confirm" ? { op, descriptor, pointers: Object.freeze([at.pointer]) } : { op, descriptor, pointer: at.pointer }));
     },
-    async previewWhole(shown) {
-      return askEdit(shown, null, (descriptor) => ({ op: "confirm", descriptor }));
+    async previewWhole(op, shown) {
+      return askEdit(shown, null, (descriptor) => ({ op, descriptor }));
     },
     async previewText(pointer, shown, text, evidence) {
       return refusedText(pointer, text) === null ? askEdit(shown, evidence, (descriptor) => ({ op: "set", descriptor, pointer, value: text })) : { kind: "invalid", what: "edits" };

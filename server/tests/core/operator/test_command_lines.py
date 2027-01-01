@@ -250,7 +250,8 @@ def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written
     server: Server, sites: Path, run_cli: Cli
 ) -> None:
     """After each write that it is named for, once its session is published: what the notice says of
-    the field is there, and it is of the descriptor that was written and of no other."""
+    the field is there, and it is of the descriptor that was written and of no other; or the
+    descriptor is not."""
     server.import_("d", sites)
     [line] = [line for line in NOTICED if "<" in line]
 
@@ -284,6 +285,18 @@ def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written
     server.curate("d", typed)
     assert (shown()["definition"], entry("/definition")) == ("Typed", stated)
     seen.append("set")
+    # Of a whole descriptor that was removed: the command is refused, for there is none of that id.
+    derived = {"op": "value_map", "input": "name", "map": {"North": "north"}}
+    fields = {"datatype": "category", "derived": derived}
+    at, said = "sites.north", {"label": "North", "fields": fields}
+    server.curate("d", {"op": "put", "descriptor": {"kind": "column", "id": at, **said}})
+    command = shlex.split(line.replace("<dataset>", "d").replace("<descriptor>", at))[1:]
+    assert json.loads(run_cli("--json", *command).out)["descriptor"]["id"] == at
+    server.curate("d", {"op": "remove_descriptor", "descriptor": at})
+    ran = run_cli("--json", *command)
+    assert ran.code != 0
+    assert "NOT_FOUND" in ran.out + ran.err
+    seen.append("remove_descriptor")
     assert sorted(seen) == NOTICED[line]
 
 

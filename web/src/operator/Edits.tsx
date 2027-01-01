@@ -1,6 +1,6 @@
 /**
  * The confirmation of a field of a session's draft as it stands, and the removal of one (D481; D427's R87c), and the
- * confirmation of a whole relationship, coverage or endpoint (D486; R87d). It is the only module that prepares one (`prepareEdit`; a lint row), and it prepares it from the server's own answer to what the edit
+ * confirmation of a whole relationship, coverage or endpoint (D486; R87d), and a removal of one or of a derived column (D487; R87g). It is the only module that prepares one (`prepareEdit`; a lint row), and it prepares it from the server's own answer to what the edit
  * would change (`readEdit`, D471), read at a place of its own, which shows that answer whole with its button or offers
  * nothing.
  *
@@ -18,17 +18,18 @@ import { Lined } from "../layout/Block";
 import { REFUSED as ACCEPT } from "./Accept";
 import { useBehind } from "./Fate";
 import { Heading } from "./Focus";
+import { Removed } from "./Removal";
 import { Sure } from "./Sure";
 import { Way } from "./Ways";
 
 /** What is done to a field. */
 export type Op = "confirm" | "remove";
 
-/** What an edit that is asked about does, a text that was typed too (`Typed.tsx`, D483). */
-type Any = Op | "set";
+/** What an edit that is asked about does, a text that was typed too (`Typed.tsx`, D483), and a removal of all of a descriptor. */
+type Any = Op | "set" | "remove_descriptor";
 
 /** The fixed words. */
-export const WORDS = { confirm: "Confirm", remove: "Remove", set: "Change", all: "all", of: "of", in: "in the draft of the dataset" } as const;
+export const WORDS = { confirm: "Confirm", remove: "Remove", remove_descriptor: "Remove", set: "Change", all: "all", of: "of", in: "in the draft of the dataset" } as const;
 
 /** Why the edit is not offered: fixed. */
 export const NO_EDIT = {
@@ -52,9 +53,12 @@ export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Any;
   );
 }
 
-/** Why the edit is not offered, and the way to it where this page has none. */
-function None({ why, session }: { readonly why: NotOffered<Any>["why"]; readonly session: ServerNumber }): ReactElement {
-  return (
+/** Why the edit is not offered, and the way to it where this page has none; or, of a removal that may have been made, where it
+ * goes on (`onChanges`). */
+function None({ why, session, onChanges }: { readonly why: NotOffered<Any>["why"]; readonly session: ServerNumber; readonly onChanges: (() => void) | undefined }): ReactElement {
+  return onChanges !== undefined && (why === "spent" || why === "behind") ? (
+    <Removed session={session} onChanges={onChanges} />
+  ) : (
     <>
       <p className="state">{NO_EDIT[why]}</p>
       {why === "not-whole" ? <Way to="change" session={session} /> : null}
@@ -63,23 +67,24 @@ function None({ why, session }: { readonly why: NotOffered<Any>["why"]; readonly
 }
 
 /** What an edit would change, whole, and its button; or why it is not offered. `onCancel` goes back to the descriptor, or to
- * the form of what was typed, which is told once the write has ended whether it was made (`onSent`, D483). */
-export function Edit({ preview, onCancel, onSent }: { readonly preview: Parameters<typeof prepareEdit>[0]; readonly onCancel: () => void; readonly onSent?: (made: boolean) => void }): ReactElement {
+ * the form of what was typed, which is told once the write has ended whether it was made (`onSent`, D483); `onChanges`, of the
+ * removal of a whole descriptor alone, goes to what the draft changes (D487). */
+export function Edit({ preview, onCancel, onSent, onChanges }: { readonly preview: Parameters<typeof prepareEdit>[0]; readonly onCancel: () => void; readonly onSent?: (made: boolean) => void; readonly onChanges?: (() => void) | undefined }): ReactElement {
   const behind = useBehind(preview);
   const [asked] = useState<Prepared | NotOffered<Any>>(() => prepareEdit(preview));
   const [sent, setSent] = useState(false);
   if (!("groups" in asked)) {
-    return <None why={asked.why} session={preview.session} />;
+    return <None why={asked.why} session={preview.session} onChanges={onChanges} />;
   }
   if (sent) {
-    return <None why={behind ? "behind" : "spent"} session={preview.session} />;
+    return <None why={behind ? "behind" : "spent"} session={preview.session} onChanges={onChanges} />;
   }
   const { operation, field, dataset } = asked;
   return (
     <fieldset className="asking">
       <legend>
         <Heading level={3} taken={false}>
-          {field === null || (operation !== "confirm" && operation !== "remove" && operation !== "set") ? null : <Edited op={operation} pointer={field.pointer} descriptor={field.descriptor} dataset={dataset} />}?
+          {field === null || (operation !== "confirm" && operation !== "remove" && operation !== "remove_descriptor" && operation !== "set") ? null : <Edited op={operation} pointer={field.pointer} descriptor={field.descriptor} dataset={dataset} />}?
         </Heading>
       </legend>
       <Sure
@@ -93,6 +98,7 @@ export function Edit({ preview, onCancel, onSent }: { readonly preview: Paramete
           }
         }}
       />
+      {onChanges === undefined ? null : <Way to="put" session={preview.session} />}
     </fieldset>
   );
 }

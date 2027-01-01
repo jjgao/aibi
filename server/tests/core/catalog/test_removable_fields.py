@@ -293,14 +293,14 @@ def test_every_field_is_listed_or_says_what_reads_it(kind: str) -> None:
 
 def test_the_page_says_no_more_of_a_removal_than_is_tested_here() -> None:
     assert SAID["offered"] == (
-        "A field can be confirmed as it stands, or removed, by the button beside it. A removal is "
-        "offered only where no count, no result and no build reads the field."
+        "A field can be confirmed as it stands, or removed, by the button beside it. A removal of "
+        "a field is offered only where no count, no result and no build reads the field."
     )
     assert SAID["statement"] == (
         "All of it is confirmed at once, as it stands, by the button below, since its fields say "
         "one thing together. Its label and its definition can be confirmed by themselves too, or "
-        "the definition removed, by the button beside each. A removal is offered only where no "
-        "count, no result and no build reads the field."
+        "the definition removed, by the button beside each. A removal of a field is offered only "
+        "where no count, no result and no build reads the field."
     )
 
 

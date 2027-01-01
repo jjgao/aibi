@@ -40,8 +40,8 @@ import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
 const HANDLE_FORM = /^ses_[A-Za-z0-9_-]{43}$/u;
 
 /** A write a screen can send, by its operation in the document; `accept`, the `change` that accepts one
- * proposal; `confirm` and `remove`, the `change` by that one edit (D481); `import_dataset`, an import with the upload before it, which is no write of its own (D473). */
-export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "upload"> | "accept" | "confirm" | "remove" | "set" | "open" | "take_over";
+ * proposal; `confirm`, `remove` and `remove_descriptor`, the `change` by that one edit (D481, D487); `import_dataset`, an import with the upload before it, which is no write of its own (D473). */
+export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "upload"> | "accept" | "confirm" | "remove" | "remove_descriptor" | "set" | "open" | "take_over";
 
 /** A write as it was sent: its operation, the dataset its route named, and the decoded node it was sent
  * from (a proposal, a dataset state's session or its latest release, a listing of a draft's changes, a preview
@@ -167,7 +167,7 @@ function says(write: Written, status: number, body: JsonOut): boolean {
     const release = member(node, "manifest");
     return status === 200 && holdOf(body) !== null && typeof release === "string" && member(body, "base") === release && member(body, "draft") === release;
   }
-  const changes = operation === "accept" || operation === "confirm" || operation === "remove" || operation === "set";
+  const changes = operation === "accept" || operation === "confirm" || operation === "remove" || operation === "remove_descriptor" || operation === "set";
   const own = OPERATOR_WRITES[changes ? "change" : operation];
   if (status !== own.status || !walkWith({ shapes: OPERATOR_SHAPES }, own.component, body).ok) {
     return false;

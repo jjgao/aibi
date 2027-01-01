@@ -43,7 +43,15 @@ const HIDDEN: Readonly<Record<string, readonly string[]>> = {
   // What was asked for, which the answer must name to be shown at all; and where the next part starts, which the button of
   // it sends (D480).
   session_descriptors: ["session_descriptors.dataset", "session_descriptors.draft", "session_descriptors.next"],
-  session_descriptor: ["session_descriptor.dataset", "session_descriptor.descriptor", "session_descriptor.draft"],
+  // What names a descriptor is listed where a removal would be offered, to a page that holds the session (D487): this one
+  // holds none, and `seen.spec.ts` holds the marks of that list.
+  session_descriptor: [
+    "session_descriptor.dataset",
+    "session_descriptor.descriptor",
+    "session_descriptor.draft",
+    "session_descriptor.named_by.descriptors[].descriptor",
+    "session_descriptor.named_by.descriptors[].label",
+  ],
 };
 
 for (const read of SCREENED) {

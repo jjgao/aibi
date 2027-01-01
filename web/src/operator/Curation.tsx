@@ -55,7 +55,7 @@ import { Dataset, Datasets, Session, type State } from "./Datasets";
 import { Descriptor, type Editing, GONE } from "./Descriptor";
 import { Descriptors, openOf } from "./Descriptors";
 import { Edit, Edited, EditRefused } from "./Edits";
-import { Fates, useUnlisted } from "./Fate";
+import { Fates, useBehind, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
 import { Queue, type Queued } from "./Queue";
 import { Leave, TypedForm, TypedOf, type Typing } from "./Typed";
@@ -125,6 +125,7 @@ export const WORDS = {
   toHolds: "Back to what the draft holds",
   toChanges: "Back to what the draft changes",
   toDescriptor: "Back to the descriptor",
+  toNamed: "Back to the descriptor that it names",
   first: "First part of the list",
   back: "All datasets",
   accept: "Accept proposal",
@@ -291,6 +292,16 @@ function List({ store, onOpen, onAgain }: { readonly store: Store<ReadOutcome<Re
   return <Read store={store} show={(answer) => <Datasets answer={answer} unlisted={unlisted} onOpen={onOpen} />} onAgain={onAgain} />;
 }
 
+/** The way back from an edit to its descriptor; not from a removal that was sent, after which it may be gone (D487). */
+function ToDescriptor({ removing, shown, onBack }: { readonly removing: boolean; readonly shown: ShownDescriptor; readonly onBack: () => void }): ReactElement | null {
+  const behind = useBehind(shown);
+  return removing && behind ? null : (
+    <button type="button" onClick={onBack}>
+      {WORDS.toDescriptor}
+    </button>
+  );
+}
+
 /** What the standing line says of one read (keyed as the read is, so that no earlier answer is held here). */
 function Told({ store }: { readonly store: Store<ReadOutcome<unknown>> }): ReactElement {
   return <>{TOLD[useHeld(store).kind]}</>;
@@ -298,7 +309,7 @@ function Told({ store }: { readonly store: Store<ReadOutcome<unknown>> }): React
 
 /** The way back from a descriptor: to the place it was come to from, with its reads made anew. */
 interface Back {
-  readonly words: typeof WORDS.toHolds | typeof WORDS.toChanges | typeof WORDS.toQueue;
+  readonly words: typeof WORDS.toHolds | typeof WORDS.toChanges | typeof WORDS.toQueue | typeof WORDS.toNamed;
   readonly place: () => Place;
 }
 
@@ -340,6 +351,7 @@ type Place =
       readonly at: "edit";
       readonly dataset: DatasetId;
       readonly name: ServerText;
+      readonly session: OpenSession;
       readonly editing: Editing;
       readonly shown: ShownDescriptor;
       /** The descriptor's place. */
@@ -371,14 +383,15 @@ const toDescriptor = (dataset: DatasetId, name: ServerText, session: OpenSession
   back,
   main: loader(() => readDescriptor(session, listed)),
 });
-const toEdit = (dataset: DatasetId, name: ServerText, editing: Editing, shown: ShownDescriptor, back: () => Place): Place => ({
+const toEdit = (dataset: DatasetId, name: ServerText, session: OpenSession, editing: Editing, shown: ShownDescriptor, back: () => Place): Place => ({
   at: "edit",
   dataset,
   name,
+  session,
   editing,
   shown,
   back,
-  main: loader(() => (editing[1] === null ? readWhole(shown) : readEdit(editing[0], shown, editing[1], null))),
+  main: loader(() => (editing[1] === null ? readWhole(editing[0], shown) : readEdit(editing[0], shown, editing[1], null))),
 });
 const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing, shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
@@ -425,7 +438,7 @@ function anew(place: Place): Place {
     case "descriptor":
       return toDescriptor(place.dataset, place.name, place.session, place.listed, place.back);
     case "edit":
-      return toEdit(place.dataset, place.name, place.editing, place.shown, place.back);
+      return toEdit(place.dataset, place.name, place.session, place.editing, place.shown, place.back);
     case "typed":
       return place;
     case "accept":
@@ -690,10 +703,13 @@ export function Curation(): ReactElement {
               <Descriptor
                 shown={shown}
                 onEdit={(...editing) => {
-                  go(toEdit(place.dataset, place.name, editing, shown, () => anew(place)));
+                  go(toEdit(place.dataset, place.name, place.session, editing, shown, () => anew(place)));
                 }}
                 onType={(typing) => {
                   go(toTyped(place.dataset, place.name, typing, shown, () => anew(place)));
+                }}
+                onOpen={(named) => {
+                  go(toDescriptor(place.dataset, place.name, place.session, named, { words: WORDS.toNamed, place: () => anew(place) }));
                 }}
               />
             )}
@@ -715,14 +731,13 @@ export function Curation(): ReactElement {
               >
                 {WORDS.toDataset}
               </button>{" "}
-              <button
-                type="button"
-                onClick={() => {
+              <ToDescriptor
+                removing={place.editing[0] === "remove_descriptor"}
+                shown={place.shown}
+                onBack={() => {
                   go(place.back());
                 }}
-              >
-                {WORDS.toDescriptor}
-              </button>
+              />
             </p>
             <Heading key={keyOf(main)} level={2} taken={taken}>
               <Edited op={place.editing[0]} pointer={place.editing[1]?.pointer ?? null} descriptor={place.shown.descriptor} dataset={place.name} />
@@ -737,6 +752,13 @@ export function Curation(): ReactElement {
                 onCancel={() => {
                   go(place.back());
                 }}
+                onChanges={
+                  place.editing[0] === "remove_descriptor"
+                    ? () => {
+                        go(toDraft(place.dataset, place.name, place.session));
+                      }
+                    : undefined
+                }
               />
             )}
             onAgain={again}
