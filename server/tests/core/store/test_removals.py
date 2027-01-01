@@ -16,9 +16,11 @@ made, and **the oracle** asks the tools of the draft, before beside after, by wh
   each of which it is so after alone.
 - ``counting`` is the removed descriptor and nothing else, and no setting moves.
 
-A side that answers a question with neither is not held, and is counted. ``disclosure_between``,
-which works the lists out, chooses what the default run draws and is asked for nothing else, nor is
-any rule that it reads.
+A side that answers a question with neither is not held, and is counted, before and after apart;
+what goes from there to an answer that no list names is none in the domain (``UNNAMED``; what a
+coverage's scope alone kept from being asked does so, outside it, which is D485's stated limit). No
+release of the domain has a withheld table. ``disclosure_between``, which works the lists out,
+chooses what the default run draws and is asked for nothing else, nor is any rule that it reads.
 
 **The domain** (``removals``): the releases of ``test_naming_links`` that ``test_read_out_domain``
 takes, each with a filter of ``kind`` on the coverage of ``sites``, a category of no key, a derived
@@ -246,16 +248,25 @@ def outcomes(
                     one.columns.withheld | one.columns.bounded | one.columns.read
                     for one in (was, now)
                 ]
+                # What the tools said nothing of and answer after, by no list's word.
+                named = column in told.read_out.on or bool(told.memberships.off)
+                unsaid = column not in said[0] and column in now.columns.read
+                seen[kind, UNNAMED] += unsaid and not named
                 if any(column not in one for one in said):
-                    seen[kind, "column not reached"] += 1
+                    seen[kind, "column not reached before"] += column not in said[0]
+                    seen[kind, "column not reached after"] += column not in said[1]
                     continue
                 kept, keeps = column in was.columns.withheld, column in now.columns.withheld
                 assert (column in told.read_out.on) == (kept and not keeps), (column, shown)
                 assert (column in told.read_out.off) == (keeps and not kept), (column, shown)
                 seen[kind, "column held"] += 1
-            for link in was.bounded | was.spread:
-                if link in stay and link not in now.bounded | now.spread:
-                    seen[kind, "link not reached"] += 1
+            for link in {one.id for one in asked.given if one.kind == "relationship"}:
+                reached = [link in one.bounded | one.spread for one in (was, now)]
+                unsaid = not reached[0] and link in now.spread
+                seen[kind, UNNAMED] += unsaid and link not in told.memberships.off
+                if not reached[0] or (link in stay and not reached[1]):
+                    seen[kind, "link not reached before"] += not reached[0]
+                    seen[kind, "link not reached after"] += not reached[1]
                     continue
                 off = link in was.bounded and link not in now.bounded
                 assert (link in told.memberships.off) == off, (link, shown)
@@ -296,6 +307,13 @@ def domain() -> list[Removal]:
         and None in (shape.plots, shape.sites)
         for removal in removals(shape)
     ]
+
+
+UNNAMED = "answered after, not reached before, and in no list"
+
+
+def none_unnamed(seen: Counter[tuple[str, str]]) -> bool:
+    return not any(seen[kind, UNNAMED] for kind in KINDS)
 
 
 MAY_SHOW: dict[str, tuple[str, ...]] = {
@@ -341,6 +359,7 @@ def test_a_removal_names_all_that_the_tools_show_after_it_and_refuse_before(
     for kind, names in MAY_SHOW.items():
         assert all(seen[kind, name] for name in names), (kind, seen)
     assert seen["relationship", "another table"]
+    assert none_unnamed(seen)
 
 
 def test_a_coverage_s_removal_names_the_columns_that_it_alone_makes_identifiers(
@@ -355,4 +374,5 @@ def test_a_coverage_s_removal_names_the_columns_that_it_alone_makes_identifiers(
     seen = outcomes(asking, [asked])
     told, _ = asking.removed(asked, ())
     assert (told.identifiers.off, told.read_out.on, told.memberships.off) == (["asked.p"], [], [])
-    assert seen["coverage", "column not reached"]
+    assert seen["coverage", "column not reached before"]
+    assert seen["coverage", UNNAMED], "D485's stated limit: the coverage's own id alone tells it"

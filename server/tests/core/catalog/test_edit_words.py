@@ -901,6 +901,7 @@ OF_STATEMENTS = {
 """What ``test_statement_imports.py`` holds, by claims as here."""
 OF_REMOVALS = {
     "scope-elsewhere",
+    "erasure-loses",
     "none-unsaid",
     "search-loses-all",
     "proposals-stay",

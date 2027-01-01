@@ -25,6 +25,7 @@ import { Curation } from "../../src/operator/Curation";
 import { Descriptor, OFFERS } from "../../src/operator/Descriptor";
 import { Edit, NO_EDIT, REFUSED } from "../../src/operator/Edits";
 import { AGAIN, Fates, TOLD } from "../../src/operator/Fate";
+import { WORDS as REMOVAL } from "../../src/operator/Removal";
 import { ACTIONS, CONFIRM_WHOLE, SAID } from "../../src/operator/Sure";
 import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
 import { bare, HANDLE, holding as holds, press, refusal, reply, said, type Server, server, settle } from "./operator-support";
@@ -289,7 +290,12 @@ describe("the place of an edit", () => {
       "It is recorded as made by: Ada",
       "Confirm the whole descriptor in the draft",
     ]);
+    // It says nothing of a removal and has no way of one, before it is sent and after (D487).
+    const ofRemoval = (): readonly boolean[] => [REMOVAL.sent, REMOVAL.changes, WAYS.put].map((words) => said(shown.container).includes(bare(words)));
+    expect(ofRemoval()).toEqual([false, false, false]);
     await pressed(shown, CONFIRM_WHOLE);
+    expect(ofRemoval()).toEqual([false, false, false]);
+    expect(said(shown.container)).toContain(bare(NO_EDIT.behind));
     const fate = shown.container.querySelector(".fate");
     expect([fate?.querySelector("[role='status']")?.textContent, bare(fate?.querySelector("h2")?.textContent ?? "")]).toEqual([TOLD.confirm.done, bare(`Confirmation of all of ${ID} of the dataset orchard`)]);
     expect([...shown.container.querySelectorAll("button")].map((button) => button.textContent)).not.toContain(CONFIRM_WHOLE);

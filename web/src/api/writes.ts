@@ -193,6 +193,7 @@ export type Word =
   | "import-stays"
   | "import-goes"
   | "scope-elsewhere"
+  | "erasure-loses"
   | "none-unsaid"
   | "search-loses-all"
   | "proposals-stay"
@@ -947,7 +948,8 @@ const HIDES_NOTHING: Readonly<Record<Exclude<WordOf<"DraftDescriptorShown.kind">
   endpoint: ["/label", "/definition", "/fields/time_origin"],
 };
 
-/** Whether an import gave any field of a descriptor; one that gave none is an operator's, and is carried (D239). */
+/** Whether the last import gave any field of a descriptor. One that it did not is an operator's and is carried (D239), or was
+ * given before and kept since over a source that gives none of it (D482). */
 const wasGiven = ({ fields }: ShownDescriptor): boolean => fields.some(({ held }) => held?.entry?.inferred !== undefined);
 
 /** Whether a re-import may take a relationship, a coverage or an endpoint that an import gave out without asking, once its
@@ -1037,9 +1039,9 @@ function wholeWords({ shown }: AskedEdit): readonly (Item | null)[] {
 function removalWords({ shown }: AskedEdit): readonly Word[] {
   const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
   return [
-    ...(kind === "relationship" ? (["scope-elsewhere"] as const) : kind === "coverage" ? (["none-unsaid"] as const) : (["search-loses-all"] as const)),
-    "proposals-stay",
+    ...(kind === "relationship" ? (["scope-elsewhere", "erasure-loses"] as const) : kind === "coverage" ? (["none-unsaid"] as const) : (["search-loses-all"] as const)),
     wasGiven(shown) ? "import-stays-out" : "import-brings",
+    "proposals-stay",
     "no-way-back",
   ];
 }

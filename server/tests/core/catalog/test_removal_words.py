@@ -12,7 +12,8 @@ can give of it next (``AFTER``, by hand from the sentences).
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from functools import partial
+from typing import Any, Literal
 
 import pytest
 from tests.core.catalog.test_disclosure_fields import Kept
@@ -24,7 +25,9 @@ from tests.core.catalog.test_statement_imports import (
     GIVEN,
     IDS,
     MINE,
+    ORIGINS,
     OTHERS,
+    REL,
     TALL,
     Gives,
     Stated,
@@ -43,10 +46,11 @@ from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.operator import EditsPreviewRequest
 from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import sessions
-from aibi.core.store.changes import edits_preview
+from aibi.core.store.changes import draft_descriptor, edits_preview
 from aibi.core.store.edits import EditRefused
+from aibi.core.store.erasure import erase
 from aibi.core.store.proposals import propose_descriptor
-from aibi.core.store.store import Store
+from aibi.core.store.store import Store, StoreRefused
 
 Json = dict[str, Any]
 REMOVED = {**IDS, TALL: "column"}
@@ -182,18 +186,23 @@ def found_no_more(world: World) -> None:
     assert not scene.finds(text="Words0")
 
 
+def proposed(scene: Stated, at: str, pointer: str, value: Any) -> int:
+    given_ = {"descriptor": at, "pointer": pointer, "value": value, "evidence": "Why"}
+    proposal = ProposalInput.model_validate(given_)
+    return propose_descriptor(scene.store, "orchard", proposal, "agent:x", registry=scene.registry)
+
+
+def body_of(scene: Stated, at: str) -> Json:
+    """All that is said of one in the latest release, without who said it."""
+    held = scene.of(at)
+    assert held is not None
+    body = {"kind": REMOVED[at], "id": at, "label": held.label, "definition": held.definition}
+    return {**body, "fields": held.fields.model_dump(mode="json", exclude_unset=True)}
+
+
 def open_ones_stay(world: World) -> None:
     scene = given(world)
-
-    def propose(at: str, **proposed: Any) -> int:
-        proposal = ProposalInput.model_validate(
-            {"descriptor": at, "pointer": "/definition", "evidence": "Why", **proposed}
-        )
-        return propose_descriptor(
-            scene.store, "orchard", proposal, "agent:x", registry=scene.registry
-        )
-
-    made = {at: propose(at, value="Proposed") for at in REMOVED}
+    made = {at: proposed(scene, at, "/definition", "Proposed") for at in REMOVED}
     for at, proposal in made.items():
         scene.open()
         scene.change(gone(at))
@@ -209,11 +218,66 @@ def open_ones_stay(world: World) -> None:
         sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
 
 
-AFTER: Mapping[str, Mapping[Sequence[Gives], str]] = {
-    # "A re-import keeps it out while its source gives of it what the last import gave, or other
-    # words alone. Once the source gives it otherwise, the re-import asks whether to keep it out,
-    # and nothing is published until that is answered."
-    "import-stays-out": {
+def one_of_the_whole_puts_it_back(world: World) -> None:
+    """Beside one of a field of it, which is refused still: by the edit of D467, which the page
+    sends."""
+    scene = given(world)
+    for at in REMOVED:
+        body = body_of(scene, at)
+        field = proposed(scene, at, "/definition", "Proposed")
+        whole = proposed(scene, at, "", {**body, "label": "Proposed whole"})
+        scene.open()
+        scene.change(gone(at))
+        with pytest.raises(EditRefused):
+            scene.change({"op": "accept", "proposal": field})
+        scene.change({"op": "accept", "proposal": whole})
+        held = scene.held(at, "/label")
+        assert held is not None
+        assert held.value == "Proposed whole"
+        sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+
+
+def erased_no_further(world: World) -> None:
+    """A tree is erased whose harvests a re-import has left: refused while the release that led to
+    them is published, and done once it is withdrawn, with its harvests there. The relationship is
+    removed in the release between."""
+    for withdrawn in (False, True):
+        inner = World(world.root / f"erased{withdrawn}", Store(world.root / f"e{withdrawn}"))
+        inner.store.clock = ticking_clock()
+        try:
+            scene = given(inner)
+            scene.curate(gone(REL))
+            files = files_(25)
+            kept = [one for one in files["trees.csv"].splitlines() if not one.startswith(b"tree2,")]
+            files["trees.csv"] = b"\n".join(kept)
+            scene.registry = packs("none", GIVEN, ids=REMOVED)
+            scene.reimport(files)
+            if withdrawn:
+                inner.store.withdraw("orchard", 1, ADA)
+                done = erase(inner.store, "orchard", "trees", ["tree2"], ADA)
+                assert (done.withdrawn, done.redacted) == ((2,), True)
+            else:
+                with pytest.raises(StoreRefused) as refused:
+                    erase(inner.store, "orchard", "trees", ["tree2"], ADA)
+                assert refused.value.refusal.code == RefusalCode.ERASURE_BLOCKED
+            left = {"kind": "value", "column": "harvests.tree_id", "values": ["tree2"]}
+            document = {
+                "aibi": "1",
+                "dataset": "orchard",
+                "unit": "harvests",
+                "cohorts": {"c": {"all": [left]}},
+            }
+            [found] = scene.asked("count_cohort", {"document": document})["counts"]
+            assert found["count"]["population"]["n_true"] > 0
+        finally:
+            inner.store.close()
+
+
+Wanted = Literal["out", "asked", "in"]
+AFTER: Mapping[str, Mapping[Sequence[Gives], Wanted]] = {
+    # "A re-import does not put it back, whatever its source gives, unless an operator gives its
+    # removal up. It may ask about that, and publishes nothing until it is answered."
+    "given": {
         ("the same",): "out",
         ("other words",): "out",
         ("other words", "the same"): "out",
@@ -221,80 +285,167 @@ AFTER: Mapping[str, Mapping[Sequence[Gives], str]] = {
         ("none",): "out",
         ("none", "the same"): "asked",
     },
-    # "No import gave it, so nothing keeps it out later: a re-import whose source gives it puts it
-    # in, confirmed by nobody, and publishes it at once."
-    "import-brings": {
+    # "The last import did not give it, so nothing keeps it out later: a re-import whose source
+    # gives it puts it in, confirmed by nobody, and publishes it at once."
+    "own": {
         ("the same",): "in",
         ("other words",): "in",
         ("another statement",): "in",
         ("none",): "out",
         ("none", "the same"): "in",
     },
+    "kept": {("the same",): "in", ("another statement",): "in"},
 }
+"""By where it is from: given by the last import, an operator's own, or given once, confirmed, and
+kept over a source that gave none (D482)."""
 
 
-def imported_again(word: str) -> Callable[[World], None]:
+def each_way(claim: Callable[[World], None], world: World, name: str) -> None:
+    """A claim in a store of its own."""
+    inner = World(world.root / name, Store(world.root / f"s{name}"))
+    inner.store.clock = ticking_clock()
+    try:
+        claim(inner)
+    finally:
+        inner.store.close()
+
+
+def imported_again(*origins: str) -> Callable[[World], None]:
     """Each way, of each kind, one dataset a way. What the answer keeps out is out after it."""
 
     def claim(world: World) -> None:
-        own = word == "import-brings"
-        for number, (gives, wanted) in enumerate(AFTER[word].items()):
-            inner = World(world.root / f"{word}{number}", Store(world.root / f"s{number}"))
-            inner.store.clock = ticking_clock()
-            try:
-                _again(inner, own, gives, wanted)
-            finally:
-                inner.store.close()
+        for origin in origins:
+            for n, (gives, wanted) in enumerate(AFTER[origin].items()):
+                # One question is answered at a time.
+                groups = [[at] for at in REMOVED] if origin == "kept" else [[*REMOVED]]
+                for m, ats in enumerate(groups):
+                    again = partial(_again, origin=origin, ats=ats, gives=gives, wanted=wanted)
+                    each_way(again, world, f"{origin}{n}{m}")
 
     return claim
 
 
-def _again(world: World, own: bool, gives: Sequence[Gives], wanted: str) -> None:
-    scene = given(world, "none" if own else "the same")
-    for at, kind in REMOVED.items():
-        if own:
-            put = {"kind": kind, "id": at, **MINE, "fields": FIELDS[at]}
+def says_given(scene: Stated, at: str) -> bool:
+    """What the page reads to choose between the two sentences."""
+    scene.open()
+    fields = draft_descriptor(scene.store, "orchard", scene.draft, at).fields
+    sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+    entries = [one.held.entry for one in fields if one.held is not None]
+    return any(one is not None and one.inferred is not None for one in entries)
+
+
+def asked_about(scene: Stated, files: Mapping[str, bytes]) -> set[str]:
+    """What a re-import asks about, with nothing published."""
+    release = scene.store.resolve("orchard")
+    with pytest.raises(ImportRefused) as refused:
+        scene.reimport(files)
+    assert {found.code for found in refused.value.refusals} == {RefusalCode.CURATION_MOVED}
+    assert scene.store.resolve("orchard") == release
+    return {str(found.path).split("/")[2] for found in refused.value.refusals}
+
+
+def _again(
+    world: World, origin: str, ats: Sequence[str], gives: Sequence[Gives], wanted: Wanted
+) -> None:
+    scene = given(world, "none" if origin == "own" else "the same")
+    for at in ats:
+        if origin == "own":
+            put = {"kind": REMOVED[at], "id": at, **MINE, "fields": FIELDS[at]}
             scene.curate({"op": "put", "descriptor": put})
+        if origin == "kept":
+            scene.curate({"op": "confirm", "descriptor": at})
+            scene.registry = packs("none", GIVEN, ids=REMOVED)
+            scene.reimport(files_(25), keeps=at)
+        assert says_given(scene, at) is (origin == "given")
         scene.curate(gone(at))
         assert scene.of(at) is None
-    for n, one in enumerate(gives, 25):
+    for n, one in enumerate(gives, 26):
         scene.registry = packs(one, OTHERS if one == "other words" else GIVEN, ids=REMOVED)
         release = scene.store.resolve("orchard")
-        if wanted == "asked" and n == 24 + len(gives):
-            with pytest.raises(ImportRefused) as refused:
-                scene.reimport(files_(n))
-            assert {found.code for found in refused.value.refusals} == {RefusalCode.CURATION_MOVED}
-            asked = {str(found.path).split("/")[2] for found in refused.value.refusals}
-            assert asked == set(REMOVED)
-            assert scene.store.resolve("orchard") == release
+        if wanted == "asked" and n == 25 + len(gives):
+            assert asked_about(scene, files_(n)) == set(ats)
             return
         scene.reimport(files_(n))
         assert scene.store.resolve("orchard") != release
-    for at in REMOVED:
+    for at in ats:
         held = scene.of(at)
         assert (held is not None) is (wanted == "in"), (at, gives)
         if held is not None:
             assert {entry.status for entry in held.curation.values()} == {"proposed"}
 
 
+BESIDE: Mapping[str, Json] = {EP: ORIGINS, TALL: {"completeness": "partial"}}
+"""What of each hides nothing and is no word (``curated.ALIKE``)."""
+
+
+def never_unasked(world: World) -> None:
+    """In each way of ``AFTER``; where the source gives another ``time_origin`` or
+    ``completeness`` alone, which asks nothing; of a coverage whose relationship leads to another
+    table, which is asked about though the source gives the same of it; and once it is given up,
+    by itself or with a table that is gone, it is put in."""
+    imported_again("given")(world)
+
+    def origins(inner: World) -> None:
+        scene = given(inner)
+        for at in BESIDE:
+            scene.curate(gone(at))
+        scene.registry = packs("the same", GIVEN, ids=REMOVED, beside=BESIDE)
+        scene.reimport(files_(25))
+        assert [scene.of(at) for at in BESIDE] == [None] * len(BESIDE)
+
+    def led_elsewhere(inner: World) -> None:
+        scene = given(inner)
+        scene.curate(gone(COV))
+        files = files_(25)
+        files["plots.csv"] = files["sites.csv"].replace(b"site_id", b"plot_id")
+        files["sites.csv"] = b"site_id,name\nsite8,Far\nsite9,Farther\n"
+        assert asked_about(scene, files) == {COV}
+
+    def given_up(inner: World) -> None:
+        for n, at in enumerate(REMOVED):
+            each_way(partial(answered, at), inner, f"up{n}")
+
+    def answered(at: str, inner: World) -> None:
+        scene = given(inner)
+        scene.curate(gone(at))
+        scene.registry = packs("another statement", GIVEN, ids=REMOVED)
+        scene.reimport(files_(25), gives_up=at)
+        assert scene.of(at) is not None
+
+    def with_its_table(inner: World) -> None:
+        scene = given(inner)
+        scene.curate(gone(REL))
+        files = files_(25)
+        del files["harvests.csv"]
+        scene.registry = packs("none", GIVEN, ids=REMOVED)
+        assert asked_about(scene, files) == {"harvests"}
+        scene.reimport(files, gives_up="harvests")
+        scene.registry = packs("the same", GIVEN, ids=REMOVED)
+        scene.reimport(files_(26))
+        assert scene.of(REL) is not None
+
+    for n, claim in enumerate((origins, led_elsewhere, given_up, with_its_table)):
+        each_way(claim, world, f"corner{n}")
+
+
+def asks_first(world: World) -> None:
+    """The same, asked of each kind once (``asked_about``)."""
+    scene = given(world)
+    for at in REMOVED:
+        scene.curate(gone(at))
+    scene.registry = packs("another statement", GIVEN, ids=REMOVED)
+    assert asked_about(scene, files_(25)) == set(REMOVED)
+
+
 def written_anew(world: World) -> None:
     """From a file of all of it, as ``aibi session put`` sends it."""
     scene = given(world)
-    for at, kind in REMOVED.items():
-        before = scene.of(at)
-        assert before is not None
-        body = {"kind": kind, "id": at, "label": before.label, "definition": before.definition}
-        body["fields"] = before.fields.model_dump(mode="json", exclude_unset=True)
+    for at in REMOVED:
+        body = body_of(scene, at)
         scene.curate(gone(at))
         assert scene.of(at) is None
         scene.curate({"op": "put", "descriptor": body})
-        after = scene.of(at)
-        assert after is not None
-        assert (after.label, after.definition, after.fields) == (
-            before.label,
-            before.definition,
-            before.fields,
-        )
+        assert body_of(scene, at) == body
 
 
 def undone_with_all_else(world: World) -> None:
@@ -332,6 +483,10 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
         "Questions over a coverage whose scope is looked up through this relationship may be "
         "refused, or answered otherwise, afterwards.": scope_looked_up_through_it,
     },
+    "erasure-loses": {
+        "Once every release that declares it is withdrawn, an erasure no longer follows it: rows "
+        "that it alone leads to stay, and nothing says so.": erased_no_further,
+    },
     "none-unsaid": {
         "Without it, that no row is there does not mean that there is none: answers over its "
         "relationship can change, whether or not a smallest count applies.": (
@@ -346,18 +501,23 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
     "proposals-stay": {
         "Open proposals about it stay open. While the draft does not hold it, one about a field of "
         "it is refused if it is accepted.": open_ones_stay,
+        "One that proposes the whole descriptor can still be accepted, and puts it back.": (
+            one_of_the_whole_puts_it_back
+        ),
     },
     "import-stays-out": {
-        "A re-import keeps it out while its source gives of it what the last import gave, or other "
-        "words alone. Once the source gives it otherwise, the re-import asks whether to keep it "
-        "out, and nothing is published until that is answered.": imported_again("import-stays-out"),
+        "A re-import does not put it back, whatever its source gives, unless an operator gives its "
+        "removal up.": never_unasked,
+        "It may ask about that, and publishes nothing until it is answered.": asks_first,
     },
     "import-brings": {
-        "No import gave it, so nothing keeps it out later: a re-import whose source gives it puts "
-        "it in, confirmed by nobody, and publishes it at once.": imported_again("import-brings"),
+        "The last import did not give it, so nothing keeps it out later: a re-import whose source "
+        "gives it puts it in, confirmed by nobody, and publishes it at once.": (
+            imported_again("own", "kept")
+        ),
     },
     "no-way-back": {
-        "This page cannot write it anew.": by_the_page_s_edits,
+        "Otherwise this page cannot write it anew.": by_the_page_s_edits,
         "The command line can, from a file that says all of it.": written_anew,
         "A discard of the session undoes the removal, and every other change in its draft too.": (
             undone_with_all_else

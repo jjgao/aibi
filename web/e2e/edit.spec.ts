@@ -664,7 +664,7 @@ test.describe("the removal of a whole descriptor (D487)", () => {
       for (const pointer of had) {
         await expect(asked).toContainText(pointer);
       }
-      await expect(asked).toContainText("This page cannot write it anew. The command line can, from a file that says all of it.");
+      await expect(asked).toContainText("Otherwise this page cannot write it anew. The command line can, from a file that says all of it.");
       const wide = page.viewportSize() ?? { width: 1280, height: 720 };
       await page.setViewportSize({ width: 320, height: wide.height });
       const end = (await send(page).boundingBox())?.y ?? 0;

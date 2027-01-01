@@ -169,7 +169,7 @@ describe("what its confirmation says", () => {
     begin();
     await takeOver();
     // By hand, from D487: the kind's own, and then what is said of each.
-    const reads: Readonly<Record<Kind, string>> = { relationship: "scope-elsewhere", coverage: "none-unsaid", endpoint: "search-loses-all", column: "search-loses-all" };
+    const reads: Readonly<Record<Kind, readonly string[]>> = { relationship: ["scope-elsewhere", "erasure-loses"], coverage: ["none-unsaid"], endpoint: ["search-loses-all"], column: ["search-loses-all"] };
     const fixture = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/edit-words.json"), "utf8")) as Readonly<Record<string, string>>;
     for (const kind of KINDS) {
       const [at] = REMOVED[kind];
@@ -177,7 +177,7 @@ describe("what its confirmation says", () => {
         holding([at, kind, NOTHING, entry]);
         const groups = all(offered(await removal(at)).groups);
         const said_ = (role: string): readonly (readonly [string, string])[] => groups.find(([one]) => one === role)?.[1] as readonly (readonly [string, string])[];
-        const own = [reads[kind], "proposals-stay", comes, "no-way-back"];
+        const own = [...reads[kind], comes, "proposals-stay", "no-way-back"];
         expect(said_("consequence").map(([, text]) => text)).toEqual([...["edits", ...own, "readers", "may-refuse"].map((word) => `<${word}>`), "Ada"]);
         expect(said_("edit")).toEqual([["descriptor", at], ["kind", kind], ["pointer", "<whole-descriptor>"], ["removes", "<removes-descriptor>"]]);
         // Its words are those that the server's test holds.

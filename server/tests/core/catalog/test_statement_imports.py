@@ -19,6 +19,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, cast
 
 import pytest
@@ -171,8 +172,9 @@ class Stating:
         words_alone: bool,
         without: str | None,
         ids: Mapping[str, str],
+        beside: Mapping[str, Json],
     ) -> None:
-        self.ids = ids
+        self.ids, self.beside = ids, beside
         self.gives, self.texts, self.words_alone = gives, texts, words_alone
         self.without = without
 
@@ -193,7 +195,7 @@ class Stating:
         return TypeAdapter[Descriptor](Descriptor).validate_python(given)
 
     def stated(self, at: str, entry: Json) -> Descriptor:
-        fields = {**FIELDS[at]}
+        fields = {**FIELDS[at], **self.beside.get(at, {})}
         if self.words_alone and at == EP:
             fields = {"time_origin": fields["time_origin"]}
         fields.pop(self.without or "", None)
@@ -223,11 +225,13 @@ def packs(
     words_alone: bool = False,
     without: str | None = None,
     ids: Mapping[str, str] = IDS,
+    beside: Mapping[str, Json] = MappingProxyType({}),
 ) -> PackRegistry:
+    """A pack whose importer is ``Stating``, which gives ``beside`` over each one's fields."""
     manifest = PackManifest(
         id="guessing", version="1.0.0", results_version=1, requires_core=">=0.0.1"
     )
-    importer = cast(Any, Stating(gives, texts, words_alone, without, ids))
+    importer = cast(Any, Stating(gives, texts, words_alone, without, ids, beside))
     felling: Any = {
         "kind": "concept",
         "id": "guessing:felling",

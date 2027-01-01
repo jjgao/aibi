@@ -6,7 +6,16 @@ of the draft before it and show after it, and nothing else. About 6 minutes."""
 from collections import Counter
 
 import pytest
-from tests.core.store.test_removals import KINDS, KS, MAY_SHOW, Asking, asking, domain, outcomes
+from tests.core.store.test_removals import (
+    KINDS,
+    KS,
+    MAY_SHOW,
+    Asking,
+    asking,
+    domain,
+    none_unnamed,
+    outcomes,
+)
 
 pytestmark = pytest.mark.domain
 __all__ = ["asking"]
@@ -23,6 +32,7 @@ def test_every_removal_names_all_that_the_tools_show_after_it_and_refuse_before(
     for turn, k in enumerate(KS):
         seen += outcomes(asking, pairs[turn :: len(KS)], [k])
     print(seen)
+    assert none_unnamed(seen), seen
     for kind in KINDS:
         named = {name for (of, name), n in seen.items() if of == kind and n}
         may = {"identifiers.off", "read_out.on", "memberships.off"}

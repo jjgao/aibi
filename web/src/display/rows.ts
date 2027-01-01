@@ -1136,9 +1136,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87g",
     basis: "derived",
-    must: "All of a relationship, a coverage, an endpoint or a derived column is removed at once, and only where the server says that nothing in the draft names it; what does is listed instead, with the way to each. The removal is shown as a change of the draft, as every other is, with every column and table it names, and what it had before; with what it may uncover of what a smallest count hides, first; and with what no list of its members says: what else may be answered otherwise or found no more, what becomes of the open proposals about it, what a re-import does, and that the page cannot bring it back (derived from §12.3's draft and D462's rule of every write).",
+    must: "All of a relationship, a coverage, an endpoint or a derived column is removed at once, and only where the server says that nothing in the draft names it; what does is listed instead, with the way to each. The removal is shown as a change of the draft, as every other is, with every column and table it names, and what it had before; with what it may uncover of what a smallest count hides, first; and with what no list of its members says: what else may be answered otherwise or found no more, what an erasure no longer follows, what a re-import does, what becomes of the open proposals about it, one of which can bring it back, and that the page cannot do so otherwise (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§5.5", "§5.6", "§5.7", "§5.8", "§8.4", "§12.3", "D415", "D462", "D464", "D468", "D471", "D482", "D485", "D486", "D487"],
+    spec: ["§5.5", "§5.6", "§5.7", "§5.8", "§8.4", "§12.3", "D223", "D415", "D462", "D464", "D468", "D471", "D482", "D485", "D486", "D487"],
     owner: "M5.5-act-b5b",
     module: "src/operator/Removal.tsx",
     test: "tests/unit/removal.test.tsx",
