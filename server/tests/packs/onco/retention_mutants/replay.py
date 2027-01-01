@@ -1,6 +1,6 @@
 """The replay of D438's mutation table (``table.py``), against a copy of the tree, never in place.
 
-For each mutant: ``src/aibi``, ``tests/packs/onco`` and ``pyproject.toml`` are copied into a
+For each mutant: the parts that ``COPIED`` names are copied into a
 directory of its own, its edits applied there, and three things read of the copy:
 
 - the source guard (``test_retention.banned``) over every module of the pack it edits;
@@ -29,7 +29,13 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 SERVER = Path(__file__).resolve().parents[4]
-COPIED = ("src/aibi", "tests/packs/onco", "pyproject.toml", "../.github/scripts")
+COPIED = (
+    "src/aibi",
+    "tests/packs/onco",
+    "tests/core/importers/asking.py",  # the pack's conftest answers a re-import with it
+    "pyproject.toml",
+    "../.github/scripts",
+)
 SCAN = "tests/packs/onco/retention_scan.py"
 PACK = "src/aibi/packs/onco"
 RUN = (
