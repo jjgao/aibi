@@ -73,7 +73,7 @@
  * field at once, which names no field (D486). The edit is kept here, frozen, beside the answer's node.
  * `change` takes that node and nothing else, once, and sends the edit kept for it, so that what is sent is what the answer
  * is of. No caller gives an id; the one value a caller gives is a text that a person typed (`previewText`, D483), for the
- * label or the definition, which this module names itself, and the evidence for either or for a confirmation. Each is refused
+ * label or the definition, which this module names itself (a key is made of the columns that the descriptor lists, by their nodes, `previewKey`, D489), and the evidence for either or for a confirmation. Each is refused
  * before anything is sent where the server would refuse it whatever the draft holds (`refusesText`), so that a token pasted
  * into the wrong field leaves by no request; what it would then store is compared with what was typed, as every edit is. A session's node read before a write of this page's to the held session
  * ended is read at the draft which that write left (`draftAt`), so that a person goes on from where they are.
@@ -229,8 +229,11 @@ export type Unlocked =
 
 /** The edits a browser's change carries (D481), one at a time and each made here alone, from what a draft holds: a removal
  * and a confirmation of one field, a confirmation of every field of a descriptor, which names none (D486), and a label or a
- * definition that a person typed (D483). `remove_descriptor` is asked for as a whole confirmation is (D487), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
-type Edit = Schemas["RemoveField"] | Schemas["RemoveDescriptor"] | Schemas["Confirm"] | (Schemas["SetField"] & { readonly pointer: TypedPointer; readonly value: string });
+ * definition that a person typed (D483), or a table's key, chosen from its columns (D489). `remove_descriptor` is asked for as a whole confirmation is (D487), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
+type Edit = Schemas["RemoveField"] | Schemas["RemoveDescriptor"] | Schemas["Confirm"] | (Schemas["SetField"] & ({ readonly pointer: TypedPointer; readonly value: string } | { readonly pointer: typeof KEY; readonly value: readonly string[] | null }));
+
+/** The field of a table that has its key (D489). */
+const KEY = "/fields/primary_key";
 
 /** The fields whose text a person types here (D483), and the most code points of each, and of an evidence: the server's own. */
 export const TYPED_LIMITS = Object.freeze({ "/label": 4096, "/definition": 10_000, evidence: 10_000 } as const);
@@ -541,7 +544,7 @@ const loses = (verdict: Verdict): boolean => verdict.kind === "unknown" || (verd
 function isOf(edit: Edit, listed: JsonOut | undefined): boolean {
   const [only = null] = isList(listed) && listed.length === 1 ? listed : [];
   const asked = Object.entries(edit);
-  const same = (given: JsonOut | undefined, value: string | readonly string[]): boolean => (typeof value === "string" ? given === value : isList(given) && given.length === value.length && value.every((one, index) => given[index] === one));
+  const same = (given: JsonOut | undefined, value: string | readonly string[] | null): boolean => (value === null || typeof value === "string" ? given === value : isList(given) && given.length === value.length && value.every((one, index) => given[index] === one));
   return typeof only === "object" && only !== null && Object.keys(only).length === asked.length && asked.every(([name, value]) => same(member(only, name), value));
 }
 
@@ -641,10 +644,13 @@ export interface Curator {
   readonly previewWhole: (op: "confirm" | "remove_descriptor", shown: JsonOut) => Promise<Outcome>;
   /** The same of a label or a definition that a person typed, `text`, with evidence or none (D483). */
   readonly previewText: (pointer: "/label" | "/definition", shown: JsonOut, text: string, evidence: string | null) => Promise<Outcome>;
+  /** The same of a table's key (D489): of the `columns` that a descriptor of the draft lists, each once and in this order, or
+   * `null`, that the table has none. */
+  readonly previewKey: (shown: JsonOut, columns: readonly JsonOut[] | null) => Promise<Outcome>;
   /** Why the server would refuse a typed text, whatever the draft holds, `null` for nothing (D483): `previewEdit` and
    * `previewText` ask the same. */
   readonly refusesText: (of: keyof typeof TYPED_LIMITS, text: string) => Untypable | null;
-  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit`, `previewWhole` or `previewText` gave, once in an era, of
+  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit`, `previewWhole`, `previewText` or `previewKey` gave, once in an era, of
    * the session and the draft held. */
   readonly change: (preview: JsonOut) => Promise<WriteOutcome>;
   /** What the client would refuse of an import before it sends anything, `null` for nothing (D473): `upload` asks the
@@ -1396,6 +1402,21 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     },
     async previewText(pointer, shown, text, evidence) {
       return refusedText(pointer, text) === null ? askEdit(shown, evidence, (descriptor) => ({ op: "set", descriptor, pointer, value: text })) : { kind: "invalid", what: "edits" };
+    },
+    async previewKey(shown, columns) {
+      const names: string[] = [];
+      for (const column of columns ?? []) {
+        const at = descriptorAt(column, "Edit.value", era);
+        if (typeof at === "string") {
+          return { kind: "invalid", what: at };
+        }
+        if (!nodesAt(shown, "columns[]").includes(at.node)) {
+          return { kind: "invalid", what: "origin" };
+        }
+        names.push(at.descriptor);
+      }
+      const value = columns === null ? null : Object.freeze(names);
+      return value !== null && (names.length === 0 || new Set(names).size < names.length) ? { kind: "invalid", what: "edits" } : askEdit(shown, null, (descriptor) => ({ op: "set", descriptor, pointer: KEY, value }));
     },
     refusesText: refusedText,
     async change(preview) {

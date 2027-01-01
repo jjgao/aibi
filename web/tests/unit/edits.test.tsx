@@ -62,7 +62,7 @@ describe("an edit on the fields of a descriptor", () => {
     const given = answers(page);
     given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, fields: FIELDS })));
     const cases = async (shown: Shown, wanted: readonly string[], words: string, way: boolean): Promise<void> => {
-      const made = await render(<Descriptor onOpen={() => undefined} onType={() => undefined} shown={shown} onEdit={() => undefined} />);
+      const made = await render(<Descriptor onKey={() => undefined} onOpen={() => undefined} onType={() => undefined} shown={shown} onEdit={() => undefined} />);
       expect([names(made.container).filter((name) => /^(?:Confirm|Remove)/u.test(name)), offer(made.container), said(made.container).includes(WAY)]).toEqual([wanted.map(bare), [words], way]);
       made.unmount();
     };
@@ -99,7 +99,7 @@ describe("an edit on the fields of a descriptor", () => {
     await takeOver();
     const shown = await shownOf(await readState());
     const asked: unknown[] = [];
-    const made = await render(<Descriptor onOpen={() => undefined} onType={() => undefined} shown={shown} onEdit={(...[op, field]) => void asked.push([op, field === null ? null : shown.fields.indexOf(field)])} />);
+    const made = await render(<Descriptor onKey={() => undefined} onOpen={() => undefined} onType={() => undefined} shown={shown} onEdit={(...[op, field]) => void asked.push([op, field === null ? null : shown.fields.indexOf(field)])} />);
     const sent = page.sent.length;
     for (const words of ["Remove /definition…", "Confirm /definition…", "Confirm /label…", "Confirm /fields/primary_key…"]) {
       await pressed(made, words);

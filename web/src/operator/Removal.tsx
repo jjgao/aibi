@@ -25,7 +25,7 @@ export const WORDS = {
   derived: "derived column",
   named: "It cannot be removed yet. These name it, and have to change first:",
   more: "There are more than these.",
-  key: "A table named here has the column in its key. Another key is given to it at the command line.",
+  key: "A table named here has the column in its key. Another key is chosen for it on its own page.",
   sent: "A removal was sent from this reading, or something else was sent to this dataset since. The notice at the top of these screens says what became of it. Once a removal is made, the draft does not hold the descriptor any more.",
   changes: "Read what the draft changes",
 } as const;

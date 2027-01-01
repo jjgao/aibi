@@ -42,5 +42,12 @@
   "proposals-stay": "Open proposals about it stay open. While the draft does not hold it, one about a field of it is refused if it is accepted. One that proposes the whole descriptor can still be accepted, and puts it back.",
   "import-stays-out": "A re-import does not put it back, whatever its source gives, unless an operator gives its removal up. It may ask about that, and publishes nothing until it is answered.",
   "import-brings": "The last import did not give it, so nothing keeps it out later: a re-import whose source gives it can put it in, published at once and confirmed by nobody.",
-  "no-way-back": "Otherwise this page cannot write it anew. The command line can, from a file that says all of it. A discard of the session undoes the removal, and every other change in its draft too."
+  "no-way-back": "Otherwise this page cannot write it anew. The command line can, from a file that says all of it. A discard of the session undoes the removal, and every other change in its draft too.",
+  "sets-key": "it is given this key, its columns in this order, in place of any that it has now:",
+  "sets-no-key": "it is said to have no key, in place of any that it has now",
+  "key-rows": "The rows are read only when this is sent. It is refused then where a row has no value, or a list, in a column of the key, or where two rows have the same key.",
+  "grain-stays": "What the table says that one of its rows is, its grain, does not change. Read it again: it may name the key before.",
+  "new-unit": "This table has no key now. With one, a question can count its rows, unless it is withheld under a smallest count or is a coverage table. Each of its columns, and of those of the tables that it leads to, can then be asked about by its rows, and its values shown as far as a smallest count allows: a category that is hidden now, too.",
+  "key-unit": "The table can be what a question counts only while it has a key. Without one, its rows are still read in questions about a table that it leads to.",
+  "erasure-by-key": "An erasure finds a row by the key that its table has in each release. Where the releases have different keys for this table, the same columns in another order too, or some have none, an erasure by one key can leave the row in those that have another or none, or take another row for it, and nothing says so."
 }

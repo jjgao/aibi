@@ -59,6 +59,7 @@
  *   tab or a line feed, holds nothing else, or spells an escape in plain characters. It gives words of its own.
  * - **`textIn(value, name)`** (D483): the text that is a map's member named by the page's own word, or `null`: what an edit
  *   the server read back says of itself.
+ * - **`listIn(value, name)`** (D489): the same of a list, as the value it is.
  * - **`jsonOf(value)`** (D462, R98): an `x-aibi-json` value as a tree of the page's own kinds, bounded:
  *   the first `JSON_NODES` values in order, `JSON_LEVELS` deep, and no text or key begun once
  *   `JSON_POINTS` code points are spent (one that begins is whole: `Text` cuts it as it cuts any, so
@@ -309,6 +310,12 @@ export function isCurated(pointer: ServerText): boolean {
 export function textIn(value: BoxedJson | undefined, name: string): ServerText | null {
   const found = value instanceof BoxedMap ? memberOf(value, name) : { found: false as const };
   return found.found && ServerText.holds(found.value) ? found.value : null;
+}
+
+/** The list or the `null` that is a map's member of a name of the page's own (D489), or `null` for any other. */
+export function listIn(value: BoxedJson | undefined, name: string): BoxedJson | null {
+  const found = value instanceof BoxedMap ? memberOf(value, name) : { found: false as const };
+  return found.found && Array.isArray(found.value) ? found.value : null;
 }
 
 /** What of a text its exact form does not tell (D483): `edges`, it begins or ends with a space, a tab or a line feed;

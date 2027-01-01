@@ -4815,6 +4815,13 @@
         "additionalProperties": false,
         "description": "One descriptor of an open session's draft, whole: every member, by pointer (D471). Its\n``version`` is not among them: it follows from the rest (D243).",
         "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
           "dataset": {
             "maxLength": 64,
             "not": {
@@ -14232,6 +14239,26 @@
           "analysis"
         ],
         "title": "View",
+        "type": "object"
+      },
+      "TableColumn": {
+        "additionalProperties": false,
+        "description": "A column of a table, by its name within it, as a key names one.",
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "not": {
+              "pattern": "__"
+            },
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TableColumn",
         "type": "object"
       },
       "TableGraph": {

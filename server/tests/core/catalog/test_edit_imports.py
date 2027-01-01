@@ -1,5 +1,6 @@
-"""What the browser says that a re-import does to a field that was confirmed or removed (D481), or
-to a label or a definition that was typed (D483), held to real re-imports.
+"""What the browser says that a re-import does to a field that was confirmed or removed (D481), to
+a label or a definition that was typed (D483), or to a key that was chosen (D489), held to real
+re-imports.
 
 ``web/tests/fixtures/import-words.json`` has, for each kind of descriptor whose fields the page
 edits and each field of it, which sentences the page shows of a confirmation, of a removal and of a
@@ -429,6 +430,8 @@ ELSEWHERE: Mapping[tuple[str, str], str] = {
     "operator can confirm; carried by the rule of every other field",
 }
 HIDES = ("dataset", "/fields/disclosure")
+KEY = "/fields/primary_key"
+LEFT = (MISSING, None)
 ROWS: Mapping[Gives, int] = {"the same": 25, "another": 24, "none": 24}
 """How many rows the table has then: other ones where nothing else changes, and the same where the
 importer gives something else, a name among it, so that the table is known to be the same."""
@@ -649,7 +652,8 @@ def test_a_re_import_does_to_a_typed_text_what_the_page_says_of_it(
     """A label and a definition of each kind, typed over what an import gave, where none gave one,
     and over a removal of what an import gave, which the text then takes the place of."""
     said = "own" if had == "own" else "imported"
-    cells = [cell for cell in _cells("set", said) if not (had == "removed" and cell[1] == "/label")]
+    skips = (KEY, "/label") if had == "removed" else (KEY,)
+    cells = [cell for cell in _cells("set", said) if cell[1] not in skips]
     assert len(cells) == (6 if had == "imported" else 3)
     first = {cell: VALUES[cell][1] for cell in VALUES if had != "own" or cell[1] in ALWAYS}
     world.publish("orchard", files(24), registry=registry(first), pack="giving")
@@ -684,6 +688,42 @@ def test_a_re_import_does_to_a_typed_text_what_the_page_says_of_it(
         texts = {"the confirmed value": typed[cell], "nothing": None}
         assert value == texts.get(wanted, VALUES[cell][place]), (*cell, word)
         assert mine is (wanted == "the confirmed value"), cell
+
+
+@pytest.mark.parametrize("keeps", [False, True])
+@pytest.mark.parametrize("gives", ["the import's", "the stated", "a third", "none"])
+@pytest.mark.parametrize("had", ["imported", "own"])
+@pytest.mark.parametrize("chosen", [["other", "id"], None])
+def test_a_re_import_does_to_a_chosen_key_what_the_page_says_of_it(
+    world: World, chosen: list[str] | None, had: str, gives: Sourced, keeps: bool
+) -> None:
+    """A key of two columns in an order of its own, or none (``null``, which is a value too), over
+    the key that an import gave and where none gave one. Once the source gives something else, it
+    is asked for of what an import gave; kept or given up, as is answered, and never otherwise."""
+    cell = ("table", KEY)
+    first: dict[tuple[str, str], Any] = {cell: ["id"]} if had == "imported" else {}
+    always: dict[tuple[str, str], Any] = {
+        at: value for at, (_, value, _) in VALUES.items() if at[1] in ALWAYS
+    }
+    world.publish("orchard", files(24), registry=registry({**always, **first}), pack="giving")
+    edit = {"op": "set", "descriptor": "trees", "pointer": KEY, "value": chosen}
+    curate(world, registry({**always, **first}), [edit])
+    key: dict[str, dict[tuple[str, str], Any]] = {
+        "the import's": first,
+        "the stated": {cell: chosen},
+        "a third": {cell: ["other"]},
+    }
+    given = {**always, **key.get(gives, {})}
+    asked, _ = answered(world, given, 25 if gives == "the import's" else 24, keeps=keeps)
+    other = gives in ("a third", "none") and given != {**always, **first}
+    [word] = SAID["table"][KEY]["set"][had]
+    assert word == (HOLDS if had == "imported" else "import-keeps")
+    if word == HOLDS:
+        assert asked == ({f"trees{KEY}"} if other else set())
+    if asked and not keeps:
+        assert holds(world, *cell) == ((["other"], "proposed") if gives == "a third" else LEFT)
+    else:
+        assert holds(world, *cell) == (chosen, "asserted")
 
 
 @pytest.mark.parametrize("keeps", [False, True])

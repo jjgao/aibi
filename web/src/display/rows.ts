@@ -1146,9 +1146,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87h",
     basis: "derived",
-    must: "An edit of a table's keys is shown as a change of the draft, with every column and table it names, and what it had before (derived from §12.3's draft and D462's rule of every write).",
+    must: "A table's key is chosen from the table's own columns, which the server lists, in the order that the key is to have, or the table is said to have none. It is shown as a change of the draft, as every other is, with the key as the server read it beside what the draft had before; with what it may uncover of what a smallest count hides, first, and beside it that a table without a key comes within reach of questions with one; and with what no list says: that the rows are read only when it is sent, that an erasure finds a row by the key of each release, what a re-import does, that a table without a key is no unit, and that its grain stays as it is. Where the server does not take a choice, the page leads back to it (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§5.3", "§12.3", "D415", "D462", "D464", "D486"],
+    spec: ["§5.3", "§8.4", "§12.3", "D223", "D415", "D462", "D464", "D468", "D471", "D482", "D485", "D486", "D489"],
     owner: "M5.5-act-b5c",
     module: "src/operator/Keys.tsx",
     test: "tests/unit/keys.test.tsx",

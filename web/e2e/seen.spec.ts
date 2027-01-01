@@ -331,7 +331,7 @@ test("the confirmations of an opening and of an accept, and what became of them,
   watcher.clean();
 });
 
-test("the confirmations of a field, of its removal and of a text that is typed, the form of one, and what became of one, show every word their DOM holds (D481, D483)", async ({ page, context, origin, watcher }) => {
+test("the confirmations of a field, of its removal and of a text that is typed and of a key, the form of each, and what became of one, show every word their DOM holds (D481, D483, D489)", async ({ page, context, origin, watcher }) => {
   const session = `${PATHS.dataset_state}/session`;
   expectOperator(watcher, origin, [[`${session}/change`, 409]], [...Object.values(PATHS), `${session}/take-over`, `${session}/preview`]);
   listings(watcher, context);
@@ -344,10 +344,12 @@ test("the confirmations of a field, of its removal and of a text that is typed, 
   await page.route(`${origin}${session}/take-over`, (route) => route.fulfill(answers({ dataset: "queued", ...shown, handle: `ses_${"A".repeat(43)}` })));
   await page.route(`${origin}${session}/change`, (route) => route.fulfill(REFUSED));
   await page.route(/\/session\/descriptors\?draft=/u, (route) => route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, total: 1, descriptors: [{ descriptor: "queued", kind: "dataset", label: LONG }] })));
+  // Columns that a key is chosen from, as long as the server lets a name be (D489).
+  const KEYED = ["k".repeat(64), "m".repeat(64)];
   // A field that the page offers to confirm and to remove, stated by somebody, with evidence and long texts.
   const entry = { status: "asserted", by: LONG, at: "2026-12-28T00:00:00Z", evidence: LONG };
   const stated = { value: LONG, entry };
-  await page.route(/\/session\/descriptors\/queued\?draft=/u, (route) => route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, descriptor: "queued", kind: "dataset", fields: [{ pointer: "/definition", held: stated }] })));
+  await page.route(/\/session\/descriptors\/queued\?draft=/u, (route) => route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, descriptor: "queued", kind: "dataset", fields: [{ pointer: "/definition", held: stated }], columns: KEYED.map((name) => ({ name })) })));
   // Every member that an answer can have, each text hostile but for what the change sends back and the closed words.
   const preview = parsed(hostile("edits_preview", LONG.slice(0, 40))) as { readonly changes: readonly Readonly<Record<string, unknown>>[] };
   await page.route(`${origin}${session}/preview`, (route) => {
@@ -374,12 +376,21 @@ test("the confirmations of a field, of its removal and of a text that is typed, 
       await page.getByRole("textbox", { name: /^Your evidence for it/u }).fill(LONG);
       expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
       await page.getByRole("button", { name: "Show what this would change…", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Write this text into the draft", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Write this into the draft", exact: true })).toBeVisible();
       await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
       await page.getByRole("button", { name: "Back to the descriptor", exact: true }).click();
       await expect(page.getByRole("button", { name: "Stay here", exact: true })).toBeVisible();
       expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
       await page.getByRole("button", { name: "Leave, and drop what I typed", exact: true }).click();
+      await page.getByRole("button", { name: "Choose its key…", exact: true }).click();
+      for (const name of KEYED) {
+        await page.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+      }
+      expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+      await page.getByRole("button", { name: "Show what this would change…", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Write this into the draft", exact: true })).toBeVisible();
+      await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+      await page.getByRole("button", { name: "Back to the descriptor", exact: true }).click();
     } else {
       await page.getByRole("button", { name: send, exact: true }).click();
     }

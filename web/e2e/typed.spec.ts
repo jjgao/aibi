@@ -20,7 +20,7 @@ const NAME = "e2e typing operator";
 
 /** Written by hand from D483, never from the tables the page reads. */
 const SAYS = {
-  done: "The draft holds the text you typed now, as stated by you. What is published does not change before the session is published.",
+  done: "The draft holds what you gave it, as stated by you. What is published does not change before the session is published.",
   confirmed: "The draft holds what you confirmed as stated by you now. What is published does not change before the session is published.",
   unknown: "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again.",
   unmade: "What you typed still stands here, and this page keeps it nowhere else.",
@@ -43,7 +43,7 @@ const form = (page: Page): Locator => page.locator('section[aria-label="a text t
 const text = (page: Page): Locator => form(page).getByRole("textbox", { name: /^The new text/u });
 const evidence = (page: Page): Locator => form(page).getByRole("textbox", { name: /^Your evidence for it/u });
 const confirmation = (page: Page): Locator => page.getByRole("group", { name: /^(?:Change|Confirm) .*\?$/u });
-const send = (page: Page): Locator => button(page, "Write this text into the draft");
+const send = (page: Page): Locator => button(page, "Write this into the draft");
 const SHOW = "Show what this would change…";
 
 interface Held {

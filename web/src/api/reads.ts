@@ -6,8 +6,8 @@
  * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
  * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
  * (`readEdit`, D481), or the confirmation of a whole descriptor (`readWhole`, D486), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
- * `refusesText`), which fields may be edited so (`editsOf`), which descriptors are confirmed whole (`isStatement`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its eleven reads, and to ask why a text would be refused
+ * `refusesText`), or a table's key (`readKey`, D489), which fields may be edited so (`editsOf`), which descriptors are confirmed whole (`isStatement`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its twelve reads, and to ask why a text would be refused
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -87,6 +87,9 @@ export type NamedDescriptor =
 /** One of them, whole, and a field of it: what `readEdit` takes. */
 export type ShownDescriptor = ReadAnswer<"session_descriptor">;
 export type ShownField = ShownDescriptor["fields"][number];
+
+/** A column of a table that it shows: what `readKey` takes (D489). */
+export type ShownColumn = NonNullable<ShownDescriptor["columns"]>[number];
 
 /** A read's outcome. */
 export type ReadOutcome<T> =
@@ -199,6 +202,12 @@ export async function readText(pointer: TypedPointer, shown: ShownDescriptor, te
   return asked({ op: "set", shown, field: heldAt(shown, pointer), evidence: evidence !== null }, await operator.previewText(pointer, linkedOf(shown), text, evidence));
 }
 
+/** The same of a table's key (D489): `columns` of those that `shown` lists, in the order of the key, or `null` for no key. */
+export async function readKey(shown: ShownDescriptor, columns: readonly ShownColumn[] | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
+  const field = shown.fields.find((one) => fieldOf(one.pointer) === "/fields/primary_key") ?? null;
+  return asked({ op: "set", shown, field, evidence: false }, await operator.previewKey(linkedOf(shown), columns === null ? null : columns.map(linkedOf)));
+}
+
 /** Why the server would refuse a typed text whatever the draft holds, or `null` (D483). */
 export const refusesText = (of: TypedPointer | "evidence", text: string): Untypable | null => operator.refusesText(of, text);
 
@@ -225,7 +234,7 @@ export interface AskedEdit {
 
 const ASKED = new WeakMap<object, AskedEdit>();
 
-/** The edit an answer of `readEdit`, `readWhole` or `readText` is of, which the client held the answer to; `null` for any other value. */
+/** The edit an answer of `readEdit`, `readWhole`, `readText` or `readKey` is of, which the client held the answer to; `null` for any other value. */
 export const editOf = (preview: ReadAnswer<"edits_preview">): AskedEdit | null => ASKED.get(preview) ?? null;
 
 /** The fields that a screen tells apart (D481): those that no count, result, build, statistic or rule of disclosure reads,
@@ -240,7 +249,7 @@ const REMOVED = Object.freeze({
   coverage: Object.freeze(["/definition"] as const),
   endpoint: Object.freeze(["/definition"] as const),
 } as const);
-const TOLD_APART = Object.freeze(["/label", "/fields/maps_to", "/fields/packs", "/fields/withhold_under_k", "/fields/source", "/fields/time_origin", "/fields/completeness"] as const);
+const TOLD_APART = Object.freeze(["/label", "/fields/maps_to", "/fields/packs", "/fields/withhold_under_k", "/fields/source", "/fields/time_origin", "/fields/completeness", "/fields/primary_key"] as const);
 type FieldName = (typeof REMOVED)[keyof typeof REMOVED][number] | (typeof TOLD_APART)[number];
 export const REMOVABLE: {
   readonly dataset: readonly FieldName[];

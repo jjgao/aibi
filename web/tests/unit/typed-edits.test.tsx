@@ -37,8 +37,8 @@ import { TOLD } from "../../src/operator/Fate";
 import { DROPPED, WORDS as LOCKED } from "../../src/operator/LockedFate";
 import { ACTIONS } from "../../src/operator/Sure";
 import { NO_TEXT, WORDS } from "../../src/operator/Typed";
-import { all, leavesSaid, without } from "./groups-support";
-import { bare, holding, press, refusal, reply, said, settle, TOKEN } from "./operator-support";
+import { all, leavesSaid, without, wordsOf } from "./groups-support";
+import { bare, buttons, holding, press, refusal, reply, said, settle, TOKEN } from "./operator-support";
 import { type Answers, curated, descriptorOf, digest, editedJson, editPreviewOf, held, offered, readPart, readShown, readState, SESSION, type Shown, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
 import { alerts, asks, begin, DEFINITION, fields, FIELDS, form, heading, holds, type Json, LABEL, pressed, SHOW, type, type Typing } from "./typing-support";
@@ -99,7 +99,6 @@ async function prepared(shown: Shown, text: string, evidence: string | null = nu
   return offered(prepareEdit(outcome.value)).groups;
 }
 
-const wordsOf = (groups: readonly Group[], of: Group["role"]): string[] => (JSON.stringify(all(groups.filter(({ role }) => role === of))).match(/"<[a-z-]+>"/gu) ?? []).map((word) => word.slice(2, -2));
 
 describe("which texts the page sends, and how", () => {
   it("the domain meets every verdict, for each field", () => {
@@ -519,17 +518,24 @@ describe("the form", () => {
   it("a preview that the server had no place for is told apart from one it refused; to read it again gives its heading the focus anew", async () => {
     const shown = await form(LABEL);
     type(shown, 0, "Pear");
-    const says = (): readonly boolean[] => [REFUSED.busy, REFUSED.no].map((words) => said(shown.container).includes(bare(words)));
+    const says = (): readonly boolean[] => [REFUSED.busy, REFUSED.form, REFUSED.no].map((words) => said(shown.container).includes(bare(words)));
     const headed = (): boolean => document.activeElement?.tagName === "H3" && document.activeElement.textContent === WORDS.show;
     given.edits = () => reply(503, refusal("BUSY"));
     await pressed(shown, SHOW);
-    expect([says(), headed()]).toEqual([[true, false], true]);
+    expect([says(), headed()]).toEqual([[true, false, false], true]);
+    // What the draft does not admit: what was typed is to be changed, and nothing leads away from it.
     given.edits = () => reply(422, refusal("INVALID_VALUE"));
     // As a person's press has it, whose button then goes.
     [...shown.container.querySelectorAll("button")].find((button) => button.textContent === "Read again")?.focus();
     expect(headed()).toBe(false);
     await pressed(shown, "Read again");
-    expect([says(), headed()]).toEqual([[false, true], true]);
+    const ways = (): readonly boolean[] => ["Read again", "Read the dataset again", WORDS.back].map((words) => buttons(shown.container.querySelector('section[aria-label="what the typed text would change"]') ?? shown.container, words).length === 1);
+    expect([says(), headed(), ways()]).toEqual([[false, true, false], true, [false, false, true]]);
+    // A draft that moved on: nothing that is typed mends that.
+    await pressed(shown, WORDS.back);
+    given.edits = () => reply(409, refusal("CONFLICT"));
+    await pressed(shown, SHOW);
+    expect([says(), ways()]).toEqual([[false, false, true], [false, true, true]]);
   });
 
   it("asks for evidence as what may be given with a text, and as what is needed of a confirmation", async () => {

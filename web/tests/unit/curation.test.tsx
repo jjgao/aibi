@@ -19,6 +19,7 @@ import type { ReadOutcome } from "../../src/api/reads";
 import { fates } from "../../src/api/writes";
 import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
+import { REFUSED } from "../../src/operator/Edits";
 import { DROPPED } from "../../src/operator/LockedFate";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
@@ -173,7 +174,7 @@ describe("the operator screens", () => {
     for (const [held, words, again] of cases) {
       const pressed: string[] = [];
       const key = `${held.kind} ${"reason" in held ? held.reason : "what" in held ? held.what : ""}`;
-      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ gone: [], fixed: false, onDataset: () => pressed.push("dataset") }} />);
+      const page = await render(<Result held={held} show={() => <p>shown</p>} onAgain={() => pressed.push("again")} of={{ gone: [], fixed: false, form: false, onDataset: () => pressed.push("dataset") }} />);
       expect(page.words(), key).toBe(`${words}${anew.has(key) ? " Read the dataset again" : again ? ` ${AGAIN}` : ""}`);
       for (const button of page.container.querySelectorAll("button")) {
         button.click();
@@ -293,10 +294,24 @@ describe("the operator screens", () => {
         page.answer = () => reply(status, refusal(code));
         await press(shown.container, AGAIN);
         const words = shown.words();
+        // What the page says of an edit that is not offered: only under a form, and only of what another text there can mend,
+        // that it is to be changed; of every other refusal what it says where there is no form. `ALREADY_SENT` is read as no refusal (D477).
+        if (place === EDIT || place === TYPED) {
+          const wants = status === 503 ? "busy" : place === TYPED && wanted === "same" ? "form" : "no";
+          const finds = (["busy", "form", "no"] as const).filter((one) => bare(shown.container.textContent).includes(bare(REFUSED[one])));
+          expect(finds, `${place}: ${name}`).toEqual(code === "ALREADY_SENT" ? [] : [wants]);
+        }
+        // Under a form, of a draft that is still there, neither: what was typed is changed, and asked about again (D489).
+        const mends = place === TYPED && wanted === "same";
         expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, words.includes(WORDS.gone), words.includes(WORDS.same)], `${place}: ${name}`).toEqual(
-          wanted === null ? [1, 0, false, false] : [0, 1, wanted === "gone", wanted === "same"],
+          wanted === null ? [1, 0, false, false] : [0, mends ? 0 : 1, wanted === "gone", wanted === "same"],
         );
         page.answer = brief;
+        if (mends) {
+          await press(shown.container, "Change what you typed");
+          await press(shown.container, "Show what this would change…");
+          continue;
+        }
         if (wanted !== null) {
           const sent = page.sent.length;
           await press(shown.container, TO_STATE);
@@ -317,6 +332,7 @@ describe("the operator screens", () => {
         page.answer = () => reply(422, JSON.stringify({ refusals: listed }));
         await press(shown.container, AGAIN);
         expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, shown.words().includes(WORDS.same)], place).toEqual([1, 0, false]);
+        expect(bare(shown.container.textContent).includes(bare(REFUSED.form)), place).toBe(false);
       }
       page.end();
     }
@@ -444,7 +460,7 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewKey: reader("previewKey", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
     const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
@@ -492,6 +508,10 @@ describe("the operator screens", () => {
     await again();
     await press(page.container, "Back to the descriptor");
     await press(page.container, "Leave, and drop what I typed");
+    await press(page.container, "Choose its key…");
+    await press(page.container, "Show what it would change to say that the table has no key…");
+    await again();
+    await press(page.container, "Back to the descriptor");
     // The same descriptor as a coverage, which is confirmed whole (D486).
     statement = true;
     await press(page.container, "Read again");
@@ -503,7 +523,7 @@ describe("the operator screens", () => {
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "previewWhole", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -520,7 +540,7 @@ describe("the operator screens", () => {
     // The eleven modules of a write (D464, D465, D467, D474, D479, D481), each with the write seam's own names alone (a lint row).
     const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
-    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Removal.tsx", "Typed.tsx", "Ways.tsx"]);
+    expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Keys.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Removal.tsx", "Typed.tsx", "Ways.tsx"]);
     for (const name of screens) {
       const source = readFileSync(path.join(directory, name), "utf8");
       const imported = [...source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/gu)].map(([, from, bare_]) => from ?? bare_ ?? "");
