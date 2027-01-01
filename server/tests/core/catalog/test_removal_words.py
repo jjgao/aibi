@@ -314,7 +314,7 @@ AFTER: Mapping[str, Mapping[Sequence[Gives], Wanted]] = {
         ("none", "the same"): "asked",
     },
     # "The last import did not give it, so nothing keeps it out later: a re-import whose source
-    # gives it can put it in, confirmed by nobody, and publish it at once."
+    # gives it can put it in, published at once and confirmed by nobody."
     "own": {
         ("the same",): "in",
         ("other words",): "in",
@@ -567,7 +567,7 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
     },
     "import-brings": {
         "The last import did not give it, so nothing keeps it out later: a re-import whose source "
-        "gives it can put it in, confirmed by nobody, and publish it at once.": comes_back,
+        "gives it can put it in, published at once and confirmed by nobody.": comes_back,
     },
     "no-way-back": {
         "Otherwise this page cannot write it anew.": by_the_page_s_edits,

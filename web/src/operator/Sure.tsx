@@ -276,7 +276,7 @@ export const SAID = {
   "search-loses-all": "Once the draft is published, the catalogue's search no longer finds the dataset by this descriptor's id, by its label, by a column's definition or by a concept confirmed of it, unless these stand elsewhere in it too.",
   "proposals-stay": "Open proposals about it stay open. While the draft does not hold it, one about a field of it is refused if it is accepted. One that proposes the whole descriptor can still be accepted, and puts it back.",
   "import-stays-out": "A re-import does not put it back, whatever its source gives, unless an operator gives its removal up. It may ask about that, and publishes nothing until it is answered.",
-  "import-brings": "The last import did not give it, so nothing keeps it out later: a re-import whose source gives it can put it in, confirmed by nobody, and publish it at once.",
+  "import-brings": "The last import did not give it, so nothing keeps it out later: a re-import whose source gives it can put it in, published at once and confirmed by nobody.",
   "no-way-back": "Otherwise this page cannot write it anew. The command line can, from a file that says all of it. A discard of the session undoes the removal, and every other change in its draft too.",
   "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;
