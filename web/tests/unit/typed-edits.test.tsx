@@ -212,12 +212,20 @@ describe("what the confirmation of a typed text shows", () => {
     ];
     // What the edit does to its field, told apart from the others'.
     expect(wordsOf(await prepared(await shownWith(), "Pear"), "edit")).toEqual(["sets-field"]);
-    const saidOf = ["name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-yields", "import-holds", "import-replaces", "import-label", "search-reads", "search-loses"];
+    const { searched } = read("../fixtures/removable-fields.json") as { readonly searched: Readonly<Record<string, readonly string[]>> };
+    const saidOf = ["import-stays", "import-goes", "import-asks", "import-fills", "name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-yields", "import-holds", "import-replaces", "import-label", "search-reads", "search-loses"];
     for (const kind of ["dataset", "table", "column", "relationship", "coverage", "endpoint"]) {
       for (const pointer of ["/label", "/definition"] as const) {
         for (const [name, field, evidence, of] of cases) {
           // Of any but the dataset, another value of the source's replaces the text, and none does not (D482).
-          const wanted = of.map((word) => (word === "import-typed" && kind !== "dataset" ? "import-yields" : word));
+          const wanted = of.flatMap((word) => {
+            if (word === "search-reads" && searched[kind]?.includes(pointer) !== true) {
+              return [];
+            }
+            // A relationship, a coverage and an endpoint that an import gave can go with the text (D486).
+            const goes = ["relationship", "coverage", "endpoint"].includes(kind) && field !== null && "held" in field;
+            return word === "import-typed" && kind !== "dataset" ? ["import-yields", ...(goes ? ["import-goes"] : [])] : [word];
+          });
           const shown = await shownWith(field === null ? [] : [{ pointer, ...field }], kind);
           const words = wordsOf(await prepared(shown, "Pear", evidence, pointer), "consequence");
           const own = kind === "dataset" && pointer === "/label" && wanted.includes("import-typed") ? [...wanted, "import-label"] : wanted;

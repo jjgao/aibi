@@ -89,7 +89,7 @@ type Why = "not made" | "the draft discarded" | "published without it or changed
 const REASONS: Readonly<Record<Why, readonly string[]>> = {
   "not made": ["this was not made", "the publish was not made"],
   "the draft discarded": ["the draft was discarded"],
-  "published without it or changed since": ["it was published without it", "the field was changed after it", "the field was given a value after it"],
+  "published without it or changed since": ["it was published without it", "the field was changed after it", "what it confirmed was changed after it", "the field was given a value after it"],
   withdrawn: ["the release that held it was withdrawn"],
 };
 
@@ -131,12 +131,12 @@ const accepted = (at: string): readonly Sentence[] => [
   ),
 ];
 const confirmed = (at: string): readonly Sentence[] => [
-  { text: "Then read what its draft holds: it says there that you stated the field, and when, if this was made.", says: "the draft shows whether it was made", when: same },
+  { text: "Then read what its draft holds: it says there that you stated what this confirms, and when, if this was made.", says: "the draft shows whether it was made", when: same },
   ...ended(
     "confirmation",
     `Look at the latest release then (${at}).`,
-    "If it says there that you stated the field, and at the time you sent this, it was made and published.",
-    "If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.",
+    "If it says there that you stated what this confirms, and at the time you sent this, it was made and published.",
+    "If it does not, this was not made, or the draft was discarded, or what it confirmed was changed after it, or the release that held it was withdrawn.",
   ),
 ];
 const removed = (at: string): readonly Sentence[] => [
@@ -223,7 +223,7 @@ const MADE_LATE = "it may have been made, and if not, the request may still arri
 const BEGINS: Readonly<Record<Operation, Readonly<Record<"interrupted" | "unknown", string>>>> = {
   open: { interrupted: "An opening of a session was being sent when this page locked. Nothing is known of it: after unlocking, read the dataset again.", unknown: "Nothing is known of an opening of a session sent before this page locked: after unlocking, read the dataset again." },
   accept: { interrupted: `An accept of a proposal was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of an accept of a proposal sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
-  confirm: { interrupted: `A confirmation of a field was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a confirmation of a field sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
+  confirm: { interrupted: `A confirmation was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a confirmation sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   remove: { interrupted: `A removal of a field was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a removal of a field sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   set: { interrupted: `A change of a label or a definition was being sent when this page locked. Nothing is known of it: ${MADE_LATE} After unlocking, read the dataset again.`, unknown: `Nothing is known of a change of a label or a definition sent before this page locked: ${MADE_LATE} After unlocking, read the dataset again.` },
   publish: { interrupted: `A publish of a draft was being sent when this page locked. Nothing is known of it: ${MADE_LATE} ${READ}`, unknown: `Nothing is known of a publish of a draft sent before this page locked: ${MADE_LATE} ${READ}` },
@@ -242,7 +242,7 @@ const done: Readonly<Record<"open" | "accept" | "confirm" | "remove" | "set" | "
     { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
   ],
   confirm: [
-    { text: "A confirmation of a field sent before this page locked was made: it went into the draft.", says: "it was made before the lock" },
+    { text: "A confirmation sent before this page locked was made: it went into the draft.", says: "it was made before the lock" },
     { text: "The lock ended this page's hold: to go on with that session, take it over if it is still open.", says: "take the session over", when: same },
   ],
   remove: [

@@ -184,7 +184,7 @@ describe("what an edit shows", () => {
   });
 
   it("what it says of the field besides: a name replaced, evidence dropped, a descriptor settled, a mapping used and the search, each where it is so and nowhere else", async () => {
-    const { searched } = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/removable-fields.json"), "utf8")) as { readonly searched: readonly string[] };
+    const { searched } = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/removable-fields.json"), "utf8")) as { readonly searched: Readonly<Record<Kind, readonly string[]>> };
     const own = ["name-replaced", "evidence-dropped", "settles", "maps", "search-loses"];
     // The entries: what an analysis asks somebody to have stated is an entry the importer filled in, or a proposal it holds
     // (`imported_default`, `proposed`); a value the source declares, or that somebody stated, is settled already.
@@ -198,7 +198,7 @@ describe("what an edit shows", () => {
       [undefined, []],
     ];
     const fields: readonly (readonly [Kind, string])[] = [
-      ...(["dataset", "table", "column"] as const).flatMap((kind) => REMOVABLE[kind].map((pointer) => [kind, pointer] as const)),
+      ...(["dataset", "table", "column", "relationship", "coverage", "endpoint"] as const).flatMap((kind) => REMOVABLE[kind].map((pointer) => [kind, pointer] as const)),
       ["column", "/fields/maps_to"],
       ["column", "/fields/maps_to/0"],
       ["table", "/label"],
@@ -213,7 +213,7 @@ describe("what an edit shows", () => {
           const wanted =
             op === "confirm"
               ? [...said, ...(pointer === "/fields/maps_to" ? ["maps"] : [])]
-              : [...said.filter((word) => word === "settles"), ...(searched.includes(pointer) ? ["search-loses"] : [])];
+              : [...said.filter((word) => word === "settles"), ...(searched[kind].includes(pointer) ? ["search-loses"] : [])];
           expect(found, `${op} ${kind} ${pointer} ${JSON.stringify(entry)}`).toEqual(wanted);
         }
       }
@@ -258,20 +258,22 @@ describe("what an edit shows", () => {
 });
 
 describe("the fields an edit is offered of", () => {
-  const FIXTURE = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/removable-fields.json"), "utf8")) as Readonly<Record<string, readonly string[]>>;
+  const FIXTURE = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/removable-fields.json"), "utf8")) as Readonly<Record<Kind, readonly string[]>>;
 
-  it("a removal of those that the server's test finds nothing to read, and of no other; a confirmation of every field with a value and a place for a curation entry; of the three kinds alone", async () => {
-    const every = [...new Set(Object.values(FIXTURE).flat())];
+  it("a removal of those that the server's test finds nothing to read, and of no other; a confirmation of every field with a value and a place for a curation entry, but of a relationship, a coverage and an endpoint its words alone", async () => {
+    const KINDS = ["dataset", "table", "column", "relationship", "coverage", "endpoint"] as const;
+    const every = [...new Set(KINDS.flatMap((kind) => FIXTURE[kind]))];
     const others = ["/label", "/fields/primary_key", "/fields/maps_to", "/fields/unit", "/fields/definition", "/fields/names", "/extensions/onco/study", "/fields/withhold_under_k"];
     // What has no entry of its own (§5.1): the descriptor itself, its provenance, a part of a value, and a pack's
     // whole extension.
     const bare = ["", "/provenance", "/fields/name/0", "/extensions/onco"];
-    for (const kind of ["dataset", "table", "column", "relationship", "coverage", "endpoint"] as const) {
-      const mine = kind in FIXTURE ? FIXTURE[kind] : undefined;
+    for (const kind of KINDS) {
+      const mine = FIXTURE[kind];
+      const apart = !["relationship", "coverage", "endpoint"].includes(kind);
       const shown = await shownWith([...every, ...others, ...bare].flatMap((pointer) => [{ pointer, held: { value: 1 } }, { pointer }]), kind);
       const found = shown.fields.map((field) => [readText(field.pointer), field.held !== undefined, editsOf(shown, field)] as const);
       for (const [pointer, value, offers] of found) {
-        const confirm = mine !== undefined && value && !bare.includes(pointer);
+        const confirm = value && !bare.includes(pointer) && (apart || ["/label", "/definition"].includes(pointer));
         expect(offers, `${kind} ${pointer} ${String(value)}`).toEqual({ confirm, remove: confirm && mine.includes(pointer) });
       }
       expect(found.length).toBe(2 * (every.length + others.length + bare.length));

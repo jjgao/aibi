@@ -50,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-c1", "M5.5-act-b4a", "M5.5-act-b4b", "M5.5-act-b4t", "M5.5-act-b5", "M5.5-act-c2", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-c1", "M5.5-act-b4a", "M5.5-act-b4b", "M5.5-act-b4t", "M5.5-act-b5a", "M5.5-act-b5b", "M5.5-act-b5c", "M5.5-act-c2", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -926,7 +926,7 @@ export const ROWS: readonly Row[] = [
   {
     id: "R80",
     basis: "spec statement",
-    must: "Each withdraw, discard, publish, take-over, accept, edit, rejection, import and re-import goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87f, R88, R88a, R102, R102a).",
+    must: "Each withdraw, discard, publish, take-over, accept, edit, rejection, import and re-import goes through one confirmation step inside the screen, the one module that can send it, which shows every part of its full effect, uncut and read at the state the request names, before the button that sends it. Where a part of it cannot be shown, the action is not offered. A write put in another's place is not confirmed by what was pressed for that one, and one that is out is not sent again. What each write shows is a row of its own (R99, R87a to R87h, R88, R88a, R102, R102a).",
     screens: ["operator"],
     spec: ["D412", "D423", "D462", "D464", "D467", "D473", "§11.2", "§14"],
     owner: "M5.5-act-b1",
@@ -1106,9 +1106,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87c",
     basis: "derived",
-    must: "A field of a descriptor in the draft of the session this page holds is confirmed as it stands, or removed, from the server's own answer to what that one edit would change, read for that draft at a place of its own. The confirmation shows the session and its draft; what changes of what is hidden, first; the field by its descriptor and its pointer; every member the draft would have otherwise, with its value and its curation entry before and after, uncut; the tables read or counted again; the accepted proposals that the draft would no longer hold, or hold again; what the request names; that it is the draft that changes and nothing published; that the evidence the field has is dropped and its name replaced; and that the descriptor counts as settled by one field more. A removal is offered only of a field that no count, result, build, statistic or rule of disclosure reads, and neither of a relationship, a coverage or an endpoint. Each is offered only while this page holds that session at that draft, nothing was sent to the dataset since, and all of it can be shown; where it is not, the page says why (derived from §12.3's draft and D462's rule of every write).",
+    must: "A field of a descriptor in the draft of the session this page holds is confirmed as it stands, or removed, from the server's own answer to what that one edit would change, read for that draft at a place of its own. The confirmation shows the session and its draft; what changes of what is hidden, first; the field by its descriptor and its pointer; every member the draft would have otherwise, with its value and its curation entry before and after, uncut; the tables read or counted again; the accepted proposals that the draft would no longer hold, or hold again; what the request names; that it is the draft that changes and nothing published; that the evidence the field has is dropped and its name replaced; and that the descriptor counts as settled by one field more. A removal is offered only of a field that no count, result, build, statistic or rule of disclosure reads. Of a relationship, a coverage or an endpoint, the label and the definition alone are confirmed so, and the definition alone removed (R87d). Each is offered only while this page holds that session at that draft, nothing was sent to the dataset since, and all of it can be shown; where it is not, the page says why (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§5.1", "§11.2", "§12.3", "A5", "A6", "D415", "D423", "D462", "D464", "D466", "D468", "D471", "D481"],
+    spec: ["§5.1", "§11.2", "§12.3", "A5", "A6", "D415", "D423", "D462", "D464", "D466", "D468", "D471", "D481", "D486"],
     owner: "M5.5-act-b4b",
     module: "src/operator/Edits.tsx",
     test: "tests/unit/edits.test.tsx",
@@ -1126,10 +1126,30 @@ export const ROWS: readonly Row[] = [
   {
     id: "R87d",
     basis: "derived",
-    must: "An edit of a table's keys or of a relationship is shown as a change of the draft, with every column and table it names, and what it had before (derived from §12.3's draft and D462's rule of every write).",
+    must: "All of a relationship, a coverage or an endpoint is confirmed at once, as it stands, and no field of one but its label and its definition by itself. It is shown as a change of the draft, as every other is, with every column and table it names, and what it had before; with the fields whose statement or evidence it replaces, and those that it settles; for a coverage, that its relationship says which tables and columns it joins; and with what a re-import can then do to it without asking (derived from §12.3's draft and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§5.3", "§5.5", "§12.3", "D415", "D462", "D464"],
-    owner: "M5.5-act-b5",
+    spec: ["§5.5", "§5.6", "§5.8", "§12.3", "D415", "D462", "D464", "D481", "D482", "D486"],
+    owner: "M5.5-act-b5a",
+    module: "src/operator/Edits.tsx",
+    test: "tests/unit/edits.test.tsx",
+  },
+  {
+    id: "R87g",
+    basis: "derived",
+    must: "A removal of a relationship, a coverage or an endpoint is shown as a change of the draft, with every column and table it names, and what it had before (derived from §12.3's draft and D462's rule of every write).",
+    screens: ["operator"],
+    spec: ["§5.5", "§5.6", "§5.8", "§12.3", "D415", "D462", "D464", "D486"],
+    owner: "M5.5-act-b5b",
+    module: "src/operator/Removal.tsx",
+    test: "tests/unit/removal.test.tsx",
+  },
+  {
+    id: "R87h",
+    basis: "derived",
+    must: "An edit of a table's keys is shown as a change of the draft, with every column and table it names, and what it had before (derived from §12.3's draft and D462's rule of every write).",
+    screens: ["operator"],
+    spec: ["§5.3", "§12.3", "D415", "D462", "D464", "D486"],
+    owner: "M5.5-act-b5c",
     module: "src/operator/Keys.tsx",
     test: "tests/unit/keys.test.tsx",
   },
@@ -1373,7 +1393,7 @@ export const RETIRED: readonly Retired[] = [
   { id: "R31", reason: "Split into a and b by D435 (M5.4-min builds a; M5.C owns b)." },
   { id: "R34", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
   { id: "R37", reason: "Split into a and b by D435 (M5.4-min builds a; M5.4-rest owns b)." },
-  { id: "R87", reason: "Split into a, b, c and d by D464, e out of b by D467, and f out of c by D481 (M5.5-act-b2 owns a, M5.5-act-b3 b and e, M5.5-act-b4b c, M5.5-act-b4t f, M5.5-act-b5 d)." },
+  { id: "R87", reason: "Split into a, b, c and d by D464, e out of b by D467, f out of c by D481, and g and h out of d by D486 (M5.5-act-b2 owns a, M5.5-act-b3 b and e, M5.5-act-b4b c, M5.5-act-b4t f, M5.5-act-b5a d, M5.5-act-b5b g, M5.5-act-b5c h)." },
 ];
 
 /** The server's alone: not display obligations, listed so that none is forgotten. */

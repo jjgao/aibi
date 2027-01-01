@@ -69,12 +69,12 @@ export const TOLD = {
   confirm: {
     out: "The confirmation is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this confirmation yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the confirmation then, and the dataset has to be read again after unlocking.",
-    done: "The draft holds the field as confirmed now. What is published does not change before the session is published.",
-    refused: "The server refused this confirmation, so it was not made and the draft is as it was. This page still holds the session. To try again, read the descriptor again and confirm the field from there.",
+    done: "The draft holds what you confirmed as stated by you now. What is published does not change before the session is published.",
+    refused: "The server refused this confirmation, so it was not made and the draft is as it was. This page still holds the session. To try again, read the descriptor again and confirm it from there.",
     gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
-    "not-made": "The confirmation was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and confirm the field from there.",
+    "not-made": "The confirmation was not made: the server refused this page's request before it did anything. To try again, read the descriptor again and confirm it from there.",
     unknown:
-      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated the field, and when, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated the field, and at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
+      "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over: once the server says that it is taken over, this confirmation can no longer be made. Then read what its draft holds: it says there that you stated what this confirms, and when, if this was made. If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated what this confirms, and at the time you sent this, it was made and published. If it does not, this was not made, or the draft was discarded, or what it confirmed was changed after it, or the release that held it was withdrawn. Another session can be open there: this notice is no reason to take that one over.",
   },
   set: {
     out: "The change is being sent. Nothing is known of it yet.",
@@ -172,6 +172,7 @@ export const OWN = "If the server names no open session above, what holds the da
 export const WORDS = {
   of: "of the dataset",
   field: "of",
+  all: "all",
   dismiss: "Dismiss this notice",
   dismissed: "The notice was dismissed.",
   manifest: "The release has this manifest, if it is published:",
@@ -248,7 +249,7 @@ function Told({
           ) : null}
           {"pointer" in fate ? (
             <>
-              <Lined value={fate.pointer} whole /> {WORDS.field} <Lined value={fate.descriptor} whole />{" "}
+              {fate.pointer === null ? WORDS.all : <Lined value={fate.pointer} whole />} {WORDS.field} <Lined value={fate.descriptor} whole />{" "}
             </>
           ) : null}
           {WORDS.of} <Lined value={dataset} whole />

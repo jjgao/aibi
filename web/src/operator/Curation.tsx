@@ -44,7 +44,7 @@ import "./operator.css";
 import { Fragment, type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, type Kind, kindOf, Num, type ServerText } from "../api";
-import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, type ReleaseLabel, type ShownDescriptor, type ShownField } from "../api/reads";
+import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, readWhole, type ReleaseLabel, type ShownDescriptor } from "../api/reads";
 import { type Loaded, loader, type Store } from "../catalogue/load";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
@@ -52,9 +52,9 @@ import { Refusals } from "../layout/Refusal";
 import { Accept, Refused } from "./Accept";
 import { Changes, type Listing } from "./Changes";
 import { Dataset, Datasets, Session, type State } from "./Datasets";
-import { Descriptor, GONE } from "./Descriptor";
+import { Descriptor, type Editing, GONE } from "./Descriptor";
 import { Descriptors, openOf } from "./Descriptors";
-import { Edit, Edited, EditRefused, type Op } from "./Edits";
+import { Edit, Edited, EditRefused } from "./Edits";
 import { Fates, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
 import { Queue, type Queued } from "./Queue";
@@ -340,9 +340,8 @@ type Place =
       readonly at: "edit";
       readonly dataset: DatasetId;
       readonly name: ServerText;
-      readonly op: Op;
+      readonly editing: Editing;
       readonly shown: ShownDescriptor;
-      readonly field: ShownField;
       /** The descriptor's place. */
       readonly back: () => Place;
       readonly main: Store<ReadOutcome<ReadAnswer<"edits_preview">>>;
@@ -372,7 +371,15 @@ const toDescriptor = (dataset: DatasetId, name: ServerText, session: OpenSession
   back,
   main: loader(() => readDescriptor(session, listed)),
 });
-const toEdit = (dataset: DatasetId, name: ServerText, op: Op, shown: ShownDescriptor, field: ShownField, back: () => Place): Place => ({ at: "edit", dataset, name, op, shown, field, back, main: loader(() => readEdit(op, shown, field, null)) });
+const toEdit = (dataset: DatasetId, name: ServerText, editing: Editing, shown: ShownDescriptor, back: () => Place): Place => ({
+  at: "edit",
+  dataset,
+  name,
+  editing,
+  shown,
+  back,
+  main: loader(() => (editing[1] === null ? readWhole(shown) : readEdit(editing[0], shown, editing[1], null))),
+});
 const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing, shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
 
@@ -418,7 +425,7 @@ function anew(place: Place): Place {
     case "descriptor":
       return toDescriptor(place.dataset, place.name, place.session, place.listed, place.back);
     case "edit":
-      return toEdit(place.dataset, place.name, place.op, place.shown, place.field, place.back);
+      return toEdit(place.dataset, place.name, place.editing, place.shown, place.back);
     case "typed":
       return place;
     case "accept":
@@ -682,8 +689,8 @@ export function Curation(): ReactElement {
             show={(shown) => (
               <Descriptor
                 shown={shown}
-                onEdit={(op, field) => {
-                  go(toEdit(place.dataset, place.name, op, shown, field, () => anew(place)));
+                onEdit={(...editing) => {
+                  go(toEdit(place.dataset, place.name, editing, shown, () => anew(place)));
                 }}
                 onType={(typing) => {
                   go(toTyped(place.dataset, place.name, typing, shown, () => anew(place)));
@@ -718,7 +725,7 @@ export function Curation(): ReactElement {
               </button>
             </p>
             <Heading key={keyOf(main)} level={2} taken={taken}>
-              <Edited op={place.op} pointer={place.field.pointer} descriptor={place.shown.descriptor} dataset={place.name} />
+              <Edited op={place.editing[0]} pointer={place.editing[1]?.pointer ?? null} descriptor={place.shown.descriptor} dataset={place.name} />
             </Heading>
           </div>
           <Read

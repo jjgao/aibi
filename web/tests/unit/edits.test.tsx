@@ -1,13 +1,14 @@
 /**
- * A field of a draft confirmed or removed, on the page (D481; row R87c): where it is offered on a descriptor's fields, what
+ * A field of a draft confirmed or removed, on the page (D481; row R87c), and a whole relationship, coverage or endpoint
+ * confirmed (D486; row R87d; what it says and sends is `whole-edits.test.ts`'s): where it is offered on a descriptor's fields, what
  * the page says where it is not, what the place of an edit shows before its button, what it says of a preview the server
  * refused, or gave too late, and what becomes of the edit. What the confirmation holds is held to the answer by
  * `edit-writes.test.ts`; what is said besides, to the server by `server/tests/core/catalog/test_edit_words.py`,
  * `test_disclosure_words.py` and `test_removable_fields.py`; that all of it is rendered, by `sure.test.tsx`; the way there and
  * back, by `curation-flow.test.tsx`.
  *
- * Mutants: an edit offered without the hold, at another draft, beside a reading of before a write, or of a kind that has none
- * here; a removal of a field that something reads; a button that hands on another field or the other edit; a part of the
+ * Mutants: an edit offered without the hold, at another draft, beside a reading of before a write, or of a field by
+ * itself that is confirmed with its whole descriptor; a removal of a field that something reads; a button that hands on another field or the other edit; a part of the
  * confirmation left out, or what is hidden told after the rest; an edit prepared again after it was sent; a second press sent;
  * a refusal said to be a lack of a place, or the reverse; a preview asked for again by the page itself; the way at the command
  * line left out, or named where reading again helps; Cancel that sends, or goes elsewhere.
@@ -24,7 +25,7 @@ import { Curation } from "../../src/operator/Curation";
 import { Descriptor, OFFERS } from "../../src/operator/Descriptor";
 import { Edit, NO_EDIT, REFUSED } from "../../src/operator/Edits";
 import { AGAIN, Fates, TOLD } from "../../src/operator/Fate";
-import { ACTIONS, SAID } from "../../src/operator/Sure";
+import { ACTIONS, CONFIRM_WHOLE, SAID } from "../../src/operator/Sure";
 import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
 import { bare, HANDLE, holding as holds, press, refusal, reply, said, type Server, server, settle } from "./operator-support";
 import { render, type Rendered } from "./render";
@@ -70,15 +71,23 @@ describe("an edit on the fields of a descriptor", () => {
     await cases(before, [], OFFERS.behind, false);
     const now = await shownOf(await readState());
     await cases(now, ["Confirm /label…", "Confirm /label with evidence…", "Confirm /definition…", "Confirm /definition with evidence…", "Remove /definition…", "Confirm /fields/primary_key…", "Confirm /fields/primary_key with evidence…"], OFFERS.offered, true);
+    // What is confirmed whole (D486), its label and its definition by themselves too.
     for (const kind of ["relationship", "coverage", "endpoint"]) {
       given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind, fields: FIELDS })));
-      await cases(await shownOf(await readState()), [], OFFERS.other, true);
+      await cases(await shownOf(await readState()), ["Confirm all…", "Confirm /label…", "Confirm /label with evidence…", "Confirm /definition…", "Confirm /definition with evidence…", "Remove /definition…"], OFFERS.statement, true);
     }
     // The session at another draft than the page's hold, as after a change in another window.
     given.state = () => reply(200, stateJson({ session: { ...SESSION, draft: digest("7") } }));
     given.descriptors = () => reply(200, JSON.stringify({ ...descriptorsOf(), draft: digest("7") }));
-    given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, draft: digest("7"), fields: FIELDS })));
-    await cases(await shownOf(await readState()), [], OFFERS["not-held"], false);
+    for (const kind of ["table", "relationship", "coverage", "endpoint"]) {
+      given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind, draft: digest("7"), fields: FIELDS })));
+      await cases(await shownOf(await readState()), [], OFFERS["not-held"], false);
+    }
+    // And once nothing is known of a write since: the page holds nothing, and what it shows is of before that write.
+    const last = await shownOf(await readState());
+    given.takeOver = () => reply(500, "{}");
+    await takeOver();
+    await cases(last, [], OFFERS.behind, false);
     page.end();
   });
 
@@ -89,7 +98,7 @@ describe("an edit on the fields of a descriptor", () => {
     await takeOver();
     const shown = await shownOf(await readState());
     const asked: unknown[] = [];
-    const made = await render(<Descriptor onType={() => undefined} shown={shown} onEdit={(op, field) => asked.push([op, shown.fields.indexOf(field)])} />);
+    const made = await render(<Descriptor onType={() => undefined} shown={shown} onEdit={(...[op, field]) => void asked.push([op, field === null ? null : shown.fields.indexOf(field)])} />);
     const sent = page.sent.length;
     for (const words of ["Remove /definition…", "Confirm /definition…", "Confirm /label…", "Confirm /fields/primary_key…"]) {
       await pressed(made, words);
@@ -104,9 +113,9 @@ describe("an edit on the fields of a descriptor", () => {
     const read = (name: string): Readonly<Record<string, unknown>> => JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures", name), "utf8")) as Readonly<Record<string, unknown>>;
     const { searched, ...removable } = read("removable-fields.json");
     expect(removable).toEqual(REMOVABLE);
-    expect(searched).toHaveLength(5);
-    const { offered, ...words } = read("edit-words.json");
-    expect(OFFERS.offered).toBe(offered);
+    expect(Object.keys(searched as object)).toEqual(Object.keys(REMOVABLE));
+    const { offered, statement, ...words } = read("edit-words.json");
+    expect([OFFERS.offered, OFFERS.statement]).toEqual([offered, statement]);
     expect(Object.fromEntries(Object.keys(words).map((word) => [word, SAID[word as keyof typeof SAID]]))).toEqual(words);
   });
 });
@@ -230,6 +239,64 @@ describe("the place of an edit", () => {
     page.end();
   });
 
+  it("R87d: all of a coverage is confirmed by one press: the place shows every column it names, each field before and after, whose statement is replaced, and where its tables are said, before the button; and is told at the top", async () => {
+    expect.hasAssertions();
+    const page = server();
+    const given = answers(page);
+    const ID = "cov:harvests.tree_id";
+    const proposed = curated({ status: "proposed", by: "importer:aibi", evidence: undefined, inferred: { value: 1 } });
+    const stated = curated({ by: "operator:Bo", evidence: "Bo saw it.", inferred: { value: 1 } });
+    const scope = { relationship: "rel:trees.site_id", filter: { "harvests.grade": ["A"] } };
+    const sides = (entry: object, value: unknown): object => ({ before: { value, entry }, after: { value, entry: curated({ evidence: undefined, inferred: { value: 1 } }) } });
+    const body = {
+      changes: [
+        change({ descriptor: ID, kind: "coverage", pointer: "/fields/relationship", happened: "curation", ...sides(stated, scope.relationship) }),
+        change({ descriptor: ID, kind: "coverage", pointer: "/fields/record_filter", happened: "curation", ...sides(proposed, scope.filter) }),
+      ],
+    };
+    const fields = [{ pointer: "/label", held: { value: "Harvests", entry: proposed } }, { pointer: "/fields/relationship", held: { value: scope.relationship, entry: stated } }, { pointer: "/fields/record_filter", held: { value: scope.filter, entry: proposed } }];
+    given.descriptors = () => reply(200, JSON.stringify({ dataset: "orchard", session: SESSION.session, draft: SESSION.draft, total: 1, descriptors: [{ descriptor: ID, kind: "coverage", label: "Harvests" }] }));
+    given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, kind: "coverage", fields })));
+    given.edits = () => reply(200, JSON.stringify(editPreviewOf({ edits: [{ op: "confirm", descriptor: ID }], ...body })));
+    given.change = () => reply(200, editedJson());
+    await takeOver();
+    const shown = await render(<Curation />);
+    await settle();
+    for (const words of ["Open orchard", "What the draft holds", `Open ${ID}`, "Confirm all…"]) {
+      await pressed(shown, words);
+    }
+    // Written by hand from D486, never from the tables the page reads.
+    inOrder(said(shown.container), [
+      `Confirm all of ${ID} in the draft of the dataset orchard`,
+      `Confirm all of ${ID} in the draft of the dataset orchard?`,
+      "What is edited",
+      `Descriptor: ${ID}`,
+      "the whole descriptor",
+      "each value it has stays, and is recorded as stated by whoever confirms it",
+      'In the draft now: "rel:trees.site_id"',
+      "In the draft now, set by: operator:Bo",
+      "Afterwards, set by: operator:Ada",
+      "harvests.grade",
+      "Somebody stated these fields already. Their name is replaced by the one below:",
+      "/fields/relationship",
+      "The evidence that these fields have now is not kept:",
+      "/fields/relationship",
+      "Analyses may no longer say that they rest on something unconfirmed, since this descriptor then counts as settled by these fields more:",
+      "/label",
+      "/fields/record_filter",
+      "Which tables and columns it joins is said by its relationship, which is named above, and not here. Read that one first: it is in the list of what the draft holds.",
+      "A re-import does not replace or end what is confirmed here, whatever its source gives, without asking first, and nothing is published until that is answered.",
+      "It is recorded as made by: Ada",
+      "Confirm the whole descriptor in the draft",
+    ]);
+    await pressed(shown, CONFIRM_WHOLE);
+    const fate = shown.container.querySelector(".fate");
+    expect([fate?.querySelector("[role='status']")?.textContent, bare(fate?.querySelector("h2")?.textContent ?? "")]).toEqual([TOLD.confirm.done, bare(`Confirmation of all of ${ID} of the dataset orchard`)]);
+    expect([...shown.container.querySelectorAll("button")].map((button) => button.textContent)).not.toContain(CONFIRM_WHOLE);
+    expect(holds(shown.container, HANDLE)).toBe(0);
+    page.end();
+  });
+
   it("R87c: a removal says that it is one, what it takes out first, and what is lost with it", async () => {
     expect.hasAssertions();
     const page = server();
@@ -344,6 +411,9 @@ describe("the place of an edit", () => {
     given.takeOver = () => reply(500, "{}");
     await takeOver();
     await none(other, NO_EDIT["not-held"]);
+    // No answer that this page read: of one field or of all of a descriptor, so the words fit either.
+    await none({ ...other }, NO_EDIT.node);
+    expect(NO_EDIT.node).toContain("Go back to the descriptor, and ask for it again there.");
     page.end();
   });
 

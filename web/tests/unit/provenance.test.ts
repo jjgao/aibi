@@ -772,6 +772,28 @@ describe("a descriptor and a field go back from the nodes that name them alone (
     expect([root === again, every.length > 50]).toEqual([false, true]);
   });
 
+  it("previewWhole takes a descriptor of the draft held, and no other node: what it sends names no field (D486)", async () => {
+    const { client } = await unlocked();
+    await holdOn(client, "d");
+    const answers = await read(client);
+    overrides["POST /operator/datasets/d/session/preview"] = () => json(500, {});
+    const taken: string[] = [];
+    for (const [name, { root, raw }] of Object.entries(answers)) {
+      for (const { path, node } of walk(root, raw)) {
+        const before = sent.length;
+        if ((await client.previewWhole(node)).kind === "invalid") {
+          expect(sent.length, `${name} ${path}`).toBe(before);
+          continue;
+        }
+        expect(JSON.parse(sent.at(-1)?.body ?? "{}")).toEqual({ draft: SESSION_DRAFT, edits: [{ op: "confirm", descriptor: "t" }] });
+        taken.push(`${name} ${path}`);
+      }
+    }
+    expect(taken).toEqual(["shown "]);
+    client.forget();
+    expect((await client.previewWhole(answers["shown"]?.root ?? null)).kind).not.toBe("answer");
+  });
+
   it("a pointer is taken in its form alone, and only of an own member of a decoded field", async () => {
     const { client } = await unlocked();
     await holdOn(client, "d");

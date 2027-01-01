@@ -117,6 +117,7 @@ export const PINNED: Readonly<Record<string, string>> = {
   preview: "(proposal: JsonOut) => Promise<Outcome>",
   acceptProposal: "(preview: JsonOut) => Promise<WriteOutcome>",
   previewEdit: "(op: \"confirm\" | \"remove\", shown: JsonOut, field: JsonOut, evidence: null | string) => Promise<Outcome>",
+  previewWhole: "(shown: JsonOut) => Promise<Outcome>",
   previewText: "(pointer: \"/definition\" | \"/label\", shown: JsonOut, text: string, evidence: null | string) => Promise<Outcome>",
   change: "(preview: JsonOut) => Promise<WriteOutcome>",
   importUploaded: "(uploaded: JsonOut) => Promise<ImportOutcome>",
@@ -220,13 +221,13 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(30);
+    expect(members).toBe(31);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
-    // The operator screens' seam's (D462, D465, D467, D480, D481, D483): its ten reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of and which are offered, and the door to their closed words; and the
+    // The operator screens' seam's (D462, D465, D467, D480, D481, D483, D486): its eleven reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of, which are offered and which descriptors are confirmed whole, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readText", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(83);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readWhole", "readText", "isStatement", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(86);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",
       "createCurator(#0)",
@@ -239,6 +240,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "fates.subscribe(#0)",
       "fieldOf(#0)",
       "heldAt(#0)",
+      "isStatement(#0)",
       "operator.acceptProposal(#0)",
       "operator.behind(#0)",
       "operator.change(#0)",
@@ -256,6 +258,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.previewEdit(#1)",
       "operator.previewEdit(#2)",
       "operator.previewText(#1)",
+      "operator.previewWhole(#0)",
       "operator.publish(#0)",
       "operator.queueAt(#0)",
       "operator.refuses(#0)",
@@ -285,6 +288,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "readQueue(#0)",
       "readQueueAt(#0)",
       "readText(#1)",
+      "readWhole(#0)",
       "sendPrepared(#0)",
       "wordOf(#0)",
     ]);

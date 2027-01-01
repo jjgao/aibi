@@ -1,17 +1,18 @@
 """The fields whose removal the operator's page offers (D481): those that no count, result, build,
 statistic or disclosure rule reads. ``web/tests/fixtures/removable-fields.json`` lists them by kind,
-and ``searched`` those that the catalogue's search finds a dataset by; the web package's
-``edits.test.tsx`` holds the page's own lists to that file, and this module holds the file to the
-server:
+and ``searched`` those, by kind too, that the catalogue's search finds a dataset by; the web
+package's ``edits.test.tsx`` holds the page's own lists to that file, and this module holds the file
+to the server:
 
-- every field of a dataset, a table and a column stands in the list or in ``KEPT``, with what reads
+- every field of every kind of descriptor stands in the list or in ``KEPT``, with what reads
   it, so that a field added to a model fails here until somebody has decided;
 - each listed one is removed from a draft that holds them all, and nothing but words changes: the
   tables, the statistics and the report are the same blobs, nothing of disclosure moves, and every
   count, result, readback, applicability and refusal of ``ASKED`` is the same, but for the release's
   own digest and what is named by it;
 - two fields of ``KEPT``, removed so, are told by the same comparison, so that it can tell;
-- the search finds the dataset by a listed field's own text exactly where ``searched`` says so."""
+- the search finds the dataset by a listed field's own text, and by a label, exactly where
+  ``searched`` says so."""
 
 import json
 import re
@@ -23,7 +24,15 @@ import pytest
 from tests.core.catalog.test_cohorts import answer, catalog_of
 from tests.core.catalog.world import ADA, World
 
-from aibi.core.schema.descriptors import ColumnFields, DatasetFields, DescModel, TableFields
+from aibi.core.schema.descriptors import (
+    ColumnFields,
+    CoverageFields,
+    DatasetFields,
+    DescModel,
+    EndpointFields,
+    RelationshipFields,
+    TableFields,
+)
 from aibi.core.schema.operator import EditsPreview, EditsPreviewRequest
 from aibi.core.store.changes import edits_preview
 
@@ -33,15 +42,19 @@ Json = dict[str, Any]
 FIXTURE = (
     Path(__file__).resolve().parents[4] / "web" / "tests" / "fixtures" / "removable-fields.json"
 )
-LISTED: dict[str, list[str]] = json.loads(FIXTURE.read_text(encoding="utf-8"))
+LISTED: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
+SEARCHED: dict[str, list[str]] = LISTED["searched"]
 SAID: dict[str, str] = json.loads(FIXTURE.with_name("edit-words.json").read_text(encoding="utf-8"))
-KINDS = ("dataset", "table", "column")
+KINDS = ("dataset", "table", "column", "relationship", "coverage", "endpoint")
 REMOVABLE = [(kind, pointer) for kind in KINDS for pointer in LISTED[kind]]
 
 MODELS: Mapping[str, type[DescModel]] = {
     "dataset": DatasetFields,
     "table": TableFields,
     "column": ColumnFields,
+    "relationship": RelationshipFields,
+    "coverage": CoverageFields,
+    "endpoint": EndpointFields,
 }
 KEPT: Mapping[str, Mapping[str, str]] = {
     "dataset": {
@@ -76,10 +89,71 @@ KEPT: Mapping[str, Mapping[str, str]] = {
         "/fields/absent": "which cells are absent",
         "/fields/assumed": "what a missing code is read as",
     },
+    "relationship": {
+        "/label": "every descriptor has one",
+        "/fields/child_table": "what is joined",
+        "/fields/child_columns": "what is joined",
+        "/fields/parent_table": "what is joined",
+        "/fields/parent_columns": "what is joined",
+        "/fields/cardinality": "how many rows a unit can have",
+        "/fields/role": "which of two relationships a path takes",
+    },
+    "coverage": {
+        "/label": "every descriptor has one",
+        "/fields/relationship": "whose rows are complete",
+        "/fields/parents": "of whom they are",
+        "/fields/record_filter": "which of them are",
+        "/fields/parent_scope": "of whom they are",
+    },
+    "endpoint": {
+        "/label": "every descriptor has one",
+        "/fields/table": "what a time to an event is read from",
+        "/fields/time_column": "what a time to an event is read from",
+        "/fields/status_column": "what a time to an event is read from",
+        "/fields/event_coding": "which rows have the event",
+        "/fields/time_origin": "what times are counted from",
+        "/fields/entry": "from when a unit is at risk",
+        "/fields/maps_to": "what a concept finds",
+    },
 }
 """The fields that the page doesn't offer to remove, each with what reads it."""
 
-TARGET = {"dataset": "dataset", "table": "trees", "column": "trees.variety"}
+TARGET = {
+    "dataset": "dataset",
+    "table": "trees",
+    "column": "trees.variety",
+    "relationship": "rel:harvests.tree_id",
+    "coverage": "cov:harvests.tree_id",
+    "endpoint": "ep:felled",
+}
+COVERAGE: Json = {
+    "kind": "coverage",
+    "id": "cov:harvests.tree_id",
+    "label": "Harvests are all there",
+    "fields": {"relationship": "rel:harvests.tree_id", "parents": "all"},
+}
+DAYS: Json = {
+    "kind": "column",
+    "id": "trees.days",
+    "label": "Days",
+    "fields": {
+        "datatype": "time_offset",
+        "units": "d",
+        "derived": {"op": "arith", "operator": "*", "args": ["height_m", 100]},
+    },
+}
+ENDPOINT: Json = {
+    "kind": "endpoint",
+    "id": "ep:felled",
+    "label": "Felled",
+    "fields": {
+        "table": "trees",
+        "time_column": "days",
+        "status_column": "variety",
+        "event_coding": {"event": ["pear"], "censored": ["apple", "plum"]},
+        "entry": "at_origin",
+    },
+}
 WORDS: Mapping[tuple[str, str], Any] = {
     ("dataset", "/definition"): "Datasetdefinition of the orchard",
     ("dataset", "/fields/name"): "Namedorchard",
@@ -94,6 +168,9 @@ WORDS: Mapping[tuple[str, str], Any] = {
     ("column", "/fields/concepts"): [
         {"system": "NCIT", "code": "C1", "label": "Conceptoftrees", "relation": "exact"}
     ],
+    ("relationship", "/definition"): "Relationshipdefinition of the harvests",
+    ("coverage", "/definition"): "Coveragedefinition of the harvests",
+    ("endpoint", "/definition"): "Endpointdefinition of the felling",
 }
 """Each listed field's value in the draft: a text that nothing else holds."""
 
@@ -126,6 +203,11 @@ DOCUMENT: Json = {
             "analysis": "summary.members",
             "cohorts": ["pears"],
         },
+        {
+            "analysis": "survival.km",
+            "cohorts": ["pears", "apples"],
+            "params": {"endpoint": "ep:felled"},
+        },
     ],
 }
 REFUSED: Json = {**DOCUMENT, "unit": "varieties"}
@@ -136,7 +218,7 @@ ASKED: tuple[tuple[str, Json], ...] = (
     ("list_analyses", {"dataset": "orchard", "release": "draft", "unit": "trees"}),
     ("count_cohort", {"document": REFUSED}),
 )
-"""What is asked of the draft: counts, readbacks, results of three kinds, what applies to a unit
+"""What is asked of the draft: counts, readbacks, results of four kinds, what applies to a unit
 and a refusal."""
 
 NAMES = re.compile(r"[0-9a-f]{64}|iss:[0-9A-Z]+")
@@ -176,6 +258,9 @@ def full(world: World, orchard: Orchard) -> World:
     world.publish("orchard", orchard())
     world.curate(
         "orchard",
+        {"op": "put", "descriptor": COVERAGE},
+        {"op": "put", "descriptor": DAYS},
+        {"op": "put", "descriptor": ENDPOINT},
         *(_set(TARGET[kind], pointer, value) for (kind, pointer), value in WORDS.items()),
         _set("trees.height_m", "/fields/units", "m"),
     )
@@ -202,13 +287,20 @@ def test_every_field_is_listed_or_says_what_reads_it(kind: str) -> None:
     fields = {f"/fields/{name}" for name in MODELS[kind].model_fields}
     assert not set(LISTED[kind]) & set(KEPT[kind])
     assert set(LISTED[kind]) | set(KEPT[kind]) == fields | {"/label", "/definition"}
-    assert set(LISTED["searched"]) <= {pointer for _, pointer in REMOVABLE}
+    assert set(SEARCHED) == set(KINDS)
+    assert set(SEARCHED[kind]) <= {*LISTED[kind], "/label"}
 
 
 def test_the_page_says_no_more_of_a_removal_than_is_tested_here() -> None:
     assert SAID["offered"] == (
         "A field can be confirmed as it stands, or removed, by the button beside it. A removal is "
         "offered only where no count, no result and no build reads the field."
+    )
+    assert SAID["statement"] == (
+        "All of it is confirmed at once, as it stands, by the button below, since its fields say "
+        "one thing together. Its label and its definition can be confirmed by themselves too, or "
+        "the definition removed, by the button beside each. A removal is offered only where no "
+        "count, no result and no build reads the field."
     )
 
 
@@ -226,7 +318,7 @@ def test_removing_a_listed_field_changes_no_count_result_build_or_statistic(
     moved = preview.disclosure
     assert moved.min_cell_count.before == moved.min_cell_count.after
     assert moved.allow_row_ids.before == moved.allow_row_ids.after
-    for pair in (moved.withheld, moved.identifiers, moved.memberships):
+    for pair in (moved.withheld, moved.identifiers, moved.memberships, moved.read_out):
         assert (pair.on, pair.off) == ([], [])
     assert moved.counting == []
     assert same
@@ -238,6 +330,8 @@ def test_removing_a_listed_field_changes_no_count_result_build_or_statistic(
     [
         {"op": "remove", "descriptor": "trees.height_m", "pointer": "/fields/units"},
         {"op": "remove", "descriptor": "trees.height_m", "pointer": "/fields/missing_codes"},
+        {"op": "remove", "descriptor": "cov:harvests.tree_id", "pointer": "/fields/parents"},
+        {"op": "remove", "descriptor": "ep:felled", "pointer": "/fields/entry"},
     ],
     ids=lambda edit: str(edit["pointer"]),
 )
@@ -257,7 +351,10 @@ def test_the_search_finds_a_dataset_by_the_listed_fields_that_the_page_says_it_d
     for (kind, pointer), value in WORDS.items():
         [text] = [value] if isinstance(value, str) else value
         text = text["label"] if isinstance(text, dict) else text
-        searched = pointer in LISTED["searched"]
+        searched = pointer in SEARCHED[kind]
         assert finds(text) is searched, (kind, pointer)
         full.curate("orchard", {"op": "remove", "descriptor": TARGET[kind], "pointer": pointer})
         assert not finds(text), (kind, pointer)
+    for kind, target in TARGET.items():
+        full.curate("orchard", _set(target, "/label", f"Labelof{kind}"))
+        assert finds(f"Labelof{kind}") is ("/label" in SEARCHED[kind]), kind

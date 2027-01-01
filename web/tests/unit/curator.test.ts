@@ -1395,7 +1395,7 @@ describe("an opening is held from its own answer alone, and nothing of that answ
 });
 
 describe("the client object's members are pinned, and no member's result holds a secret (m7)", () => {
-  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "previewText", "publish", "queue", "queueAt", "recordedAs", "refuses", "refusesText", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
+  const MEMBERS = ["acceptProposal", "change", "datasets", "dataset", "behind", "changes", "descriptor", "descriptors", "discard", "forget", "held", "importUploaded", "install", "open", "preview", "previewEdit", "previewText", "previewWhole", "publish", "queue", "queueAt", "recordedAs", "refuses", "refusesText", "rejectProposal", "subscribe", "takeOver", "unlock", "upload", "view", "withdraw"].sort();
 
   it("has exactly these own members, plain methods, on a plain object", () => {
     const { client } = rig();

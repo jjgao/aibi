@@ -419,6 +419,7 @@ describe("the operator screens", () => {
     let reads = 0;
     let throws = 0;
     let spoil = false;
+    let statement = false;
     const outcome = (body: string) => () => {
       let taken = false;
       return Promise.resolve({
@@ -443,7 +444,7 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: reader("descriptor", DESCRIPTOR), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
     const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
@@ -491,12 +492,18 @@ describe("the operator screens", () => {
     await again();
     await press(page.container, "Back to the descriptor");
     await press(page.container, "Leave, and drop what I typed");
+    // The same descriptor as a coverage, which is confirmed whole (D486).
+    statement = true;
+    await press(page.container, "Read again");
+    await press(page.container, "Confirm all…");
+    await again();
+    await press(page.container, "Back to the descriptor");
     await press(page.container, "Back to what the draft holds");
     await press(page.container, "This dataset");
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "queue", "queueAt"]);
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "previewWhole", "queue", "queueAt"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.

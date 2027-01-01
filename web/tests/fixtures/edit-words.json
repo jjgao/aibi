@@ -24,5 +24,15 @@
   "evidence-seen": "Readers see this evidence too, unless a smallest count applies to what they are served: then it is left out for them, and operators still see it.",
   "import-typed": "A re-import keeps this text as long as its source gives here what the last import gave. If it gives another value, that may replace this text; if it gives none, this text may be removed. Your name and any evidence then go too, and what the re-import makes is published at once.",
   "search-reads": "Once the draft is published, the catalogue's search reads this text in place of the one before.",
-  "offered": "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field."
+  "confirms-whole": "each value it has stays, and is recorded as stated by whoever confirms it",
+  "names-replaced": "Somebody stated these fields already. Their name is replaced by the one below:",
+  "evidence-all-dropped": "The evidence that these fields have now is not kept:",
+  "settles-all": "Analyses may no longer say that they rest on something unconfirmed, since this descriptor then counts as settled by these fields more:",
+  "joins-elsewhere": "Which tables and columns it joins is said by its relationship, which is named above, and not here. Read that one first: it is in the list of what the draft holds.",
+  "import-asks": "A re-import does not replace or end what is confirmed here, whatever its source gives, without asking first, and nothing is published until that is answered. Only a label, a definition and a time_origin can be replaced without asking, by another one that its source gives.",
+  "import-fills": "A field of it that has no value now can come to have one that the source of a re-import gives, confirmed by nobody, without asking.",
+  "import-stays": "A re-import does not replace this value, whatever its source gives.",
+  "import-goes": "A re-import whose source no longer gives this relationship, coverage or endpoint can take it out without asking first, and its label and its definition with it.",
+  "offered": "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field.",
+  "statement": "All of it is confirmed at once, as it stands, by the button below, since its fields say one thing together. Its label and its definition can be confirmed by themselves too, or the definition removed, by the button beside each. A removal is offered only where no count, no result and no build reads the field."
 }
