@@ -297,6 +297,8 @@ PUBLISHED_SKIPPED_BYTES = 2**19
 gives them (D470)."""
 MAX_GIVEN_UP = MAX_QUEUE_ITEMS
 """Tables that one re-import names as given up (D472), and ids whose settings are (D476)."""
+MAX_NAMED_BY = 100
+"""Descriptors listed as what names one of a draft's: whether there are more is said (D487)."""
 MAX_SAME_IDS = MAX_QUEUE_ITEMS
 """Ids that one re-import says are of the same table or column still (D476)."""
 MAX_REPLACED_IMPORTERS = 100
@@ -562,6 +564,7 @@ __all__ = [
     "MAX_LISTED",
     "MAX_MEMBERS",
     "MAX_NAME",
+    "MAX_NAMED_BY",
     "MAX_OPEN_PROPOSALS",
     "MAX_PACKS",
     "MAX_PACK_ANALYSES",

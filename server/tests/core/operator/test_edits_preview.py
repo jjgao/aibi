@@ -178,7 +178,9 @@ def test_the_list_and_each_descriptor_are_the_store_s(server: Server, opened: Js
     for name in names:
         one = server.get(f"{LIST}/{name}", params=params)
         assert one.status_code == 200, one.text
-        assert set(one.json()) == set(DraftDescriptorShown.model_fields)
+        # What names it is said of one that an edit removes: no table or source's column (D487).
+        unsaid = set[str]() if name.startswith("rel:") else {"named_by"}
+        assert set(one.json()) == set(DraftDescriptorShown.model_fields) - unsaid
         assert one.json()["descriptor"] == name
 
 

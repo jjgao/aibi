@@ -62,7 +62,7 @@ async function shownWith(fields: readonly Json[], kind: Kind): Promise<Shown> {
 async function whole(fields: readonly Json[], kind: Kind, body: Json = {}): Promise<ReturnType<typeof prepareEdit>> {
   const shown = await shownWith(fields, kind);
   given.edits = () => reply(200, JSON.stringify(editPreviewOf({ edits: [WHOLE], ...body })));
-  const outcome = await readWhole(shown);
+  const outcome = await readWhole("confirm", shown);
   if (outcome.kind !== "ok") {
     throw new Error(outcome.kind);
   }
@@ -206,10 +206,10 @@ describe("what is asked and sent", () => {
     const shown = await shownWith(FIELDS, "relationship");
     for (const edit of [{ ...WHOLE, pointers: [] }, { ...WHOLE, pointers: ["/label"] }, { ...WHOLE, pointers: FIELDS.map(({ pointer }) => pointer) }, { ...WHOLE, descriptor: "rel:trees.site_id" }, { ...WHOLE, evidence: "Seen" }, { op: "remove", descriptor: ID, pointer: "" }, { op: "remove_descriptor", descriptor: ID }]) {
       given.edits = () => reply(200, JSON.stringify(editPreviewOf({ edits: [edit] })));
-      expect((await readWhole(shown)).kind, JSON.stringify(edit)).toBe("unknown");
+      expect((await readWhole("confirm", shown)).kind, JSON.stringify(edit)).toBe("unknown");
     }
     given.edits = () => reply(200, JSON.stringify(editPreviewOf({ edits: [WHOLE] })));
-    expect((await readWhole(shown)).kind).toBe("ok");
+    expect((await readWhole("confirm", shown)).kind).toBe("ok");
   });
 
   it("is offered with as many changes as one confirmation shows, and not with one more, or with one the server gives without its value", async () => {

@@ -31,7 +31,7 @@ from typing import Any, Literal, cast
 
 import pytest
 from pydantic import TypeAdapter
-from tests.core.catalog.test_edit_words import OF_STATEMENTS, WORDS
+from tests.core.catalog.test_edit_words import OF_REMOVALS, OF_STATEMENTS, WORDS
 from tests.core.catalog.test_removable_fields import LISTED
 from tests.core.catalog.world import ADA, World
 from tests.core.importers.asking import answering, ends, keeping, naming
@@ -594,7 +594,7 @@ def test_every_field_that_the_page_edits_is_here() -> None:
         for words in had.values()
         for word in words
     }
-    mine = WORDS.keys() - OF_STATEMENTS
+    mine = WORDS.keys() - OF_STATEMENTS - set(OF_REMOVALS)
     assert said == {word for word in mine if word.startswith("import-")}
     assert said - {"import-label"} == set(AFTER)
     assert set(AFTER) - set(STATED_OVER) == {"import-gives"}, "of a field that no import gave"

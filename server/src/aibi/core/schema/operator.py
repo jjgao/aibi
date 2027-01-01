@@ -93,6 +93,7 @@ from aibi.core.schema.limits import (
     MAX_CHANGE_EDITS,
     MAX_GIVEN_UP,
     MAX_NAME,
+    MAX_NAMED_BY,
     MAX_POINTER,
     MAX_REPLACED_IMPORTERS,
     MAX_SAME_IDS,
@@ -1066,6 +1067,16 @@ class DraftField(Output):
     tombstone: DraftTombstone | None = None
 
 
+class NamedBy(Output):
+    """What names a descriptor of a draft, so that the draft would not be one without it (D487)."""
+
+    descriptors: Annotated[list[DraftDescriptor], Field(max_length=MAX_NAMED_BY)]
+    """Each descriptor that ``check_release`` refuses once this one is gone, in the order of the
+    draft's list (``DraftDescriptors``): the first ``MAX_NAMED_BY``."""
+    more: bool
+    """Whether there are more."""
+
+
 class DraftDescriptorShown(Output):
     """One descriptor of an open session's draft, whole: every member, by pointer (D471). Its
     ``version`` is not among them: it follows from the rest (D243)."""
@@ -1075,6 +1086,10 @@ class DraftDescriptorShown(Output):
     draft: Sha256
     descriptor: DescriptorId
     kind: ReleaseKind
+    named_by: NamedBy | None = None
+    """What has to change before ``remove_descriptor`` can take it out: none where the list is
+    empty, unless the gate or a pack's validator refuses. Absent where no edit removes it: the
+    dataset, a table and a source's column."""
     fields: list[DraftField]
 
 
@@ -1200,6 +1215,7 @@ __all__ = [
     "LabelState",
     "LoggedIssuance",
     "MembershipsChange",
+    "NamedBy",
     "OpenRequest",
     "OpenSession",
     "PathSource",

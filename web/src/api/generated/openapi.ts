@@ -1646,6 +1646,7 @@ export interface components {
              * @enum {string}
              */
             readonly kind: "dataset" | "table" | "column" | "relationship" | "coverage" | "endpoint";
+            readonly named_by?: components["schemas"]["NamedBy"];
             /** Session */
             readonly session: ServerNumber;
         };
@@ -2279,6 +2280,16 @@ export interface components {
             readonly off: readonly string[];
             /** On */
             readonly on: readonly string[];
+        };
+        /**
+         * NamedBy
+         * @description What names a descriptor of a draft, so that the draft would not be one without it (D487).
+         */
+        readonly NamedBy: {
+            /** Descriptors */
+            readonly descriptors: readonly components["schemas"]["DraftDescriptor"][];
+            /** More */
+            readonly more: boolean;
         };
         /** NamedCount */
         readonly NamedCount: {

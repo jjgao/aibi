@@ -5,8 +5,13 @@
  * behind is refused and the draft is as it was; that an answer that is lost, and a lock, leave neither told as made, refused
  * or not sent; that the way the notice tells then shows what became of it; and that the queue, and what the draft changes,
  * lead to the descriptor as the draft holds it. And the same of a relationship and a coverage confirmed whole (D486), on a
- * dataset whose relationship the server inferred.
+ * dataset whose relationship the server inferred. And a relationship, a coverage and a derived column removed (D487), under a
+ * smallest count too, where what the page says may be shown is asked of the public tool before and after.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
@@ -553,6 +558,269 @@ test.describe("a relationship and a coverage (D486)", () => {
     }
     release();
     expect((await held(request, origin, REL))["/label"]?.entry?.by).toBe(`operator:${NAME}`);
+    watcher.clean();
+  });
+});
+
+test.describe("the removal of a whole descriptor (D487)", () => {
+  const REL = "rel:harvests.tree_id";
+  const COV = "cov:harvests.tree_id";
+  const TALL = "trees.tall";
+  const GONE = "The draft no longer holds the descriptor. What is published does not change before the session is published.";
+  const send = (page: Page): Locator => button(page, "Remove the whole descriptor from the draft");
+  const removal = (page: Page): Locator => fate(page, "Removal").last();
+  const paths = (dataset: string): string[] => ["", "/queue", "/session/preview", "/session/change", "/session/take-over"].map((end) => `/operator/datasets/${dataset}${end}`);
+  const LINKS = { child_columns: ["bed_id"], cardinality: "many-to-one" };
+
+  /** The ids that the draft of the open session holds. */
+  async function ids(request: APIRequestContext, origin: string, of: string): Promise<readonly string[]> {
+    const { session } = await sessionsOf(of).stateOf(request, origin);
+    const answer = await api(request, "GET", `${origin}/operator/datasets/${of}/session/descriptors?draft=${session?.draft ?? ""}`, { headers: headers() });
+    expect(answer.status()).toBe(200);
+    return ((await answer.json()) as { descriptors: { descriptor: string }[] }).descriptors.map(({ descriptor }) => descriptor);
+  }
+
+  /** A session of a dataset, opened and edited at the command line. */
+  async function opened(request: APIRequestContext, origin: string, of: string, edits: readonly object[]): Promise<void> {
+    await sessionsOf(of).ended(request, origin);
+    line.run(["session", "open", of]);
+    line.run(["session", "change", of, "-"], JSON.stringify({ edits }));
+  }
+
+  /** Taken over in the page, once more or for the first time: the notice of an earlier time stands there until this one has
+   * ended, and has no focus. */
+  async function taken(page: Page, of: string): Promise<void> {
+    await button(page, `Take over the session of the dataset ${of}…`).click();
+    await button(page, "Take over this session").click();
+    await expect(page.locator("h2:focus", { hasText: "Take-over of the session" })).toHaveCount(1);
+    const told = page.locator(".fate").last();
+    await expect(told.getByRole("status")).toContainText("This page took over the session.");
+    await told.getByRole("button", { name: "Read the dataset again" }).click();
+  }
+
+  /** The page with the session taken over, at a descriptor of its draft. */
+  async function begun(page: Page, origin: string, of: string, descriptor: string): Promise<void> {
+    await page.goto(`${origin}/curate`);
+    await unlock(page, curatorToken(), NAME);
+    await unlocked(page);
+    await button(page, `Open ${of}`).click();
+    await taken(page, of);
+    await button(page, "What the draft holds").click();
+    if (!descriptor.includes(":") && descriptor.includes(".")) {
+      await page.locator('section[aria-label="what the draft holds"]').locator('button[aria-expanded="false"]').filter({ hasText: descriptor.split(".")[0] ?? "" }).first().click();
+    }
+    await button(page, `Open ${descriptor}`).click();
+    await expect(shown(page).locator(".member").first()).toBeVisible();
+  }
+
+  const COVERAGE = { op: "put", descriptor: { kind: "coverage", id: COV, label: "Every harvest", fields: { relationship: REL, parents: "all" } } };
+  const DERIVED = { op: "put", descriptor: { kind: "column", id: TALL, label: "Tall", fields: { datatype: "category", derived: { op: "value_map", input: "variety", map: { pear: "yes" } } } } };
+
+  test.beforeEach(({ context, watcher }) => {
+    context.on("request", (sent) => {
+      if (sent.method() === "GET" && /^\/operator\/datasets\/\w+\/session\//u.test(new URL(sent.url()).pathname)) {
+        watcher.expect(sent.url(), "failed");
+      }
+    });
+  });
+
+  test.afterEach(async ({ request, origin }) => {
+    for (const of of ["orchard", "beds"]) {
+      await sessionsOf(of).ended(request, origin);
+    }
+  });
+
+  test("a relationship that a coverage names, by the keyboard: the coverage first, then the relationship, then a derived column; each confirmation shows every member with what it had, and the draft and its changes are without the three", async ({ page, context, origin, watcher, request }) => {
+    const consoled = consoleOf(page);
+    const recorded = record(context);
+    expectOperator(watcher, origin, [], paths("orchard"));
+    await opened(request, origin, "orchard", [COVERAGE, DERIVED]);
+    const at = `/operator/datasets/orchard/session`;
+    const draft = async (): Promise<string> => (await sessionsOf("orchard").stateOf(request, origin)).session?.draft ?? "";
+    const members = async (descriptor: string): Promise<readonly string[]> => {
+      const answer = await api(request, "GET", `${origin}${at}/descriptors/${descriptor}?draft=${await draft()}`, { headers: headers() });
+      return ((await answer.json()) as { fields: { pointer: string; held?: unknown }[] }).fields.filter(({ held }) => held !== undefined).map(({ pointer }) => pointer);
+    };
+    await begun(page, origin, "orchard", REL);
+    await expect(shown(page)).toContainText("It cannot be removed yet. These name it, and have to change first:");
+    expect(await shown(page).getByRole("button", { name: /^Remove this/u }).count()).toBe(0);
+    await shown(page).getByRole("button", { name: COV, exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: `Descriptor ${COV} in the draft of orchard` })).toBeFocused();
+    const done: string[] = [];
+    for (const [descriptor, words] of [[COV, "Remove this coverage…"], [REL, "Remove this relationship…"], [TALL, "Remove this derived column…"]] as const) {
+      if (descriptor !== COV) {
+        await button(page, "This dataset").click();
+        await button(page, "What the draft holds").click();
+        if (descriptor === TALL) {
+          await page.locator('section[aria-label="what the draft holds"]').locator('button[aria-expanded="false"]').filter({ hasText: "trees" }).first().click();
+        }
+        await button(page, `Open ${descriptor}`).click();
+      }
+      const had = await members(descriptor);
+      await button(page, words).press("Enter");
+      await expect(place(page).getByRole("heading", { level: 2 })).toBeFocused();
+      await expect(send(page)).toBeVisible();
+      const asked = confirmation(page);
+      for (const pointer of had) {
+        await expect(asked).toContainText(pointer);
+      }
+      await expect(asked).toContainText("Otherwise this page cannot write it anew. The command line can, from a file that says all of it.");
+      const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+      await page.setViewportSize({ width: 320, height: wide.height });
+      const end = (await send(page).boundingBox())?.y ?? 0;
+      for (const item of await asked.locator(".item").all()) {
+        const box = await item.boundingBox();
+        expect((box?.y ?? Infinity) + (box?.height ?? Infinity)).toBeLessThanOrEqual(end);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.setViewportSize(wide);
+      await send(page).press("Enter");
+      await expect(removal(page).getByRole("status")).toHaveText(GONE);
+      await expect(removal(page).getByRole("heading")).toBeFocused();
+      done.push(descriptor);
+      expect((await ids(request, origin, "orchard")).filter((id) => done.includes(id))).toEqual([]);
+      // On to what the draft changes, which lists what an import had given, whole; the other two came and went in the draft.
+      await button(page, "Read what the draft changes").press("Enter");
+      await expect(page.getByRole("heading", { level: 2, name: /^What the draft changes/u })).toBeFocused();
+      if (descriptor === REL) {
+        for (const pointer of had) {
+          await expect(page.locator("main")).toContainText(pointer);
+        }
+      }
+    }
+    const records = await recorded.all();
+    checkCredentials(records, origin, curatorToken());
+    const changes = records.filter((found) => found.url === `${origin}${at}/change`).map((found) => JSON.parse(found.body ?? "null") as Record<string, unknown>);
+    expect(changes.map((body) => body["edits"])).toEqual(done.map((descriptor) => [{ op: "remove_descriptor", descriptor }]));
+    await noSecrets(page, consoled, [curatorToken(), String(changes[0]?.["handle"])]);
+    watcher.clean();
+  });
+
+  test("under a smallest count, a column that is withheld before stands by name above the button, and the public tool answers for it after: of a relationship, where no table that the edit names has it, a coverage and a derived column", async ({ page, origin, watcher, request }) => {
+    expectOperator(watcher, origin, [], paths("beds"));
+    const put = (id: string, kind: string, fields: object): object => ({ op: "put", descriptor: { kind, id, label: id, fields } });
+    const category = (descriptor: string): object => ({ op: "set", descriptor, pointer: "/fields/datatype", value: "category" });
+    const keyed = [
+      { op: "set", descriptor: "dataset", pointer: "/fields/disclosure", value: { min_cell_count: 2 } },
+      category("picks.bed_id"),
+      category("beds.bed_id"),
+      category("plans.plan_id"),
+      { op: "set", descriptor: "picks", pointer: "/fields/primary_key", value: ["bed_id", "kind"] },
+      put("rel:picks.picked", "relationship", { ...LINKS, child_table: "picks", parent_table: "beds", parent_columns: ["bed_id"], role: "picked" }),
+    ];
+    const covering = (record_filter: object): object => put("cov:picks.picked", "coverage", { relationship: "rel:picks.picked", parents: "all", record_filter });
+    const planned = put("rel:beds.planned", "relationship", { ...LINKS, child_table: "beds", parent_table: "plans", parent_columns: ["plan_id"], role: "planned" });
+    const cases = [
+      ["rel:beds.planned", "picks.kind", "Remove this relationship…", [...keyed, covering({ kind: ["fig", "pear", "plum"] }), planned]],
+      ["cov:picks.picked", "picks.kind", "Remove this coverage…", [...keyed, covering({ bed_id: ["b1", "b2", "b3", "b4", "b5", "b6"] })]],
+      ["beds.wet", "beds.soil", "Remove this derived column…", [...keyed, put("beds.wet", "column", { datatype: "category", identifier: true, derived: { op: "value_map", input: "soil", map: { clay: "wet" } } })]],
+    ] as const;
+    for (const [descriptor, column, words, edits] of cases) {
+      await opened(request, origin, "beds", edits);
+      /** What the public tool says of the column, over the rows of its own table. */
+      const said = async (): Promise<string> => {
+        const document = { aibi: "1", dataset: "beds@draft", unit: column.split(".")[0], cohorts: { every: { all: [] } }, views: [{ analysis: "summary.distribution", cohorts: ["every"], params: { columns: [{ column }] } }] };
+        const answer = await request.post(`${origin}/api/tools/run_analysis`, { data: { document } });
+        const body = (await answer.json()) as { refusals?: { code: string; path: string }[] };
+        return body.refusals === undefined ? "answered" : body.refusals.map(({ code, path }) => `${code} ${path}`).join(", ");
+      };
+      expect(await said(), descriptor).toBe("WITHHELD_UNDER_K /views/0/params/columns/0/column");
+      await begun(page, origin, "beds", descriptor);
+      await button(page, words).click();
+      await expect(send(page)).toBeVisible();
+      const asked = (await confirmation(page).innerText()).replace(/\s+/gu, " ");
+      const sentence = "Under a smallest count, a distribution or a comparison withholds the values of these columns before, because they may tell records apart, and not after. They may be shown:";
+      const [, after = ""] = asked.split(sentence);
+      expect(after.trim().startsWith(`Column: ${column}`), `${descriptor}: ${asked.slice(0, 1_500)}`).toBe(true);
+      expect(asked.indexOf(sentence)).toBeLessThan(asked.indexOf("the whole descriptor"));
+      expect(await said(), descriptor).toBe("WITHHELD_UNDER_K /views/0/params/columns/0/column");
+      await send(page).click();
+      await expect(removal(page).getByRole("status")).toHaveText(GONE);
+      expect(await said(), descriptor).toBe("answered");
+      await button(page, "Forget the token").click();
+      await expect(status(page)).toHaveText(SHELL.forgotten);
+    }
+    watcher.clean();
+  });
+
+  test("a draft that moved on: it is refused and the draft is as it was; an answer that is lost: nothing is sent again, and the way the notice tells shows that it was made", async ({ page, origin, watcher, request }) => {
+    const change = "/operator/datasets/orchard/session/change";
+    expectOperator(watcher, origin, [[change, 409]], paths("orchard"));
+    await opened(request, origin, "orchard", [COVERAGE]);
+    await begun(page, origin, "orchard", COV);
+    await button(page, "Remove this coverage…").click();
+    await expect(send(page)).toBeVisible();
+    line.run(["session", "take-over", "orchard"]);
+    line.run(["session", "set", "orchard", COV, "/label", "--text", "Moved on"]);
+    const before = await sessionsOf("orchard").stateOf(request, origin);
+    await send(page).click();
+    await expect(removal(page).getByRole("status")).toHaveText("The server refused this removal, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.");
+    expect(await sessionsOf("orchard").stateOf(request, origin)).toEqual(before);
+
+    await removal(page).getByRole("button", { name: "Read the dataset again" }).click();
+    await taken(page, "orchard");
+    await button(page, "What the draft holds").click();
+    await button(page, `Open ${COV}`).click();
+    await button(page, "Remove this coverage…").click();
+    let times = 0;
+    await page.route(`${origin}${change}`, async (route) => {
+      times += 1;
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort("connectionreset");
+    });
+    await send(page).click();
+    await expect(removal(page).getByRole("status")).toContainText("Then read what its draft holds: the descriptor is not among it if this was made.");
+    await page.unroute(`${origin}${change}`);
+    expect(times).toBe(1);
+    await removal(page).getByRole("button", { name: "Read the dataset again" }).click();
+    await taken(page, "orchard");
+    await button(page, "What the draft holds").click();
+    await expect(button(page, `Open ${REL}`)).toBeVisible();
+    await expect(button(page, `Open ${COV}`)).toHaveCount(0);
+    watcher.clean();
+  });
+
+  test("a lock while it is out: the page keeps nothing of it, and the server has made it; the command line writes it anew", async ({ page, origin, watcher, request }) => {
+    expectOperator(watcher, origin, [], paths("orchard"));
+    await opened(request, origin, "orchard", [COVERAGE]);
+    await begun(page, origin, "orchard", COV);
+    await button(page, "Remove this coverage…").click();
+    const number = String((await sessionsOf("orchard").stateOf(request, origin)).session?.session);
+    await expect(place(page)).toContainText("To write a descriptor anew from a file, use the command line:");
+    await expect(place(page)).toContainText(number);
+    let reached = (): void => undefined;
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`${origin}/operator/datasets/orchard/session/change`, async (route) => {
+      const answer = await route.fetch();
+      reached();
+      await released;
+      try {
+        await route.fulfill({ response: answer });
+      } catch {
+        // the lock ended the request: the case under test
+      }
+    });
+    await send(page).click();
+    await arrived;
+    await button(page, "Forget the token").click();
+    await expect(status(page)).toHaveText(SHELL.forgotten);
+    await expect(page.getByText("A removal of a whole descriptor was being sent when this page locked. Nothing is known of it:")).toBeVisible();
+    const left = (await pageTexts(page)).texts.join("\n");
+    for (const text of ["orchard", COV, "Every harvest", NAME, CLI]) {
+      expect(left.split(text).length - 1, text).toBe(0);
+    }
+    release();
+    expect(await ids(request, origin, "orchard")).not.toContain(COV);
+    // The way that the page names, in its order.
+    line.run(["status"]);
+    line.run(["session", "take-over", "orchard"]);
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "aibi-e2e-put-")), "coverage.json");
+    writeFileSync(file, JSON.stringify(COVERAGE.descriptor));
+    line.run(["session", "put", "orchard", file]);
+    rmSync(path.dirname(file), { recursive: true });
+    expect(await ids(request, origin, "orchard")).toContain(COV);
     watcher.clean();
   });
 });

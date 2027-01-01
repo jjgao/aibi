@@ -568,11 +568,23 @@
   ],
   [
    422,
+   "CONFLICTING_MEMBERS"
+  ],
+  [
+   422,
+   "DUPLICATE_ENTRY"
+  ],
+  [
+   422,
    "INVALID_VALUE"
   ],
   [
    422,
    "LIMIT_EXCEEDED"
+  ],
+  [
+   422,
+   "MISSING_MEMBER"
   ],
   [
    422,

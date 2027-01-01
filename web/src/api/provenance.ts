@@ -113,9 +113,9 @@ export const UPLOAD_FEEDS = Object.freeze({
 export const UPLOAD_FORM = Object.freeze(/^[0-9a-f]{64}\.(?:csv|tsv|txt|xlsx|xlsm|ods|parquet|zip)$/u);
 
 /** The feeds of a descriptor's id (D480, D481): which of a draft's is asked for, from the element that names it, in the list
- * of what the draft holds, in a queue or among the draft's changes; which part of the list follows, from the part before;
- * and which one an edit is of, from what the draft holds of it. It is neither a digest nor a number, so
- * it has a table and a grammar of its own, held to the document (`request-half.test.ts`), as an upload's name has. */
+ * of what the draft holds, in a queue or among the draft's changes, or among those that name another
+ * (D487); which part of the list follows, from the part before; and which one an edit is of, from what the draft holds of it.
+ * It is neither a digest nor a number, so it has a table and a grammar of its own, held to the document (`request-half.test.ts`), as an upload's name has. */
 export const DESCRIPTOR_FEEDS = Object.freeze({
   "Edit.descriptor": Object.freeze({ operation: "session_descriptor", path: "", read: "descriptor" }),
   "path:descriptor": Object.freeze([
@@ -125,6 +125,7 @@ export const DESCRIPTOR_FEEDS = Object.freeze({
     Object.freeze({ operation: "queue", path: "proposals[]", read: "descriptor" }),
     Object.freeze({ operation: "session_changes", path: "changes[]", read: "descriptor" }),
     Object.freeze({ operation: "session_changes", path: "accepted[]", read: "descriptor" }),
+    Object.freeze({ operation: "session_descriptor", path: "named_by.descriptors[]", read: "descriptor" }),
   ] as const),
   "query:after": Object.freeze({ operation: "session_descriptors", path: "", read: "next" }),
 } as const satisfies Readonly<Record<string, Feeds>>);

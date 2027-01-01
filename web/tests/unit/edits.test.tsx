@@ -25,11 +25,12 @@ import { Curation } from "../../src/operator/Curation";
 import { Descriptor, OFFERS } from "../../src/operator/Descriptor";
 import { Edit, NO_EDIT, REFUSED } from "../../src/operator/Edits";
 import { AGAIN, Fates, TOLD } from "../../src/operator/Fate";
+import { WORDS as REMOVAL } from "../../src/operator/Removal";
 import { ACTIONS, CONFIRM_WHOLE, SAID } from "../../src/operator/Sure";
 import { CLI_WAYS, WORDS as WAYS } from "../../src/operator/Ways";
 import { bare, HANDLE, holding as holds, press, refusal, reply, said, type Server, server, settle } from "./operator-support";
 import { render, type Rendered } from "./render";
-import { answers, type Answers, change, curated, descriptorOf, digest, disclosureOf, editedJson, editJson, editPreviewOf, readPart, readShown, readState, readTheEdit, SESSION, type Shown, type State, stateJson, takeOver } from "./session-support";
+import { answers, type Answers, change, curated, descriptorOf, digest, disclosureOf, editedJson, editJson, editPreviewOf, readPart, readShown, readState, readTheEdit, readTheRemoval, SESSION, type Shown, type State, stateJson, takeOver } from "./session-support";
 import { walksEveryPlace } from "./time";
 
 walksEveryPlace();
@@ -61,7 +62,7 @@ describe("an edit on the fields of a descriptor", () => {
     const given = answers(page);
     given.descriptor = (id) => reply(200, JSON.stringify(descriptorOf({ descriptor: id, fields: FIELDS })));
     const cases = async (shown: Shown, wanted: readonly string[], words: string, way: boolean): Promise<void> => {
-      const made = await render(<Descriptor onType={() => undefined} shown={shown} onEdit={() => undefined} />);
+      const made = await render(<Descriptor onOpen={() => undefined} onType={() => undefined} shown={shown} onEdit={() => undefined} />);
       expect([names(made.container).filter((name) => /^(?:Confirm|Remove)/u.test(name)), offer(made.container), said(made.container).includes(WAY)]).toEqual([wanted.map(bare), [words], way]);
       made.unmount();
     };
@@ -98,7 +99,7 @@ describe("an edit on the fields of a descriptor", () => {
     await takeOver();
     const shown = await shownOf(await readState());
     const asked: unknown[] = [];
-    const made = await render(<Descriptor onType={() => undefined} shown={shown} onEdit={(...[op, field]) => void asked.push([op, field === null ? null : shown.fields.indexOf(field)])} />);
+    const made = await render(<Descriptor onOpen={() => undefined} onType={() => undefined} shown={shown} onEdit={(...[op, field]) => void asked.push([op, field === null ? null : shown.fields.indexOf(field)])} />);
     const sent = page.sent.length;
     for (const words of ["Remove /definition…", "Confirm /definition…", "Confirm /label…", "Confirm /fields/primary_key…"]) {
       await pressed(made, words);
@@ -289,7 +290,12 @@ describe("the place of an edit", () => {
       "It is recorded as made by: Ada",
       "Confirm the whole descriptor in the draft",
     ]);
+    // It says nothing of a removal and has no way of one, before it is sent and after (D487).
+    const ofRemoval = (): readonly boolean[] => [REMOVAL.sent, REMOVAL.changes, WAYS.put].map((words) => said(shown.container).includes(bare(words)));
+    expect(ofRemoval()).toEqual([false, false, false]);
     await pressed(shown, CONFIRM_WHOLE);
+    expect(ofRemoval()).toEqual([false, false, false]);
+    expect(said(shown.container)).toContain(bare(NO_EDIT.behind));
     const fate = shown.container.querySelector(".fate");
     expect([fate?.querySelector("[role='status']")?.textContent, bare(fate?.querySelector("h2")?.textContent ?? "")]).toEqual([TOLD.confirm.done, bare(`Confirmation of all of ${ID} of the dataset orchard`)]);
     expect([...shown.container.querySelectorAll("button")].map((button) => button.textContent)).not.toContain(CONFIRM_WHOLE);
@@ -428,13 +434,14 @@ describe("the place of an edit", () => {
       return outcome.value;
     };
     // By every edit that this page asks about, so that a new one is a row here or does not compile.
-    const edits: Readonly<Record<AskedEdit["op"], { readonly title: string; readonly answer: unknown; readonly ask: (shown: Shown) => ReturnType<typeof typed> }>> = {
+    const edits: Readonly<Record<AskedEdit["op"], { readonly title: string; readonly of?: string; readonly answer: unknown; readonly ask: (shown: Shown) => ReturnType<typeof typed> }>> = {
       confirm: { title: "Confirmation", answer: CONFIRMING, ask: (shown) => readTheEdit("confirm", shown, shown.fields[1]) },
       remove: { title: "Removal", answer: REMOVING, ask: (shown) => readTheEdit("remove", shown, shown.fields[1]) },
+      remove_descriptor: { title: "Removal", of: "all", answer: editPreviewOf({ edits: [{ op: "remove_descriptor", descriptor: "trees" }] }), ask: readTheRemoval },
       set: { title: "Change", answer: SETTING, ask: typed },
     };
     for (const op of Object.keys(edits) as AskedEdit["op"][]) {
-      const { title, answer: preview, ask } = edits[op];
+      const { title, of = "/definition", answer: preview, ask } = edits[op];
       const cases: readonly (readonly [string, () => Response | Promise<Response>, string, boolean])[] = [
         ["done", () => reply(200, editedJson()), TOLD[op].done, true],
         ["with a proposal", () => reply(200, editedJson({ accepted: [42] })), TOLD[op].unknown, false],
@@ -460,7 +467,7 @@ describe("the place of an edit", () => {
         await press(place.container, ACTIONS[op].send);
         const fate = [...top.container.querySelectorAll(".fate")].at(-1);
         expect(fate?.querySelector("[role='status']")?.textContent, name).toBe(words);
-        expect(bare(fate?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${title} of /definition of trees of the dataset orchard`));
+        expect(bare(fate?.querySelector("h2")?.textContent ?? ""), name).toBe(bare(`${title} of ${of} of trees of the dataset orchard`));
         const [button] = [...(fate?.querySelectorAll("button") ?? [])];
         expect(button?.textContent, name).toBe(AGAIN.dataset);
         act(() => {

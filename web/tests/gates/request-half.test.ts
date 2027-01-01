@@ -117,7 +117,7 @@ export const PINNED: Readonly<Record<string, string>> = {
   preview: "(proposal: JsonOut) => Promise<Outcome>",
   acceptProposal: "(preview: JsonOut) => Promise<WriteOutcome>",
   previewEdit: "(op: \"confirm\" | \"remove\", shown: JsonOut, field: JsonOut, evidence: null | string) => Promise<Outcome>",
-  previewWhole: "(shown: JsonOut) => Promise<Outcome>",
+  previewWhole: '(op: "confirm" | "remove_descriptor", shown: JsonOut) => Promise<Outcome>',
   previewText: "(pointer: \"/definition\" | \"/label\", shown: JsonOut, text: string, evidence: null | string) => Promise<Outcome>",
   change: "(preview: JsonOut) => Promise<WriteOutcome>",
   importUploaded: "(uploaded: JsonOut) => Promise<ImportOutcome>",
@@ -227,7 +227,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
     // The operator screens' seam's (D462, D465, D467, D480, D481, D483, D486): its eleven reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of, which are offered and which descriptors are confirmed whole, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
     expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readWhole", "readText", "isStatement", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(86);
+    expect(inputs).toBe(88);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",
       "createCurator(#0)",
@@ -258,7 +258,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.previewEdit(#1)",
       "operator.previewEdit(#2)",
       "operator.previewText(#1)",
-      "operator.previewWhole(#0)",
+      "operator.previewWhole(#1)",
       "operator.publish(#0)",
       "operator.queueAt(#0)",
       "operator.refuses(#0)",
@@ -288,7 +288,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "readQueue(#0)",
       "readQueueAt(#0)",
       "readText(#1)",
-      "readWhole(#0)",
+      "readWhole(#1)",
       "sendPrepared(#0)",
       "wordOf(#0)",
     ]);
@@ -1244,7 +1244,7 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
     expect(provenance.UPLOAD_FEEDS).toEqual({ "UploadSource.upload": { operation: "upload", path: "", read: "upload" } });
   });
 
-  it("a descriptor's id is fed by the answers that name one of a draft's, at the two parameters of its reads that take one and in an edit, and in the document's own form (D480, D481)", () => {
+  it("a descriptor's id is fed by the answers that name one of a draft's, at the two parameters of its reads that take one and in an edit, and in the document's own form (D480, D481, D487)", () => {
     interface Text {
       readonly pattern?: string;
       readonly maxLength?: number;
@@ -1260,6 +1260,7 @@ describe("(f) FEEDS is classes.json's from (m16), and TEXT_FEEDS digests.json's 
         { operation: "session_descriptors", path: "descriptors[]", read: "descriptor" },
         ...["fields", "undeclared", "proposals"].map((list) => ({ operation: "queue", path: `${list}[]`, read: "descriptor" })),
         ...["changes", "accepted"].map((list) => ({ operation: "session_changes", path: `${list}[]`, read: "descriptor" })),
+        { operation: "session_descriptor", path: "named_by.descriptors[]", read: "descriptor" },
       ],
       "query:after": { operation: "session_descriptors", path: "", read: "next" },
     });

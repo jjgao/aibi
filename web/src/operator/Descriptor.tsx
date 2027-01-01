@@ -12,13 +12,13 @@
  * each the descriptor and the field, and imports nothing that writes. The buttons (`EditButtons`) stand on a field only
  * where the descriptor was read since the last write ended, of the session and the draft that this page holds; the removal's
  * only on one that no count, result or build reads (`editsOf`). A relationship, a coverage and an endpoint are confirmed as one,
- * by one button above the fields (D486). Where they do not, `EditOffer` says once, above the fields,
+ * by one button above the fields (D486), and those and a derived column are removed as one (D487, `Removal.tsx`). Where they do not, `EditOffer` says once, above the fields,
  * what is to be done first.
  */
 import { Fragment, type ReactElement } from "react";
 
 import { isWhole, Num } from "../api";
-import { editsOf, isStatement, type ShownDescriptor, type ShownField, wordOf } from "../api/reads";
+import { editsOf, isStatement, type NamedDescriptor, type ShownDescriptor, type ShownField, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Side, TombstoneOf, WORDS as CHANGES } from "./Changes";
 import { WORDS as LIST } from "./Descriptors";
@@ -27,6 +27,7 @@ import type { Typing } from "./Typed";
 import { Behind, useBehind, useHeld } from "./Fate";
 import { Paged } from "./Paged";
 import { KINDS, WORDS as SHARED } from "./Proposals";
+import { Removable } from "./Removal";
 import { Way, Whole } from "./Ways";
 
 /** What is said beside the server's refusal of a descriptor that the draft does not hold: fixed. */
@@ -42,8 +43,8 @@ export const WORDS = {
 
 /** What is said above a descriptor's fields of what this page can do to them: fixed. */
 export const OFFERS = {
-  offered: "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field.",
-  statement: "All of it is confirmed at once, as it stands, by the button below, since its fields say one thing together. Its label and its definition can be confirmed by themselves too, or the definition removed, by the button beside each. A removal is offered only where no count, no result and no build reads the field.",
+  offered: "A field can be confirmed as it stands, or removed, by the button beside it. A removal of a field is offered only where no count, no result and no build reads the field.",
+  statement: "All of it is confirmed at once, as it stands, by the button below, since its fields say one thing together. Its label and its definition can be confirmed by themselves too, or the definition removed, by the button beside each. A removal of a field is offered only where no count, no result and no build reads the field.",
   behind: "To write, confirm or remove a field, read this again first: something was sent to this dataset since.",
   "not-held": "To write, confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
 } as const;
@@ -64,7 +65,7 @@ function useOffer(shown: ShownDescriptor): keyof typeof OFFERS {
 }
 
 /** What can be done to the fields of a descriptor, or what is to be done first; and the way for any other edit. */
-function EditOffer({ shown, onEdit, onType }: { readonly shown: ShownDescriptor } & Ways): ReactElement {
+function EditOffer({ shown, onEdit, onType, onOpen }: { readonly shown: ShownDescriptor } & Ways & Opens): ReactElement {
   const offer = useOffer(shown);
   const offered = offer === "offered" || offer === "statement";
   return (
@@ -100,18 +101,32 @@ function EditOffer({ shown, onEdit, onType }: { readonly shown: ShownDescriptor 
           ))}
         </p>
       ) : null}
+      {offered ? (
+        <Removable
+          shown={shown}
+          onRemove={() => {
+            onEdit("remove_descriptor", null);
+          }}
+          onOpen={onOpen}
+        />
+      ) : null}
       {offered ? <Way to="change" session={shown.session} /> : null}
     </>
   );
 }
 
-/** What is done to which field; a confirmation is of all of a descriptor where there is none (D486). */
-export type Editing = readonly [op: Op, field: ShownField] | readonly [op: "confirm", field: null];
+/** What is done to which field; of all of a descriptor where there is none (D486, D487). */
+export type Editing = readonly [op: Op, field: ShownField] | readonly [op: "confirm" | "remove_descriptor", field: null];
 
 /** Where the buttons lead: to an edit of a field, or to a form for what a person types (D483). */
 interface Ways {
   readonly onEdit: (...editing: Editing) => void;
   readonly onType: (typing: Typing) => void;
+}
+
+/** Where the descriptors that name this one lead (D487). */
+interface Opens {
+  readonly onOpen: (named: NamedDescriptor) => void;
 }
 
 /** A field's own buttons, those of them that are offered. */
@@ -175,7 +190,7 @@ function Member({ shown, value, onEdit, onType }: { readonly shown: ShownDescrip
 }
 
 /** The descriptor. */
-export function Descriptor({ shown, onEdit, onType }: { readonly shown: ShownDescriptor } & Ways): ReactElement {
+export function Descriptor({ shown, onEdit, onType, onOpen }: { readonly shown: ShownDescriptor } & Ways & Opens): ReactElement {
   const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
   const undeclared = kind === null ? null : UNDECLARED[kind];
   return (
@@ -201,7 +216,7 @@ export function Descriptor({ shown, onEdit, onType }: { readonly shown: ShownDes
         <p>{WORDS.every}</p>
         <Whole dataset={shown.dataset} descriptor={shown.descriptor} />
         {undeclared === null ? null : <p>{undeclared}</p>}
-        <EditOffer shown={shown} onEdit={onEdit} onType={onType} />
+        <EditOffer shown={shown} onEdit={onEdit} onType={onType} onOpen={onOpen} />
         {shown.fields.length === 0 ? <p className="state">{WORDS.none}</p> : <Paged members={shown.fields} step={100} what={<>fields</>} each={(value) => <Member shown={shown} value={value} onEdit={onEdit} onType={onType} />} />}
       </section>
     </>

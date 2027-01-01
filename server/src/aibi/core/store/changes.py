@@ -123,7 +123,12 @@ from aibi.core.engine.resolve import READ_OUT, bounded_steps, naming_everywhere
 from aibi.core.schema.curation import Accept, DraftEdit, Edit, ReleaseKind
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.jsonio import canonical, escape_token
-from aibi.core.schema.limits import CHANGES_BYTES, MAX_CHANGES_BYTES, MAX_CHANGES_ITEMS
+from aibi.core.schema.limits import (
+    CHANGES_BYTES,
+    MAX_CHANGES_BYTES,
+    MAX_CHANGES_ITEMS,
+    MAX_NAMED_BY,
+)
 from aibi.core.schema.operator import (
     AcceptPreview,
     CellCountChange,
@@ -143,6 +148,7 @@ from aibi.core.schema.operator import (
     EditsPreview,
     IdentifiersChange,
     MembershipsChange,
+    NamedBy,
     ReadOutChange,
     RowIdsChange,
     WithheldChange,
@@ -150,6 +156,7 @@ from aibi.core.schema.operator import (
 from aibi.core.schema.output import Output
 from aibi.core.schema.pack_api import PackRegistry
 from aibi.core.schema.refusals import Limit, Refusal, RefusalCode
+from aibi.core.schema.release import checked
 from aibi.core.store import sessions, statistics
 from aibi.core.store.appdb import Session
 from aibi.core.store.build import (
@@ -996,6 +1003,11 @@ def _place(descriptor: Descriptor) -> tuple[int, str, str]:
     return _KINDS.index(descriptor.kind), descriptor.id, within
 
 
+def _listed(found: Descriptor) -> DraftDescriptor:
+    kind = cast(ReleaseKind, found.kind)
+    return DraftDescriptor(descriptor=found.id, kind=kind, label=found.label)
+
+
 def draft_descriptors(
     store: Store, dataset: str, draft: str, *, after: str | None = None
 ) -> DraftDescriptors:
@@ -1020,8 +1032,7 @@ def draft_descriptors(
     page = _Page(0)
     listed: list[DraftDescriptor] = []
     for found in held_[given:]:
-        kind = cast(ReleaseKind, found.kind)
-        item = DraftDescriptor(descriptor=found.id, kind=kind, label=found.label)
+        item = _listed(found)
         if not page.takes(_bytes(item)):
             break
         listed.append(item)
@@ -1032,6 +1043,21 @@ def draft_descriptors(
         total=len(held_),
         descriptors=listed,
         next=listed[-1].descriptor if given + len(listed) < len(held_) else None,
+    )
+
+
+def _named_by(listed: Sequence[Descriptor], descriptor: str) -> NamedBy | None:
+    """What of a draft's descriptors ``check_release`` refuses without ``descriptor``, every
+    refusal counted and none built; ``None`` for one that no edit removes."""
+    found = next(each for each in listed if each.id == descriptor)
+    if found.kind in ("dataset", "table") or (found.kind == "column" and not found.fields.derived):
+        return None
+    rest = sorted((each for each in listed if each.id != descriptor), key=_place)
+    # A path is ``/<position in the list>/...``.
+    at = sorted({int(path.split("/")[1]) for path, *_ in checked(rest).records if path})
+    return NamedBy(
+        descriptors=[_listed(rest[index]) for index in at[:MAX_NAMED_BY]],
+        more=len(at) > MAX_NAMED_BY,
     )
 
 
@@ -1047,6 +1073,7 @@ def draft_descriptor(
             session = _open(store, dataset, draft)
             pin.manifest(session.draft)
         contents = _contents(store, session.draft)
+        listed = store.descriptors(session.draft)
     stored = contents.descriptors.get(descriptor)
     if stored is None:
         raise StoreRefused(
@@ -1067,6 +1094,7 @@ def draft_descriptor(
         draft=session.draft,
         descriptor=descriptor,
         kind=kind,
+        named_by=_named_by(listed, descriptor),
         fields=[
             DraftField(
                 pointer=pointer,
