@@ -114,10 +114,8 @@ def _others(*may: str, tried: Sequence[str] = ()) -> Refusal:
     )
 
 
-LATER = (
-    "Where the release does not hold so either, what else may be why is listed again, with the "
-    "command to give one up by."
-)
+LATER = "Where the release does not hold so either, the rest that may be why is listed then."
+NO_MORE = "What was given up already was not enough, and nothing else is listed that may be why."
 REFUSED = _asked(RefusalCode.DANGLING_REFERENCE, "/descriptors/rel:t.d/fields/child_columns")
 """A release that could not be built."""
 
@@ -180,15 +178,18 @@ def test_there_is_a_command_that_keeps_what_can_be_and_one_that_gives_all_up() -
         given = {"keeps": ["o"], "gives_up_settings": ["n"], "read": RELEASE}
         for name in before:
             given[name] = [*given[name], *before[name]]
-        first, last = (_printed(_args(given, "x"), MOVED, LEFT, keeps=k) for k in (True, False))
-        assert first["keeps"] == ["o", "t.e/fields/a", "t.e/fields/b"]
-        assert first["gives_up_settings"] == ["n"]
-        assert last["keeps"] == ["o"]
-        assert last["gives_up_settings"] == [
-            *("n", "t.e/fields/a", "t.e/fields/b", "t.e/fields/c", "t.c")
-        ]
-        for found in (first, last):
-            assert (found["read"], found["expected"]) == (READ, RELEASE)
+        for of, other in ((READ, ["o"]), (RELEASE, [])):
+            # What was kept of another source than was read now is no answer about this one.
+            args = _args({**given, "read": of}, "x")
+            first, last = (_printed(args, MOVED, LEFT, keeps=k) for k in (True, False))
+            assert first["keeps"] == [*other, "t.e/fields/a", "t.e/fields/b"]
+            assert first["gives_up_settings"] == ["n"]
+            assert last["keeps"] == (other or None)
+            assert last["gives_up_settings"] == [
+                *("n", "t.e/fields/a", "t.e/fields/b", "t.e/fields/c", "t.c")
+            ]
+            assert (first["read"], last["read"]) == (READ, READ if other else None)
+            assert first["expected"] == last["expected"] == RELEASE
     for had in (["t.e"], ["t.e/fields/b", "t.e/fields/a"]):
         found = _printed(_args({"keeps": had, "read": READ}, "x"), KEPT, LEFT, keeps=True)
         assert found["keeps"] == ["t.e/fields/a", "t.e/fields/b"]
@@ -256,6 +257,34 @@ def test_what_may_be_why_is_added_to_what_was_answered_and_nothing_else() -> Non
     )
 
 
+def test_that_it_is_the_same_is_said_before_there_is_a_command_to_add_to() -> None:
+    """An id that is asked about by ``same`` is open as what can be kept is: no command says so for
+    the operator but under the sentence that states it, and there is none to add to before."""
+    fell = _asked(RefusalCode.CURATION_MOVED, "/descriptors/cov:t", "gives_up.settings", "all")
+    others = _others("t.d/fields/a", tried=("t.b/fields/z",))
+    had = {"gives_up_settings": ["t.b/fields/z", "t.b/fields/y"]}
+    same = f"--gives-up-settings=t.b/fields/y --expected={RELEASE}"
+    found = _lines(_args(had, "x"), others, fell, SAME)
+    assert found == (
+        [f"{same} --same=t -- d x", f"{same} --same=t --gives-up-settings=cov:t -- d x"],
+        [],
+    )
+    said = cli._answering(_args(had, "x"), [others, fell, SAME])  # pyright: ignore[reportPrivateUsage]
+    assert said[2] == LATER
+    assert all("says that every id after --same" in each for each in (said[0], said[3]))
+    keep = f"{same} --read={READ} --same=t --keeps=t.e/fields/a --keeps=t.e/fields/b -- d x"
+    assert _lines(_args(had, "x"), others, MOVED, SAME)[0][0] == keep
+    last = _lines(_args({**had, "same": ["t"]}, "x"), others, fell)
+    assert last[0][0] == f"--same=t {same} -- d x", "they said so"
+    assert last[1] == ["--gives-up-settings=t.d/fields/a", "--gives-up-settings=t.b/fields/z"]
+
+
+def test_what_was_tried_is_listed_only_where_there_is_a_command_to_add_it_to() -> None:
+    args = _args({"gives_up_settings": ["t.b/fields/z"]}, "x")
+    lines = cli._answering(args, [_others(tried=("t.b/fields/z",)), REFUSED])  # pyright: ignore[reportPrivateUsage]
+    assert lines == [NO_MORE]
+
+
 def test_what_is_kept_stays_where_the_id_is_asked_for_by_another_member() -> None:
     given = {"keeps": ["t/fields/role"], "read": READ}
     found = _printed(_args(given, "x"), SAME)
@@ -302,6 +331,14 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
     assert line == f"{said}, and without --gives-up-disclosure"
     [_, line] = cli._answering(args, [SAME])  # pyright: ignore[reportPrivateUsage]
     assert line == said
+    # What the command would have no more: another source's keep, and what an id's fields replace.
+    had = {"keeps": ["t.e", "o"], "read": RELEASE, "gives_up_settings": ["t.d"]}
+    lines = cli._answering(_args({**had, **hostile}, args.source), [MOVED, FIELDS])  # pyright: ignore[reportPrivateUsage]
+    left = f", and without --keeps=t.e --keeps=o --gives-up-settings=t.d --read={RELEASE}"
+    assert [each.endswith(left) for each in lines if each.startswith("    the same")] == [True] * 2
+    had = {"keeps": ["t.e/fields/a"], "read": READ}
+    lines = cli._answering(_args({**had, **hostile}, args.source), [MOVED])  # pyright: ignore[reportPrivateUsage]
+    assert "without" not in lines[1], "it is in the command again"
 
 
 @pytest.mark.parametrize("value", UNSAFE)

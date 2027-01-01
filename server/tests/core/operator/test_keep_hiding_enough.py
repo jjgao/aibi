@@ -8,7 +8,7 @@ the importer proposes, declares, has none of, or gives another value for; and wh
 or given up (``MODES``). Among them: a coverage of the operator's on a relationship that is only
 proposed, which the gate drops and refuses nothing; a key and a relationship of their own; a check
 of a pack that needs a setting, one that refuses a confirmed ``source`` which the importer says too,
-and one that crashes on a role.
+and one that crashes on a role; a table whose id another file has, of which ``same`` is asked.
 
 **The oracle** is the runs: one setting is enough where a dataset that never had it, and has all
 others, publishes with each of these as it was set. ``intact`` reads the release, and nothing here
@@ -16,9 +16,9 @@ reads ``keeping``. Each that is enough is named, and to add it to the command th
 the CLI says to, publishes with all else intact.
 
 Mutants: a setting left out of the list by its kind, its value, its place, or as it is moved; what
-only fell given up with its cause, or not asked for; a command that gives up what the request
-didn't, and does not say so; what was given up and is enough not tried, or
-of a refusal alone; a refusal that is said otherwise."""
+only fell given up with its cause, or not asked for; a command with any option that the request
+didn't have, and that the sentence above does not state; what was given up and is enough not tried,
+or of a refusal alone; a refusal that is said otherwise."""
 
 import csv
 import io
@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import TRIED, keeping, naming, others, questions, unsaid
+from tests.core.importers.asking import ADDS, TRIED, keeping, naming, others, questions, unsaid
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import set_
 from tests.core.operator.test_keep_hiding_shown import pack
@@ -279,6 +279,27 @@ SCENARIOS: dict[str, Scenario] = {
         },
         enough=4,
     ),
+    "a table whose id another file has now, and a code": Scenario(
+        {
+            "people": people("p", 33),
+            "visits": visits([f"p{132 - row % 4}" for row in N]),
+            "site": {"code": [f"c{row}" for row in N], "zip": [f"z{row % 4}" for row in N]},
+        },
+        {
+            "people": people("p"),
+            "visits": visits([f"p{135 - row % 4}" for row in N]),
+            "place": {"code": [f"c{row}" for row in N], "zip": [f"z{row % 4}" for row in N]},
+            "site!": {"code": [f"k{row}" for row in N], "zip": [f"y{row % 4}" for row in N]},
+        },
+        {
+            ("people.id", "/fields/missing_codes"): set_(
+                "people.id", "missing_codes", {"p133": "UNKNOWN"}
+            ),
+            ("cov:visits.who", "all"): COVERED,
+            ("site.zip", "/fields/identifier"): set_("site.zip", "identifier", True),
+        },
+        enough=4,
+    ),
     "a coverage that is declared in part": Scenario(
         {"people": people("p"), "visits": visits(of_nine("p"))},
         {"people": people(""), "visits": visits(of_nine(""))},
@@ -324,7 +345,7 @@ class Result:
     def adds(self) -> list[str]:
         """The command that an option is added to."""
         lines = self.err.splitlines()
-        at = lines.index("With one of what is listed below added:")
+        at = lines.index(ADDS)
         return shlex.split(lines[at + 1])[1:]
 
     def options(self) -> list[str]:
@@ -342,7 +363,7 @@ class Runs:
     def __init__(
         self, scenario: Scenario, make_server: Any, run_cli: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        self.scenario, checks = scenario, Checks(scenario)
+        self.scenario, checks, self.same = scenario, Checks(scenario), 0
         packed = scenario.checks is not None or scenario.importer is not FileImporter
         named: Json = {"registry": pack(importer=scenario.importer(), validator=checks)}
         if scenario.ddl:
@@ -409,6 +430,8 @@ class Runs:
             made.close()
             return
         self.at.mkdir(exist_ok=True)
+        for old in self.at.iterdir():
+            old.unlink()
         for name, columns in tables.items():
             lines = io.StringIO()
             csv.writer(lines).writerows([[*columns], *zip(*columns.values(), strict=True)])
@@ -448,6 +471,11 @@ class Runs:
         """What a dataset comes to once what is moved is kept, as was printed, or given up: as was
         printed where a release was built, and else by who names it."""
         found = self.runs(["reimport", *self.words, dataset, self.named])
+        if any("same" in each for each in questions(found.refusals).values()):
+            # Who says that it is the same is asked for the rest then.
+            assert not found.options(), "there is no command to add one to yet"
+            found = self.runs(found.commands()[0])
+            self.same += 1
         refusals, asked = found.refusals, questions(found.refusals)
         if mode == "kept" and any("keeps" in each for each in asked.values()):
             return self.runs(found.commands()[0])
@@ -548,4 +576,5 @@ def test_each_setting_that_is_enough_is_named_and_publishes_with_all_else_intact
             )
     print(name, len(runs.datasets), refusing, enough)
     assert refusing
+    assert bool(runs.same) == ("id another file has" in name)
     assert enough >= SCENARIOS[name].enough, enough

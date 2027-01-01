@@ -14,17 +14,18 @@ import json
 import sqlite3
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
 from tests.core.importers.asking import keeping
 from tests.core.operator.test_curation_moved import codes, descriptors, moved, set_, words
+from tests.core.operator.test_keep_hiding_enough import Covering
 from tests.core.operator.test_keep_hiding_shown import pack
 from tests.core.operator.test_keep_hiding_ways import AREAS, File
 
 from aibi.core.importers import run
 from aibi.core.importers.errors import refused
-from aibi.core.importers.files import FileImporter
 from aibi.core.schema.refusals import RefusalCode
 
 Json = dict[str, Any]
@@ -122,37 +123,61 @@ def test_of_a_database_two_questions_never_have_one_read(
     assert max(map(len, rows_of.values())) > 2, "by what is declared alone"
 
 
-class Says(FileImporter):
-    """A pack's, which says of a column what stands in no file that a release records."""
+class Says(Covering):
+    """A pack's, which says what stands in no file that a release records: of a field, its value
+    and its status; and which columns it reads."""
 
-    says: tuple[str, Any, str] | None = None
+    says: tuple[str, str, Any, str] | None = None
+    turned = False
 
     def import_source(self, source: Any, options: Any) -> Any:
         result = super().import_source(source, options)
-        return replace(result, descriptors=[*self.found(result.descriptors)])
+        layouts = {
+            at: replace(
+                each, columns=tuple(zip(ids, names[:: -1 if self.turned else 1], strict=True))
+            )
+            for at, each in result.layouts.items()
+            for ids, names in [[*zip(*each.columns, strict=True)]]
+        }
+        return replace(result, layouts=layouts, descriptors=[*self.found(result.descriptors)])
 
     def found(self, descriptors_: Sequence[Any]) -> Iterator[Any]:
         for each in descriptors_:
-            if each.id == "t.code" and self.says is not None:
-                name, value, status = self.says
+            if each.kind == "dataset":
+                by = each.curation["/label"].model_copy(update={"inferred": ["own"]})
+                fields = each.fields.model_copy(update={"packs": ["own"]})
+                curation = {**each.curation, "/fields/packs": by}
+                each = each.model_copy(update={"fields": fields, "curation": curation})
+            if self.says is not None and each.id == self.says[0]:
+                _, pointer, value, status = self.says
                 made: Any = each.model_dump(mode="json", exclude_unset=True)
-                made["fields"][name] = value
+                [*within, name] = pointer.split("/")[1:]
+                at = made
+                for one in within:
+                    at = at.setdefault(one, {})
+                at[name] = value
                 entry = {**made["curation"]["/label"], "inferred": value, "status": status}
-                made["curation"][f"/fields/{name}"] = entry
+                made["curation"][pointer] = entry
                 each = type(each).model_validate(made)
             yield each
 
 
-SAYS: list[tuple[str, Any, str] | None] = [
+LINKED = {"parent_columns": {"up": "id"}}
+SAYS: list[tuple[str, str, Any, str] | None] = [
     None,
     *(
-        (name, value, status)
-        for name, values in {
-            "datatype": ("string",),
-            "identifier": (False,),
-            "missing_codes": ({"sec8": "UNKNOWN"}, {"sec9": "UNKNOWN"}),
-            "permissible_values": tuple(
+        (at, pointer, value, status)
+        for (at, pointer), values in {
+            ("t.code", "/fields/datatype"): ("string",),
+            ("t.code", "/fields/identifier"): (False,),
+            ("t.code", "/fields/missing_codes"): ({"sec8": "UNKNOWN"}, {"sec9": "UNKNOWN"}),
+            ("t.code", "/fields/permissible_values"): tuple(
                 {"values": [{"value": f"sec{at}"} for at in range(count)]} for count in (4, 5)
+            ),
+            ("t.code", "/extensions/own/shelf"): ("low", "high"),
+            ("t", "/fields/role"): ("event", "link"),
+            ("cov:u.up", "/fields/parents"): tuple(
+                {"table": table, **LINKED} for table in ("u", "w")
             ),
         }.items()
         for value in values
@@ -164,10 +189,16 @@ SAYS: list[tuple[str, Any, str] | None] = [
 def test_of_a_pack_two_questions_never_have_one_read(
     make_server: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One file throughout: also what differs in its status alone has a ``read`` of its own."""
+    """The same files throughout: also what differs in its status alone, or in what no question
+    shows, has a ``read`` of its own. Of a column, an extension, a table and a coverage."""
     importer = Says()
-    server = make_server(registry=pack(importer=importer))
+    shelf = {"column": {"type": "object"}}
+    server = make_server(registry=pack(importer=importer, extension_schemas=shelf))
     body = {**File(server).write(code=AREAS), "pack": "own"}
+    at = Path(body["source"]["path"])
+    for name in ("u", "w"):
+        rows = [f"{name}{row},r{row % 9}" for row in N]
+        (at / f"{name}.csv").write_text("\n".join([f"{name}id,up", *rows, ""]))
     assert server.post("/operator/datasets/d/import", body).status_code == 200
     server.curate(
         "d",
@@ -175,6 +206,9 @@ def test_of_a_pack_two_questions_never_have_one_read(
         set_("t.code", "identifier", True),
         set_("t.code", "missing_codes", {"zz": "UNKNOWN"}),
         set_("t.code", "permissible_values", {"values": [{"value": f"sec{n}"} for n in range(3)]}),
+        {**set_("t.code", "", "mine"), "pointer": "/extensions/own/shelf"},
+        set_("t", "role", "measurement"),
+        {"op": "confirm", "descriptor": "cov:u.up", "pointers": ["/fields/parents"]},
     )
     unpublished(monkeypatch)
     asked: list[tuple[str, str, str]] = []
@@ -184,8 +218,12 @@ def test_of_a_pack_two_questions_never_have_one_read(
         if read is not None:
             asked.append((str(says), read, questions))
     held_to_its_questions(asked)
-    assert len({read for _, read, _ in asked}) == len({says for says, _, _ in asked}) == 12
+    assert len({read for _, read, _ in asked}) == len({says for says, _, _ in asked})
+    assert {says for says, _, _ in asked} == {*map(str, SAYS[1:])}
     assert len({questions for _, _, questions in asked}) > 2
+    importer.turned = True
+    read, _ = asks(server.post("/operator/datasets/d/reimport", body))
+    assert read not in {None, *(read for _, read, _ in asked)}, "it reads other columns"
 
 
 def test_a_key_that_is_declared_after_the_question_is_asked_about(server: Server) -> None:

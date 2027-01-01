@@ -37,10 +37,11 @@ from aibi.core.schema.digests import hashed
 from aibi.core.schema.jsonio import canonical, escape_token, unescape_token
 from aibi.core.schema.operator import ALL, ANY_OF, TRIED
 from aibi.core.schema.output import Segment, data, text
+from aibi.core.schema.pack_api import ImportResult
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.carry import Change
 from aibi.core.store.curated import FLAG, KINDS, Set, about, followed, hides, recalled, set_in
-from aibi.core.store.sources import RawSource, encode
+from aibi.core.store.sources import encode
 from aibi.core.store.statistics import identifiers
 from aibi.core.store.tombstones import Tombstone
 
@@ -75,22 +76,23 @@ def _other(left: tuple[JsonValue] | None, right: tuple[JsonValue] | None) -> boo
     return canonical(left[0]) != canonical(right[0])
 
 
-def read_digest(read: Mapping[str, RawSource], imported: Sequence[Descriptor]) -> str:
-    """The digest of a source as it was read: its raw snapshots' digests, and all that the
-    importers said of it, which the questions are made of (``_infers``) and a database's
-    declarations change without a row, with who said it, in which version. One hash, from which no
-    cell can be guessed without all the source. Raises ``SourceError`` for what a build refuses."""
+def read_digest(read: ImportResult) -> str:
+    """The digest of a source as it was read: its raw snapshots, the tables laid out on them, and
+    all that the importers said, which the questions are made of (``_infers``), with who said it, in
+    which version. One hash: no cell is guessed without all else. Raises ``SourceError``."""
     sources: list[JsonValue] = [
-        [name, each.kind, sha256(encode(each)).hexdigest()] for name, each in sorted(read.items())
+        [name, each.kind, sha256(encode(each)).hexdigest()]
+        for name, each in sorted(read.sources.items())
     ]
     says: dict[str, JsonValue] = {
         item.id: {
             at: [entry.by, entry.status, *(_infers(item, at) or ())]
             for at, entry in item.curation.items()
         }
-        for item in imported
+        for item in read.descriptors
     }
-    return f"sha256:{hashed([sources, says])}"
+    laid: JsonValue = {at: [one.source, dict(one.columns)] for at, one in read.layouts.items()}
+    return f"sha256:{hashed([sources, laid, says])}"
 
 
 class Settings:

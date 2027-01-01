@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, TRIED, keeping, others, unsaid
+from tests.core.importers.asking import ADDS, ANY_OF, TRIED, keeping, others, unsaid
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     OTHERS,
@@ -104,7 +104,7 @@ def test_a_new_table_that_names_a_key_of_another_type(server: Server, run_cli: C
     assert "may be why, or none, or more than one" in words(refusals[0])
     printed = run_cli("reimport", "--connection", "d", "db").err
     [head, command, _, *choices] = printed.splitlines()[-6:]
-    assert head == "With one of what is listed below added:"
+    assert head == ADDS
     assert "gives-up" not in command
     assert choices == [f"    --gives-up-settings={each}" for each in listed]
     given = gives(server, "d", {"people.id": ["/fields/datatype"]})

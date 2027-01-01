@@ -554,7 +554,7 @@ def reimport_dataset(
         settings, digest = Settings(*read_as, keeps, giving.settings), None
         if settings.moved or keeps:
             try:
-                digest = read_digest(result.sources, result.descriptors)
+                digest = read_digest(result)
             except SourceError:
                 pass  # The build refuses it, and asks nothing beside.
             except MemoryError:

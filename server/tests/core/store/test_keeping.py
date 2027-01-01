@@ -41,7 +41,9 @@ from aibi.core.schema.descriptors import (
     TableFields,
 )
 from aibi.core.schema.output import DataSegment, TextSegment, text
+from aibi.core.schema.pack_api import ImportResult
 from aibi.core.schema.refusals import Refusal
+from aibi.core.store.build import Layout
 from aibi.core.store.carry import carry_forward
 from aibi.core.store.curated import ALIKE, followed
 from aibi.core.store.keeping import Settings, asked, read_digest
@@ -646,12 +648,23 @@ def test_a_question_about_what_is_set_says_what_the_importer_has() -> None:
 
 
 def test_the_digest_of_a_source_is_of_its_bytes_and_of_who_read_it() -> None:
-    def digest(content: str = "0", by: str = "importer:core.csv@1", name: str = "p") -> str:
+    def digest(
+        content: str = "0",
+        by: str = "importer:core.csv@1",
+        name: str = "p",
+        columns: tuple[tuple[str, str], ...] = (("age", "a"), ("sex", "s")),
+        of: str = "p",
+    ) -> str:
         read: dict[str, RawSource] = {name: TextSource(content.encode())}
         item = column("p.age")
         entries = {at: each.model_copy(update={"by": by}) for at, each in item.curation.items()}
-        return read_digest(read, [item.model_copy(update={"curation": entries})])
+        laid = {"p": Layout(of, columns)}
+        return read_digest(
+            ImportResult(read, laid, [item.model_copy(update={"curation": entries})])
+        )
 
     assert digest() == digest()
     assert digest().startswith("sha256:")
     assert len({digest(), digest("1"), digest(by="importer:core.csv@2"), digest(name="q")}) == 4
+    assert digest(columns=(("age", "s"), ("sex", "a"))) != digest(), "other columns of the file"
+    assert digest(of="q") != digest(), "of another file, with the same columns"

@@ -86,16 +86,29 @@ def beside(refusals: Sequence[Refused]) -> list[tuple[str, str]]:
     return [(at, one) for at, one in others(refusals) if at in ids]
 
 
+ADDS = "With one of what is listed below added, for the release that --expected names alone:"
+"""What stands above the command to add to."""
+STATES = {
+    "--same": "says that every id after --same is of the same table or column still",
+    "--keeps": "keeps every field after --keeps",
+    "--read": "of the source that was asked about alone",
+    "--gives-up-settings": "gives up every field after --gives-up-settings",
+    "--expected": "for the release that --expected names alone",
+}
+"""What a sentence says of an option that the command under it adds; of no other is there one."""
+
+
 def unsaid(ran: Sequence[str], err: str) -> list[str]:
-    """What a printed command gives up that the one which ``ran`` did not, where the sentence
-    directly above it does not say that it gives up what is asked about."""
-    lines = [f"{line} " for line in err.splitlines()]
+    """Each word of a printed command that the one which ``ran`` had not, where the sentence
+    directly above it does not say what it does. To keep or give up an id is to do so with each
+    field of it."""
     return [
         each
-        for above, line in itertools.pairwise(["", *lines])
-        if line.startswith("    aibi ") and "gives up every field after" not in above
-        for each in shlex.split(line)
-        if each.startswith("--gives-up") and each not in ran
+        for above, line in itertools.pairwise(["", *err.splitlines()])
+        if line.startswith("    aibi ")
+        for each in itertools.dropwhile(lambda word: word != "reimport", shlex.split(line))
+        if each != "--" and not {each, each.partition("/")[0]} & {*ran}
+        if (says := STATES.get(each.partition("=")[0])) is None or says not in above
     ]
 
 
