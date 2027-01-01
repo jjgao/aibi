@@ -206,6 +206,8 @@ ANY_OF = "gives_up.settings, any one of"
 """Before what a refusal names of which any may be why a release does not hold (D482)."""
 TRIED = "given up already, and not enough"
 """Before what the request gave up, without which it does not hold either."""
+STALE = "The source is not the one that read names, so nothing of keeps and same was taken. "
+"""What a question says first where the request answered for another source (D488)."""
 Ended = Annotated[
     list[Annotated[str, Field(pattern="^(?:all|/.+)$", max_length=MAX_POINTER)]],
     Field(min_length=1, max_length=MAX_GIVEN_UP),
@@ -275,7 +277,8 @@ class ReimportRequest(_Importing):
     no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
     with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
-    which importer: of another, what is kept is asked for again."""
+    which importer: of another, or without it, what ``same`` and ``keeps`` name is asked for
+    again (D488)."""
 
     expected: Sha256 | None = None
     gives_up: GivesUp | None = None
@@ -297,8 +300,8 @@ class ReimportRequest(_Importing):
         for index, each in _again(self.same):
             error = problem("duplicate_entry", "An id is named twice: ", shown=each)
             found.add(("same", index), error)
-        if bool(self.keeps) != (self.read is not None):
-            says = "keeps is given with read, the digest that the refusal names, and read with it"
+        if (self.keeps and self.read is None) or (self.read and not (self.keeps or self.same)):
+            says = "keeps needs read, the digest that the refusal names, and read keeps or same"
             found.add(("read",), problem("keeps_read", says))
         ends = self.gives_up.settings if self.gives_up else {}
         for identifier, kept in self.keeps.items():

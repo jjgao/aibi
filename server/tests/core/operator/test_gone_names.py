@@ -10,10 +10,11 @@ import itertools
 import zipfile
 from collections import Counter
 from collections.abc import Mapping
+from functools import partial
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import others
+from tests.core.importers.asking import others, sent
 from tests.core.operator.harness import AIBI, Cli
 from tests.core.operator.test_curation_moved import (
     OTHERS,
@@ -62,7 +63,7 @@ class Archives:
         if given:
             given["expected"] = self.server.store.latest("d").manifest
         body = {**self.write(files, edited=edited), **given}
-        return self.server.post("/operator/datasets/d/reimport", body)
+        return sent(partial(self.server.post, "/operator/datasets/d/reimport"), body)
 
 
 @pytest.fixture

@@ -66,7 +66,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue
-from tests.core.importers.asking import at_fault, fields
+from tests.core.importers.asking import at_fault, fields, reading
 from tests.core.importers.asking import ends as ends_
 
 import aibi
@@ -377,11 +377,14 @@ class Orchard:
             reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
         )
         same: set[str] = set()
+        read: str | None = None
         names: dict[str, list[str]] = {}
         while True:
             latest = self.store.latest(dataset)
             assert latest is not None
             given: dict[str, Any] = {"expected": latest.manifest} if same or self.ended else {}
+            if same:
+                given["read"] = read
             if self.ended:
                 given["gives_up"] = GivesUp(settings=names)
             try:
@@ -389,6 +392,7 @@ class Orchard:
                 break
             except ImportRefused as error:
                 wire = [each.model_dump(mode="json") for each in error.refusals]
+                read = reading(wire) or read
                 fault = at_fault(wire)
                 self.refused = [*_refusals(error)]
                 asked = [
@@ -399,10 +403,10 @@ class Orchard:
                 if not asked and not fault:
                     raise
             # What is set on a column that may be another is asked about once that is answered.
-            more = {at for at, each in asked if each.alternatives == [text("same")]} - same
+            more = {at for at, each in asked if each.alternatives[0] == text("same")} - same
             same |= more
             assert same <= renamed
-            ends = {at: fields(each) for at, each in asked if each.alternatives != [text("same")]}
+            ends = {at: fields(each) for at, each in asked if each.alternatives[0] != text("same")}
             up = {at: ends_(each) for at, each in asked if at in ends}
             news = {
                 (at, one)

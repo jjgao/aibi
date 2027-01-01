@@ -2857,7 +2857,8 @@ export interface components {
          *     no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
          *     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
          *     with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
-         *     which importer: of another, what is kept is asked for again.
+         *     which importer: of another, or without it, what ``same`` and ``keeps`` name is asked for
+         *     again (D488).
          */
         readonly ReimportRequest: {
             /** Expected */

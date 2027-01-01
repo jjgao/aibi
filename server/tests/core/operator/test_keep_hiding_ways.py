@@ -361,7 +361,7 @@ def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File
         path.write_text(changed)
         answer = file.send(body, **given)
         assert {*codes(answer)} >= {*moved("t.code")}
-        assert "The source is not the one that was asked about, so nothing was kept" in words(
+        assert "The source is not the one that read names, so nothing of keeps" in words(
             answer.json()["refusals"][0]
         )
         assert server.store.latest("d").manifest == given["expected"]

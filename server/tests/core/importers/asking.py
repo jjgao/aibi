@@ -135,9 +135,29 @@ def keeping(refusals: Sequence[Refused]) -> dict[str, Any]:
     """The members of a request that keeps all that ``refusals`` say can be kept."""
     asked = questions(refusals)
     keeps = {at: each["keeps"] for at, each in asked.items() if "keeps" in each}
-    reads = {one for each in asked.values() for one in each.get("read", ())}
+    return {"keeps": keeps, "read": reading(refusals)} if keeps else {}
+
+
+OTHER = f"sha256:{'0' * 64}"
+"""The digest of no source."""
+
+
+def reading(refusals: Sequence[Refused]) -> str | None:
+    """The ``read`` of the source that ``refusals`` ask about, where one names it."""
+    reads = {one for each in questions(refusals).values() for one in each.get("read", ())}
     assert len(reads) <= 1, "one source"
-    return {"keeps": keeps, "read": reads.pop()} if keeps else {}
+    return next(iter(reads), None)
+
+
+def sent(post: Callable[[Mapping[str, Any]], Any], body: Mapping[str, Any]) -> Any:
+    """The answer to a request whose ``same`` has the ``read`` that the refusal names, as an
+    operator gives it: first with another, with which nothing is published (SPEC D488)."""
+    if not body.get("same") or "read" in body:
+        return post(body)
+    first = post({**body, "read": OTHER})
+    assert first.status_code != 200, "the same of another source is taken"
+    read = reading(first.json()["refusals"])
+    return first if read is None else post({**body, "read": read})
 
 
 def tries(refusals: Sequence[Refused], had: Mapping[str, Any]) -> Iterator[dict[str, Any]]:

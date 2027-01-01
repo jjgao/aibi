@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import TRIED, ending, keeping, others
+from tests.core.importers.asking import TRIED, ending, keeping, others, reading
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     OTHERS,
@@ -514,6 +514,7 @@ def test_the_same_of_a_table_s_and_a_relationship_s(server: Server, file: File) 
     body = table(server, file, **{"id": KEYS, "code": ODD, "more!": AREAS})
     assert codes(file.send(body)) == moved("t.code", "t.more")
     given: Json = {"expected": server.store.latest("d").manifest, "same": ["t.more"]}
+    given["read"] = reading(file.send(body).json()["refusals"])
     assert codes(file.send(body, **given)) == moved("t.code")
     settings = {"gives_up": {"settings": {"t.code": ["/fields/datatype"]}}}
     assert codes(file.send(body, **settings, expected=given["expected"])) == moved("t.more")
@@ -795,7 +796,8 @@ def test_of_another_source_nothing_is_kept_in_the_first_build(checked: Any) -> N
     assert others(refusals_of(refused)) == [
         *(("t.id", "/fields/missing_codes"), ("t", "/fields/primary_key")),
     ]
-    assert "The source is not the one that was asked about" in words(refusals_of(refused)[1])
+    asked = [each for each in refusals_of(refused) if each["code"] == "CURATION_MOVED"]
+    assert all("The source is not the one that read names" in words(each) for each in asked)
 
 
 def test_a_limit_that_is_reached_is_refused_as_it_is(
@@ -900,7 +902,7 @@ def test_a_keep_is_of_the_version_of_the_pack_that_asked(make_server: Any) -> No
     refused = file.send(body, **given)
     assert codes(refused) == moved("t.code")
     [each] = refused.json()["refusals"]
-    assert "not the one that was asked about, so nothing was kept" in words(each)
+    assert "not the one that read names, so nothing of keeps and same was taken" in words(each)
     assert codes(file.keep(body)) == []
 
 

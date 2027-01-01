@@ -44,7 +44,7 @@ its ``withhold_under_k`` alone, and shows no table's rows, which D472 asks for b
 table that would (``protection``). Nobody has to say what is not true: where the tables are not the
 same, the source says so, by the names in it, and each refusal says how. ``same`` and
 ``gives_up.settings`` are of one release, which each refusal names and the request gives as
-``expected``.
+``expected``; and ``same`` of one source, whose digest the refusal names as ``read`` (D488).
 
 What is set on what is there still, and does not hold with the new data, is ``keeping``'s to ask
 for (D482). What is not seen here: a column or a table that is there still under its id, while its
@@ -60,7 +60,7 @@ from typing import Literal
 from aibi.core.engine.data import withheld_tables
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
 from aibi.core.schema.jsonio import escape_token
-from aibi.core.schema.operator import ALL, GivesUp
+from aibi.core.schema.operator import ALL, STALE, GivesUp
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.curated import KEY, KINDS, Set, set_in
@@ -397,12 +397,16 @@ def unanswered(
     given: GivesUp,
     lost: Collection[str] = (),
     stands: Collection[str] = (),
+    read: str = "",
+    stale: bool = False,
 ) -> list[Refusal]:
     """Why a request that says ``same`` and gives up ``given`` may not publish: each moved id that
     ``same`` does not answer for, each that is gone and that ``gives_up.settings`` does not, and
     each id of either that it is not asked for. ``lost`` are the ids that ``keeping`` asks for, and
-    ``stands`` those whose settings the release that was built has."""
+    ``stands`` those whose settings the release that was built has. ``read`` is the digest of the
+    source, and ``stale`` whether the request was of another, which each question says first."""
     said, given_up = set(same), set(given.tables)
+    told = [text(STALE)] if stale else []
     left = {each for each, ended in given.settings.items() if ALL in ended}
     refusals = [
         Refusal(
@@ -429,15 +433,15 @@ def unanswered(
                 Refusal(
                     code=RefusalCode.CURATION_MOVED,
                     path=f"/descriptors/{each}",
-                    message=message,
-                    alternatives=[text(SAME)],
+                    message=[*told, *message],
+                    alternatives=[text(SAME), text(READ), data(read)],
                 )
             )
     refusals += [
         Refusal(
             code=RefusalCode.CURATION_MOVED,
             path=f"/descriptors/{each}",
-            message=_renamed_column(each, found) if "." in each else _renamed(each, found),
+            message=told + (_renamed_column(each, found) if "." in each else _renamed(each, found)),
             alternatives=[text(SETTINGS), data(ALL)],
         )
         for each in sorted(found.gone.keys() - left)
@@ -470,7 +474,7 @@ def unasked(given: GivesUp, asked: Collection[str], stands: Collection[str] = ()
 
 # --- What a refusal says -------------------------------------------------------------------------
 
-SAME = "same"
+SAME, READ = "same", "read"
 SETTINGS = "gives_up.settings"
 """The members of a request that answer a refusal, as its ``alternatives`` name them."""
 _NOTHING = "Nothing was published"
@@ -482,6 +486,7 @@ _KEEP = (
 )
 
 
+_IN_SAME = " in same, with read as alternatives does, since it is of this source alone"
 _ALONE = (
     "What is set stays with that id alone then: the same values, where they come under another id "
     "too, are shown as the importer reads them. "
@@ -565,7 +570,7 @@ def _table(table: str, moved: Moved, found: Moves) -> list[Segment]:
             data(table),
             text(" in gives_up.tables. "),
         ]
-    message += [text("If it is the same table, name "), data(table), text(" in same")]
+    message += [text("If it is the same table, name "), data(table), text(_IN_SAME)]
     return [*message, *_bound(found), text(_ALONE), text(_NOTHING)]
 
 
@@ -709,7 +714,7 @@ def _column(column: str, moved: Moved, found: Moves) -> list[Segment]:
             "comes without anything set here. If it is the same column, name "
         ),
         data(column),
-        text(" in same"),
+        text(_IN_SAME),
         *_bound(found),
         text(_ALONE),
         text(_NOTHING),

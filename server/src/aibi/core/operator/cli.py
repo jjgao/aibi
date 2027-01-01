@@ -108,6 +108,7 @@ from aibi.core.schema.jsonio import JsonError, escape_token, parse_json
 from aibi.core.schema.operator import (
     ALL,
     ANY_OF,
+    STALE,
     TRIED,
     AcceptPreview,
     Datasets,
@@ -487,7 +488,7 @@ def _parser() -> _Parser:
                 "--read",
                 metavar="DIGEST",
                 help="the digest (sha256:<hex>) that the refusal names of the source as it was "
-                "read: of another, what --keeps names is asked for again (read)",
+                "read: of another, what --keeps and --same name is asked for again (read)",
             )
             importing.add_argument(
                 "--expected",
@@ -1539,7 +1540,8 @@ def _given_up(
     if disclosure:
         lines.append(f"{_GIVEN_UP}: the dataset's disclosure setting")
     if same:
-        lines.append(f"  the same still, as said: {', '.join(map(escaped, same))}")
+        ids = ", ".join(map(escaped, same))
+        lines.append(f"  said to be the same still, of the source that --read names: {ids}")
     return lines
 
 
@@ -1547,8 +1549,8 @@ _GIVEN_UP = "  given up, as asked"
 
 
 _SAYS = {
-    "same": "says that every id after --same is of the same table or column still (its values are "
-    "shown where they come under another id too)",
+    "same": "says that every id after --same is of the same table or column still, of the source "
+    "that was asked about alone (its values are shown where they come under another id too)",
     "keeps": "keeps every field after --keeps, and of an id alone all that is asked for on it, "
     "over what the importer infers now, of the source that was asked about alone; what does not "
     "hold so is asked for then",
@@ -1634,11 +1636,15 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     read: str | None = next(
         (one for each in asks.values() for one in each.get("read", ())), args.read
     )
-    keeps = kept("keeps", "keeps") if read == args.read else []
+    # What was said of another source is for none of this one's questions.
+    other = read != args.read or any(
+        isinstance(part, TextSegment) and part.text == STALE for at in asked for part in at.message
+    )
+    keeps, was = ([] if other else kept(each, each) for each in ("keeps", "same"))
     gives = kept("gives_up_settings", "gives_up/settings")
     # All that is asked for comes in the place of what was given of it.
     renewed = {at for at, each in asks.items() if "same" not in each}
-    flags = [f"{_flag('same')}={each}" for each in kept("same", "same")]
+    flags = [f"{_flag('same')}={each}" for each in was]
     flags += [
         f"{_flag(name)}={each}"
         for name, some in (("keeps", keeps), ("gives_up_settings", gives))
@@ -1659,7 +1665,7 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         new = {"same": same, "keeps": stays, "gives_up_settings": ups}
         added = [f"{_flag(name)}={each}" for name, some in new.items() for each in some]
         has = {each.partition("=")[0] for each in (*flags, *added)}
-        reads = [f"--read={read}"] if read is not None and "--keeps" in has else []
+        reads = [f"--read={read}"] if read is not None and {"--keeps", "--same"} & has else []
         added = [f"--expected={release}", *reads, *added]
         if any(escaped(word) != word for word in (*words, *flags, *of)):
             less = [each for each in had if each not in {*words, *flags, *added}]
@@ -1673,7 +1679,7 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
 
     def options(says: str, names: list[str]) -> list[str]:
         """What may be given up besides, under what is said of it."""
-        more, last = len(names) - _OPTIONS, ", and of --read" if len(keeps) == 1 else ""
+        more, last = len(names) - _OPTIONS, ", and of --read" if len(keeps) == 1 and not was else ""
         found = [
             f"    {escaped(_word(f'--gives-up-settings={at}'))}"
             f"{f' (in place of its --keeps{last})' if among(keeps, [at]) else ''}"

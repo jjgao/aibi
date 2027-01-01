@@ -521,7 +521,7 @@ def without_its_keep(words: Sequence[str], option: str) -> list[str]:
     """The command with an option in the place of its ``--keeps``, as its line says to."""
     at = option.partition("/")[0]
     left = [each for each in words if each not in (f"--keeps={option}", f"--keeps={at}")]
-    if not any(each.startswith("--keeps=") for each in left):
+    if not any(each.startswith(("--keeps=", "--same=")) for each in left):
         left = [each for each in left if not each.startswith("--read=")]
     before = left.index("reimport") + 1
     return [*left[:before], f"--gives-up-settings={option}", *left[before:]]

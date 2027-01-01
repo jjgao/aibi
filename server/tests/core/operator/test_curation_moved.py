@@ -20,11 +20,13 @@ import re
 import shlex
 import zipfile
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import JsonValue
+from tests.core.importers.asking import reading, sent
 from tests.core.importers.builders import build_xlsx
 from tests.core.operator.harness import ADA, BASE_URL, Cli
 
@@ -91,7 +93,7 @@ class Sources:
         if "same" in given or "settings" in given.get("gives_up", {}):
             given = {"expected": self.server.store.latest("d").manifest, **given}
         body = {**self.write(source, archive=archive), **given}
-        return self.server.post("/operator/datasets/d/reimport", body)
+        return sent(partial(self.server.post, "/operator/datasets/d/reimport"), body)
 
 
 @pytest.fixture
@@ -330,7 +332,7 @@ def ways_on(server: Server, sources: Sources, asked: str, base: Source, new: Sou
         "all",
     ]
     assert "hidden" not in words(refusal)
-    assert codes(sources.send(new, same=[asked])) == [*moved(asked), ("INVALID_VALUE", "/same/0")]
+    assert codes(sources.send(new, same=[asked])) == moved(asked), "same is no answer to it"
     assert codes(sources.send(base)) == []
     assert settings(server) == held
     assert codes(sources.send(new, gives_up={"settings": {asked: ["all"]}})) == []
@@ -631,6 +633,7 @@ THEN = (
     "What can be shown then, wherever it is now or comes back later, under any name: the values "
     "of a column that were not listed, or were read in another way. Nothing was published"
 )
+IN_SAME = " in same, with read as alternatives does, since it is of this source alone"
 ALONE = (
     "What is set stays with that id alone then: the same values, where they come under another id "
     "too, are shown as the importer reads them. Nothing was published"
@@ -899,11 +902,14 @@ def test_same_names_exactly_what_is_asked_for(server: Server, sources: Sources) 
     refused = server.post("/operator/datasets/e/import", {**sources.write(new), "same": []})
     assert codes(refused) == [("UNKNOWN_MEMBER", "/same")]
     assert server.store.latest("d") == first
-    answer = sources.send(new, same=["visits"])
+    body, post = sources.write(new), partial(server.post, "/operator/datasets/d/reimport")
+    said: Json = {"same": ["visits"], "read": reading(post(body).json()["refusals"])}
+    answer = post({**body, **said, "expected": first.manifest})
     assert answer.status_code == 200, answer.text
     assert not shows(server, SECRET)
-    # The word is of that re-import alone: the same name once more is not asked about.
-    assert codes(sources.send(new, same=["visits"])) == [("INVALID_VALUE", "/same/0")]
+    # The word is of that re-import alone: once more it changes nothing.
+    again = post({**body, **said, "expected": server.store.latest("d").manifest})
+    assert codes(again) == [("NO_CHANGE", None)]
     rows = server.store.db.connection.execute(
         "SELECT detail FROM audit WHERE action = 'reimport' ORDER BY id"
     ).fetchall()
@@ -1005,7 +1011,7 @@ def test_an_erased_word_leaves_the_ids_that_were_said_to_be_the_same(
             body["expected"] = server.store.latest("d").manifest
         with zipfile.ZipFile(body["source"]["path"], "a") as archive:
             archive.writestr("people.csv", "\n".join(["pat,town", *people, ""]))
-        answer = server.post(f"/operator/datasets/d/{route}", {**body, **said})
+        answer = sent(partial(server.post, f"/operator/datasets/d/{route}"), {**body, **said})
         assert answer.status_code == 200, answer.text
 
     everybody = [f"{pat},{town}" for pat, town in (("visits", "x"), ("same", "y"), ("elm", "x"))]
@@ -1034,7 +1040,7 @@ def test_the_words_of_a_refusal(server: Server, sources: Sources) -> None:
         "would go with the id: [visits/fields/withhold_under_k], [visits.kind/fields/identifier], "
         f"[visits.code/fields/datatype] (removed). {KEEP}To let the setting withhold_under_k alone "
         "go to the other table, name [visits] in gives_up.tables. If it is the same table, name "
-        f"[visits] in same, and as expected [{latest}]. {ALONE}"
+        f"[visits]{IN_SAME}, and as expected [{latest}]. {ALONE}"
     )
     answer = sources.send({"visits.csv": "tab*:key,kind=new,kind=sec,code=cod"})
     [column] = answer.json()["refusals"]
@@ -1046,7 +1052,7 @@ def test_the_words_of_a_refusal(server: Server, sources: Sources) -> None:
         "columns that the latest release has, each under the header and in the order it had, with "
         "an empty one for one that is gone, and give every other column a header of its own, whose"
         " id the latest release does not have: it comes without anything set here. If it is the "
-        f"same column, name [visits.kind] in same, and as expected [{latest}]. {ALONE}"
+        f"same column, name [visits.kind]{IN_SAME}, and as expected [{latest}]. {ALONE}"
     )
 
 
@@ -1264,17 +1270,20 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     latest = server.store.latest("d").manifest
     refused = run_cli("reimport", "d", path)
     assert refused.code != 0
+    asked = server.post("/operator/datasets/d/reimport", {"source": {"path": path}})
+    read = reading(asked.json()["refusals"])
+    assert read is not None
     assert command(refused.err) == [
         *("--server", BASE_URL, "--operator", ADA),
-        *("reimport", f"--expected={latest}", "--same=visits", "--same=visits.code"),
-        *("--gives-up-settings=t.code", "--", "d", path),
+        *("reimport", f"--expected={latest}", f"--read={read}", "--same=visits"),
+        *("--same=visits.code", "--gives-up-settings=t.code", "--", "d", path),
     ]
     assert (
-        "This says that every id after --same is of the same table or column still (its values are "
-        "shown where they come under another id too), and gives up every field after "
-        "--gives-up-settings, and all of an id that stands alone, so that what it hid can be "
-        "shown, now or in a later release, for the release that --expected names alone:\n"
-        in refused.err
+        "This says that every id after --same is of the same table or column still, of the source "
+        "that was asked about alone (its values are shown where they come under another id too), "
+        "and gives up every field after --gives-up-settings, and all of an id that stands alone, "
+        "so that what it hid can be shown, now or in a later release, for the release that "
+        "--expected names alone:\n" in refused.err
     )
     assert "it does not give up" not in refused.err
     # What was given and is asked for stays in it, and what is not goes.
@@ -1285,7 +1294,10 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     assert sorted(command(some.err)) == sorted(command(refused.err))
     done = run_cli(*command(refused.err))
     assert done.code == 0, done.err
-    assert "the same still, as said: visits, visits.code" in done.out
+    assert (
+        "said to be the same still, of the source that --read names: visits, visits.code"
+        in done.out
+    )
     assert "given up, as asked: what was set, on t.code" in done.out
     again = run_cli(*command(refused.err))
     assert again.code != 0

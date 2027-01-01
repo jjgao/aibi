@@ -35,7 +35,7 @@ from aibi.core.schema.descriptors import (
 )
 from aibi.core.schema.digests import hashed
 from aibi.core.schema.jsonio import canonical, escape_token, unescape_token
-from aibi.core.schema.operator import ALL, ANY_OF, TRIED
+from aibi.core.schema.operator import ALL, ANY_OF, STALE, TRIED
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.pack_api import ImportResult
 from aibi.core.schema.refusals import Refusal, RefusalCode
@@ -447,6 +447,7 @@ def _others(
             code=RefusalCode.CURATION_MOVED,
             path=None,
             message=[
+                *([text(STALE)] if settings.stale else ()),
                 text(_UNHELD),
                 *([text(_KEEPING)] if settings.ends - settings.given else ()),
                 *([text(_TRIED)] if tried else ()),
@@ -517,7 +518,6 @@ _BARED = (
 )
 _STAYS_OUT = "What was removed stays out of the release then. "
 _IS_BACK = "What was removed is in the release again then, as the importer proposes it. "
-_STALE = "The source is not the one that was asked about, so nothing was kept. "
 _KEEP = (
     "To keep it, name it in keeps as alternatives does, with read: it is applied to the new data "
     "as it stands, which can show more of them than the importer's reading would, and is not asked "
@@ -539,7 +539,7 @@ def _message(
     """What is said of ``found``, which ends."""
     falls = [each for each in found if settings.falls(each)]
     moved = [each for each in found if each not in falls]
-    said: list[Segment] = [text(_STALE)] if settings.stale else []
+    said: list[Segment] = [text(STALE)] if settings.stale else []
     for opens, goes_on, some in (
         (text(_MOVED), text(": "), moved),
         (text("What is set or removed on "), text(" would end: "), falls),

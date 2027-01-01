@@ -515,7 +515,8 @@ def reimport_dataset(
     counts hidden: any other loss, and a name that loses nothing, is refused (D472). ``same`` names
     the ids that the re-import would otherwise refuse to give what is set on them, and
     ``gives_up.settings`` those whose settings it would refuse to lose; ``keeps`` has what of these
-    stays over what the importer infers now, of the source whose digest is ``read`` alone (D482).
+    stays over what the importer infers now (D482). ``same`` and ``keeps`` are of the source whose
+    digest is ``read`` alone: of another, nothing of them is taken (D488).
     Any other name is refused, and each is without ``expected`` (D476). Raises ``ImportRefused``."""
     _by(by)
     giving = gives_up or GivesUp()
@@ -552,17 +553,20 @@ def reimport_dataset(
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
         read_as = (before, tombstones, result.descriptors, mine.pointers)
-        settings, digest = Settings(*read_as, keeps, giving.settings), None
-        if settings.moved or keeps:
+        settings = Settings(*read_as, keeps, giving.settings)
+
+        def digested() -> str | None:
             try:
-                digest = read_digest(result)
+                return read_digest(result)
             except (SourceError, JsonError):
-                pass  # The build refuses it, and asks nothing beside.
+                return None  # The build refuses it, and asks nothing beside.
             except MemoryError:
                 raise _out_of_memory(result, given) from None
-            if keeps and digest != read:
-                # Another source than was asked about: nothing of it is kept in answer.
-                settings = Settings(*read_as, gives=giving.settings, stale=True)
+
+        digest = digested() if settings.moved or keeps or same else None
+        if (keeps or same) and digest != read:
+            # Another source than was asked about: neither is taken in answer.
+            settings, same = Settings(*read_as, gives=giving.settings, stale=True), ()
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
@@ -641,9 +645,11 @@ def reimport_dataset(
             built.descriptors, built.manifest, rows=partial(store.rows, built.manifest.hash)
         )
         moved = moves(replaces, builds, places, tombstones, result.descriptors, same)
+        if moved.asked and digest is None:
+            digest = digested()
         refusals = [
             *unsaid(replaces, builds, giving, places, moved.withheld(same)),
-            *unanswered(moved, same, giving, ids, settings.stands()),
+            *unanswered(moved, same, giving, ids, settings.stands(), digest or "", settings.stale),
             *asked(settings, ids, lost, built.descriptors, *of),
         ]
         if refusals:

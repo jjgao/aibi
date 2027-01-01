@@ -83,7 +83,15 @@ def _asked(code: RefusalCode, path: str, member: str = "", *ended: str) -> Refus
     )
 
 
-SAME = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t", "same")
+def _same(read: str) -> Refusal:
+    """What is asked of a source whose digest is ``read``."""
+    asked = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t", "same")
+    return asked.model_copy(
+        update={"alternatives": [*asked.alternatives, text("read"), data(read)]}
+    )
+
+
+SAME = _same(READ)
 LEFT = _asked(RefusalCode.CURATION_MOVED, "/descriptors/t.c", "gives_up.settings", "all")
 FIELDS = _asked(
     RefusalCode.CURATION_MOVED, "/descriptors/t.d", "gives_up.settings", "/fields/a", "/fields/b"
@@ -151,14 +159,36 @@ def test_every_option_that_was_given_is_in_the_command(value: str) -> None:
     together = [{**every, "upload": False}, {**every, "connection": False}]
     for given in ({}, *alone, *together):
         args = _args(given, value or "x")
+        # What answers for a source without naming it is no answer (D488).
+        read, named = (READ, False) if args.read is None else (args.read, True)
         expected = {
             **vars(args),
             "expected": RELEASE,
-            "same": [*(args.same or []), "t"],
+            "same": [*((named and args.same) or []), "t"],
             "gives_up_settings": [*(args.gives_up_settings or []), "t.c"],
-            "read": args.read if args.keeps else None,  # It is of what is kept alone.
+            "keeps": args.keeps if named else None,
+            "read": read,
         }
-        assert _printed(args, SAME, LEFT) == expected, given
+        assert _printed(args, _same(read), LEFT) == expected, given
+
+
+def test_same_is_of_the_source_that_was_asked_about() -> None:
+    """It is printed with its ``--read``, also where nothing is kept; what was said of another
+    source, or of none, is in no command; and ``--read`` stays while anything needs it."""
+    end = f"--expected={RELEASE}"
+    asked = ([f"{end} --read={READ} --same=t -- d x"], [])
+    for given in ({}, {"same": ["o"]}, {"same": ["o", "t"], "read": RELEASE}):
+        assert _lines(_args(given, "x"), SAME) == asked, given
+    [says, _] = cli._answering(_args({}, "x"), [SAME])  # pyright: ignore[reportPrivateUsage]
+    assert "of the source that was asked about alone" in says
+    given = {"same": ["o"], "read": READ}
+    assert _lines(_args(given, "x"), SAME)[0] == [f"--same=o {asked[0][0]}"]
+    given |= {"keeps": ["t.e"]}
+    found = _lines(_args(given, "x"), _others("t.e"), REFUSED)
+    assert found == (
+        [f"--same=o --keeps=t.e {end} --read={READ} -- d x"],
+        ["--gives-up-settings=t.e (in place of its --keeps)"],
+    )
 
 
 def test_the_fields_that_end_take_the_place_of_what_was_given_of_the_id() -> None:
@@ -263,7 +293,7 @@ def test_that_it_is_the_same_is_said_before_there_is_a_command_to_add_to() -> No
     fell = _asked(RefusalCode.CURATION_MOVED, "/descriptors/cov:t", "gives_up.settings", "all")
     others = _others("t.d/fields/a", tried=("t.b/fields/z",))
     had = {"gives_up_settings": ["t.b/fields/z", "t.b/fields/y"]}
-    same = f"--gives-up-settings=t.b/fields/y --expected={RELEASE}"
+    same = f"--gives-up-settings=t.b/fields/y --expected={RELEASE} --read={READ}"
     found = _lines(_args(had, "x"), others, fell, SAME)
     assert found == (
         [f"{same} --same=t -- d x", f"{same} --same=t --gives-up-settings=cov:t -- d x"],
@@ -272,9 +302,9 @@ def test_that_it_is_the_same_is_said_before_there_is_a_command_to_add_to() -> No
     said = cli._answering(_args(had, "x"), [others, fell, SAME])  # pyright: ignore[reportPrivateUsage]
     assert said[2] == LATER
     assert all("says that every id after --same" in each for each in (said[0], said[3]))
-    keep = f"{same} --read={READ} --same=t --keeps=t.e/fields/a --keeps=t.e/fields/b -- d x"
+    keep = f"{same} --same=t --keeps=t.e/fields/a --keeps=t.e/fields/b -- d x"
     assert _lines(_args(had, "x"), others, MOVED, SAME)[0][0] == keep
-    last = _lines(_args({**had, "same": ["t"]}, "x"), others, fell)
+    last = _lines(_args({**had, "same": ["t"], "read": READ}, "x"), others, fell)
     assert last[0][0] == f"--same=t {same} -- d x", "they said so"
     assert last[1] == ["--gives-up-settings=t.d/fields/a", "--gives-up-settings=t.b/fields/z"]
 
@@ -304,12 +334,13 @@ def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
     at = "-b" if name in BY_ID else 1
     ids = {each: ["a", "-b", "c"] for each in IDS}
     refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/{at}")
-    found = _printed(_args({**ids, "gives_up_disclosure": True}, "x"), SAME, refused)
+    ids_ = {**ids, "gives_up_disclosure": True, "read": READ}
+    found = _printed(_args(ids_, "x"), SAME, refused)
     left = {each: [one for one in ids[each] if each != name or one != "-b"] for each in IDS}
     assert found["gives_up_disclosure"]
     assert {each: found[each] for each in IDS} == {**left, "same": [*left["same"], "t"]}
     of = _asked(RefusalCode.INVALID_VALUE, "/gives_up/disclosure")
-    found = _printed(_args({**ids, "gives_up_disclosure": True}, "x"), SAME, of)
+    found = _printed(_args(ids_, "x"), SAME, of)
     assert not found["gives_up_disclosure"]
     assert {each: found[each] for each in IDS} == {**ids, "same": [*ids["same"], "t"]}
 
@@ -318,7 +349,7 @@ def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
 @pytest.mark.parametrize("where", ["source", "pack"])
 def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: str) -> None:
     """But what to add to the one that was run, and what to leave out."""
-    given = {"same": ["a", "b"], "gives_up_disclosure": True}
+    given = {"same": ["a", "b"], "gives_up_disclosure": True, "read": READ}
     hostile: dict[str, Any] = {"pack": value} if where == "pack" else {}
     args = _args({**given, **hostile}, value if where == "source" else "x")
     of = [SAME, LEFT, _asked(RefusalCode.INVALID_VALUE, "/same/1")]
@@ -348,7 +379,7 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
 @pytest.mark.parametrize("name", IDS)
 def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
     """Where no command is printed, the ids to leave out are words that the terminal is given."""
-    args = _args({name: ["a", value]}, value)
+    args = _args({name: ["a", value], "read": READ}, value)
     at = value if name in BY_ID else 1
     refused = _asked(RefusalCode.INVALID_VALUE, f"/{IDS[name]}/{at}")
     [_, line] = cli._answering(args, [SAME, refused])  # pyright: ignore[reportPrivateUsage]
