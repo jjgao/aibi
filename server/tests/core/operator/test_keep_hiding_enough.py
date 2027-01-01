@@ -16,7 +16,8 @@ reads ``keeping``. Each that is enough is named, and to add it to the command th
 the CLI says to, publishes with all else intact.
 
 Mutants: a setting left out of the list by its kind, its value, its place, or as it is moved; what
-only fell given up with its cause, or not asked for; what was given up and is enough not tried, or
+only fell given up with its cause, or not asked for; a command that gives up what the request
+didn't, and does not say so; what was given up and is enough not tried, or
 of a refusal alone; a refusal that is said otherwise."""
 
 import csv
@@ -30,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import TRIED, keeping, naming, others, questions
+from tests.core.importers.asking import TRIED, keeping, naming, others, questions, unsaid
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import set_
 from tests.core.operator.test_keep_hiding_shown import pack
@@ -432,6 +433,7 @@ class Runs:
             for each in (self.published, self.said, self.unheld):
                 each.clear()
             err = self.cli(*words).err
+            assert not unsaid(words, err), (words, err)
             refusals = [each.model_dump(mode="json") for each in self.said[-1]] if self.said else []
             self.ran[key] = Result(self.published[0] if self.published else None, refusals, err)
             if self.published:
@@ -443,16 +445,20 @@ class Runs:
         return self.ran[key]
 
     def comes_to(self, dataset: str, mode: str) -> Result:
-        """What a dataset comes to once what is moved is kept, or given up, as was printed."""
+        """What a dataset comes to once what is moved is kept, as was printed, or given up: as was
+        printed where a release was built, and else by who names it."""
         found = self.runs(["reimport", *self.words, dataset, self.named])
         refusals, asked = found.refusals, questions(found.refusals)
         if mode == "kept" and any("keeps" in each for each in asked.values()):
             return self.runs(found.commands()[0])
         moved = {(at, one) for at, each in asked.items() for one in each.get("keeps", ())}
-        if moved and not others(found.refusals):
-            commands = found.commands()
-            if len(commands) == 1:  # It is refused, with nothing else to give up.
-                return replace(found, moved=moved)
+        commands = found.commands()
+        if moved and (others(found.refusals) or len(commands) == 1):
+            assert not found.options(), "there is no command to add one to yet"
+            [end] = [each for each in commands[0] if each.startswith("--expected=")]
+            ups = [f"--gives-up-settings={at}{one.removeprefix('all')}" for at, one in moved]
+            found = self.runs(["reimport", *self.words, end, *sorted(ups), dataset, self.named])
+        elif moved:
             found = self.runs(commands[-1])
             moved = {(at, one) for at, some in naming(refusals).items() for one in some}
         return replace(found, moved=moved)

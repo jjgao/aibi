@@ -576,8 +576,7 @@ def reimport_dataset(
             changes = [*dict.fromkeys([*carried.changes, *settings.reported()])]
             found = check_writes(carried.descriptors, registry, ceiling=WRITE_STEPS_MAX)
             if found:
-                found = by_id(found, carried.descriptors, "descriptors")
-                raise _Unheld(found)
+                raise _Unheld(by_id(found, carried.descriptors, "descriptors"))
             try:
                 built = store.import_release(
                     pin,
@@ -596,8 +595,7 @@ def reimport_dataset(
                     revise=revise,
                 )
             except BuildRefused as error:
-                found = by_id(error.refusals, carried.descriptors, "descriptors")
-                raise _Unheld(found) from None
+                raise _Unheld(by_id(error.refusals, carried.descriptors, "descriptors")) from None
             except MemoryError:
                 raise _out_of_memory(result, given) from None
             if _unchanged(built.manifest, base):
@@ -644,7 +642,7 @@ def reimport_dataset(
         moved = moves(replaces, builds, places, tombstones, result.descriptors, same)
         refusals = [
             *unsaid(replaces, builds, giving, places, moved.withheld(same)),
-            *unanswered(moved, same, giving, ids),
+            *unanswered(moved, same, giving, ids, settings.stands()),
             *asked(settings, ids, lost, built.descriptors, *of),
         ]
         if refusals:

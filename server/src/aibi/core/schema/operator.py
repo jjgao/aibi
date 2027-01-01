@@ -202,6 +202,10 @@ class ImportRequest(_Importing):
 
 ALL = "all"
 """What a refusal names, and ``gives_up.settings`` gives, where all that is set on an id ends."""
+ANY_OF = "gives_up.settings, any one of"
+"""Before what a refusal names of which any may be why a release does not hold (D482)."""
+TRIED = "given up already, and not enough"
+"""Before what the request gave up, without which it does not hold either."""
 Ended = Annotated[
     list[Annotated[str, Field(pattern="^(?:all|/.+)$", max_length=MAX_POINTER)]],
     Field(min_length=1, max_length=MAX_GIVEN_UP),

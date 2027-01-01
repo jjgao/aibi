@@ -392,11 +392,16 @@ def _by_values(
 
 
 def unanswered(
-    found: Moves, same: Sequence[str], given: GivesUp, lost: Collection[str] = ()
+    found: Moves,
+    same: Sequence[str],
+    given: GivesUp,
+    lost: Collection[str] = (),
+    stands: Collection[str] = (),
 ) -> list[Refusal]:
     """Why a request that says ``same`` and gives up ``given`` may not publish: each moved id that
     ``same`` does not answer for, each that is gone and that ``gives_up.settings`` does not, and
-    each id of either that it is not asked for. ``lost`` are the ids that ``keeping`` asks for."""
+    each id of either that it is not asked for. ``lost`` are the ids that ``keeping`` asks for, and
+    ``stands`` those whose settings the release that was built has."""
     said, given_up = set(same), set(given.tables)
     left = {each for each, ended in given.settings.items() if ALL in ended}
     refusals = [
@@ -412,7 +417,7 @@ def unanswered(
         for index, each in enumerate(same)
         if each not in found.asked
     ]
-    refusals += unasked(given, {*found.gone, *lost})
+    refusals += unasked(given, {*found.gone, *lost}, stands)
     open_: set[str] = set()
     for each, moved in sorted(found.asked.items()):
         if each not in said and moved.left(each in given_up):
@@ -442,14 +447,18 @@ def unanswered(
     return refusals
 
 
-def unasked(given: GivesUp, asked: Collection[str]) -> list[Refusal]:
-    """The refusals of the ids whose settings a request gives up and that are not ``asked`` for."""
+def unasked(given: GivesUp, asked: Collection[str], stands: Collection[str] = ()) -> list[Refusal]:
+    """The refusals of what is given up of ids not ``asked`` for, whether it ``stands`` or not."""
     return [
         Refusal(
             code=RefusalCode.INVALID_VALUE,
             path=f"/gives_up/settings/{escape_token(each)}",
             message=[
-                text("The re-import does not ask whether what is set on this id is left behind: "),
+                text(
+                    "The release holds with what is set on this id, so leave it out: "
+                    if each in stands
+                    else "The re-import does not ask whether what is set on this id ends: "
+                ),
                 data(each),
                 text(f". Name only what it asks for. {_NOTHING}"),
             ],

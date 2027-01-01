@@ -92,8 +92,7 @@ def hides(kind: str, pointer: str) -> bool:
 
 
 def no_value(pointer: str, value: JsonValue) -> frozenset[str]:
-    """The spellings that are read as no plain value by the ``CODES`` or the ``ASSUMED`` of a
-    column."""
+    """The spellings that a column's ``CODES`` or ``ASSUMED`` read as no plain value."""
     if not isinstance(value, dict):
         return frozenset()
     return frozenset(value if pointer == CODES else cast(list[str], value.get("tokens") or ()))

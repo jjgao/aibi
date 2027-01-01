@@ -107,6 +107,8 @@ from aibi.core.schema.ids import is_identifier
 from aibi.core.schema.jsonio import JsonError, escape_token, parse_json
 from aibi.core.schema.operator import (
     ALL,
+    ANY_OF,
+    TRIED,
     AcceptPreview,
     Datasets,
     DatasetState,
@@ -1570,10 +1572,10 @@ def _asks(refusal: Refusal) -> dict[str, list[str]]:
 def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[str]:
     """The commands that answer what a re-import was asked (D476, D482), whole: the one that was
     given, with each id that is asked about, and the release, which each refusal names last. First
-    the one that keeps what can be kept and is not yet; then, where the release does not hold, the
-    one to add to, with what may be why; and last, where one was built, the one that gives up what
-    would end. None has what was given up and not enough. Where no line that can be printed gives
-    the same source again, what to add to the command that was run, and what to leave out."""
+    the one that keeps what can be and is not yet; then, where the release does not hold and all
+    that is asked for is answered, the one to add to, with what may be why; and last, where one was
+    built, the one that gives up what would end, as none else does. Where no line that can be
+    printed gives the same source again, what to add to the command, and what to leave out."""
     asked = [each for each in refusals if each.code == RefusalCode.CURATION_MOVED]
     if args.command != "reimport" or not asked:
         return []
@@ -1591,8 +1593,8 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     asks = {(each.path or "").removeprefix("/descriptors/"): _asks(each) for each in asked}
     # The one refusal without a path: the release does not hold.
     unheld = asks.pop("", {})
-    may = unheld.get("gives_up.settings, any one of", [])
-    tried = unheld.get("given up already, and not enough", [])
+    may = unheld.get(ANY_OF, [])
+    tried = unheld.get(TRIED, [])
     built = all(
         each.code in (RefusalCode.CURATION_MOVED, RefusalCode.PROTECTION_LOST)
         or (each.path or "").startswith(("/gives_up/", "/keeps/", "/same/"))
@@ -1635,28 +1637,29 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     read: str | None = next(
         (one for each in asks.values() for one in each.get("read", ())), args.read
     )
+    keeps, gives = kept("keeps", "keeps"), kept("gives_up_settings", "gives_up/settings")
     # All that is asked for comes in the place of what was given of it.
-    held = {*(given["keeps"] or ())} if read == args.read else set[str]()
     renewed = {at for at, each in asks.items() if "same" not in each}
     flags = [f"{_flag('same')}={each}" for each in kept("same", "same")]
     flags += [
         f"{_flag(name)}={each}"
-        for name, member in (("keeps", "keeps"), ("gives_up_settings", "gives_up/settings"))
-        for each in kept(name, member)
+        for name, some in (("keeps", keeps), ("gives_up_settings", gives))
+        for each in some
         if each.partition("/")[0] not in renewed
     ]
+    keeps = keeps if read == args.read else []
 
-    def keeps(at: str) -> bool:
-        """Whether the request keeps it already."""
-        return bool({at, at.partition("/")[0]} & held)
+    def among(some: Sequence[str], names: Sequence[str]) -> list[str]:
+        """Those of ``names`` that are in ``some``, by themselves or by the id alone."""
+        return [at for at in names if {at, at.partition("/")[0]} & {*some}]
 
-    def answer(*, keep: bool = False, adds: bool = False) -> list[str]:
-        """The command: with all that can be kept, or with what is given up, and to be added to."""
-        # What only fell may stand once what is at fault for it is given up.
-        ups = [] if keep else [at for at in ends if not adds or (at in can and not keeps(at))]
+    held, ended = among(keeps, can), among(gives, can)
+
+    def answer(stays: list[str], ups: list[str]) -> list[str]:
+        """The command that keeps and gives up these, under what it does."""
         new = {
             "same": [at for at, each in asks.items() if "same" in each],
-            "keeps": [at for at in can if keep or (keeps(at) and at not in ups)],
+            "keeps": stays,
             "gives_up_settings": ups,
         }
         added = [f"{_flag(name)}={each}" for name, some in new.items() for each in some]
@@ -1668,25 +1671,22 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
             again = f"the same command, with {' '.join(added)}{without}"
         else:
             again = _command("reimport", *words, *flags, *added, *of)
-        if adds:
-            return ["With one of what is listed below added:", f"    {again}"]
         says = [_SAYS[name] for name in new if _flag(name) in has]
         return [f"This {', and '.join(says)}:", f"    {again}"]
 
     def options(says: str, names: list[str]) -> list[str]:
         """What may be given up besides, under what is said of it."""
-        more, last = len(names) - _OPTIONS, ", and of --read" if len(held) == 1 else ""
+        more, last = len(names) - _OPTIONS, ", and of --read" if len(keeps) == 1 else ""
         found = [
             f"    {escaped(_word(f'--gives-up-settings={at}'))}"
-            f"{f' (in place of its --keeps{last})' if keeps(at) else ''}"
+            f"{f' (in place of its --keeps{last})' if among(keeps, [at]) else ''}"
             for at in names[:_OPTIONS]
         ]
         found += [f"    and {more} more, all named in the alternatives above"] if more > 0 else []
         return [says, *found] if found else []
 
-    return [
-        *([] if all(map(keeps, can)) else answer(keep=True)),
-        *(answer(adds=True) if may else ()),
+    adds = [
+        *(["With one of what is listed below added:", answer(held, ended)[1]] if may else ()),
         *options(
             "Any one of these may be why the release does not hold, or none. Add one at a time to "
             "the command above, and give up no more than is enough:",
@@ -1697,7 +1697,12 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
             "beside another only where neither is enough alone:",
             tried,
         ),
-        *(answer() if built and asks else ()),
+    ]
+    return [
+        *(answer(can, []) if {*can} - {*held} else ()),
+        # No command gives up by itself what nobody did, so there is none to add to before.
+        *([_LATER] if unheld and {*can} - {*held, *ended} else adds),
+        *(answer([at for at in held if at not in ends], ends) if built and asks else ()),
         *(
             ["  What else is refused above it does not give up."]
             if any(each.code == RefusalCode.PROTECTION_LOST for each in refusals)
@@ -1706,6 +1711,10 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     ]
 
 
+_LATER = (
+    "Where the release does not hold so either, what else may be why is listed again, with the "
+    "command to give one up by."
+)
 _OPTIONS = 20
 """How many of what may be given up are printed as options."""
 

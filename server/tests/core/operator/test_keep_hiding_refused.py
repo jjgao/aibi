@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import ANY_OF, TRIED, keeping, others
+from tests.core.importers.asking import ANY_OF, TRIED, keeping, others, unsaid
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     OTHERS,
@@ -334,6 +334,7 @@ def test_the_printed_commands_lead_to_the_least_that_is_enough(
         if (key := tuple(words_)) not in ran:
             runs.published.clear()
             err = run_cli(*key).err
+            assert not unsaid(key, err), err
             ran[key] = (runs.published[0] if runs.published else None), err
         return ran[key]
 

@@ -382,6 +382,37 @@ def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File
     assert [field(server, "datatype", at) for at in ("t.code", "t.more")] == ["integer", "category"]
 
 
+def test_a_keep_is_of_no_source_in_which_nothing_moved(server: Server, file: File) -> None:
+    """The file was put right before the answer: nothing is asked, and what was kept is no error."""
+    file.import_(code=ZIPS)
+    server.curate("d", {"op": "confirm", "descriptor": "t.code"})
+    path = file_of(body := file.write(code=AREAS))
+    given = keeping(file.send(body).json()["refusals"])
+    given["expected"] = server.store.latest("d").manifest
+    path.write_text(file_of(file.write(code=ZIPS)).read_text())
+    assert codes(file.send(body, **given)) in ([], [("NO_CHANGE", None)])
+
+
+def test_what_holds_need_not_be_given_up(server: Server, file: File) -> None:
+    """One that was listed, where a keep alone was enough, say: the answer says to leave it out.
+    What was never set there has the message that it had, and so has all where nothing holds."""
+    file.import_(code=AREAS, old=AREAS)
+    server.curate("d", set_("t.old", "identifier", True))
+
+    def says(*names: str, **cells: Cells) -> str:
+        latest = server.store.latest("d").manifest
+        given: Json = {"expected": latest, "gives_up": {"settings": {"t.old": [*names]}}}
+        answer = file.send(file.write(**{"code": TEXT, "old": AREAS, **cells}), **given)
+        assert codes(answer) == [("INVALID_VALUE", "/gives_up/settings/t.old")]
+        return words(answer.json()["refusals"][0])
+
+    one = "The release holds with what is set on this id, so leave it out: [t.old]."
+    assert one in says("/fields/identifier")
+    asks = "The re-import does not ask whether what is set on this id ends: [t.old]."
+    assert asks in says("/fields/role")
+    assert asks in says("/fields/identifier", "/fields/role")
+
+
 def test_what_is_not_asked_for_is_not_kept(server: Server, file: File) -> None:
     """A field that nothing is set at, one that holds, and an id of which nothing is asked."""
     file.import_(code=ZIPS)

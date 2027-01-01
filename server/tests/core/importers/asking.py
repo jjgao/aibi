@@ -1,5 +1,7 @@
 """A re-import that asks for what is set and would end (SPEC D482), answered as an operator does."""
 
+import itertools
+import shlex
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
@@ -82,6 +84,19 @@ def beside(refusals: Sequence[Refused]) -> list[tuple[str, str]]:
     own = [each["path"] or "//" for each in refusals if each["code"] != "CURATION_MOVED"]
     ids = {each.split("/")[2] for each in own}
     return [(at, one) for at, one in others(refusals) if at in ids]
+
+
+def unsaid(ran: Sequence[str], err: str) -> list[str]:
+    """What a printed command gives up that the one which ``ran`` did not, where the sentence
+    directly above it does not say that it gives up what is asked about."""
+    lines = [f"{line} " for line in err.splitlines()]
+    return [
+        each
+        for above, line in itertools.pairwise(["", *lines])
+        if line.startswith("    aibi ") and "gives up every field after" not in above
+        for each in shlex.split(line)
+        if each.startswith("--gives-up") and each not in ran
+    ]
 
 
 def answers(refusal: Mapping[str, Any]) -> dict[str, list[str]]:

@@ -114,6 +114,10 @@ def _others(*may: str, tried: Sequence[str] = ()) -> Refusal:
     )
 
 
+LATER = (
+    "Where the release does not hold so either, what else may be why is listed again, with the "
+    "command to give one up by."
+)
 REFUSED = _asked(RefusalCode.DANGLING_REFERENCE, "/descriptors/rel:t.d/fields/child_columns")
 """A release that could not be built."""
 
@@ -206,38 +210,56 @@ def _lines(args: argparse.Namespace, *refusals: Refusal) -> tuple[list[str], lis
     return commands, [each.strip() for each in lines if each.startswith(("    --", "    and "))]
 
 
-def test_what_may_be_why_is_added_to_the_command_that_was_given() -> None:
-    """With what is asked for and not kept given up, and without what was tried, or what only fell;
-    and one that gives up all that would end is printed only where a release was built."""
+def test_what_may_be_why_is_added_to_what_was_answered_and_nothing_else() -> None:
+    """Once all that can be kept is kept or given up in the request, and not before, since no
+    command gives up by itself what nobody did; without what was tried; and one that gives up all
+    that would end is printed only where a release was built."""
     end = f"--expected={RELEASE}"
     keeps = "--keeps=t.e/fields/a --keeps=t.e/fields/b"
-    ups = "--gives-up-settings=t.e/fields/a --gives-up-settings=t.e/fields/b"
-    others = _others("t.d/fields/a", "rel:t.d", "t.e/fields/a", tried=("t.b/fields/z",))
+    others = _others("t.d/fields/a", "rel:t.d", tried=("t.b/fields/z",))
     given = {"gives_up_settings": ["t.b/fields/z", "t.b/fields/y"]}
     had = "--gives-up-settings=t.b/fields/y"
-    options = [f"--gives-up-settings={at}" for at in ("t.d/fields/a", "rel:t.d", "t.e/fields/a")]
-    tried = "--gives-up-settings=t.b/fields/z"
-    keep, adds = f"{had} {end} --read={READ} {keeps} -- d x", f"{had} {end} {ups} -- d x"
-    found, listed = _lines(_args(given, "x"), others, MOVED, REFUSED)
-    assert (found, listed) == ([keep, adds], [*options, tried]), "nothing was built"
-    found, listed = _lines(_args(given, "x"), others, MOVED)
-    built = f"{had} {end} {ups} --gives-up-settings=t.e/fields/c -- d x"
-    assert (found, listed) == ([keep, adds, built], [*options, tried])
-    given |= {"keeps": ["t.e/fields/a", "t.e/fields/b"], "read": READ}
-    options[-1] += " (in place of its --keeps)"
-    kept = f"{had} {end} --read={READ} {keeps} -- d x"
+    options = [f"--gives-up-settings={at}" for at in ("t.d/fields/a", "rel:t.d", "t.b/fields/z")]
+    keep = f"{had} {end} --read={READ} {keeps} -- d x"
+    for some in ({}, {"gives_up_settings": ["t.e/fields/a"]}, {"keeps": ["t.e"], "read": "old"}):
+        now = {**given, **some, "gives_up_settings": [*given["gives_up_settings"]]}
+        now["gives_up_settings"] += some.get("gives_up_settings", [])
+        assert _lines(_args(now, "x"), others, MOVED, REFUSED) == ([keep], []), "one is open"
+        said = cli._answering(_args(now, "x"), [others, MOVED, REFUSED])  # pyright: ignore[reportPrivateUsage]
+        assert said[2:] == [LATER]
+    assert LATER not in cli._answering(_args(given, "x"), [MOVED]), "it holds"  # pyright: ignore[reportPrivateUsage]
+    ups = "--gives-up-settings=t.e/fields/a --gives-up-settings=t.e/fields/b"
+    found = _lines(_args(given, "x"), others, MOVED)
+    assert found == ([keep, f"{had} {end} {ups} --gives-up-settings=t.e/fields/c -- d x"], [])
+    of_it = ["t.e/fields/a", "t.e/fields/b"]
+    both = {"gives_up_settings": [*given["gives_up_settings"], *of_it]}
+    found = _lines(_args(both, "x"), others, MOVED, REFUSED)
+    assert found == ([keep, f"{had} {end} {ups} -- d x"], options), "they gave it up"
+    one = {"gives_up_settings": [*given["gives_up_settings"], of_it[0]], "keeps": [of_it[1]]}
+    found = _lines(_args({**one, "read": READ}, "x"), others, MOVED, REFUSED)
+    last = f"{had} {end} --read={READ} --keeps={of_it[1]} --gives-up-settings={of_it[0]} -- d x"
+    assert found == ([keep, last], options), "each as it was answered"
+    given |= {"keeps": of_it, "read": READ}
+    others = _others("t.d/fields/a", "rel:t.d", "t.e/fields/a", tried=("t.b/fields/z",))
+    options.insert(2, "--gives-up-settings=t.e/fields/a (in place of its --keeps)")
     found, listed = _lines(_args(given, "x"), others, KEPT)
     last = f"{had} {end} --read={READ} {keeps} --gives-up-settings=t.e/fields/c -- d x"
-    assert (found, listed) == ([kept, last], [*options, tried]), "it is kept already"
+    assert (found, listed) == ([keep, last], options), "it is kept already"
     fell = MOVED.model_copy(update={"alternatives": [*MOVED.alternatives[:6], data("/fields/a")]})
     found, _ = _lines(_args(given, "x"), others, fell)
     last = f"{had} {end} --read={READ} --keeps=t.e/fields/b --gives-up-settings=t.e/fields/a -- d x"
-    assert found == [kept, last], "what was kept, and fell with something else"
+    assert found == [keep, last], "what was kept, and fell with something else"
     assert _lines(_args({}, "x"), MOVED, REFUSED)[0] == [f"{end} --read={READ} {keeps} -- d x"]
     assert _lines(_args({"keeps": ["t.e"], "read": READ}, "x"), _others("t"), REFUSED) == (
         [f"--keeps=t.e {end} --read={READ} -- d x"],
         ["--gives-up-settings=t"],
     )
+
+
+def test_what_is_kept_stays_where_the_id_is_asked_for_by_another_member() -> None:
+    given = {"keeps": ["t/fields/role"], "read": READ}
+    found = _printed(_args(given, "x"), SAME)
+    assert (found["keeps"], found["read"], found["same"]) == (["t/fields/role"], READ, ["t"])
 
 
 def test_the_first_of_many_options_are_printed_and_how_many_more_there_are() -> None:
