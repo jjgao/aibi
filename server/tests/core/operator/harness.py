@@ -9,6 +9,7 @@ import io
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
+from tests.core.importers.asking import read_of
 
 import aibi
 from aibi.core.api.config import ServerConfig
@@ -71,6 +73,13 @@ class Server:
         headers = {**self.headers(operator), **given.pop("headers", {})}
         if any(name == "Origin" or name.startswith("Sec-Fetch-") for name in headers):
             headers = {"Aibi-Attempt": secrets.token_urlsafe(32), **headers}
+        said = body if path.endswith("/reimport") and isinstance(body, dict) else {}
+        given_up = said.get("gives_up")
+        gives = given_up.values() if isinstance(given_up, dict) else (given_up,)
+        if "read" not in said and any((said.get("same"), said.get("keeps"), *gives)):
+            # An answer is of the source as it is, unless the test says of which (D488).
+            ask = partial(self.client.post, path, json=body, headers=headers, **given)
+            body = {**said, **read_of(ask)}
         return self.client.post(path, json={} if body is None else body, headers=headers, **given)
 
     def import_(self, dataset: str, source: Path, **given: JsonValue) -> dict[str, Any]:

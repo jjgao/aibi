@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import keeping, naming, others
+from tests.core.importers.asking import STALE, keeping, naming, others
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     OTHERS,
@@ -361,8 +361,9 @@ def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File
         path.write_text(changed)
         answer = file.send(body, **given)
         assert {*codes(answer)} >= {*moved("t.code")}
-        assert "The source is not the one that read names, so nothing of keeps" in words(
-            answer.json()["refusals"][0]
+        assert (
+            "No read was given, or it is of another source, so nothing of the answer was taken"
+            in words(answer.json()["refusals"][0])
         )
         assert server.store.latest("d").manifest == given["expected"]
     path.write_text(file_of(file.write(code=ZIPS, more=AREAS)).read_text())
@@ -440,7 +441,6 @@ def test_what_is_not_asked_for_is_not_kept(server: Server, file: File) -> None:
 @pytest.mark.parametrize(
     ("given", "at"),
     [
-        ({"keeps": {"t.code": ["all"]}}, "/read"),
         ({"read": f"sha256:{'0' * 64}"}, "/read"),
         ({"both": ["all"]}, "/keeps/t.code"),
         ({"both": ["/fields/datatype"]}, "/keeps/t.code"),
@@ -457,7 +457,7 @@ def test_a_request_that_keeps_says_of_what_and_nothing_twice(
             "keeps": {"t.code": ["/fields/datatype"]},
             "gives_up": {"settings": {"t.code": both}},
         }
-    if "keeps" in given and at != "/read":
+    if "keeps" in given:
         given = {**given, "read": f"sha256:{'0' * 64}"}
     given = {"expected": server.store.latest("d").manifest, **given}
     refused = file.send(file.write(code=AREAS), **given)
@@ -598,15 +598,13 @@ def test_the_cli_s_command_answers_for_a_relationship(
     kept = [each for each in command(again.err) if each != "--keeps=rel:t.who"]
     done = run_cli(*kept[: (at := kept.index("reimport") + 1)], flag, *kept[at:])
     assert done.code == 0, done.err
-    assert "given up, as asked: what was set, on rel:t.who" in done.out
     assert "1 kept as set, though the importer reads the new data otherwise: t.code/" in done.out
     assert "rel:t.who" not in descriptors(server)
 
 
-def test_the_cli_prints_what_ended_and_not_what_was_named(
-    server: Server, file: File, run_cli: Cli
-) -> None:
-    """The file is another between the refusal and the answer, and less ends by it."""
+def test_the_cli_asks_again_where_less_would_end(server: Server, file: File, run_cli: Cli) -> None:
+    """The file is another between the refusal and the answer, and less ends by it: that is
+    another question, and its command is one."""
     file.import_(code=AREAS)
     server.curate(
         "d",
@@ -621,9 +619,11 @@ def test_the_cli_prints_what_ended_and_not_what_was_named(
         "--gives-up-settings=t.code/fields/missing_codes",
     ]
     path.write_text(path.read_text().replace("N/A", "10115"))
-    done = run_cli(*command(refused.err))
+    again = run_cli(*command(refused.err))
+    assert again.code == 1
+    assert STALE in again.err
+    assert [each for each in command(again.err) if each.startswith("--gives")] == names[:1]
+    done = run_cli(*command(again.err))
     assert done.code == 0, done.err
-    [line] = [each for each in done.out.splitlines() if "given up, as asked" in each]
-    assert "t.code/fields/datatype" in line
-    assert "missing_codes" not in line
+    assert "1 ended or read anew by the importer, whatever was set on it: t.code/" in done.out
     assert field(server, "missing_codes") == {"sec1": "UNKNOWN"}

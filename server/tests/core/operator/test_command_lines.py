@@ -124,11 +124,11 @@ def every_line(
     out("session", "set", "d", "marks", "/fields/primary_key", '["mark_id", "at"]')
     out("session", "publish", "d")
     (sites / "marks.csv").write_bytes(b"mark_id,day\n1,2020-01-01\n2,2020-01-01\n3,soon\n")
-    [found["a re-import that asks"]] = read(out("reimport", "d", str(sites), code=1))
-    latest = server.store.latest("d")
-    assert latest is not None
-    release = str(latest.manifest)
-    gives_up = ("--gives-up-settings", "marks.at", "--expected", release)
+    [command] = read(out("reimport", "d", str(sites), code=1))
+    found["a re-import that asks"] = command
+    words = shlex.split(command)
+    assert "--gives-up-settings=marks.at" in words
+    gives_up = [each for each in words if each.startswith(("--gives-up", "--expected", "--read"))]
     lines = read(out("reimport", "d", str(sites), *gives_up))
     found["what a re-import ended"], found["the columns that a re-import has new"], _ = lines
     return found

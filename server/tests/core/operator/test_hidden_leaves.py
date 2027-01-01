@@ -23,11 +23,9 @@ out; a relationship, a coverage and a removal hiding nothing."""
 import itertools
 import zipfile
 from collections import Counter
-from functools import partial
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import sent
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.schema.catalog import DescribeColumn, DescribeDataset
@@ -136,8 +134,9 @@ class Run:
         body, said = self.write(files), list[str]()
         while True:
             given: Json = {"same": said, "expected": self.server.store.latest(dataset).manifest}
-            route = f"/operator/datasets/{dataset}/reimport"
-            answer = sent(partial(self.server.post, route), {**body, **(given if said else {})})
+            answer = self.server.post(
+                f"/operator/datasets/{dataset}/reimport", {**body, **(given if said else {})}
+            )
             if answer.status_code == 200:
                 return set()
             refusals = answer.json()["refusals"]

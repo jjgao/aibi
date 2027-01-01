@@ -206,8 +206,6 @@ ANY_OF = "gives_up.settings, any one of"
 """Before what a refusal names of which any may be why a release does not hold (D482)."""
 TRIED = "given up already, and not enough"
 """Before what the request gave up, without which it does not hold either."""
-STALE = "The source is not the one that read names, so nothing of keeps and same was taken. "
-"""What a question says first where the request answered for another source (D488)."""
 Ended = Annotated[
     list[Annotated[str, Field(pattern="^(?:all|/.+)$", max_length=MAX_POINTER)]],
     Field(min_length=1, max_length=MAX_GIVEN_UP),
@@ -276,9 +274,9 @@ class ReimportRequest(_Importing):
     the same table or column still: what is set on one that is not named, or names it, is given to
     no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
-    with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
-    which importer: of another, or without it, what ``same`` and ``keeps`` name is asked for
-    again (D488)."""
+    with it (D482). ``read`` is the digest that each of these refusals names of the source as it was
+    read, by which importer: ``same``, ``keeps`` and ``gives_up`` answer about that source alone,
+    and of another, or without it, nothing of them is taken and all is asked about again (D488)."""
 
     expected: Sha256 | None = None
     gives_up: GivesUp | None = None
@@ -300,9 +298,9 @@ class ReimportRequest(_Importing):
         for index, each in _again(self.same):
             error = problem("duplicate_entry", "An id is named twice: ", shown=each)
             found.add(("same", index), error)
-        if (self.keeps and self.read is None) or (self.read and not (self.keeps or self.same)):
-            says = "keeps needs read, the digest that the refusal names, and read keeps or same"
-            found.add(("read",), problem("keeps_read", says))
+        if self.read and not (self.keeps or self.same or self.gives_up):
+            says = "read is given with the answer that it is of: same, keeps or gives_up"
+            found.add(("read",), problem("read_alone", says))
         ends = self.gives_up.settings if self.gives_up else {}
         for identifier, kept in self.keeps.items():
             for index, each in _again(kept):

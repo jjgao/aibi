@@ -1015,7 +1015,8 @@ def test_the_importer_s_own_field_that_an_operator_confirmed_cannot_be_kept(
         lifecycle.reimport(path, registry=other, pack="grid", at=LATER)
     [asked] = refused.value.refusals
     assert (asked.code, asked.path) == ("CURATION_MOVED", "/descriptors/yields")
-    assert answers(asked.model_dump(mode="json")) == {"gives_up.settings": ["/fields/primary_key"]}
+    named = answers(asked.model_dump(mode="json"))
+    assert named == {"gives_up.settings": ["/fields/primary_key"], "read": named["read"]}
     assert "says this of it" in _said(asked)
 
 

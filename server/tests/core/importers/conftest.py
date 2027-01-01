@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 from pydantic import JsonValue, TypeAdapter
-from tests.core.importers.asking import reading
+from tests.core.importers.asking import answering
 from tests.core.importers.builders import (
     Entry,
     Error,
@@ -46,7 +46,6 @@ from tests.core.importers.builders import (
 
 import aibi
 from aibi.core.importers.confine import Confinement
-from aibi.core.importers.errors import ImportRefused
 from aibi.core.importers.run import (
     Imported,
     Published,
@@ -247,14 +246,9 @@ class Lifecycle:
         answers = bool(same or keeps or (gives_up is not None and gives_up.settings))
         if expected is None and latest is not None and answers:
             expected = latest.manifest
-        given = {"gives_up": gives_up, "same": same, "keeps": keeps, "read": read}
-        run = partial(reimport_dataset, **given, expected=expected)
-        if same and read is None:
-            # As an operator gives it: with the digest that the refusal names of this source.
-            with pytest.raises(ImportRefused) as refused:
-                self.run(run, path, dataset, by, registry, pack, options)
-            read = reading([each.model_dump(mode="json") for each in refused.value.refusals])
-            run = partial(run, read=read)
+        given = {"gives_up": gives_up, "same": same, "keeps": keeps, "expected": expected}
+        given |= {"read": read} if read is not None else {}
+        run = partial(answering(reimport_dataset), **given)
         return self.run(run, path, dataset, by, registry, pack, options)
 
 

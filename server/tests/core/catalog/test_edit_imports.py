@@ -6,6 +6,7 @@ edits and each field of it, which sentences the page shows of a confirmation, of
 text that is typed:
 where an import gave the field a value (``imported``) and where none did (``own``). The page's own
 test (``edit-writes.test.ts``) holds the page to it. Here each field is imported, set where no
+from tests.core.importers.asking import answering
 import gave it, confirmed or removed in a session, and published; then the dataset is imported
 again from a source that gives the same value, another or none, and what stands afterwards is held
 to ``AFTER``, which is written by hand from the sentences and from nothing that the server's code
@@ -33,7 +34,7 @@ from pydantic import TypeAdapter
 from tests.core.catalog.test_edit_words import OF_STATEMENTS, WORDS
 from tests.core.catalog.test_removable_fields import LISTED
 from tests.core.catalog.world import ADA, World
-from tests.core.importers.asking import ends, keeping, naming
+from tests.core.importers.asking import answering, ends, keeping, naming
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -461,7 +462,7 @@ def reimport(
     more: Any = answers | ({} if gives_up is None else {"gives_up": gives_up})
     more |= {"expected": shown} if more else {}
     given = (world.store, source, options, ADA)
-    reimport_dataset(*given, registry=packs, pack="giving", **more)
+    answering(reimport_dataset)(*given, registry=packs, pack="giving", **more)
 
 
 def answered(

@@ -31,12 +31,14 @@ flag read only where a *k* is in effect; one path for every table.
 
 import itertools
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import OF_SOURCE, STALE
 from tests.core.operator.harness import ADA
 
 import aibi
@@ -644,9 +646,9 @@ def test_the_words_of_the_settings_and_of_a_name_that_loses_nothing(desk: Desk) 
     assert lowered.pop(f"/descriptors/visits{FLAG}")
     assert lowered == {
         AT_K: "The dataset's min_cell_count is [5] in the release this replaces and would be [3]. "
-        "To publish so, give gives_up.disclosure. Nothing was published",
+        "To publish so, give gives_up.disclosure. Nothing was published" + OF_SOURCE,
         AT_ROWS: "The release this replaces does not allow row ids, and this one would. To publish "
-        "so, give gives_up.disclosure. Nothing was published",
+        "so, give gives_up.disclosure. Nothing was published" + OF_SOURCE,
     }
     desk.ledger.settings = None
     gone = desk.send(desk.source(visits="visits")).json()["refusals"]
@@ -800,7 +802,7 @@ def test_each_refusal_of_a_re_import_stands_before_the_next(desk: Desk, reads: l
     unread = server.imports / "sites.bin"
     unread.write_bytes(b"\x00\x01")
     unreadable = {"source": {"path": str(unread)}}
-    named = exact(["visits"], True)
+    named = {**exact(["visits"], True), "read": other}
     reads.clear()
     assert codes(desk.send({**unreadable, **named, "expected": other})) == [("CONFLICT", None)]
     assert reads == []
@@ -844,7 +846,7 @@ def test_what_the_base_alone_makes_false_is_refused_before_the_source_is_read(
     unread = desk.server.imports / "sites.bin"
     unread.write_bytes(b"\x00\x01")
     other = "sha256:" + "0" * 64
-    body = {"source": {"path": str(unread)}, **exact(list(tables), disclosure)}
+    body = {"source": {"path": str(unread)}, **exact(list(tables), disclosure), "read": other}
     false = [f"/gives_up/tables/{n}" for n in range(len(tables)) if flag == "none"]
     if disclosure and base == "unset":
         false.insert(0, "/gives_up/disclosure")
@@ -1083,16 +1085,24 @@ def test_the_cli_sends_what_its_flags_say_and_says_what_was_given_up(
     plain = ran(same)
     assert plain.code == 0
     assert "given up" not in plain.out
-    named = ran(renamed, "--gives-up", "visits", "--gives-up", "visits_1")
-    given_up = "  given up, as asked: withhold_under_k of visits, visits_1"
-    assert named.out.splitlines()[1] == given_up
+    up = ("--gives-up", "visits", "--gives-up", "visits_1")
+    unnamed = ran(renamed, *up)
+    assert unnamed.code == 1, "which source it is of is not said"
+    assert STALE in unnamed.err
+    [of] = {*re.findall(r"sha256:[0-9a-f]{64}", refused.err)}
+    named = ran(renamed, *up, "--read", of)
+    assert named.code == 0, named.err
+    assert "given up" not in named.out, "the answer does not say so"
     desk.ledger.settings = None
-    lowered = ran(desk.source(visits="visits"), "--gives-up-disclosure")
-    assert lowered.out.splitlines()[1] == "  given up, as asked: the dataset's disclosure setting"
+    source = desk.source(visits="visits")
+    asks = ran(source)
+    [of] = {*re.findall(r"sha256:[0-9a-f]{64}", asks.err)}
+    assert ran(source, "--gives-up-disclosure", "--read", of).code == 0
     assert [body.get("gives_up", "absent") for body in sent] == [
         "absent",
         "absent",
-        {"tables": ["visits", "visits_1"], "disclosure": False},
+        *[{"tables": ["visits", "visits_1"], "disclosure": False}] * 2,
+        "absent",
         {"tables": [], "disclosure": True},
     ]
     desk.ledger.flags = dict.fromkeys(("sites", "visits"), (True, "imported"))
@@ -1101,30 +1111,16 @@ def test_the_cli_sends_what_its_flags_say_and_says_what_was_given_up(
     desk.ledger.settings, desk.ledger.flags = None, {}
     alone = desk.server.imports / "crews.csv"
     alone.write_text(CREWS)
+    asks = run_cli("reimport", "d", str(alone), "--pack", "ledger")
+    [of] = {*re.findall(r"sha256:[0-9a-f]{64}", asks.err)}
     both = run_cli(
         "--json", "reimport", "d", str(alone), "--pack", "ledger", "--gives-up", "visits",
-        "--gives-up-disclosure", "--gives-up", "sites", "--gives-up", "crews",
+        "--gives-up-disclosure", "--gives-up", "sites", "--gives-up", "crews", "--read", of,
     )  # fmt: skip
     assert both.code == 0, both.err
     assert "given up" not in both.out
     assert set(json.loads(both.out)) >= {"dataset", "label", "manifest"}
     assert sent[-1]["gives_up"] == {"tables": ["visits", "sites", "crews"], "disclosure": True}
-
-
-def test_the_cli_names_both_kinds_of_what_was_given_up(server: Server, sites: Path) -> None:
-    from aibi.core.operator import cli
-    from aibi.core.schema.operator import ImportPublished
-
-    published = ImportPublished(
-        dataset="d", label=2, manifest="sha256:" + "0" * 64, notes=[], changes=[]
-    )
-    given = cli._given_up(["a", "b"], disclosure=True)  # pyright: ignore[reportPrivateUsage]
-    lines = cli._imported(published, given_up=given)  # pyright: ignore[reportPrivateUsage]
-    assert lines == [
-        f"Published d @2 ({published.manifest})",
-        "  given up, as asked: withhold_under_k of a, b",
-        "  given up, as asked: the dataset's disclosure setting",
-    ]
 
 
 def test_the_cli_imports_after_a_withdrawal_only_where_told(

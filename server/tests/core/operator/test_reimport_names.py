@@ -10,12 +10,10 @@ of the same table still, or whether another table of the name is the hidden one 
 is answered yes and no in turn, which is true where the ids are given right: what this tests."""
 
 import zipfile
-from functools import partial
 from typing import Any
 
 import pytest
 from tests.core.importers import older
-from tests.core.importers.asking import sent
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.schema.catalog import DescribeColumn, DescribeDataset
@@ -50,7 +48,7 @@ def _send(server: Server, step: str, files: Files) -> None:
         if same:
             answers = {"same": same, "expected": server.store.latest("d").manifest}
         answers |= {"gives_up": {"tables": lost}} if lost else {}
-        answer = sent(partial(server.post, f"/operator/datasets/d/{route}"), body | answers)
+        answer = server.post(f"/operator/datasets/d/{route}", body | answers)
     assert answer.status_code == 200 or unchanged, answer.text
 
 

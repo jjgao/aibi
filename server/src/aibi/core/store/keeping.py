@@ -9,8 +9,8 @@ and a coverage is moved as well where its relationship has another parent. What 
 for, whatever its field, and whether or not anything more would be shown.
 
 What is **kept** is applied to the new data, and what the importer infers now is recorded with it,
-so that it isn't asked for while that is inferred; a keep holds only for the source that was asked
-about, by ``read_digest``. What is **given up** ends, and the importer's is taken there, or nothing.
+so that it isn't asked for while that is inferred. What is **given up** ends, and the importer's is
+taken there, or nothing. Every answer is of one source, by ``read_digest`` (``of_source``, D488).
 
 A build does **not hold** where it is refused, or where something set is not in it that is not
 moved, not the importer's own and not given up. What the request gives up is taken out of it then,
@@ -21,7 +21,7 @@ What ends in a way that nobody thought of is asked for too (``lost``). What is a
 column that is gone is ``moves``'s to ask for (D476), and ``withhold_under_k`` is ``protection``'s.
 """
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from hashlib import sha256
 from typing import cast
 
@@ -35,7 +35,7 @@ from aibi.core.schema.descriptors import (
 )
 from aibi.core.schema.digests import hashed
 from aibi.core.schema.jsonio import canonical, escape_token, unescape_token
-from aibi.core.schema.operator import ALL, ANY_OF, STALE, TRIED
+from aibi.core.schema.operator import ALL, ANY_OF, TRIED
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.pack_api import ImportResult
 from aibi.core.schema.refusals import Refusal, RefusalCode
@@ -76,10 +76,11 @@ def _other(left: tuple[JsonValue] | None, right: tuple[JsonValue] | None) -> boo
     return canonical(left[0]) != canonical(right[0])
 
 
-def read_digest(read: ImportResult) -> str:
-    """The digest of a source as it was read: its raw snapshots, the tables laid out on them, and
-    all that the importers said, which the questions are made of (``_infers``), with who said it, in
-    which version. One hash: no cell is guessed without all else. Raises ``SourceError``."""
+def read_digest(read: ImportResult, places: Mapping[str, Sequence[str]]) -> str:
+    """The digest of a source as it was read, by all that the questions are made of: its raw
+    snapshots, the tables laid out on them, where in it each was (``places``), and all that the
+    importers said (``_infers``), with who said it, in which version. One hash: no cell is guessed
+    without all else. Raises ``SourceError``."""
     sources: list[JsonValue] = [
         [name, each.kind, sha256(encode(each)).hexdigest()]
         for name, each in sorted(read.sources.items())
@@ -92,7 +93,32 @@ def read_digest(read: ImportResult) -> str:
         for item in read.descriptors
     }
     laid: JsonValue = {at: [one.source, dict(one.columns)] for at, one in read.layouts.items()}
-    return f"sha256:{hashed([sources, laid, says])}"
+    at: JsonValue = {table: [*place] for table, place in places.items()}
+    return f"sha256:{hashed([sources, laid, at, says])}"
+
+
+def of_source(
+    refusals: Iterable[Refusal], read: Callable[[], str], *, stale: bool
+) -> list[Refusal]:
+    """The refusals, each that asks with the ``read`` that an answer to it needs (D488), which is
+    asked for where one does; and, where the request answered about another source (``stale``),
+    saying so first."""
+    codes = (RefusalCode.CURATION_MOVED, RefusalCode.PROTECTION_LOST)
+    return [
+        Refusal(
+            code=each.code,
+            path=each.path,
+            message=[*([text(_STALE)] if stale else ()), *each.message, text(_OF_SOURCE)],
+            alternatives=[*each.alternatives, text("read"), data(read())],
+        )
+        if each.code in codes
+        else each
+        for each in refusals
+    ]
+
+
+_STALE = "No read was given, or it is of another source, so nothing of the answer was taken. "
+_OF_SOURCE = ". Give read with any answer, as alternatives does: it is of this source alone"
 
 
 class Settings:
@@ -107,7 +133,6 @@ class Settings:
         owned: Collection[str] = (),
         keeps: Settled | None = None,
         gives: Settled | None = None,
-        stale: bool = False,
     ) -> None:
         self.before = {item.id: item for item in before}
         self.imported = {item.id: item for item in imported}
@@ -138,8 +163,6 @@ class Settings:
         self.moved = self.names & {self.whole(at) for at, e in self.set.items() if self._moves(e)}
         kept = {(at, name) for at, names in self.keeps.items() for name in names}
         self.kept = {at for at in self.moved if {_pair(at), (_pair(at)[0], ALL)} & kept}
-        self.stale = stale
-        """Whether what the request keeps is of another source, and was left out."""
         self.given: set[str] = set()
         """What the request gives up, and was taken out of a build that did not hold."""
         self.ends = self.moved - self.kept
@@ -358,7 +381,6 @@ def asked(
     lost: Mapping[str, Sequence[Set]],
     built: Sequence[Descriptor],
     release: str,
-    read: str,
     unheld: Sequence[Refusal] | None,
 ) -> list[Refusal]:
     """The refusals of a re-import that loses what is set and does not give it up, and of a name
@@ -378,9 +400,7 @@ def asked(
         if not ended or (holds and {*names} <= {*settings.gives.get(identifier, ())}):
             continue
         kept = settings.keepable(identifier)
-        ways: list[Segment] = (
-            [text(KEEPS), *map(data, kept), text(READ), data(read)] if kept else []
-        )
+        ways: list[Segment] = [text(KEEPS), *map(data, kept)] if kept else []
         ways += [text(SETTINGS), *map(data, names)]
         found.append(
             Refusal(
@@ -447,7 +467,6 @@ def _others(
             code=RefusalCode.CURATION_MOVED,
             path=None,
             message=[
-                *([text(STALE)] if settings.stale else ()),
                 text(_UNHELD),
                 *([text(_KEEPING)] if settings.ends - settings.given else ()),
                 *([text(_TRIED)] if tried else ()),
@@ -466,7 +485,7 @@ def _others(
 
 # --- What a refusal says -------------------------------------------------------------------------
 
-KEEPS, READ, SETTINGS = "keeps", "read", "gives_up.settings"
+KEEPS, SETTINGS = "keeps", "gives_up.settings"
 """What the ``alternatives`` name, each before what the request gives in it."""
 _NAMED = ("/fields/datatype", "/fields/identifier", "/fields/primary_key", "/fields/role")
 """The fields whose values a refusal names: a type, a yes or no, columns' ids and a role. Of any
@@ -519,7 +538,7 @@ _BARED = (
 _STAYS_OUT = "What was removed stays out of the release then. "
 _IS_BACK = "What was removed is in the release again then, as the importer proposes it. "
 _KEEP = (
-    "To keep it, name it in keeps as alternatives does, with read: it is applied to the new data "
+    "To keep it, name it in keeps as alternatives does: it is applied to the new data "
     "as it stands, which can show more of them than the importer's reading would, and is not asked "
     "for again while the importer infers the same. "
 )
@@ -539,7 +558,7 @@ def _message(
     """What is said of ``found``, which ends."""
     falls = [each for each in found if settings.falls(each)]
     moved = [each for each in found if each not in falls]
-    said: list[Segment] = [text(STALE)] if settings.stale else []
+    said: list[Segment] = []
     for opens, goes_on, some in (
         (text(_MOVED), text(": "), moved),
         (text("What is set or removed on "), text(" would end: "), falls),
@@ -590,4 +609,4 @@ def _some(names: Sequence[Sequence[Segment]]) -> list[Segment]:
     return [*said, *([text(" and "), data(str(more)), text(" more")] if more > 0 else ())]
 
 
-__all__ = ["Settings", "asked", "read_digest"]
+__all__ = ["Settings", "asked", "of_source", "read_digest"]

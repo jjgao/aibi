@@ -60,7 +60,7 @@ import os
 from collections.abc import Collection, Generator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Literal
 
@@ -99,7 +99,7 @@ from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.build import BuildRefused, Built
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
 from aibi.core.store.identity import Held
-from aibi.core.store.keeping import Settings, asked, read_digest
+from aibi.core.store.keeping import Settings, asked, of_source, read_digest
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.moves import moves, unanswered, unasked
 from aibi.core.store.proposals import ProposersRun, run_proposers
@@ -515,8 +515,8 @@ def reimport_dataset(
     counts hidden: any other loss, and a name that loses nothing, is refused (D472). ``same`` names
     the ids that the re-import would otherwise refuse to give what is set on them, and
     ``gives_up.settings`` those whose settings it would refuse to lose; ``keeps`` has what of these
-    stays over what the importer infers now (D482). ``same`` and ``keeps`` are of the source whose
-    digest is ``read`` alone: of another, nothing of them is taken (D488).
+    stays over what the importer infers now (D482). All of it is an answer about the source whose
+    digest is ``read``: of another, it is none, and all is asked about again (D488).
     Any other name is refused, and each is without ``expected`` (D476). Raises ``ImportRefused``."""
     _by(by)
     giving = gives_up or GivesUp()
@@ -553,20 +553,20 @@ def reimport_dataset(
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
         read_as = (before, tombstones, result.descriptors, mine.pointers)
-        settings = Settings(*read_as, keeps, giving.settings)
 
-        def digested() -> str | None:
+        @cache
+        def digest() -> str:
             try:
-                return read_digest(result)
+                return read_digest(result, places)
             except (SourceError, JsonError):
-                return None  # The build refuses it, and asks nothing beside.
+                return ""  # The build refuses it, and asks nothing beside.
             except MemoryError:
                 raise _out_of_memory(result, given) from None
 
-        digest = digested() if settings.moved or keeps or same else None
-        if (keeps or same) and digest != read:
-            # Another source than was asked about: neither is taken in answer.
-            settings, same = Settings(*read_as, gives=giving.settings, stale=True), ()
+        stale = bool(same or keeps or giving != GivesUp()) and digest() != read
+        if stale:  # An answer about another source is none.
+            same, keeps, giving = (), None, GivesUp()
+        settings = Settings(*read_as, keeps, giving.settings)
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
@@ -620,20 +620,21 @@ def reimport_dataset(
                 lost = settings.lost(made[1].descriptors, made[0].tombstones)
                 unheld = settings.fell(lost)
             except _Unheld as error:
-                if settings.moved and digest is None:
+                if not digest():
                     raise
                 made, unheld, lost = None, error.refusals, settings.out()
             # What the request gives up goes once, so that any answer that is enough is.
             if unheld is None or not settings.take_out():
                 break
         ids = {*lost, *(at.partition("/")[0] for at in settings.given)}
-        of = (latest.manifest, digest or "", unheld)
+        of = (latest.manifest, unheld)
         if made is None:
             # ``same``, and what is gone, are judged of a release that could be built.
             ids |= settings.on.keys()
             gone = {each.id for each in before} - {each.id for each in result.descriptors}
             found = asked(settings, ids, lost, result.descriptors, *of)
-            raise ImportRefused([*(unheld or ()), *unasked(giving, ids | gone), *found])
+            found = [*(unheld or ()), *unasked(giving, ids | gone), *found]
+            raise ImportRefused(of_source(found, digest, stale=stale))
         carried, built = made
         replaces = Held(
             before,
@@ -645,15 +646,13 @@ def reimport_dataset(
             built.descriptors, built.manifest, rows=partial(store.rows, built.manifest.hash)
         )
         moved = moves(replaces, builds, places, tombstones, result.descriptors, same)
-        if moved.asked and digest is None:
-            digest = digested()
         refusals = [
             *unsaid(replaces, builds, giving, places, moved.withheld(same)),
-            *unanswered(moved, same, giving, ids, settings.stands(), digest or "", settings.stale),
+            *unanswered(moved, same, giving, ids, settings.stands()),
             *asked(settings, ids, lost, built.descriptors, *of),
         ]
         if refusals:
-            raise ImportRefused(refusals)
+            raise ImportRefused(of_source(refusals, digest, stale=stale))
         detail: dict[str, JsonValue] = {"base": latest.manifest}
         if giving != GivesUp():
             detail["gives_up"] = giving.model_dump(mode="json")

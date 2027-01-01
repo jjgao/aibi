@@ -2856,9 +2856,9 @@ export interface components {
          *     the same table or column still: what is set on one that is not named, or names it, is given to
          *     no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
          *     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
-         *     with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
-         *     which importer: of another, or without it, what ``same`` and ``keeps`` name is asked for
-         *     again (D488).
+         *     with it (D482). ``read`` is the digest that each of these refusals names of the source as it was
+         *     read, by which importer: ``same``, ``keeps`` and ``gives_up`` answer about that source alone,
+         *     and of another, or without it, nothing of them is taken and all is asked about again (D488).
          */
         readonly ReimportRequest: {
             /** Expected */

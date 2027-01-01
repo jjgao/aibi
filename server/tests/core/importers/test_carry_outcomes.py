@@ -66,7 +66,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue
-from tests.core.importers.asking import at_fault, fields, reading
+from tests.core.importers.asking import answering, at_fault, fields
 from tests.core.importers.asking import ends as ends_
 
 import aibi
@@ -374,17 +374,19 @@ class Orchard:
         self.ended = {}
         path = self.confinement.confine(self.write(dataset, columns, "second"))
         send = partial(
-            reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
+            answering(reimport_dataset),
+            self.store,
+            path,
+            self.options(dataset),
+            ADA,
+            registry=self.registry,
         )
         same: set[str] = set()
-        read: str | None = None
         names: dict[str, list[str]] = {}
         while True:
             latest = self.store.latest(dataset)
             assert latest is not None
             given: dict[str, Any] = {"expected": latest.manifest} if same or self.ended else {}
-            if same:
-                given["read"] = read
             if self.ended:
                 given["gives_up"] = GivesUp(settings=names)
             try:
@@ -392,7 +394,6 @@ class Orchard:
                 break
             except ImportRefused as error:
                 wire = [each.model_dump(mode="json") for each in error.refusals]
-                read = reading(wire) or read
                 fault = at_fault(wire)
                 self.refused = [*_refusals(error)]
                 asked = [

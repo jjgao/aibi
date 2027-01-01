@@ -22,7 +22,7 @@ import pytest
 from pydantic import TypeAdapter
 from tests.core.catalog.test_cohorts import answer, catalog_of
 from tests.core.catalog.world import ADA, World, orchard_files
-from tests.core.importers.asking import at_fault, keeping, questions
+from tests.core.importers.asking import answering, at_fault, keeping, questions
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -165,7 +165,7 @@ class Scene:
         )
         given = (self.store, source, options, ADA)
         answer: Any = {}
-        send = partial(reimport_dataset, *given, registry=self.registry, pack="guessing")
+        send = partial(answering(reimport_dataset), *given, registry=self.registry, pack="guessing")
         if keeps is not None or gives_up is not None:
             with pytest.raises(ImportRefused) as asked:
                 send()

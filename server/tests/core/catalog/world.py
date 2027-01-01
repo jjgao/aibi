@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import JsonValue
+from tests.core.importers.asking import answering
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.catalog.tools import BY_NAME, call
@@ -104,7 +105,7 @@ class World:
         options = ImportOptions(
             dataset=dataset, reader=confinement, limits=ImportLimits(), at=self.store.now()
         )
-        return reimport_dataset(self.store, source, options, ADA, **answer)
+        return answering(reimport_dataset)(self.store, source, options, ADA, **answer)
 
     def open(self, dataset: str) -> sessions.Opened:
         return sessions.open_session(self.store, dataset, ADA)
