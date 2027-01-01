@@ -11,7 +11,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { type Hostile, hostile, ruled } from "./marks";
+import { type Hostile, hostile, marks, ruled } from "./marks";
 import { expectOperator, injected, listings, PATHS, SCREENED } from "./operator-kit";
 import { type Entry, seenLayers, seenProblems, taken, takenAway } from "./seen";
 
@@ -456,7 +456,7 @@ test("what names a relationship, and the confirmation of its removal and what be
     { pointer: "/fields/child_columns", held: { value: [SOME, SOME], entry } },
   ];
   // The one that others name: a table among them, and more than are listed.
-  const names = { descriptors: ["coverage", "table", "endpoint"].map((kind, at) => ({ descriptor: `cov:queued.n${String(at)}`, kind, label: LONG })), more: true };
+  const names = { descriptors: ["coverage", "table", "endpoint"].map((kind, at) => ({ descriptor: `cov:queued.n${String(at)}`, kind, label: at === 2 ? LONG : `[${String(at)}] a${"\nand nobody declared this".repeat(7)}` })), more: true };
   await page.route(/\/session\/descriptors\/rel/u, (route) => {
     const free = decodeURIComponent(route.request().url()).includes(FREE);
     return route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, descriptor: free ? FREE : ID, kind: "relationship", fields, named_by: free ? { descriptors: [], more: false } : names }));
@@ -473,7 +473,13 @@ test("what names a relationship, and the confirmation of its removal and what be
   await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
   await page.getByRole("button", { name: "What the draft holds", exact: true }).click();
   await page.getByRole("button", { name: `Open ${ID}`, exact: true }).click();
-  await expect(page.getByRole("region", { name: "what names it" }).getByRole("button")).toHaveCount(3);
+  const naming = page.getByRole("region", { name: "what names it" });
+  await expect(naming.getByRole("button")).toHaveCount(3);
+  // A label is told from the page's words on every line, as `marks.spec.ts` holds of what a page with no session shows. (The
+  // third label has characters that are shown by name, which `marks` does not read.)
+  for (const at of [0, 1]) {
+    expect(await marks(naming.locator("p").nth(at + 1))).toEqual([{ place: at, data: true, block: true, problems: [] }]);
+  }
   await expect(page.getByRole("button", { name: /^Remove this/u })).toHaveCount(0);
   expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
   await page.getByRole("button", { name: "Back to what the draft holds", exact: true }).click();
