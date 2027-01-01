@@ -13,6 +13,10 @@ count, by turns.
 A table that had no key was no unit, so its columns can be answered afterwards where nothing was
 said of them before: ``counting`` names the table, and no list its columns (``UNNAMED``).
 
+Not seen here: which categories or bins an answer shows. The oracle asks of a column whether it is
+answered, so a category of a table that the new unit leads to, pooled before and by itself after,
+is no difference to it; ``test_key_words.py`` holds that by an example.
+
 Mutants: those of ``test_removals``.
 """
 

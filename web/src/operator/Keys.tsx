@@ -31,7 +31,7 @@ export const WORDS = {
   none: "No column is chosen.",
   no: "Show what it would change to say that the table has no key",
   back: "Change what you chose",
-  made: "The key is in the draft. Go back to the descriptor to go on.",
+  made: "What you chose is in the draft. Go back to the descriptor to go on.",
   unmade: "The notice at the top of these screens says what became of this. What was sent:",
   unmadeNone: "that the table has no key.",
   lost: "This page does not hold the session at this draft any more, so this cannot be sent from here. Read the dataset again.",

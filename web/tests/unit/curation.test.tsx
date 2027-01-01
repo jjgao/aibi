@@ -19,6 +19,7 @@ import type { ReadOutcome } from "../../src/api/reads";
 import { fates } from "../../src/api/writes";
 import { Text } from "../../src/layout/Text";
 import { Curation, type Held, Result } from "../../src/operator/Curation";
+import { REFUSED } from "../../src/operator/Edits";
 import { DROPPED } from "../../src/operator/LockedFate";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
@@ -293,6 +294,13 @@ describe("the operator screens", () => {
         page.answer = () => reply(status, refusal(code));
         await press(shown.container, AGAIN);
         const words = shown.words();
+        // What the page says of an edit that is not offered: only under a form, and only of what another text there can mend,
+        // that it is to be changed; of every other refusal what it says where there is no form. `ALREADY_SENT` is read as no refusal (D477).
+        if (place === EDIT || place === TYPED) {
+          const wants = status === 503 ? "busy" : place === TYPED && wanted === "same" ? "form" : "no";
+          const finds = (["busy", "form", "no"] as const).filter((one) => bare(shown.container.textContent).includes(bare(REFUSED[one])));
+          expect(finds, `${place}: ${name}`).toEqual(code === "ALREADY_SENT" ? [] : [wants]);
+        }
         // Under a form, of a draft that is still there, neither: what was typed is changed, and asked about again (D489).
         const mends = place === TYPED && wanted === "same";
         expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, words.includes(WORDS.gone), words.includes(WORDS.same)], `${place}: ${name}`).toEqual(
@@ -324,6 +332,7 @@ describe("the operator screens", () => {
         page.answer = () => reply(422, JSON.stringify({ refusals: listed }));
         await press(shown.container, AGAIN);
         expect([buttons(shown.container, AGAIN).length, buttons(shown.container, TO_STATE).length, shown.words().includes(WORDS.same)], place).toEqual([1, 0, false]);
+        expect(bare(shown.container.textContent).includes(bare(REFUSED.form)), place).toBe(false);
       }
       page.end();
     }

@@ -1060,6 +1060,9 @@ const KEY = "/fields/primary_key";
 /** The field that says what one row of a table is. */
 const GRAIN = "/fields/grain";
 
+/** The setting that hides a table whole under a smallest count (D451). */
+const WITHHELD = "/fields/withhold_under_k";
+
 /** What each edit does to its field, or to the whole descriptor. */
 const SAYS = { confirm: "confirms-field", remove: "removes-field", remove_descriptor: "removes-descriptor", set: "sets-field" } as const satisfies Readonly<Record<AskedEdit["op"], Word>>;
 
@@ -1084,9 +1087,11 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
   // A key (D489): the columns as the server read them, `null` for none.
   const keyed = op === "set" && pointer !== null && fieldOf(pointer) === KEY;
   const key = keyed ? listIn(read, "value") : null;
-  const has = (at: string): boolean => shown.fields.some((one) => fieldOf(one.pointer) === at && one.held !== undefined);
-  // Where the table has no key now, each of its columns comes within reach, which no list of what is hidden names (D489).
-  const unit = key !== null && !Array.isArray(asked.field?.held?.value);
+  const heldOf = (at: string) => shown.fields.find((one) => fieldOf(one.pointer) === at)?.held;
+  // Where the table has no key now, its columns and the categories of the tables that it leads to come within reach by its rows, which no
+  // list of what is hidden names: but not where it stays withheld, and so counts nothing (D489). That it is a coverage table, or withheld by
+  // the smallest count of a release, the words leave open, since this answer does not say it.
+  const unit = key !== null && !Array.isArray(asked.field?.held?.value) && !(heldOf(WITHHELD)?.value === true && preview.disclosure.min_cell_count.after !== null);
   const change = changingOf(preview, EDIT_SIDES);
   if (change.kind === "not-offered") {
     return change;
@@ -1104,7 +1109,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<AskedEd
     { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), ...(keyed ? [say("key-unit"), ...(has(GRAIN) ? [say("grain-stays")] : []), ...(key === null ? [] : [say("key-rows")])] : []), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+      items: [say("edits"), ...(op === "remove_descriptor" ? removalWords(asked).map(say) : pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), ...(keyed ? [say("key-unit"), ...(heldOf(GRAIN) !== undefined ? [say("grain-stays")] : []), ...(key === null ? [] : [say("key-rows")])] : []), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer }), dataset: preview.dataset, of: preview, node });

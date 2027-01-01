@@ -19,7 +19,7 @@ import { REFUSED } from "../../src/operator/Edits";
 import { TOLD } from "../../src/operator/Fate";
 import { WORDS } from "../../src/operator/Keys";
 import { ACTIONS, SAID } from "../../src/operator/Sure";
-import { wordsOf } from "./groups-support";
+import { all, wordsOf } from "./groups-support";
 import { bare, buttons, HANDLE, refusal, reply, said } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { change, curated, descriptorOf, digest, disclosureOf, held, offered, readPart, readShown, readState, SESSION, type Shown, takeOver } from "./session-support";
@@ -57,6 +57,20 @@ const sentOf = (shown: Rendered): (string | null)[] => [...shown.container.query
 /** An answer that the draft's key would be this, before and after. */
 const answered = (value: readonly string[] | null, over: Json = {}): Json => ({ changes: [change({ descriptor: "trees", pointer: KEY, before: { value: ["id"] }, after: { value, entry: curated() } })], ...over });
 
+/** What the confirmation says of what is hidden, after its first words, where a key takes an identifier's mark off one column. */
+const HIDDEN = [
+  ["effect", "<identifiers-off>"],
+  ["column", "trees.tree"],
+  ["effect", "<counted-otherwise>"],
+  ["descriptor", "trees"],
+  ["effect", "<count-none>"],
+  ["count-before", "<none>"],
+  ["count-after", "<none>"],
+  ["row-ids-before", "<allowed>"],
+  ["row-ids-after", "<allowed>"],
+  ["effect", "<edit-serves>"],
+];
+
 describe("the key of a table", () => {
   it("R87h: is chosen from the columns that the server lists, in the order in which they are pressed; what it may uncover stands first, then the key as the server read it, what it was, and what no list says, before a button that sends it once; and it is none where that is said", async () => {
     expect.hasAssertions();
@@ -86,7 +100,8 @@ describe("the key of a table", () => {
       expect(sent.map(([route]) => route)).toEqual(["take-over", "preview", "change"]);
       expect(sent.at(-1)?.[1]).toEqual({ handle: HANDLE, expected: SESSION.draft, state: digest("c"), edits_content: digest("e"), edits });
       expect(shown.container.querySelector(".fate [role='status']")?.textContent).toBe(TOLD.set.done);
-      expect(said(shown.container)).toContain(bare(WORDS.made));
+      // True of a key and of none.
+      expect(said(shown.container)).toContain(bare("What you chose is in the draft. Go back to the descriptor to go on."));
       end();
       shown.unmount();
     }
@@ -166,6 +181,24 @@ describe("the key of a table", () => {
     shown.unmount();
   });
 
+  it("once it is sent and refused the focus is at what became of it, though the person had gone back to the form before", async () => {
+    const { given, echoed, end } = begin();
+    holding(given);
+    given.edits = () => echoed();
+    given.change = () => reply(422, refusal("KEY_NOT_UNIQUE"));
+    const shown = await form(CHOOSE);
+    await pressed(shown, "Add site");
+    await pressed(shown, SHOW);
+    await pressed(shown, WORDS.back);
+    await pressed(shown, SHOW);
+    await pressed(shown, ACTIONS.set.send);
+    const fate = shown.container.querySelector(".fate");
+    expect(fate?.textContent).toContain("KEY_NOT_UNIQUE");
+    expect([fate?.contains(document.activeElement), document.activeElement?.textContent === SHOW]).toEqual([true, false]);
+    end();
+    shown.unmount();
+  });
+
   it("after an outcome that is not known the choice stands, and nothing can be asked of it from here", async () => {
     const { given, echoed, end } = begin();
     holding(given);
@@ -203,13 +236,18 @@ describe("the key of a table", () => {
     const shown = await form(CHOOSE);
     for (const [code, status, words, ways] of [
       ["LIMIT_EXCEEDED", 422, REFUSED.form, [WORDS.back]],
-      ["PACK_FAILED", 422, REFUSED.form, [WORDS.back, "Read again"]],
+      // What no other choice mends: the words of every other place.
+      ["PACK_FAILED", 422, REFUSED.no, [WORDS.back, "Read again"]],
+      ["DATASET_BUSY", 409, REFUSED.no, [WORDS.back, "Read again"]],
+      ["LIMIT_EXCEEDED", 429, REFUSED.no, [WORDS.back, "Read again"]],
+      ["LIMIT_EXCEEDED", 503, REFUSED.busy, [WORDS.back, "Read again"]],
+      ["INTERNAL_ERROR", 500, REFUSED.no, [WORDS.back, "Read again"]],
       ["CONFLICT", 409, REFUSED.no, [WORDS.back, "Read the dataset again"]],
     ] as const) {
       given.edits = () => reply(status, refusal(code));
       await pressed(shown, NONE);
       const text = said(shown.container);
-      expect([REFUSED.form, REFUSED.no].filter((one) => text.includes(bare(one))), code).toEqual([words]);
+      expect([REFUSED.form, REFUSED.no, REFUSED.busy].filter((one) => text.includes(bare(one))), code).toEqual([words]);
       expect([WORDS.back, "Read again", "Read the dataset again"].filter((name) => buttons(under(shown), name).length === 1), code).toEqual(ways);
       await pressed(shown, WORDS.back);
     }
@@ -303,7 +341,7 @@ describe("what is asked and said of it", () => {
       holding(given, entry);
       const shown = await shownOf();
       for (const columns of [(shown.columns ?? []).slice(0, 1), null]) {
-        given.edits = () => echoed(answered(columns === null ? null : ["site"]));
+        given.edits = () => echoed(answered(columns === null ? null : ["site"], { disclosure: disclosureOf({ counting: ["trees"], identifiers: { on: [], off: ["trees.tree"] } }) }));
         const outcome = await readKey(shown, columns);
         if (outcome.kind !== "ok") {
           throw new Error(outcome.kind);
@@ -311,8 +349,10 @@ describe("what is asked and said of it", () => {
         const { groups } = offered(prepareEdit(outcome.value));
         expect(wordsOf(groups, "consequence"), JSON.stringify(entry)).toEqual(["edits", ...first, "erasure-by-key", last, "key-unit", ...(columns === null ? [] : ["key-rows"]), "readers", "asserts", "may-refuse"]);
         expect(wordsOf(groups, "edit")).toEqual([columns === null ? "sets-no-key" : "sets-key"]);
-        // That its columns come within reach stands at the top, beside what is hidden: where a key is given to a table that has none.
-        expect(wordsOf(groups, "disclosure").slice(0, 2).includes("new-unit"), JSON.stringify(entry)).toBe(entry === null && columns !== null);
+        // That its columns come within reach stands at the top, where a key is given to a table that has none: beside all
+        // that is said of what is hidden, of which nothing makes way for it.
+        const unit = entry === null && columns !== null ? [["effect", "<new-unit>"]] : [];
+        expect(all(groups.filter(({ role }) => role === "disclosure")), JSON.stringify(entry)).toEqual([["disclosure", [["effect", "<edit-sides>"], ...unit, ...HIDDEN]]]);
       }
     }
     end();
@@ -340,6 +380,31 @@ describe("what is asked and said of it", () => {
         expect(wordsOf(groups, "disclosure").filter((word) => word === "new-unit")).toHaveLength(columns === null ? 0 : 1);
         expect(wordsOf(groups, "consequence").includes("grain-stays")).toBe(stays);
       }
+    }
+    end();
+  });
+
+  it("a table that stays withheld under the draft's smallest count gets no word of what a key lets be asked; where either is not so, it does", async () => {
+    const { given, end, echoed } = begin();
+    await takeOver();
+    const flag = (value: boolean): Json => ({ pointer: "/fields/withhold_under_k", held: { value, entry: curated() } });
+    for (const [more, before, after, wanted] of [
+      [[flag(true)], 2, 2, 0],
+      [[flag(true)], null, 2, 0],
+      [[flag(true)], 2, null, 1],
+      [[flag(true)], null, null, 1],
+      [[flag(false)], 2, 2, 1],
+      [[], 2, 2, 1],
+    ] as const) {
+      holding(given, null, COLUMNS, "table", null, more);
+      const shown = await shownOf();
+      given.edits = () => echoed(answered(["site"], { disclosure: disclosureOf({ min_cell_count: { before, after } }) }));
+      const outcome = await readKey(shown, (shown.columns ?? []).slice(0, 1));
+      if (outcome.kind !== "ok") {
+        throw new Error(outcome.kind);
+      }
+      const { groups } = offered(prepareEdit(outcome.value));
+      expect(wordsOf(groups, "disclosure").filter((word) => word === "new-unit"), JSON.stringify([more, before, after])).toHaveLength(wanted);
     }
     end();
   });

@@ -276,7 +276,7 @@ export const SAID = {
   "key-rows": "The rows are read only when this is sent. It is refused then where a row has no value, or a list, in a column of the key, or where two rows have the same key.",
   "grain-stays": "What the table says that one of its rows is, its grain, does not change. Read it again: it may name the key before.",
   "key-unit": "The table can be what a question counts only while it has a key. Without one, its rows are still read in questions about a table that it leads to.",
-  "new-unit": "This table has no key now. With one, each of its columns can be asked about by itself, and its values shown as far as a smallest count allows.",
+  "new-unit": "This table has no key now. With one, a question can count its rows, unless it is withheld under a smallest count or is a coverage table. Each of its columns, and of those of the tables that it leads to, can then be asked about by its rows, and its values shown as far as a smallest count allows: a category that is hidden now, too.",
   "sets-key": "it is given this key, its columns in this order, in place of any that it has now:",
   "sets-no-key": "it is said to have no key, in place of any that it has now",
   "none-unsaid": "Without it, that no row is there does not mean that there is none: answers over its relationship can change, whether or not a smallest count applies. A question that its scope alone kept from being answered may be answered.",

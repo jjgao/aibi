@@ -6,6 +6,7 @@ by ``test_edit_imports.py``.
 """
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 import pytest
@@ -30,8 +31,13 @@ Claim = Callable[[World], None]
 
 def both(*claims: Claim) -> Claim:
     def claim(world: World) -> None:
-        for one in claims:
-            one(world)
+        for n, one in enumerate(claims):
+            root = world.root / f"claim{n}"
+            inner = World(root, Store(root / "store", clock=ticking_clock()))
+            try:
+                one(inner)
+            finally:
+                inner.store.close()
 
     return claim
 
@@ -171,6 +177,84 @@ def within_reach_with_a_key(world: World) -> None:
         sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
 
 
+def a_unit_unless_barred(world: World) -> None:
+    """Given a key, whether it can be counted: not withheld under a smallest count, the draft's or
+    the published one's, nor of the role ``coverage``."""
+    scene = scene_of(world)
+    withheld = set_(CROPS, "/fields/withhold_under_k", True)
+    alone = {"op": "remove_descriptor", "descriptor": "rel:harvests.tree_id"}
+    coverage = set_(CROPS, "/fields/role", "coverage")
+    for k, more, said in (
+        (None, [], "answered"),
+        (2, [], "answered"),
+        (None, [withheld], "answered"),
+        (2, [withheld], ["INVALID_UNIT"]),
+        (None, [alone], "answered"),
+        (None, [alone, coverage], ["INVALID_UNIT"]),
+    ):
+        asked = kept_open(world, scene, k)
+        for one in (*more, keyed(None)):
+            scene.change(one)
+        assert asked("count_cohort", CROPS) == ["INVALID_UNIT"]
+        scene.change(keyed(GIVEN))
+        assert asked("count_cohort", CROPS) == said, (k, more)
+        sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+    # The draft's own count is none: that of the release still holds of it, and no answer to the
+    # page says so.
+    scene.curate(set_("dataset", "/fields/disclosure", {"min_cell_count": 2}))
+    asked = kept_open(world, scene, None)
+    scene.change(set_("dataset", "/fields/disclosure", {"allow_row_ids": True}))
+    for one in (withheld, keyed(None), keyed(GIVEN)):
+        scene.change(one)
+    assert asked("count_cohort", CROPS) == ["INVALID_UNIT"]
+
+
+def a_category_of_its_parent(world: World) -> None:
+    """Two trees of forty are of one species, and have ten harvests each. By trees it is pooled
+    with another; by harvests, once they have a key, it is shown by itself. What the server says of
+    the edit names the harvests, and not the trees or their species."""
+    names = ["rare"] * 2 + ["oak"] * 18 + ["elm"] * 20
+    trees = ["tree_id,species", *(f"t{n},{name}" for n, name in enumerate(names))]
+    of = [n for n in range(40) for _ in range(10 if n < 2 else 2)]
+    crops = ["tree_id,harvest_id", *(f"t{tree},h{n}" for n, tree in enumerate(of))]
+    files = {"trees.csv": trees, "harvests.csv": crops}
+    scene = Scene(world, {name: "\n".join([*rows, ""]).encode() for name, rows in files.items()})
+    scene.open()
+    values = {"values": [{"value": name} for name in ("rare", "oak", "elm")], "ordered": False}
+    for one in (
+        set_("dataset", "/fields/disclosure", {"min_cell_count": 5}),
+        set_("trees.species", "/fields/permissible_values", values),
+        keyed(None),
+    ):
+        scene.change(one)
+
+    def shown(unit: str, **more: Any) -> Any:
+        """The categories of each bar, and how many rows it has."""
+        view = {"analysis": "summary.distribution", "cohorts": ["c"]}
+        view |= {"params": {"columns": [{"column": "trees.species", **more}]}}
+        document: Json = {"aibi": "1", "dataset": "orchard@draft", "unit": unit, "views": [view]}
+        document |= {"cohorts": {"c": {"all": []}}}
+        found = answer(catalog_of(world), "run_analysis", {"document": document})
+        if isinstance(found, list):
+            return [str(one.code) for one in found]
+        [result] = found.model_dump(mode="json")["results"]
+        [column] = result["values"]["positions"][0]["columns"]
+        return [
+            ([value["data"] for value in bar["values"]], bar["proportion"]["numerator"])
+            for bar in column["categories"]
+            if bar["values"]
+        ]
+
+    by_harvest = partial(shown, CROPS, via=[{"rel": "rel:harvests.tree_id", "dir": "up"}])
+    assert shown("trees") == [(["rare", "oak"], 20), (["elm"], 20)]
+    assert by_harvest() == ["INVALID_UNIT"]
+    asked = EditsPreviewRequest.model_validate({"draft": scene.draft, "edits": [keyed(GIVEN)]})
+    told = edits_preview(scene.store, "orchard", scene.draft, asked.edits, ADA).disclosure
+    assert (told.counting, told.read_out.on, told.identifiers.off) == ([CROPS], [], [])
+    scene.change(keyed(GIVEN))
+    assert by_harvest() == [(["rare"], 20), (["oak"], 36), (["elm"], 40)]
+
+
 def grain_as_it_was(world: World) -> None:
     """What the importer wrote from the key that it inferred is published as it was."""
     scene = scene_of(world)
@@ -302,8 +386,11 @@ CLAIMS: Mapping[str, Mapping[str, Claim]] = {
     },
     "new-unit": {
         "This table has no key now.": given(OTHER, GIVEN),
-        "With one, each of its columns can be asked about by itself, and its values shown as far "
-        "as a smallest count allows.": within_reach_with_a_key,
+        "With one, a question can count its rows, unless it is withheld under a smallest count or "
+        "is a coverage table.": a_unit_unless_barred,
+        "Each of its columns, and of those of the tables that it leads to, can then be asked about "
+        "by its rows, and its values shown as far as a smallest count allows: a category that is "
+        "hidden now, too.": both(within_reach_with_a_key, a_category_of_its_parent),
     },
     "grain-stays": {
         "What the table says that one of its rows is, its grain, does not change. Read it again: "

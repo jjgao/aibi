@@ -178,7 +178,7 @@ export function Result<T>({
   readonly held: Held<T>;
   readonly show: (value: T) => ReactElement;
   readonly onAgain: (() => void) | null;
-  readonly beside?: ((status: number, gone: boolean) => ReactElement | null) | null;
+  readonly beside?: ((status: number, mends: boolean) => ReactElement | null) | null;
   readonly of?: Of | null;
 }): ReactElement | null {
   const again =
@@ -214,7 +214,7 @@ export function Result<T>({
       return (
         <>
           <Refusals refused={held} />
-          {beside?.(held.status, gone)}
+          {beside?.(held.status, final && !gone)}
           {final ? <p className="state">{gone ? WORDS.final : WORDS.same}</p> : null}
           {!final ? again : of.form && !gone ? null : toState}
         </>
@@ -277,7 +277,7 @@ function Read<T>({
   readonly store: Store<ReadOutcome<T>>;
   readonly show: (value: T) => ReactElement;
   readonly onAgain: (() => void) | null;
-  readonly beside?: ((status: number, gone: boolean) => ReactElement | null) | null;
+  readonly beside?: ((status: number, mends: boolean) => ReactElement | null) | null;
   readonly of?: Of | null;
 }): ReactElement {
   return <Result held={useHeld(store)} show={show} onAgain={onAgain} beside={beside} of={of} />;
@@ -511,7 +511,7 @@ export function Curation(): ReactElement {
       <p className="told" role="status">
         {TITLES.edit}: <Told store={store} />
       </p>
-      <Read store={store} show={show} onAgain={onAgain} beside={(status, gone) => <EditRefused busy={status === 503} form={!gone} />} of={of} />
+      <Read store={store} show={show} onAgain={onAgain} beside={(status, mends) => <EditRefused busy={status === 503} form={mends} />} of={of} />
     </>
   );
   const all = (

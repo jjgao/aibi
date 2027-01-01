@@ -103,8 +103,8 @@ export function Edit({ preview, onCancel, onSent, onChanges }: { readonly previe
   );
 }
 
-/** What is said beside the server's refusal to work out what an edit would change; `busy`, it had no place; `form`, it was asked from a form whose
- * draft is still there (D489). */
+/** What is said beside the server's refusal to work out what an edit would change; `busy`, it had no place; `form`, it was asked from a form, and
+ * what was given there can be changed to mend it (D489). */
 export function EditRefused({ busy, form = false }: { readonly busy: boolean; readonly form?: boolean }): ReactElement {
   return <p className="state">{busy ? REFUSED.busy : form ? REFUSED.form : REFUSED.no}</p>;
 }
