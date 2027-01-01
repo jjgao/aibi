@@ -64,7 +64,7 @@ import { linkedOf } from "./link";
 import { listsAll, movedOf } from "./numbers";
 import { operator } from "./operator";
 import { extensionOf, latestOf, nodesAt } from "./provenance";
-import { type AskedEdit, editOf, fieldOf, type OpenSession, type ReadAnswer, type ShownDescriptor, type WordOf, wordOf } from "./reads";
+import { type AskedEdit, editOf, fieldOf, isStatement, type OpenSession, type ReadAnswer, type ShownDescriptor, type ShownField, type WordOf, wordOf } from "./reads";
 import { chosenText, idOf, isWhole, kindOf, sizeOf, textIn, untoldOf, type Whole, wholeJson, wholeText } from "./text";
 import type { BoxedJson, BoxedRefusals } from "./typed";
 import type { Published, RefusedWrite, Released, WriteOperation } from "./verdict";
@@ -183,6 +183,14 @@ export type Word =
   | "evidence-seen"
   | "import-typed"
   | "search-reads"
+  | "confirms-whole"
+  | "names-replaced"
+  | "evidence-all-dropped"
+  | "settles-all"
+  | "joins-elsewhere"
+  | "import-asks"
+  | "import-stays"
+  | "import-goes"
   | HidingWord;
 
 /** What is said of what is hidden before and after a write (`hidingItems`). */
@@ -271,7 +279,7 @@ export interface Group {
 }
 
 /** What a write is, and what of the server's its fate names beside the dataset: a rejection's or an accept's
- * proposal and the descriptor it is of, the descriptor and the field of an edit (D481), and the draft a publish makes a release of, whose manifest is the release's (D479). */
+ * proposal and the descriptor it is of, the descriptor and the field of an edit (D481; `null` where it is of all of them, D486), and the draft a publish makes a release of, whose manifest is the release's (D479). */
 export type About = NodeAbout | { readonly operation: "import_dataset" };
 
 /** A write that is of a node of an answer: every one but an import. */
@@ -280,7 +288,7 @@ type NodeAbout =
   | { readonly operation: "open" }
   | { readonly operation: "reject"; readonly proposal: ServerNumber; readonly descriptor: ServerText }
   | { readonly operation: "accept"; readonly proposal: ServerNumber; readonly descriptor: ServerText; readonly session: ServerNumber }
-  | { readonly operation: "confirm" | "remove" | "set"; readonly session: ServerNumber; readonly descriptor: ServerText; readonly pointer: ServerText }
+  | { readonly operation: "confirm" | "remove" | "set"; readonly session: ServerNumber; readonly descriptor: ServerText; readonly pointer: ServerText | null }
   | { readonly operation: "take_over" | "discard"; readonly session: ServerNumber }
   | { readonly operation: "publish"; readonly draft: ServerText; readonly session: ServerNumber };
 
@@ -341,7 +349,7 @@ class PreparedWrite {
     return "proposal" in about ? about.proposal : null;
   }
 
-  get field(): { readonly descriptor: ServerText; readonly pointer: ServerText } | null {
+  get field(): { readonly descriptor: ServerText; readonly pointer: ServerText | null } | null {
     const { about } = this.#request;
     return "pointer" in about ? about : null;
   }
@@ -909,8 +917,16 @@ export function prepareAccept(preview: Preview): Prepared | NotOffered<"accept">
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "accept", proposal: proposal.id, descriptor: proposal.descriptor, session: preview.session }), dataset: preview.dataset, of: preview, node });
 }
 
-/** The fields whose text the catalogue's search reads, but a label, which is never removed. */
-const SEARCHED: readonly (string | null)[] = ["/definition", "/fields/name", "/fields/description", "/fields/domain_tags", "/fields/grain"];
+/** The fields whose text the catalogue's search reads, by the kind (`removable-fields.json`'s `searched`). */
+const WORDS_OF = ["/label", "/definition"] as const;
+const SEARCHED: Readonly<Record<WordOf<"DraftDescriptorShown.kind">, readonly (string | null)[]>> = {
+  dataset: [...WORDS_OF, "/fields/name", "/fields/description", "/fields/domain_tags"],
+  table: [...WORDS_OF, "/fields/grain"],
+  column: WORDS_OF,
+  relationship: [],
+  coverage: [],
+  endpoint: ["/label"],
+};
 
 /** The fields, by the kind, that no public tool serves less by: the server's closed list, `curated.ALIKE` (D476), without a
  * provenance, which no edit has. A field that is not here is said to be asked for, as the server treats it. */
@@ -922,16 +938,34 @@ const HIDES_NOTHING: Readonly<Record<Exclude<WordOf<"DraftDescriptorShown.kind">
   endpoint: ["/label", "/definition", "/fields/time_origin"],
 };
 
+/** Whether an import gave any field of a descriptor; one that gave none is an operator's, and is carried (D239). */
+const wasGiven = ({ fields }: ShownDescriptor): boolean => fields.some(({ held }) => held?.entry?.inferred !== undefined);
+
+/** Whether a re-import may take a relationship, a coverage or an endpoint out without asking, once its importer proposes it no
+ * more (D239, D482): an import gave it, and no operator states what of it can hide anything; `all`, once all of it is stated. A
+ * removal is no reason to ask. */
+function mayGo(shown: ShownDescriptor, all: boolean): boolean {
+  const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
+  const words = kind === null || kind === "dataset" ? [] : HIDES_NOTHING[kind];
+  const stated = ({ held }: ShownField): boolean => held !== undefined && (all || (held.entry !== undefined && wordOf(held.entry.status, "DraftEntry.status") === "asserted"));
+  return wasGiven(shown) && !shown.fields.some((one) => stated(one) && !words.includes(fieldOf(one.pointer)));
+}
+
 /** What a re-import makes of a field that was confirmed or removed. It compares what the source gives now with what an import
  * gave last, which the entry holds (`inferred`): a value that no import gave is never replaced, and once it is removed nothing
  * keeps the source's out (D239, D240). What stands on any descriptor but the dataset is kept while the source gives the
  * same, and asked for once it does not, unless it can hide nothing (`HIDES_NOTHING`), as all can that the page
  * removes, which stays out (D482). Three fields have a
  * rule of their own: which packs a dataset uses is never the source's to say, a table that is withheld stays so (D451), and
- * how a file is read follows the file. A text that a person typed is compared as any (D483). */
-function importWords(op: AskedEdit["op"], kind: WordOf<"DraftDescriptorShown.kind"> | null, field: ReturnType<typeof fieldOf>, inferred: boolean): readonly Word[] {
+ * how a file is read follows the file. A text that a person typed is compared as any (D483). The label and the definition of a
+ * relationship, a coverage or an endpoint that an import gave can go with what they are of (`mayGo`, D486). */
+function importWords({ op, shown }: AskedEdit, field: ReturnType<typeof fieldOf>, inferred: boolean): readonly Word[] {
+  const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
   if (op === "remove") {
     return [inferred ? (kind === "dataset" ? "import-returns" : "import-out") : "import-gives"];
+  }
+  if (isStatement(shown) && wasGiven(shown)) {
+    return [inferred ? "import-yields" : "import-stays", ...(mayGo(shown, false) ? (["import-goes"] as const) : [])];
   }
   if (!inferred || (kind === "dataset" && field === "/fields/packs")) {
     return ["import-keeps"];
@@ -951,7 +985,9 @@ function importWords(op: AskedEdit["op"], kind: WordOf<"DraftDescriptorShown.kin
  * descriptor counts as settled by one field more, since an analysis asks of every entry of one that it uses whether
  * somebody stated it; what a confirmation writes over; what the catalogue and the packs make of the field; and what a
  * re-import can do to it. */
-function editWords({ op, shown: { kind }, field: of, evidence }: AskedEdit, pointer: ServerText): readonly Word[] {
+function editWords(asked: AskedEdit, pointer: ServerText): readonly Word[] {
+  const { op, shown, field: of, evidence } = asked;
+  const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
   const entry = of?.held?.entry;
   const status = entry === undefined ? null : wordOf(entry.status, "DraftEntry.status");
   const field = fieldOf(pointer);
@@ -962,9 +998,27 @@ function editWords({ op, shown: { kind }, field: of, evidence }: AskedEdit, poin
     ...(evidence ? (["evidence-seen"] as const) : []),
     ...(status === "imported_default" || status === "proposed" ? (["settles"] as const) : []),
     ...(op === "confirm" && field === "/fields/maps_to" ? (["maps"] as const) : []),
-    ...importWords(op, wordOf(kind, "DraftDescriptorShown.kind"), field, (entry ?? of?.tombstone)?.inferred !== undefined),
-    ...(op === "remove" && SEARCHED.includes(field) ? (["search-loses"] as const) : []),
-    ...(op === "set" ? (["search-reads"] as const) : []),
+    ...importWords(asked, field, (entry ?? of?.tombstone)?.inferred !== undefined),
+    ...(op === "confirm" || kind === null || !SEARCHED[kind].includes(field) ? [] : ([op === "remove" ? "search-loses" : "search-reads"] as const)),
+  ];
+}
+
+/** What a confirmation of every field of a descriptor does besides (D486): the same, each with the fields of which it is so. */
+function wholeWords({ shown }: AskedEdit): readonly (Item | null)[] {
+  const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
+  const named = (word: Word, so: (entry: NonNullable<Side["entry"]>) => boolean): readonly (Item | null)[] => {
+    const of = shown.fields.filter(({ held }) => held?.entry !== undefined && so(held.entry));
+    return of.length === 0 ? [] : [say(word), ...of.map(({ pointer }) => pointerItem(pointer))];
+  };
+  const status = (entry: NonNullable<Side["entry"]>): string | null => wordOf(entry.status, "DraftEntry.status");
+  const imports = !wasGiven(shown) ? (["import-keeps"] as const) : mayGo(shown, true) ? (["import-yields", "import-goes"] as const) : (["import-asks"] as const);
+  return [
+    ...named("names-replaced", (entry) => status(entry) === "asserted"),
+    ...named("evidence-all-dropped", (entry) => entry.evidence !== undefined),
+    ...named("settles-all", (entry) => status(entry) === "imported_default" || status(entry) === "proposed"),
+    ...(shown.fields.some(({ pointer, held }) => held !== undefined && fieldOf(pointer) === "/fields/maps_to") ? [say("maps")] : []),
+    ...(kind === "coverage" ? [say("joins-elsewhere")] : []),
+    ...imports.map(say),
   ];
 }
 
@@ -974,16 +1028,17 @@ const SAYS = { confirm: "confirms-field", remove: "removes-field", set: "sets-fi
 /** What a person typed, whole, as the server read it, with what its exact form does not tell (D483). */
 const typedItems = (role: "value" | "evidence", text: ServerText): readonly (Item | null)[] => [item(role, wholeText(text)), ...untoldOf(text).map((word) => say(`typed-${word}`))];
 
-/** The confirmation or the removal of one field of the draft this page holds, or a text written into it (D483), from what it
- * would change (`readEdit`, `readText`), with all it shows, or why it is not offered (D481). What was typed is shown from the
+/** The confirmation or the removal of one field of the draft this page holds, the confirmation of all of a descriptor (D486),
+ * or a text written into it (D483), from what it would change (`readEdit`, `readWhole`, `readText`), with all it shows, or why it is not offered (D481). What was typed is shown from the
  * server's reading of the edit. What it changes of what is hidden stands first. */
 export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confirm" | "remove" | "set"> {
   const node = linkedOf(preview);
   const asked = editOf(preview);
   // The client took the answer only as one of the edit that was asked for, member for member.
   const [read] = preview.edits;
+  const whole = asked?.op === "confirm" && asked.field === null;
   const pointer = asked?.field?.pointer ?? textIn(read, "pointer");
-  if (node === null || asked === null || pointer === null) {
+  if (node === null || asked === null || (pointer === null) !== whole) {
     return notOffered("node");
   }
   const { op, shown } = asked;
@@ -996,7 +1051,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confir
   const groups = boundedGroups([
     session,
     disclosure,
-    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: SAYS[op] }] },
+    { role: "edit", items: [item("descriptor", wholeText(shown.descriptor)), item("kind", wholeText(shown.kind)), pointer === null ? { role: "pointer", kind: "word", shown: "whole-descriptor" } : item("pointer", wholeText(pointer)), { role: "removes", kind: "word", shown: whole ? "confirms-whole" : SAYS[op] }] },
     ...(value === null ? [] : [{ role: "typed", items: typedItems("value", value) } as const]),
     ...(evidence === null ? [] : [{ role: "evidence", items: typedItems("evidence", evidence) } as const]),
     { role: "editing", items: changing },
@@ -1005,7 +1060,7 @@ export function prepareEdit(preview: EditPreview): Prepared | NotOffered<"confir
     { role: "names", items: [item("state", wholeText(preview.state)), item("edits-content", wholeText(preview.edits_content))] },
     {
       role: "consequence",
-      items: [say("edits"), ...editWords(asked, pointer).map(say), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
+      items: [say("edits"), ...(pointer === null ? wholeWords(asked) : editWords(asked, pointer).map(say)), say("readers"), ...(preview.changes.some(asserts) ? [say("asserts")] : []), say("may-refuse"), item("recorded-as", name)],
     },
   ]);
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: op, session: preview.session, descriptor: shown.descriptor, pointer }), dataset: preview.dataset, of: preview, node });

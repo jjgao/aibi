@@ -1,6 +1,6 @@
 /**
- * The confirmation of a field of a session's draft as it stands, and the removal of one (D481; D427's R87c). It is the only
- * module that prepares either (`prepareEdit`; a lint row), and it prepares it from the server's own answer to what the edit
+ * The confirmation of a field of a session's draft as it stands, and the removal of one (D481; D427's R87c), and the
+ * confirmation of a whole relationship, coverage or endpoint (D486; R87d). It is the only module that prepares one (`prepareEdit`; a lint row), and it prepares it from the server's own answer to what the edit
  * would change (`readEdit`, D471), read at a place of its own, which shows that answer whole with its button or offers
  * nothing.
  *
@@ -28,7 +28,7 @@ export type Op = "confirm" | "remove";
 type Any = Op | "set";
 
 /** The fixed words. */
-export const WORDS = { confirm: "Confirm", remove: "Remove", set: "Change", of: "of", in: "in the draft of the dataset" } as const;
+export const WORDS = { confirm: "Confirm", remove: "Remove", set: "Change", all: "all", of: "of", in: "in the draft of the dataset" } as const;
 
 /** Why the edit is not offered: fixed. */
 export const NO_EDIT = {
@@ -43,11 +43,11 @@ export const NO_EDIT = {
 /** What is said beside a refusal of the server's to work out what an edit would change: fixed. */
 export const REFUSED = { busy: ACCEPT.busy, no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on." } as const;
 
-/** What an edit is of: the field, the descriptor and the dataset. */
-export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Any; readonly pointer: ServerText; readonly descriptor: ServerText; readonly dataset: ServerText }): ReactElement {
+/** What an edit is of: the field (`null` for all of them), the descriptor and the dataset. */
+export function Edited({ op, pointer, descriptor, dataset }: { readonly op: Any; readonly pointer: ServerText | null; readonly descriptor: ServerText; readonly dataset: ServerText }): ReactElement {
   return (
     <>
-      {WORDS[op]} <Lined value={pointer} whole /> {WORDS.of} <Lined value={descriptor} whole /> {WORDS.in} <Lined value={dataset} whole />
+      {WORDS[op]} {pointer === null ? WORDS.all : <Lined value={pointer} whole />} {WORDS.of} <Lined value={descriptor} whole /> {WORDS.in} <Lined value={dataset} whole />
     </>
   );
 }

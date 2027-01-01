@@ -13,7 +13,8 @@ says. "The same" is what the last import gave, whatever stands there now: a
 field for which an operator stated another value than the import's is held besides, against a
 source that gives the import's, the operator's, a third or none (``STATED_OVER``). Every field of
 the three models is in the file, so one that is added to a model fails until somebody has said
-what becomes of it.
+what becomes of it. A relationship, a coverage and an endpoint are held by
+``test_statement_imports.py`` (D486).
 
 Where a re-import asks for what is set (D482), nothing may have been published, and what is asked
 for is kept, or given up: what then stands is the source's, or nothing, at the fields that were
@@ -29,7 +30,7 @@ from typing import Any, Literal, cast
 
 import pytest
 from pydantic import TypeAdapter
-from tests.core.catalog.test_edit_words import WORDS
+from tests.core.catalog.test_edit_words import OF_STATEMENTS, WORDS
 from tests.core.catalog.test_removable_fields import LISTED
 from tests.core.catalog.world import ADA, World
 from tests.core.importers.asking import ends, keeping, naming
@@ -592,7 +593,8 @@ def test_every_field_that_the_page_edits_is_here() -> None:
         for words in had.values()
         for word in words
     }
-    assert said == {word for word in WORDS if word.startswith("import-")}
+    mine = WORDS.keys() - OF_STATEMENTS
+    assert said == {word for word in mine if word.startswith("import-")}
     assert said - {"import-label"} == set(AFTER)
     assert set(AFTER) - set(STATED_OVER) == {"import-gives"}, "of a field that no import gave"
 

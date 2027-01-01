@@ -5,9 +5,9 @@
  * queue (`readQueue`), the queue as of a release (`readQueueAt`), what its open session's draft changes
  * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
  * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
- * (`readEdit`, D481), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
- * `refusesText`), which fields may be edited so (`editsOf`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its ten reads, and to ask why a text would be refused
+ * (`readEdit`, D481), or the confirmation of a whole descriptor (`readWhole`, D486), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
+ * `refusesText`), which fields may be edited so (`editsOf`), which descriptors are confirmed whole (`isStatement`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
+ * a raw body or a refusal's raw code: it names the client only to call one of its eleven reads, and to ask why a text would be refused
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -188,6 +188,11 @@ export async function readEdit(op: "confirm" | "remove", shown: ShownDescriptor,
   return asked({ op, shown, field, evidence: evidence !== null }, await operator.previewEdit(op, linkedOf(shown), linkedOf(field), evidence));
 }
 
+/** The same of the confirmation of every field of a descriptor at once (D486). */
+export async function readWhole(shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
+  return asked({ op: "confirm", shown, field: null, evidence: false }, await operator.previewWhole(linkedOf(shown)));
+}
+
 /** The same of a label or a definition that a person typed, with evidence or none (D483). */
 export async function readText(pointer: TypedPointer, shown: ShownDescriptor, text: string, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>> {
   return asked({ op: "set", shown, field: heldAt(shown, pointer), evidence: evidence !== null }, await operator.previewText(pointer, linkedOf(shown), text, evidence));
@@ -209,7 +214,7 @@ function asked(edit: AskedEdit, given: Outcome): ReadOutcome<ReadAnswer<"edits_p
 }
 
 /** An edit as it was asked about: what it does, to which field of what a draft holds (`null`, a text where it holds
- * nothing), and whether a person gave evidence. */
+ * nothing, or a confirmation of all of it), and whether a person gave evidence. */
 export interface AskedEdit {
   readonly op: "confirm" | "remove" | "set";
   readonly shown: ShownDescriptor;
@@ -219,7 +224,7 @@ export interface AskedEdit {
 
 const ASKED = new WeakMap<object, AskedEdit>();
 
-/** The edit an answer of `readEdit` or `readText` is of, which the client held the answer to; `null` for any other value. */
+/** The edit an answer of `readEdit`, `readWhole` or `readText` is of, which the client held the answer to; `null` for any other value. */
 export const editOf = (preview: ReadAnswer<"edits_preview">): AskedEdit | null => ASKED.get(preview) ?? null;
 
 /** The fields that a screen tells apart (D481): those that no count, result, build, statistic or rule of disclosure reads,
@@ -230,23 +235,40 @@ const REMOVED = Object.freeze({
   dataset: Object.freeze(["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"] as const),
   table: Object.freeze(["/definition", "/fields/grain"] as const),
   column: Object.freeze(["/definition", "/fields/concepts"] as const),
+  relationship: Object.freeze(["/definition"] as const),
+  coverage: Object.freeze(["/definition"] as const),
+  endpoint: Object.freeze(["/definition"] as const),
 } as const);
 const TOLD_APART = Object.freeze(["/label", "/fields/maps_to", "/fields/packs", "/fields/withhold_under_k", "/fields/source", "/fields/time_origin", "/fields/completeness"] as const);
 type FieldName = (typeof REMOVED)[keyof typeof REMOVED][number] | (typeof TOLD_APART)[number];
-export const REMOVABLE: { readonly dataset: readonly FieldName[]; readonly table: readonly FieldName[]; readonly column: readonly FieldName[] } = REMOVED;
+export const REMOVABLE: {
+  readonly dataset: readonly FieldName[];
+  readonly table: readonly FieldName[];
+  readonly column: readonly FieldName[];
+  readonly relationship: readonly FieldName[];
+  readonly coverage: readonly FieldName[];
+  readonly endpoint: readonly FieldName[];
+} = REMOVED;
 const FIELDS: readonly FieldName[] = Object.freeze([...new Set<FieldName>([...Object.values(REMOVABLE).flat(), ...TOLD_APART])]);
 
 /** Which of them a pointer names, or `null`. */
 export const fieldOf = (pointer: ServerText): FieldName | null => memberIn(pointer, FIELDS);
 
-/** What this page offers to do to a field of a descriptor that a draft holds (D481): to confirm it, where it is a curated
- * one with a value, and to remove it, where it is one of `REMOVABLE`; neither of a relationship, a coverage or an
- * endpoint, which are M5.5-act-b5's. */
-export function editsOf({ kind }: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean } {
+/** Whether a descriptor is one statement (D486): a relationship, a coverage and an endpoint say one thing by all their
+ * fields together, so they are confirmed whole. */
+export function isStatement({ kind }: ShownDescriptor): boolean {
   const word = wordOf(kind, "DraftDescriptorShown.kind");
-  const removable: readonly (string | null)[] = word === "dataset" || word === "table" || word === "column" ? REMOVABLE[word] : [];
-  const confirm = removable.length > 0 && held !== undefined && isCurated(pointer);
-  return { confirm, remove: confirm && removable.includes(fieldOf(pointer)) };
+  return word === "relationship" || word === "coverage" || word === "endpoint";
+}
+
+/** What this page offers to do to a field of a descriptor that a draft holds (D481): to confirm it, where it is a curated
+ * one with a value, and to remove it, where it is one of `REMOVABLE`; of a statement, by itself, its label and its
+ * definition alone. */
+export function editsOf(shown: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean } {
+  const word = wordOf(shown.kind, "DraftDescriptorShown.kind");
+  const field = fieldOf(pointer);
+  const confirm = word !== null && held !== undefined && isCurated(pointer) && (!isStatement(shown) || field === "/label" || field === "/definition");
+  return { confirm, remove: confirm && field !== null && REMOVABLE[word].includes(field) };
 }
 
 /** The name of a closed vocabulary of the reads' answers, by its place in the document. */

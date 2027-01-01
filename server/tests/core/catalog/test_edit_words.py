@@ -7,7 +7,8 @@ by ``test_disclosure_words.py``, and what a removal is offered of (``offered``) 
 ``test_removable_fields.py``. This file holds the others: each is, whole, the claims of ``CLAIMS``,
 and each claim is met on a store, with what is so before the edit or without it beside what is so
 after it, so that a sentence turned round fails. What each sentence on a re-import says of every
-field that it stands at is held by ``test_edit_imports.py``.
+field that it stands at is held by ``test_edit_imports.py``, and those of a relationship, a coverage
+and an endpoint alone (D486) by ``test_statement_imports.py``.
 """
 
 import json
@@ -883,7 +884,22 @@ def test_each_claim_is_so(world: World, orchard: Orchard, word: str, claim: str)
     CLAIMS[word][claim](Scene(world, orchard()))
 
 
+OFFERED = {"offered", "statement"}
+"""What ``test_removable_fields.py`` holds."""
+OF_STATEMENTS = {
+    "confirms-whole",
+    "names-replaced",
+    "evidence-all-dropped",
+    "settles-all",
+    "joins-elsewhere",
+    "import-asks",
+    "import-stays",
+    "import-goes",
+}
+"""What ``test_statement_imports.py`` holds, by claims as here."""
+
+
 def test_each_sentence_is_its_claims() -> None:
     assert {word: " ".join(claims) for word, claims in CLAIMS.items()} == {
-        word: sentence for word, sentence in WORDS.items() if word != "offered"
+        word: sentence for word, sentence in WORDS.items() if word not in OFFERED | OF_STATEMENTS
     }

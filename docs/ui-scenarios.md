@@ -74,7 +74,7 @@ does not open a row. A row is `out` only under §15's named exclusions or an own
 | S36 | spreadsheet-import.spec.ts: import spreadsheet sheets | adapted | §15, §13.1 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | upload and import; each non-empty sheet becomes a table | the sheet list before import; choosing sheets | M5.5-import-new | R88 | |
 | S37 | table-management.spec.ts: rename table | adapted | §15, §12.3 | proposed | curate the table's label in a session, then publish | renaming in place; INSTANT | M5.5-act-b4t, M5.5-act-c1 | R87f, R102 | |
 | S38 | table-management.spec.ts: manage columns metadata | adapted | §15, §5.4 | proposed | curate a column's label and definition | hiding a column; saving on blur; INSTANT | M5.5-act-b4t, M5.5-act-c1 | R87f, R102 | |
-| S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5-act-b5, M5.5-act-c1 | R87d, R102 | |
+| S39 | table-management.spec.ts: manage keys and relationships | adapted | §15, §5.3, §5.5 | proposed | curate keys and relationships | two dialogs; INSTANT | M5.5-act-b5a, M5.5-act-b5b, M5.5-act-b5c, M5.5-act-c1 | R87d, R87g, R87h, R102 | |
 | S40 | table-management.spec.ts: delete table | adapted | D239, D245 | owner: https://github.com/jjgao/aibi/issues/20#issuecomment-8069563074 | import again without the table (no edit removes one) | a delete button on each table; INSTANT | M5.5-import-again | R88a | |
 
 ## The owner's answers

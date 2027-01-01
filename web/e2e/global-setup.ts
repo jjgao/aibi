@@ -266,7 +266,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
       previews[bundle] = (await start(`${bundle}-previews`, bundle, "raised")).served;
       await importDatasets(previews[bundle].origin, path.join(scratch, `${bundle}-previews`, "imports"), token, ["accepts"]);
       edits[bundle] = (await start(`${bundle}-edits`, bundle, "raised")).served;
-      await importDatasets(edits[bundle].origin, path.join(scratch, `${bundle}-edits`, "imports"), token, ["amends"]);
+      await importDatasets(edits[bundle].origin, path.join(scratch, `${bundle}-edits`, "imports"), token, ["amends", "orchard"]);
       typed[bundle] = (await start(`${bundle}-typed`, bundle, "raised")).served;
       await importDatasets(typed[bundle].origin, path.join(scratch, `${bundle}-typed`, "imports"), token, ["amends"]);
       const through = {} as Record<Cuts, Served>;

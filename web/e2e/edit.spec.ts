@@ -4,7 +4,8 @@
  * its state and its audit trail; that each is sent as the server said it would change the draft, so that one of a page that is
  * behind is refused and the draft is as it was; that an answer that is lost, and a lock, leave neither told as made, refused
  * or not sent; that the way the notice tells then shows what became of it; and that the queue, and what the draft changes,
- * lead to the descriptor as the draft holds it.
+ * lead to the descriptor as the draft holds it. And the same of a relationship and a coverage confirmed whole (D486), on a
+ * dataset whose relationship the server inferred.
  */
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
@@ -24,12 +25,13 @@ const EVIDENCE = "Seen in the README";
 const DEFINITION = "One thing a row.";
 
 const TOLD = {
-  confirmed: "The draft holds the field as confirmed now. What is published does not change before the session is published.",
+  confirmed: "The draft holds what you confirmed as stated by you now. What is published does not change before the session is published.",
+  written: "The draft holds the text you typed now, as stated by you. What is published does not change before the session is published.",
   removed: "The draft no longer holds the field. What is published does not change before the session is published.",
   gone: "The server refused this confirmation, so it was not made: the session or its draft is no longer the one this page showed, or no session is open. This page no longer holds the session. Read the dataset again.",
   unknown: "Nothing is known of this: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the session with the number below is still open there, take it over:",
-  locked: "A confirmation of a field was being sent when this page locked. Nothing is known of it:",
-  over: "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated the field, and at the time you sent this, it was made and published.",
+  locked: "A confirmation was being sent when this page locked. Nothing is known of it:",
+  over: "If that session is no longer open, it has ended, and nothing more can go into its draft; but this confirmation may have been made before that. Look at the latest release then (the command below). If it says there that you stated what this confirms, and at the time you sent this, it was made and published.",
   no: "So this page does not offer the change. Nothing was changed. Read the dataset again before you go on.",
   notHeld: "To write, confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
 } as const;
@@ -346,6 +348,211 @@ test("a confirmation whose answer is lost and whose draft another operator then 
   }
   // Then the latest release has nothing of it, though it was made and published.
   expect(stated()).not.toEqual(["asserted", `operator:${NAME}`]);
-  await expect(fate(page, "Confirmation").getByRole("status")).toContainText("If it does not, this was not made, or the draft was discarded, or the field was changed after it, or the release that held it was withdrawn.");
+  await expect(fate(page, "Confirmation").getByRole("status")).toContainText("If it does not, this was not made, or the draft was discarded, or what it confirmed was changed after it, or the release that held it was withdrawn.");
   watcher.clean();
+});
+
+test.describe("a relationship and a coverage (D486)", () => {
+  const ORCHARD = "orchard";
+  const AT = `/operator/datasets/${ORCHARD}`;
+  const REL = "rel:harvests.tree_id";
+  const COV = "cov:harvests.tree_id";
+  const WRITTEN = "Who was picked from <i>which</i> tree";
+  const ofOrchard = sessionsOf(ORCHARD);
+  const whole = (page: Page): Locator => button(page, "Confirm the whole descriptor in the draft");
+  const paths = (): string[] => [AT, `${AT}/queue`, `${AT}/session/preview`, `${AT}/session/change`, `${AT}/session/take-over`];
+
+  /** What the draft of the open session holds of a descriptor, by its field. */
+  async function held(request: APIRequestContext, origin: string, descriptor: string): Promise<Readonly<Record<string, Held | undefined>>> {
+    const { session } = await ofOrchard.stateOf(request, origin);
+    const answer = await api(request, "GET", `${origin}${AT}/session/descriptors/${descriptor}?draft=${session?.draft ?? ""}`, { headers: headers() });
+    expect(answer.status(), (await answer.text()).slice(0, 500)).toBe(200);
+    const { fields } = (await answer.json()) as { fields: { pointer: string; held?: Held }[] };
+    return Object.fromEntries(fields.map(({ pointer, held: one }) => [pointer, one]));
+  }
+
+  async function taken(page: Page): Promise<void> {
+    await button(page, `Take over the session of the dataset ${ORCHARD}…`).click();
+    await button(page, "Take over this session").click();
+    await page.locator(".fate", { hasText: "This page took over the session." }).getByRole("button", { name: "Read the dataset again" }).click();
+  }
+
+  async function at(page: Page, descriptor: string): Promise<void> {
+    await button(page, "What the draft holds").click();
+    await button(page, `Open ${descriptor}`).click();
+    await expect(shown(page).locator(".member").first()).toBeVisible();
+  }
+
+  /** The page with the session taken over, at a descriptor of its draft. */
+  async function begun(page: Page, origin: string, descriptor: string): Promise<void> {
+    await page.goto(`${origin}/curate`);
+    await unlock(page, curatorToken(), NAME);
+    await unlocked(page);
+    await button(page, `Open ${ORCHARD}`).click();
+    await taken(page);
+    await at(page, descriptor);
+  }
+
+  test.beforeEach(async ({ request, origin, context, watcher }) => {
+    await ofOrchard.ended(request, origin);
+    line.run(["session", "open", ORCHARD]);
+    const edits = [
+      { op: "confirm", descriptor: REL, pointers: ["/fields/cardinality"], evidence: EVIDENCE },
+      { op: "put", descriptor: { kind: "coverage", id: COV, label: "Every harvest", fields: { relationship: REL, parents: "all" } } },
+    ];
+    line.run(["session", "change", ORCHARD, "-"], JSON.stringify({ edits }));
+    context.on("request", (sent) => {
+      if (sent.method() === "GET" && new URL(sent.url()).pathname.startsWith(`${AT}/session/`)) {
+        watcher.expect(sent.url(), "failed");
+      }
+    });
+  });
+
+  test.afterEach(async ({ request, origin }) => {
+    await ofOrchard.ended(request, origin);
+  });
+
+  test("an inferred relationship, one field of it stated with evidence, is confirmed whole by the keyboard, and its definition written and removed; the server holds each as the page said", async ({ page, context, origin, watcher, request }) => {
+    const consoled = consoleOf(page);
+    const recorded = record(context);
+    expectOperator(watcher, origin, [], paths());
+    await begun(page, origin, REL);
+    const before = await held(request, origin, REL);
+    const fields = Object.keys(before).filter((pointer) => before[pointer]?.entry !== undefined);
+    expect(fields).toHaveLength(6);
+    expect(fields.filter((pointer) => before[pointer]?.entry?.status === "asserted")).toEqual(["/fields/cardinality"]);
+    // No field but its label, of those that it has, is confirmed by itself.
+    expect(await shown(page).getByRole("button", { name: /^(?:Confirm|Remove) /u }).allTextContents()).toEqual(["Confirm all…", "Confirm /label…", "Confirm /label with evidence…"]);
+    await button(page, "Confirm all…").press("Enter");
+    await expect(place(page).getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(whole(page)).toBeVisible();
+    const asked = confirmation(page);
+    const words = (await asked.innerText()).replace(/\s+/gu, " ");
+    for (const one of ["harvests", "trees", "tree_id", EVIDENCE, `operator:${CLI}`, `operator:${NAME}`, "the whole descriptor", ...fields]) {
+      expect(words).toContain(one);
+    }
+    expect(words).toMatch(/Somebody stated these fields already\. Their name is replaced by the one below: \S* ?\/fields\/cardinality/u);
+    const wide = page.viewportSize() ?? { width: 1280, height: 720 };
+    for (const width of [wide.width, 320]) {
+      await page.setViewportSize({ width, height: wide.height });
+      const end = (await whole(page).boundingBox())?.y ?? 0;
+      for (const item of await asked.locator(".item").all()) {
+        const box = await item.boundingBox();
+        expect((box?.y ?? Infinity) + (box?.height ?? Infinity)).toBeLessThanOrEqual(end);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await page.setViewportSize(wide);
+    await whole(page).press("Enter");
+    await expect(fate(page, "Confirmation").getByRole("status")).toHaveText(TOLD.confirmed);
+    await expect(fate(page, "Confirmation").getByRole("heading")).toBeFocused();
+    const after = await held(request, origin, REL);
+    expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
+    for (const pointer of fields) {
+      const { value, entry } = after[pointer] ?? {};
+      expect([value, entry?.status, entry?.by, entry?.evidence], pointer).toEqual([before[pointer]?.value, "asserted", `operator:${NAME}`, undefined]);
+    }
+
+    await button(page, "Back to the descriptor").click();
+    await button(page, "Change the definition…").press("Enter");
+    await page.getByRole("textbox", { name: /^The new text/u }).fill(WRITTEN);
+    await button(page, "Show what this would change…").press("Enter");
+    await button(page, "Write this text into the draft").press("Enter");
+    await expect(page.locator(".fate").last().getByRole("status")).toHaveText(TOLD.written);
+    expect((await held(request, origin, REL))["/definition"]?.value).toBe(WRITTEN);
+    await button(page, "Back to the descriptor").click();
+    await button(page, "Remove /definition…").press("Enter");
+    await expect(confirmation(page)).toContainText(WRITTEN);
+    expect(await confirmation(page).locator("i").count()).toBe(0);
+    await sendRemove(page).press("Enter");
+    await expect(fate(page, "Removal").getByRole("status")).toHaveText(TOLD.removed);
+    expect((await held(request, origin, REL))["/definition"]).toBeUndefined();
+
+    const records = await recorded.all();
+    checkCredentials(records, origin, curatorToken());
+    const changes = records.filter((found) => found.url === `${origin}${AT}/session/change`).map((found) => JSON.parse(found.body ?? "null") as Record<string, unknown>);
+    expect(changes.map((body) => body["edits"])).toEqual([[{ op: "confirm", descriptor: REL }], [{ op: "set", descriptor: REL, pointer: "/definition", value: WRITTEN }], [{ op: "remove", descriptor: REL, pointer: "/definition" }]]);
+    await noSecrets(page, consoled, [curatorToken(), String(changes[0]?.["handle"])]);
+    watcher.clean();
+  });
+
+  test("a coverage's confirmation names its relationship, which says the tables and is one step from there; of a draft that moved on since, it is refused and the draft is as it was", async ({ page, origin, watcher, request }) => {
+    expectOperator(watcher, origin, [[`${AT}/session/change`, 409]], paths());
+    await begun(page, origin, COV);
+    await button(page, "Confirm all…").click();
+    await expect(confirmation(page)).toContainText(REL);
+    await expect(confirmation(page)).toContainText("is said by its relationship, which is named above, and not here.");
+    await button(page, "Back to the descriptor").click();
+    await button(page, "Back to what the draft holds").click();
+    await button(page, `Open ${REL}`).click();
+    await expect(shown(page)).toContainText("/fields/parent_table");
+    await button(page, "Back to what the draft holds").click();
+    await button(page, `Open ${COV}`).click();
+    await button(page, "Confirm all…").click();
+    await expect(whole(page)).toBeVisible();
+    line.run(["session", "take-over", ORCHARD]);
+    line.run(["session", "set", ORCHARD, COV, "/label", "--text", "Moved on"]);
+    const before = await ofOrchard.stateOf(request, origin);
+    await whole(page).click();
+    await expect(fate(page, "Confirmation").getByRole("status")).toHaveText(TOLD.gone);
+    expect(await ofOrchard.stateOf(request, origin)).toEqual(before);
+    watcher.clean();
+  });
+
+  test("an answer that is lost: nothing is known, nothing is sent again, and the descriptor read again shows that it was made", async ({ page, origin, watcher, request }) => {
+    expectOperator(watcher, origin, [], paths());
+    await begun(page, origin, REL);
+    await button(page, "Confirm all…").click();
+    const url = `${origin}${AT}/session/change`;
+    let times = 0;
+    await page.route(url, async (route) => {
+      times += 1;
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort("connectionreset");
+    });
+    await whole(page).click();
+    await expect(fate(page, "Confirmation").getByRole("status")).toContainText(TOLD.unknown);
+    await expect(fate(page, "Confirmation")).toContainText(REL);
+    await page.unroute(url);
+    expect(times).toBe(1);
+    await fate(page, "Confirmation").getByRole("button", { name: "Read the dataset again" }).click();
+    await taken(page);
+    await at(page, REL);
+    for (const pointer of Object.keys(await held(request, origin, REL)).filter((one) => one !== "/provenance")) {
+      await expect(shown(page).locator(".member").filter({ has: page.locator(".place", { hasText: new RegExp(`^${pointer}$`, "u") }) }), pointer).toContainText(`operator:${NAME}`);
+    }
+    watcher.clean();
+  });
+
+  test("a lock while it is out: the page keeps nothing of it, and the server has made it", async ({ page, origin, watcher, request }) => {
+    expectOperator(watcher, origin, [], paths());
+    await begun(page, origin, REL);
+    await button(page, "Confirm all…").click();
+    let reached = (): void => undefined;
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`${origin}${AT}/session/change`, async (route) => {
+      const answer = await route.fetch();
+      reached();
+      await released;
+      try {
+        await route.fulfill({ response: answer });
+      } catch {
+        // the lock ended the request: the case under test
+      }
+    });
+    await whole(page).click();
+    await arrived;
+    await button(page, "Forget the token").click();
+    await expect(status(page)).toHaveText(SHELL.forgotten);
+    await expect(page.getByText(TOLD.locked)).toBeVisible();
+    const left = (await pageTexts(page)).texts.join("\n");
+    for (const text of [ORCHARD, REL, "cardinality", NAME, CLI]) {
+      expect(left.split(text).length - 1, text).toBe(0);
+    }
+    release();
+    expect((await held(request, origin, REL))["/label"]?.entry?.by).toBe(`operator:${NAME}`);
+    watcher.clean();
+  });
 });

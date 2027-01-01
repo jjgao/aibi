@@ -2,5 +2,15 @@
   "dataset": ["/definition", "/fields/name", "/fields/description", "/fields/license", "/fields/domain_tags", "/fields/citation", "/fields/references"],
   "table": ["/definition", "/fields/grain"],
   "column": ["/definition", "/fields/concepts"],
-  "searched": ["/definition", "/fields/name", "/fields/description", "/fields/domain_tags", "/fields/grain"]
+  "relationship": ["/definition"],
+  "coverage": ["/definition"],
+  "endpoint": ["/definition"],
+  "searched": {
+    "dataset": ["/label", "/definition", "/fields/name", "/fields/description", "/fields/domain_tags"],
+    "table": ["/label", "/definition", "/fields/grain"],
+    "column": ["/label", "/definition"],
+    "relationship": [],
+    "coverage": [],
+    "endpoint": ["/label"]
+  }
 }

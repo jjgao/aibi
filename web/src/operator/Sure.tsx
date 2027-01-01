@@ -32,7 +32,7 @@ export const TITLES = {
   accepted: "The proposals accepted in it",
   release: "The release it is opened from",
   accepting: "What accepting it changes in the draft",
-  edit: "The field",
+  edit: "What is edited",
   typed: "What you typed, as the draft would keep it",
   editing: "What it changes in the draft",
   tables: "What else of the draft it changes",
@@ -261,6 +261,14 @@ export const SAID = {
   "import-out": "What an import gave here stays out, whatever the source of a re-import gives, until an operator sets a value here.",
   "import-gives": "The release has nothing here that the last import gave, so nothing keeps the field out later: a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at once.",
   "search-loses": "Once the draft is published, the catalogue's search no longer finds the dataset by this text, unless the text stands elsewhere in it too.",
+  "confirms-whole": "each value it has stays, and is recorded as stated by whoever confirms it",
+  "names-replaced": "Somebody stated these fields already. Their name is replaced by the one below:",
+  "evidence-all-dropped": "The evidence that these fields have now is not kept:",
+  "settles-all": "Analyses may no longer say that they rest on something unconfirmed, since this descriptor then counts as settled by these fields more:",
+  "joins-elsewhere": "Which tables and columns it joins is said by its relationship, which is named above, and not here. Read that one first: it is in the list of what the draft holds.",
+  "import-asks": "A re-import does not replace or end what is confirmed here, whatever its source gives, without asking first, and nothing is published until that is answered. Only a label, a definition and a time_origin can be replaced without asking, by another one that its source gives. A field that has no value now can come to have one that its source gives, confirmed by nobody, without asking.",
+  "import-stays": "A re-import does not replace this value, whatever its source gives.",
+  "import-goes": "A re-import whose source no longer gives this relationship, coverage or endpoint can take it out without asking first, and its label and its definition with it.",
   "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
 } as const satisfies Readonly<Record<Word, string>>;
 
@@ -277,6 +285,9 @@ export const ACTIONS = {
   discard: { send: "Discard this session and its draft", out: "The discard is being sent. What becomes of it is told at the top of these screens." },
   reject: { send: "Reject this proposal", out: "The rejection is being sent. What becomes of it is told at the top of these screens." },
 } as const satisfies Readonly<Record<Prepared["operation"], { readonly send: string; readonly out: string }>>;
+
+/** The button of a confirmation of every field of a descriptor (D486): fixed. */
+export const CONFIRM_WHOLE = "Confirm the whole descriptor in the draft";
 
 const BUSY = "Not sent: another write is still waiting for its answer. What became of it is told at the top of these screens; this one can be sent once that one has ended.";
 const LOCKED = "Not sent: this page is locked.";
@@ -454,7 +465,7 @@ function Asked({ prepared, onClose }: { readonly prepared: Prepared; readonly on
       ) : (
         <p>
           <Press key={keyOf(tries)} taken={tries > 0} onPress={send}>
-            {words.send}
+            {prepared.field?.pointer === null ? CONFIRM_WHOLE : words.send}
           </Press>{" "}
           <button
             type="button"

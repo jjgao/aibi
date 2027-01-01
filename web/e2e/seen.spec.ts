@@ -389,6 +389,53 @@ test("the confirmations of a field, of its removal and of a text that is typed, 
   watcher.clean();
 });
 
+test("the confirmation of a whole coverage shows every word its DOM holds, whatever its label, its definition, its filter and its evidence are (D486)", async ({ page, context, origin, watcher }) => {
+  const session = `${PATHS.dataset_state}/session`;
+  expectOperator(watcher, origin, [[`${session}/change`, 409]], [...Object.values(PATHS), `${session}/take-over`, `${session}/preview`]);
+  listings(watcher, context);
+  const digest = `sha256:${"0".repeat(64)}`;
+  const shown = { session: 1, base: digest, draft: digest };
+  const answers = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const ID = "cov:queued.a";
+  await injected(page, origin, "dataset_state", { body: JSON.stringify({ ...(JSON.parse(hostile("dataset_state", LONG).body) as object), dataset: "queued", session: { ...shown, opened_by: LONG } }), places: [] });
+  await page.route(`${origin}${session}/take-over`, (route) => route.fulfill(answers({ dataset: "queued", ...shown, handle: `ses_${"A".repeat(43)}` })));
+  await page.route(`${origin}${session}/change`, (route) => route.fulfill(REFUSED));
+  await page.route(/\/session\/descriptors\?draft=/u, (route) => route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, total: 1, descriptors: [{ descriptor: ID, kind: "coverage", label: LONG }] })));
+  // One text long enough for a box that scrolls; all of them so are more than one confirmation shows.
+  const SOME = LONG.slice(0, 60);
+  const entry = { status: "asserted", by: SOME, at: "2026-12-28T00:00:00Z", evidence: SOME };
+  const fields = [
+    { pointer: "/label", held: { value: LONG, entry } },
+    { pointer: "/definition", held: { value: SOME, entry: { ...entry, status: "proposed", inferred: { value: SOME } } } },
+    { pointer: "/fields/relationship", held: { value: "rel:queued.a", entry } },
+    { pointer: "/fields/record_filter", held: { value: { [SOME]: [SOME, 1, null], map: { [SOME]: SOME } }, entry } },
+    { pointer: `/extensions/onco/${SOME.slice(0, 40)}`, held: { value: SOME, entry } },
+  ];
+  await page.route(/\/session\/descriptors\/cov/u, (route) => route.fulfill(answers({ dataset: "queued", session: 1, draft: digest, descriptor: ID, kind: "coverage", fields })));
+  const preview = JSON.parse(hostile("edits_preview", LONG.slice(0, 40)).body) as object;
+  await page.route(`${origin}${session}/preview`, (route) => {
+    const { edits } = route.request().postDataJSON() as { readonly edits: readonly unknown[] };
+    expect(edits).toEqual([{ op: "confirm", descriptor: ID }]);
+    const changes = fields.map(({ pointer, held: before }) => ({ descriptor: ID, kind: "coverage", pointer, happened: "curation", before, after: { value: before.value, entry: { status: "asserted", by: SOME, at: entry.at } } }));
+    return route.fulfill(answers({ ...preview, dataset: "queued", session: 1, draft: digest, state: digest, edits_content: digest, edits, changes, no_longer_accepted: [2], accepted_again: [3] }));
+  });
+  await page.getByRole("button", { name: "Take over the session of the dataset queued…", exact: true }).click();
+  await page.getByRole("button", { name: "Take over this session", exact: true }).click();
+  await page.locator(".fate").getByRole("button", { name: "Read the dataset again" }).click();
+  await page.getByRole("button", { name: "What the draft holds", exact: true }).click();
+  await page.getByRole("button", { name: `Open ${ID}`, exact: true }).click();
+  await expect(page.getByRole("button", { name: "Confirm all…", exact: true })).toBeVisible();
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  await page.getByRole("button", { name: "Confirm all…", exact: true }).click();
+  const send = page.getByRole("button", { name: "Confirm the whole descriptor in the draft", exact: true });
+  await expect(send).toBeVisible();
+  await held(page, "asking", [".asking .one", ".asking .item", ".asking .title", ".scrolls .escape", ".size"]);
+  await send.click();
+  await expect(page.locator(".fate", { hasText: "refused this confirmation" }).getByRole("button")).toHaveCount(2);
+  expect(await seenProblems(page.locator("main"), ENTRY)).toEqual([]);
+  watcher.clean();
+});
+
 /** The page asked to reject the first proposal of a queue of texts that are not hostile, but for what is given. */
 async function asked(page: Page, origin: string, over: Readonly<Record<string, unknown>>): Promise<Locator> {
   const made = hostile("queue", "x");

@@ -11,13 +11,14 @@
  * definition written, or a confirmation given evidence, in a form at another (`Typed.tsx`, D483, `onType`): this module hands
  * each the descriptor and the field, and imports nothing that writes. The buttons (`EditButtons`) stand on a field only
  * where the descriptor was read since the last write ended, of the session and the draft that this page holds; the removal's
- * only on one that no count, result or build reads (`editsOf`). Where they do not, `EditOffer` says once, above the fields,
+ * only on one that no count, result or build reads (`editsOf`). A relationship, a coverage and an endpoint are confirmed as one,
+ * by one button above the fields (D486). Where they do not, `EditOffer` says once, above the fields,
  * what is to be done first.
  */
 import { Fragment, type ReactElement } from "react";
 
 import { isWhole, Num } from "../api";
-import { editsOf, type ShownDescriptor, type ShownField, wordOf } from "../api/reads";
+import { editsOf, isStatement, type ShownDescriptor, type ShownField, wordOf } from "../api/reads";
 import { Lined } from "../layout/Block";
 import { Side, TombstoneOf, WORDS as CHANGES } from "./Changes";
 import { WORDS as LIST } from "./Descriptors";
@@ -42,9 +43,9 @@ export const WORDS = {
 /** What is said above a descriptor's fields of what this page can do to them: fixed. */
 export const OFFERS = {
   offered: "A field can be confirmed as it stands, or removed, by the button beside it. A removal is offered only where no count, no result and no build reads the field.",
+  statement: "All of it is confirmed at once, as it stands, by the button below, since its fields say one thing together. Its label and its definition can be confirmed by themselves too, or the definition removed, by the button beside each. A removal is offered only where no count, no result and no build reads the field.",
   behind: "To write, confirm or remove a field, read this again first: something was sent to this dataset since.",
   "not-held": "To write, confirm or remove a field, this page has to hold the open session, at this draft. It may be another operator's: this dataset's own page says who opened it.",
-  other: "This page writes, confirms and removes nothing of a relationship, a coverage or an endpoint.",
 } as const;
 
 /** What is said beside the ways to write a text anew, and to confirm with evidence (D483): fixed. */
@@ -59,17 +60,29 @@ export const TYPES = {
 function useOffer(shown: ShownDescriptor): keyof typeof OFFERS {
   const behind = useBehind(shown);
   const held = useHeld(shown);
-  const kind = wordOf(shown.kind, "DraftDescriptorShown.kind");
-  return kind !== "dataset" && kind !== "table" && kind !== "column" ? "other" : behind ? "behind" : held ? "offered" : "not-held";
+  return behind ? "behind" : !held ? "not-held" : isStatement(shown) ? "statement" : "offered";
 }
 
 /** What can be done to the fields of a descriptor, or what is to be done first; and the way for any other edit. */
-function EditOffer({ shown, onType }: { readonly shown: ShownDescriptor; readonly onType: (typing: Typing) => void }): ReactElement {
+function EditOffer({ shown, onEdit, onType }: { readonly shown: ShownDescriptor } & Ways): ReactElement {
   const offer = useOffer(shown);
+  const offered = offer === "offered" || offer === "statement";
   return (
     <>
       <p className="offer">{OFFERS[offer]}</p>
-      {offer === "offered" ? (
+      {offer === "statement" ? (
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              onEdit("confirm", null);
+            }}
+          >
+            {EDIT.confirm} {EDIT.all}…
+          </button>
+        </p>
+      ) : null}
+      {offered ? (
         <p>
           {TYPES.typed}
           {(["/label", "/definition"] as const).map((pointer) => (
@@ -87,20 +100,23 @@ function EditOffer({ shown, onType }: { readonly shown: ShownDescriptor; readonl
           ))}
         </p>
       ) : null}
-      {offer === "offered" || offer === "other" ? <Way to="change" session={shown.session} /> : null}
+      {offered ? <Way to="change" session={shown.session} /> : null}
     </>
   );
 }
 
+/** What is done to which field; a confirmation is of all of a descriptor where there is none (D486). */
+export type Editing = readonly [op: Op, field: ShownField] | readonly [op: "confirm", field: null];
+
 /** Where the buttons lead: to an edit of a field, or to a form for what a person types (D483). */
 interface Ways {
-  readonly onEdit: (op: Op, field: ShownField) => void;
+  readonly onEdit: (...editing: Editing) => void;
   readonly onType: (typing: Typing) => void;
 }
 
 /** A field's own buttons, those of them that are offered. */
 function EditButtons({ shown, field, onEdit, onType }: { readonly shown: ShownDescriptor; readonly field: ShownField } & Ways): ReactElement | null {
-  const offered = useOffer(shown) === "offered";
+  const offer = useOffer(shown);
   const edits = editsOf(shown, field);
   const button = (op: Op): ReactElement | null =>
     edits[op] ? (
@@ -113,7 +129,7 @@ function EditButtons({ shown, field, onEdit, onType }: { readonly shown: ShownDe
         {EDIT[op]} <Lined value={field.pointer} whole />…
       </button>
     ) : null;
-  return offered && edits.confirm ? (
+  return (offer === "offered" || offer === "statement") && edits.confirm ? (
     <p>
       {button("confirm")}{" "}
       <button
@@ -185,7 +201,7 @@ export function Descriptor({ shown, onEdit, onType }: { readonly shown: ShownDes
         <p>{WORDS.every}</p>
         <Whole dataset={shown.dataset} descriptor={shown.descriptor} />
         {undeclared === null ? null : <p>{undeclared}</p>}
-        <EditOffer shown={shown} onType={onType} />
+        <EditOffer shown={shown} onEdit={onEdit} onType={onType} />
         {shown.fields.length === 0 ? <p className="state">{WORDS.none}</p> : <Paged members={shown.fields} step={100} what={<>fields</>} each={(value) => <Member shown={shown} value={value} onEdit={onEdit} onType={onType} />} />}
       </section>
     </>

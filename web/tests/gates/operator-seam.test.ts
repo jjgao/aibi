@@ -5,7 +5,7 @@
  *
  * (a) **`src/api/reads.ts` is held exactly.** Its run-time exports are a reviewed list, each function
  *     by its exact signature, as it is written (the boxed types it names are held by the conformance of
- *     (c)); it names the client only as the callee of a call of one of the ten reads or of `refusesText`, so no export, however it is
+ *     (c)); it names the client only as the callee of a call of one of the eleven reads or of `refusesText`, so no export, however it is
  *     written, hands the client on or calls a method that writes. The allowed members are a list of
  *     what reads, so a method added to the client is refused here until someone adds it. At run time
  *     each exported read is called and sends a `GET`, and nothing else (`tests/unit/reads.test.ts`).
@@ -49,18 +49,20 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readDescriptor: '(session: OpenSession, listed: NamedDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
   readPreview: '(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>>',
   readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
+  readWhole: '(shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   readText: '(pointer: TypedPointer, shown: ShownDescriptor, text: string, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   refusesText: "no function this module declares",
   heldAt: "no function this module declares",
   REMOVABLE: "no function this module declares",
   editOf: "no function this module declares",
-  editsOf: "({ kind }: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean }",
+  isStatement: "({ kind }: ShownDescriptor): boolean",
+  editsOf: "(shown: ShownDescriptor, { pointer, held }: ShownField): { readonly confirm: boolean; readonly remove: boolean }",
   fieldOf: "no function this module declares",
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's reads: ten (D462, D465, D467, D480, D481, D483). */
-const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "queue", "queueAt"];
+/** The client's reads: eleven (D462, D465, D467, D480, D481, D483, D486). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewText", "previewWhole", "queue", "queueAt"];
 
 /** The client's members the seam may call: the reads, and why a typed text is not sent (D483). */
 const ASKING = [...READING, "refusesText"].sort();
@@ -160,7 +162,7 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
     expect(exportsOf(real, READS)).toEqual(EXPORTS);
   });
 
-  it("names the client only to call one of its ten reads and `refusesText`, each once", () => {
+  it("names the client only to call one of its eleven reads and `refusesText`, each once", () => {
     const { wrong, calls } = uses(real, READS, ASKING);
     expect(wrong).toEqual([]);
     expect(calls.sort()).toEqual(ASKING);
@@ -341,7 +343,7 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
       ["NO_PUBLISH", "Publish", "WORDS"],
       ["LeftOut", "Released", "Skipped", "WORDS"],
       ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],
-      ["ACTIONS", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
+      ["ACTIONS", "CONFIRM_WHOLE", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
       ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "Keeps", "OWN", "TITLES", "TOLD", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useSending", "useUnlisted"],
       ["DROPPED", "EARLY", "LockedFates", "TOLD", "WITHDRAWN", "WORDS"],
     ]);

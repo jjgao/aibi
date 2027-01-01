@@ -69,7 +69,8 @@
  *
  * **An edit (D481)** is two requests, each a member of its own. `previewEdit` asks what confirming or removing one field
  * would change of the draft held, by the nodes of what that draft holds of its descriptor (`descriptor`), and is given an
- * answer only where it is of that dataset, session, draft and edit; the edit is kept here, frozen, beside the answer's node.
+ * answer only where it is of that dataset, session, draft and edit; `previewWhole` asks the same of the confirmation of every
+ * field at once, which names no field (D486). The edit is kept here, frozen, beside the answer's node.
  * `change` takes that node and nothing else, once, and sends the edit kept for it, so that what is sent is what the answer
  * is of. No caller gives an id; the one value a caller gives is a text that a person typed (`previewText`, D483), for the
  * label or the definition, which this module names itself, and the evidence for either or for a confirmation. Each is refused
@@ -227,9 +228,9 @@ export type Unlocked =
   | { readonly kind: "invalid"; readonly what: Invalid };
 
 /** The edits a browser's change carries (D481), one at a time and each made here alone, from what a draft holds: a removal
- * and a confirmation of one field, and a label or a definition that a person typed (D483). `put` and `remove_descriptor`
- * wait for M5.5-act-b5 (D462, D464), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
-type Edit = Schemas["RemoveField"] | (Schemas["Confirm"] & { readonly pointers: readonly string[] }) | (Schemas["SetField"] & { readonly pointer: TypedPointer; readonly value: string });
+ * and a confirmation of one field, a confirmation of every field of a descriptor, which names none (D486), and a label or a
+ * definition that a person typed (D483). `remove_descriptor` waits for M5.5-act-b5b (D462, D464), and an accept goes through `acceptProposal` alone, which takes the preview's node (D425, D467). */
+type Edit = Schemas["RemoveField"] | Schemas["Confirm"] | (Schemas["SetField"] & { readonly pointer: TypedPointer; readonly value: string });
 
 /** The fields whose text a person types here (D483), and the most code points of each, and of an evidence: the server's own. */
 export const TYPED_LIMITS = Object.freeze({ "/label": 4096, "/definition": 10_000, evidence: 10_000 } as const);
@@ -636,12 +637,14 @@ export interface Curator {
    * `shown` is a descriptor of that draft this client read (`descriptor`), and `field` an element of its `fields`; `evidence`
    * is what a person typed for a confirmation, `null` for none (D483). One at a time, with `preview`. */
   readonly previewEdit: (op: "confirm" | "remove", shown: JsonOut, field: JsonOut, evidence: string | null) => Promise<Outcome>;
+  /** The same of the confirmation of every field of a descriptor at once (D486). */
+  readonly previewWhole: (shown: JsonOut) => Promise<Outcome>;
   /** The same of a label or a definition that a person typed, `text`, with evidence or none (D483). */
   readonly previewText: (pointer: "/label" | "/definition", shown: JsonOut, text: string, evidence: string | null) => Promise<Outcome>;
   /** Why the server would refuse a typed text, whatever the draft holds, `null` for nothing (D483): `previewEdit` and
    * `previewText` ask the same. */
   readonly refusesText: (of: keyof typeof TYPED_LIMITS, text: string) => Untypable | null;
-  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit` or `previewText` gave, once in an era, of
+  /** Change the draft by the one edit a preview is of (D481): `preview` is what `previewEdit`, `previewWhole` or `previewText` gave, once in an era, of
    * the session and the draft held. */
   readonly change: (preview: JsonOut) => Promise<WriteOutcome>;
   /** What the client would refuse of an import before it sends anything, `null` for nothing (D473): `upload` asks the
@@ -1386,6 +1389,9 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
         return { kind: "invalid", what: "origin" };
       }
       return askEdit(shown, evidence, (descriptor) => (op === "confirm" ? { op, descriptor, pointers: Object.freeze([at.pointer]) } : { op, descriptor, pointer: at.pointer }));
+    },
+    async previewWhole(shown) {
+      return askEdit(shown, null, (descriptor) => ({ op: "confirm", descriptor }));
     },
     async previewText(pointer, shown, text, evidence) {
       return refusedText(pointer, text) === null ? askEdit(shown, evidence, (descriptor) => ({ op: "set", descriptor, pointer, value: text })) : { kind: "invalid", what: "edits" };
