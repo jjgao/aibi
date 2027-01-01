@@ -55,7 +55,7 @@ import { Dataset, Datasets, Session, type State } from "./Datasets";
 import { Descriptor, type Editing, GONE } from "./Descriptor";
 import { Descriptors, openOf } from "./Descriptors";
 import { Edit, Edited, EditRefused } from "./Edits";
-import { Fates, useUnlisted } from "./Fate";
+import { Fates, useBehind, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
 import { Queue, type Queued } from "./Queue";
 import { Leave, TypedForm, TypedOf, type Typing } from "./Typed";
@@ -290,6 +290,16 @@ function QueueOf({ answer, asOf, store, onAccept, onDescriptor }: { readonly ans
 function List({ store, onOpen, onAgain }: { readonly store: Store<ReadOutcome<ReadAnswer<"datasets">>>; readonly onOpen: (dataset: DatasetId, name: ServerText) => void; readonly onAgain: () => void }): ReactElement {
   const unlisted = useUnlisted();
   return <Read store={store} show={(answer) => <Datasets answer={answer} unlisted={unlisted} onOpen={onOpen} />} onAgain={onAgain} />;
+}
+
+/** The way back from an edit to its descriptor; not from a removal that was sent, after which it may be gone (D487). */
+function ToDescriptor({ removing, shown, onBack }: { readonly removing: boolean; readonly shown: ShownDescriptor; readonly onBack: () => void }): ReactElement | null {
+  const behind = useBehind(shown);
+  return removing && behind ? null : (
+    <button type="button" onClick={onBack}>
+      {WORDS.toDescriptor}
+    </button>
+  );
 }
 
 /** What the standing line says of one read (keyed as the read is, so that no earlier answer is held here). */
@@ -721,14 +731,13 @@ export function Curation(): ReactElement {
               >
                 {WORDS.toDataset}
               </button>{" "}
-              <button
-                type="button"
-                onClick={() => {
+              <ToDescriptor
+                removing={place.editing[0] === "remove_descriptor"}
+                shown={place.shown}
+                onBack={() => {
                   go(place.back());
                 }}
-              >
-                {WORDS.toDescriptor}
-              </button>
+              />
             </p>
             <Heading key={keyOf(main)} level={2} taken={taken}>
               <Edited op={place.editing[0]} pointer={place.editing[1]?.pointer ?? null} descriptor={place.shown.descriptor} dataset={place.name} />

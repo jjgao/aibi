@@ -184,6 +184,14 @@ describe("what its confirmation says", () => {
         expect(own.map((word) => SAID[word as keyof typeof SAID])).toEqual(own.map((word) => fixture[word]));
       }
     }
+    // Any field that the last import gave tells so, whichever it is: an operator's own text on it does not.
+    for (const [first, second] of [[curated(), proposed], [proposed, curated()]] as const) {
+      holding([REL, "relationship", NOTHING]);
+      given.descriptor = () => reply(200, JSON.stringify(descriptorOf({ descriptor: REL, kind: "relationship", named_by: NOTHING, fields: [{ pointer: "/definition", held: { value: "D", entry: first } }, { pointer: "/label", held: { value: "L", entry: second } }] })));
+      const words = all(offered(await removal(REL)).groups).find(([one]) => one === "consequence")?.[1] as readonly (readonly [string, string])[];
+      expect(words.map(([, text]) => text)).toContain("<import-stays-out>");
+      expect(words.map(([, text]) => text)).not.toContain("<import-brings>");
+    }
     page.end();
   });
 
@@ -340,6 +348,7 @@ describe("the way there, and on from it", () => {
     await pressed(made, "Remove this coverage…");
     expect(said(made.container)).toContain(bare(`Remove all of ${COV} in the draft of the dataset orchard?`));
     expect(names(made.container)).not.toContain(bare(WORDS.changes));
+    expect(names(made.container)).toContain(bare("Back to the descriptor"));
     given.change = () => reply(200, editedJson());
     const sent = posts().length;
     await pressed(made, "Remove the whole descriptor from the draft");
@@ -350,6 +359,7 @@ describe("the way there, and on from it", () => {
     expect(text).toContain(PUT);
     expect(text).not.toContain(bare(NO_EDIT.behind));
     expect(names(made.container)).not.toContain(bare(ACTIONS.remove_descriptor.send));
+    expect(names(made.container).filter((name) => name.startsWith("Back"))).toEqual([]);
     const reads = page.sent.length;
     await pressed(made, WORDS.changes);
     expect(page.sent.slice(reads).map(({ url }) => url.replace(/^.*\/session/u, ""))).toEqual([expect.stringMatching(/^\/changes/u)]);

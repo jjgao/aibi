@@ -249,9 +249,8 @@ def outcomes(
                     for one in (was, now)
                 ]
                 # What the tools said nothing of and answer after, by no list's word.
-                named = column in told.read_out.on or bool(told.memberships.off)
                 unsaid = column not in said[0] and column in now.columns.read
-                seen[kind, UNNAMED] += unsaid and not named
+                seen[kind, UNNAMED] += unsaid and column not in told.read_out.on
                 if any(column not in one for one in said):
                     seen[kind, "column not reached before"] += column not in said[0]
                     seen[kind, "column not reached after"] += column not in said[1]

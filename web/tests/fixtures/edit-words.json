@@ -35,12 +35,12 @@
   "import-goes": "A re-import whose source no longer gives this relationship, coverage or endpoint can take it out without asking first, and its label and its definition with it.",
   "offered": "A field can be confirmed as it stands, or removed, by the button beside it. A removal of a field is offered only where no count, no result and no build reads the field.",
   "statement": "All of it is confirmed at once, as it stands, by the button below, since its fields say one thing together. Its label and its definition can be confirmed by themselves too, or the definition removed, by the button beside each. A removal of a field is offered only where no count, no result and no build reads the field.",
-  "scope-elsewhere": "Questions over a coverage whose scope is looked up through this relationship may be refused, or answered otherwise, afterwards.",
+  "scope-elsewhere": "Questions over a coverage whose scope is looked up through this relationship may be refused, answered otherwise, or answered where they were refused, afterwards.",
   "erasure-loses": "Once every release that declares it is withdrawn, an erasure no longer follows it: rows that it alone leads to stay, and nothing says so.",
-  "none-unsaid": "Without it, that no row is there does not mean that there is none: answers over its relationship can change, whether or not a smallest count applies.",
+  "none-unsaid": "Without it, that no row is there does not mean that there is none: answers over its relationship can change, whether or not a smallest count applies. A question that its scope alone kept from being answered may be answered.",
   "search-loses-all": "Once the draft is published, the catalogue's search no longer finds the dataset by this descriptor's id, by its label, by a column's definition or by a concept confirmed of it, unless these stand elsewhere in it too.",
   "proposals-stay": "Open proposals about it stay open. While the draft does not hold it, one about a field of it is refused if it is accepted. One that proposes the whole descriptor can still be accepted, and puts it back.",
   "import-stays-out": "A re-import does not put it back, whatever its source gives, unless an operator gives its removal up. It may ask about that, and publishes nothing until it is answered.",
-  "import-brings": "The last import did not give it, so nothing keeps it out later: a re-import whose source gives it puts it in, confirmed by nobody, and publishes it at once.",
+  "import-brings": "The last import did not give it, so nothing keeps it out later: a re-import whose source gives it can put it in, confirmed by nobody, and publish it at once.",
   "no-way-back": "Otherwise this page cannot write it anew. The command line can, from a file that says all of it. A discard of the session undoes the removal, and every other change in its draft too."
 }

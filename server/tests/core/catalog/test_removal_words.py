@@ -35,7 +35,7 @@ from tests.core.catalog.test_statement_imports import (
     packs,
 )
 from tests.core.catalog.world import ADA, World, ticking_clock
-from tests.core.engine.read_out import publish
+from tests.core.engine.read_out import line, publish
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.catalog.tools import BY_NAME, call
@@ -155,6 +155,34 @@ def no_row_is_no_longer_none(world: World) -> None:
         scene.change(gone(COV))
         assert (before, sites("orchard"), sites("orchard@draft")) == ((6, 0), (6, 0), (0, 6))
         sessions.discard(scene.store, "orchard", scene.session.handle, scene.draft, ADA)
+
+
+def asked_once_its_scope_is_gone(world: World) -> None:
+    """A number beside a scope that lists the values it is complete for: its greatest is refused
+    with the coverage, as open and not as hidden, and answered without it."""
+    made, path = line(["down", "down"], 0)
+    publish(world.store, "line", made)
+    column = {"column": "t2.n", "via": path, "aggregate": "max", "bins": [0, 1]}
+    view = {"analysis": "summary.distribution", "cohorts": ["c"], "params": {"columns": [column]}}
+    workers = Kept()
+
+    def asked(floor: int | None) -> Any:
+        given: dict[str, Any] = {} if floor is None else {"floor": floor}
+        catalog = Catalog(world.store, workers=workers, registry=None, **given)
+        cohorts = {"c": {"all": []}}
+        document = {"aibi": "1", "dataset": "line@draft", "unit": "t0", "cohorts": cohorts}
+        body = json.dumps({"document": {**document, "views": [view]}}).encode()
+        found = call(catalog, BY_NAME["run_analysis"], body)
+        return {str(one.code) for one in found} if isinstance(found, list) else "answered"
+
+    opened = sessions.open_session(world.store, "line", ADA)
+    edit = ChangeRequest.model_validate({"edits": [gone("cov:t1.r0")]})
+    try:
+        assert [asked(floor) for floor in (None, 2)] == [{"OPEN_SCOPE"}] * 2
+        sessions.change(world.store, "line", opened.handle, opened.draft, edit, ADA)
+        assert [asked(floor) for floor in (None, 2)] == ["answered"] * 2
+    finally:
+        workers.stop()
 
 
 def found_no_more(world: World) -> None:
@@ -286,7 +314,7 @@ AFTER: Mapping[str, Mapping[Sequence[Gives], Wanted]] = {
         ("none", "the same"): "asked",
     },
     # "The last import did not give it, so nothing keeps it out later: a re-import whose source
-    # gives it puts it in, confirmed by nobody, and publishes it at once."
+    # gives it can put it in, confirmed by nobody, and publish it at once."
     "own": {
         ("the same",): "in",
         ("other words",): "in",
@@ -323,6 +351,28 @@ def imported_again(*origins: str) -> Callable[[World], None]:
                     each_way(again, world, f"{origin}{n}{m}")
 
     return claim
+
+
+def comes_back(world: World) -> None:
+    """It does, but for a coverage whose relationship is kept out: that one is dropped."""
+    imported_again("own", "kept")(world)
+
+    def of_one_kept_out(inner: World) -> None:
+        scene = given(inner, "none")
+        scene.curate(
+            {
+                "op": "put",
+                "descriptor": {"kind": "coverage", "id": COV, **MINE, "fields": FIELDS[COV]},
+            }
+        )
+        assert not says_given(scene, COV)
+        scene.curate(gone(COV))
+        scene.curate(gone("rel:trees.site_id"))
+        scene.registry = packs("the same", GIVEN, ids=REMOVED)
+        scene.reimport(files_(30))
+        assert (scene.of("rel:trees.site_id"), scene.of(COV)) == (None, None)
+
+    each_way(of_one_kept_out, world, "out")
 
 
 def says_given(scene: Stated, at: str) -> bool:
@@ -481,7 +531,9 @@ def by_the_page_s_edits(world: World) -> None:
 CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
     "scope-elsewhere": {
         "Questions over a coverage whose scope is looked up through this relationship may be "
-        "refused, or answered otherwise, afterwards.": scope_looked_up_through_it,
+        "refused, answered otherwise, or answered where they were refused, afterwards.": (
+            scope_looked_up_through_it
+        ),
     },
     "erasure-loses": {
         "Once every release that declares it is withdrawn, an erasure no longer follows it: rows "
@@ -491,6 +543,9 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
         "Without it, that no row is there does not mean that there is none: answers over its "
         "relationship can change, whether or not a smallest count applies.": (
             no_row_is_no_longer_none
+        ),
+        "A question that its scope alone kept from being answered may be answered.": (
+            asked_once_its_scope_is_gone
         ),
     },
     "search-loses-all": {
@@ -512,9 +567,7 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[World], None]]] = {
     },
     "import-brings": {
         "The last import did not give it, so nothing keeps it out later: a re-import whose source "
-        "gives it puts it in, confirmed by nobody, and publishes it at once.": (
-            imported_again("own", "kept")
-        ),
+        "gives it can put it in, confirmed by nobody, and publish it at once.": comes_back,
     },
     "no-way-back": {
         "Otherwise this page cannot write it anew.": by_the_page_s_edits,
