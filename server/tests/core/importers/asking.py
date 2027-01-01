@@ -93,10 +93,18 @@ def beside(refusals: Sequence[Refused]) -> list[tuple[str, str]]:
 
 OF = ", for the release that --expected names and the source that --read names, alone:"
 """What ends each sentence above a command."""
-OF_SOURCE = ". Give read with any answer, as alternatives does: it is of this source alone"
+OF_SOURCE = (
+    ". Give expected and read with any answer, as alternatives does: it is of this release and "
+    "this source alone"
+)
 """What ends the message of each refusal that asks."""
 STALE = "No read was given, or it is of another source, so nothing of the answer was taken. "
 """What begins it where the request answered about another source."""
+UNASKED = (
+    "Nothing is asked of this source: if it is the right one, send it without an answer. Nothing "
+    "was published"
+)
+"""And what follows where there is nothing to ask."""
 ADDS = f"With one of what is listed below added{OF}"
 """What stands above the command to add to."""
 STATES = {
@@ -153,12 +161,21 @@ OTHER = f"sha256:{'0' * 64}"
 """The digest of no source."""
 
 
-def reading(refusals: Sequence[Refused]) -> str:
-    """The ``read`` of the source that ``refusals`` ask about, which each that asks names (D488)."""
+def reading(refusals: Sequence[Refused], name: str = "read") -> str:
+    """The ``read`` of the source that ``refusals`` ask about, or the ``expected`` of the release,
+    which each that asks names (D488)."""
     asked = ("CURATION_MOVED", "PROTECTION_LOST")
-    [read] = {tuple(answers(each)["read"]) for each in refusals if each["code"] in asked}
+    [read] = {tuple(answers(each)[name]) for each in refusals if each["code"] in asked}
     [digest] = read
     return digest
+
+
+def read_in(sent: Any) -> str | None:
+    """The ``read`` in an answer of the server's that asks, if it does."""
+    if sent.status_code != 409:
+        return None
+    found = [answers(each).get("read") for each in sent.json().get("refusals", ())]
+    return next((each[0] for each in found if each), None)
 
 
 def read_of(ask: Callable[[], object]) -> dict[str, str]:
@@ -178,13 +195,19 @@ def read_of(ask: Callable[[], object]) -> dict[str, str]:
 
 
 def answering(send: Callable[..., Published]) -> Callable[..., Published]:
-    """``reimport_dataset``, whose answers are of the source as it is, if no ``read`` is given."""
+    """``reimport_dataset``, whose answers are of the latest release and of the source as it is, if
+    no ``expected`` or no ``read`` is given. A test that changes either between the question and the
+    answer has to say which it answers."""
 
     def sent(*args: Any, **given: Any) -> Published:
         gives = given.get("gives_up")
-        said = given.get("same") or given.get("keeps") or gives not in (None, GivesUp())
-        if said and given.get("read") is None:
-            given |= read_of(partial(send, *args, **given))
+        if given.get("same") or given.get("keeps") or gives not in (None, GivesUp()):
+            store, _, options, *_ = args
+            latest = store.latest(options.dataset)
+            if given.get("expected") is None and latest is not None:
+                given["expected"] = latest.manifest
+            if given.get("read") is None:
+                given |= read_of(partial(send, *args, **given))
         return send(*args, **given)
 
     return sent

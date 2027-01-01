@@ -27,8 +27,8 @@ RELEASE, READ = "sha256:" + "0" * 64, "sha256:" + "1" * 64
 ODD = ("plain", "-dash", "--json", "--", "-", "a b", "a=b", "=", "it's; $(x) \\", "")
 UNSAFE = ("a\u202eb", "a\x9bb", "a\nb")
 """What a terminal would not show as it is."""
-OF_SOURCE = (text("read"), data(READ))
-"""What each question ends with: the source that it is of (D488)."""
+OF_SOURCE = (text("expected"), data(RELEASE), text("read"), data(READ))
+"""What each question ends with: the release and the source that it is of (D488)."""
 PARSER = cli._parser()  # pyright: ignore[reportPrivateUsage]
 
 
@@ -82,11 +82,10 @@ def _args(given: dict[str, Any], source: str) -> argparse.Namespace:
 
 
 def _asked(code: RefusalCode, path: str, member: str = "", *ended: str) -> Refusal:
-    said = [text("asked of "), data(RELEASE)]
     return Refusal(
         code=code,
         path=path,
-        message=said,
+        message=[text("asked")],
         alternatives=[*([text(member)] if member else []), *map(data, ended), *OF_SOURCE],
     )
 
@@ -101,7 +100,7 @@ FIELDS = _asked(
 MOVED = Refusal(
     code=RefusalCode.CURATION_MOVED,
     path="/descriptors/t.e",
-    message=[data(RELEASE)],
+    message=[text("asked")],
     alternatives=[
         *(text("keeps"), data("/fields/a"), data("/fields/b")),
         *(text("gives_up.settings"), data("/fields/a"), data("/fields/b"), data("/fields/c")),
@@ -122,7 +121,7 @@ def _others(*may: str, tried: Sequence[str] = ()) -> Refusal:
     return Refusal(
         code=RefusalCode.CURATION_MOVED,
         path=None,
-        message=[data(RELEASE)],
+        message=[text("asked")],
         alternatives=[*said, *OF_SOURCE],
     )
 
@@ -380,6 +379,39 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
     assert "without" not in lines[1], "it is in the command again"
 
 
+UNASKED = Refusal(code=RefusalCode.CONFLICT, path="/read", message=[text("refused")])
+WITHOUT = "Without the answer, for the release that --expected names:"
+
+
+@pytest.mark.parametrize("value", ODD)
+def test_an_answer_that_nothing_is_asked_about_is_left_out_of_the_command(value: str) -> None:
+    """All of it, and nothing else of what was given (D488)."""
+    every = {name: _given(name, value) for name in OPTIONS}
+    every |= {"expected": RELEASE, "read": READ}
+    none = {name: OPTIONS[name].default for name in (*ANSWERS, "read")}
+    for given in ({**every, "upload": False}, {**every, "connection": False}):
+        args = _args(given, value or "x")
+        assert cli._answering(args, [UNASKED])[0] == WITHOUT  # pyright: ignore[reportPrivateUsage]
+        assert _printed(args, UNASKED) == {**vars(args), **none}
+    for where in ("source", "pack"):
+        args = _args({**every, "pack": "p", where: UNSAFE[0]}, "x")
+        [_, line] = cli._answering(args, [UNASKED])  # pyright: ignore[reportPrivateUsage]
+        assert line.startswith("    the same command, without --gives-up="), where
+        for name in ANSWERS:
+            assert _flag(name) in line
+        assert line.endswith(f"--read={READ} --gives-up-disclosure")
+    for other in ({"code": RefusalCode.INVALID_VALUE}, {"path": None}):
+        lines = cli._answering(_args(every, "x"), [UNASKED.model_copy(update=other)])  # pyright: ignore[reportPrivateUsage]
+        assert lines == [], "read with no answer, and another release than was named"
+
+
+@pytest.mark.parametrize("name", IDS)
+def test_what_was_answered_is_shown_escaped(name: str) -> None:
+    args = _args({name: ["a", UNSAFE[0]]}, "x")
+    [line] = cli._answered(args)  # pyright: ignore[reportPrivateUsage]
+    assert line.endswith(f" a, {cli.escaped(UNSAFE[0])}")
+
+
 @pytest.mark.parametrize("value", UNSAFE)
 @pytest.mark.parametrize("name", IDS)
 def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
@@ -391,6 +423,11 @@ def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
     assert value not in line
     option = OPTIONS[name].option_strings[0]
     assert line.endswith(f", and without {option}={cli.escaped(value)}")
+    # One that stays in the command is not shown by it either.
+    args = _args({name: [value], "read": READ}, "x")
+    [line] = cli._answering(args, [LEFT])[1:]  # pyright: ignore[reportPrivateUsage]
+    assert line.startswith("    the same command, with ")
+    assert value not in line
 
 
 def test_the_help_says_what_is_not_asked_about() -> None:

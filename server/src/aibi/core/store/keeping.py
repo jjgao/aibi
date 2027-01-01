@@ -79,15 +79,15 @@ def _other(left: tuple[JsonValue] | None, right: tuple[JsonValue] | None) -> boo
 def read_digest(read: ImportResult, places: Mapping[str, Sequence[str]]) -> str:
     """The digest of a source as it was read, by all that the questions are made of: its raw
     snapshots, the tables laid out on them, where in it each was (``places``), and all that the
-    importers said (``_infers``), with who said it, in which version. One hash: no cell is guessed
-    without all else. Raises ``SourceError``."""
+    importers said, each value and what it is inferred to be (``_infers``), with who said it, in
+    which version. One hash: no cell is guessed without all else. Raises ``SourceError``."""
     sources: list[JsonValue] = [
         [name, each.kind, sha256(encode(each)).hexdigest()]
         for name, each in sorted(read.sources.items())
     ]
     says: dict[str, JsonValue] = {
         item.id: {
-            at: [entry.by, entry.status, *(_infers(item, at) or ())]
+            at: [entry.by, entry.status, _value(item, at), *(_infers(item, at) or ())]
             for at, entry in item.curation.items()
         }
         for item in read.descriptors
@@ -98,18 +98,18 @@ def read_digest(read: ImportResult, places: Mapping[str, Sequence[str]]) -> str:
 
 
 def of_source(
-    refusals: Iterable[Refusal], read: Callable[[], str], *, stale: bool
+    refusals: Iterable[Refusal], release: str, read: Callable[[], str], *, stale: bool
 ) -> list[Refusal]:
-    """The refusals, each that asks with the ``read`` that an answer to it needs (D488), which is
-    asked for where one does; and, where the request answered about another source (``stale``),
-    saying so first."""
+    """The refusals, each that asks with what any answer to it needs (D488): as ``expected`` the
+    manifest of the ``release`` that is replaced, and the ``read``, which is asked for where one
+    does; and, where the request answered about another source (``stale``), saying so first."""
     codes = (RefusalCode.CURATION_MOVED, RefusalCode.PROTECTION_LOST)
     return [
         Refusal(
             code=each.code,
             path=each.path,
             message=[*([text(_STALE)] if stale else ()), *each.message, text(_OF_SOURCE)],
-            alternatives=[*each.alternatives, text("read"), data(read())],
+            alternatives=[*each.alternatives, *_of(release, read())],
         )
         if each.code in codes
         else each
@@ -117,8 +117,29 @@ def of_source(
     ]
 
 
+def _of(release: str, read: str) -> tuple[Segment, ...]:
+    return text("expected"), data(release), text("read"), data(read)
+
+
+def unasked_of() -> Refusal:
+    """The refusal of an answer about another source than was read, of which nothing is asked: an
+    answer is taken whole or refused, and what it says would be untrue of the release (D488)."""
+    return Refusal(
+        code=RefusalCode.CONFLICT,
+        path="/read",
+        message=[text(_STALE), text(_UNASKED)],
+    )
+
+
 _STALE = "No read was given, or it is of another source, so nothing of the answer was taken. "
-_OF_SOURCE = ". Give read with any answer, as alternatives does: it is of this source alone"
+_UNASKED = (
+    "Nothing is asked of this source: if it is the right one, send it without an answer. Nothing "
+    "was published"
+)
+_OF_SOURCE = (
+    ". Give expected and read with any answer, as alternatives does: it is of this release and "
+    "this source alone"
+)
 
 
 class Settings:
@@ -380,12 +401,11 @@ def asked(
     ids: Collection[str],
     lost: Mapping[str, Sequence[Set]],
     built: Sequence[Descriptor],
-    release: str,
     unheld: Sequence[Refusal] | None,
 ) -> list[Refusal]:
     """The refusals of a re-import that loses what is set and does not give it up, and of a name
-    that it gives of any of ``ids`` and that is not asked for (``_unset``); ``release`` is the
-    manifest of the release that they are of. What is named of an id is the whole answer for it.
+    that it gives of any of ``ids`` and that is not asked for (``_unset``). What is named of an id
+    is the whole answer for it.
     Where the build does not hold (``unheld``), all that is moved is asked for again, since keeping
     it may be what is missing."""
     holds = unheld is None
@@ -406,11 +426,11 @@ def asked(
             Refusal(
                 code=RefusalCode.CURATION_MOVED,
                 path=f"/descriptors/{identifier}",
-                message=_message(settings, identifier, ended, was - now, release),
+                message=_message(settings, identifier, ended, was - now),
                 alternatives=ways,
             )
         )
-    return found if unheld is None else [*found, *_others(settings, unheld, lost, release)]
+    return found if unheld is None else [*found, *_others(settings, unheld, lost)]
 
 
 def _unset(settings: Settings, ids: Collection[str]) -> list[Refusal]:
@@ -447,7 +467,7 @@ def _pair(at: str) -> tuple[str, str]:
 
 
 def _others(
-    settings: Settings, refusals: Sequence[Refusal], lost: Mapping[str, Sequence[Set]], release: str
+    settings: Settings, refusals: Sequence[Refusal], lost: Mapping[str, Sequence[Set]]
 ) -> list[Refusal]:
     """One refusal that names all else that is set and in a build that does not hold, what is near
     what ``refusals`` name or fell first, and what was given up. No path: no limit leaves it out."""
@@ -471,9 +491,7 @@ def _others(
                 *([text(_KEEPING)] if settings.ends - settings.given else ()),
                 *([text(_TRIED)] if tried else ()),
                 text(_ELSE),
-                text(_EXPECTED),
-                data(release),
-                text(". Nothing was published"),
+                text("Nothing was published"),
             ],
             alternatives=[
                 *([text(ANY_OF), *map(data, listed)] if listed else ()),
@@ -525,7 +543,6 @@ _ELSE = (
     "Where none of these is why, change what else is set, a concept or a grain say, in a curation "
     "session. "
 )
-_EXPECTED = "Each answer is of the release that is replaced: name as expected "
 _MOVED = (
     "The importer infers something else now than at the latest release, where this is set or was "
     "removed on "
@@ -553,7 +570,6 @@ def _message(
     identifier: str,
     found: Sequence[Set],
     bared: Collection[str],
-    release: str,
 ) -> list[Segment]:
     """What is said of ``found``, which ends."""
     falls = [each for each in found if settings.falls(each)]
@@ -576,7 +592,7 @@ def _message(
     if named:
         names = _some([[data(name)] for name in sorted(named)])
         said += [text(_NO_MORE), *names, text(_BARED)]
-    return [*said, text(_EXPECTED), data(release), text(". Nothing was published")]
+    return [*said, text("Nothing was published")]
 
 
 def _each(settings: Settings, identifier: str, found: Sequence[Set]) -> list[Segment]:

@@ -6,7 +6,6 @@ edits and each field of it, which sentences the page shows of a confirmation, of
 text that is typed:
 where an import gave the field a value (``imported``) and where none did (``own``). The page's own
 test (``edit-writes.test.ts``) holds the page to it. Here each field is imported, set where no
-from tests.core.importers.asking import answering
 import gave it, confirmed or removed in a session, and published; then the dataset is imported
 again from a source that gives the same value, another or none, and what stands afterwards is held
 to ``AFTER``, which is written by hand from the sentences and from nothing that the server's code

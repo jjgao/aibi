@@ -438,7 +438,7 @@ OF_CODE = [
 
 
 def test_an_answer_gives_up_what_it_names(server: Server) -> None:
-    """Every pair, the second file where the first was."""
+    """Every pair: what was named of the first file, in an answer about the second."""
     ends: dict[str, set[str]] = {}
     for asks, then in [*zip(SWAPPED, SWAPPED, strict=True), *itertools.permutations(SWAPPED, 2)]:
         at = f"/operator/datasets/s{next(TURNS)}"
@@ -458,8 +458,7 @@ def test_an_answer_gives_up_what_it_names(server: Server) -> None:
         ends[asks] = {*named}
         if asks == then:
             continue
-        cells = Path(file.write(code=SWAPPED[then])["source"]["path"], "t.csv").read_text()
-        Path(body["source"]["path"], "t.csv").write_text(cells)
+        body = file.write(code=SWAPPED[then])
         given: Json = {
             "expected": server.store.latest(dataset).manifest,
             "gives_up": {"settings": {"t.code": named}},

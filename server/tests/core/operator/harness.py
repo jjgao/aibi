@@ -12,12 +12,13 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
-from tests.core.importers.asking import read_of
+from tests.core.importers.asking import read_in, read_of
 
 import aibi
 from aibi.core.api.config import ServerConfig
@@ -53,6 +54,10 @@ class Server:
     app: FastAPI
     client: TestClient
     others: list[TestClient] = field(default_factory=list[TestClient])
+    asked: dict[str, str] = field(default_factory=dict[str, str])
+    """The ``read`` of each source that a re-import has asked about, by the dataset and where the
+    source is: an answer that names none is of that, so a test that has changed the file there since
+    fails (``post``)."""
 
     def headers(self, operator: str = ADA, **extra: str) -> dict[str, str]:
         return {
@@ -73,14 +78,28 @@ class Server:
         headers = {**self.headers(operator), **given.pop("headers", {})}
         if any(name == "Origin" or name.startswith("Sec-Fetch-") for name in headers):
             headers = {"Aibi-Attempt": secrets.token_urlsafe(32), **headers}
+        at = f"{path} {body.get('source')}" if isinstance(body, dict) else path
         said = body if path.endswith("/reimport") and isinstance(body, dict) else {}
         given_up = said.get("gives_up")
         gives = given_up.values() if isinstance(given_up, dict) else (given_up,)
-        if "read" not in said and any((said.get("same"), said.get("keeps"), *gives)):
-            # An answer is of the source as it is, unless the test says of which (D488).
-            ask = partial(self.client.post, path, json=body, headers=headers, **given)
-            body = {**said, **read_of(ask)}
-        return self.client.post(path, json={} if body is None else body, headers=headers, **given)
+        if any((said.get("same"), said.get("keeps"), *gives)):
+            # An answer is of the latest release and of the source as it is, unless the test says of
+            # which (D488).
+            latest = self.store.latest(unquote(path.split("/")[-2]))
+            body = said = {**({"expected": latest.manifest} if latest else {}), **said}
+            if "read" not in said:
+                ask = partial(self.client.post, path, json=body, headers=headers, **given)
+                read = read_of(ask)
+                if read and at in self.asked:
+                    changed = "the source is another than was asked about: say which this is of"
+                    assert read["read"] == self.asked[at], changed
+                body = {**said, **read}
+        sent = self.client.post(path, json={} if body is None else body, headers=headers, **given)
+        if path.endswith("/reimport"):
+            self.asked.pop(at, None)
+            if read := read_in(sent):
+                self.asked[at] = read
+        return sent
 
     def import_(self, dataset: str, source: Path, **given: JsonValue) -> dict[str, Any]:
         response = self.post(

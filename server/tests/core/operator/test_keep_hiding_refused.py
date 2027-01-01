@@ -169,11 +169,23 @@ def test_the_cli_names_all_of_an_id_by_the_id_alone() -> None:
     asked = Refusal(
         code=RefusalCode.CURATION_MOVED,
         path=None,
-        message=[data("sha256:x")],
-        alternatives=[text(ANY_OF), data("cov:notes.person"), text("read"), data("sha256:y")],
+        message=[text("asked")],
+        alternatives=[
+            *(text(ANY_OF), data("cov:notes.person")),
+            *(text("expected"), data("sha256:x"), text("read"), data("sha256:y")),
+        ],
     )
     given = {"command": "reimport", "dataset": "d", "source": "db", "connection": True}
-    names = ("upload", "pack", "gives_up", "gives_up_disclosure", "same", "keeps", "read")
+    names = (
+        "upload",
+        "pack",
+        "gives_up",
+        "gives_up_disclosure",
+        "same",
+        "keeps",
+        "read",
+        "expected",
+    )
     args = Namespace(**dict.fromkeys((*names, "gives_up_settings")), **given)
     assert _answering(args, [asked])[-1] == "    --gives-up-settings=cov:notes.person"
 

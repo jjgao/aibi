@@ -15,7 +15,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import OTHER, STALE, answers, questions, reading, unsaid
+from tests.core.importers.asking import (
+    OTHER,
+    STALE,
+    UNASKED,
+    answers,
+    questions,
+    reading,
+    unsaid,
+)
 from tests.core.importers.builders import build_xlsx
 from tests.core.operator.conftest import Cli
 from tests.core.operator.test_curation_moved import (
@@ -41,7 +49,14 @@ from tests.core.operator.test_keep_hiding_ways import (
 from tests.core.operator.test_protection import Ledger, registry
 
 from aibi.core.catalog.service import Catalog
+from aibi.core.importers import run
 from aibi.core.schema.catalog import DescribeColumn
+from aibi.core.schema.descriptors import (
+    ColumnDescriptor,
+    DatasetDescriptor,
+    Descriptor,
+    Disclosure,
+)
 
 Json = dict[str, Any]
 Server = Any
@@ -100,7 +115,7 @@ def latest(server: Server, dataset: str = "d") -> str:
     return found
 
 
-def answer(server: Server, refusals: list[Json], dataset: str = "d") -> Json:
+def answer(refusals: list[Json]) -> Json:
     """All that ``refusals`` ask about, answered as they say: kept or the same where that is an
     answer, and given up where nothing else is."""
     asked = questions(refusals)
@@ -117,8 +132,7 @@ def answer(server: Server, refusals: list[Json], dataset: str = "d") -> Json:
         "gives_up": {name: each for name, each in gives.items() if each},
     }
     return {
-        "expected": latest(server, dataset),
-        "read": reading(refusals),
+        **{name: reading(refusals, name) for name in ("expected", "read")},
         **{name: each for name, each in given.items() if each},
     }
 
@@ -161,7 +175,7 @@ def test_what_was_said_of_a_file_is_not_taken_once_the_file_is_another(
     asked = file.send(body).json()["refusals"]
     assert codes(file.send(body)) == moved("t.code")
     source(server, ("area", "code?"))
-    refused = file.send(body, **answer(server, asked))
+    refused = file.send(body, **answer(asked))
     assert codes(refused) == moved("t.code")
     [said] = refused.json()["refusals"]
     assert "[area]" in words(said)
@@ -169,7 +183,7 @@ def test_what_was_said_of_a_file_is_not_taken_once_the_file_is_another(
     assert stale([said]) == ["/descriptors/t.code"]
     assert not lists(server, "sec1")
     # Of the file as it is now, it is taken, and shows what its question says.
-    assert codes(file.send(body, **answer(server, [said]))) == []
+    assert codes(file.send(body, **answer([said]))) == []
     assert lists(server, "sec1")
     assert last(server)["same"] == ["t.code"]
 
@@ -178,7 +192,8 @@ def test_what_was_said_of_a_file_is_not_taken_once_the_file_is_another(
 def test_the_same_of_a_source_is_taken_for_that_source_alone(
     server: Server, kind: str, now: Place
 ) -> None:
-    """Every pair of sources: what one asks, and its answer for the other."""
+    """Every pair of sources: what one asks, and its answer for the other, which is never published:
+    what is asked of the other is, or else the answer is refused."""
     names = (f"d{turn}" for turn in itertools.count())
 
     def fresh() -> Iterator[str]:
@@ -191,23 +206,19 @@ def test_the_same_of_a_source_is_taken_for_that_source_alone(
             server.curate(name, hide("t.code"))
             yield name
 
-    def release(name: str) -> list[Any]:
-        found = server.store.descriptors(server.store.latest(name).manifest)
-        return [(each.id, each.fields) for each in found if each.id != "dataset"]
-
     datasets = fresh()
     dataset = next(datasets)
     own = server.post(AT.format(dataset), source(server, now, kind))
     mine = own.json().get("refusals", [])
     unchanged = [each["code"] for each in mine] == ["NO_CHANGE"]
-    alone, turns = release(dataset), 0
+    turns = 0
     probe = next(datasets)
     for was in SOURCES[kind]:
         refusals = server.post(AT.format(probe), source(server, was, kind)).json().get("refusals")
         if refusals is None:
             probe = next(datasets)
             continue
-        given = answer(server, refusals, probe)
+        given = answer(refusals)
         if [*given] == ["expected", "read"]:
             continue
         turns += 1
@@ -217,10 +228,8 @@ def test_the_same_of_a_source_is_taken_for_that_source_alone(
             assert found.status_code == 200, found.text
             assert last(server).get("same") == given.get("same")
         elif own.status_code == 200:
-            # Nothing is asked of it, so it is published as it is without an answer.
-            assert found.status_code == 200, found.text
-            assert release(probe) == alone
-            assert not {"same", "gives_up"} & last(server).keys()
+            # Nothing is asked of it, and without the answer it is published.
+            assert codes(found) == [("CONFLICT", "/read")]
         else:
             assert found.status_code == own.status_code, was
             there = found.json()["refusals"]
@@ -245,8 +254,16 @@ def test_without_read_it_is_asked_again_and_read_needs_something_to_be_of(
     server.curate("d", hide("t.code"))
     body = source(server, ("code!", None))
     asked = file.send(body).json()["refusals"]
-    given = answer(server, asked)
-    assert asked[0]["alternatives"] == [{"text": "same"}, {"text": "read"}, {"data": given["read"]}]
+    given = answer(asked)
+    assert asked[0]["alternatives"] == [
+        {"text": "same"},
+        *(
+            {"text": "expected"},
+            {"data": latest(server)},
+            {"text": "read"},
+            {"data": given["read"]},
+        ),
+    ]
     for read in ({"read": None}, {"read": OTHER}):
         refused = file.send(body, **{**given, **read})
         assert plain(refused.json()["refusals"]) == asked
@@ -254,7 +271,8 @@ def test_without_read_it_is_asked_again_and_read_needs_something_to_be_of(
     nothing = {"tables": [], "disclosure": False}
     assert file.send(body, gives_up=nothing).json()["refusals"] == asked, "no answer, of no source"
     alone = {"expected": given["expected"], "read": given["read"]}
-    assert codes(file.send(body, **alone)) == [("INVALID_VALUE", "/read")]
+    for none in ({}, {"gives_up": None}, *({"gives_up": each} for each in ({}, nothing))):
+        assert codes(file.send(body, **alone, **none)) == [("INVALID_VALUE", "/read")]
     # Of the source that was asked about, an id that was not asked for is refused as before.
     more = {**given, "same": ["t.code", "t"]}
     assert codes(file.send(body, **more)) == [("INVALID_VALUE", "/same/1")]
@@ -269,7 +287,7 @@ def test_what_is_gone_is_asked_about_of_the_source_as_it_is_now(
     assert server.post("/operator/datasets/d/import", first).status_code == 200
     server.curate("d", hide("t.code"))
     asked = server.post(AT.format("d"), source(server, ("code!", None))).json()["refusals"]
-    given = {**source(server, ("area", None)), **answer(server, asked)}
+    given = {**source(server, ("area", None)), **answer(asked)}
     refused = server.post(AT.format("d"), given)
     assert codes(refused) == moved("t.code")
     [said] = refused.json()["refusals"]
@@ -307,7 +325,7 @@ def test_the_cli_answers_for_the_source_that_it_was_asked_about(
     assert [each for each in again if each.startswith("--same=")] == ["--same=t.code"]
     done = run_cli(*again)
     assert done.code == 0, done.err
-    assert "same" not in done.out, "the server's answer does not say that it was taken"
+    assert "  the same still, as said: t.code\n" in done.out
 
 
 # --- Every answer, and each part of it -----------------------------------------------------------
@@ -400,7 +418,7 @@ def test_an_answer_and_each_part_of_it_is_taken_for_its_source_alone(
     for now in ALL:
         refused = server.post(AT.format("d"), written(server, ledger, now))
         refusals = refused.json()["refusals"]
-        held.append((now, refusals, given := answer(server, refusals)))
+        held.append((now, refusals, given := answer(refusals)))
         reads.add(given["read"])
     assert len(reads) == len(ALL)
     members = {at for _, _, given in held for at in (*given, *given.get("gives_up", ()))}
@@ -529,15 +547,8 @@ def test_a_file_that_is_changed_before_the_answer_is_asked_about_again(
     if case.sets:
         server.curate("d", *case.sets)
     asked = server.post(AT.format("d"), body := written(server, ledger, case.asked))
-    given = up(answer(server, asked.json()["refusals"]))
-    flags = [f"--{each}={given[each]}" for each in ("expected", "read")]
-    flags += [f"--same={at}" for at in given.get("same", ())]
-    gives = given.get("gives_up", {})
-    settings = gives.get("settings", {}).items()
-    flags += [f"--gives-up-settings={at}{one}" for at, some in settings for one in some]
-    flags = [each.removesuffix("all") for each in flags]
-    flags += [f"--gives-up={at}" for at in gives.get("tables", ())]
-    flags += ["--gives-up-disclosure"] * ("disclosure" in gives)
+    given = up(answer(asked.json()["refusals"]))
+    flags = options(given)
     own = server.post(AT.format("d"), written(server, ledger, case.changed)).json()["refusals"]
     of = latest(server)
     for read in (given["read"], None, OTHER):
@@ -554,9 +565,166 @@ def test_a_file_that_is_changed_before_the_answer_is_asked_about_again(
     assert unsaid(ran, again.err) == []
     assert latest(server) == of
     assert not listed(server, case.shows, floor)
-    done = server.post(AT.format("d"), {**body, **up(answer(server, own))})
+    done = server.post(AT.format("d"), {**body, **up(answer(own))})
     assert done.status_code == 200, done.text
     assert listed(server, case.shows, floor), "the question of it said so"
+
+
+# --- Where nothing is asked of the source as it is ------------------------------------------------
+
+BACK = {
+    "a table that is back": Case(
+        Next({"visits": rows("s"), "crews": rows("c"), "rest": rows("o")}),
+        (set_("visits", "withhold_under_k"), set_("crews", "withhold_under_k")),
+        Next({"crews": rows("c"), "rest": rows("o")}),
+        Next({"visits": rows("s"), "crews": rows("c"), "rest": rows("o")}),
+        "s1",
+    ),
+    "a column that is back, beside a copy of it": Case(
+        Next(t(code=AREAS)),
+        (hide("t.code"),),
+        Next(t(**{"code!": AREAS})),
+        Next(t(code=AREAS, zip=AREAS, new=PLAIN)),
+        "sec1",
+    ),
+    "a limit that is back": Case(
+        Next(t(code=FEW), 5), (), Next(t(code=FEW), 4), Next(t(code=FEW, new=PLAIN), 5), "few"
+    ),
+}
+
+
+def options(given: Json) -> list[str]:
+    """An answer as the CLI takes it."""
+    flags = [f"--{each}={given[each]}" for each in ("expected", "read") if given.get(each)]
+    flags += [f"--same={at}" for at in given.get("same", ())]
+    gives = given.get("gives_up", {})
+    for name, some in (("keeps", given.get("keeps", {})), ("gives-up-settings", gives)):
+        some = some.get("settings", {}) if some is gives else some
+        flags += [f"--{name}={at}{one}".removesuffix("all") for at in some for one in some[at]]
+    flags += [f"--gives-up={at}" for at in gives.get("tables", ())]
+    return flags + ["--gives-up-disclosure"] * ("disclosure" in gives)
+
+
+@pytest.mark.parametrize("name", BACK)
+def test_an_answer_to_what_is_not_asked_any_more_is_refused_and_not_left_out(
+    server: Server, ledger: Ledger, run_cli: Cli, name: str
+) -> None:
+    """The file was put right after the question, and asks nothing: what was answered is untrue of
+    it, and to publish as if it had been taken would show what the operator was not told of."""
+    case = BACK[name]
+    body = {**written(server, ledger, case.first), "name": "d"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    if case.sets:
+        server.curate("d", *case.sets)
+    asked = server.post(AT.format("d"), written(server, ledger, case.asked)).json()["refusals"]
+    given, of = answer(asked), latest(server)
+    body = written(server, ledger, case.changed)
+    for read in (given["read"], None, OTHER):
+        refused = server.post(AT.format("d"), {**body, **given, "read": read})
+        assert codes(refused) == [("CONFLICT", "/read")]
+        [said] = refused.json()["refusals"]
+        assert words(said) == STALE + UNASKED
+    flags = options(given)
+    pack = ["--pack=ledger"] if "pack" in body else []
+    ran = ["reimport", *flags, *pack, "d", body["source"]["path"]]
+    again = run_cli(*ran)
+    assert (again.code, again.out) == (1, "")
+    assert STALE + UNASKED in again.err
+    assert latest(server) == of
+    without = command(again.err)
+    assert not {*flags[1:]} & {*without}
+    assert f"--expected={of}" in without
+    assert unsaid(ran, again.err) == []
+    done = run_cli(*without)
+    assert done.code == 0, done.err
+    assert "as asked" not in done.out
+    assert "as said" not in done.out
+    assert not {"same", "keeps", "gives_up"} & last(server).keys()
+
+
+def test_a_script_that_gave_a_table_up_does_not_give_the_next_file_s_up(
+    server: Server, ledger: Ledger, run_cli: Cli
+) -> None:
+    """The command that an operator keeps and runs each month, as it was and for the release that it
+    made: the next file has the table again, whose rows nothing hides any more."""
+    case = BACK["a table that is back"]
+    body = written(server, ledger, case.first)
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    server.curate("d", *case.sets)
+    asked = server.post(AT.format("d"), written(server, ledger, case.asked)).json()["refusals"]
+    of, path = latest(server), body["source"]["path"]
+    script = ["reimport", *options(answer(asked)), "d", path]
+    first_ = run_cli(*script)
+    assert first_.code == 0, first_.err
+    made = latest(server)
+    written(server, ledger, case.changed)
+    again = run_cli(*script)
+    assert again.code == 1
+    assert "The latest published release is not the one named" in again.err
+    again = run_cli(*(each.replace(of, made) for each in script))
+    assert again.code == 1
+    assert STALE + UNASKED in again.err
+    assert latest(server) == made
+    assert not listed(server, case.shows, 5)
+
+
+# --- The release, and what is said once it is published ------------------------------------------
+
+
+def test_every_member_of_an_answer_is_of_the_release_that_was_asked_about(
+    server: Server, ledger: Ledger
+) -> None:
+    """Each alone and all of them: without ``expected``, and with that of a release that another
+    has come after, nothing is published (``gives_up.disclosure`` was said of a limit of 5, which an
+    operator has made 20 since)."""
+    first(server, ledger)
+    body = written(server, ledger, ALL[0])
+    given = answer(server.post(AT.format("d"), body).json()["refusals"])
+    every = [given, *parts(given)]
+    assert len(every) == 6
+    of = latest(server)
+    assert given["expected"] == of
+    for part in every:
+        refused = server.post(AT.format("d"), {**body, **part, "expected": None})
+        assert codes(refused) == [("INVALID_VALUE", "/expected")], part
+        assert f"[{of}]" in words(refused.json()["refusals"][0])
+    server.curate("d", set_("dataset", "disclosure", {"min_cell_count": 20}))
+    now = latest(server)
+    for part in every:
+        refused = server.post(AT.format("d"), {**body, **part})
+        assert [code for code, _ in codes(refused)] == ["CONFLICT"], part
+        assert "is not the one named" in words(refused.json()["refusals"][0])
+    assert latest(server) == now
+
+
+@pytest.mark.parametrize("turn", range(len(ALL)))
+def test_the_cli_says_all_that_it_answered_once_it_is_published(
+    server: Server, ledger: Ledger, run_cli: Cli, turn: int
+) -> None:
+    """An answer is taken whole or refused, so that each part of it is so of what is published."""
+    first(server, ledger)
+    body = written(server, ledger, ALL[turn])
+    given = answer(server.post(AT.format("d"), body).json()["refusals"])
+    done = run_cli("reimport", *options(given), "--pack=ledger", "d", body["source"]["path"])
+    assert done.code == 0, done.err
+    gives = given.get("gives_up", {})
+
+    def ids(some: dict[str, list[str]]) -> list[str]:
+        return [(at + one).removesuffix("all") for at, each in some.items() for one in each]
+
+    says = {
+        "given up, as asked: withhold_under_k of": gives.get("tables"),
+        "given up, as asked: what was set, on": ids(gives.get("settings", {})),
+        "kept, as asked: what was set, on": ids(given.get("keeps", {})),
+        "the same still, as said:": given.get("same"),
+    }
+    lines = [f"  {says_} {', '.join(some)}" for says_, some in says.items() if some]
+    lines += ["  given up, as asked: the dataset's disclosure setting"] * ("disclosure" in gives)
+    assert lines, "the source asks"
+    published, *rest = done.out.splitlines()
+    assert published.startswith("Published d @3 ")
+    assert rest[: len(lines)] == lines
+    assert not [each for each in rest[len(lines) :] if "as asked" in each or "as said" in each]
 
 
 # --- What the digest is of -----------------------------------------------------------------------
@@ -578,6 +746,7 @@ def asks(server: Server, body: Json) -> tuple[str | None, str]:
     of = [each for each in refusals if each["code"] in ("CURATION_MOVED", "PROTECTION_LOST")]
     if not of:
         return None, ""
+    assert reading(of, "expected") == before
     said = [[each["path"], each["message"], answers(each) | {"read": []}] for each in of]
     return reading(of), json.dumps(said).replace(before, "?")
 
@@ -593,6 +762,67 @@ def test_no_two_questions_of_the_sources_above_have_one_read(
         bodies = ({**source(server, at, kind), "pack": "ledger"} for at in SOURCES[kind])
     told_apart(asked := [asks(server, body) for body in bodies])
     assert len({question for _, question in asked}) > 6
+
+
+def test_an_answer_whose_source_is_too_large_to_hash_names_the_limit(
+    server: Server, file: File, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the same source does without an answer, where it is hashed to be built."""
+
+    def large(*_: Any) -> str:
+        raise MemoryError
+
+    file.import_(code=AREAS)
+    monkeypatch.setattr(run, "read_digest", large)
+    refused = file.send(source(server, ("code!", None)), same=["t.code"], read=OTHER)
+    assert [code for code, _ in codes(refused)] == ["LIMIT_EXCEEDED"]
+    assert refused.json()["refusals"][0]["limit"]["name"] == "import_bytes"
+
+
+class Apart(Ledger):
+    """An importer that gives another limit than it infers, and infers another type than it gives
+    where one is ``inferred``."""
+
+    gives: int = 5
+    inferred: str | None = None
+
+    def told(self, descriptor: Descriptor, at: str) -> Descriptor:
+        found = super().told(descriptor, at)
+        if isinstance(found, ColumnDescriptor) and found.id == "t.code" and self.inferred:
+            entry = found.curation["/fields/datatype"].model_copy(
+                update={"inferred": self.inferred}
+            )
+            return found.model_copy(
+                update={"curation": {**found.curation, "/fields/datatype": entry}}
+            )
+        if not isinstance(found, DatasetDescriptor):
+            return found
+        disclosure = Disclosure(min_cell_count=self.gives)
+        fields = found.fields.model_copy(update={"disclosure": disclosure})
+        return found.model_copy(update={"fields": fields})
+
+
+def test_no_two_questions_of_what_a_pack_gives_and_infers_have_one_read(make_server: Any) -> None:
+    """The question is of what the release would have, which is the value, and not of what is
+    inferred beside it."""
+    apart = Apart(settings={"min_cell_count": 5})
+    server = make_server(registry=registry(apart))
+    body = {**put(server, id=KEYS, code=PLAIN), "pack": "ledger"}
+    assert server.post("/operator/datasets/d/import", body).status_code == 200
+    asked: list[tuple[str | None, str]] = []
+    for apart.gives, inferred in itertools.product((2, 3, 4), (4, 5, 6)):
+        apart.settings = {"min_cell_count": inferred}
+        asked.append(asks(server, body))
+    told_apart(asked)
+    assert len({question for read, question in asked if read}) == 3
+    # What is inferred is what the question says of a field that an operator set.
+    apart.gives, apart.settings = 5, {"min_cell_count": 5}
+    server.curate("d", set_("t.code", "datatype", "string"))
+    asked = []
+    for apart.inferred in ("number", "date", "boolean"):
+        asked.append(asks(server, body))
+    told_apart(asked)
+    assert len({question for read, question in asked if read}) == 3
 
 
 FOLDERS = ("", "amsterdam/", "berlin/", "paris/berlin/")

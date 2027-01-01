@@ -2858,9 +2858,8 @@ export interface components {
          * ReimportRequest
          * @description A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
          *     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
-         *     A browser's request must give it, and so must one that gives ``same`` or
-         *     ``gives_up.settings`` or ``keeps``, which answer what was asked of that release; any other may
-         *     leave it out.
+         *     A browser's request must give it, and so must one that gives ``same``, ``keeps`` or
+         *     ``gives_up``, which answer what was asked of that release; any other may leave it out.
          *     ``gives_up`` names what the new release loses of what keeps small counts hidden: without it
          *     nothing is published that loses any (``PROTECTION_LOST``, D472).
          *     ``same`` names the ids, of tables and of columns, that the re-import asks about and that are of
@@ -2869,7 +2868,8 @@ export interface components {
          *     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
          *     with it (D482). ``read`` is the digest that each of these refusals names of the source as it was
          *     read, by which importer: ``same``, ``keeps`` and ``gives_up`` answer about that source alone,
-         *     and of another, or without it, nothing of them is taken and all is asked about again (D488).
+         *     and of another, or without it, nothing of them is taken and nothing is published: all is asked
+         *     about again, or, where nothing is asked, the answer is refused (``CONFLICT``, D488).
          */
         readonly ReimportRequest: {
             /** Expected */

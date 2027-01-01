@@ -42,9 +42,8 @@ the release withheld every table of the name that the holder has: whichever of t
 and what is new is hidden and not shown. ``gives_up.tables`` may name such an id: that answers for
 its ``withhold_under_k`` alone, and shows no table's rows, which D472 asks for by the id of the
 table that would (``protection``). Nobody has to say what is not true: where the tables are not the
-same, the source says so, by the names in it, and each refusal says how. ``same`` and
-``gives_up.settings`` are of one release, which each refusal names and the request gives as
-``expected``, as every answer is of one source (``keeping.of_source``, D488).
+same, the source says so, by the names in it, and each refusal says how. Every answer
+is of one release and of one source, which each refusal names (``keeping.of_source``, D488).
 
 What is set on what is there still, and does not hold with the new data, is ``keeping``'s to ask
 for (D482). What is not seen here: a column or a table that is there still under its id, while its
@@ -141,8 +140,6 @@ class Moves:
     before: Mapping[str, TableDescriptor]
     built: Mapping[str, TableDescriptor]
     headers: tuple[Headers, Headers]
-    release: str
-    """The manifest of the release that is replaced, of which the answers are."""
 
     def withheld(self, same: Iterable[str]) -> frozenset[str]:
         """The moved tables whose ``withhold_under_k`` ``gives_up`` may name: one that is said to be
@@ -254,7 +251,7 @@ def moves(
                 one = left.setdefault(name, Gone(*under[name]))
                 one.lost.append(each)
                 one.bared |= each.about & bared
-    return Moves(asked, left, taken, was, now, tables[0], tables[1], headers, before.manifest.hash)
+    return Moves(asked, left, taken, was, now, tables[0], tables[1], headers)
 
 
 def _identifiers(descriptors: Sequence[Descriptor]) -> set[str]:
@@ -565,14 +562,8 @@ def _table(table: str, moved: Moved, found: Moves) -> list[Segment]:
             data(table),
             text(" in gives_up.tables. "),
         ]
-    message += [text("If it is the same table, name "), data(table), text(" in same")]
-    return [*message, *_bound(found), text(_ALONE), text(_NOTHING)]
-
-
-def _bound(found: Moves) -> list[Segment]:
-    """The rest of an answer, which release it is of: the last thing from data that a refusal has,
-    by which the CLI finds it."""
-    return [text(", and as expected "), data(found.release), text(". ")]
+    message += [text("If it is the same table, name "), data(table), text(" in same. ")]
+    return [*message, text(_ALONE), text(_NOTHING)]
 
 
 def _renamed(table: str, found: Moves) -> list[Segment]:
@@ -673,8 +664,7 @@ def _leave(identifier: str, gone: Gone, found: Moves) -> list[Segment]:
     return [
         text("To publish without what is set, name "),
         data(identifier),
-        text(f" in {SETTINGS} with {ALL}"),
-        *_bound(found),
+        text(f" in {SETTINGS} with {ALL}. "),
         text("What can be shown then, wherever it is now or comes back later, under any name: "),
         *_parted(shown, "; "),
         text(". "),
@@ -709,8 +699,7 @@ def _column(column: str, moved: Moved, found: Moves) -> list[Segment]:
             "comes without anything set here. If it is the same column, name "
         ),
         data(column),
-        text(" in same"),
-        *_bound(found),
+        text(" in same. "),
         text(_ALONE),
         text(_NOTHING),
     ]

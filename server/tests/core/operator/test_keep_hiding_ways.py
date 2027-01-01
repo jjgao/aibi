@@ -384,14 +384,15 @@ def test_a_keep_is_of_the_source_that_was_asked_about(server: Server, file: File
 
 
 def test_a_keep_is_of_no_source_in_which_nothing_moved(server: Server, file: File) -> None:
-    """The file was put right before the answer: nothing is asked, and what was kept is no error."""
+    """The file was put right before the answer: nothing is asked of it, and the keep is refused."""
     file.import_(code=ZIPS)
     server.curate("d", {"op": "confirm", "descriptor": "t.code"})
     path = file_of(body := file.write(code=AREAS))
     given = keeping(file.send(body).json()["refusals"])
     given["expected"] = server.store.latest("d").manifest
     path.write_text(file_of(file.write(code=ZIPS)).read_text())
-    assert codes(file.send(body, **given)) in ([], [("NO_CHANGE", None)])
+    assert codes(file.send(body, **given)) == [("CONFLICT", "/read")]
+    assert codes(file.send(body)) == []
 
 
 def test_what_holds_need_not_be_given_up(server: Server, file: File) -> None:

@@ -1016,7 +1016,8 @@ def test_the_importer_s_own_field_that_an_operator_confirmed_cannot_be_kept(
     [asked] = refused.value.refusals
     assert (asked.code, asked.path) == ("CURATION_MOVED", "/descriptors/yields")
     named = answers(asked.model_dump(mode="json"))
-    assert named == {"gives_up.settings": ["/fields/primary_key"], "read": named["read"]}
+    assert [*named] == ["gives_up.settings", "expected", "read"]
+    assert named["gives_up.settings"] == ["/fields/primary_key"]
     assert "says this of it" in _said(asked)
 
 

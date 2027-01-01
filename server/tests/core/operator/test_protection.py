@@ -846,7 +846,8 @@ def test_what_the_base_alone_makes_false_is_refused_before_the_source_is_read(
     unread = desk.server.imports / "sites.bin"
     unread.write_bytes(b"\x00\x01")
     other = "sha256:" + "0" * 64
-    body = {"source": {"path": str(unread)}, **exact(list(tables), disclosure), "read": other}
+    body = {"source": {"path": str(unread)}, **exact(list(tables), disclosure)}
+    body |= {"read": other} if tables or disclosure else {}
     false = [f"/gives_up/tables/{n}" for n in range(len(tables)) if flag == "none"]
     if disclosure and base == "unset":
         false.insert(0, "/gives_up/disclosure")
@@ -1070,6 +1071,11 @@ def test_the_cli_sends_what_its_flags_say_and_says_what_was_given_up(
         path = source["source"]["path"]
         return run_cli("reimport", "d", path, "--pack", "ledger", *flags)
 
+    def of(refused: Any) -> list[str]:
+        """The release and the source that it asked about, as its alternatives end."""
+        [found] = {*re.findall(r"expected, (sha256:\w{64}), read, (sha256:\w{64})", refused.err)}
+        return [f"--{name}={each}" for name, each in zip(("expected", "read"), found, strict=True)]
+
     same, renamed = desk.source(visits="visits"), desk.source(visits_1="visits")
     refused = ran(renamed)
     assert (refused.code, refused.out) == (1, "")
@@ -1086,19 +1092,21 @@ def test_the_cli_sends_what_its_flags_say_and_says_what_was_given_up(
     assert plain.code == 0
     assert "given up" not in plain.out
     up = ("--gives-up", "visits", "--gives-up", "visits_1")
-    unnamed = ran(renamed, *up)
+    refused = ran(renamed)
+    unnamed = ran(renamed, *up, of(refused)[0])
     assert unnamed.code == 1, "which source it is of is not said"
     assert STALE in unnamed.err
-    [of] = {*re.findall(r"sha256:[0-9a-f]{64}", refused.err)}
-    named = ran(renamed, *up, "--read", of)
+    named = ran(renamed, *up, *of(refused))
     assert named.code == 0, named.err
-    assert "given up" not in named.out, "the answer does not say so"
+    assert "  given up, as asked: withhold_under_k of visits, visits_1\n" in named.out
     desk.ledger.settings = None
     source = desk.source(visits="visits")
     asks = ran(source)
-    [of] = {*re.findall(r"sha256:[0-9a-f]{64}", asks.err)}
-    assert ran(source, "--gives-up-disclosure", "--read", of).code == 0
+    lowered = ran(source, "--gives-up-disclosure", *of(asks))
+    assert lowered.code == 0
+    assert "  given up, as asked: the dataset's disclosure setting\n" in lowered.out
     assert [body.get("gives_up", "absent") for body in sent] == [
+        "absent",
         "absent",
         "absent",
         *[{"tables": ["visits", "visits_1"], "disclosure": False}] * 2,
@@ -1112,10 +1120,9 @@ def test_the_cli_sends_what_its_flags_say_and_says_what_was_given_up(
     alone = desk.server.imports / "crews.csv"
     alone.write_text(CREWS)
     asks = run_cli("reimport", "d", str(alone), "--pack", "ledger")
-    [of] = {*re.findall(r"sha256:[0-9a-f]{64}", asks.err)}
     both = run_cli(
         "--json", "reimport", "d", str(alone), "--pack", "ledger", "--gives-up", "visits",
-        "--gives-up-disclosure", "--gives-up", "sites", "--gives-up", "crews", "--read", of,
+        "--gives-up-disclosure", "--gives-up", "sites", "--gives-up", "crews", *of(asks),
     )  # fmt: skip
     assert both.code == 0, both.err
     assert "given up" not in both.out
