@@ -52,7 +52,7 @@ jobs:
 
   core:
     name: Core tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    # tests/core in five shards of whole directories, given to pytest as paths (never --ignore,
+    # tests/core in six shards of whole directories, given to pytest as paths (never --ignore,
     # -k or a deselection: those turn D422's pin guard off, or make it ask for pins another shard
     # runs), so that each shard's session still fails when it loads a pack (P8) or a pin it
     # collected did not run (D422); tests/core/determinism, tests/core/domain,
@@ -64,8 +64,10 @@ jobs:
     # step's 30 twice that day (D340), so engine has a shard of its own. On 2026-12-27 catalog, 6.6
     # to 13.3 minutes, api, 3.5 to 5.9, and store, 3.9 to 11.5, together took 13 to 29.3 where they
     # passed, as the runner was fast or slow, and ran over the 30 once, 98% done, so catalog has a
-    # shard of its own too. The step's limit is 30 and the job's 40, and the step's own limit leaves
-    # the annotations' step time to run when it is reached (D340).
+    # shard of its own too. On 2027-01-01 operator, 16.7 to 17.7 minutes, and importers, 9.2 to
+    # 10.7, together ran over the 30 once, 86% done, so operator has one as well. The step's limit
+    # is 30 and the job's 40, and the step's own limit leaves the annotations' step time to run
+    # when it is reached (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -75,14 +77,15 @@ jobs:
           - shard: 1
             tests: tests/core/analyses tests/core/schema tests/core/measurement
           - shard: 2
-            tests: >-
-              tests/core/importers tests/core/mcp tests/core/operator tests/core/test_*.py
+            tests: tests/core/importers tests/core/mcp tests/core/test_*.py
           - shard: 3
             tests: tests/core/engine
           - shard: 4
             tests: tests/core/catalog
           - shard: 5
             tests: tests/core/api tests/core/store
+          - shard: 6
+            tests: tests/core/operator
     defaults:
       run:
         working-directory: server
