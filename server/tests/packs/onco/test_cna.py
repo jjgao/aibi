@@ -28,6 +28,7 @@ from typing import Any
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from tests.core.importers.asking import ends, keeping
 
 from aibi.core.importers import checks as core_checks
 from aibi.core.importers.errors import ImportRefused
@@ -1581,16 +1582,17 @@ def _level(world: Any, published: Any) -> tuple[Any, ...]:
 FIVE = {"-1": "-1", "-1.5": "-2", "-2": "-2", "1": "1", "2": "2"}
 FOUR = {"-1": "-1", "-2": "-2", "1": "1", "2": "2"}
 PROPOSED = ["/fields/maps_to proposed", "/fields/permissible_values proposed"]
+KEPT = ["/fields/maps_to kept", "/fields/permissible_values proposed"]
 UPGRADES: Mapping[tuple[bool, bool], tuple[Any, ...]] = {
     (True, True): (["-2", "-1.5", "-1", "1", "2"], FIVE, "asserted", "operator:Ada", []),
     (True, False): (["-2", "-1.5", "-1", "1", "2"], FIVE, "imported", "importer:onco@0.13.0", []),
-    (False, True): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.18.0", PROPOSED),
+    (False, True): (["-2", "-1", "1", "2"], FIVE, "asserted", "operator:Ada", KEPT),
     (False, False): (["-2", "-1", "1", "2"], FOUR, "imported", "importer:onco@0.18.0", PROPOSED),
 }
 """By (the new file holds ``-1.5``, the curator asserted the map on the 0.13.0 release): the level
 column after the re-import by 0.14.0 or later. The assertion carries where ``-1.5`` remains (the
-inference is the same); where it is gone the inference changed, so the new map is proposed
-(D241 (b)) and the curator asserts it again."""
+inference is the same). Where it is gone the importer maps four, so the map is asked for (D482), and
+here is kept: the key that no cell has any more is a dead one (D241 (f))."""
 
 
 @pytest.mark.parametrize(("half", "asserted"), list(UPGRADES))
@@ -1613,10 +1615,15 @@ def test_a_0_13_0_release_re_imported_by_0_14_0(
         world.curate("u", registry, CONFIRM_MAP)
     files = c.study() if half else c.study(data_cna_DOT_txt=c.tsv([c.HEADER, c.R1, NO_HALF]))
     directory = write(world, "u", files)
-    assert (
-        _level(world, world.reimport("u", directory, registry, pack="onco"))
-        == UPGRADES[(half, asserted)]
-    )
+    send = functools.partial(world.reimport, "u", directory, registry, pack="onco")
+    keeps: dict[str, Any] = {}
+    if asserted and not half:
+        with pytest.raises(ImportRefused) as raised:
+            send()
+        assert ends(raised.value.refusals[0]) == ["/fields/maps_to"]
+        keeps = keeping([each.model_dump(mode="json") for each in raised.value.refusals])
+        keeps["expected"] = world.store.latest("u").manifest
+    assert _level(world, send(**keeps)) == UPGRADES[(half, asserted)]
     with pytest.raises(ImportRefused) as raised:
         world.reimport("u", directory, registry, pack="onco")
     assert [str(r.code) for r in raised.value.refusals] == ["NO_CHANGE"]

@@ -298,7 +298,8 @@ def _happened(before: Member | None, after: Member | None) -> Happened:
 def _same_tombstone(left: Tombstone | None, right: Tombstone | None) -> bool:
     if left is None or right is None:
         return left is right
-    return left.version == right.version and _same(left.inferred, right.inferred)
+    known = (left.version, left.infers) == (right.version, right.infers)
+    return known and _same(left.inferred, right.inferred)
 
 
 def compared(base: Contents, draft: Contents) -> list[Change]:
@@ -588,7 +589,8 @@ def _side(member: Member | None) -> DraftSide | None:
 def _kept_out(tombstone: Tombstone | None) -> DraftTombstone | None:
     if tombstone is None:
         return None
-    return DraftTombstone(inferred=DraftValue(value=tombstone.inferred), version=tombstone.version)
+    inferred = DraftValue(value=tombstone.inferred) if tombstone.infers else None
+    return DraftTombstone(inferred=inferred, version=tombstone.version)
 
 
 def _ids(tables: list[str]) -> int:

@@ -185,6 +185,7 @@ forbidden_modules = [
     "aibi.core.store.erasure",
     "aibi.core.store.gate",
     "aibi.core.store.identity",
+    "aibi.core.store.keeping",
     "aibi.core.store.links",
     "aibi.core.store.manifest",
     "aibi.core.store.moves",
@@ -219,6 +220,7 @@ forbidden_modules = [
     "aibi.core.operator",
     "aibi.core.importers",
     "aibi.core.store.changes",
+    "aibi.core.store.keeping",
     "aibi.core.store.moves",
     "aibi.core.store.protection",
     "aibi.core.store.sessions",
@@ -240,6 +242,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "aibi.core.store.changes",
+    "aibi.core.store.keeping",
     "aibi.core.store.moves",
     "aibi.core.store.protection",
     "aibi.core.store.erasure",

@@ -133,7 +133,9 @@ describe("what an accept shows", () => {
       "changes.[].before.entry.inferred",
       "changes.[].kind",
       "changes.[].tombstone_after",
+      "changes.[].tombstone_after.inferred",
       "changes.[].tombstone_before",
+      "changes.[].tombstone_before.inferred",
       "proposal.evidence",
     ]);
     for (const { path } of optional) {
@@ -281,7 +283,7 @@ describe("what an accept shows", () => {
     const maybe = <T>(value: () => T): T | undefined => (next(3) === 0 ? undefined : value());
     const entry = (): object => ({ status: "asserted", by: text(), at: text(), evidence: maybe(text), inferred: maybe(() => ({ value: json(1) })) });
     const side = (): object => ({ value: json(0), entry: maybe(entry) });
-    const tombstone = (): object => ({ version: 1 + next(9), inferred: { value: json(1) } });
+    const tombstone = (): object => ({ version: 1 + next(9), ...(next(4) === 0 ? {} : { inferred: { value: json(1) } }) });
     const texts = (): string[] => Array.from({ length: next(3) }, text);
     const numbers = (): number[] => Array.from({ length: next(3) }, () => 1 + next(99));
     const wanted = (body: Json): string[] => {

@@ -13,6 +13,7 @@ field that it stands at is held by ``test_edit_imports.py``.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
@@ -20,16 +21,18 @@ import pytest
 from pydantic import TypeAdapter
 from tests.core.catalog.test_cohorts import answer, catalog_of
 from tests.core.catalog.world import ADA, World, orchard_files
+from tests.core.importers.asking import at_fault, keeping, questions
 
 import aibi
 from aibi.core.importers.confine import Confinement
+from aibi.core.importers.errors import ImportRefused
 from aibi.core.importers.files import FileImporter
 from aibi.core.importers.run import reimport_dataset
 from aibi.core.schema.curation import ChangeRequest
 from aibi.core.schema.descriptors import Descriptor
 from aibi.core.schema.document import Clause
 from aibi.core.schema.limits import ImportLimits
-from aibi.core.schema.operator import DraftSide
+from aibi.core.schema.operator import DraftSide, GivesUp
 from aibi.core.schema.output import text
 from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry, Refused
 from aibi.core.schema.refusals import Refusal
@@ -46,8 +49,8 @@ GUESSED = "Guessedwords"
 
 
 class Guessing:
-    """The core's file importer, which besides proposes a definition of every column and a mapping
-    of the trees, with evidence."""
+    """The core's file importer, which besides proposes a definition of the dataset and of every
+    column and a mapping of the trees, with evidence."""
 
     def __init__(self, definition: str | None, withheld: bool | None) -> None:
         self.definition, self.withheld = definition, withheld
@@ -59,7 +62,7 @@ class Guessing:
     def written(self, descriptor: Descriptor) -> Descriptor:
         given: Json = descriptor.model_dump(mode="json")
         entry = {**given["curation"]["/label"], "status": "proposed", "evidence": "A guess."}
-        if given["kind"] == "column" and self.definition is not None:
+        if given["kind"] in ("dataset", "column") and self.definition is not None:
             given["definition"] = self.definition
             given["curation"]["/definition"] = {**entry, "inferred": self.definition}
         if given["id"] == "trees":
@@ -140,9 +143,15 @@ class Scene:
         self.publish()
 
     def reimport(
-        self, files: Mapping[str, bytes], directory: str = "orchard", name: str | None = None
+        self,
+        files: Mapping[str, bytes],
+        directory: str = "orchard",
+        name: str | None = None,
+        gives_up: str | None = None,
+        keeps: str | None = None,
     ) -> None:
-        """The dataset imported again from this directory's files, by the importer as it is now."""
+        """The dataset imported again from this directory's files, by the importer as it is now,
+        and by the answer that what is set on ``gives_up`` may end, or that ``keeps`` is kept."""
         self.world.write(directory, files)
         confinement = Confinement.of(self.world.root / "imports")
         source = confinement.confine(self.world.root / "imports" / directory)
@@ -154,7 +163,33 @@ class Scene:
             name=name,
         )
         given = (self.store, source, options, ADA)
-        reimport_dataset(*given, registry=self.registry, pack="guessing")
+        answer: Any = {}
+        send = partial(reimport_dataset, *given, registry=self.registry, pack="guessing")
+        if keeps is not None or gives_up is not None:
+            with pytest.raises(ImportRefused) as asked:
+                send()
+            answer = {"expected": self.store.resolve("orchard").manifest}
+            if keeps is not None:
+                named = keeping([each.model_dump(mode="json") for each in asked.value.refusals])
+                assert [*named["keeps"]] == [keeps]
+                answer |= named
+            else:
+                wire = [each.model_dump(mode="json") for each in asked.value.refusals]
+                named = {at: each["gives_up.settings"] for at, each in questions(wire).items()}
+                named |= at_fault(wire)
+                assert [*named] == [gives_up]
+                answer["gives_up"] = GivesUp(settings=named)
+        send(**answer)
+
+    def published(self, descriptor: str, pointer: str) -> tuple[Any, str | None]:
+        """What the latest release holds of a field, and its entry's status."""
+        manifest = self.store.resolve("orchard").manifest
+        [found] = [one for one in self.store.descriptors(manifest) if one.id == descriptor]
+        value: Any = found.model_dump(mode="json")
+        for step in pointer.split("/")[1:]:
+            value = value.get(step)
+        entry = found.curation.get(pointer)
+        return value, None if entry is None else entry.status
 
     def held(self, descriptor: str, pointer: str) -> DraftSide | None:
         """What the open draft holds of a field."""
@@ -312,45 +347,144 @@ def answered_by_mapping(scene: Scene) -> None:
     assert (people("latest", strict), people("latest", loose)) == sure
 
 
-def imported_again(scene: Scene, rows: int, definition: str | None) -> Any:
-    """The variety's definition in the release that a re-import published, and its entry's status,
-    where the importer gives this one now."""
+def imported_again(scene: Scene, rows: int, definition: str | None, of: str = VARIETY) -> Any:
+    """The definition ``of`` a descriptor in the release that a re-import published, and its entry's
+    status, where the importer gives this one now."""
     scene.registry = guessing(definition)
     scene.reimport(orchard_files(rows))
-    found = scene.asked("describe_column", {"dataset": "orchard", "column": VARIETY})
-    descriptor = found["descriptor"]
-    entry = descriptor["curation"].get("/definition")
-    return descriptor.get("definition"), None if entry is None else entry["status"]
+    return scene.published(of, "/definition")
+
+
+THE_DATASET = set_("dataset", "/definition", "Statedwords", evidence="A book.")
 
 
 def published_at_once(scene: Scene) -> None:
-    scene.curate(confirm(VARIETY, "/definition"))
-    assert imported_again(scene, 25, "Otherwords") == ("Otherwords", "proposed")
+    scene.curate(confirm("dataset", "/definition"))
+    assert imported_again(scene, 25, "Otherwords", "dataset") == ("Otherwords", "proposed")
 
 
 def replaced(scene: Scene) -> None:
     """A confirmed value and its confirmation stay where the source gives the same, and are gone
     where it gives another."""
-    scene.curate(confirm(VARIETY, "/definition"))
-    assert imported_again(scene, 25, GUESSED) == (GUESSED, "asserted")
-    assert imported_again(scene, 26, "Otherwords") == ("Otherwords", "proposed")
+    scene.curate(confirm("dataset", "/definition"))
+    assert imported_again(scene, 25, GUESSED, "dataset") == (GUESSED, "asserted")
+    assert imported_again(scene, 26, "Otherwords", "dataset") == ("Otherwords", "proposed")
 
 
-def kept_over_an_import_s(scene: Scene) -> None:
+def _compared(scene: Scene, of: str, stated: Json) -> None:
     """What the source gives is compared with what the last import gave, and not with the value
     that stands: a value stated over the import's stays, with its confirmation, while the source
     gives the import's, and one that comes to give the stated value itself ends the confirmation."""
-    scene.curate(STATED)
-    scene.curate(confirm(VARIETY, "/definition"), by=BO)
-    assert imported_again(scene, 25, GUESSED) == ("Statedwords", "asserted")
-    assert imported_again(scene, 26, "Statedwords") == ("Statedwords", "proposed")
-    scene.curate(confirm(VARIETY, "/definition"))
-    assert imported_again(scene, 27, "Statedwords") == ("Statedwords", "asserted")
+    scene.curate(stated)
+    scene.curate(confirm(of, "/definition"), by=BO)
+    assert imported_again(scene, 25, GUESSED, of) == ("Statedwords", "asserted")
+    assert imported_again(scene, 26, "Statedwords", of) == ("Statedwords", "proposed")
+    scene.curate(confirm(of, "/definition"))
+    assert imported_again(scene, 27, "Statedwords", of) == ("Statedwords", "asserted")
+
+
+def kept_over_an_import_s(scene: Scene) -> None:
+    _compared(scene, "dataset", THE_DATASET)
 
 
 def ended(scene: Scene) -> None:
+    scene.curate(confirm("dataset", "/definition"))
+    assert imported_again(scene, 25, None, "dataset") == (None, None)
+
+
+def kept_unless_another(scene: Scene) -> None:
+    """Of a column, whose value stays where the source gives none (D482)."""
+    _compared(scene, VARIETY, STATED)
+    assert imported_again(scene, 28, None) == ("Statedwords", "asserted")
+
+
+def yields(scene: Scene) -> None:
     scene.curate(confirm(VARIETY, "/definition"))
-    assert imported_again(scene, 25, None) == (None, None)
+    assert imported_again(scene, 25, "Otherwords") == ("Otherwords", "proposed")
+
+
+HEIGHT, READ_AS = "trees.height_m", "/fields/datatype"
+
+
+def _heights(rows: int, write: Callable[[int], str]) -> dict[str, bytes]:
+    files = orchard_files(rows)
+    header, *lines = files["trees.csv"].decode().splitlines()
+    at = header.split(",").index("height_m")
+    cells = [line.split(",") for line in lines]
+    written = [
+        ",".join([*each[:at], write(n), *each[at + 1 :]]) for n, each in enumerate(cells, start=1)
+    ]
+    return {**files, "trees.csv": "\n".join([header, *written, ""]).encode()}
+
+
+def kept_as_it_was(scene: Scene) -> None:
+    """How a column is read, while its cells are what they were to the importer."""
+    assert scene.published(HEIGHT, READ_AS)[0] == "number"
+    scene.curate(set_(HEIGHT, READ_AS, "string"))
+    scene.reimport(_heights(25, lambda n: str(1.5 + n % 7)))
+    assert scene.published(HEIGHT, READ_AS) == ("string", "asserted")
+
+
+def kept_or_asked_for(scene: Scene) -> None:
+    """And once they are not: asked for, nothing published before the answer, and then either."""
+    scene.curate(set_(HEIGHT, READ_AS, "string"))
+    whole = _heights(26, lambda n: str(n % 20))
+    for keeps, stands in ((HEIGHT, ("string", "asserted")), (None, ("number", "proposed"))):
+        before = scene.store.resolve("orchard")
+        with pytest.raises(ImportRefused, match=f"CURATION_MOVED at /descriptors/{HEIGHT}"):
+            scene.reimport(whole)
+        assert scene.store.resolve("orchard") == before
+        scene.reimport(whole, keeps=keeps, gives_up=None if keeps else HEIGHT)
+        assert scene.published(HEIGHT, READ_AS) == stands
+        whole = _heights(27, lambda n: str(1.5 + n % 7))
+
+
+def follows_its_file(scene: Scene) -> None:
+    """How the trees' file is read, confirmed, and then with another quote of an operator's."""
+    was = scene.published("trees", "/fields/source")[0]
+    assert was["parse"]["delimiter"] == ","
+    scene.curate(confirm("trees", "/fields/source"))
+
+    def separated(rows: int, by: str) -> dict[str, bytes]:
+        files = {**orchard_files(rows)}
+        text_ = files["trees.csv"].decode().replace(";", "/").replace(",", by)
+        return {**files, "trees.csv": text_.encode()}
+
+    scene.reimport(separated(25, ";"))
+    assert scene.published("trees", "/fields/source")[0]["parse"]["delimiter"] == ";"
+    now = scene.published("trees", "/fields/source")[0]
+    quoted = {**now, "parse": {**now["parse"], "quote": "'"}}
+    scene.curate(set_("trees", "/fields/source", quoted))
+    scene.reimport(separated(26, "|"))
+    found, status = scene.published("trees", "/fields/source")
+    assert (found["parse"]["quote"], found["parse"]["delimiter"]) == ("'", "|")
+    assert status == "asserted"
+
+
+def asks_for_what_was_changed(scene: Scene) -> None:
+    """The encoding that an operator set, over a file that has a third."""
+    was = scene.published("trees", "/fields/source")[0]
+    scene.curate(
+        set_("trees", "/fields/source", {**was, "parse": {**was["parse"], "encoding": "cp1252"}})
+    )
+    before = scene.store.resolve("orchard")
+    files = orchard_files(25)
+    third = {**files, "trees.csv": files["trees.csv"].decode().encode("utf-8-sig")}
+    with pytest.raises(ImportRefused, match="CURATION_MOVED at /descriptors/trees"):
+        scene.reimport(third)
+    assert scene.store.resolve("orchard") == before
+    scene.reimport(third, gives_up="trees")
+    assert scene.published("trees", "/fields/source")[0]["parse"]["encoding"] == "utf-8-sig"
+
+
+def stays_or_is_asked_for(scene: Scene) -> None:
+    """Words, and a mark that a source comes to give otherwise."""
+    stays(scene)
+    mark = (VARIETY, "/fields/identifier")
+    scene.registry = guessing(None)
+    scene.curate(set_(*mark, value=True))
+    scene.reimport(orchard_files(28))
+    assert scene.published(*mark) == (True, "asserted")
 
 
 def stays(scene: Scene) -> None:
@@ -364,6 +498,19 @@ def stays(scene: Scene) -> None:
 
 
 def goes_with_its_column(scene: Scene) -> None:
+    """And a key that no import gave, once two rows have the same."""
+    key = ("notes", "/fields/primary_key")
+    once = {**orchard_files(), "notes.csv": b"tree,note\ntree1,a\ntree1,b\ntree2,b\n"}
+    twice = {**orchard_files(), "notes.csv": b"tree,note\ntree1,a\ntree1,a\ntree2,b\n"}
+    scene.registry = guessing(None)
+    scene.reimport(once)
+    assert scene.published(*key) == (None, None)
+    scene.curate(set_(*key, ["tree", "note"]))
+    with pytest.raises(ImportRefused, match="KEY_NOT_UNIQUE at /descriptors/notes"):
+        scene.reimport(twice)
+    assert scene.published(*key) == (["tree", "note"], "asserted")
+    scene.reimport(twice, gives_up="notes")
+    assert scene.published(*key) == (None, None)
     stays(scene)
     files = orchard_files(28)
     header, *rows = files["trees.csv"].decode().splitlines()
@@ -414,15 +561,24 @@ def is_withheld(scene: Scene) -> None:
 def kept_out(scene: Scene) -> None:
     """The removed value stays out while each import gives it, comes back where one gave none in
     between, and another one comes at once."""
-    scene.curate(remove(VARIETY, "/definition"))
-    assert imported_again(scene, 25, GUESSED) == (None, None)
-    assert imported_again(scene, 26, None) == (None, None)
-    assert imported_again(scene, 27, GUESSED) == (GUESSED, "proposed")
+    scene.curate(remove("dataset", "/definition"))
+    assert imported_again(scene, 25, GUESSED, "dataset") == (None, None)
+    assert imported_again(scene, 26, None, "dataset") == (None, None)
+    assert imported_again(scene, 27, GUESSED, "dataset") == (GUESSED, "proposed")
 
 
 def put_in(scene: Scene) -> None:
+    scene.curate(remove("dataset", "/definition"))
+    assert imported_again(scene, 25, "Otherwords", "dataset") == ("Otherwords", "proposed")
+
+
+def stays_out(scene: Scene) -> None:
+    """Of a column: whatever is given, and after an import that gave none (D482)."""
     scene.curate(remove(VARIETY, "/definition"))
-    assert imported_again(scene, 25, "Otherwords") == ("Otherwords", "proposed")
+    for rows, given in ((25, GUESSED), (26, "Otherwords"), (27, None), (28, GUESSED)):
+        assert imported_again(scene, rows, given) == (None, None), given
+    scene.curate(STATED)
+    assert imported_again(scene, 29, GUESSED) == ("Statedwords", "asserted")
 
 
 def not_kept_out(scene: Scene) -> None:
@@ -532,31 +688,43 @@ def seen_without_its_evidence(scene: Scene) -> None:
     assert held.entry.evidence == "A book."
 
 
+def the_dataset(scene: Scene) -> tuple[Any, Any, Any]:
+    """The latest release's definition of the dataset, whose it is and with what evidence."""
+    manifest = scene.store.resolve("orchard").manifest
+    [found] = [one for one in scene.store.descriptors(manifest) if one.id == "dataset"]
+    entry = found.curation["/definition"]
+    return found.definition, entry.by, entry.evidence
+
+
+# Of the dataset: a text typed on a table or a column stays where the source gives none (D482), and
+# the page says "import-yields" of it.
+
+
 def stays_while_the_source_does(scene: Scene) -> None:
-    scene.curate(STATED)
-    assert imported_again(scene, 25, GUESSED) == ("Statedwords", "asserted")
-    assert described(scene, "latest") == ("Statedwords", ADA, "A book.")
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 25, GUESSED, "dataset") == ("Statedwords", "asserted")
+    assert the_dataset(scene) == ("Statedwords", ADA, "A book.")
 
 
 def typed_over(scene: Scene) -> None:
-    scene.curate(STATED)
-    assert imported_again(scene, 25, "Otherwords") == ("Otherwords", "proposed")
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 25, "Otherwords", "dataset") == ("Otherwords", "proposed")
 
 
 def typed_out(scene: Scene) -> None:
-    scene.curate(STATED)
-    assert imported_again(scene, 25, None) == (None, None)
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 25, None, "dataset") == (None, None)
 
 
 def goes_with_its_name(scene: Scene) -> None:
     """The release that the re-import published, with no session of anybody's, has neither."""
     typed_over(scene)
-    _, by, evidence = described(scene, "latest")
+    _, by, evidence = the_dataset(scene)
     assert by != ADA
     assert evidence != "A book."
     # The very text that was typed, from the source: the text stands, and is nobody's statement.
-    scene.curate(STATED)
-    assert imported_again(scene, 26, "Statedwords") == ("Statedwords", "proposed")
+    scene.curate(THE_DATASET)
+    assert imported_again(scene, 26, "Statedwords", "dataset") == ("Statedwords", "proposed")
 
 
 def read_by_the_search(scene: Scene) -> None:
@@ -609,13 +777,30 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
             published_at_once
         ),
     },
+    "import-yields": {
+        "A re-import keeps this value and its confirmation unless its source gives another one "
+        "here than the last import gave.": kept_unless_another,
+        "That one replaces it, confirmed by nobody, and is published at once.": yields,
+    },
+    "import-holds": {
+        "A re-import keeps this value.": kept_as_it_was,
+        "Once its source gives something else here, it asks whether to keep this or to give it up, "
+        "and nothing is published until that is answered.": kept_or_asked_for,
+    },
+    "import-follows": {
+        "A re-import takes what its source gives here now, and keeps what an operator has changed "
+        "in it.": follows_its_file,
+        "Once the source gives something else there, it asks whether to keep that or to give it "
+        "up.": asks_for_what_was_changed,
+    },
     "import-label": {
         "A dataset's label comes from the name of its file, unless the import gives another.": (
             named_by_file
         ),
     },
     "import-keeps": {
-        "A re-import does not replace this value, whatever its source gives.": stays,
+        "A re-import does not replace or end this value, whatever its source gives, without asking "
+        "first.": stays_or_is_asked_for,
         "It can end with a table or a column that is no longer in the source.": (
             goes_with_its_column
         ),
@@ -637,10 +822,14 @@ CLAIMS: Mapping[str, Mapping[str, Callable[[Scene], None]]] = {
         "One that gives another value puts that in, confirmed by nobody, and publishes it"
         " at once.": put_in,
     },
+    "import-out": {
+        "What an import gave here stays out, whatever the source of a re-import gives, until an "
+        "operator sets a value here.": stays_out,
+    },
     "import-gives": {
-        "No import gave this value, so nothing keeps the field out later: a re-import "
-        "whose source gives a value puts that in, confirmed by nobody, and publishes it "
-        "at once.": not_kept_out,
+        "The release has nothing here that the last import gave, so nothing keeps the field out "
+        "later: a re-import whose source gives a value puts that in, confirmed by nobody, and "
+        "publishes it at once.": not_kept_out,
     },
     "search-loses": {
         "Once the draft is published, the catalogue's search no longer finds the dataset by this "

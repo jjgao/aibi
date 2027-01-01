@@ -5,18 +5,21 @@ values or a record filter), and the core's own CSV importer.
 
 Each case is a first import, the sessions between, and a re-import; its outcome is the refusal
 (the path and the number of spellings the message gives, never a spelling) or what the re-import
-published for ``invoices.paid``: how each spelling reads. The remedies the refusal states are
-pinned with it: the session that works, and the ones that loop.
+published for ``invoices.paid``: how each spelling reads, after the fields that it asked for and
+that were given up (D482), where the spelling would be a value by something an operator set. The
+remedies the refusal states are pinned with it: the session that works, and the ones that loop.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import JsonValue, TypeAdapter
 from tests.core.catalog.world import World, ticking_clock
+from tests.core.importers.asking import given_up, keeping
 from tests.core.importers.test_assumed_reimport import reimport
 from tests.core.ledger import PAID, REGISTRY, Ledger
 
@@ -88,6 +91,8 @@ def _reads(
 def _refused(error: ImportRefused | CarryRefused) -> tuple[Any, ...]:
     found: list[tuple[str | None, str]] = []
     for refusal in error.refusals:
+        if str(refusal.code) == "CURATION_MOVED":
+            continue
         assert str(refusal.code) == "INVALID_VALUE"
         [segment] = refusal.message
         assert isinstance(segment, TextSegment)
@@ -102,7 +107,7 @@ def _ledger(
     world: World, first: Ledger, second: Ledger, *sessions: Sequence[Mapping[str, JsonValue]]
 ) -> Any:
     world.publish("ledger", first.write(), registry=REGISTRY, pack="ledger")
-    return _after(world, "ledger", COLUMN, lambda: reimport(world, second), sessions)
+    return _after(world, "ledger", COLUMN, partial(reimport, world, second), sessions)
 
 
 def _after(world: World, dataset: str, column: str, again: Any, sessions: Sequence[Any]) -> Any:
@@ -112,12 +117,13 @@ def _after(world: World, dataset: str, column: str, again: Any, sessions: Sequen
         except EditRefused as error:
             return ("session refused", [(str(r.code), r.path) for r in error.refusals])
     try:
-        again()
+        _, ended = given_up(world.store, dataset, again)
     except ImportRefused as error:
         if any(str(r.code) == "NO_CHANGE" for r in error.refusals):
             return ("NO_CHANGE",)
         return _refused(error)
-    return ("published", _reading(world, dataset, column))
+    asked = [("asked", ended[column])] if ended else []
+    return (*asked, "published", _reading(world, dataset, column))
 
 
 L1 = (replace(OPEN, assumed=None, missing_codes=BOTH), replace(NEXT, missing_codes=ONE))
@@ -152,13 +158,13 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
     "L1 the operator's assumption over shrunk importer codes": (
         *L1,
         ((_set("assumed", OPERATOR),),),
-        ("refused", [(AT_ASSUMED, "1")]),
+        (("asked", {"assumed"}), "published", _reads("no", "UNKNOWN", "no")),
     ),
     "L1 with a value of spaces, which is a value like any other (D450)": (
         replace(OPEN, assumed=None, missing_codes={" ": U}),
         replace(NEXT, assumed=_assumed("", " "), missing_codes=ONE),
         ((_set("assumed", OPERATOR),),),
-        ("refused", [(AT_ASSUMED, "1")]),
+        (("asked", {"assumed"}), "published", _reads("no", "UNKNOWN", "plain")),
     ),
     "S1 a stored token, the importer's proposed assumption over a string column drops it": (
         replace(OPEN, status="proposed", missing_codes=ONE),
@@ -179,10 +185,10 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
         ((_set("assumed", OPERATOR),), (_remove("assumed"),)),
         ("published", _reads("no", "UNKNOWN", "no")),
     ),
-    "L2 L1, the codes asserted again: the importer's change replaces them (D241(b))": (
+    "L2 L1, the codes asserted again: both are asked for": (
         *L1,
         ((_set("assumed", OPERATOR),), (_set("missing_codes", BOTH),)),
-        ("refused", [(AT_ASSUMED, "1")]),
+        (("asked", {"assumed", "missing_codes"}), "published", _reads("no", "UNKNOWN", "no")),
     ),
     "L1, re-tokened on the stored release: its spellings are codes there": (
         *L1,
@@ -204,7 +210,11 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
     "L7 the importer's proposed assumption dropped while its codes shrink": (
         *L7,
         ((_set("permissible_values", PERMISSIBLE),),),
-        ("refused", [(AT_ASSUMED, "1")]),
+        (
+            ("asked", {"permissible_values"}),
+            "published",
+            _reads("maybe", "UNKNOWN", "maybe"),
+        ),
     ),
     "L7, the curation it fails against removed": (
         *L7,
@@ -221,21 +231,21 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
         ((_remove("assumed"),),),
         ("refused", [(AT_ASSUMED, "1")]),
     ),
-    "P3 a stored token the importer moves into its codes, the operator's codes carried": (
+    "P3 a stored token the importer moves into its codes, against the operator's codes": (
         *P3,
         ((_set("missing_codes", ONE),),),
-        ("refused", [(AT_ASSUMED, "1")]),
+        (("asked", {"missing_codes"}), "published", _reads("no", "plain", "UNKNOWN")),
     ),
     "P3, moved into the operator's codes by hand": (
         *P3,
         ((_set("missing_codes", ONE),), (_set("missing_codes", BOTH), _set("assumed", OPERATOR))),
-        ("published", _reads("no", "UNKNOWN", "UNKNOWN")),
+        (("asked", {"missing_codes"}), "published", _reads("no", "plain", "UNKNOWN")),
     ),
     "the operator's codes, which the importer moves into its tokens (D241(b))": (
         replace(OPEN, assumed=None, missing_codes=ONE),
         replace(NEXT, assumed=_assumed("", "NA", "n.a."), missing_codes=None),
         ((_set("missing_codes", BOTH),),),
-        ("published", _reads("no", "no", "no")),
+        (("asked", {"missing_codes"}), "published", _reads("no", "no", "no")),
     ),
     "the importer simply stops giving a code": (
         replace(OPEN, assumed=None, missing_codes=ONE),
@@ -253,7 +263,7 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
         replace(L1[0], record_filter=("no", "yes")),
         replace(L1[1], record_filter=("no", "yes")),
         ((_set("assumed", OPERATOR),),),
-        ("refused", [(AT_ASSUMED, "1")]),
+        (("asked", {"assumed"}), "published", _reads("no", "UNKNOWN", "no")),
     ),
     "NO_CHANGE cannot reach the rule": (
         *L1[:1],
@@ -269,6 +279,21 @@ PINNED: dict[str, tuple[Ledger, Ledger, tuple[tuple[dict[str, JsonValue], ...], 
 def test_a_re_import_keeps_a_no_value_spelling_no_value(world: World, case: str) -> None:
     first, second, sessions, expected = PINNED[case]
     assert _ledger(world, first, second, *sessions) == expected
+
+
+def test_the_codes_that_are_asserted_again_hold_once_they_are_kept(world: World) -> None:
+    """As the refusal says, for a field that the importer infers otherwise (D241, D482)."""
+    first, second = L1
+    world.publish("ledger", first.write(), registry=REGISTRY, pack="ledger")
+    world.curate("ledger", _set("assumed", OPERATOR), _set("missing_codes", BOTH))
+    with pytest.raises(ImportRefused) as asked:
+        reimport(world, second)
+    latest = world.store.latest("ledger")
+    assert latest is not None
+    kept = keeping([each.model_dump(mode="json") for each in asked.value.refusals])
+    assert kept["keeps"] == {COLUMN: ["/fields/assumed", "/fields/missing_codes"]}
+    reimport(world, second, **kept, expected=latest.manifest)
+    assert _reading(world, "ledger", COLUMN) == _reads("no", "UNKNOWN", "UNKNOWN")
 
 
 def test_a_first_import_of_the_dropped_proposal_refuses(world: World) -> None:
@@ -299,11 +324,15 @@ CORE: dict[str, tuple[list[str], list[str], tuple[tuple[dict[str, JsonValue], ..
         ),
         ("published", _reads("a", "UNKNOWN", "plain")),
     ),
-    "K2 an operator's code the importer's change replaces (D241(b))": (
+    "K2 an operator's codes over which the importer reads a new one (D241(b))": (
         ["a", "b", "zz", "NA", "a", "b"],
         ["a", "b", "zz", "NA", "unknown", "a"],
         ((_set("missing_codes", {"NA": U, "zz": U}, "t.v"),),),
-        ("published", _reads("UNKNOWN", "UNKNOWN", "plain", unknown="UNKNOWN")),
+        (
+            ("asked", {"missing_codes"}),
+            "published",
+            _reads("UNKNOWN", "UNKNOWN", "plain", unknown="UNKNOWN"),
+        ),
     ),
 }
 """The core's own CSV importer, which declares a code only where it occurs and never an
@@ -314,7 +343,7 @@ assumption: it reaches the rule only on a dataset a pack imported, so these carr
 def test_the_core_importer_carries(world: World, case: str) -> None:
     first, second, sessions, expected = CORE[case]
     world.publish("d", _csv(first))
-    got = _after(world, "d", "t.v", lambda: world.reimport("d", _csv(second)), sessions)
+    got = _after(world, "d", "t.v", partial(world.reimport, "d", _csv(second)), sessions)
     assert got == expected
 
 
@@ -400,11 +429,11 @@ FIELD_TOMBSTONES: dict[str, tuple[Descriptor | None, Descriptor, Tombstone, tupl
         Tombstone("t.v", "/fields/assumed", TOKEN_A, 1),
         ("refused", [("/descriptors/t.v/fields/assumed", "1")]),
     ),
-    "a tombstone of another inference is consumed, and the tokens arrive": (
+    "a tombstone of another inference stands too, and keeps the tokens out (D482)": (
         _column(CODE_A),
         _column({"assumed": TOKEN_A}, assumed="proposed"),
         Tombstone("t.v", "/fields/assumed", {"value": "v", "tokens": ["q"]}, 1),
-        ("published", [], ["a"]),
+        ("refused", [("/descriptors/t.v/fields/assumed", "1")]),
     ),
     "a tombstone keeps the importer's codes out while its token goes": (
         _column({"assumed": TOKEN_A}, assumed="proposed"),
@@ -426,8 +455,9 @@ FIELD_TOMBSTONES: dict[str, tuple[Descriptor | None, Descriptor, Tombstone, tupl
 }
 """Where a field tombstone keeps one field's inference out, the other field's move of a spelling
 into it is refused (the operator removed the field, the importer's change is what moves the
-spelling); a tombstone of another inference is consumed; a column tombstoned whole publishes
-nothing, so there is nothing to read (the column is new to the release)."""
+spelling), whatever inference the tombstone holds, and a re-import asks for the removal; a column
+tombstoned whole publishes nothing, so there is nothing to read (the column is new to the
+release)."""
 
 
 @pytest.mark.parametrize("case", sorted(FIELD_TOMBSTONES))

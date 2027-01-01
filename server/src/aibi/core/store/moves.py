@@ -46,9 +46,11 @@ same, the source says so, by the names in it, and each refusal says how. ``same`
 ``gives_up.settings`` are of one release, which each refusal names and the request gives as
 ``expected``.
 
-What is not seen here: a column or a table that is there still under its id, while its values, or a
-copy of them, come under another; content that changes under an unchanged name or header; proposals
-that are open, which name an id until they are accepted; and an id in a pack's extension.
+What is set on what is there still, and does not hold with the new data, is ``keeping``'s to ask
+for (D482). What is not seen here: a column or a table that is there still under its id, while its
+values, or a copy of them, come under another; content that changes under an unchanged name or
+header; proposals that are open, which name an id until they are accepted; and an id in a pack's
+extension.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -57,7 +59,8 @@ from typing import Literal
 
 from aibi.core.engine.data import withheld_tables
 from aibi.core.schema.descriptors import Descriptor, TableDescriptor
-from aibi.core.schema.operator import GivesUp
+from aibi.core.schema.jsonio import escape_token
+from aibi.core.schema.operator import ALL, GivesUp
 from aibi.core.schema.output import Segment, data, text
 from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.curated import KEY, KINDS, Set, set_in
@@ -388,11 +391,19 @@ def _by_values(
     return under, taken
 
 
-def unanswered(found: Moves, same: Sequence[str], given: GivesUp) -> list[Refusal]:
+def unanswered(
+    found: Moves,
+    same: Sequence[str],
+    given: GivesUp,
+    lost: Collection[str] = (),
+    stands: Collection[str] = (),
+) -> list[Refusal]:
     """Why a request that says ``same`` and gives up ``given`` may not publish: each moved id that
     ``same`` does not answer for, each that is gone and that ``gives_up.settings`` does not, and
-    each id of either that it is not asked for."""
+    each id of either that it is not asked for. ``lost`` are the ids that ``keeping`` asks for, and
+    ``stands`` those whose settings the release that was built has."""
     said, given_up = set(same), set(given.tables)
+    left = {each for each, ended in given.settings.items() if ALL in ended}
     refusals = [
         Refusal(
             code=RefusalCode.INVALID_VALUE,
@@ -406,19 +417,7 @@ def unanswered(found: Moves, same: Sequence[str], given: GivesUp) -> list[Refusa
         for index, each in enumerate(same)
         if each not in found.asked
     ]
-    refusals += [
-        Refusal(
-            code=RefusalCode.INVALID_VALUE,
-            path=f"/gives_up/settings/{index}",
-            message=[
-                text("The re-import does not ask whether what is set on this id is left behind: "),
-                data(each),
-                text(f". Name only what it asks for. {_NOTHING}"),
-            ],
-        )
-        for index, each in enumerate(given.settings)
-        if each not in found.gone
-    ]
+    refusals += unasked(given, {*found.gone, *lost}, stands)
     open_: set[str] = set()
     for each, moved in sorted(found.asked.items()):
         if each not in said and moved.left(each in given_up):
@@ -439,13 +438,34 @@ def unanswered(found: Moves, same: Sequence[str], given: GivesUp) -> list[Refusa
             code=RefusalCode.CURATION_MOVED,
             path=f"/descriptors/{each}",
             message=_renamed_column(each, found) if "." in each else _renamed(each, found),
-            alternatives=[text(SETTINGS)],
+            alternatives=[text(SETTINGS), data(ALL)],
         )
-        for each in sorted(found.gone.keys() - {*given.settings})
+        for each in sorted(found.gone.keys() - left)
         # Of a table that is asked for, the columns are asked for once that is answered.
         if each.partition(".")[0] not in open_
     ]
     return refusals
+
+
+def unasked(given: GivesUp, asked: Collection[str], stands: Collection[str] = ()) -> list[Refusal]:
+    """The refusals of what is given up of ids not ``asked`` for, whether it ``stands`` or not."""
+    return [
+        Refusal(
+            code=RefusalCode.INVALID_VALUE,
+            path=f"/gives_up/settings/{escape_token(each)}",
+            message=[
+                text(
+                    "The release holds with what is set on this id, so leave it out: "
+                    if each in stands
+                    else "The re-import does not ask whether what is set on this id ends: "
+                ),
+                data(each),
+                text(f". Name only what it asks for. {_NOTHING}"),
+            ],
+        )
+        for each in given.settings
+        if each not in asked
+    ]
 
 
 # --- What a refusal says -------------------------------------------------------------------------
@@ -653,7 +673,7 @@ def _leave(identifier: str, gone: Gone, found: Moves) -> list[Segment]:
     return [
         text("To publish without what is set, name "),
         data(identifier),
-        text(" in gives_up.settings"),
+        text(f" in {SETTINGS} with {ALL}"),
         *_bound(found),
         text("What can be shown then, wherever it is now or comes back later, under any name: "),
         *_parted(shown, "; "),
@@ -789,4 +809,5 @@ __all__ = [
     "passing",
     "set_in",
     "unanswered",
+    "unasked",
 ]

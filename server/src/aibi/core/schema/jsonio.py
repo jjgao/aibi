@@ -75,6 +75,10 @@ def escape_token(token: str | int) -> str:
     return str(token).replace("~", "~0").replace("/", "~1")
 
 
+def unescape_token(token: str) -> str:
+    return token.replace("~1", "/").replace("~0", "~")
+
+
 def pointer(tokens: Sequence[str | int]) -> str:
     """The RFC 6901 JSON Pointer for a sequence of object keys and array indices."""
     return "".join("/" + escape_token(token) for token in tokens)

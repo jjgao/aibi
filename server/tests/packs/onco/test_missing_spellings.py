@@ -31,12 +31,13 @@ import shutil
 import time
 import unicodedata
 from collections.abc import Mapping
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import given_up
 
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.schema.limits import ImportLimits
@@ -1178,14 +1179,14 @@ def carry(
     assert latest is not None
     BEFORE["release"] = world.store.load(latest.manifest)
     BEFORE["descriptors"] = {d.id: d for d in world.store.descriptors(latest.manifest)}
-    try:
-        return world.reimport("c", directory, registry, pack="onco")
-    except ImportRefused as refused:
-        return refused
+    again = partial(world.reimport, "c", directory, registry, pack="onco")
+    found, BEFORE["ended"] = given_up(world.store, "c", again)
+    return found
 
 
 BEFORE: dict[str, Any] = {}
-"""The curated release as pack 0.8.0 read it, which ``carry`` last published."""
+"""The curated release as pack 0.8.0 read it, which ``carry`` last published, and what the
+re-import asked for and was given up (D482)."""
 
 
 def set_field(column: str, field: str, value: Any) -> dict[str, Any]:
@@ -1197,26 +1198,20 @@ def set_field(column: str, field: str, value: Any) -> dict[str, Any]:
     }
 
 
-def refusals(found: Any) -> list[tuple[str, str | None]]:
-    assert isinstance(found, ImportRefused), found
-    return [(str(r.code), r.path) for r in found.refusals]
-
-
 VALUES = {"status": ["Somatic", "Germline"], "class": ["Missense_Mutation", "Nonsense_Mutation"]}
 
 
 @pytest.mark.parametrize("column", list(CARRY_COLUMNS))
 @pytest.mark.parametrize("spelled", ["Unknown", "NA", "null"])
-def test_a_curated_permissible_value_of_the_family_refuses_the_re_import(
+def test_a_curated_permissible_value_of_the_family_is_asked_for(
     column: str, spelled: str, world: Any, registry: PackRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """D241's rule, the slice's case: an operator's ``permissible_values`` listing ``Unknown``,
-    ``NA`` or ``null`` (valid under pack 0.8.0) refuses the re-import, the value now a missing
-    code: ``CONFLICTING_MEMBERS`` at the value; the status's ``NA``, since pack 0.11.0 a token of
-    its assumption (D450), is refused at the token, ``INVALID_VALUE`` (every refusal of an
-    assumption is at ``/fields/assumed``). The remedy: drop it and re-import."""
+    ``NA`` or ``null`` (valid under pack 0.8.0) end at the re-import, the value now a missing code,
+    or for the status's ``NA``, since pack 0.11.0, a token of its assumption (D450): they are asked
+    for, and once given up the importer's codes are there and nothing lists the values (D482)."""
     values = [*VALUES[column], spelled]
-    found = carry(
+    carry(
         world,
         registry,
         monkeypatch,
@@ -1225,21 +1220,14 @@ def test_a_curated_permissible_value_of_the_family_refuses_the_re_import(
         set_field(column, "datatype", "category"),
         set_field(column, "permissible_values", {"values": [{"value": v} for v in values]}),
     )
-    path = f"/descriptors/{CARRY_COLUMNS[column]}/fields/permissible_values/values/2/value"
-    if column == "status" and spelled == "NA":
-        token = f"/descriptors/{CARRY_COLUMNS[column]}/fields/assumed/tokens/1"
-        assert refusals(found) == [("INVALID_VALUE", token)]
-    else:
-        assert refusals(found) == [("CONFLICTING_MEMBERS", path)]
+    assert BEFORE["ended"] == {CARRY_COLUMNS[column]: {"permissible_values"}}
 
 
 def outcome(world: Any, found: Any, column: str) -> dict[str, Any]:
     """What a re-import made of the column: its datatype and the datatype's status, its missing
     codes (their number), the curation status of each curated field, its assumption's value and
     status, the changes it reported, and, for the derived column of a case, that column's cells;
-    or the refusal."""
-    if isinstance(found, ImportRefused):
-        return {"refused": refusals(found)}
+    and what the re-import asked for first, which was given up."""
     descriptors = {d.id: d for d in world.store.descriptors(found.manifest)}
     descriptor = descriptors[CARRY_COLUMNS[column]]
     fields = descriptor.fields
@@ -1271,6 +1259,8 @@ def outcome(world: Any, found: Any, column: str) -> dict[str, Any]:
         before = BEFORE["release"].rows("mutations")
         result["flag before"] = [before.cell(r, "flag").value for r in range(len(before))]
     before_fields = BEFORE["descriptors"][CARRY_COLUMNS[column]]
+    if BEFORE["ended"]:
+        result["ended"] = BEFORE["ended"]
     result["datatype before"] = (
         before_fields.fields.datatype,
         before_fields.curation["/fields/datatype"].status,
@@ -1381,16 +1371,28 @@ STATUS_CHANGE = "mutations.mutation_status /fields/missing_codes proposed"
 CLASS_CHANGE = "mutations.variant_classification /fields/missing_codes proposed"
 ASSUMED_CHANGE = "mutations.mutation_status /fields/assumed proposed"
 SOMATIC = ("Somatic", "imported")
-ASSUMED_TOKEN = "/descriptors/mutations.mutation_status/fields/assumed/tokens/1"
 CARRY_OUTCOMES: Mapping[str, Any] = {
-    "narrower codes": {"refused": [("INVALID_VALUE", ASSUMED_TOKEN)]},
+    "narrower codes": {
+        "ended": {"mutations.mutation_status": {"missing_codes"}},
+        "datatype before": ("string", "imported"),
+        "datatype": ("category", "proposed"),
+        "codes": 148,
+        "assumed": SOMATIC,
+        "changes": [
+            ASSUMED_CHANGE,
+            "mutations.mutation_status /fields/datatype proposed",
+            STATUS_CHANGE,
+            CLASS_CHANGE,
+        ],
+        "cells": ["Somatic", "Somatic", "Germline", "Germline", "Somatic", None, None, None],
+    },
     "disjoint codes": {
+        "ended": {"mutations.mutation_status": {"missing_codes"}},
         "datatype before": ("category", "proposed"),
         "datatype": ("category", "proposed"),
-        "codes": {"None": "UNKNOWN"},
-        "codes status": "asserted",
+        "codes": 148,
         "assumed": SOMATIC,
-        "changes": [ASSUMED_CHANGE, CLASS_CHANGE],
+        "changes": [ASSUMED_CHANGE, STATUS_CHANGE, CLASS_CHANGE],
         "cells": ["Somatic"] * 3 + ["Germline"] * 3 + ["Somatic", "Somatic"],
     },
     "dead key": {
@@ -1404,20 +1406,20 @@ CARRY_OUTCOMES: Mapping[str, Any] = {
         "flag": ["given"] * 3 + [None] * 3 + ["given", "given"],
     },
     "class narrower codes": {
+        "ended": {"mutations.variant_classification": {"missing_codes"}},
         "datatype before": ("category", "proposed"),
         "datatype": ("category", "proposed"),
-        "codes": {"NA": "UNKNOWN"},
-        "codes status": "asserted",
-        "changes": [ASSUMED_CHANGE, STATUS_CHANGE],
+        "codes": 152,
+        "changes": [ASSUMED_CHANGE, STATUS_CHANGE, CLASS_CHANGE],
         "cells": ["Missense_Mutation"] * 3 + ["Nonsense_Mutation"] * 3 + [None, None],
     },
     "class disjoint codes": {
+        "ended": {"mutations.variant_classification": {"missing_codes"}},
         "datatype before": ("category", "proposed"),
         "datatype": ("category", "proposed"),
-        "codes": {"None": "UNKNOWN"},
-        "codes status": "asserted",
-        "changes": [ASSUMED_CHANGE, STATUS_CHANGE],
-        "cells": ["Missense_Mutation"] * 3 + ["Nonsense_Mutation"] * 3 + ["NA", "NA"],
+        "codes": 152,
+        "changes": [ASSUMED_CHANGE, STATUS_CHANGE, CLASS_CHANGE],
+        "cells": ["Missense_Mutation"] * 3 + ["Nonsense_Mutation"] * 3 + [None, None],
     },
     "class dead key": {
         "datatype before": ("category", "proposed"),
@@ -1449,6 +1451,7 @@ CARRY_OUTCOMES: Mapping[str, Any] = {
         ),
     },
     "asserted string, flip to category": {
+        "ended": {"mutations.mutation_status": {"datatype"}},
         "datatype before": ("string", "asserted"),
         "datatype": ("category", "proposed"),
         "codes": 148,
@@ -1462,6 +1465,7 @@ CARRY_OUTCOMES: Mapping[str, Any] = {
         "cells": ["Somatic", "Somatic", "Germline", "Germline", "Somatic", None, None, None],
     },
     "asserted category, flip to string": {
+        "ended": {"mutations.variant_classification": {"datatype"}},
         "datatype before": ("category", "asserted"),
         "datatype": ("string", "imported"),
         "codes": 152,
@@ -1474,6 +1478,7 @@ CARRY_OUTCOMES: Mapping[str, Any] = {
         "cells": ["Missense_Mutation", "Nonsense_Mutation", "Splice_Site"] + [None] * 5,
     },
     "confirm-all, flip to string": {
+        "ended": {"mutations.mutation_status": {"datatype"}},
         "datatype before": ("category", "asserted"),
         "datatype": ("string", "imported"),
         "codes": 152,
@@ -1496,17 +1501,17 @@ CARRY_OUTCOMES: Mapping[str, Any] = {
 declares its assumption where D228 makes it a category: D450): an operator's codes are carried,
 asserted, and win, whatever they hold (D241 (c)): codes disjoint from the family (``None``
 alone) are carried, and the status's ``NA`` cells, values under 0.8.0, are now the assumed
-``Somatic`` (the assumption is new, the importer's); narrower codes (``NA`` alone) refuse the
-re-import, ``NA`` being a token of the new assumption (``INVALID_VALUE`` at the token: an asserted
-code that is a token, D241; remedy: remove the asserted codes and re-import); the value map's
+``Somatic`` (the assumption is new, the importer's); narrower codes (``NA`` alone) end,
+``NA`` being a token of the new assumption, and are asked for (``ended``, D482); the value map's
 ``NA`` key now meets the assumed ``Somatic`` cells, so its rows' derived value is ``given`` where
 0.8.0 gave ``imputed`` (nothing reported of it: D241 (f)), while a ``maps_to`` value map's ``NA``
 key on the class, carried as written with nothing reported of it, meets UNKNOWN cells; an
-operator's datatype over a flipped inference takes the importer's new one, replaced or demoted
-(``category`` at ``proposed``, ``string`` at the pack's ``imported``), reported ``proposed``, over
-an unchanged one it is carried; the assumption follows the status's reading (reported
-``proposed`` where the pack writes one, for the class's cases too, whose status is a category;
-none where the status is a string)."""
+operator's datatype over a flipped inference is asked for, a ``string`` since the assumption holds
+of a category alone and a ``category`` since the pack reads text, and then the importer's new one
+is there (``category`` at ``proposed``, ``string`` at the pack's ``imported``), reported
+``proposed``; over an unchanged one it is carried; the assumption follows the status's reading
+(reported ``proposed`` where the pack writes one, for the class's cases too, whose status is a
+category; none where the status is a string)."""
 
 
 STATUS_HEADERS = ("mutation_status", "MUTATION_STATUS", "Mutation_status", "Mutation Status")

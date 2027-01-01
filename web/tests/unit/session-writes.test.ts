@@ -95,7 +95,7 @@ describe("what a discard shows", () => {
   it("changes, or is not offered, without each optional member of the listing", async () => {
     const before = JSON.stringify(all(await groupsOf(FULL)));
     const optional = TABLE.filter((one) => one.optional && !NOT_SAID.includes(one.path) && !OF_A_PUBLISH(one.path) && one.path !== "changes.[].too_large");
-    expect(optional.length).toBe(13);
+    expect(optional.length).toBe(15);
     for (const { path } of optional) {
       const at = path.split(".").map((step) => (step === "[]" ? 0 : step));
       const made = await discardOf(put(FULL, at, null) as Record<string, unknown>);
@@ -174,7 +174,7 @@ describe("what a discard shows", () => {
     const maybe = <T>(value: () => T): T | undefined => (next(3) === 0 ? undefined : value());
     const entry = (): object => ({ status: "asserted", by: text(), at: text(), evidence: maybe(text), inferred: maybe(() => ({ value: json(1) })) });
     const side = (): object => ({ value: json(0), entry: maybe(entry) });
-    const tombstone = (): object => ({ version: 1 + next(9), inferred: { value: json(1) } });
+    const tombstone = (): object => ({ version: 1 + next(9), ...(next(4) === 0 ? {} : { inferred: { value: json(1) } }) });
     // The oracle: every string and number of the JSON but those the page says in words of its own.
     const wanted = (listing: Readonly<Record<string, unknown>>): string[] => {
       const found: string[] = [];

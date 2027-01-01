@@ -43,6 +43,7 @@ describe("what the draft changes", () => {
           changes: [
             change({ before: { value: { b: 1, a: "x" }, entry: curated({ status: "imported", by: "importer:aibi", inferred: { value: "guess" } }) }, after: { value: "Fruit trees", entry: curated({ evidence: undefined }) } }),
             change({ descriptor: "tab:gone", pointer: "", kind: undefined, happened: "tombstone", before: undefined, after: undefined, tombstone_before: { version: 4, inferred: { value: "old" } }, tombstone_after: { version: 5, inferred: { value: "new" } } }),
+            change({ descriptor: "tab:none", pointer: "", kind: undefined, happened: "tombstone", before: undefined, after: undefined, tombstone_before: { version: 4 }, tombstone_after: undefined }),
             change({ pointer: "/key", happened: "added", before: undefined, after: { value: ["id"] } }),
             change({ pointer: "/fields/size", happened: "removed", before: { value: null }, after: undefined }),
             change({ pointer: "/note", happened: "curation" }),
@@ -59,15 +60,16 @@ describe("what the draft changes", () => {
       "Dataset orchard, session 3",
       `Draft ${digest("b")}, opened from the release ${digest("a")}`,
       WORDS.draft,
-      `Changes: 6. ${WORDS.all}`,
+      `Changes: 7. ${WORDS.all}`,
     ]) {
       expect(words, part).toContain(bare(part));
     }
     const entries = [...shown.container.querySelectorAll(".change")].map((one) => bare(one.textContent));
-    expect(entries).toHaveLength(6);
+    expect(entries).toHaveLength(7);
     const wanted = [
       [SAID.changed, 'In the release: a map', 'a: "x"', "b: 1", "imported, by importer:aibi at 2026-12-02T09:00:00Z", 'Inferred by the importer: "guess"', 'In the draft: "Fruit trees"', "asserted, by operator:Ada", "Evidence: The source says so."],
       ["tab:gone", WORDS.descriptor, SAID.tombstone, `The release's tombstone: it keeps out the importer's "old", removed at the descriptor's version 4`, `The draft's tombstone: it keeps out the importer's "new", removed at the descriptor's version 5`],
+      ["tab:none", "The release's tombstone: it keeps out what the importer may come to infer, removed at the descriptor's version 4"],
       ["/key", SAID.added, `In the release: ${WORDS.notThere}`, 'In the draft: a list', '"id"', WORDS.noEntry],
       ["/fields/size", SAID.removed, "In the release: null", `In the draft: ${WORDS.notThere}`],
       ["/note", SAID.curation],
@@ -79,7 +81,7 @@ describe("what the draft changes", () => {
       }
     });
     // A tombstone alone has no sides, and a change too large neither side nor any value.
-    expect([entries[1], entries[5]].filter((one) => one?.includes(bare("In the release:")) === true)).toEqual([]);
+    expect([entries[1], entries[2], entries[6]].filter((one) => one?.includes(bare("In the release:")) === true)).toEqual([]);
     expect(section(shown, "what else differs")).toBe(bare(`${WORDS.flags} Tables whose cells differ: tab:trees tab:plots Tables whose statistics differ: ${SAID.none} The import report's notes: ${SAID.same} Anything else of the release: ${SAID.differs}`));
     const accepted = section(shown, "accepted proposals");
     for (const part of ["tab:trees", "/label", "proposal 41", "tab:x", "proposal 42"]) {
@@ -96,7 +98,7 @@ describe("what the draft changes", () => {
         button.click();
       });
     }
-    expect(named).toEqual(["tab:trees", "tab:gone", "tab:trees", "tab:trees", "tab:trees", "tab:plots", "tab:trees", "tab:x"]);
+    expect(named).toEqual(["tab:trees", "tab:gone", "tab:none", "tab:trees", "tab:trees", "tab:trees", "tab:plots", "tab:trees", "tab:x"]);
     expect(buttons.map((button) => bare(button.textContent))).toEqual(named.map((descriptor) => bare(`Open ${descriptor} in the draft`)));
     shown.unmount();
     page.end();

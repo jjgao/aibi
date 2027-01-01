@@ -46,6 +46,7 @@ import itertools
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from functools import partial
 from typing import Any
 
 import pytest
@@ -53,6 +54,7 @@ from pydantic import TypeAdapter, ValidationError
 from tests.core import repoint_ledger as rl
 from tests.core.catalog.journal import flag_edit
 from tests.core.catalog.world import ADA, World, ticking_clock
+from tests.core.importers.asking import ends
 from tests.core.surfaces import mask, split, surfaces
 
 from aibi.core.catalog import notes as notes_module
@@ -62,7 +64,9 @@ from aibi.core.engine.data import withheld_tables
 from aibi.core.importers.errors import ImportRefused
 from aibi.core.importers.run import reimport_dataset
 from aibi.core.schema.limits import ImportLimits
+from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.pack_api import ImportOptions
+from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import proposals
 from aibi.core.store.blobs import CorruptBlobError, MissingBlobError
 from aibi.core.store.manifest import Manifest, hex_of
@@ -107,10 +111,12 @@ def _repoint(world: World, dataset: str) -> dict[str, Any]:
 
 
 OTHER = {"books": "books2", "books2": "books"}
+PACK = "repointledger"
 
 
 def reimport(world: World, dataset: str, variant: str, title: str, parents: str) -> None:
-    """A re-import through the pack whose coverage names ``parents``."""
+    """A re-import through the pack whose coverage names ``parents``. What an operator pointed
+    elsewhere it asks for (D482), and is given up."""
     given = rl.Repoint(
         point={"parents": parents}, flags=["books"], rows={"books": variant}, name=title
     )
@@ -118,7 +124,18 @@ def reimport(world: World, dataset: str, variant: str, title: str, parents: str)
     options = ImportOptions(
         dataset=dataset, reader=confinement, limits=ImportLimits(), at=world.store.now()
     )
-    reimport_dataset(world.store, source, options, ADA, registry=rl.REGISTRY, pack="repointledger")
+    again = partial(
+        reimport_dataset, world.store, source, options, ADA, registry=rl.REGISTRY, pack=PACK
+    )
+    try:
+        again()
+    except ImportRefused as refused:
+        asked = [(each.code, each.path) for each in refused.refusals]
+        if asked != [(RefusalCode.CURATION_MOVED, f"/descriptors/{COVERAGE}")]:
+            raise
+        shown = world.store.resolve(dataset).manifest
+        [question] = refused.refusals
+        again(gives_up=GivesUp(settings={COVERAGE: ends(question)}), expected=shown)
 
 
 def step(
@@ -128,7 +145,13 @@ def step(
     named, which a re-import toggles (the same source again would change nothing)."""
     if name == "R":
         pack["parents"] = OTHER[pack["parents"]]
-        reimport(world, dataset, variant, title, pack["parents"])
+        try:
+            reimport(world, dataset, variant, title, pack["parents"])
+        except ImportRefused as refused:
+            # The pack says now what the operator had said: another name makes it a release.
+            if [each.code for each in refused.refusals] != [RefusalCode.NO_CHANGE]:
+                raise
+            reimport(world, dataset, variant, f"{title} {n}", pack["parents"])
     elif name == "P":
         world.curate(dataset, _repoint(world, dataset))
     elif name == "A":

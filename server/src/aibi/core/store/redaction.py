@@ -164,14 +164,15 @@ RELEASE_REFERENCES = frozenset(
         "proposal",
         "proposals",
         "gives_up",
+        "keeps",
         "same",
         "after_withdrawal",
     }
 )
 """Members of those entries' details that name releases, descriptor fields and proposals: labels,
 manifest hashes, (descriptor id, pointer) pairs, proposal ids, and the ids of the tables a re-import
-gave up (D472) and of those, and the columns, that it said are the same (D476), which hold no
-person's data and are left as they are."""
+gave up (D472), of what it kept (D482) and of those, and the columns, that it said are the same
+(D476), which hold no person's data and are left as they are."""
 
 
 class Place(IntEnum):

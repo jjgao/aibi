@@ -38,7 +38,7 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "DraftField": {"t":"rec","p":{"held":{"t":"ref","n":"DraftSide"},"pointer":{"t":"str"},"tombstone":{"t":"ref","n":"DraftTombstone"}},"r":["pointer"]},
   "DraftNext": {"t":"rec","p":{"start":{"t":"num"},"state":{"t":"str"}},"r":["state","start"]},
   "DraftSide": {"t":"rec","p":{"entry":{"t":"ref","n":"DraftEntry"},"value":{"t":"ref","n":"OutputJson"}},"r":["value"]},
-  "DraftTombstone": {"t":"rec","p":{"inferred":{"t":"ref","n":"DraftValue"},"version":{"t":"num"}},"r":["inferred","version"]},
+  "DraftTombstone": {"t":"rec","p":{"inferred":{"t":"ref","n":"DraftValue"},"version":{"t":"num"}},"r":["version"]},
   "DraftValue": {"t":"rec","p":{"value":{"t":"ref","n":"OutputJson"}},"r":["value"]},
   "EditsPreview": {"t":"rec","p":{"accepted_again":{"t":"arr","i":{"t":"num"}},"changes":{"t":"arr","i":{"t":"ref","n":"DraftChange"}},"dataset":{"t":"str"},"disclosure":{"t":"ref","n":"DisclosureChange"},"draft":{"t":"str"},"edits":{"t":"arr","i":{"t":"ref","n":"OutputJson"}},"edits_content":{"t":"str"},"no_longer_accepted":{"t":"arr","i":{"t":"num"}},"other_may_change":{"t":"bool"},"rebuilds":{"t":"arr","i":{"t":"str"}},"report_may_change":{"t":"bool"},"session":{"t":"num"},"state":{"t":"str"},"statistics":{"t":"arr","i":{"t":"str"}}},"r":["dataset","session","draft","state","edits","edits_content","changes","rebuilds","statistics","report_may_change","other_may_change","disclosure","no_longer_accepted","accepted_again"]},
   "IdentifiersChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},

@@ -13,8 +13,17 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import others
 from tests.core.operator.harness import AIBI, Cli
-from tests.core.operator.test_curation_moved import codes, descriptors, hide, moved, set_, words
+from tests.core.operator.test_curation_moved import (
+    OTHERS,
+    codes,
+    descriptors,
+    hide,
+    moved,
+    set_,
+    words,
+)
 
 Json = dict[str, Any]
 Server = Any
@@ -107,7 +116,7 @@ def test_what_names_a_column_that_is_gone_is_given_up_with_it(
     said = words(answer.json()["refusals"][0])
     assert (f"[{who}]" if who.startswith("rel:") else f"[{who}/fields/{field}]") in said
     assert value() != had
-    assert codes(archives.send(new, gives_up={"settings": ["people.mrn"]})) == []
+    assert codes(archives.send(new, gives_up={"settings": {"people.mrn": ["all"]}})) == []
     assert value() == had
 
 
@@ -162,7 +171,7 @@ def test_a_relationship_is_never_of_two_tables_at_once(
     held = descriptors(server)[REL].curation
     said_of = {pointer for pointer, entry in held.items() if entry.status == "asserted"}
     assert said_of
-    given = archives.send(new, gives_up={"settings": gone.split()})
+    given = archives.send(new, gives_up={"settings": {each: ["all"] for each in gone.split()}})
     assert codes(given) == []
     found = descriptors(server)
 
@@ -204,11 +213,11 @@ def test_a_provenance_that_goes_with_a_table_that_is_gone_is_told(
     assert descriptors(server)[REL].provenance is None
 
 
-def test_the_way_on_works_where_a_key_and_a_relationship_both_need_it(
+def test_a_key_and_a_relationship_of_what_is_gone_are_given_up_with_it(
     server: Server, archives: Archives
 ) -> None:
-    """Both name a derived column whose input is gone: each refusal says so, and what they say, done
-    at once in one session, is a way on."""
+    """Both name a derived column whose input is gone: one answer asks for each and for the input,
+    and the request that names them all publishes (D482)."""
     archives.import_({"people.csv": PEOPLE, "visits.csv": VISITS})
     derived = {"op": "value_map", "input": "mrn", "map": {f"p{n}": f"p{n}" for n in range(ROWS)}}
     body = {"kind": "column", "id": "people.own", "label": "own", "fields": {"derived": derived}}
@@ -216,21 +225,26 @@ def test_the_way_on_works_where_a_key_and_a_relationship_both_need_it(
     server.curate("d", set_("people", "primary_key", ["own"]), set_(REL, "parent_columns", ["own"]))
     new = {"people.csv": {n: PEOPLE[n] for n in ("pid", "kind")}, "visits.csv": VISITS}
     answer = archives.send(new)
-    assert codes(answer) == [
-        ("UNKNOWN_DESCRIPTOR", "/descriptors/people/fields/primary_key/0"),
-        ("UNKNOWN_DESCRIPTOR", f"/descriptors/{REL}/fields/parent_columns/0"),
-    ]
-    for refusal in answer.json()["refusals"]:
-        assert "change or remove it there in a curation session" in words(refusal)
-    server.curate("d", set_("people", "primary_key", ["pid"]), set_(REL, "parent_columns", ["pid"]))
-    assert codes(archives.send(new)) == moved("people.mrn")
-    assert codes(archives.send(new, gives_up={"settings": ["people.mrn"]})) == []
+    refusals = answer.json()["refusals"]
+    assert codes(answer)[0] == OTHERS
+    assert {each["path"].split("/")[2] for each in refusals[1:]} == {"people", REL}
+    own = [("people", "/fields/primary_key"), (REL, "all")]
+    assert others(refusals) == own
+    ends = {at: [one] for at, one in own}
+    answer = archives.send(new, gives_up={"settings": ends})
+    assert codes(answer) == moved("people.mrn"), "asked once a release can be built"
+    ends |= {"people.mrn": ["all"]}
+    assert codes(archives.send(new, gives_up={"settings": ends})) == []
+    found = descriptors(server)
+    assert "people.own" not in found
+    assert found["people"].fields.primary_key == found[REL].fields.parent_columns == ["pid"]
 
 
-def test_a_refusal_of_what_the_release_holds_says_the_way_on(
+def test_a_session_is_a_way_on_from_what_the_release_holds(
     server: Server, archives: Archives
 ) -> None:
-    """A key that names a derived column whose input is gone, which no answer ends."""
+    """A key that names a derived column whose input is gone: changed in a session, it is not asked
+    for any more, and the input still is."""
     archives.import_({"people.csv": PEOPLE})
     derived = {"op": "value_map", "input": "mrn", "map": {f"p{n}": f"q{n}" for n in range(ROWS)}}
     server.curate(
@@ -248,12 +262,13 @@ def test_a_refusal_of_what_the_release_holds_says_the_way_on(
     server.curate("d", set_("people", "primary_key", ["own"]))
     new = {"people.csv": {name: PEOPLE[name] for name in ("pid", "kind")}}
     answer = archives.send(new)
-    assert codes(answer) == [("UNKNOWN_DESCRIPTOR", "/descriptors/people/fields/primary_key/0")]
-    said = words(answer.json()["refusals"][0])
-    assert "change or remove it there in a curation session, and re-import once that is" in said
+    [listed, refusal] = answer.json()["refusals"]
+    assert codes(answer)[0] == OTHERS
+    assert refusal["path"] == "/descriptors/people/fields/primary_key/0"
+    assert others([listed]) == [("people", "/fields/primary_key")]
     server.curate("d", set_("people", "primary_key", ["pid"]))
     assert codes(archives.send(new)) == moved("people.mrn")
-    assert codes(archives.send(new, gives_up={"settings": ["people.mrn"]})) == []
+    assert codes(archives.send(new, gives_up={"settings": {"people.mrn": ["all"]}})) == []
 
 
 # --- Where it may be -----------------------------------------------------------------------------
@@ -360,7 +375,7 @@ def test_the_cli_says_what_ended_and_what_is_new_beside_what_is_set(
     server: Server, archives: Archives, run_cli: Cli
 ) -> None:
     archives.import_({"people.csv": PEOPLE, "visits.csv": VISITS})
-    server.curate("d", hide("people.kind"), {"op": "confirm", "descriptor": "rel:visits.pid"})
+    server.curate("d", hide("people.kind"), {"op": "confirm", "descriptor": "people"})
     # A copy of the hidden column, and a visit of nobody, by which the relationship is inferred no
     # more.
     new = {"people.csv": {**PEOPLE, "sort": ("k", 3)}, "visits.csv": {**VISITS, "pid": ("p", 40)}}

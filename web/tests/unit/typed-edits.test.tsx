@@ -212,10 +212,12 @@ describe("what the confirmation of a typed text shows", () => {
     ];
     // What the edit does to its field, told apart from the others'.
     expect(wordsOf(await prepared(await shownWith(), "Pear"), "edit")).toEqual(["sets-field"]);
-    const saidOf = ["name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-replaces", "import-label", "search-reads", "search-loses"];
-    for (const kind of ["dataset", "table", "column"]) {
+    const saidOf = ["name-replaced", "evidence-dropped", "typed-seen", "evidence-seen", "settles", "maps", "import-keeps", "import-typed", "import-yields", "import-holds", "import-replaces", "import-label", "search-reads", "search-loses"];
+    for (const kind of ["dataset", "table", "column", "relationship", "coverage", "endpoint"]) {
       for (const pointer of ["/label", "/definition"] as const) {
-        for (const [name, field, evidence, wanted] of cases) {
+        for (const [name, field, evidence, of] of cases) {
+          // Of any but the dataset, another value of the source's replaces the text, and none does not (D482).
+          const wanted = of.map((word) => (word === "import-typed" && kind !== "dataset" ? "import-yields" : word));
           const shown = await shownWith(field === null ? [] : [{ pointer, ...field }], kind);
           const words = wordsOf(await prepared(shown, "Pear", evidence, pointer), "consequence");
           const own = kind === "dataset" && pointer === "/label" && wanted.includes("import-typed") ? [...wanted, "import-label"] : wanted;

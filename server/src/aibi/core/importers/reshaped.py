@@ -104,6 +104,8 @@ class Owned:
     """The latest release's tombstones, without those of the importer's fields."""
     notes: tuple[ImportNote, ...]
     """A ``reimported`` note for each field whose value the new import changed."""
+    pointers: frozenset[str]
+    """The importer's fields, each a descriptor's id with its pointer."""
 
 
 def undeclared(before: Sequence[Descriptor], result: ImportResult) -> list[str]:
@@ -153,7 +155,11 @@ def owned(
             had = cast(Json, dumped["fields"]).get(name)
             value = cast(Json, given["fields"]).get(name)
             entry = cast(Json, given["curation"]).get(pointer)
-            if had == value and _unchanged(cast(Json, dumped["curation"]).get(pointer), entry):
+            held_entry = cast(Json | None, cast(Json, dumped["curation"]).get(pointer))
+            if had == value and _unchanged(held_entry, entry):
+                continue
+            if had == value and held_entry and entry and held_entry.get("status") == "asserted":
+                # What an operator confirmed stays theirs: another value is asked for (D482).
                 continue
             for part, put in (("fields", value), ("curation", entry)):
                 held = cast(Json, dumped[part])
@@ -166,13 +172,15 @@ def owned(
                 message = "The importer's own field, set by the new import (D401)"
                 changed.append(ImportNote("reimported", descriptor.id + pointer, [text(message)]))
         written.append(_ADAPTER.validate_python(dumped))
-    owned_pointers = {(id_, f"/fields/{name}") for id_, names in fields.items() for name in names}
+    owned_pointers = frozenset(
+        f"{id_}/fields/{name}" for id_, names in fields.items() for name in names
+    )
     kept = tuple(
         tombstone
         for tombstone in tombstones
-        if (tombstone.descriptor, tombstone.pointer) not in owned_pointers
+        if tombstone.descriptor + tombstone.pointer not in owned_pointers
     )
-    return Owned(tuple(written), kept, tuple(changed))
+    return Owned(tuple(written), kept, tuple(changed), owned_pointers)
 
 
 __all__ = ["COLUMN_FIELDS", "TABLE_FIELDS", "Owned", "declared", "notes", "owned"]

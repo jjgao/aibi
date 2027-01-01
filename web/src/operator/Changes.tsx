@@ -100,7 +100,7 @@ function SideOf({ title, side }: { readonly title: typeof SIDES.base | typeof SI
 export function TombstoneOf({ title, tombstone }: { readonly title: typeof SIDES.baseTombstone | typeof SIDES.draftTombstone | "A tombstone:"; readonly tombstone: Tombstone | undefined }): ReactElement | null {
   return tombstone === undefined ? null : (
     <div className="effect">
-      {title} it keeps out the importer&apos;s <Json value={tombstone.inferred.value} />, removed at the descriptor&apos;s version <Num value={tombstone.version} />
+      {title} it keeps out {tombstone.inferred === undefined ? "what the importer may come to infer" : <>the importer&apos;s <Json value={tombstone.inferred.value} /></>}, removed at the descriptor&apos;s version <Num value={tombstone.version} />
     </div>
   );
 }

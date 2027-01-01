@@ -99,12 +99,12 @@ class World:
         )
         return import_dataset(self.store, source, options, ADA, registry=registry, pack=pack)
 
-    def reimport(self, dataset: str, files: Mapping[str, bytes]) -> Published:
+    def reimport(self, dataset: str, files: Mapping[str, bytes], **answer: Any) -> Published:
         source, confinement = self._source(dataset, files)
         options = ImportOptions(
             dataset=dataset, reader=confinement, limits=ImportLimits(), at=self.store.now()
         )
-        return reimport_dataset(self.store, source, options, ADA)
+        return reimport_dataset(self.store, source, options, ADA, **answer)
 
     def open(self, dataset: str) -> sessions.Opened:
         return sessions.open_session(self.store, dataset, ADA)

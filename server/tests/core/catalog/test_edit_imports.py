@@ -15,8 +15,10 @@ source that gives the import's, the operator's, a third or none (``STATED_OVER``
 the three models is in the file, so one that is added to a model fails until somebody has said
 what becomes of it.
 
-A re-import that begins to keep what is set, or to ask for it, where it takes the source's value
-today, fails this: the sentence is then no longer true.
+Where a re-import asks for what is set (D482), nothing may have been published, and what is asked
+for is kept, or given up: what then stands is the source's, or nothing, at the fields that were
+given up and at no other. ``ASKED`` says at which sentence that may be, and ``HOLDS`` where it must,
+once the source gives something else.
 """
 
 import json
@@ -30,6 +32,7 @@ from pydantic import TypeAdapter
 from tests.core.catalog.test_edit_words import WORDS
 from tests.core.catalog.test_removable_fields import LISTED
 from tests.core.catalog.world import ADA, World
+from tests.core.importers.asking import ends, keeping, naming
 
 import aibi
 from aibi.core.importers.confine import Confinement
@@ -46,6 +49,7 @@ from aibi.core.schema.descriptors import (
 )
 from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.operator import GivesUp
+from aibi.core.schema.output import DataSegment
 from aibi.core.schema.pack_api import ImportOptions, Pack, PackManifest, PackRegistry
 from aibi.core.schema.refusals import RefusalCode
 from aibi.core.store import sessions
@@ -54,6 +58,9 @@ Json = dict[str, Any]
 MISSING: Any = object()
 Gives = Literal["the same", "another", "none"]
 Stands = Literal["the confirmed value", "the source's value", "nothing"]
+ASKED = ("import-holds", "import-keeps", "import-follows")
+"""The sentences that say that a re-import may ask: of what an import gave, and of what none did."""
+HOLDS = "import-holds"
 
 FIXTURE = Path(__file__).resolve().parents[4] / "web" / "tests" / "fixtures" / "import-words.json"
 SAID: Mapping[str, Mapping[str, Mapping[str, Mapping[str, list[str]]]]] = json.loads(
@@ -71,7 +78,35 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
         "another": "the source's value",
         "none": "nothing",
     },
-    # "A re-import does not replace this value, whatever its source gives."
+    # "A re-import keeps this value and its confirmation unless its source gives another one here
+    # than the last import gave. That one replaces it, confirmed by nobody, and is published at
+    # once."
+    "import-yields": {
+        "the same": "the confirmed value",
+        "another": "the source's value",
+        "none": "the confirmed value",
+    },
+    # "A re-import keeps this value. Once its source gives something else here, it asks whether to
+    # keep this or to give it up, and nothing is published until that is answered." Where it asks,
+    # this is what it is when it is kept.
+    "import-holds": {
+        "the same": "the confirmed value",
+        "another": "the confirmed value",
+        "none": "the confirmed value",
+    },
+    # "A re-import takes what its source gives here now, and keeps what an operator has changed in
+    # it. Once the source gives something else there, it asks whether to keep that or to give it
+    # up." A confirmed one is not changed, and an import always gives one.
+    "import-follows": {
+        "the same": "the confirmed value",
+        "another": "the source's value",
+        "none": "the source's value",
+    },
+    # "What an import gave here stays out, whatever the source of a re-import gives, until an
+    # operator sets a value here."
+    "import-out": {"the same": "nothing", "another": "nothing", "none": "nothing"},
+    # "A re-import does not replace or end this value, whatever its source gives, without asking
+    # first."
     "import-keeps": {
         "the same": "the confirmed value",
         "another": "the confirmed value",
@@ -87,15 +122,17 @@ AFTER: Mapping[str, Mapping[Gives, Stands]] = {
     # "What an import gave here stays out only as long as every re-import gives the same. One that
     # gives another value puts that in, confirmed by nobody, and publishes it at once."
     "import-returns": {"the same": "nothing", "another": "the source's value", "none": "nothing"},
-    # "No import gave this value, so nothing keeps the field out later: a re-import whose source
-    # gives a value puts that in, confirmed by nobody, and publishes it at once."
+    # "The release has nothing here that the last import gave, so nothing keeps the field out later:
+    # a re-import whose source gives a value puts that in, confirmed by nobody, and publishes it at
+    # once."
     "import-gives": {
         "the same": "the source's value",
         "another": "the source's value",
         "none": "nothing",
     },
-    # "A re-import keeps this text as long as its source gives here what the last import gave. If it
-    # gives another value, that may replace this text; if it gives none, this text may be removed."
+    # Of the dataset's (D482): "A re-import keeps this text as long as its source gives here what
+    # the last import gave. If it gives another value, that may replace this text; if it gives none,
+    # this text may be removed." A table's and a column's is "import-yields".
     "import-typed": {
         "the same": "the confirmed value",
         "another": "the source's value",
@@ -242,6 +279,25 @@ STATED_OVER: Mapping[str, Mapping[Sourced, Held]] = {
         "a third": ("third", "proposed"),
         "none": None,
     },
+    "import-yields": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "proposed"),
+        "a third": ("third", "proposed"),
+        "none": ("stated", "asserted"),
+    },
+    "import-holds": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "asserted"),
+        "a third": ("stated", "asserted"),
+        "none": ("stated", "asserted"),
+    },
+    # What was changed is kept in it, whatever the source gives of that.
+    "import-follows": {
+        "the import's": ("stated", "asserted"),
+        "the stated": ("stated", "asserted"),
+        "a third": ("stated", "asserted"),
+    },
+    "import-out": {"the import's": None, "the stated": None, "a third": None, "none": None},
     "import-keeps": {
         "the import's": ("stated", "asserted"),
         "the stated": ("stated", "asserted"),
@@ -391,6 +447,7 @@ def reimport(
     rows: int,
     gives_up: GivesUp | None = None,
     source_files: Mapping[str, bytes] | None = None,
+    **answers: Any,
 ) -> None:
     world.write("orchard", source_files or files(rows))
     confinement = Confinement.of(world.root / "imports")
@@ -400,9 +457,68 @@ def reimport(
     )
     packs = registry(gives)
     shown = world.store.resolve("orchard").manifest
-    more: Any = {} if gives_up is None else {"gives_up": gives_up, "expected": shown}
+    more: Any = answers | ({} if gives_up is None else {"gives_up": gives_up})
+    more |= {"expected": shown} if more else {}
     given = (world.store, source, options, ADA)
     reimport_dataset(*given, registry=packs, pack="giving", **more)
+
+
+def answered(
+    world: World,
+    given: Mapping[tuple[str, str], Any],
+    rows: int,
+    disclosure: bool | None = None,
+    *,
+    keeps: bool = False,
+) -> tuple[set[str], set[str]]:
+    """Imported again, with one of the answers that the refusal names where it is refused for what
+    is set (D482): the ids and pointers that it asked for, and those of them that ended."""
+    up = None if disclosure is None else GivesUp(disclosure=disclosure)
+    before = world.store.resolve("orchard")
+    try:
+        reimport(world, given, rows, up)
+        return set(), set()
+    except ImportRefused as error:
+        refused = error
+    assert {one.code for one in refused.refusals} == {RefusalCode.CURATION_MOVED}
+    assert world.store.resolve("orchard") == before
+    ids = {str(one.path).split("/")[2] for one in refused.refusals}
+    parts = [part for one in refused.refusals for part in one.message]
+    said = {part.data for part in parts if isinstance(part, DataSegment)}
+    asked = {at for at in said if "/" in at and at.partition("/")[0] in ids}
+    settings = {str(one.path).split("/")[2]: ends(one) for one in refused.refusals}
+    ended, kept = asked, dict[str, Any]()
+    if keeps:
+        kept = keeping([one.model_dump(mode="json") for one in refused.refusals])
+        try:
+            reimport(world, given, rows, up, **kept)
+            return asked, set()
+        except ImportRefused as error:
+            again = error.refusals
+        # What does not hold beside what the source gives, or no longer gives: a list's syntax. It
+        # may be why, as may what is set beside it and on the table.
+        may = naming([one.model_dump(mode="json") for one in again])
+        assert "/fields/list_syntax" in may["trees.tags"]
+        settings = {"trees.tags": may["trees.tags"]}
+        del kept["keeps"]["trees.tags"]
+        ended = {f"trees.tags{pointer}" for pointer in settings["trees.tags"]}
+    answer = {"settings": settings, **({} if up is None else {"disclosure": True})}
+    reimport(world, given, rows, GivesUp.model_validate(answer), **kept)
+    return asked, ended
+
+
+def test_what_is_asked_for_is_what_the_source_gives_otherwise(world: World) -> None:
+    """So that the tests below can't pass by a re-import that asks for everything."""
+    cells = _cells("confirm", "imported")
+    first = {cell: VALUES[cell][1] for cell in VALUES}
+    world.publish("orchard", files(24), registry=registry(first), pack="giving")
+    curate(world, registry(first), _editing("confirm", cells))
+    another = {cell: VALUES[cell][2] for cell in VALUES}
+    assert answered(world, another, 24)[0] == {
+        VALUES[cell][0] + cell[1]
+        for cell in cells
+        if SAID[cell[0]][cell[1]]["confirm"]["imported"] == [HOLDS]
+    }
 
 
 def holds(world: World, kind: str, pointer: str) -> tuple[Any, str | None]:
@@ -481,11 +597,12 @@ def test_every_field_that_the_page_edits_is_here() -> None:
     assert set(AFTER) - set(STATED_OVER) == {"import-gives"}, "of a field that no import gave"
 
 
+@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("gives", ROWS)
 @pytest.mark.parametrize("had", ["imported", "own"])
 @pytest.mark.parametrize("op", ["confirm", "remove"])
 def test_a_re_import_does_what_the_page_says_of_it(
-    world: World, op: str, had: str, gives: Gives
+    world: World, op: str, had: str, gives: Gives, keeps: bool
 ) -> None:
     cells = _cells(op, had)
     first = {cell: VALUES[cell][1] for cell in VALUES if had == "imported" or cell[1] in ALWAYS}
@@ -504,12 +621,17 @@ def test_a_re_import_does_what_the_page_says_of_it(
         # What hides small counts is asked for before it goes (D472), and goes as is said.
         with pytest.raises(ImportRefused, match="PROTECTION_LOST"):
             reimport(world, given, ROWS[gives])
-        reimport(world, given, ROWS[gives], GivesUp(disclosure=True))
+        asked, ended = answered(world, given, ROWS[gives], disclosure=True, keeps=keeps)
     else:
-        reimport(world, given, ROWS[gives])
+        asked, ended = answered(world, given, ROWS[gives], keeps=keeps)
     for cell in cells:
         [word] = [one for one in SAID[cell[0]][cell[1]][op][had] if one != "import-label"]
         wanted = AFTER[word][gives]
+        named = VALUES[cell][0] + cell[1] in asked
+        assert named <= (word in ASKED and gives != "the same"), cell
+        assert named or word != HOLDS or gives == "the same", cell
+        if VALUES[cell][0] + cell[1] in ended:
+            wanted = AFTER["import-replaces"][gives]
         if gives == "none" and cell[1] in ALWAYS:
             wanted = AFTER[word]["another"]
         found, status = stands(world, *cell)
@@ -562,10 +684,11 @@ def test_a_re_import_does_to_a_typed_text_what_the_page_says_of_it(
         assert mine is (wanted == "the confirmed value"), cell
 
 
+@pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize("gives", ["the import's", "the stated", "a third", "none"])
 @pytest.mark.parametrize("op", ["confirm", "remove", "set"])
 def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
-    world: World, op: str, gives: Sourced
+    world: World, op: str, gives: Sourced, keeps: bool
 ) -> None:
     """An import gave one value, an operator stated another, and it is confirmed or removed,
     or left as it was typed (D483)."""
@@ -588,14 +711,18 @@ def test_what_the_last_import_gave_is_compared_and_not_the_value_stated_over_it(
     rows = 25 if gives == "the import's" else 24
     # A smaller count than the import's, and none, are asked for before they are published (D472).
     lower = gives == "none" or (op != "confirm" and gives == "the stated")
-    up = GivesUp(disclosure=True) if lower else None
-    reimport(world, given, rows, up)
+    asked_for, ended = answered(world, given, rows, True if lower else None, keeps=keeps)
     held = 0
     for cell in cells:
         if (gives == "a third" and cell in NO_THIRD) or (gives == "none" and cell[1] in ALWAYS):
             continue
         [word] = [one for one in SAID[cell[0]][cell[1]][op]["imported"] if one != "import-label"]
         wanted = STATED_OVER[word][gives]
+        named = VALUES[cell][0] + cell[1] in asked_for
+        assert named <= (word in ASKED and gives in ("a third", "none")), cell
+        assert named or word != HOLDS or gives in ("the import's", "the stated"), cell
+        if VALUES[cell][0] + cell[1] in ended:
+            wanted = STATED_OVER["import-replaces"][gives]
         value, status = holds(world, *cell)
         if wanted is None:
             assert value is MISSING, (*cell, word)
@@ -633,6 +760,7 @@ def test_a_column_of_an_operator_s_stays_with_all_that_is_confirmed_of_it(world:
     before = held()
     assert all("inferred" not in before["curation"][pointer] for pointer in pointers)
     assert SAID["column"]["/fields/derived"]["confirm"]["own"] == ["import-keeps"]
+    # Also where its input is an identifier then, which is no inference of its own (D482's limit).
     reimport(world, {cell: value for cell, (_, value, _) in VALUES.items()}, 25)
     assert held() == before
 
@@ -672,7 +800,11 @@ def test_what_is_on_a_table_or_a_column_ends_with_it_and_is_asked_for_first_wher
     withheld = {RefusalCode.PROTECTION_LOST} if gone == "the table" else set[RefusalCode]()
     assert set(asked) == {RefusalCode.CURATION_MOVED} | withheld
     up = GivesUp(
-        settings=sorted(asked[RefusalCode.CURATION_MOVED]),
+        settings={
+            str(one.path).split("/")[2]: ends(one)
+            for one in refused.value.refusals
+            if one.code == RefusalCode.CURATION_MOVED
+        },
         tables=["trees", "woods"] if withheld else [],
     )
     reimport(world, first, 25, up, source)

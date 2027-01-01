@@ -393,6 +393,32 @@ def test_the_line_a_preview_ends_with_makes_the_edits_that_were_shown(
     assert again.err.startswith("refused: CONFLICT")
 
 
+def test_a_removal_that_leaves_no_tombstone_says_that_nothing_keeps_the_field_out(
+    server: Server, sites: Path, run_cli: Cli
+) -> None:
+    """In the browser's words (``import-gives``), and of no field that an import gave, nor of what
+    goes with its descriptor."""
+    path = Path(__file__).parents[4] / "web" / "tests" / "fixtures" / "edit-words.json"
+    says = json.loads(path.read_text())["import-gives"]
+    assert says.startswith(
+        "The release has nothing here that the last import gave, so nothing keeps"
+    )
+    server.import_("d", sites)
+    link = "rel:visits.site_id"
+    server.curate("d", set_("sites", "/definition", "Where"), set_(link, "/definition", "Where"))
+    assert run_cli("session", "open", "d").code == 0
+    for given, said in (
+        (("remove", "d", "sites", "/definition"), True),
+        (("remove", "d", "sites", "/fields/role"), False),
+        (("remove", "d", link, "/definition"), True),
+        (("remove-descriptor", "d", link), False),
+        (("set", "d", "sites", "/fields/role", "--text", "entity"), False),
+    ):
+        ran = run_cli("session", *given, "--preview")
+        assert ran.code == 0, ran.err
+        assert ran.out.count(f"    {says}\n") == said, (given, ran.out)
+
+
 def test_a_file_s_edits_are_named_and_others_in_it_later_are_refused(
     server: Server, sites: Path, run_cli: Cli, tmp_path: Path
 ) -> None:

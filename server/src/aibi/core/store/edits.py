@@ -265,7 +265,7 @@ class _Draft:
             entry["evidence"] = evidence
         if previous is not None and "inferred" in previous:
             entry["inferred"] = _copy(previous["inferred"])
-        elif lifted is not None:
+        elif lifted is not None and lifted.infers:
             entry["inferred"] = _copy(lifted.inferred)
         return entry
 
@@ -355,7 +355,7 @@ class _Draft:
         _shaped(given, at)
         previous = self.get(identifier)
         whole = self.tombstones.pop((identifier, ""), None) if previous is None else None
-        inferences = cast(Json, whole.inferred) if whole is not None else {}
+        inferences = cast(Json, whole.inferred) if whole is not None and whole.infers else {}
         new = cast(Json, _copy(given))
         if new.get("extensions") == {}:
             del new["extensions"]
@@ -408,7 +408,7 @@ class _Draft:
         inferences: Json = {
             written: _copy(tombstone.inferred)
             for (owner, written), tombstone in self.tombstones.items()
-            if owner == identifier
+            if owner == identifier and tombstone.infers
         }
         for key in [key for key in self.tombstones if key[0] == identifier]:
             del self.tombstones[key]

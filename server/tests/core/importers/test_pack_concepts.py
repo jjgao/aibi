@@ -5,11 +5,13 @@ concept was written; what a re-import repairs, and what it refuses whole; and th
 
 import json
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import TypeAdapter
+from tests.core.importers.asking import given_up
 
 import aibi
 from aibi.core.importers.errors import ImportRefused
@@ -341,6 +343,7 @@ def test_a_re_import_carrying_curation_that_names_a_concept_gone_is_refused_whol
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds")
     assert codes(refused) == [
+        ("CURATION_MOVED", None),
         ("UNKNOWN_DESCRIPTOR", "/descriptors/cov:counts.checklist_id/fields/parent_scope/table"),
         ("UNKNOWN_DESCRIPTOR", "/descriptors/ep:return" + MAPS),
         ("UNKNOWN_DESCRIPTOR", "/descriptors/sites.wooded" + MAPS),
@@ -356,14 +359,17 @@ def test_a_re_import_alone_repairs_what_the_importer_inferred(
     lifecycle: Lifecycle, roots: Roots, birds: Birds, store: Store
 ) -> None:
     """(a) A concept renamed, and no reference without an importer's inference: the importer's
-    field, confirmed by an operator or not, takes the importer's new proposal."""
+    field takes the importer's new proposal; one that an operator confirmed is asked for (D482),
+    and takes it once given up."""
     v1 = packs(birds, V1)
     lifecycle.import_(survey(roots, birds), registry=v1, pack="birds")
     confirm = {"op": "confirm", "descriptor": "sites.habitat", "pointers": ["/fields/maps_to"]}
     handle, draft = change(store, v1, confirm)
     assert publish(store, v1, handle, draft) == 2
     v2 = packs(birds, V2, maps="birds:habitat_type", version="2.0.0")
-    assert lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds").label == 3
+    again = partial(lifecycle.reimport, survey(roots, birds), registry=v2, pack="birds")
+    published, ended = given_up(store, "d", again)
+    assert (published.label, ended) == (3, {"sites.habitat": {"maps_to"}})
     assert maps_to(store, "sites.habitat")["concept"] == "birds:habitat_type"
 
 
@@ -372,8 +378,9 @@ def test_with_a_reference_of_no_inference_every_stale_reference_is_edited_by_han
 ) -> None:
     """(b) The operator's derived column refuses the re-import; a session that rewrites it
     alone cannot publish while the importer's own stale reference remains, since a publish
-    checks every descriptor; one that rewrites both publishes, and the re-import then succeeds
-    with the importer's new mapping."""
+    checks every descriptor; one that rewrites both publishes, and then the re-import has nothing to
+    refuse: the operator said what the importer's new mapping says, which it records (D482). Another
+    changes nothing."""
     v1 = packs(birds, V1)
     lifecycle.import_(survey(roots, birds), registry=v1, pack="birds")
     handle, draft = change(store, v1, {"op": "put", "descriptor": DERIVED})
@@ -381,7 +388,8 @@ def test_with_a_reference_of_no_inference_every_stale_reference_is_edited_by_han
     v2 = packs(birds, V2, maps="birds:habitat_type", version="2.0.0")
     with pytest.raises(ImportRefused) as refused:
         lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds")
-    assert codes(refused) == [("UNKNOWN_DESCRIPTOR", "/descriptors/sites.wooded" + MAPS)]
+    stale = ("UNKNOWN_DESCRIPTOR", "/descriptors/sites.wooded" + MAPS)
+    assert codes(refused) == [("CURATION_MOVED", None), stale]
     handle, draft = change(store, v2, mapped("sites.wooded", "birds:habitat_type"))
     with pytest.raises(EditRefused) as refused:
         publish(store, v2, handle, draft)
@@ -395,6 +403,9 @@ def test_with_a_reference_of_no_inference_every_stale_reference_is_edited_by_han
     )
     assert publish(store, v2, handle, draft) == 3
     assert lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds").label == 4
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(survey(roots, birds), registry=v2, pack="birds")
+    assert codes(refused) == [("NO_CHANGE", None)]
     assert maps_to(store, "sites.habitat")["concept"] == "birds:habitat_type"
     assert maps_to(store, "sites.wooded")["concept"] == "birds:habitat_type"
 

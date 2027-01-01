@@ -74,9 +74,9 @@ describe("what a publish shows", () => {
   it("changes, or is not offered, without each optional member of the listing", async () => {
     const before = JSON.stringify(all(await groupsOf(FULL)));
     const optional = TABLE.filter((one) => one.optional && one.path !== "changes.[].too_large" && !one.path.startsWith("next"));
-    // The thirteen of a discard, and `disclosure`.
+    // The fifteen of a discard, and `disclosure`.
     expect(optional.map(({ path }) => path)).toContain("disclosure");
-    expect(optional).toHaveLength(14);
+    expect(optional).toHaveLength(16);
     for (const { path } of optional) {
       const made = await publishOf(put(FULL, path.split(".").map((step) => (step === "[]" ? 0 : step)), null) as Json);
       expect("why" in made ? made.why : JSON.stringify(all(made.groups)) !== before, path).toBe(["cells", "statistics", "disclosure"].includes(path) ? "not-whole" : true);

@@ -231,7 +231,7 @@ const REMOVED = Object.freeze({
   table: Object.freeze(["/definition", "/fields/grain"] as const),
   column: Object.freeze(["/definition", "/fields/concepts"] as const),
 } as const);
-const TOLD_APART = Object.freeze(["/label", "/fields/maps_to", "/fields/packs", "/fields/withhold_under_k"] as const);
+const TOLD_APART = Object.freeze(["/label", "/fields/maps_to", "/fields/packs", "/fields/withhold_under_k", "/fields/source", "/fields/time_origin", "/fields/completeness"] as const);
 type FieldName = (typeof REMOVED)[keyof typeof REMOVED][number] | (typeof TOLD_APART)[number];
 export const REMOVABLE: { readonly dataset: readonly FieldName[]; readonly table: readonly FieldName[]; readonly column: readonly FieldName[] } = REMOVED;
 const FIELDS: readonly FieldName[] = Object.freeze([...new Set<FieldName>([...Object.values(REMOVABLE).flat(), ...TOLD_APART])]);

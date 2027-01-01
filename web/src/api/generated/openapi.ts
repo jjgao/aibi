@@ -1722,10 +1722,11 @@ export interface components {
         /**
          * DraftTombstone
          * @description A tombstone of the member (§12.3): the importer's inference it keeps out (at ``""``, the
-         *     descriptor's inferences by pointer) and the descriptor's version when it was removed.
+         *     descriptor's inferences by pointer; absent where it inferred nothing) and the descriptor's
+         *     version when it was removed.
          */
         readonly DraftTombstone: {
-            readonly inferred: components["schemas"]["DraftValue"];
+            readonly inferred?: components["schemas"]["DraftValue"];
             /** Version */
             readonly version: ServerNumber;
         };
@@ -1905,10 +1906,14 @@ export interface components {
          * @description What a re-import may lose of what keeps small counts hidden (D472): the ``tables`` whose
          *     ``withhold_under_k`` it drops, or lets go to another table (D476), and those that are not
          *     withheld and may have a withheld one's rows, by id and each once, and, with ``disclosure``, the
-         *     dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` names the ids of
-         *     the tables and columns that are gone and that the re-import asks about: whatever is set on one,
-         *     on a column of it, or names it, is left behind, which can show what it hid, now or in a later
-         *     release (D476). It names exactly what is lost.
+         *     dataset's ``min_cell_count`` lowered or gone, or row ids allowed. ``settings`` gives, by the id
+         *     that the re-import asks about, what the refusal named: of a table or a column that is gone,
+         *     ``all``, whatever is set on it, on a column of it, or names it, which is left behind (D476); of
+         *     what is there still, a relationship, a coverage or an endpoint too, the pointers of the fields
+         *     that are not to be kept, or cannot be, or ``all`` where the refusal names that: of what ends
+         *     whole. Any of it that is enough for a release that does not hold will do, and where more would
+         *     end than is given, the re-import asks again (D482). Either can show what it hid, now or in a
+         *     later release. An id that is not asked about is refused, and ``all`` of what ends by field.
          */
         readonly GivesUp: {
             /**
@@ -1917,7 +1922,9 @@ export interface components {
              */
             readonly disclosure?: boolean;
             /** Settings */
-            readonly settings?: readonly string[];
+            readonly settings?: {
+                readonly [key: string]: readonly string[];
+            };
             /** Tables */
             readonly tables?: readonly string[];
         };
@@ -2841,23 +2848,33 @@ export interface components {
          * @description A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
          *     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
          *     A browser's request must give it, and so must one that gives ``same`` or
-         *     ``gives_up.settings``, which answer what was asked of that release; any other may leave it out.
+         *     ``gives_up.settings`` or ``keeps``, which answer what was asked of that release; any other may
+         *     leave it out.
          *     ``gives_up`` names what the new release loses of what keeps small counts hidden: without it
          *     nothing is published that loses any (``PROTECTION_LOST``, D472).
          *     ``same`` names the ids, of tables and of columns, that the re-import asks about and that are of
          *     the same table or column still: what is set on one that is not named, or names it, is given to
-         *     no other (``CURATION_MOVED``, D476).
+         *     no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
+         *     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
+         *     with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
+         *     which importer: of another, what is kept is asked for again.
          */
         readonly ReimportRequest: {
             /** Expected */
             readonly expected?: string;
             readonly gives_up?: components["schemas"]["GivesUp"];
+            /** Keeps */
+            readonly keeps?: {
+                readonly [key: string]: readonly string[];
+            };
             /** Name */
             readonly name?: string;
             /** Original Name */
             readonly original_name?: string;
             /** Pack */
             readonly pack?: string;
+            /** Read */
+            readonly read?: string;
             /** Same */
             readonly same?: readonly string[];
             /** Source */

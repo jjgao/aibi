@@ -6,10 +6,12 @@ they are, in the reference evaluator and in SQL alike."""
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from functools import partial
 from typing import Any, ClassVar, cast
 
 import pytest
 from pydantic import TypeAdapter
+from tests.core.importers.asking import answers, given_up
 from tests.core.store.desk import moved
 
 from aibi.core.engine.evaluate import evaluate
@@ -975,11 +977,12 @@ def test_a_changed_value_of_the_importer_s_field_publishes_with_a_note(
     assert found[pointer.rsplit("/", 1)[1]] == value
 
 
-def test_the_importer_s_entry_replaces_an_operator_s_of_the_absent_values(
+def test_what_an_operator_confirmed_of_the_absent_values_stays_theirs(
     lifecycle: Lifecycle, grid: Grid, store: Store
 ) -> None:
-    """An operator may confirm the column's ``absent`` (the importer's field, D401); a re-import
-    gives the importer's entry back (D239), and the next one of the same bytes is ``NO_CHANGE``."""
+    """An operator may confirm the column's ``absent`` (the importer's field, D401): it stays
+    theirs over a re-import of the same value (D482), which is ``NO_CHANGE``, so that another value
+    is asked for whatever came in between."""
     path = _orchard(grid)
     lifecycle.import_(path, registry=grid.registry, pack="grid")
     opened = open_session(store, "d", ADA)
@@ -990,19 +993,30 @@ def test_the_importer_s_entry_replaces_an_operator_s_of_the_absent_values(
     publish(store, "d", opened.handle, draft, ADA)
     confirmed = _entry_of(store, draft, "yields.grade", "/fields/absent")
     assert confirmed.by == ADA
-    published = lifecycle.reimport(
-        path, registry=grid.with_change(_stamped(LATER)), pack="grid", at=LATER
-    )
-    entry = _entry_of(store, published.manifest, "yields.grade", "/fields/absent")
-    assert (entry.by, entry.status, entry.at) == ("importer:grid@1.0.0", "imported", LATER)
     with pytest.raises(ImportRefused) as refused:
-        lifecycle.reimport(
-            path,
-            registry=grid.with_change(_stamped("2026-03-01T00:00:00Z")),
-            pack="grid",
-            at="2026-03-01T00:00:00Z",
-        )
+        lifecycle.reimport(path, registry=grid.with_change(_stamped(LATER)), pack="grid", at=LATER)
     assert [r.code for r in refused.value.refusals] == ["NO_CHANGE"]
+
+
+def test_the_importer_s_own_field_that_an_operator_confirmed_cannot_be_kept(
+    lifecycle: Lifecycle, grid: Grid, store: Store
+) -> None:
+    """Another key of the table that the importer lays out is asked for, to be given up alone: the
+    importer's is written whatever is said (D401), so the question offers no keep (D482)."""
+    path = _orchard(grid)
+    lifecycle.import_(path, registry=grid.registry, pack="grid")
+    opened = open_session(store, "d", ADA)
+    confirm = {"op": "confirm", "descriptor": "yields", "pointers": ["/fields/primary_key"]}
+    request = ChangeRequest.model_validate({"edits": [confirm]})
+    draft = change(store, "d", opened.handle, opened.draft, request, ADA)
+    publish(store, "d", opened.handle, draft, ADA)
+    other = grid.with_change(lambda result: _SCOPE_FIRST(_KEYED(result)))
+    with pytest.raises(ImportRefused) as refused:
+        lifecycle.reimport(path, registry=other, pack="grid", at=LATER)
+    [asked] = refused.value.refusals
+    assert (asked.code, asked.path) == ("CURATION_MOVED", "/descriptors/yields")
+    assert answers(asked.model_dump(mode="json")) == {"gives_up.settings": ["/fields/primary_key"]}
+    assert "says this of it" in _said(asked)
 
 
 def test_a_pack_whose_inference_really_differs_publishes(
@@ -1392,7 +1406,7 @@ def test_a_reimport_that_first_reshapes_a_table_takes_the_importer_s_fields(
 ) -> None:
     """``owned``: the operator keyed the table by its grade while it was no unpivot; when the
     pack first declares it, the importer's key replaces the operator's, which would hold the
-    value column (rule 4 (d))."""
+    value column (rule 4 (d)): so what the operator set there ends, and is asked for (D482)."""
     path = _orchard(grid)
     first = lifecycle.import_(
         path, registry=grid.with_change(lambda r: replace(r, reshaped={})), pack="grid"
@@ -1404,7 +1418,9 @@ def test_a_reimport_that_first_reshapes_a_table_takes_the_importer_s_fields(
     draft = change(store, "d", opened.handle, opened.draft, request, ADA)
     publish(store, "d", opened.handle, draft, ADA)
     assert first.manifest != draft
-    published = lifecycle.reimport(path, registry=grid.registry, pack="grid")
+    again = partial(lifecycle.reimport, path, registry=grid.registry, pack="grid")
+    published, ended = given_up(store, "d", again)
+    assert ended == {"yields": {"primary_key"}}
     descriptors: dict[str, Any] = {d.id: d for d in store.descriptors(published.manifest)}
     assert descriptors["yields"].fields.primary_key == ["tree_id", "season"]
     assert descriptors["yields.grade"].fields.absent == ["0"]
@@ -1877,8 +1893,8 @@ def test_a_reimport_notes_and_drops_the_tombstones_of_the_importer_s_fields(
     roots: Roots, lifecycle: Lifecycle, grid: Grid, store: Store
 ) -> None:
     """RS10, RS11: when a pack first reshapes a table, the operator's removal of its key is no
-    longer kept (its tombstone goes), and each field the import changed has a ``reimported``
-    note."""
+    longer kept (it is asked for, D482, and its tombstone goes), and each field the import changed
+    has a ``reimported`` note."""
     path = _orchard(grid)
     lifecycle.import_(
         path, registry=grid.with_change(lambda r: replace(r, reshaped={})), pack="grid"
@@ -1890,7 +1906,9 @@ def test_a_reimport_notes_and_drops_the_tombstones_of_the_importer_s_fields(
     draft = change(store, "d", opened.handle, opened.draft, request, ADA)
     publish(store, "d", opened.handle, draft, ADA)
     assert any(t.pointer == "/fields/primary_key" for t in store.tombstones(draft))
-    published = lifecycle.reimport(path, registry=grid.registry, pack="grid")
+    again = partial(lifecycle.reimport, path, registry=grid.registry, pack="grid")
+    published, ended = given_up(store, "d", again)
+    assert ended == {"yields": {"primary_key"}}
     kept = store.tombstones(published.manifest)
     assert not any((t.descriptor, t.pointer) == ("yields", "/fields/primary_key") for t in kept)
     notes = {(n.kind, n.subject) for n in published.notes}

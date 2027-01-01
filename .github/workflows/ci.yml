@@ -52,7 +52,7 @@ jobs:
 
   core:
     name: Core tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    # tests/core in five shards of whole directories, given to pytest as paths (never --ignore,
+    # tests/core in six shards of whole directories, given to pytest as paths (never --ignore,
     # -k or a deselection: those turn D422's pin guard off, or make it ask for pins another shard
     # runs), so that each shard's session still fails when it loads a pack (P8) or a pin it
     # collected did not run (D422); tests/core/determinism, tests/core/domain,
@@ -64,8 +64,10 @@ jobs:
     # step's 30 twice that day (D340), so engine has a shard of its own. On 2026-12-27 catalog, 6.6
     # to 13.3 minutes, api, 3.5 to 5.9, and store, 3.9 to 11.5, together took 13 to 29.3 where they
     # passed, as the runner was fast or slow, and ran over the 30 once, 98% done, so catalog has a
-    # shard of its own too. The step's limit is 30 and the job's 40, and the step's own limit leaves
-    # the annotations' step time to run when it is reached (D340).
+    # shard of its own too. On 2027-01-01 operator, 16.7 to 17.7 minutes, and importers, 9.2 to
+    # 10.7, together ran over the 30 once, 86% done, so operator has one as well. The step's limit
+    # is 30 and the job's 40, and the step's own limit leaves the annotations' step time to run
+    # when it is reached (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -75,14 +77,15 @@ jobs:
           - shard: 1
             tests: tests/core/analyses tests/core/schema tests/core/measurement
           - shard: 2
-            tests: >-
-              tests/core/importers tests/core/mcp tests/core/operator tests/core/test_*.py
+            tests: tests/core/importers tests/core/mcp tests/core/test_*.py
           - shard: 3
             tests: tests/core/engine
           - shard: 4
             tests: tests/core/catalog
           - shard: 5
             tests: tests/core/api tests/core/store
+          - shard: 6
+            tests: tests/core/operator
     defaults:
       run:
         working-directory: server
@@ -280,14 +283,27 @@ jobs:
         run: python3 ../.github/scripts/annotations.py
 
   flagsweep:
-    name: The sweep of a table withheld under k
+    name: The sweep of a table withheld under k (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     # Every journal of up to four transactions, its entries withheld under k, swept through the
-    # tools at floors 2 to 5 with its control (D451): 11.3 minutes locally, so about 7.5 to 9.5
-    # on CI (main's domain step ran at 0.65 to 0.84 of the local time), and the wide enumeration
-    # of the ids that move (D476), 1.5 minutes locally, on a runner of its own; the step has 25
-    # minutes and the job 30 (D340).
+    # tools at floors 2 to 5 with its control (D451), 10.8 minutes on CI on 2026-12-31, and the
+    # wide enumeration of the ids that move (D476), 1.5 minutes locally, in leg 1; and what an
+    # operator set that a re-import keeps or asks for, over more than the default run (D482),
+    # 10.2 minutes locally, in leg 2: whole files, which tests/core/test_package.py holds to every
+    # module of tests/core/flagsweep, each once. One job ran over its step's 25 minutes on CI on
+    # 2026-12-31 with no test failed, when leg 2's file took 21.9 minutes locally. Each leg's step
+    # has 25 minutes and its job 30 (D340).
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            tests: >-
+              tests/core/flagsweep/test_journal_sweep.py
+              tests/core/flagsweep/test_moves_wide.py
+          - shard: 2
+            tests: tests/core/flagsweep/test_keep_hiding_wide.py
     defaults:
       run:
         working-directory: server
@@ -308,14 +324,14 @@ jobs:
         id: flagsweep
         timeout-minutes: 25
         run: >-
-          uv run pytest tests/core/flagsweep -m flagsweep --durations=0 --tb=short
-          -o junit_family=xunit1 --junitxml=reports/flagsweep.xml
+          uv run pytest ${{ matrix.tests }} -m flagsweep --durations=0 --tb=short
+          -o junit_family=xunit1 --junitxml=reports/flagsweep-${{ matrix.shard }}.xml
       - name: Every flag sweep test ran and passed
-        run: python3 ../.github/scripts/flagsweep_report.py reports/flagsweep.xml
+        run: python3 ../.github/scripts/flagsweep_report.py reports/flagsweep-${{ matrix.shard }}.xml ${{ matrix.tests }}
       - name: Failed tests as annotations
         if: failure()
         env:
-          OUTCOMES: "Flag sweep tests=${{ steps.flagsweep.outcome }}"
+          OUTCOMES: "Flag sweep tests, shard ${{ matrix.shard }}=${{ steps.flagsweep.outcome }}"
         run: python3 ../.github/scripts/annotations.py
 
   siteclass:

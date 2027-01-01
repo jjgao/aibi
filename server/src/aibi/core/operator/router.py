@@ -745,6 +745,8 @@ def operator_router(services: Services) -> APIRouter:
                     expected=request.expected,
                     gives_up=request.gives_up,
                     same=request.same,
+                    keeps=request.keeps,
+                    read=request.read,
                 )
                 if isinstance(request, ReimportRequest)
                 else partial(import_dataset, after_withdrawal=request.after_withdrawal)

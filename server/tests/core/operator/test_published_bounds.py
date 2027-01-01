@@ -529,7 +529,7 @@ def test_the_cli_says_what_a_cut_answer_leaves_out_and_nothing_of_a_whole_one() 
     assert lines({**none, "notes_truncated": 0, "changes_truncated": 0}) == lines(whole)[:1]
 
 
-def test_the_cli_says_which_changes_end_what_was_set() -> None:
+def test_the_cli_says_which_changes_end_what_was_set_or_keep_it() -> None:
     """Each thing that can have happened to a field, to a table, to a column, to what names them and
     to the dataset: a table or a column that is gone was asked for, and what is set on the dataset
     is said before."""
@@ -550,9 +550,11 @@ def test_the_cli_says_which_changes_end_what_was_set() -> None:
         return [f"  1 {said}: {what} (`aibi queue d --release 7`)"]
 
     field = ended("t.a/fields/units")
+    kept = "1 kept as set, though the importer reads the new data otherwise"
     assert found == {
         **dict.fromkeys(("proposed", "removed", "returned"), field),
-        **{each: [] for each in ("added", "dropped", "kept")},
+        **{each: [] for each in ("added", "dropped")},
+        "kept": [f"  {kept}: t.a/fields/units (`aibi queue d --release 7`)"],
         "gone": ended("cov:t.c"),
     }
     # Five of them are named, and the others counted.

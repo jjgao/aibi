@@ -226,7 +226,8 @@ describe("what an edit shows", () => {
     let met = 0;
     for (const kind of ["dataset", "table", "column"] as const) {
       // A part of a value, and a field of one name on another kind, are the general rule's.
-      const besides = { "/fields/packs/0": said[kind]["/fields/source"], "/fields/withhold_under_k/0": said[kind]["/fields/source"] };
+      const general = said[kind][{ dataset: "/fields/source", table: "/fields/role", column: "/fields/datatype" }[kind]];
+      const besides = { "/fields/packs/0": general, "/fields/withhold_under_k/0": general };
       for (const [pointer, ops] of Object.entries({ ...said[kind], ...besides })) {
         for (const op of ["confirm", "remove"] as const) {
           for (const had of ["imported", "own"] as const) {

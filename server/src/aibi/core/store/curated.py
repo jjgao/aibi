@@ -16,6 +16,7 @@ importer inferred comes back with a new id, and is served again."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from pydantic import JsonValue
 
@@ -36,6 +37,8 @@ from aibi.core.store.tombstones import Tombstone
 
 FLAG = "/fields/withhold_under_k"
 KEY = "/fields/primary_key"
+CODES = "/fields/missing_codes"
+ASSUMED = "/fields/assumed"
 KINDS = {"rel": "relationship", "cov": "coverage", "ep": "endpoint"}
 
 
@@ -80,6 +83,57 @@ ALIKE: Mapping[str, Mapping[str, str]] = {
 """By the kind of a descriptor, the pointers of what is set there that makes no public tool serve
 less, each with the reason: a closed list. Whatever is not on it hides, an extension's members
 among it, which a pack reads as it likes."""
+
+
+def hides(kind: str, pointer: str) -> bool:
+    """Whether what an operator set there can keep anything from being served. What is set on the
+    dataset is D472's."""
+    return kind in ALIKE and pointer not in ALIKE[kind]
+
+
+def no_value(pointer: str, value: JsonValue) -> frozenset[str]:
+    """The spellings that a column's ``CODES`` or ``ASSUMED`` read as no plain value."""
+    if not isinstance(value, dict):
+        return frozenset()
+    return frozenset(value if pointer == CODES else cast(list[str], value.get("tokens") or ()))
+
+
+def followed(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    """What an operator set, ``value``, over what the importer inferred ``before``, where it infers
+    ``now``: as it is, but of a ``source``, which says how the file is read, what they changed in
+    it alone. What they left as it was follows the file."""
+    if pointer != "/fields/source":
+        return value
+    return _changed(value, before, now)
+
+
+def _changed(value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    if not (isinstance(value, dict) and isinstance(before, dict) and isinstance(now, dict)):
+        return now if canonical(value) == canonical(before) else value
+    absent = object()
+    found: dict[str, JsonValue] = {}
+    for name in {**now, **value}:
+        mine, was, new = (side.get(name, absent) for side in (value, before, now))
+        if mine is absent or was is absent or new is absent:
+            same = (mine is was) or (
+                mine is not absent
+                and was is not absent
+                and canonical(cast(JsonValue, mine)) == canonical(cast(JsonValue, was))
+            )
+            chosen = new if same else mine
+        else:
+            chosen = _changed(*(cast(JsonValue, each) for each in (mine, was, new)))
+        if chosen is not absent:
+            found[name] = cast(JsonValue, chosen)
+    return found
+
+
+def recalled(pointer: str, value: JsonValue, before: JsonValue, now: JsonValue) -> JsonValue:
+    """What the entry of an operator's ``value`` holds as inferred, where the importer inferred
+    ``before`` and infers ``now``: ``now``, so that an edit made after this has in its entry what
+    was in view then. Of a ``source``, ``before`` for the members which they changed: the others
+    follow the file (``followed``), and so does this."""
+    return now if pointer != "/fields/source" else _changed(before, value, now)
 
 
 def _whole(tombstone: Tombstone) -> Descriptor | None:
@@ -147,6 +201,17 @@ class _About:
     def _relationship(self, identifier: str) -> list[RelationshipDescriptor]:
         found = self.relationships.get(identifier)
         return [] if found is None else [found]
+
+
+def about(identifiers: Iterable[str], release: Mapping[str, Descriptor]) -> set[str]:
+    """The tables and columns that these descriptors of ``release`` are about, a key's named."""
+    items, of = [release[at] for at in identifiers if at in release], _About(release.values())
+    keys = [
+        _key(item.id, [*(item.fields.primary_key or ())])
+        for item in items
+        if isinstance(item, TableDescriptor)
+    ]
+    return set[str]().union(*keys, *map(of.of, items))
 
 
 def _named(items: Sequence[Descriptor]) -> set[str]:
@@ -217,4 +282,18 @@ def _of(item: Descriptor, about: _About, *, imports: bool) -> list[Set]:
     return found
 
 
-__all__ = ["ALIKE", "FLAG", "KEY", "KINDS", "Set", "set_in"]
+__all__ = [
+    "ALIKE",
+    "ASSUMED",
+    "CODES",
+    "FLAG",
+    "KEY",
+    "KINDS",
+    "Set",
+    "about",
+    "followed",
+    "hides",
+    "no_value",
+    "recalled",
+    "set_in",
+]
