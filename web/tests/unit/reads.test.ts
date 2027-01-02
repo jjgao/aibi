@@ -62,12 +62,15 @@ const PART = fixture(`${HOLDS}?draft=${DRAFT}`);
 const PART_AFTER = fixture(`${HOLDS}?draft=${DRAFT}&after=dataset`);
 const DESCRIPTOR = fixture(`${HOLDS}/sites?draft=${DRAFT}`);
 const EDIT = fixture("/operator/datasets/d/session/preview", "POST");
+/** The manifest of its published release, and what withdrawing that one would change (D490). */
+const RELEASE = (JSON.parse(STATE) as { labels: { manifest: string }[] }).labels[1]?.manifest ?? "";
+const WITHDRAWAL = fixture(`/operator/datasets/d/withdrawal?release=${RELEASE}`);
 const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
 const HANDLE = `ses_${"h".repeat(43)}`;
 
 /** Each operation's own 200 body. */
-const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW, session_descriptors: PART, session_descriptor: DESCRIPTOR, edits_preview: EDIT };
+const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW, session_descriptors: PART, session_descriptor: DESCRIPTOR, edits_preview: EDIT, withdraw_preview: WITHDRAWAL };
 
 // ---------------------------------------------------------------------------------------------
 // The page: its modules, loaded afresh for each test (the client is a module's one).
@@ -146,7 +149,7 @@ async function given(outcome: (loaded: { readonly decode: (text: string) => Json
   vi.resetModules();
   const held: Outcome[] = [];
   const read = (): Promise<Outcome> => (held[0] === undefined ? Promise.reject(new Error("no outcome")) : Promise.resolve(held[0]));
-  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read, descriptors: read, descriptor: read, previewEdit: read, previewKey: read, previewText: read, previewWhole: read } }));
+  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read, descriptors: read, descriptor: read, previewEdit: read, previewKey: read, previewText: read, previewWhole: read, withdrawal: read } }));
   const loaded = await load();
   held.push(outcome({ decode: (body) => loaded.decoder.decode(body) }));
   return loaded;
@@ -298,6 +301,16 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       return loaded.reads.readKey("operator" in loaded ? shown : ({ fields: [] } as unknown as ShownDescriptor), null);
     },
   },
+  readWithdrawal: {
+    operation: "withdraw_preview",
+    url: `/operator/datasets/d/withdrawal?release=${encodeURIComponent(RELEASE)}`,
+    call: async (loaded) => {
+      const state = await loaded.reads.readDataset(await idOf(loaded));
+      sent = [];
+      const label = state.kind === "ok" && "labels" in state.value ? state.value.labels[1] : undefined;
+      return loaded.reads.readWithdrawal(label as ReleaseLabel);
+    },
+  },
 };
 const NAMES = Object.keys(CALLS);
 
@@ -375,7 +388,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
   type What = Extract<Outcome, { readonly kind: "invalid" }>["what"];
   const LOCKS: Readonly<Record<LockReason, true>> = { start: true, forgotten: true, idle: true, token: true, failures: true, page: true, restored: true };
   const REASONS: Readonly<Record<Reason, true>> = { network: true, aborted: true, interrupted: true, tooLarge: true, notJson: true, notUtf8: true, undecodable: true, failed: true, stale: true, repeated: true, session: true };
-  const WHATS: Readonly<Record<What, true>> = { token: true, name: true, dataset: true, manifest: true, edits: true, session: true, node: true, origin: true, stale: true, member: true, id: true, busy: true };
+  const WHATS: Readonly<Record<What, true>> = { token: true, name: true, dataset: true, edits: true, session: true, node: true, origin: true, stale: true, member: true, id: true, busy: true };
   /** How each kind of the client's outcomes but an answer and a refusal comes to a screen. */
   const KINDS: Readonly<Record<Exclude<Outcome["kind"], "answer" | "refused">, readonly (readonly [Outcome, ReadOutcome<never>])[]>> = {
     locked: (Object.keys(LOCKS) as LockReason[]).map((reason) => [{ kind: "locked", reason }, { kind: "locked", reason }]),
@@ -430,7 +443,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
       }
     }
     expect(wrong).toEqual([]);
-    expect(judged).toBe(15 * 24);
+    expect(judged).toBe(16 * 24);
   });
 
   it.each([
@@ -501,6 +514,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     "session_descriptor ": "origin",
     "session_descriptor fields[]": "origin",
     "edits_preview ": "origin",
+    "withdraw_preview ": "origin",
     // What names a descriptor (D481).
     "queue fields[]": "origin",
     "queue undeclared[]": "origin",
@@ -522,6 +536,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     ["readWhole", 0, 1],
     ["readText", 0, 1],
     ["readKey", 0, 1],
+    ["readWithdrawal", 0, 1],
   ])("every object of %s's answer: %i sent, %i of another origin, every other no node", async (name, ok_, origin) => {
     const loaded = await page();
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
@@ -795,7 +810,7 @@ describe("what a draft holds is asked by the list's own nodes alone (D480, D471)
 });
 
 describe("nothing the seam exports writes (D462)", () => {
-  it("its run-time exports are eleven reads, the words' door, what may be edited and what may be typed; and every read, called, sends GETs alone, but for the preview of an edit, which is a POST", async () => {
+  it("its run-time exports are thirteen reads, the words' door, what may be edited and what may be typed; and every read, called, sends GETs alone, but for the preview of an edit, which is a POST", async () => {
     const loaded = await page();
     expect(Object.keys(loaded.reads).sort()).toEqual([...new Set(NAMES.map((name) => name.replace(/,.*$/u, ""))), "REMOVABLE", "editOf", "editsOf", "fieldOf", "heldAt", "isStatement", "refusesText", "wordOf"].sort());
     const urls = new Set<string>();

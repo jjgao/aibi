@@ -750,16 +750,20 @@ def test_no_two_changes_of_disclosure_are_printed_alike() -> None:
 
 PAGE_ALONE = {
     *("accept-sides", "accept-serves"),
-    *("publish-sides", "publish-serves", "publish-count-on", "publish-count-off"),
+    *("publish-sides", "publish-serves"),
 }
 
 
 def test_the_command_line_and_the_page_have_one_list_of_sentences() -> None:
     """All but ``PAGE_ALONE``, each by its name: the two that say what an accept or a publish is
     between and who it serves, of which the command line has the last sentence, as true of a
-    listing; and the two of a publish's count, where the command line has the draft's. An edit's two
-    are the command line's too, since it previews edits (D471, D481)."""
+    listing. An edit's two are the command line's too, since it previews edits (D471, D481), and so
+    are a publish's two of its count, which it says of a withdrawal, whose commands it writes itself
+    (D490)."""
     own = dict(cli._DISCLOSED)  # pyright: ignore[reportPrivateUsage]
+    erase, anew = "aibi erase", "aibi import --after-withdrawal"
+    for word in ("withdraw-erases-none", "withdraw-none"):
+        own[word] = own[word].format(erase=erase, redact=f"{erase} --redact-only", anew=anew)
     assert own.pop("published-keep") == GO_ON
     serves = [word for word in WORDS if word.endswith("-serves")]
     assert serves == ["accept-serves", "edit-serves", "publish-serves"]

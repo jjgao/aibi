@@ -332,6 +332,7 @@ HANDLE_BODY = {"handle": "ses_" + "h" * 43, "expected": "sha256:" + "0" * 64}
         ("GET", "", None),
         ("GET", "/queue", None),
         ("GET", "/descriptors/dataset", None),
+        ("GET", f"/withdrawal?release=sha256:{'0' * 64}", None),
         ("POST", "/reimport", {"source": {"path": "/nowhere.csv"}}),
         ("POST", "/withdraw", {"release": 1}),
         ("POST", "/erase", {"table": "sites", "key": ["s1"]}),
@@ -373,7 +374,7 @@ def test_a_withdrawal_by_manifest_hash_withdraws_every_label_of_it(
 ) -> None:
     manifest = server.import_("d", sites)["manifest"]
     withdrawn = server.post("/operator/datasets/d/withdraw", {"release": manifest})
-    assert withdrawn.json() == {"dataset": "d", "labels": [1]}
+    assert withdrawn.json() == {"dataset": "d", "manifest": manifest, "labels": [1]}
     again = server.post("/operator/datasets/d/withdraw", {"release": 1})
     assert codes(again) == [("RELEASE_WITHDRAWN", None)]
     state = server.get("/operator/datasets/d").json()

@@ -26,7 +26,7 @@ const OPEN = bare("Open a curation session on the dataset orchard…");
 const names = (container: Element): string[] => [...container.querySelectorAll("button")].map((button) => bare(button.textContent));
 const alert = (container: Element): string | undefined => container.querySelector('[role="alert"]')?.textContent;
 const closed = (over: Readonly<Record<string, unknown>> = {}): string => stateJson({ session: null, ...over });
-const shows = (state: State): Promise<Rendered> => render(<Dataset state={state} onQueue={() => undefined} onQueueAt={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
+const shows = (state: State): Promise<Rendered> => render(<Dataset state={state} onQueue={() => undefined} onQueueAt={() => undefined} onWithdraw={() => undefined} onChanges={() => undefined} onHolds={() => undefined} />);
 
 async function open(container: Element, words = OPEN): Promise<void> {
   const [button] = [...container.querySelectorAll("button")].filter((one) => bare(one.textContent) === words);

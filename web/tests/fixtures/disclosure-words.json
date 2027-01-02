@@ -22,5 +22,17 @@
   "read-out-on": "Under a smallest count, a distribution or a comparison withholds the values of these columns before, because they may tell records apart, and not after. They may be shown:",
   "read-out-off": "Under a smallest count, a distribution or a comparison withholds the values of these columns after, because they may tell records apart, and not before. Fewer answers may show them; this does not hide them from every answer:",
   "counted-otherwise": "These may be counted otherwise after, so a count, a bin or a category that is hidden before may be shown. Each is named whatever its rows hold: this does not say that one is shown:",
-  "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before."
+  "hides-same": "Neither setting changes, and nothing is named beside them that could show what is hidden before.",
+  "withdraw-sides": "Before is this release, the latest published one. After is the one served next, which readers who name no release are then served.",
+  "withdraw-others": "The other published releases keep their data and their settings. Where a table is withheld, a later one may list fewer notes of its import.",
+  "withdraw-tables-on": "These tables are served again:",
+  "withdraw-tables-off": "These tables are served no longer:",
+  "withdraw-tables-otherwise": "The rows of these tables are stored otherwise; the release served next may have rows, columns or values that this one has not:",
+  "withdraw-words": "What is said of these differs, or one of the two releases alone has them: a label, a definition, a description, terms of use, a type or another field, a setting named above, or who stated a thing and whether it is confirmed. Readers are then served what the release served next says, also where that was corrected or taken out since:",
+  "withdraw-notes": "The curation queue then takes its notes of the import from the release served next, and may list some that it does not list for this one. A note may give the name of a source that was skipped, or a name that a table or a column had in it.",
+  "withdraws": "Every label of this release is withdrawn. Whoever names it then is refused, and its data is deleted, but for what another published release has too.",
+  "withdraw-final": "This cannot be undone, and this release is never published again: a re-import that would give the same one is refused. What was read before stays read.",
+  "withdraw-erases-none": "This erases nobody: uploads, proposals and the log stay. If somebody is to be erased, do not withdraw first: an erasure (aibi erase) finds their rows, and what else names them, in the releases that are published, and withdraws those that hold them. It is refused while the latest one holds them: re-import from a source without them before it. Of a release withdrawn before, only the key that is given can be looked for (aibi erase --redact-only).",
+  "withdraw-next": "The next session starts from the release served next, and a re-import carries over what that one says.",
+  "withdraw-none": "No release is left. An import under this id starts anew, without the curation and the settings of the releases before, from the command line alone (aibi import --after-withdrawal)."
 }

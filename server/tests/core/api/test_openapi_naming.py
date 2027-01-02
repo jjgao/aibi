@@ -74,7 +74,7 @@ def test_the_document_s_components_are_components_of_the_routes_models() -> None
     found: Any = openapi.document()
     assert found["components"]["schemas"] == openapi.components_of(models)
     sides = Counter(side for side, _ in models)
-    assert sides["response"] == 38 + len(openapi.WEB_VALUES)
+    assert sides["response"] == 39 + len(openapi.WEB_VALUES)
     assert sides["request"] > 20
 
 

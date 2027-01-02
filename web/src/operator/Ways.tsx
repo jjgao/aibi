@@ -7,7 +7,8 @@
  * `aibi status` stands before it, and the way says to go on only while the session it is of, by its number, is still the one
  * open (D479). Every text of these screens that sends a person to a curation session's commands takes them
  * from here; `e2e/session.spec.ts` and `e2e/accept.spec.ts` run each sentence's commands, in order, against the
- * real server. `Whole` is the one that takes no session: how a descriptor of the draft is read whole.
+ * real server. `Whole` takes no session: how a descriptor of the draft is read whole; nor does `ToWithdraw`, since a
+ * release is withdrawn while none is open (D490).
  */
 import type { ReactElement } from "react";
 
@@ -81,6 +82,34 @@ export function Latest({ dataset, descriptor }: { readonly dataset: ServerText; 
         {CLI_LATEST} <Lined value={dataset} whole /> <Lined value={descriptor} whole />
       </span>
       .
+    </p>
+  );
+}
+
+/** The command that withdraws a release, before the dataset's id and the release's manifest, and what has it list what that
+ * would change: fixed. */
+export const CLI_WITHDRAW = ["aibi withdraw", "--preview"] as const;
+
+/** Its words: fixed. */
+export const WITHDRAW = {
+  "not-shown": "To see all of it and withdraw the release, use the command line:",
+  ends: "It withdraws nothing, and ends with the command that does, as it is to be given.",
+  "too-large": "The command line withdraws the release without such a list:",
+  failed: "The command line can ask for the withdrawal without this answer, and then nothing says what it changes:",
+} as const;
+
+/** How the command line withdraws a release, by why this page does not: what that would change is not shown here whole, is more
+ * than the server lists, or the server failed to work it out. */
+export function ToWithdraw({ dataset, manifest, why }: { readonly dataset: ServerText; readonly manifest: ServerText; readonly why: "not-shown" | "too-large" | "failed" }): ReactElement {
+  const listed = why === "not-shown";
+  return (
+    <p className="way">
+      {WITHDRAW[why]}{" "}
+      <span className="command">
+        {CLI_WITHDRAW[0]} <Lined value={dataset} whole /> <Lined value={manifest} whole />
+        {listed ? <> {CLI_WITHDRAW[1]}</> : null}
+      </span>
+      .{listed ? <> {WITHDRAW.ends}</> : null}
     </p>
   );
 }

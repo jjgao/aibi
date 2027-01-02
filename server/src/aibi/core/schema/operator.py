@@ -23,8 +23,9 @@ such as an ordinary long column name, is kept.
 opener, never its handle; a draft's changes (``DraftChanges``, D463) show the first three, and what
 an accept or other edits would change of it (``AcceptPreview``, D466; ``EditsPreview``, D471) its id
 and draft, as do its descriptors, listed and one by one (``DraftDescriptors``,
-``DraftDescriptorShown``). A draft's changes and the previews say what they change of disclosure
-(``DisclosureChange``, D468), so that no reader works it out from the changes.
+``DraftDescriptorShown``). A draft's changes and the previews, that of a withdrawal among them
+(``WithdrawPreview``, D490), say what they change of disclosure (``DisclosureChange``, D468), so
+that no reader works it out from the changes.
 """
 
 from collections.abc import Iterator, Sequence
@@ -335,7 +336,13 @@ ReleaseRef = Annotated[
 
 
 class WithdrawRequest(_Request):
+    """The withdrawal of a release, of every label of its manifest. ``state`` is the one that
+    ``WithdrawPreview`` gave: given, nothing is withdrawn (``CONFLICT``) once a release of the
+    dataset was published or withdrawn since (D490). A browser's must give it, and a client that is
+    not a browser, such as the operator CLI, may leave it out."""
+
     release: ReleaseRef
+    state: Sha256 | None = None
 
 
 class EraseRequest(_Request):
@@ -679,7 +686,10 @@ class ImportPublished(Output):
 
 
 class Withdrawn(Output):
+    """A withdrawal done: the release's manifest, and every label of it."""
+
     dataset: DatasetId
+    manifest: Sha256
     labels: list[PositiveInt]
 
 
@@ -985,6 +995,62 @@ class AcceptPreview(Output):
     accepted_again: list[PositiveInt]
     """The other proposals accepted in this session, by id, that the draft was edited away from and
     would hold again: a publish would mark them accepted too."""
+
+
+class ServedRelease(Output):
+    """A release that a request naming none is served: its label and its manifest."""
+
+    label: PositiveInt
+    manifest: Sha256
+
+
+class TablesChange(Output):
+    """The tables that two releases store otherwise, by id. It does not say which rows."""
+
+    on: list[TableId]
+    """Those of after alone."""
+    off: list[TableId]
+    """Those of before alone."""
+    otherwise: list[TableId]
+    """Those of both, whose cells are others: after may have rows, columns or values that before
+    has not."""
+
+
+class WithdrawPreview(Output):
+    """What withdrawing a published release would change (D490), and nothing written. It reads the
+    labels as one moment, which ``state`` names."""
+
+    dataset: DatasetId
+    manifest: Sha256
+    """The release asked about."""
+    labels: list[PositiveInt]
+    """Every label of that manifest: a withdrawal withdraws them all (§12.3)."""
+    latest: ServedRelease
+    """What a request that names no release is served now."""
+    next: ServedRelease | None
+    """What one is served once the release is withdrawn: ``latest`` where that is another release,
+    and ``null`` where no release is left."""
+    disclosure: DisclosureChange | None
+    """What ``latest`` declares of disclosure, and what ``next`` does, as ``DraftChanges`` has it
+    (D468); ``null`` where they are one release, or ``next`` is ``null``. ``counting`` has every
+    table whose cells or statistics differ too, by its own id, whatever else is named of it: the
+    two may differ by a re-import, whose rows no descriptor accounts for."""
+    tables: TablesChange | None
+    """Whose cells are others; ``null`` with ``disclosure``."""
+    described: list[DescriptorId] | None
+    """The descriptors, by id, that one of the two alone has or that differ in any member but
+    ``version``, who stated a thing and whether it is confirmed included: a label, a definition,
+    terms of use. One that ``disclosure.counting`` names is here too, since that says nothing of
+    its words. ``null`` with ``disclosure``."""
+    notes: bool | None
+    """Whether the curation queue of ``next`` may list notes of the import that ``latest``'s does
+    not: the notes of their import reports differ, or a table of ``latest`` is withheld and the
+    queue leaves notes out for a withdrawn release before it, as it would not for ``next`` (D453).
+    It does not say which. ``null`` with ``disclosure``."""
+    state: Sha256
+    """What names the dataset's releases: ``sha256:`` of the RFC 8785 bytes of its labels in order,
+    each ``label``, ``manifest`` and ``status`` as ``DatasetState`` gives them. A withdrawal given
+    it is refused once one was published or withdrawn since."""
 
 
 class EditsPreview(Output):

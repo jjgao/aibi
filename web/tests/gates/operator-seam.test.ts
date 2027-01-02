@@ -13,12 +13,11 @@
  *     the object of a call of `unlock`, `forget`, `view` or `subscribe`, and exports a reviewed list.
  * (c) **The operator's table is one document's with the types** (`takers.ts`' `conformance`, as the
  *     public table's), it names no component it lacks, and the public table carries none of it.
- * (d) **`src/api/writes.ts` is held exactly (D464, D465, D467, D479)**: its run-time exports by name, its functions by
+ * (d) **`src/api/writes.ts` is held exactly (D464, D465, D467, D479, D490)**: its run-time exports by name, its functions by
  *     their signatures; it names the client only to call the writes with a screen (`rejectProposal`,
- *     `open`, `takeOver`, `discard`, `acceptProposal`, `change`, `publish` and an import's two), each once, `recordedAs`, `held`, `behind`, `view` and `subscribe`. The client's
- *     other methods that write are listed with the part
- *     of the plan that gives each a screen, so that one more, or one made reachable, is reviewed here. The
- *     eleven modules of a write hand on nothing of the seam: their run-time exports are components and
+ *     `open`, `takeOver`, `discard`, `acceptProposal`, `change`, `publish`, `withdraw` and an import's two), each once, `recordedAs`, `held`, `behind`, `view` and `subscribe`. The client has no
+ *     other method that writes, so that one more is reviewed here. The
+ *     twelve modules of a write hand on nothing of the seam: their run-time exports are components and
  *     fixed words.
  */
 import { readFileSync } from "node:fs";
@@ -47,6 +46,7 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readChanges: '(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>>',
   readDescriptors: '(session: OpenSession, before: HeldList | null): Promise<ReadOutcome<ReadAnswer<"session_descriptors">>>',
   readDescriptor: '(session: OpenSession, listed: NamedDescriptor): Promise<ReadOutcome<ReadAnswer<"session_descriptor">>>',
+  readWithdrawal: '(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"withdraw_preview">>>',
   readPreview: '(proposal: OpenProposal): Promise<ReadOutcome<ReadAnswer<"accept_preview">>>',
   readEdit: '(op: "confirm" | "remove", shown: ShownDescriptor, field: ShownField, evidence: string | null): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
   readWhole: '(op: "confirm" | "remove_descriptor", shown: ShownDescriptor): Promise<ReadOutcome<ReadAnswer<"edits_preview">>>',
@@ -62,8 +62,8 @@ const EXPORTS: Readonly<Record<string, string>> = {
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's reads: twelve (D462, D465, D467, D480, D481, D483, D486, D489). */
-const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"];
+/** The client's reads: thirteen (D462, D465, D467, D480, D481, D483, D486, D489, D490). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt", "withdrawal"];
 
 /** The client's members the seam may call: the reads, and why a typed text is not sent (D483). */
 const ASKING = [...READING, "refusesText"].sort();
@@ -163,7 +163,7 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
     expect(exportsOf(real, READS)).toEqual(EXPORTS);
   });
 
-  it("names the client only to call one of its eleven reads and `refusesText`, each once", () => {
+  it("names the client only to call one of its thirteen reads and `refusesText`, each once", () => {
     const { wrong, calls } = uses(real, READS, ASKING);
     expect(wrong).toEqual([]);
     expect(calls.sort()).toEqual(ASKING);
@@ -250,27 +250,22 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   preparePublish: '(listing: Listing): Prepared | NotOffered<"publish">',
   prepareReject: '(queue: Queue, proposal: Proposal): Prepared | NotOffered<"reject">',
   prepareTakeOver: '(state: State): Prepared | NotOffered<"take_over">',
+  prepareWithdraw: '(preview: Withdrawal): Prepared | NotOffered<"withdraw">',
   sendPrepared: "(given: Prepared): Promise<Sending>",
 };
 
-/** The client's writes the write seam sends (D464, D465, D467, D473, D479): each has its screen; the import's two
+/** The client's writes the write seam sends (D464, D465, D467, D473, D479, D490): each has its screen; the import's two
  * requests are one prepared write's (D474; `operator.test.ts` holds the lint row). */
-const SCREENED = ["acceptProposal", "change", "discard", "importUploaded", "open", "publish", "rejectProposal", "takeOver", "upload"];
+const SCREENED = ["acceptProposal", "change", "discard", "importUploaded", "open", "publish", "rejectProposal", "takeOver", "upload", "withdraw"];
 
 /** The client's members the write seam may call (D464, D465). */
 const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "subscribe", "view"].sort();
-
-/** The client's methods that write and that no screen reaches yet, by the part that gives each one its
- * screen (D464): until then none is called from `src/` but by the harness. */
-const WAITING: Readonly<Record<string, string>> = {
-  withdraw: "M5.5-act-c2",
-};
 
 /** The client's members that neither read from nor write to a release: the shell's, the harness's; the
  * name a write is recorded as; why a chosen file can not be imported (D473), and why a typed text is not sent (D483); and what the client knows of an answer (D465). */
 const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "refusesText", "subscribe", "unlock", "view"];
 
-describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D465, D467, D473, D479, D481)", () => {
+describe("(d) writes.ts gives ten writes, and no other is reachable (D464, D465, D467, D473, D479, D481, D486, D490)", () => {
   const WRITES = "src/api/writes.ts";
   const WRITES_TEXT = readFileSync(path.join(WEB, WRITES), "utf8");
 
@@ -285,20 +280,17 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
     expect(calls.filter((call) => SCREENED.includes(call)).sort()).toEqual(SCREENED);
   });
 
-  it("every member of the client is a read, a write with a screen, one that waits for its part, or neither", () => {
+  it("every member of the client is a read, a write with a screen, or neither", () => {
     const client = real.checker.getExportsOfModule(real.checker.getSymbolAtLocation(real.source("src/api/operator.ts")) ?? never()).find((symbol) => symbol.name === "operator") ?? never();
     const members = real.checker.getTypeOfSymbol(client).getProperties().map((member) => member.name);
-    expect(members.sort()).toEqual([...READING, ...SCREENED, ...Object.keys(WAITING), ...OTHERS].sort());
-    // Neither seam, nor the shell, names one that waits.
-    for (const file of [READS, WRITES, SHELL]) {
-      expect(uses(real, file, members).calls.filter((call) => Object.hasOwn(WAITING, call)), file).toEqual([]);
-    }
+    expect(members.sort()).toEqual([...READING, ...SCREENED, ...OTHERS].sort());
   });
 
   it.each([
     ["the client itself", "export { operator };\n", true],
-    ["a write that waits, called", "export const f = () => operator.withdraw('d', 'x');\n", true],
-    ["a write that waits, inside", "void operator.withdraw('d', 'x');\n", false],
+    ["what forgets the token, called", "export const f = () => operator.forget();\n", true],
+    ["what forgets the token, inside", "void operator.forget();\n", false],
+    ["the withdrawal, bare", "export const f = operator.withdraw;\n", true],
     ["the rejection, bare", "export const f = operator.rejectProposal;\n", true],
     ["the discard, bare", "export const f = operator.discard;\n", true],
     ["the publish, bare", "export const f = operator.publish;\n", true],
@@ -324,6 +316,7 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
     ["a take-over of a session alone, with no state", "export function prepareTakeOver(state: State)", "export function prepareTakeOver(state: State[\"session\"])"],
     ["a discard that takes the state for the listing", "export function prepareDiscard(listing: Listing)", "export function prepareDiscard(listing: Listing | State)"],
     ["a publish that takes the state for the listing", "export function preparePublish(listing: Listing)", "export function preparePublish(listing: Listing | State)"],
+    ["a withdrawal of a release alone, with no preview", "export function prepareWithdraw(preview: Withdrawal)", "export function prepareWithdraw(preview: Withdrawal | State)"],
     ["an opening of a dataset alone, with no state", "export function prepareOpen(state: State)", "export function prepareOpen(state: State[\"dataset\"])"],
     ["an accept that takes the proposal for the preview", "export function prepareAccept(preview: Preview)", "export function prepareAccept(preview: Preview | Proposal)"],
     ["an edit of a field alone, with no preview", "export function prepareEdit(preview: EditPreview)", "export function prepareEdit(preview: EditPreview | ShownField)"],
@@ -334,14 +327,15 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
     expect(exportsOf(check({ [WRITES]: WRITES_TEXT.replace(from, to) }), WRITES)).not.toEqual(WRITE_EXPORTS);
   });
 
-  it("the eleven modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
-    expect(["Reject", "Open", "Session", "Accept", "Import", "Publish", "Released", "Edits", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
+  it("the twelve modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
+    expect(["Reject", "Open", "Session", "Accept", "Import", "Publish", "Withdraw", "Released", "Edits", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
       ["NOT_OFFERED", "Reject", "WORDS"],
       ["NO_OPEN", "Open", "WORDS"],
       ["Ask", "Asking", "Discard", "NO_DISCARD", "NO_TAKE_OVER", "SessionActs", "WORDS"],
       ["Accept", "AcceptButton", "BESIDE", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
       ["Import", "Imported", "MADE", "NO_IMPORT", "WORDS"],
       ["NO_PUBLISH", "Publish", "WORDS"],
+      ["NO_WITHDRAW", "REFUSED", "Refused", "WORDS", "Withdraw"],
       ["LeftOut", "Released", "Skipped", "WORDS"],
       ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],
       ["ACTIONS", "CONFIRM_WHOLE", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
@@ -376,10 +370,11 @@ describe("(c) the operator's table (D462)", () => {
       ["session_descriptors", "/operator/datasets/{dataset}/session/descriptors"],
       ["session_descriptor", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"],
       ["edits_preview", "/operator/datasets/{dataset}/session/preview"],
+      ["withdraw_preview", "/operator/datasets/{dataset}/withdrawal"],
     ]);
-    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown", edits_preview: "EditsPreview" });
+    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown", edits_preview: "EditsPreview", withdraw_preview: "WithdrawPreview" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
-    // The writes (D464, D465, D467, D473, D479): each a POST, with the one status whose body says it was done. An opening
+    // The writes (D464, D465, D467, D473, D479, D490): each a POST, with the one status whose body says it was done. An opening
     // and a take-over are not among them: their answer holds the handle, so no walk boxes it (`verdict.ts`).
     expect([...WRITE_PATHS]).toEqual([
       ["change", "/operator/datasets/{dataset}/session/change"],
@@ -388,8 +383,9 @@ describe("(c) the operator's table (D462)", () => {
       ["publish", "/operator/datasets/{dataset}/session/publish"],
       ["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"],
       ["upload", "/operator/datasets/{dataset}/uploads"],
+      ["withdraw", "/operator/datasets/{dataset}/withdraw"],
     ]);
-    expect(table.OPERATOR_WRITES).toEqual({ change: { status: 200, component: "DraftChanged" }, reject: { status: 200, component: "Rejected" }, discard: { status: 200, component: "SessionEnded" }, publish: { status: 200, component: "SessionPublishedOut" }, import_dataset: { status: 200, component: "ImportPublished" }, upload: { status: 200, component: "Uploaded" } });
+    expect(table.OPERATOR_WRITES).toEqual({ change: { status: 200, component: "DraftChanged" }, reject: { status: 200, component: "Rejected" }, discard: { status: 200, component: "SessionEnded" }, publish: { status: 200, component: "SessionPublishedOut" }, import_dataset: { status: 200, component: "ImportPublished" }, upload: { status: 200, component: "Uploaded" }, withdraw: { status: 200, component: "Withdrawn" } });
     expect(Object.keys(table.OPERATOR_SHAPES).filter((name) => /handle/iu.test(JSON.stringify(table.OPERATOR_SHAPES[name as keyof typeof table.OPERATOR_SHAPES])))).toEqual([]);
     expect(new Set([...named, ...Object.values(table.OPERATOR_READS), ...Object.values(table.OPERATOR_WRITES).map((write) => write.component)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
   });
@@ -416,7 +412,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(43);
+    expect(COMPONENTS).toHaveLength(47);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -429,7 +425,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(41);
+    expect(own).toHaveLength(45);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

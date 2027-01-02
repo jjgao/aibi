@@ -1,5 +1,5 @@
 {
-  "why": "A digest an operator's request takes, which its page took from a response: the draft a session was shown at, the state the draft's changes were listed at, the content a proposal was shown with, what named the edits that were shown, and the release that was shown as the latest.",
+  "why": "A digest an operator's request takes, which its page took from a response: the draft a session was shown at, the state the draft's changes were listed at, the content a proposal was shown with, what named the edits that were shown, the release that was shown as the latest, and the releases that a withdrawal was worked out from.",
   "positions": [
     "Accept.content",
     "EditsPreviewRequest.draft",
@@ -13,7 +13,9 @@
     "SessionEnd.state",
     "TakeOver.expected",
     "WithdrawRequest.release",
+    "WithdrawRequest.state",
     "query:draft",
+    "query:release",
     "query:state"
   ],
   "from": {
@@ -85,18 +87,31 @@
       "path": "session",
       "read": "draft"
     },
-    "WithdrawRequest.release": null,
+    "WithdrawRequest.release": {
+      "operation": "withdraw_preview",
+      "path": "",
+      "read": "manifest"
+    },
+    "WithdrawRequest.state": {
+      "operation": "withdraw_preview",
+      "path": "",
+      "read": "state"
+    },
     "query:draft": {
       "operation": "dataset_state",
       "path": "session",
       "read": "draft"
+    },
+    "query:release": {
+      "operation": "dataset_state",
+      "path": "labels[]",
+      "read": "manifest"
     },
     "query:state": null
   },
   "until": {
     "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
     "ReimportRequest.read": "a screen re-imports (M5.5-import): the digest of the source that a refusal names, never one of a response (D482)",
-    "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }
 }

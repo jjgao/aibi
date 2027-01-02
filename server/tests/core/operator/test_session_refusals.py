@@ -80,6 +80,7 @@ PAGE = {
     "take_over": "take_over",
     "publish": "publish",
     "discard": "discard",
+    "withdraw": "withdraw",
 }
 """The writes that a page sends, by the route's operation, as the page names them; its changes by
 the edit of each (``EDITS``)."""
@@ -304,7 +305,6 @@ HOLDS = "only for one who gave the handle of the session that is open"
 SETTLED = {
     "No curation session is open on the dataset": NOBODYS,
     "No session is open": NOBODYS,
-    "Another operation ({}) is running on the dataset; try again once it ends": NOBODYS,
     "Rejecting a proposal is an operator's: operator:<name>": NOBODYS,
     "No open proposal of the dataset has the id {}": NOBODYS,
     "Name one proposer (agent:<name>, model:<identifier> or importer:<name>@<version>), or one "
@@ -342,7 +342,7 @@ WAYS: dict[str, tuple[tuple[str, ...], str]] = {
     ),
     "A browser's publish or discard names the state the draft's changes were listed at (GET "
     "/operator/datasets/<dataset>/session/changes)": (
-        (f"{ROUTER}:_listed_to_a_browser",),
+        (f"{ROUTER}:",),
         "what a request holds, for who sends one",
     ),
     "A take-over names the session and the draft it was shown (GET /operator/datasets/<dataset>), "
@@ -450,7 +450,7 @@ def test_every_refusal_that_an_open_session_causes_says_whose_it_is() -> None:
         "sessions.py:open_session",
         "sessions.py:take_over",
         "sessions.py:take_over",
-        "store.py:exclusive",
+        "store.py:none_open",
     ]
     others = {
         said: where

@@ -17,8 +17,8 @@ export interface Served {
   readonly db: string;
 }
 
-/** The datasets of the servers that tests reach through a proxy: `attempt.spec.ts` and `publish.spec.ts`. */
-export type Cuts = "accepts" | "publishes";
+/** The datasets of the servers that tests reach through a proxy: `attempt.spec.ts`, `publish.spec.ts` and `withdraw.spec.ts`. */
+export type Cuts = "accepts" | "publishes" | "withdraws";
 
 /** How far an import has come when a test kills its server (D473). */
 export type FallsImporting = "uploading" | "importing";
@@ -61,6 +61,8 @@ export interface Servers {
   readonly edits: Record<Bundle, Served>;
   /** Each build's server of `typed.spec.ts` alone, for the same reason (D483). */
   readonly typed: Record<Bundle, Served>;
+  /** Each build's server of `withdraw.spec.ts` alone, for the same reason (D490): it holds what each test imports. */
+  readonly withdrawals: Record<Bundle, Served>;
   /** Each build's server with one place for uploads and imports, which one test takes (D473); it holds no dataset. */
   readonly full: Record<Bundle, Served>;
   /** The end-to-end build's servers that the tests of an import kill, one for each of its two requests (D473): they

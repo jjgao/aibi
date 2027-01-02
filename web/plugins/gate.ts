@@ -408,6 +408,7 @@ export const API_MODULES: ReadonlyMap<string, ApiModule> = new Map([
         ["src/operator/Edits.tsx", "prepares the confirmation or the removal of a field, or of a whole descriptor, from the preview on the page (prepareEdit alone, D481, D486, D487)"],
         ["src/operator/Session.tsx", "prepares the take-over of a session of the state on the page and its discard from the listing on the page (prepareTakeOver, prepareDiscard; D465)"],
         ["src/operator/Publish.tsx", "prepares the publish of a session's draft from the listing on the page, and asks whether it changes anything (preparePublish and changesNothing alone, D479)"],
+        ["src/operator/Withdraw.tsx", "prepares the withdrawal of a release from what the server says it would change (prepareWithdraw alone, D490)"],
         ["src/operator/Import.tsx", "offers the import of a file and says what its answer gives, never sending it (D474)"],
         ["src/operator/Sure.tsx", "sends a prepared write once all of it is shown and confirmed (sendPrepared alone, D464)"],
         ["src/operator/Fate.tsx", "tells what became of the writes sent since the unlock (fates alone, D464)"],

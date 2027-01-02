@@ -70,4 +70,4 @@ def test_two_operations_on_one_dataset_exclude_each_other_and_another_dataset_pr
 def test_a_failure_releases_the_slot(store: Store, imported: str) -> None:
     with pytest.raises(RuntimeError), store.exclusive("lib", "import"):
         raise RuntimeError("the import failed")
-    assert store.withdraw("lib", 1, ADA) == [1]
+    assert store.withdraw("lib", 1, ADA).labels == (1,)

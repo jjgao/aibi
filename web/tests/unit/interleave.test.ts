@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCurator, type Curator, IDLE_LIMIT_MS, type Outcome, type WriteOutcome } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
-import { editOf, EDITS, hold, holds, stateOf } from "./holds";
+import { editOf, EDITS, hold, holds, stateOf, withdrawalOf, withdrawnJson } from "./holds";
 
 const TOKEN = `aibi_${"T0k-_n".repeat(7)}Q`;
 const CSRF = `${"CsRf-_".repeat(7)}Z`;
@@ -96,7 +96,7 @@ function server(request: Request): Response {
     case "POST /operator/datasets/d/session/discard":
       return json(200, { dataset: "d", outcome: "discarded" });
     case "POST /operator/datasets/d/withdraw":
-      return json(200, { dataset: "d", labels: [] });
+      return json(200, withdrawnJson("d", MANIFEST));
     case "GET /operator/datasets/d":
       return text(200, STATE);
     case `GET /operator/datasets/d/session/changes?draft=${encodeURIComponent(DRAFT)}`:
@@ -202,7 +202,7 @@ const OPERATIONS: Readonly<Record<Operation, Plan>> = {
     prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))),
     run: (client, node) => client.discard(node),
   },
-  withdraw: { key: "POST /operator/datasets/d/withdraw", session: false, run: (client) => client.withdraw("d", MANIFEST) },
+  withdraw: { key: "POST /operator/datasets/d/withdraw", session: false, prepare: (client) => withdrawalOf(client, "d", MANIFEST), run: (client, node) => client.withdraw(node) },
   takeOver: {
     key: "POST /operator/datasets/d/session/take-over",
     session: false,
@@ -343,12 +343,12 @@ describe("what a caller is given (n8)", () => {
         ["datasets", () => client.datasets()],
         ["dataset", () => client.dataset("d")],
         ["queue", () => client.queue("d")],
-        ["withdraw", () => client.withdraw("d", MANIFEST)],
       ] as const) {
         const outcome: Outcome = await run();
         expect(outcome.kind, name).toBe("answer");
         expect(outcome.kind === "answer" && outcome.body === roots().at(-1), name).toBe(true);
       }
+      expect(await client.withdraw(await withdrawalOf(client, "d", MANIFEST))).toEqual({ kind: "done" });
       expect(await client.open(await stateOf(client, "d", MANIFEST))).toEqual({ kind: "done" });
       expect(await client.change(await editOf(client, "d", { session: 7, base: MANIFEST, draft: MANIFEST }))).toEqual({ kind: "done" });
     } finally {
@@ -381,10 +381,11 @@ describe("what a caller is given (n8)", () => {
     const client = createCurator({ wall: () => wall, monotonic: () => 0 }, { set: () => 0, clear: () => undefined });
     await client.unlock(TOKEN, "Ada");
     const state = await stateOf(client, "d", MANIFEST);
+    const withdrawal = await withdrawalOf(client, "d", MANIFEST);
     wall += IDLE_LIMIT_MS;
     const before = requests.length;
-    const run = { datasets: () => client.datasets(), dataset: () => client.dataset("d"), queue: () => client.queue("d"), open: () => client.open(state), withdraw: () => client.withdraw("d", MANIFEST) }[operation];
-    expect(await run()).toEqual(operation === "open" ? { kind: "unsent", why: "locked" } : { kind: "locked", reason: "idle" });
+    const run = { datasets: () => client.datasets(), dataset: () => client.dataset("d"), queue: () => client.queue("d"), open: () => client.open(state), withdraw: () => client.withdraw(withdrawal) }[operation];
+    expect(await run()).toEqual(operation === "open" || operation === "withdraw" ? { kind: "unsent", why: "locked" } : { kind: "locked", reason: "idle" });
     expect(requests.length).toBe(before);
   });
 });

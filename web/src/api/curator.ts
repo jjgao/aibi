@@ -65,7 +65,7 @@
  *   preview change nothing, and keep the answer they are given.
  *
  * **The requests.** Typed per operation, and none takes a number from its caller (D423, D425):
- * `withdraw` takes a release's manifest, never its label. Erase is not wired.
+ * a withdrawal names a release by its manifest, never by its label. Erase is not wired.
  *
  * **An edit (D481)** is two requests, each a member of its own. `previewEdit` asks what confirming or removing one field
  * would change of the draft held, by the nodes of what that draft holds of its descriptor (`descriptor`), and is given an
@@ -104,20 +104,19 @@
  * the node's origin names. An opening's `release` is the manifest of the state's latest release; the
  * take-over's `expected` is the node's own `draft`; a discard's and a publish's `state` is its listing's, and its handle and
  * `expected` the hold's, which the listing must be of; an accept's proposal, its `content` and what names its
- * edits are its preview's, and its handle and `expected` the hold's, which the preview must be of; a preview's
+ * edits are its preview's, and its handle and `expected` the hold's, which the preview must be of; a withdrawal's `release`
+ * and `state` are its preview's (D490); a preview's
  * `draft` is the hold's, and an answer of another session, draft or proposal is no answer; a handle goes to the
  * closure in the step of the epoch check, and never to the caller. A write whose outcome is unknown is never
  * sent again. One preview is out at a time in an era: the server works out one at a time for everyone (D466),
  * so that a second would be refused there.
  *
  * **What a write a screen sends answers (D464, D465).** `rejectProposal`, `open`, `takeOver`, `discard`, `publish`,
- * `change` and `acceptProposal` give a
+ * `change`, `acceptProposal` and `withdraw` give a
  * `WriteOutcome`, whose words say what is known of the write itself and never of the client alone: `done`,
  * `refused`, `unknown` (`verdict.ts` judges the answer), `not-made`, `unsent`. No body of one is given. An import's
  * `done` and a publish's (D479) give besides the release it published, boxed by the walk; an upload's its answer's node (D473).
- * Each sends its node once at most in an era (`spent`): one more attempt needs a node of a later read. `withdraw` keeps
- * `Outcome`, and no screen reaches it until M5.5-act-c2 gives it this one (D464's split of M5.5-act;
- * `tests/gates/operator-seam.test.ts` holds the list).
+ * Each sends its node once at most in an era (`spent`): one more attempt needs a node of a later read.
  *
  * **The operator's name** is held as it was typed too, to be shown before a write that records it
  * (`recordedAs`): a `Whole`, made by `text.tsx`'s `wholeName`, dropped at a lock with the token.
@@ -163,7 +162,7 @@ export type LockReason = "start" | "forgotten" | "idle" | "token" | "failures" |
  * feed; `stale`, a node of an earlier era; `member`, a node without the box (or the
  * digest) the flow reads; `id`, a box whose text is no request id. `session`: a preview or a change
  * with no session held, or an opening where one is open; `busy`: a preview while another is out (D467). */
-export type Invalid = "token" | "name" | "dataset" | "manifest" | "edits" | "session" | "busy" | "node" | "origin" | "stale" | "member" | "id";
+export type Invalid = "token" | "name" | "dataset" | "edits" | "session" | "busy" | "node" | "origin" | "stale" | "member" | "id";
 
 /** Why the outcome of a request is not known: `client.ts`'s `Unknown`; `stale`, its answer came in a later
  * epoch; `repeated`, a write that may have arrived more than once (module docstring, D477); `session`, its answer
@@ -513,12 +512,6 @@ function refusals(body: JsonOut): { readonly codes: readonly string[]; readonly 
   }
   return { codes, limits };
 }
-
-/** Whether a value is a string: for a check at run time of what the types already say. */
-function isText(value: unknown): value is string {
-  return typeof value === "string";
-}
-
 // ---------------------------------------------------------------------------------------------
 // The client.
 
@@ -623,7 +616,12 @@ export interface Curator {
    * of its draft's changes this client read (`changes`), once in an era. It is sent with the listing's `state`, so that
    * the server publishes nothing but what was listed (D468). */
   readonly publish: (listing: JsonOut) => Promise<PublishOutcome>;
-  readonly withdraw: (dataset: string, manifest: string) => Promise<Outcome>;
+  /** Read what withdrawing a release would change (D490): `release` is an element of the `labels` of a dataset state this
+   * client read. One at a time, with `preview`. */
+  readonly withdrawal: (release: JsonOut) => Promise<Outcome>;
+  /** Withdraw a release, every label of it (D490): `preview` is what `withdrawal` gave, once in an era. It is sent with the
+   * preview's `state`, so that the server withdraws nothing once the dataset's releases are others. */
+  readonly withdraw: (preview: JsonOut) => Promise<WriteOutcome>;
   /** Take over the open session of a dataset (D415, D425): `session` is the `session` node of a
    * dataset state this client read (`dataset`), the freshest it has, once in an era; the request names its
    * id and the draft it shows. A 409 is the outcome, never sent again: read the state afresh. */
@@ -1061,24 +1059,30 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     return { kind: "changing", dataset, node, route, settle, body: { handle: hold.handle, expected: hold.draft, state: state.digest, edits_content: edits.digest } } as const;
   }
 
-  /** Ask what a change would do to the draft held, one such question at a time; an answer that is not `same` as was asked
-   * is no answer, nor is one of another session than the one held, which is said (`read`). */
-  async function ask<O extends "accept_preview" | "edits_preview">(route: Route<O> | null, session: JsonOut, same: (body: JsonOut) => boolean, ...given: Carried<O>): Promise<Outcome> {
+  /** Ask what a write would change, one such question at a time. */
+  async function alone(question: () => Promise<Outcome>): Promise<Outcome> {
     if (previewing !== null) {
       return { kind: "invalid", what: "busy" };
-    }
-    if (route === null) {
-      return { kind: "invalid", what: "dataset" };
     }
     const mark = Object.freeze({});
     previewing = mark;
     try {
-      return await perform(route, outcomes((outcome) => (outcome.kind !== "answer" ? outcome : !same(outcome.body) || member(outcome.body, "session") === undefined ? { kind: "unknown", reason: "undecodable" } : sameId(member(outcome.body, "session") ?? null, session) ? outcome : { kind: "unknown", reason: "session" })), ...given);
+      return await question();
     } finally {
       if (previewing === mark) {
         previewing = null;
       }
     }
+  }
+
+  /** Ask what a change would do to the draft held; an answer that is not `same` as was asked
+   * is no answer, nor is one of another session than the one held, which is said (`read`). */
+  function ask<O extends "accept_preview" | "edits_preview">(route: Route<O> | null, session: JsonOut, same: (body: JsonOut) => boolean, ...given: Carried<O>): Promise<Outcome> {
+    return alone(async () =>
+      route === null
+        ? { kind: "invalid", what: "dataset" }
+        : perform(route, outcomes((outcome) => (outcome.kind !== "answer" ? outcome : !same(outcome.body) || member(outcome.body, "session") === undefined ? { kind: "unknown", reason: "undecodable" } : sameId(member(outcome.body, "session") ?? null, session) ? outcome : { kind: "unknown", reason: "session" })), ...given),
+    );
   }
 
   const refusedText = (of: keyof typeof TYPED_LIMITS, text: string): Untypable | null => untypable(text, TYPED_LIMITS[of], held?.token ?? null);
@@ -1304,15 +1308,37 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       }
       return kept.released === null ? { kind: "unknown" } : { kind: "done", released: kept.released };
     },
-    async withdraw(dataset, manifest) {
+    async withdrawal(release) {
+      const found = digestAt(release, "query:release", era);
+      if (typeof found === "string") {
+        return { kind: "invalid", what: found };
+      }
+      const { dataset, digest } = found;
+      return alone(() => read(() => routes.withdraw_preview({ dataset }, { release: digest }), { dataset, manifest: digest }));
+    },
+    async withdraw(preview) {
+      const found = digestAt(preview, "WithdrawRequest.release", era);
+      if (typeof found === "string") {
+        return unsent(found);
+      }
+      const state = digestAt(preview, "WithdrawRequest.state", era);
+      if (typeof state === "string") {
+        return unsent(state);
+      }
+      const { dataset, digest: release, node } = found;
+      if (spent.has(node)) {
+        return unsent("spent");
+      }
+      if (isBehind(preview)) {
+        return unsent("behind");
+      }
       const route = routed(() => routes.withdraw({ dataset }));
       if (route === null) {
-        return { kind: "invalid", what: "dataset" };
+        return unsent("dataset");
       }
-      if (!isText(manifest) || !DIGEST_FORM.test(manifest)) {
-        return { kind: "invalid", what: "manifest" };
-      }
-      return write(route, dataset, outcomes(asIs), { release: manifest });
+      spent.add(node);
+      // No session is open where a release is withdrawn, so no hold stands on it.
+      return write(route, dataset, written({ operation: "withdraw", dataset, node }, () => undefined), { release, state: state.digest });
     },
     async takeOver(session) {
       const found = idAt(session, "TakeOver.session", era);

@@ -57,19 +57,23 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "ReadOutChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
   "Rejected": {"t":"rec","p":{"dataset":{"t":"str"},"proposal":{"t":"num"}},"r":["dataset","proposal"]},
   "RowIdsChange": {"t":"rec","p":{"after":{"t":"bool"},"before":{"t":"bool"}},"r":["before","after"]},
+  "ServedRelease": {"t":"rec","p":{"label":{"t":"num"},"manifest":{"t":"str"}},"r":["label","manifest"]},
   "SessionEnded": {"t":"rec","p":{"dataset":{"t":"str"},"outcome":{"t":"const","v":"discarded"}},"r":["dataset","outcome"]},
   "SessionPublishedOut": {"t":"rec","p":{"dataset":{"t":"str"},"label":{"t":"num"},"manifest":{"t":"str"},"proposers":{"t":"ref","n":"ProposersRan"},"session":{"t":"num"}},"r":["dataset","session","label","manifest"]},
   "SkippedProposal": {"t":"rec","p":{"codes":{"t":"arr","i":{"t":"str"}},"descriptor":{"t":"or","o":[{"t":"str"},{"t":"own"}]},"pack":{"t":"str"},"pointer":{"t":"or","o":[{"t":"str"},{"t":"own"}]}},"r":["pack","codes"]},
   "TableColumn": {"t":"rec","p":{"name":{"t":"str"}},"r":["name"]},
+  "TablesChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}},"otherwise":{"t":"arr","i":{"t":"str"}}},"r":["on","off","otherwise"]},
   "Uploaded": {"t":"rec","p":{"bytes":{"t":"num"},"dataset":{"t":"str"},"upload":{"t":"str"}},"r":["dataset","upload","bytes"]},
+  "WithdrawPreview": {"t":"rec","p":{"dataset":{"t":"str"},"described":{"t":"or","o":[{"t":"arr","i":{"t":"str"}},{"t":"null"}]},"disclosure":{"t":"or","o":[{"t":"ref","n":"DisclosureChange"},{"t":"null"}]},"labels":{"t":"arr","i":{"t":"num"}},"latest":{"t":"ref","n":"ServedRelease"},"manifest":{"t":"str"},"next":{"t":"or","o":[{"t":"ref","n":"ServedRelease"},{"t":"null"}]},"notes":{"t":"or","o":[{"t":"bool"},{"t":"null"}]},"state":{"t":"str"},"tables":{"t":"or","o":[{"t":"ref","n":"TablesChange"},{"t":"null"}]}},"r":["dataset","manifest","labels","latest","next","disclosure","tables","described","notes","state"]},
+  "Withdrawn": {"t":"rec","p":{"dataset":{"t":"str"},"labels":{"t":"arr","i":{"t":"num"}},"manifest":{"t":"str"}},"r":["dataset","manifest","labels"]},
   "WithheldChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
 });
 
 /** The component of each read's 200 answer (every other is `Refusals`, the public table's). */
-export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges","accept_preview":"AcceptPreview","session_descriptors":"DraftDescriptors","session_descriptor":"DraftDescriptorShown","edits_preview":"EditsPreview"} as const);
+export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges","accept_preview":"AcceptPreview","session_descriptors":"DraftDescriptors","session_descriptor":"DraftDescriptorShown","edits_preview":"EditsPreview","withdraw_preview":"WithdrawPreview"} as const);
 
 /** The one answer of each write that says it was done: its status, and its body's component. */
-export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"publish":{"status":200,"component":"SessionPublishedOut"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"}} as const);
+export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"publish":{"status":200,"component":"SessionPublishedOut"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"},"withdraw":{"status":200,"component":"Withdrawn"}} as const);
 
 /** The closed words of the answers (their enums and consts), by place (a component, or its member's path). */
 export const OPERATOR_VOCABULARIES = frozen({

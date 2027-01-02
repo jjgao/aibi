@@ -269,6 +269,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
     const previews = {} as Record<Bundle, Served>;
     const edits = {} as Record<Bundle, Served>;
     const typed = {} as Record<Bundle, Served>;
+    const withdrawals = {} as Record<Bundle, Served>;
     for (const bundle of ["prod", "e2e"] as const) {
       bundles[bundle] = (await start(bundle, bundle, "raised")).served;
       await importDatasets(bundles[bundle].origin, path.join(scratch, bundle, "imports"), token);
@@ -280,8 +281,9 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
       await importDatasets(edits[bundle].origin, path.join(scratch, `${bundle}-edits`, "imports"), token, ["amends", "orchard", "beds"]);
       typed[bundle] = (await start(`${bundle}-typed`, bundle, "raised")).served;
       await importDatasets(typed[bundle].origin, path.join(scratch, `${bundle}-typed`, "imports"), token, ["amends"]);
+      withdrawals[bundle] = (await start(`${bundle}-withdrawals`, bundle, "raised")).served;
       const through = {} as Record<Cuts, Served>;
-      for (const dataset of ["accepts", "publishes"] as const) {
+      for (const dataset of ["accepts", "publishes", "withdraws"] as const) {
         const name = `${bundle}-cuts-${dataset}`;
         through[dataset] = (await start(name, bundle, "slow")).served;
         await importDatasets(through[dataset].origin, path.join(scratch, name, "imports"), token, [dataset]);
@@ -303,7 +305,7 @@ export default async function globalSetup({ workers }: Pick<FullConfig, "workers
     }
     const otherPort = await freePort();
     await new Promise<void>((resolve) => other.listen(otherPort, "127.0.0.1", () => { resolve(); }));
-    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, full, previews, edits, typed, otherPort, tokenFile, secretsFile };
+    const found: Servers = { bundles, limits, mortal: { ...mortal.served, pid: mortal.pid }, falls, importing, cuts, full, previews, edits, typed, withdrawals, otherPort, tokenFile, secretsFile };
     process.env[SERVERS_VARIABLE] = JSON.stringify(found);
   } catch (error) {
     // The error names a serve.log under the scratch directory (the log holds the token's hash,

@@ -31,7 +31,7 @@ type Session = Parameters<typeof useHeld>[0];
 
 /** A dataset's state, as the queue's place read it beside the queue; `null` where it was not read, and `pending`
  * until it is. */
-export type Beside = (Extract<Answer, { readonly labels: unknown }> & { readonly session: Session | null }) | "pending" | null;
+export type Beside = (Extract<Answer, { readonly labels: unknown; readonly session: unknown }> & { readonly session: Session | null }) | "pending" | null;
 
 /** The state read beside the queue that the proposals stand in: a context, since a list keeps the entries it has
  * made (`Paged.tsx`) and the state may come after them. */

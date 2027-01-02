@@ -137,6 +137,24 @@ const FULL: readonly (readonly [string, unknown])[] = [
     },
   ],
   ["DraftDescriptorShown", { dataset: "d", session: 1, draft: DIGEST, descriptor: "t", kind: "table", fields: [{ pointer: "", held: { value: null } }], named_by: { descriptors: [{ descriptor: "u", kind: "relationship", label: "U" }], more: false }, columns: [{ name: "c" }] }],
+  // What a withdrawal would change (D490): of the latest release, and of the last one.
+  [
+    "WithdrawPreview",
+    {
+      dataset: "d",
+      manifest: DIGEST,
+      labels: [3],
+      latest: { label: 3, manifest: DIGEST },
+      next: { label: 2, manifest: DIGEST },
+      disclosure: { min_cell_count: { before: 5, after: null }, allow_row_ids: { before: false, after: true }, withheld: { on: ["t"], off: ["u"] }, identifiers: { on: ["t.a"], off: ["t.b"] }, memberships: { on: ["rel:t.a"], off: ["rel:t.b"] }, read_out: { on: ["t.c"], off: ["t.d"] }, counting: ["v"] },
+      tables: { on: ["t"], off: ["u"], otherwise: ["v"] },
+      described: ["t.a"],
+      notes: true,
+      state: DIGEST,
+    },
+  ],
+  ["WithdrawPreview", { dataset: "d", manifest: DIGEST, labels: [3], latest: { label: 3, manifest: DIGEST }, next: null, disclosure: null, tables: null, described: null, notes: null, state: DIGEST }],
+  ["Withdrawn", { dataset: "d", manifest: DIGEST, labels: [3] }],
   ["DraftChanged", { dataset: "d", draft: DIGEST, accepted: [1], edits_content: DIGEST }],
   ["Rejected", { dataset: "d", proposal: 1 }],
   ["SessionEnded", { dataset: "d", outcome: "discarded" }],
@@ -257,7 +275,7 @@ const disagree = (shapes: Table): boolean => {
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(26);
+    expect(BODIES).toHaveLength(31);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

@@ -48,7 +48,7 @@ function inOrder(text: string, parts: readonly string[]): void {
 }
 
 /**
- * What a person must be told of a take-over, a discard, an opening, an accept and a publish, as D463, D465 to D468 and D479 have it,
+ * What a person must be told of a take-over, a discard, an opening, an accept, a publish and a withdrawal, as D463, D465 to D468, D479 and D490 have it,
  * each sentence with what it is for: written from the rows, and never from the tables it holds. A word or a sentence changed there is
  * changed here by hand, with the row.
  */
@@ -126,18 +126,96 @@ const MUST = {
     "proposers-run": ["The packs' proposers run once it is published, before the server answers, and may add proposals to the queue."],
     "not-undone": [
       "This cannot be undone.",
-      "The release can be withdrawn afterwards, from the command line (aibi withdraw) and not from this page: readers who name no release are then served the latest one that is still published.",
+      "The release can be withdrawn afterwards, from the dataset's own page here or from the command line (aibi withdraw): readers who name no release are then served the latest one that is still published.",
       "What was read before a withdrawal stays read.",
     ],
     "publish-may-refuse": [
       "The server may still refuse this when it is sent.",
       "If it refuses, nothing is published and the draft stays as it is.",
     ],
+    // What a withdrawal does, and what readers are served after it (D490).
+    "withdraw-sides": [
+      "Before is this release, the latest published one.",
+      "After is the one served next, which readers who name no release are then served.",
+    ],
+    "withdraw-tables-on": [
+      "These tables are served again:",
+    ],
+    "withdraw-tables-off": [
+      "These tables are served no longer:",
+    ],
+    "withdraw-tables-otherwise": [
+      "The rows of these tables are stored otherwise; the release served next may have rows, columns or values that this one has not:",
+    ],
+    "withdraw-words": [
+      "What is said of these differs, or one of the two releases alone has them: a label, a definition, a description, terms of use, a type or another field, a setting named above, or who stated a thing and whether it is confirmed.",
+      "Readers are then served what the release served next says, also where that was corrected or taken out since:",
+    ],
+    "withdraw-notes": [
+      "The curation queue then takes its notes of the import from the release served next, and may list some that it does not list for this one.",
+      "A note may give the name of a source that was skipped, or a name that a table or a column had in it.",
+    ],
+    withdraws: [
+      "Every label of this release is withdrawn.",
+      "Whoever names it then is refused, and its data is deleted, but for what another published release has too.",
+    ],
+    "withdraw-final": [
+      "This cannot be undone, and this release is never published again: a re-import that would give the same one is refused.",
+      "What was read before stays read.",
+    ],
+    "withdraw-next": [
+      "The next session starts from the release served next, and a re-import carries over what that one says.",
+    ],
+    "withdraw-none": [
+      "No release is left.",
+      "An import under this id starts anew, without the curation and the settings of the releases before, from the command line alone (aibi import --after-withdrawal).",
+    ],
+    "withdraw-others": [
+      "The other published releases keep their data and their settings.",
+      "Where a table is withheld, a later one may list fewer notes of its import.",
+    ],
+    "withdraw-erases-none": [
+      "This erases nobody: uploads, proposals and the log stay.",
+      "If somebody is to be erased, do not withdraw first: an erasure (aibi erase) finds their rows, and what else names them, in the releases that are published, and withdraws those that hold them.",
+      "It is refused while the latest one holds them: re-import from a source without them before it.",
+      "Of a release withdrawn before, only the key that is given can be looked for (aibi erase --redact-only).",
+    ],
     "curation-replaced": ["its value stays; who stated it, when and on what evidence is replaced"],
     "curation-given": ["its value stays; it has no curation entry now, and is given one"],
   },
   /** After a lock: the operation and its state in fixed words, with what to do where nothing is known. */
   locked: {
+    withdraw: {
+      interrupted: [
+        "A withdrawal of a release was being sent when this page locked.",
+        "Nothing is known of it: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the release is withdrawn there, nothing is left to do: this request did it, or another.",
+        "If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
+      ],
+      unknown: [
+        "Nothing is known of a withdrawal of a release sent before this page locked: it may have been made, and if not, the request may still arrive and make it.",
+        "After unlocking, read the dataset again.",
+        "If the release is withdrawn there, nothing is left to do: this request did it, or another.",
+        "If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
+      ],
+      done: [
+        "A withdrawal of a release sent before this page locked was made: the release is withdrawn, with every label it had.",
+      ],
+      refused: [
+        "The server refused a withdrawal of a release sent before this page locked, so that request withdrew nothing.",
+      ],
+      gone: [
+        "The server refused a withdrawal of a release sent before this page locked, so that request withdrew nothing: a release of the dataset was published or withdrawn since this page had asked what the withdrawal would change.",
+        "The release may be withdrawn already, by an earlier request of yours or by another operator.",
+      ],
+      "not-made": [
+        "A withdrawal of a release was not made: the server refused this page's request before it did anything.",
+      ],
+      unsent: [
+        "A withdrawal of a release was not sent: this page locked first.",
+      ],
+    },
     publish: {
       interrupted: [
         "A publish of a draft was being sent when this page locked.",
@@ -418,7 +496,7 @@ const MUST = {
    * nothing was done, and how to try again from a new reading, for a discard of the changes too (D465).
    */
   told: {
-    // The one write that cannot be taken back: each of its words (D479).
+    // A write that cannot be taken back: each of its words (D479).
     publish: {
       out: [
         "The publish is being sent.",
@@ -457,6 +535,41 @@ const MUST = {
         "If the server says that the dataset is busy, the publish may be running: read the dataset again.",
         "If there is neither that release nor that session, the publish was not made, and can no longer be.",
         "Another session can be open there: this notice is no reason to take that one over.",
+      ],
+    },
+    // And the other one (D490).
+    withdraw: {
+      out: [
+        "The withdrawal is being sent.",
+        "Nothing is known of it yet.",
+      ],
+      slow: [
+        "No answer has come in 45 seconds, and nothing is known of this withdrawal yet.",
+        "The release may be withdrawn already.",
+        "This page goes on waiting, and sends no other write until it ends.",
+        "Forgetting the token ends the wait: nothing is known of the withdrawal then, and the dataset has to be read again after unlocking.",
+      ],
+      done: [
+        "The release was withdrawn, with every label it had.",
+      ],
+      refused: [
+        "The server refused this withdrawal, so this request withdrew nothing.",
+        "To try again, read the dataset again, and withdraw the release from there once no session is open.",
+      ],
+      gone: [
+        "The server refused this withdrawal, so this request withdrew nothing: a release of the dataset was published or withdrawn since this page asked what the withdrawal would change.",
+        "The release may be withdrawn already, by an earlier request of yours or by another operator.",
+        "Read the dataset again.",
+      ],
+      "not-made": [
+        "This request withdrew nothing: the server refused it before it did anything.",
+        "To try again, read the dataset again, and withdraw the release from there.",
+      ],
+      unknown: [
+        "Nothing is known of this withdrawal: it may have been made, and if not, the request may still arrive and make it.",
+        "Read the dataset again.",
+        "If the release with the manifest below is withdrawn there, nothing is left to do: this request did it, or another.",
+        "If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
       ],
     },
     // And those of an edit of a field (D481).
@@ -693,7 +806,7 @@ describe("what is said of each write of a session", () => {
     for (const [effect, sentences] of Object.entries(MUST.effects)) {
       expect(SAID[effect as keyof typeof MUST.effects], effect).toBe(sentences.join(" "));
     }
-    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "remove_descriptor", "set", "publish"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "remove_descriptor", "set", "publish", "withdraw"] as const) {
       expect(Object.keys(LOCKED[operation]).sort()).toEqual(Object.keys(MUST.locked[operation]).sort());
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.locked[operation])) {
         expect(LOCKED[operation][state as keyof (typeof LOCKED)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
@@ -702,7 +815,7 @@ describe("what is said of each write of a session", () => {
   });
 
   it("before a lock, each says what a person does after a wait, a refusal and a write that was not made", () => {
-    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "remove_descriptor", "set", "publish"] as const) {
+    for (const operation of ["take_over", "discard", "open", "accept", "confirm", "remove", "remove_descriptor", "set", "publish", "withdraw"] as const) {
       for (const [state, sentences] of Object.entries<readonly string[]>(MUST.told[operation])) {
         expect(TOLD[operation][state as keyof (typeof MUST.told)[typeof operation]], `${operation} ${state}`).toBe(sentences.join(" "));
       }
@@ -956,6 +1069,12 @@ describe("the confirmation of a write", () => {
         spent: "Not sent: a publish or a discard was sent from this reading of the changes already. Read the dataset again; if this session is still open, take it over from there.",
         locked,
         refused: "Not sent: this page no longer holds the session at this draft, or a write to the dataset has ended since its changes were asked for. Read the dataset again, and what the draft changes from there.",
+      },
+      withdraw: {
+        busy,
+        spent: "Not sent: the withdrawal was sent from this reading already. Read the dataset again; if the release is still published, it can be withdrawn from there.",
+        locked,
+        refused: "Not sent: the release is not one this page can send back, or a write to the dataset has ended since this was asked for. Read the dataset again, and withdraw the release from there.",
       },
       take_over: {
         busy,

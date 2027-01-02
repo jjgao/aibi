@@ -11,7 +11,8 @@
  * **What is said** is what is known of the write, never of the page: a write of which nothing is known
  * is never said to be made, refused or not sent (R89). A refusal's own words are shown as every refusal's.
  * Of a publish the notice names the manifest that its release has if it is made, by which a person can tell from the
- * dataset whether it was, and once it is done what the server says it published (`Released.tsx`, D479). Of a write of a
+ * dataset whether it was, and once it is done what the server says it published (`Released.tsx`, D479). Of a withdrawal it
+ * names the manifest that it is of, by which the dataset says whether that release is withdrawn (D490). Of a write of a
  * session of which nothing is known it gives the session's number: another can be open by then, and is never to be taken
  * over because of the notice (`tests/unit/fate-orders.test.ts` holds each notice to every order of events). The words of a
  * refusal say whose session is open, and since when, where one is why (`Store.whose`): they too send nobody to it.
@@ -117,6 +118,16 @@ export const TOLD = {
     unknown:
       "Nothing is known of this publish: it may have been made, and if not, the request may still arrive and make it. Read the dataset again, and look at its releases first. If a new one with the manifest below is listed there, the draft was published. If there is none, and the session with the number below is still open, take that one over: once the server says that it is taken over, this publish can no longer be made. If the server says that the dataset is busy, the publish may be running: read the dataset again. If there is neither that release nor that session, the publish was not made, and can no longer be. Another session can be open there: this notice is no reason to take that one over.",
   },
+  withdraw: {
+    out: "The withdrawal is being sent. Nothing is known of it yet.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this withdrawal yet. The release may be withdrawn already. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the withdrawal then, and the dataset has to be read again after unlocking.",
+    done: "The release was withdrawn, with every label it had.",
+    refused: "The server refused this withdrawal, so this request withdrew nothing. To try again, read the dataset again, and withdraw the release from there once no session is open.",
+    gone: "The server refused this withdrawal, so this request withdrew nothing: a release of the dataset was published or withdrawn since this page asked what the withdrawal would change. The release may be withdrawn already, by an earlier request of yours or by another operator. Read the dataset again.",
+    "not-made": "This request withdrew nothing: the server refused it before it did anything. To try again, read the dataset again, and withdraw the release from there.",
+    unknown:
+      "Nothing is known of this withdrawal: it may have been made, and if not, the request may still arrive and make it. Read the dataset again. If the release with the manifest below is withdrawn there, nothing is left to do: this request did it, or another. If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
+  },
   reject: {
     out: "The rejection is being sent. Nothing is known of it yet.",
     slow: "No answer has come in 45 seconds, and nothing is known of this rejection yet. This page goes on waiting, and sends no other write until it ends. Forgetting the token ends the wait: nothing is known of the rejection then, and the queue has to be read again after unlocking.",
@@ -186,11 +197,12 @@ export const WORDS = {
   dismiss: "Dismiss this notice",
   dismissed: "The notice was dismissed.",
   manifest: "The release has this manifest, if it is published:",
+  release: "The release has this manifest:",
   session: "The session has this number:",
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", remove_descriptor: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", remove_descriptor: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft", withdraw: "Withdrawal of a release" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -269,6 +281,11 @@ function Told({
       {"draft" in fate && (state.kind === "out" || state.kind === "unknown") ? (
         <p>
           {WORDS.manifest} <Lined value={fate.draft} whole />
+        </p>
+      ) : null}
+      {"manifest" in fate ? (
+        <p>
+          {WORDS.release} <Lined value={fate.manifest} whole />
         </p>
       ) : null}
       {"session" in fate && (state.kind === "unknown" || (fate.operation === "take_over" && (state.kind === "refused" || state.kind === "not-made"))) ? (

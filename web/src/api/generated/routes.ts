@@ -185,6 +185,11 @@ export function withdraw(path: operations["withdraw"]["parameters"]["path"]): Ro
     return route("withdraw", "POST", `/operator/datasets/${segment(path.dataset)}/withdraw`, path.dataset);
 }
 
+/** `GET /operator/datasets/{dataset}/withdrawal` */
+export function withdraw_preview(path: operations["withdraw_preview"]["parameters"]["path"], query: NonNullable<operations["withdraw_preview"]["parameters"]["query"]>): Route<"withdraw_preview"> {
+    return route("withdraw_preview", "GET", `/operator/datasets/${segment(path.dataset)}/withdrawal${search([["release", query.release]])}`, path.dataset);
+}
+
 /** `POST /operator/log/issuance` */
 export function issuance(): Route<"issuance"> {
     return route("issuance", "POST", `/operator/log/issuance`);

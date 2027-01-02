@@ -812,7 +812,7 @@ class _Lifecycle(RuleBasedStateMachine):
             lambda: self.store.withdraw("d", label.label, ADA), "DATASET_BUSY", "RELEASE_WITHDRAWN"
         )
         if found is not None:
-            self.withdrawn[label.manifest] = frozenset(found)
+            self.withdrawn[label.manifest] = frozenset(found.labels)
 
     @precondition(lambda self: self.labels)
     @rule(table=st.sampled_from(_TABLES), text=st.sampled_from(["One", "Two"]))
