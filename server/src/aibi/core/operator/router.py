@@ -328,11 +328,11 @@ def _unnamed(path: str) -> Refusal:
     )
 
 
-_LISTED = (
+_NEEDS_LISTING = (
     "A browser's publish or discard names the state the draft's changes were listed at "
     "(GET /operator/datasets/<dataset>/session/changes)"
 )
-_PREVIEWED = (
+_NEEDS_PREVIEW = (
     "A browser's withdrawal names the state of the dataset's releases that it was shown at "
     "(GET /operator/datasets/<dataset>/withdrawal)"
 )
@@ -828,7 +828,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, WITHDRAW_BODY)
         if isinstance(body, Response):
             return body
-        _shown_to_a_browser(request, body.state, _PREVIEWED)
+        _shown_to_a_browser(request, body.state, _NEEDS_PREVIEW)
         return await answered_known(dataset, partial(withdrawing, dataset, body, by))
 
     def erasing(dataset: str, request: EraseRequest, by: str) -> ErasedOut:
@@ -1082,7 +1082,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, PUBLISH_BODY)
         if isinstance(body, Response):
             return body
-        _shown_to_a_browser(request, body.state, _LISTED)
+        _shown_to_a_browser(request, body.state, _NEEDS_LISTING)
         return await answered_known(dataset, partial(publishing, dataset, body, by))
 
     def discarding(dataset: str, request: SessionEnd, by: str) -> SessionEnded:
@@ -1100,7 +1100,7 @@ def operator_router(services: Services) -> APIRouter:
         body = await _body(services, request, DISCARD_BODY)
         if isinstance(body, Response):
             return body
-        _shown_to_a_browser(request, body.state, _LISTED)
+        _shown_to_a_browser(request, body.state, _NEEDS_LISTING)
         return await answered_known(dataset, partial(discarding, dataset, body, by))
 
     def taking(dataset: str, request: TakeOver, by: str) -> SessionOpened:
