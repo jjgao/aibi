@@ -178,6 +178,8 @@ def test_the_cli_names_all_of_an_id_by_the_id_alone() -> None:
     names = (
         "upload",
         "pack",
+        "original_name",
+        "name",
         "gives_up",
         "gives_up_disclosure",
         "same",

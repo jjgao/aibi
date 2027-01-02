@@ -39,6 +39,12 @@ so the server process stays the only writer of the store.
   source that asked, ``--read``), all of the release that asked (``--expected``, D476, D482), and
   ``aibi import`` whether it starts anew (``--after-withdrawal``): the server refuses what is lost
   and not named, and the CLI never tries again with a flag by itself.
+- **The names of an import and a re-import** (D491): ``--name``, the dataset's, and
+  ``--original-name``, an uploaded file's name for the server, which has a stem and the ending of
+  the file here. It names the table of a text or Parquet file; of a workbook or a ``.zip`` it
+  names the dataset alone (D226). Without it an upload has its name on this disk, and without
+  ``--name`` the source gives the dataset's (an upload, the stem of the name it is sent under).
+  What a re-import asks is of both, so a command that answers it repeats them.
 - **What other edits would change** (``--preview`` on the six commands that make them, D471) is
   printed the same way, after the edits in their order, with what is before and after and who is
   served by it in the page's words (D481): of the draft ``--expected`` names, or else
@@ -57,6 +63,8 @@ so the server process stays the only writer of the store.
   shell and zsh. Where one of the three is not printed as it is, or holds a secret, no command line
   is printed: the same function says in words which command it is and what of this one it takes.
   The token and a handle are never in one.
+  The refusals and what answers them are blanked, so a command that answers a re-import is printed
+  only where blanking leaves it as it is, and else is said in words (D491).
 - **Sessions** (D267): ``$XDG_STATE_HOME/aibi/sessions.json`` (``~/.local/state`` by default),
   mode 0600 in a 0700 directory, written atomically, keeps each (server, dataset)'s handle and the
   last draft this CLI saw (``SessionState``). A change sends that draft as ``expected``, never one
@@ -87,11 +95,11 @@ import shlex
 import ssl
 import sys
 import tempfile
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NoReturn, TextIO, cast
 
 import httpx
@@ -140,7 +148,13 @@ from aibi.core.schema.operator import (
     WithdrawPreview,
 )
 from aibi.core.schema.output import DataSegment, Output, Segment, TextSegment
-from aibi.core.schema.refusals import Refusal, RefusalCode, blank, holds_secret
+from aibi.core.schema.refusals import (
+    SECRET_BLANK,
+    Refusal,
+    RefusalCode,
+    blank,
+    holds_secret,
+)
 from aibi.core.schema.visible import escape, unsafe
 
 DONE, REFUSED, USAGE, UNREACHABLE, INTERRUPTED = 0, 1, 2, 3, 130
@@ -438,8 +452,22 @@ def _parser() -> _Parser:
             "--connection", action="store_true", help="snapshot the named database connection"
         )
         importing.add_argument("--pack", help="the pack whose importer reads the source")
+        importing.add_argument(
+            "--original-name",
+            metavar="FILE",
+            help="the uploaded file's name for the server, if not the one it has here, with the "
+            "same ending: it names the table of a text or Parquet file, and the dataset without "
+            "--name; only with --upload",
+        )
+        importing.add_argument(
+            "--name",
+            help="the dataset's name"
+            if name == "import"
+            else "the dataset's name; without it the source gives one, which replaces the label "
+            "and the name that the dataset has where it is another than the last import's. "
+            "`aibi replaces` prints the one that keeps both, where there is one",
+        )
         if name == "import":
-            importing.add_argument("--name", help="the dataset's name")
             importing.add_argument(
                 "--after-withdrawal",
                 action="store_true",
@@ -782,7 +810,7 @@ class _Run:
         if any(isinstance(edit, dict) and edit.get("op") == "accept" for edit in edits):
             raise Usage(
                 "a change request that holds an accept has no preview: "
-                f"{_named_command('session', 'preview', dataset)}, given a proposal's number, "
+                f"{_preview_of_an_accept(dataset)}, given a proposal's number, "
                 "prints what accepting it would change"
             )
         draft = cast(str | None, self.args.expected)
@@ -808,6 +836,23 @@ class _Run:
         dataset = cast(str, self.args.dataset)
         source = cast(str, self.args.source)
         options: dict[str, JsonValue] = {"pack": self.args.pack}
+        original = cast(str | None, self.args.original_name)
+        if original is not None:
+            if not self.args.upload:
+                raise Usage("--original-name is the name of a file that --upload sends")
+            # The server reads both as a POSIX path does, and the ending of the file that is sent.
+            read, ending = PurePosixPath(original), Path(source).suffix.lower()
+            if not read.stem or read.name.lower() == ending:
+                raise Usage("--original-name is a file's name, which has a stem before its ending")
+            if ending and not read.suffix:
+                raise Usage("--original-name has no ending: give it with the ending of the file")
+            if read.suffix.lower() != ending:
+                raise Usage(
+                    "--original-name has another ending than the file here, and the server reads "
+                    "a file by the ending it has here: give the file that ending here first"
+                )
+        if self.args.name is not None:
+            options["name"] = cast(str, self.args.name)
         if reimport:
             tables = cast(list[str], self.args.gives_up or [])
             disclosure = cast(bool, self.args.gives_up_disclosure)
@@ -827,16 +872,14 @@ class _Run:
             same = cast(list[str], self.args.same or [])
             if same:
                 options["same"] = [*same]
-        else:
-            options["name"] = self.args.name
-            if self.args.after_withdrawal:
-                options["after_withdrawal"] = True
+        elif self.args.after_withdrawal:
+            options["after_withdrawal"] = True
         given: dict[str, JsonValue]
         if self.args.upload:
             file = Path(source)
             sent = self.client.upload(dataset, file).value
             given = {"upload": sent.upload}
-            options["original_name"] = file.name
+            options["original_name"] = file.name if original is None else original
         elif self.args.connection:
             given = {"connection": source}
         else:
@@ -1678,17 +1721,24 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     words = ["--upload"] if args.upload else []
     words += ["--connection"] if args.connection else []
     words += [] if args.pack is None else [f"--pack={args.pack}"]
+    # ``read`` is of the names too: without them the answer would be of another source (D491).
+    words += [] if args.original_name is None else [f"--original-name={args.original_name}"]
+    words += [] if args.name is None else [f"--name={args.name}"]
     of = ["--", cast(str, args.dataset), cast(str, args.source)]
 
     def again(flags: Sequence[str], added: Sequence[str]) -> str:
         """The command with these, or, where that can't be printed, what to change of it."""
-        if all(escaped(word) == word for word in (*words, *flags, *of)):
-            return f"    {_command('reimport', *words, *flags, *added, *of)}"
-        more = [each for each in added if each not in had]
-        less = [each for each in had if each not in {*words, *flags, *added}]
+        line = f"    {_command('reimport', *words, *flags, *added, *of)}"
+        if all(escaped(word) == word for word in (*words, *flags, *of)) and not (
+            _blanked(line, *added)
+        ):
+            return line
+        more = [each for each in added if not _listed(each, had)]
+        less = [each for each in had if not _listed(each, (*words, *flags, *added))]
         ways = [f"with {' '.join(more)}"] if more else []
         ways += [f"without {escaped(' '.join(less))}"] if less else []
-        return f"    the same command{', ' * bool(ways)}{', and '.join(ways)}"
+        said = f"    the same command{', ' * bool(ways)}{', and '.join(ways)}"
+        return said + _IN_FULL if _blanked(said, *more, *less) else said
 
     if unasked_of:
         return [_WITHOUT, again([], [f"--expected={args.expected}"])]
@@ -1703,8 +1753,10 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         return [
             each
             for each, place in ids.items()
-            if each not in tried
-            and not any(f"{path}/".startswith(f"/{member}/{place}/") for path in unasked)
+            if not _listed(each, tried)
+            and not any(
+                blank(f"{path}/").startswith(blank(f"/{member}/{place}/")) for path in unasked
+            )
         ]
 
     words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables")]
@@ -1727,12 +1779,12 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         f"{_flag(name)}={each}"
         for name, some in (("keeps", keeps), ("gives_up_settings", gives))
         for each in some
-        if each.partition("/")[0] not in renewed
+        if not _listed(each.partition("/")[0], renewed)
     ]
 
     def among(some: Sequence[str], names: Sequence[str]) -> list[str]:
         """Those of ``names`` that are in ``some``, by themselves or by the id alone."""
-        return [at for at in names if {at, at.partition("/")[0]} & {*some}]
+        return [at for at in names if _listed(at, some) or _listed(at.partition("/")[0], some)]
 
     held, ended = among(keeps, can), among(gives, can)
     same = [at for at, each in asks.items() if "same" in each]
@@ -1750,11 +1802,11 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     def options(says: str, names: list[str]) -> list[str]:
         """What may be given up besides, under what is said of it."""
         more = len(names) - _OPTIONS
-        found = [
-            f"    {escaped(_word(f'--gives-up-settings={at}'))}"
-            f"{' (in place of its --keeps)' if among(keeps, [at]) else ''}"
-            for at in names[:_OPTIONS]
-        ]
+        found: list[str] = []
+        for at in names[:_OPTIONS]:
+            line = f"    {escaped(_word(f'--gives-up-settings={at}'))}"
+            line += " (in place of its --keeps)" if among(keeps, [at]) else ""
+            found.append(line + _IN_FULL if _blanked(line, at) else line)
         found += [f"    and {more} more, all named in the alternatives above"] if more > 0 else []
         return [says, *found] if found else []
 
@@ -1772,7 +1824,21 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         ),
     ]
     adds = [_NO_MORE] if tried and not may else adds
+    # Without --original-name an upload is sent under its name here, which may not be the one that
+    # its table had.
+    renamed = (
+        args.upload
+        and args.original_name is None
+        and args.pack is None
+        and Path(args.source).suffix.lower() in _NAMES_ITS_TABLE
+        # A table is gone, or goes to another: its id, which may be blanked, has no "." or ":".
+        and any(
+            ALL in each.get("gives_up.settings", ()) and not {".", ":"} & {*at}
+            for at, each in asks.items()
+        )
+    )
     return [
+        *([_RENAMED] if renamed else []),
         *(answer(can, []) if unkept else answer(held, ended) if unheld and same else ()),
         *([_LATER] if unheld and unsaid else adds),
         *(answer([at for at in held if at not in ends], ends) if built and asks else ()),
@@ -1790,6 +1856,31 @@ _NO_MORE = "What was given up already was not enough, and nothing else is listed
 _OF = ", for the release that --expected names and the source that --read names, alone"
 _OPTIONS = 20
 """How many of what may be given up are printed as options."""
+_IN_FULL = f" ({SECRET_BLANK} stands for what is not printed here: give that in full)"
+_NAMES_ITS_TABLE = (".csv", ".tsv", ".txt", ".parquet")
+"""The endings of a file whose own name names its one table (D226)."""
+_RENAMED = (
+    "The file's name names its table. If it had another name when it was imported last, "
+    "--original-name can give that one."
+)
+
+
+def _blanked(line: str, *ids: str) -> bool:
+    """Whether ``line``, which goes to standard error, would not be read there as it is: blanking
+    changes it, or one of ``ids`` came from the server blanked already."""
+    return blank(line) != line or any(SECRET_BLANK in each for each in ids)
+
+
+def _preview_of_an_accept(dataset: str) -> str:
+    """The command that a usage error names, which is blanked as every one is."""
+    found = _named_command("session", "preview", dataset)
+    return "the session preview command" if blank(found) != found else found
+
+
+def _listed(one: str, others: Iterable[str]) -> bool:
+    """Whether ``one`` is among ``others``, each as blanking leaves it: the server blanks an id
+    that holds a secret's shape, and the person may give it in full."""
+    return blank(one) in {blank(other) for other in others}
 
 
 def _place(setting: str) -> str:
@@ -1812,6 +1903,14 @@ def _held(held: HeldText) -> str:
     return value if held.status is None else f"{value} ({held.status})"
 
 
+def _keeping(name: str) -> str:
+    """The option that keeps the dataset's label and name, as a shell takes it; where the name is
+    not printed as it is, the name, as ``_text`` writes it."""
+    if escaped(name) != name:
+        return f"  the name in a request that keeps both as they are: {_text(name)}"
+    return f"  keeps both as they are: {_word(f'--name={name}')}"
+
+
 def _replaces(found: Replaces) -> list[str]:
     """What a re-import would replace (D472). A text from data is JSON text where it is not plain,
     so that none makes a line or a word of its own."""
@@ -1822,7 +1921,7 @@ def _replaces(found: Replaces) -> list[str]:
         f"  name {_held(found.name_held)}",
         "  no one name in a request keeps both the label and the name as they are"
         if found.name is None
-        else f"  the name in a request that keeps both as they are: {_text(found.name)}",
+        else _keeping(found.name),
         f"  min_cell_count {k}",
         f"  allow_row_ids {json_text(found.allow_row_ids)}",
         f"  importers: {', '.join(map(escaped, found.importers)) or 'none'}",
