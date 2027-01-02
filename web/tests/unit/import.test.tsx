@@ -289,7 +289,7 @@ describe("the import of a file as a new dataset", () => {
 
   it("an id that the list has: what it says is the way there is, a new release or one after a withdrawal from the command line, and another id", () => {
     expect([NO_IMPORT.published, NO_IMPORT.withdrawn]).toEqual([
-      "Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.",
+      "Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. There, aibi replaces shows the names that its tables and the dataset have, and aibi reimport --upload sends a file under these (--original-name, --name).",
       "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).",
     ]);
   });

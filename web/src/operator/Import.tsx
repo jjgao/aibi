@@ -27,6 +27,7 @@ import { Note } from "./Notes";
 import { Paged } from "./Paged";
 import { LeftOut, Skipped } from "./Released";
 import { Sure } from "./Sure";
+import { NEW_RELEASE } from "./Ways";
 
 /** The fixed words of the entry and the form. */
 export const WORDS = {
@@ -45,7 +46,7 @@ export const WORDS = {
 /** Why an import is not offered: fixed. */
 export const NO_IMPORT = {
   "no-file": "Choose a file first.",
-  published: "Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.",
+  published: `Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. ${NEW_RELEASE}`,
   withdrawn: "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).",
   dataset: "Not offered: this is not the form of a dataset's id. It is 1 to 64 small letters, digits and _, a letter first, with no two _ together.",
   extension: "Not offered: the server reads no file whose name ends so. It reads .csv, .tsv, .txt, .xlsx, .xlsm, .ods, .parquet and .zip.",

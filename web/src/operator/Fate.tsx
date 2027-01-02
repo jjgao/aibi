@@ -27,9 +27,10 @@ import { keyOf } from "../layout/key";
 import { Refusal, Refusals } from "../layout/Refusal";
 import { Heading, Line, Present } from "./Focus";
 import { Imported } from "./Import";
+import { COMPARE } from "./LockedFate";
 import { Paged } from "./Paged";
 import { Released } from "./Released";
-import { Latest, ToAnswer } from "./Ways";
+import { Latest, NEW_RELEASE, ToAnswer } from "./Ways";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -41,9 +42,9 @@ export const TOLD = {
     out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
     slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
-    refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
-    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does (aibi reimport).",
-    "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
+    refused: "The server refused this import, so nothing was imported. A file that reached the server can stay there. To try again, choose the file again.",
+    gone: `The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does. ${NEW_RELEASE}`,
+    "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server can stay there. To try again, choose the file again.",
     unknown:
       "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
   },
@@ -51,11 +52,11 @@ export const TOLD = {
     out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
     slow: "No answer has come in 45 seconds, and nothing is known of this re-import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
-    refused: "The server refused this, so nothing was published. A file that reached the server stays there. To try again, choose it again.",
+    refused: "The server refused this, so nothing was published. A file that reached the server can stay there. To try again, choose it again.",
     gone: "The server refused this, so nothing was published: the latest release is no longer the one this page showed, or there is none. Read the dataset again.",
-    "not-made": "Nothing was published: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
+    "not-made": "Nothing was published: the server refused this page's request before it did anything. A file that reached the server can stay there. To try again, choose the file again.",
     unknown:
-      "Nothing is known of this re-import. Read the dataset again, and compare its latest release with the one that was to be replaced, named below. If it is the same, this may still be running, or have been refused, or never have arrived. You can send the file again from there: the server refuses it while one runs, and where nothing would change. If it is a later one, this one may have been published, or another operator's. If it is an earlier one, or there is none, that release was withdrawn since, and this one may have been published before that and withdrawn too.",
+      `Nothing is known of this re-import. Read the dataset again, and compare its latest release with the one that was to be replaced, named below. ${COMPARE}`,
   },
   open: {
     out: "The opening is being sent. Nothing is known of it yet.",
@@ -178,13 +179,13 @@ export const EARLY = {
   },
   changed: {
     unknown:
-      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent. What reached the server stays there, and it can be a mixture of the file before and after the change. To try again, choose the file again.",
+      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent. What reached the server can stay there, and it can be a mixture of the file before and after the change. To try again, choose the file again.",
   },
 } as const satisfies Readonly<Record<Exclude<Phase, "importing" | "changed">, Readonly<Record<"out" | "slow" | "unknown", string>>> & Record<"changed", Readonly<Record<"unknown", string>>>>;
 
 /** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
 export const WITHDRAWN =
-  "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server stays there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
+  "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server can stay there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
 
 /** What is said of a re-import that the server asks about, and of one of a file that gives the release that is there
  * (D475): fixed. */

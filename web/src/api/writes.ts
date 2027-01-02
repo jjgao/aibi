@@ -310,10 +310,16 @@ export interface Group {
  * proposal and the descriptor it is of, the descriptor and the field of an edit (D481; `null` where it is of all of them, D486, D487), and the draft a publish makes a release of, whose manifest is the release's (D479). */
 export type About = NodeAbout | FileAbout;
 
+/** A name that a re-import sent: the text, shown whole, and what its exact form does not tell of it (D483). */
+export interface Sent {
+  readonly shown: Whole;
+  readonly untold: readonly ("edges" | "blank" | "spelled")[];
+}
+
 /** A re-import names the release that it is to replace, by its label and its manifest, and the two names it sends (D475). */
 type FileAbout =
   | { readonly operation: "import_dataset" }
-  | { readonly operation: "reimport"; readonly replaced: { readonly label: ServerNumber; readonly release: ServerText }; readonly sent: { readonly original: ServerText; readonly name: ServerText } };
+  | { readonly operation: "reimport"; readonly replaced: { readonly label: ServerNumber; readonly release: ServerText }; readonly sent: { readonly original: Sent; readonly name: Sent } };
 
 /** A write that is of a node of an answer: every one but an import, a re-import included. */
 type NodeWrite = Exclude<WriteOperation, FileAbout["operation"]>;
@@ -1202,6 +1208,13 @@ export function prepareImport({ dataset, file, original, name }: Importing): Pre
 /** A value of the release, or that there is none. */
 const heldItem = (role: "held-label" | "held-name" | "table-name", value: ServerText | null): Item | null => (value === null ? { role, kind: "word", shown: "none" } : item(role, wholeText(value)));
 
+/** A name that a re-import sends, to show; `null` where it cannot be shown whole. */
+function sentAs(name: string): Sent | null {
+  const text = chosenText(name);
+  const shown = wholeText(text);
+  return shown === null ? null : Object.freeze({ shown, untold: untoldOf(text) });
+}
+
 /** The import of a file as the release after the one that `replaces` shows, with all that is sent and all of what it
  * replaces, or why it is not offered (D475). `original` is the file's name for the server, `null` for the one table's that
  * is there and the file's ending. */
@@ -1228,7 +1241,11 @@ export function prepareReimport(replaces: Replaces, file: File, original: string
   if (replaces.tables.length > CHANGES_MAX) {
     return notOffered("not-whole");
   }
-  const sent = Object.freeze({ original: chosenText(importing.original), name: chosenText(importing.name) });
+  const [asked, name] = [sentAs(importing.original), sentAs(importing.name)];
+  if (asked === null || name === null) {
+    return notOffered("not-whole");
+  }
+  const sent = Object.freeze({ original: asked, name });
   const groups = boundedGroups([
     { role: "where", items: [item("dataset", wholeText(replaces.dataset))] },
     {
@@ -1254,9 +1271,9 @@ export function prepareReimport(replaces: Replaces, file: File, original: string
         item("chosen", wholeText(chosenText(file.name))),
         { role: "size", kind: "size", shown: Object.freeze({ size: file.size }) },
         item("format", wholeText(chosenText(extension))),
-        item("file-name", wholeText(sent.original)),
+        item("file-name", sent.original.shown),
         { role: "effect", kind: "word", shown: names },
-        item("release-name", wholeText(sent.name)),
+        item("release-name", sent.name.shown),
       ],
     },
     { role: "consequence", items: [{ role: "effect", kind: "word", shown: "imports" }, { role: "effect", kind: "word", shown: "locks" }, item("recorded-as", by)] },
@@ -1516,15 +1533,12 @@ const refusedFor = (refusals: BoxedRefusals, codes: readonly (string | null)[]):
  * answer, so each says that nothing was published and that the same can be asked and answered at the command line. */
 const ASKS: readonly (string | null)[] = ["CURATION_MOVED", "PROTECTION_LOST"];
 
-/** Whether a write publishes a file, as `verdict.ts` has it, which the client alone may import. */
-const isImport = (operation: WriteOperation): boolean => operation === "import_dataset" || operation === "reimport";
-
-/** Whether an import of a dataset, its first or a later one, is one of which nothing is known. After a lock no fate names a dataset (R97), so any
- * may be of this one. */
+/** Whether an import of a dataset, its first or a later one, is one of which nothing is known: a fate of these alone has a
+ * phase. After a lock no fate names a dataset (R97), so any may be of this one. */
 function doubted(dataset: ServerText): boolean {
   return (
-    live.some((one) => isImport(one.operation) && doubtful(one.state.kind, phaseOf(one.state)) && one.state.kind !== "out" && idOf(one.dataset) === idOf(dataset)) ||
-    past.some((one) => isImport(one.operation) && doubtful(one.state, one.phase))
+    live.some((one) => phaseOf(one.state) === "importing" && one.state.kind === "unknown" && idOf(one.dataset) === idOf(dataset)) ||
+    past.some((one) => one.phase === "importing" && doubtful(one.state, one.phase))
   );
 }
 
@@ -1537,7 +1551,7 @@ function fateOf({ about: { operation }, dataset }: Writing, outcome: Ended, phas
     case "unsent":
       return null;
     case "refused": {
-      const own = isImport(operation) && refusedFor(outcome.refusals, ["DATASET_BUSY"]) && doubted(dataset);
+      const own = phase !== undefined && refusedFor(outcome.refusals, ["DATASET_BUSY"]) && doubted(dataset);
       // An import loses nothing but what withdrawn releases declared: this code of one says no more (D472).
       const withdrawn = operation === "import_dataset" && refusedFor(outcome.refusals, ["PROTECTION_LOST"]);
       const asks = operation === "reimport" && outcome.refusals.every((refusal) => ASKS.includes(kindOf(refusal.code, "RefusalCode")));

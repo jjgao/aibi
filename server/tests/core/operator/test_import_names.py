@@ -14,6 +14,7 @@ it, or taken with no stem or another ending; either name changed on its way into
 command printed that the blanking of standard error changes."""
 
 import json
+import re
 import shlex
 from collections.abc import Callable
 from pathlib import Path
@@ -142,6 +143,27 @@ def test_a_file_under_another_name_here_is_asked_what_the_page_was_asked(
         type_ = "--gives-up-settings=patients.postcode/fields/datatype"
         assert held["fields"]["identifier"] is True
         assert (held["fields"]["datatype"] == "category") or type_ in gives
+    assert route(study, "replaces")["name_held"]["value"] == "Study"
+
+
+def test_the_commands_that_a_page_names_for_a_new_release_replace_what_is_there(
+    study: Server, run_cli: Cli, tmp_path: Path
+) -> None:
+    """Where a dataset is there already, the page's import sends a person to ``aibi replaces`` and
+    ``aibi reimport --upload`` (``Ways.tsx``): the first shows the names, and under them a file
+    that is named otherwise here is the next release of the same tables, with all that was set."""
+    shown = run_cli("replaces", "d")
+    assert shown.code == 0, shown.err
+    assert "  found again as patients  " in shown.out
+    [keeps] = re.findall(r"keeps both as they are: (--name=\S+)", shown.out)
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST + b"d,1014,6\n")
+    was = holds(study)
+    done = run_cli("reimport", "--upload", "--original-name=patients.csv", keeps, "d", str(file))
+    assert done.code == 0, done.err
+    now = holds(study)
+    assert now.keys() == was.keys()
+    assert all(now[each]["fields"]["identifier"] is True for each in HIDDEN)
     assert route(study, "replaces")["name_held"]["value"] == "Study"
 
 

@@ -6,7 +6,7 @@
  * - **Sent.** Its two requests whole: the body has the upload, the two names and the release, and no member more.
  * - **Shown.** Every part of what it replaces and every member of what it sends.
  * - **Offered.** Each reason why not, from the reading and from the file; and the client's own hold of both.
- * - **Answers.** Every status 200 to 599 by twenty kinds of body, against a table of this file that reads nothing of
+ * - **Answers.** Every status 200 to 599 by twenty-two kinds of body, against a table of this file that reads nothing of
  *   `verdict.ts` or `writes.ts`: what it is told as, and with what of the server's.
  *
  * Mutants, each killed here: `expected` left out, or of another reading; a reading from before a write ended, or from before a
@@ -23,11 +23,11 @@ import { boxText, readText } from "../../src/api/box";
 import type { Importing } from "../../src/api/curator";
 import type { JsonOut } from "../../src/api/json";
 import { operator } from "../../src/api/operator";
-import { type ReadAnswer, readReplaces } from "../../src/api/reads";
-import { idOf } from "../../src/api/text";
-import { fates, type Prepared, prepareImport, prepareReimport, sendPrepared } from "../../src/api/writes";
+import { type ReadAnswer, readDataset, readReplaces } from "../../src/api/reads";
+import { idOf, shownWhole, type Whole } from "../../src/api/text";
+import { fates, type Prepared, prepareImport, prepareOpen, prepareReimport, sendPrepared } from "../../src/api/writes";
 import { all } from "./groups-support";
-import { CSRF, refusal, reply, settle, TOKEN } from "./operator-support";
+import { CSRF, refusal, reply, settle, STATE, TOKEN } from "./operator-support";
 
 const NAME = "Ada Example";
 const HEX = "0123456789abcdef".repeat(4);
@@ -110,6 +110,12 @@ async function replaced(dataset = "orchard"): Promise<ReadAnswer<"replaces">> {
   return outcome.value;
 }
 
+/** The text of a name that is shown whole. */
+function exact(whole: Whole): string | null {
+  const shown = shownWhole(whole);
+  return shown.kind === "text" ? readText(shown.text) : null;
+}
+
 const csv = (name = "patients (1).csv", text = "tree\n1\n"): File => new File([text], name);
 
 function ready(made: ReturnType<typeof prepareReimport | typeof prepareImport>): Prepared {
@@ -142,8 +148,16 @@ describe("what is sent, and shown before it", () => {
       ["release-name", "orchard 2027"],
     ]);
     const [fate] = fates.live();
-    expect(fate?.operation === "reimport" && [readText(fate.replaced.release), readText(fate.sent.original), readText(fate.sent.name), fate.state.kind, "published" in fate.state]).toEqual([RELEASE, given, "orchard 2027", "done", true]);
+    expect(fate?.operation === "reimport" && [readText(fate.replaced.release), exact(fate.sent.original.shown), exact(fate.sent.name.shown), fate.state.kind, "published" in fate.state]).toEqual([RELEASE, given, "orchard 2027", "done", true]);
     expect(fates.imports()).toBe(0);
+  });
+
+  it("its fate keeps what the form of each name does not tell", async () => {
+    await unlock();
+    read = () => replacesJson({ name: "the orchard " });
+    await sendPrepared(ready(prepareReimport(await replaced(), csv(), "a\\u200b.csv")));
+    const [fate] = fates.live();
+    expect(fate?.operation === "reimport" && [fate.sent.original.untold, fate.sent.name.untold]).toEqual([["spelled"], ["edges"]]);
   });
 
   it("all of the release that is replaced is shown: its settings, and of each table whether it is withheld", async () => {
@@ -178,11 +192,19 @@ describe("where it is not offered", () => {
     ["none that names one", { importers: [] }, "no-importer"],
     ["tables left out", { tables_truncated: 1 }, "not-whole"],
     ["more tables than one confirmation shows", { tables: Array.from({ length: 1_001 }, () => table()) }, "not-whole"],
+    ["eight tables, whose labels together are more than one confirmation shows", { tables: Array.from({ length: 8 }, () => table({ label: "x".repeat(9_000) })) }, "not-whole"],
+    ["a name of more tabs than are shown", { name: `a${"\t".repeat(1_001)}b` }, "not-whole"],
     ["no one name that keeps both", { name: null }, "no-name"],
   ])("of a release with %s, whatever name the file is given", async (_what, over, reason) => {
     await unlock();
     read = () => replacesJson(over);
     expect(why(prepareReimport(await replaced(), csv(), "a.csv"))).toBe(reason);
+  });
+
+  it("of a release with seven such tables it is", async () => {
+    await unlock();
+    read = () => replacesJson({ tables: Array.from({ length: 7 }, () => table({ label: "x".repeat(9_000) })) });
+    expect(why(prepareReimport(await replaced(), csv(), "a.csv"))).toBe("offered");
   });
 
   it.each([
@@ -259,6 +281,8 @@ describe("the client's own hold of it", () => {
     expect(await send({ name: null })).toEqual(["origin", []]);
     expect(await send({ replaces: null })).toEqual(["node", []]);
     expect(await send({ replaces: structuredClone(replaces) })).toEqual(["node", []]);
+    // The member is there, with nothing in it: a re-import that has lost its node, and no import.
+    expect(await send(Object.fromEntries([["replaces", undefined]]))).toEqual(["node", []]);
     expect((await send({})) as unknown[]).toEqual(["done", ["/operator/datasets/orchard/uploads?extension=csv"]]);
     const sent = operator.reimporting(await node(), csv(), null);
     const outcome = typeof sent === "string" ? null : await operator.upload(sent);
@@ -280,9 +304,11 @@ describe("what an answer makes of it", () => {
     [["CURATION_MOVED", "INVALID_VALUE"], "refused"],
     [["INVALID_VALUE", "PROTECTION_LOST"], "refused"],
     [["NO_CHANGE"], "unchanged"],
+    [["NO_CHANGE", "INVALID_VALUE"], "unchanged"],
     [["CONFLICT"], "gone"],
     [["UNKNOWN_RELEASE"], "gone"],
     [["UNKNOWN_DATASET"], "gone"],
+    [["RELEASE_WITHDRAWN"], "refused"],
     [["DATASET_BUSY"], "refused"],
     [["DATASET_EXISTS"], "refused"],
     [["PATH_NOT_CONFINED"], "refused"],
@@ -305,8 +331,8 @@ describe("what an answer makes of it", () => {
     return state?.kind === "refused" ? (state.asks === true ? "asks" : state.unchanged === true ? "unchanged" : state.gone ? "gone" : state.withdrawn === true ? "withdrawn" : "refused") : `${state?.kind ?? "none"}${state?.kind === "unknown" && state.said !== undefined ? " said" : ""}`;
   };
 
-  it("every status 200 to 599 by twenty kinds of body", async () => {
-    expect(BODIES).toHaveLength(20);
+  it("every status 200 to 599 by twenty-two kinds of body", async () => {
+    expect(BODIES).toHaveLength(22);
     const wrong: string[] = [];
     const counts: Record<string, number> = {};
     for (let status = 200; status <= 599; status += 1) {
@@ -341,7 +367,7 @@ describe("what an answer makes of it", () => {
     }
     expect(wrong.slice(0, 8)).toEqual([]);
     // 99 statuses by the lists of each word; the two that are refusals of any write, but the repeat's 409, and no place's 503.
-    expect(counts).toEqual({ done: 1, none: 20, asks: 99 * 3, unchanged: 99, gone: 99 * 3, refused: 99 * 8 - 1 + 1, "unknown said": 100 * 15 - 1, unknown: 400 * 20 - 3 * 19 - 1 - 20 - 99 * 15 + 1 - (100 * 15 - 1) - 1 });
+    expect(counts).toEqual({ done: 1, none: 22, asks: 99 * 3, unchanged: 99 * 2, gone: 99 * 3, refused: 99 * 9 - 1 + 1, "unknown said": 100 * 17 - 1, unknown: 400 * 22 - 3 * 21 - 1 - 22 - 99 * 17 + 1 - (100 * 17 - 1) - 1 });
   }, 600_000);
 
   it.each(REFUSED)("%s, told after a lock as %s: one that came while it was out, and one that the lock came after", async (given, want) => {
@@ -412,5 +438,21 @@ describe("what an answer makes of it", () => {
         }
       }
     }
+  });
+
+  it("busy: of another write it is not said, whatever became of a re-import", async () => {
+    await unlock();
+    onImport = lose;
+    await sendPrepared(await again());
+    read = () => JSON.stringify({ ...(JSON.parse(STATE) as Json), dataset: "orchard", session: null });
+    const id = idOf(boxText("orchard"));
+    const state = id === null ? null : await readDataset(id);
+    const open = state?.kind === "ok" ? prepareOpen(state.value) : null;
+    if (open === null || "kind" in open) {
+      throw new Error("not offered");
+    }
+    onImport = () => reply(409, codes("DATASET_BUSY"));
+    await sendPrepared(open);
+    expect(fates.live().map((fate) => [fate.operation, fate.state.kind, fate.state.kind === "refused" && fate.state.own])).toEqual([["reimport", "unknown", false], ["open", "refused", undefined]]);
   });
 });

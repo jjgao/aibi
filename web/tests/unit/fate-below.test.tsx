@@ -18,7 +18,7 @@ import type { About, Fate, FateState } from "../../src/api/writes";
 import { ASKS, EARLY, Fates, TITLES, TOLD, UNCHANGED, WITHDRAWN, WORDS } from "../../src/operator/Fate";
 import { ASKS as LOCKED_ASKS, TOLD as LOCKED, UNCHANGED as LOCKED_UNCHANGED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
 import { CLI_LATEST, LATEST } from "../../src/operator/Ways";
-import { bare, boxed, OPEN, proposal, queueJson, said, STATE } from "./operator-support";
+import { bare, boxed, OPEN, proposal, queueJson, said, sentName, STATE } from "./operator-support";
 import { render } from "./render";
 
 const LIVE = vi.hoisted((): { fates: readonly unknown[] } => ({ fates: [] }));
@@ -37,7 +37,7 @@ const MANIFEST = `sha256:${"c".repeat(64)}`;
 /** One write of every operation. */
 const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   import_dataset: { operation: "import_dataset" },
-  reimport: { operation: "reimport", replaced: { label: session.session, release: boxText(MANIFEST) }, sent: { original: boxText("trees.csv"), name: boxText("The trees") } },
+  reimport: { operation: "reimport", replaced: { label: session.session, release: boxText(MANIFEST) }, sent: { original: sentName("trees.csv"), name: sentName("The trees") } },
   open: { operation: "open" },
   accept: { operation: "accept", proposal: asked.id, descriptor: asked.descriptor, session: session.session },
   reject: { operation: "reject", proposal: asked.id, descriptor: asked.descriptor },

@@ -225,10 +225,12 @@ NOTICED: dict[str, list[str]] = json.loads(
 )
 NAMED_ALONE = {
     "aibi import --after-withdrawal": ("import", {"after_withdrawal": True}),
-    "aibi reimport": ("reimport", {}),
+    "aibi reimport --upload": ("reimport", {"upload": True}),
+    "aibi replaces": ("replaces", {}),
 }
 """The commands that a notice names for what they do, and not to be run as they stand there: what
-the parser makes of each once it has a dataset and a file."""
+the parser makes of each once it has a dataset, and a file where it takes one. What the last two
+lead to is run in ``test_import_names.py``."""
 TO_ANSWER = (
     "aibi reimport --upload --original-name=<file name> --name=<dataset's name>"
     " --expected=<manifest> -- <dataset> <file>"
@@ -241,7 +243,7 @@ def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
     lines = [line for line in NOTICED if line.startswith("aibi show ")]
     assert {*lines, *NAMED_ALONE, TO_ANSWER} == NOTICED.keys()
     for line, (command, given) in NAMED_ALONE.items():
-        read = as_read(f"{line} d sites.csv")
+        read = as_read(f"{line} d" if command == "replaces" else f"{line} d sites.csv")
         assert (read.command, read.dataset) == (command, "d")
         assert {name: getattr(read, name) for name in given} == given
     for line in lines:
@@ -252,7 +254,10 @@ def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
         )  # fmt: skip
 
 
-@pytest.mark.parametrize("value", ["trees.csv", "Ada's $(trees) `x`.csv", "--json", "a b=c.csv"])
+@pytest.mark.parametrize(
+    "value",
+    ["trees.csv", "Ada's $(trees) `x`.csv", "--json", "a b=c.csv", " a\u00a0b\u202e\\u200b.csv"],
+)
 def test_the_command_that_a_re_import_is_answered_with_gives_back_each_value(value: str) -> None:
     """Whatever a name holds, once it is quoted for a shell: as it was, and where it was put."""
     manifest = f"sha256:{'a' * 64}"

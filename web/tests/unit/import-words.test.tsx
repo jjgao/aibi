@@ -61,7 +61,7 @@ const MUST = {
   changed: {
     unknown: [
       "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent.",
-      "What reached the server stays there, and it can be a mixture of the file before and after the change.",
+      "What reached the server can stay there, and it can be a mixture of the file before and after the change.",
       "To try again, choose the file again.",
     ],
   },
@@ -78,16 +78,18 @@ const MUST = {
       `It locks ${ACTIVITY}`,
     ],
     done: ["The file was imported, and its release is published: readers see it now.", "Read the dataset again to see it."],
-    refused: ["The server refused this import, so nothing was imported.", "A file that reached the server stays there.", "To try again, choose the file again."],
+    refused: ["The server refused this import, so nothing was imported.", "A file that reached the server can stay there.", "To try again, choose the file again."],
     gone: [
       "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours.",
       "Read the dataset before you go on.",
       // The way that there is: an operator who meant a new release has it nowhere on these screens (D474).
-      "This page imports no new release of a dataset; the command line does (aibi reimport).",
+      "This page imports no new release of a dataset; the command line does.",
+      // Under the names that are there: a file is often called otherwise on a disk.
+      "There, aibi replaces shows the names that its tables and the dataset have, and aibi reimport --upload sends a file under these (--original-name, --name).",
     ],
     "not-made": [
       "Nothing was imported: the server refused this page's request before it did anything.",
-      "A file that reached the server stays there.",
+      "A file that reached the server can stay there.",
       "To try again, choose the file again.",
     ],
     unknown: [
@@ -102,7 +104,7 @@ const MUST = {
   // D472's: the id is taken by a dataset that readers see nothing of, so the list is what to read, and there is one more way.
   withdrawn: [
     "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn.",
-    "A file that reached the server stays there.",
+    "A file that reached the server can stay there.",
     "Read the list of datasets again before you go on.",
     "To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).",
   ],
@@ -127,9 +129,9 @@ const MUST = {
       "That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
     ],
     done: ["An import sent before this page locked was made: its release is published, and readers see it."],
-    refused: ["The server refused an import sent before this page locked, so nothing was imported.", "A file that reached the server stays there."],
+    refused: ["The server refused an import sent before this page locked, so nothing was imported.", "A file that reached the server can stay there."],
     gone: ["The server refused an import sent before this page locked, so nothing was imported: a release of the dataset was published already."],
-    "not-made": ["Nothing was imported: this page's request was refused before the server did anything.", "A file that reached the server stays there."],
+    "not-made": ["Nothing was imported: this page's request was refused before the server did anything.", "A file that reached the server can stay there."],
     unsent: ["An import was not sent: this page locked first.", "Nothing was imported."],
   },
   lockedEarly: {
@@ -143,7 +145,7 @@ const MUST = {
     changed: [
       "The file of an import sent before this page locked changed while it was being sent, or could not be read any more, so its import was not sent.",
       "Nothing was imported.",
-      "What reached the server stays there.",
+      "What reached the server can stay there.",
       "To import the file, choose it again after unlocking.",
     ],
   },

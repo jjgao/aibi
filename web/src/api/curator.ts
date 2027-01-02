@@ -1495,8 +1495,8 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     },
     async upload(importing) {
       // A member that is there makes it a re-import, whatever it holds: none is sent as an import for want of its node.
-      const { replaces }: Importing & Partial<Pick<Reimporting, "replaces">> = importing;
-      const sent = replaces === undefined ? null : replacing(replaces);
+      const { replaces = null }: Importing & Partial<Pick<Reimporting, "replaces">> = importing;
+      const sent = Object.hasOwn(importing, "replaces") ? replacing(replaces) : null;
       if (typeof sent === "string") {
         return { kind: "unsent", why: sent === "no-name" ? "member" : sent };
       }
@@ -1537,7 +1537,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       const commit = (verdict: Verdict, body: JsonOut): void => {
         const given = verdict.kind === "done" ? uploadAt(body, era) : "node";
         if (typeof given !== "string") {
-          uploads.set(given.node, { original, name, replaces: replaces ?? null });
+          uploads.set(given.node, { original, name, replaces: sent === null ? null : replaces });
           kept.node = given.node;
         }
       };
