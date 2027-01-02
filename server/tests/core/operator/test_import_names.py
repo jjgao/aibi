@@ -350,10 +350,11 @@ def test_a_name_of_a_file_that_the_server_would_not_read_so_is_refused_here(
     file here, by which it reads. Nothing is sent."""
     file = tmp_path / ON_DISK
     file.write_bytes(FIRST)
-    other = ("patients", "patients.txt", "patients.tsv", "patients.csv.1", "patients.csv.download")
+    other = ("patients.txt", "patients.tsv", "patients.csv.1", "patients.csv.download")
     for names, says in (
-        (("", "/", "."), "which has a stem before its ending"),
-        (("..", ".csv", "a/", *other), "has another ending than the file here"),
+        (("", "/", ".", ".csv", ".CSV"), "which has a stem before its ending"),
+        (("patients", "..", "a/"), "has no ending: give it with the ending of the file"),
+        (other, "has another ending than the file here"),
     ):
         for name in names:
             sent: list[tuple[str, Any]] = []
@@ -374,7 +375,10 @@ def test_a_name_of_a_file_that_the_server_would_not_read_so_is_refused_here(
     assert "that --upload sends" in ran.err
     upper = tmp_path / "X.CSV"
     upper.write_bytes(FIRST)
-    for disk, name in ((file, "patients.CSV"), (upper, "patients.csv")):
+    # Where the file here has no ending, a name without one is the server's to refuse.
+    bare = tmp_path / "patients"
+    bare.write_bytes(FIRST)
+    for disk, name in ((file, "patients.CSV"), (upper, "patients.csv"), (bare, "patients")):
         sent = []
         ran = run_cli(
             command,
@@ -385,3 +389,52 @@ def test_a_name_of_a_file_that_the_server_would_not_read_so_is_refused_here(
             client=recording(sent),
         )
         assert (ran.code, len(sent)) == (1, 2), name
+
+
+def test_an_id_given_in_full_is_not_shown_and_is_left_out(
+    server: Server, run_cli: Cli, tmp_path: Path
+) -> None:
+    """Through the whole command: what the person gave is on standard error only as blanked."""
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST)
+    names = ["--upload", f"--original-name={LONG_FILE}.csv", "--name=Study"]
+    assert run_cli("import", "d", str(file), *names).code == 0
+    edit = {"op": "set", "pointer": "/fields/identifier", "value": True}
+    server.curate("d", {**edit, "descriptor": f"{LONG_FILE}.postcode"})
+    file.write_bytes(NEXT["gone"][0])
+    ran = ["reimport", "d", str(file), *names]
+    first = run_cli(*ran).err.splitlines()
+    [said] = [line for line in first if line.startswith("    the same command")]
+    of = [each for each in shlex.split(said.partition(", with ")[2]) if each.startswith("--re")]
+    of += [each for each in shlex.split(said) if each.startswith("--expected=")]
+    assert len(of) == 2
+    extra = f"--gives-up-settings={LONG_FILE}.age"
+    asked = run_cli(*ran, *of, extra)
+    assert asked.code == 1
+    assert "ses_and" not in asked.err
+    [said] = [line for line in asked.err.splitlines() if line.startswith("    the same command")]
+    assert (
+        f"without --gives-up-settings={LONG_FILE}.age".replace(LONG_FILE, "diagno<secret>_v2")
+        in said
+    )
+
+
+@pytest.mark.parametrize("gone", [True, False], ids=["gone", "found again"])
+def test_the_line_of_a_file_s_name_is_said_of_a_table_that_is_gone(
+    server: Server, run_cli: Cli, tmp_path: Path, gone: bool
+) -> None:
+    """Also where the id of the one that is gone is blanked, and not of a question about a field of
+    a table that is found under its name."""
+    table = LONG_FILE if gone else "patients"
+    file = tmp_path / f"{table}.csv"
+    file.write_bytes(FIRST)
+    assert run_cli("import", "d", str(file), "--upload").code == 0
+    edit = {"op": "set", "descriptor": table, "pointer": "/fields/primary_key"}
+    server.curate("d", {**edit, "value": ["age"]})
+    if gone:
+        file = tmp_path / f"{table} (1).csv"
+    file.write_bytes(b"id,postcode,age\na,1011,3\na,1012,3\n")
+    asked = run_cli("reimport", "d", str(file), "--upload")
+    assert asked.code == 1, asked.err
+    assert ("all, expected" if gone else "keeps, /fields/primary_key") in asked.err
+    assert ("The file's name names its table." in asked.err) == gone

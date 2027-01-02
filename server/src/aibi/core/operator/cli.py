@@ -60,8 +60,8 @@ so the server process stays the only writer of the store.
   shell and zsh. Where one of the three is not printed as it is, or holds a secret, no command line
   is printed: the same function says in words which command it is and what of this one it takes.
   The token and a handle are never in one.
-  What is written to standard error is blanked, so a command that answers a re-import, there, is
-  printed only where blanking leaves it as it is, and else is said in words (D491).
+  The refusals and what answers them are blanked, so a command that answers a re-import is printed
+  only where blanking leaves it as it is, and else is said in words (D491).
 - **Sessions** (D267): ``$XDG_STATE_HOME/aibi/sessions.json`` (``~/.local/state`` by default),
   mode 0600 in a 0700 directory, written atomically, keeps each (server, dataset)'s handle and the
   last draft this CLI saw (``SessionState``). A change sends that draft as ``expected``, never one
@@ -92,7 +92,7 @@ import shlex
 import ssl
 import sys
 import tempfile
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
@@ -827,9 +827,12 @@ class _Run:
             if not self.args.upload:
                 raise Usage("--original-name is the name of a file that --upload sends")
             # The server reads both as a POSIX path does, and the ending of the file that is sent.
-            if not PurePosixPath(original).stem:
+            read, ending = PurePosixPath(original), Path(source).suffix.lower()
+            if not read.stem or read.name.lower() == ending:
                 raise Usage("--original-name is a file's name, which has a stem before its ending")
-            if PurePosixPath(original).suffix.lower() != Path(source).suffix.lower():
+            if ending and not read.suffix:
+                raise Usage("--original-name has no ending: give it with the ending of the file")
+            if read.suffix.lower() != ending:
                 raise Usage(
                     "--original-name has another ending than the file here, and the server reads "
                     "a file by the ending it has here: give the file that ending here first"
@@ -1651,11 +1654,11 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         """The command with these, or, where that can't be printed, what to change of it."""
         line = f"    {_command('reimport', *words, *flags, *added, *of)}"
         if all(escaped(word) == word for word in (*words, *flags, *of)) and not (
-            _blanked(line, *flags, *added)
+            _blanked(line, *added)
         ):
             return line
-        more = [each for each in added if each not in had]
-        less = [each for each in had if each not in {*words, *flags, *added}]
+        more = [each for each in added if not _listed(each, had)]
+        less = [each for each in had if not _listed(each, (*words, *flags, *added))]
         ways = [f"with {' '.join(more)}"] if more else []
         ways += [f"without {escaped(' '.join(less))}"] if less else []
         said = f"    the same command{', ' * bool(ways)}{', and '.join(ways)}"
@@ -1674,8 +1677,10 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         return [
             each
             for each, place in ids.items()
-            if each not in tried
-            and not any(f"{path}/".startswith(f"/{member}/{place}/") for path in unasked)
+            if not _listed(each, tried)
+            and not any(
+                blank(f"{path}/").startswith(blank(f"/{member}/{place}/")) for path in unasked
+            )
         ]
 
     words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables")]
@@ -1698,12 +1703,12 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         f"{_flag(name)}={each}"
         for name, some in (("keeps", keeps), ("gives_up_settings", gives))
         for each in some
-        if each.partition("/")[0] not in renewed
+        if not _listed(each.partition("/")[0], renewed)
     ]
 
     def among(some: Sequence[str], names: Sequence[str]) -> list[str]:
         """Those of ``names`` that are in ``some``, by themselves or by the id alone."""
-        return [at for at in names if {at, at.partition("/")[0]} & {*some}]
+        return [at for at in names if _listed(at, some) or _listed(at.partition("/")[0], some)]
 
     held, ended = among(keeps, can), among(gives, can)
     same = [at for at, each in asks.items() if "same" in each]
@@ -1750,7 +1755,11 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         and args.original_name is None
         and args.pack is None
         and Path(args.source).suffix.lower() in _NAMES_ITS_TABLE
-        and any(is_identifier(at) and at != "dataset" for at in asks)
+        # A table is gone, or goes to another: its id, which may be blanked, has no "." or ":".
+        and any(
+            ALL in each.get("gives_up.settings", ()) and not {".", ":"} & {*at}
+            for at, each in asks.items()
+        )
     )
     return [
         *([_RENAMED] if renamed else []),
@@ -1790,6 +1799,12 @@ def _preview_of_an_accept(dataset: str) -> str:
     """The command that a usage error names, which is blanked as every one is."""
     found = _named_command("session", "preview", dataset)
     return "the session preview command" if blank(found) != found else found
+
+
+def _listed(one: str, others: Iterable[str]) -> bool:
+    """Whether ``one`` is among ``others``, each as blanking leaves it: the server blanks an id
+    that holds a secret's shape, and the person may give it in full."""
+    return blank(one) in {blank(other) for other in others}
 
 
 def _place(setting: str) -> str:
