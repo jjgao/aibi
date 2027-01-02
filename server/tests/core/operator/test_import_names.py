@@ -10,16 +10,20 @@ either, and every command that is printed then is run here as it is printed.
 
 Mutants: either option left out of the printed commands, or sent as the other; the file's own name
 sent over the one that was given; ``--original-name`` taken without ``--upload``, or refused with
-it."""
+it, or taken with no stem or another ending; either name changed on its way into the request; a
+command printed that the blanking of standard error changes."""
 
+import json
 import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from tests.core.importers.asking import answers
-from tests.core.operator.harness import Cli, Server
+from tests.core.operator.harness import BASE_URL, Cli, Server
+from tests.core.operator.test_answering import ODD
 
 Json = dict[str, Any]
 MakeServer = Callable[..., Server]
@@ -150,6 +154,14 @@ def test_without_the_names_it_is_another_table_and_another_dataset_s_name(
     asked = run_cli("reimport", "d", str(file), "--upload")
     assert asked.code == 1
     assert "--gives-up-settings=patients" in commands(asked.err)[-1]
+    lines = asked.err.splitlines()
+    [at] = [number for number, line in enumerate(lines) if "--original-name" in line]
+    assert lines[at].startswith("The file's name names its table.")
+    assert at < next(number for number, line in enumerate(lines) if "aibi " in line)
+    asked = run_cli("reimport", "d", str(file), "--upload", "--original-name", "other.csv")
+    assert asked.code == 1
+    assert "/descriptors/patients:" in asked.err
+    assert "The file's name names its table." not in asked.err
 
 
 @pytest.mark.parametrize("command", ["import", "reimport"])
@@ -206,3 +218,170 @@ def test_a_source_that_is_not_uploaded_takes_no_file_s_name(
     assert refused.code == 2
     assert "--original-name is the name of a file that --upload sends" in refused.err
     assert [each.label for each in server.store.labels("d")] == had
+
+
+LONG_NAME = "My courses_" + "a" * 44
+LONG_FILE = "diagnoses_and_procedures_by_admission_2019_2024_final_v2"
+"""An ordinary name that holds a handle's shape inside it (``diagnoses_…``, D265)."""
+
+
+@pytest.mark.parametrize(
+    ("table", "name", "disk", "operator"),
+    [
+        ("patients", LONG_NAME, ON_DISK, None),
+        ("patients", "Study", f"{LONG_FILE} (all).csv", None),
+        ("patients", "Study", ON_DISK, LONG_NAME),
+        (LONG_FILE, "Study", ON_DISK, None),
+    ],
+    ids=["the name", "the file here", "the operator", "the table's id"],
+)
+def test_no_command_is_printed_that_the_blanking_changes(
+    server: Server,
+    run_cli: Cli,
+    tmp_path: Path,
+    table: str,
+    name: str,
+    disk: str,
+    operator: str | None,
+) -> None:
+    """What is on standard error is blanked, and a command with ``<secret>`` in it would send
+    another value, or be read by a shell as a redirection. What is said in its place is followed
+    here: added to the command that was run."""
+    file = tmp_path / disk
+    file.write_bytes(FIRST)
+    names = ["--upload", f"--original-name={table}.csv", f"--name={name}"]
+    asker = [] if operator is None else [f"--operator={operator}"]
+    assert run_cli("import", "d", str(file), *names).code == 0
+    server.curate(
+        "d",
+        {
+            "op": "set",
+            "descriptor": f"{table}.postcode",
+            "pointer": "/fields/identifier",
+            "value": True,
+        },
+    )
+    file.write_bytes(NEXT["gone"][0])
+    ran = [*asker, "reimport", "d", str(file), *names]
+    asked = run_cli(*ran)
+    assert asked.code == 1
+    assert "    aibi " not in asked.err
+    said = [line for line in asked.err.splitlines() if line.startswith("    the same command")]
+    assert said
+    if table == LONG_FILE:  # The server blanked the id, so it is to be given whole by hand.
+        assert all(line.endswith("give that in full)") for line in said)
+        assert "<secret>" in said[-1]
+        return
+    assert "<secret>" not in "".join(said)
+    added = shlex.split(said[-1].partition(", with ")[2])
+    done = run_cli(*ran, *added)
+    assert done.code == 0, done.err
+    found = route(server, "replaces")
+    assert found["name_held"]["value"] == name
+    assert [each["id"] for each in found["tables"]] == [table]
+
+
+def test_a_usage_error_that_names_a_command_names_none_that_is_blanked(run_cli: Cli) -> None:
+    accept = json.dumps({"edits": [{"op": "accept", "proposal": 1}]})
+    for dataset in ("d", "courses_" + "a" * 44):
+        ran = run_cli("session", "change", dataset, "-", "--preview", stdin=accept)
+        assert ran.code == 2
+        assert "<secret>" not in ran.err
+        named = "session preview d`" if dataset == "d" else "the session preview command, given"
+        assert named in ran.err
+
+
+def recording(sent: list[tuple[str, Any]]) -> httpx.Client:
+    """A client that keeps what is sent, takes an upload and refuses an import."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/uploads"):
+            sent.append(("upload", None))
+            return httpx.Response(200, json={"dataset": "d", "upload": UPLOAD, "bytes": 1})
+        sent.append((request.url.path.rsplit("/", 1)[1], json.loads(request.content)))
+        return httpx.Response(
+            400,
+            json={"refusals": [{"code": "INVALID_VALUE", "path": "/x", "message": []}]},
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(answer), base_url=BASE_URL)
+
+
+UPLOAD = "f" * 64 + ".csv"
+NAMES = (*ODD, " led", "trailed ", " both ")
+FILE_NAMES = (*(f"{each}.csv" for each in NAMES if each), "a/patients.csv", "a.b.CsV")
+
+
+@pytest.mark.parametrize("command", ["import", "reimport"])
+@pytest.mark.parametrize("how", ["--upload", "--connection", None], ids=str)
+def test_the_names_are_sent_as_they_are_given(
+    run_cli: Cli, tmp_path: Path, command: str, how: str | None
+) -> None:
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST)
+    source = str(file) if how == "--upload" else "patients.csv"
+    said = {"--upload": {"upload": UPLOAD}, "--connection": {"connection": source}}
+    of = said.get(how or "", {"path": source})
+
+    def body(*given: str) -> dict[str, Any]:
+        sent: list[tuple[str, Any]] = []
+        flags = () if how is None else (how,)
+        ran = run_cli(command, "d", source, *flags, *given, client=recording(sent))
+        assert ran.code == 1, ran.err
+        [*uploads, (route_, body_)] = sent
+        assert (len(uploads), route_) == (how == "--upload", command)
+        assert body_.pop("source") == of
+        return {key: value for key, value in body_.items() if value is not None}
+
+    own = {"original_name": ON_DISK} if how == "--upload" else {}
+    assert body() == own
+    for value in NAMES:
+        assert body(f"--name={value}") == {**own, "name": value}, value
+    if how == "--upload":
+        for value in FILE_NAMES:
+            assert body(f"--original-name={value}") == {"original_name": value}, value
+
+
+@pytest.mark.parametrize("command", ["import", "reimport"])
+def test_a_name_of_a_file_that_the_server_would_not_read_so_is_refused_here(
+    run_cli: Cli, tmp_path: Path, command: str
+) -> None:
+    """Empty or with no stem, which the server takes as not given; or with another ending than the
+    file here, by which it reads. Nothing is sent."""
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST)
+    other = ("patients", "patients.txt", "patients.tsv", "patients.csv.1", "patients.csv.download")
+    for names, says in (
+        (("", "/", "."), "which has a stem before its ending"),
+        (("..", ".csv", "a/", *other), "has another ending than the file here"),
+    ):
+        for name in names:
+            sent: list[tuple[str, Any]] = []
+            ran = run_cli(
+                command,
+                "d",
+                str(file),
+                "--upload",
+                f"--original-name={name}",
+                client=recording(sent),
+            )
+            assert (ran.code, sent) == (2, []), name
+            assert says in ran.err, name
+    # Without --upload an empty one is given too.
+    sent = []
+    ran = run_cli(command, "d", str(file), "--original-name=", client=recording(sent))
+    assert (ran.code, sent) == (2, [])
+    assert "that --upload sends" in ran.err
+    upper = tmp_path / "X.CSV"
+    upper.write_bytes(FIRST)
+    for disk, name in ((file, "patients.CSV"), (upper, "patients.csv")):
+        sent = []
+        ran = run_cli(
+            command,
+            "d",
+            str(disk),
+            "--upload",
+            f"--original-name={name}",
+            client=recording(sent),
+        )
+        assert (ran.code, len(sent)) == (1, 2), name

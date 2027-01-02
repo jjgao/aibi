@@ -27,6 +27,8 @@ RELEASE, READ = "sha256:" + "0" * 64, "sha256:" + "1" * 64
 ODD = ("plain", "-dash", "--json", "--", "-", "a b", "a=b", "=", "it's; $(x) \\", "")
 UNSAFE = ("a\u202eb", "a\x9bb", "a\nb")
 """What a terminal would not show as it is."""
+LONG = "courses_" + "a" * 44
+"""A longer word that holds a handle's shape: a name or an id (D265), which blanking changes."""
 OF_SOURCE = (text("expected"), data(RELEASE), text("read"), data(READ))
 """What each question ends with: the release and the source that it is of (D488)."""
 PARSER = cli._parser()  # pyright: ignore[reportPrivateUsage]
@@ -351,7 +353,7 @@ def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
     assert {each: found[each] for each in IDS} == {**ids, "same": [*ids["same"], "t"]}
 
 
-@pytest.mark.parametrize("value", UNSAFE)
+@pytest.mark.parametrize("value", [*UNSAFE, LONG])
 @pytest.mark.parametrize("where", WORDS)
 def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: str) -> None:
     """But what to add to the one that was run, and what to leave out."""
@@ -434,6 +436,55 @@ def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
     [line] = cli._answering(args, [LEFT])[1:]  # pyright: ignore[reportPrivateUsage]
     assert line.startswith("    the same command, with ")
     assert value not in line
+
+
+IN_FULL = " (<secret> stands for what is not printed here: give that in full)"
+
+
+@pytest.mark.parametrize("value", [LONG, "t<secret>"])
+def test_an_id_that_is_not_printed_as_it_is_is_to_be_given_in_full(value: str) -> None:
+    """One that blanking would change here, and one that the server blanked in its refusal: no
+    command has it, and what is to be added by hand says that it is not whole."""
+    asked = _asked(RefusalCode.CURATION_MOVED, f"/descriptors/{value}", "same")
+    [_, line] = cli._answering(_args({"read": READ}, "x"), [asked])  # pyright: ignore[reportPrivateUsage]
+    assert line == f"    the same command, with --expected={RELEASE} --same={value}{IN_FULL}"
+    had = {"same": [value], "gives_up_disclosure": True, "read": READ}
+    refused = _asked(RefusalCode.INVALID_VALUE, "/same/0")
+    [_, line] = cli._answering(_args(had, "a\nb"), [SAME, refused])  # pyright: ignore[reportPrivateUsage]
+    assert line.endswith(f", and without --same={value}{IN_FULL}")
+    others = _others(f"{value}/fields/a", "t/fields/a")
+    lines = cli._answering(_args({}, "x"), [others, REFUSED])  # pyright: ignore[reportPrivateUsage]
+    [blanked, whole] = [each for each in lines if "--gives-up-settings=" in each]
+    assert value in blanked
+    assert blanked.endswith(IN_FULL)
+    assert whole == "    --gives-up-settings=t/fields/a"
+
+
+RENAMED = (
+    "The file's name names its table. If it had another name when it was imported last, "
+    "--original-name can give that one."
+)
+
+
+def test_where_a_file_s_name_may_be_why_a_table_is_gone_it_is_said_first() -> None:
+    """Of an upload under its name here, whose name names its table, asked about a whole table."""
+    upload = {"upload": True, "read": READ}
+    for source in ("x.csv", "x.TSV", "x.txt", "x.parquet"):
+        assert cli._answering(_args(upload, source), [SAME])[0] == RENAMED  # pyright: ignore[reportPrivateUsage]
+    others: list[tuple[dict[str, Any], str, Refusal]] = [
+        *(({**upload}, source, SAME) for source in ("x.xlsx", "x.xlsm", "x.ods", "x.zip", "x")),
+        ({**upload, "original_name": "t.csv"}, "x.csv", SAME),
+        ({**upload, "pack": "p"}, "x.csv", SAME),
+        ({"read": READ}, "x.csv", SAME),
+        ({"connection": True, "read": READ}, "x.csv", SAME),
+        *(
+            (upload, "x.csv", _asked(RefusalCode.CURATION_MOVED, f"/descriptors/{at}", "same"))
+            for at in ("t.c", "rel:t.d", "cov:t", "ep:t", "dataset")
+        ),
+        (upload, "x.csv", _others("t.d")),
+    ]
+    for given, source, refusal in others:
+        assert RENAMED not in cli._answering(_args(given, source), [refusal]), (given, source)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_the_help_says_what_is_not_asked_about() -> None:
