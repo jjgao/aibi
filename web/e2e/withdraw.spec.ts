@@ -43,7 +43,7 @@ test.use({
   },
 });
 
-const routes = (dataset: string): string[] => ["", "/withdrawal", "/withdraw"].map((end) => `/operator/datasets/${dataset}${end}`);
+const routes = (dataset: string): string[] => ["", "/withdraw"].map((end) => `/operator/datasets/${dataset}${end}`);
 const button = (page: Page, name: string): Locator => page.getByRole("button", { name, exact: true });
 const ask = (page: Page, label: number): Locator => button(page, `Withdraw release @${String(label)}…`);
 const place = (page: Page): Locator => page.locator('section[aria-label="what a withdrawal would change"]');

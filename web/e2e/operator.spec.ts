@@ -196,7 +196,8 @@ test.describe("the operator client, driven by the harness", () => {
     const state = (await (await api(request, "GET", `${origin}/operator/datasets/withdrawn`, { headers })).json()) as { labels: { manifest: string; status: string }[] };
     const manifest = state.labels[0]?.manifest ?? "";
     const recorded = record(context);
-    expectOperator(watcher, origin, [], ["/operator/datasets/withdrawn/withdrawal", "/operator/datasets/withdrawn/withdraw"]);
+    expectOperator(watcher, origin, [], ["/operator/datasets/withdrawn/withdraw"]);
+    listings(watcher, context);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
@@ -363,7 +364,8 @@ test.describe("the operator client, driven by the harness", () => {
     const withdraw = "/operator/datasets/library/withdraw";
     const state = `sha256:${"0".repeat(64)}`;
     const refusal = (code: string) => ({ status: 403, contentType: "application/json", body: JSON.stringify({ refusals: [{ code, path: null, message: [{ text: "CSRF_REQUIRED" }], alternatives: [] }] }) });
-    expectOperator(watcher, origin, [[withdraw, 403], [withdraw, 409]], ["/operator/datasets/library/withdrawal"]);
+    expectOperator(watcher, origin, [[withdraw, 403], [withdraw, 409]], []);
+    listings(watcher, context);
     await page.goto(`${origin}/curate`);
     await unlock(page, token);
     await expect(status(page)).toHaveText(UNLOCKED);
