@@ -9,6 +9,7 @@ import { type ReactElement, useState, useSyncExternalStore } from "react";
 import { fates, type PastFate, type Phase } from "../api/writes";
 import { keyOf } from "../layout/key";
 import { Line } from "./Focus";
+import { AFTER_WITHDRAWAL } from "./Ways";
 
 /** The states of an import or a re-import alone, each with words of its own. */
 type Apart = "withdrawn" | "asks" | "unchanged";
@@ -18,13 +19,19 @@ type Apart = "withdrawn" | "asks" | "unchanged";
 export const COMPARE =
   "If it is the same, this may still be running, or have been refused, or never have arrived; or it was published and has been withdrawn since, which the dataset's list of releases shows. Look there before you send the file again: what was withdrawn would be published again. The server refuses it while one runs, and where nothing would change. If it is a later one, this one may have been published, or another operator's. If it is an earlier one, or there is none, that release was withdrawn since, and this one may have been published before that and withdrawn too.";
 
+/** What the list of datasets tells of an import of which nothing is known, before a lock and after one (D473): over the same
+ * orders. Fixed. */
+export const SETTLE =
+  "It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets before you import again, and do not import the file under another id until this is settled. A new release there may also be another operator's. If the dataset is there and every release of it was withdrawn, this import may have published one of them: do not import the file again, under any id, before you know why.";
+
+/** What is said where every release of a dataset was withdrawn: one may be of the file at hand (D473). Fixed. */
+export const ONE_OF_THEM = "An earlier import of this file may have published one of them: before you import it again, under any id, find out why it was withdrawn.";
+
 /** What is said of a write once the page has locked, by its operation and its state: fixed. */
 export const TOLD = {
   import_dataset: {
-    interrupted:
-      "An import was out when the page locked. It may still be running, and its release may appear later. Read the datasets before importing again; a new release there may also be another operator's. That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
-    unknown:
-      "Nothing is known of an import sent before this page locked. It may still be running, and its release may appear later. Read the datasets before importing again; a new release there may also be another operator's. That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
+    interrupted: `An import was out when the page locked. ${SETTLE}`,
+    unknown: `Nothing is known of an import sent before this page locked. ${SETTLE}`,
     done: "An import sent before this page locked was made: its release is published, and readers see it.",
     refused: "The server refused an import sent before this page locked, so nothing was imported. A file that reached the server can stay there.",
     gone: "The server refused an import sent before this page locked, so nothing was imported: a release of the dataset was published already.",
@@ -140,7 +147,7 @@ export const TOLD = {
 
 /** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
 export const WITHDRAWN =
-  "The server refused an import sent before this page locked, so nothing was imported: there is a dataset with that id, and every release of it was withdrawn. To import the file, give another id, or import it under that one from the command line (aibi import --after-withdrawal).";
+  `The server refused an import sent before this page locked, so nothing was imported: there is a dataset with that id, and every release of it was withdrawn. ${ONE_OF_THEM} To import the file, give another id, or import it under that one ${AFTER_WITHDRAWAL}` as const;
 
 /** What is said of a re-import that the server asked about, and of one that would change nothing (D475): fixed. */
 export const ASKS =
@@ -150,7 +157,7 @@ export const UNCHANGED = "The server refused a re-import sent before this page l
 /** What is said of an import whose file was sent before a lock and whose import had not left (D473): fixed. */
 export const EARLY = {
   uploading: "The file of an import was being sent before this page locked, and its import was not. Nothing was imported. The file may be on the server. To import it, choose it again after unlocking.",
-  uploaded: "The file of an import was sent before this page locked, and its import was not. Nothing was imported. The file is on the server. To import it, choose it again after unlocking.",
+  uploaded: "The file of an import was sent before this page locked, and its import was not. Nothing was imported. The file reached the server and can still be there. To import it, choose it again after unlocking.",
   changed:
     "The file of an import sent before this page locked changed while it was being sent, or could not be read any more, so its import was not sent. Nothing was imported. What reached the server can stay there. To import the file, choose it again after unlocking.",
 } as const satisfies Readonly<Record<Exclude<Phase, "importing">, string>>;

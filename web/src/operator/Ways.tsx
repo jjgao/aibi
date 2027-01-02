@@ -86,16 +86,24 @@ export function Latest({ dataset, descriptor }: { readonly dataset: ServerText; 
   );
 }
 
-/** How a new release is imported at the command line, under the names that keep what is there (D491): a file is often called
- * otherwise on a disk, and its name names its table. Fixed. */
-export const NEW_RELEASE = "There, aibi replaces shows the names that its tables and the dataset have, and aibi reimport --upload sends a file under these (--original-name, --name).";
+/** The commands that send a file, each whole, with places (D475, D491): a file is often called otherwise on a disk, and its name
+ * names its table. Every sentence that names one draws it from here, and `test_import_names.py` runs each as it stands. Fixed. */
+export const CLI_FILE = {
+  import: "aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>",
+  reimport: "aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>",
+} as const;
+
+/** How a new release of a dataset that is there is imported at the command line. Fixed. */
+export const NEW_RELEASE = `There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names. To send a file over that release and no other: ${CLI_FILE.reimport}. The file name is its table's name with the ending of the file.` as const;
+
+/** How a dataset whose every release was withdrawn is imported again there. Fixed. */
+export const AFTER_WITHDRAWAL = `from the command line, with the names it was to have here: ${CLI_FILE.import}.` as const;
 
 /** How a re-import that asks is answered (D475): the command with places for what this page sent, and the values of these
  * beside it, as data. The page makes no command line of them: a name can hold what a shell reads. Fixed. */
 export const REIMPORT = {
   right: "If the file is right, answer there. If not, correct it and choose it again.",
   again: "The command line does not go on from here. It asks the same again where the file and both names are the same, and it publishes at once if the server has nothing to ask.",
-  command: "aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>",
   values: "What stands in each place. A value with a space or another sign that the shell reads is to be quoted there; this page quotes none. Where a line says that characters are shown as escapes, give each character itself and not its escape.",
   original: "<file name>:",
   name: "<dataset's name>:",
@@ -138,7 +146,7 @@ export function ToAnswer({ dataset, original, name, manifest }: Readonly<Record<
       <p>
         {REIMPORT.right} {REIMPORT.again}
       </p>
-      <p className="command">{REIMPORT.command}</p>
+      <p className="command">{CLI_FILE.reimport}</p>
       <p>{REIMPORT.values}</p>
       <Given place="original" sent={original} />
       <Given place="name" sent={name} />

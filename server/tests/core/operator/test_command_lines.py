@@ -223,29 +223,15 @@ def test_the_line_of_a_preview_records_the_name_that_the_preview_showed(
 NOTICED: dict[str, list[str]] = json.loads(
     (Path(__file__).parents[4] / "web/tests/fixtures/notice-commands.json").read_text("utf-8")
 )
-NAMED_ALONE = {
-    "aibi import --after-withdrawal": ("import", {"after_withdrawal": True}),
-    "aibi reimport --upload": ("reimport", {"upload": True}),
-    "aibi replaces": ("replaces", {}),
-}
-"""The commands that a notice names for what they do, and not to be run as they stand there: what
-the parser makes of each once it has a dataset, and a file where it takes one. What the last two
-lead to is run in ``test_import_names.py``."""
-TO_ANSWER = (
-    "aibi reimport --upload --original-name=<file name> --name=<dataset's name>"
-    " --expected=<manifest> -- <dataset> <file>"
-)
-"""The command with places that a notice gives where a re-import asks (D475): its values stand
-beside it, and a person puts them in."""
+SENDS = {line: line.split()[1] for line in NOTICED if line.endswith(" -- <dataset> <file>")}
+"""The commands that send a file, with places that a person puts their values in (D475): each is run
+as it stands in ``test_import_names.py``."""
 
 
 def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
     lines = [line for line in NOTICED if line.startswith("aibi show ")]
-    assert {*lines, *NAMED_ALONE, TO_ANSWER} == NOTICED.keys()
-    for line, (command, given) in NAMED_ALONE.items():
-        read = as_read(f"{line} d" if command == "replaces" else f"{line} d sites.csv")
-        assert (read.command, read.dataset) == (command, "d")
-        assert {name: getattr(read, name) for name in given} == given
+    assert {*lines, *SENDS, "aibi replaces <dataset>"} == NOTICED.keys()
+    assert sorted(SENDS.values()) == ["import", "reimport"]
     for line in lines:
         assert set(re.findall("<[a-z]+>", line)) == {"<dataset>", "<descriptor>"}
         read = as_read(line.replace("<dataset>", "d").replace("<descriptor>", "sites"))
@@ -254,29 +240,33 @@ def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
         )  # fmt: skip
 
 
+@pytest.mark.parametrize("line", SENDS)
 @pytest.mark.parametrize(
     "value",
     ["trees.csv", "Ada's $(trees) `x`.csv", "--json", "a b=c.csv", " a\u00a0b\u202e\\u200b.csv"],
 )
-def test_the_command_that_a_re_import_is_answered_with_gives_back_each_value(value: str) -> None:
+def test_each_command_that_sends_a_file_gives_back_each_value(line: str, value: str) -> None:
     """Whatever a name holds, once it is quoted for a shell: as it was, and where it was put."""
-    manifest = f"sha256:{'a' * 64}"
+    command, manifest = SENDS[line], f"sha256:{'a' * 64}"
     given = {
         "<file name>": value,
         "<dataset's name>": f"The {value}",
-        "<manifest>": manifest,
+        **({"<manifest>": manifest} if command == "reimport" else {}),
         "<dataset>": "d",
         "<file>": value,
     }
-    line = TO_ANSWER
     assert re.findall("<[^>]+>", line) == list(given)
     for place, held in given.items():
         line = line.replace(place, shlex.quote(held))
     read = as_read(line)
-    assert (read.command, read.upload, read.original_name, read.name, read.expected) == (
-        "reimport", True, value, f"The {value}", manifest,
+    assert (read.command, read.upload, read.original_name, read.name) == (
+        command, True, value, f"The {value}",
     )  # fmt: skip
-    assert (read.dataset, read.source, read.pack, read.read) == ("d", value, None, None)
+    assert (read.dataset, read.source, read.pack) == ("d", value, None)
+    if command == "reimport":
+        assert (read.expected, read.read) == (manifest, None)
+    else:
+        assert read.after_withdrawal is True
 
 
 def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written(

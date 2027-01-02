@@ -349,7 +349,7 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
       ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],
       ["ACTIONS", "CONFIRM_WHOLE", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
       ["AGAIN", "ASKS", "BEHIND", "Behind", "EARLY", "Fates", "Keeps", "OWN", "TITLES", "TOLD", "UNCHANGED", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useSending", "useUnlisted"],
-      ["ASKS", "COMPARE", "DROPPED", "EARLY", "LockedFates", "TOLD", "UNCHANGED", "WITHDRAWN", "WORDS"],
+      ["ASKS", "COMPARE", "DROPPED", "EARLY", "LockedFates", "ONE_OF_THEM", "SETTLE", "TOLD", "UNCHANGED", "WITHDRAWN", "WORDS"],
     ]);
   });
 });

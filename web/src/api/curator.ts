@@ -1537,7 +1537,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       const commit = (verdict: Verdict, body: JsonOut): void => {
         const given = verdict.kind === "done" ? uploadAt(body, era) : "node";
         if (typeof given !== "string") {
-          uploads.set(given.node, { original, name, replaces: sent === null ? null : replaces });
+          uploads.set(given.node, { original, name, replaces });
           kept.node = given.node;
         }
       };

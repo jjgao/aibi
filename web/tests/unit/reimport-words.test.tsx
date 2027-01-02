@@ -22,7 +22,7 @@ import { type Fate, type FateState, type PastFate, prepareReimport } from "../..
 import { Fates, UNCHANGED } from "../../src/operator/Fate";
 import { ASKS as LOCKED_ASKS, COMPARE, EARLY as LOCKED_EARLY, LockedFates, TOLD as LOCKED, UNCHANGED as LOCKED_UNCHANGED } from "../../src/operator/LockedFate";
 import { Sure } from "../../src/operator/Sure";
-import { REIMPORT } from "../../src/operator/Ways";
+import { CLI_FILE } from "../../src/operator/Ways";
 import { boxed, fixture, press, reply, sentName, server, TOKEN } from "./operator-support";
 import { render } from "./render";
 
@@ -84,7 +84,7 @@ describe("the notice of a re-import", () => {
     expect(way?.querySelector(".command")?.textContent).toBe("aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>");
     expect(lines(way)).toEqual([
       "If the file is right, answer there. If not, correct it and choose it again. The command line does not go on from here. It asks the same again where the file and both names are the same, and it publishes at once if the server has nothing to ask.",
-      REIMPORT.command,
+      CLI_FILE.reimport,
       PLACES,
       `<file name>: ${ORIGINAL}`,
       `<dataset's name>: ${NAME}`,
@@ -118,7 +118,8 @@ describe("the notice of a re-import", () => {
     const name = `${"a b".repeat(1_500)}.csv`;
     LIVE.fates = [fate({ ...refused, asks: true }, name)];
     const { container } = await render(<Fates onAgain={() => undefined} />);
-    expect(container.querySelector(".way .scrolls")?.textContent).toBe(name);
+    const box = container.querySelector(".way .scrolls");
+    expect([box?.textContent, box?.getAttribute("aria-label")]).toEqual([name, "the whole text, in a box that scrolls"]);
   });
 
   it.each([["asked about", { asks: true }], ["of any other code", {}]] as const)("the refusals %s, twenty at a time", async (_what, over) => {

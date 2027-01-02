@@ -24,10 +24,11 @@ import { endingOf, Field, nameOf, type Typed, UNTYPED } from "../layout/Field";
 import { keyOf } from "../layout/key";
 import { Heading, Press } from "./Focus";
 import { Note } from "./Notes";
+import { ONE_OF_THEM } from "./LockedFate";
 import { Paged } from "./Paged";
 import { LeftOut, Skipped } from "./Released";
 import { Sure } from "./Sure";
-import { NEW_RELEASE } from "./Ways";
+import { AFTER_WITHDRAWAL, NEW_RELEASE } from "./Ways";
 
 /** The fixed words of the entry and the form. */
 export const WORDS = {
@@ -47,7 +48,7 @@ export const WORDS = {
 export const NO_IMPORT = {
   "no-file": "Choose a file first.",
   published: `Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. ${NEW_RELEASE}`,
-  withdrawn: "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).",
+  withdrawn: `Not offered: the list has a dataset with this id already, and every release of it was withdrawn. ${ONE_OF_THEM} Give another id, or import it under this one ${AFTER_WITHDRAWAL}`,
   dataset: "Not offered: this is not the form of a dataset's id. It is 1 to 64 small letters, digits and _, a letter first, with no two _ together.",
   extension: "Not offered: the server reads no file whose name ends so. It reads .csv, .tsv, .txt, .xlsx, .xlsm, .ods, .parquet and .zip.",
   empty: "Not offered: the file is empty.",

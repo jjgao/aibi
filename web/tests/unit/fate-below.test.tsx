@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { boxText } from "../../src/api/box";
 import type { About, Fate, FateState } from "../../src/api/writes";
 import { ASKS, EARLY, Fates, TITLES, TOLD, UNCHANGED, WITHDRAWN, WORDS } from "../../src/operator/Fate";
+import { NO_IMPORT } from "../../src/operator/Import";
 import { ASKS as LOCKED_ASKS, TOLD as LOCKED, UNCHANGED as LOCKED_UNCHANGED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
 import { CLI_LATEST, LATEST } from "../../src/operator/Ways";
 import { bare, boxed, OPEN, proposal, queueJson, said, sentName, STATE } from "./operator-support";
@@ -159,7 +160,9 @@ describe("what a notice says is below", () => {
         names(about.operation, text);
       }
     }
-    names("import_dataset", LOCKED_WITHDRAWN);
+    for (const text of [LOCKED_WITHDRAWN, NO_IMPORT.published, NO_IMPORT.withdrawn]) {
+      names("import_dataset", text);
+    }
     names("reimport", LOCKED_ASKS);
     names("reimport", LOCKED_UNCHANGED);
     const listed = Object.fromEntries([...named].map(([command, operations]) => [command, [...operations].sort()]));

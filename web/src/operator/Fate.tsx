@@ -27,10 +27,10 @@ import { keyOf } from "../layout/key";
 import { Refusal, Refusals } from "../layout/Refusal";
 import { Heading, Line, Present } from "./Focus";
 import { Imported } from "./Import";
-import { COMPARE } from "./LockedFate";
+import { COMPARE, ONE_OF_THEM, SETTLE } from "./LockedFate";
 import { Paged } from "./Paged";
 import { Released } from "./Released";
-import { Latest, NEW_RELEASE, ToAnswer } from "./Ways";
+import { AFTER_WITHDRAWAL, Latest, NEW_RELEASE, ToAnswer } from "./Ways";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -45,8 +45,7 @@ export const TOLD = {
     refused: "The server refused this import, so nothing was imported. A file that reached the server can stay there. To try again, choose the file again.",
     gone: `The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does. ${NEW_RELEASE}`,
     "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server can stay there. To try again, choose the file again.",
-    unknown:
-      "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
+    unknown: `Nothing is known of this import. ${SETTLE}`,
   },
   reimport: {
     out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
@@ -175,7 +174,7 @@ export const EARLY = {
   uploaded: {
     out: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
     slow: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
-    unknown: "Nothing was imported: the file is on the server, and its import was not sent. To try again, choose the file again.",
+    unknown: "Nothing was imported: the file reached the server and can still be there, and its import was not sent. To try again, choose the file again.",
   },
   changed: {
     unknown:
@@ -185,7 +184,7 @@ export const EARLY = {
 
 /** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
 export const WITHDRAWN =
-  "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server can stay there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
+  `The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server can stay there. Read the list of datasets again before you go on. ${ONE_OF_THEM} To import the file, give another id, or import it under this one ${AFTER_WITHDRAWAL}` as const;
 
 /** What is said of a re-import that the server asks about, and of one of a file that gives the release that is there
  * (D475): fixed. */

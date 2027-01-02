@@ -1538,7 +1538,7 @@ const ASKS: readonly (string | null)[] = ["CURATION_MOVED", "PROTECTION_LOST"];
 function doubted(dataset: ServerText): boolean {
   return (
     live.some((one) => phaseOf(one.state) === "importing" && one.state.kind === "unknown" && idOf(one.dataset) === idOf(dataset)) ||
-    past.some((one) => one.phase === "importing" && doubtful(one.state, one.phase))
+    past.some((one) => one.phase === "importing")
   );
 }
 
