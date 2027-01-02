@@ -39,6 +39,8 @@ export const TITLES = {
   disclosure: "What is hidden, before and after",
   others: "The other proposals accepted in this session",
   names: "What the request names",
+  replaced: "The release it replaces",
+  "replaced-tables": "The tables of that release",
   file: "The file",
   consequence: "What this does",
 } as const satisfies Readonly<Record<Group["role"], string>>;
@@ -87,6 +89,13 @@ export const LABELS = {
   format: "Read as:",
   size: "Size:",
   "release-name": "Name of the dataset:",
+  "held-label": "The dataset's label:",
+  "held-name": "The dataset's name:",
+  "held-count": "min_cell_count, as the dataset sets it:",
+  "held-row-ids": "Row ids:",
+  "table-label": "Its label:",
+  "table-name": "The name it is found again by:",
+  "table-withheld": "Its rows:",
   report: "The import report's notes:",
   other: "Anything else of the release:",
   entry: "",
@@ -145,6 +154,8 @@ export const SAID = {
   "not-there": "nothing there",
   "no-entry": "no curation entry",
   none: "none",
+  withheld: "set to be withheld (withhold_under_k)",
+  "not-withheld": "not set to be withheld",
   differs: "different",
   same: "the same",
   "takes-over":
@@ -291,6 +302,7 @@ export const SAID = {
 /** The button of each write, and what is said while it is out: fixed. */
 export const ACTIONS = {
   import_dataset: { send: "Send the file, import it and publish it", out: "The import is being sent. What becomes of it is told at the top of these screens." },
+  reimport: { send: "Send the file and publish it as the next release", out: "The re-import is being sent. What becomes of it is told at the top of these screens." },
   open: { send: "Open the session", out: "The opening is being sent. What becomes of it is told at the top of these screens." },
   accept: { send: "Accept this proposal into the draft", out: "The accept is being sent. What becomes of it is told at the top of these screens." },
   confirm: { send: "Confirm this field in the draft", out: "The confirmation is being sent. What becomes of it is told at the top of these screens." },
@@ -323,6 +335,12 @@ export const UNSENT = {
     spent: "Not sent: this import was sent already. What became of it is told at the top of these screens. To send the file again, choose it again.",
     locked: LOCKED,
     refused: "Not sent: the file, its name or the dataset's id is not one this page can send, or the page was locked after this was shown. Choose the file again.",
+  },
+  reimport: {
+    busy: BUSY,
+    spent: "Not sent: this file was sent already. What became of it is told at the top of these screens. To send it again, read the dataset again and choose the file again.",
+    locked: LOCKED,
+    refused: "Not sent: the file or its name is not one this page can send, or the page was locked or a write to the dataset has ended since this was asked for. Read the dataset again and choose the file again.",
   },
   open: {
     busy: BUSY,

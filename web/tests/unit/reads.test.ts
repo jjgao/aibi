@@ -62,12 +62,13 @@ const PART = fixture(`${HOLDS}?draft=${DRAFT}`);
 const PART_AFTER = fixture(`${HOLDS}?draft=${DRAFT}&after=dataset`);
 const DESCRIPTOR = fixture(`${HOLDS}/sites?draft=${DRAFT}`);
 const EDIT = fixture("/operator/datasets/d/session/preview", "POST");
+const REPLACES = fixture("/operator/datasets/d/replaces");
 const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");
 
 const HANDLE = `ses_${"h".repeat(43)}`;
 
 /** Each operation's own 200 body. */
-const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW, session_descriptors: PART, session_descriptor: DESCRIPTOR, edits_preview: EDIT };
+const BODIES: Readonly<Record<ReadOperation, string>> = { datasets: DATASETS, dataset_state: STATE, queue: QUEUE, session_changes: CHANGES, accept_preview: PREVIEW, session_descriptors: PART, session_descriptor: DESCRIPTOR, edits_preview: EDIT, replaces: REPLACES };
 
 // ---------------------------------------------------------------------------------------------
 // The page: its modules, loaded afresh for each test (the client is a module's one).
@@ -146,7 +147,7 @@ async function given(outcome: (loaded: { readonly decode: (text: string) => Json
   vi.resetModules();
   const held: Outcome[] = [];
   const read = (): Promise<Outcome> => (held[0] === undefined ? Promise.reject(new Error("no outcome")) : Promise.resolve(held[0]));
-  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, changes: read, preview: read, descriptors: read, descriptor: read, previewEdit: read, previewKey: read, previewText: read, previewWhole: read } }));
+  vi.doMock("../../src/api/operator", () => ({ operator: { datasets: read, dataset: read, queue: read, queueAt: read, replaces: read, changes: read, preview: read, descriptors: read, descriptor: read, previewEdit: read, previewKey: read, previewText: read, previewWhole: read } }));
   const loaded = await load();
   held.push(outcome({ decode: (body) => loaded.decoder.decode(body) }));
   return loaded;
@@ -288,6 +289,7 @@ const CALLS: Readonly<Record<string, { readonly operation: ReadOperation; readon
       return loaded.reads.readText("/definition", "operator" in loaded ? shown : ({ fields: [] } as unknown as ShownDescriptor), "Typed", null);
     },
   },
+  readReplaces: { operation: "replaces", url: "/operator/datasets/d/replaces", call: async (loaded) => loaded.reads.readReplaces(await idOf(loaded)) },
   readKey: {
     operation: "edits_preview",
     url: "/operator/datasets/d/session/preview",
@@ -430,7 +432,7 @@ describe("the outcomes: the client's, exhaustively, at each read (D462)", () => 
       }
     }
     expect(wrong).toEqual([]);
-    expect(judged).toBe(15 * 24);
+    expect(judged).toBe(16 * 24);
   });
 
   it.each([
@@ -507,6 +509,9 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     "session_changes changes[]": "origin",
     "session_changes accepted[]": "origin",
     "session_descriptor columns[]": "origin",
+    // What a re-import would replace (D475).
+    "replaces ": "origin",
+    "replaces tables[]": "origin",
   };
 
   it.each([
@@ -522,6 +527,7 @@ describe("the link: the queue as of a release is asked with the dataset state's 
     ["readWhole", 0, 1],
     ["readText", 0, 1],
     ["readKey", 0, 1],
+    ["readReplaces", 0, 3],
   ])("every object of %s's answer: %i sent, %i of another origin, every other no node", async (name, ok_, origin) => {
     const loaded = await page();
     const root = ok(await (CALLS[name]?.call(loaded) ?? Promise.reject(new Error("no read"))));
@@ -795,7 +801,7 @@ describe("what a draft holds is asked by the list's own nodes alone (D480, D471)
 });
 
 describe("nothing the seam exports writes (D462)", () => {
-  it("its run-time exports are eleven reads, the words' door, what may be edited and what may be typed; and every read, called, sends GETs alone, but for the preview of an edit, which is a POST", async () => {
+  it("its run-time exports are thirteen reads, the words' door, what may be edited and what may be typed; and every read, called, sends GETs alone, but for the preview of an edit, which is a POST", async () => {
     const loaded = await page();
     expect(Object.keys(loaded.reads).sort()).toEqual([...new Set(NAMES.map((name) => name.replace(/,.*$/u, ""))), "REMOVABLE", "editOf", "editsOf", "fieldOf", "heldAt", "isStatement", "refusesText", "wordOf"].sort());
     const urls = new Set<string>();
@@ -826,7 +832,7 @@ describe("the operator's closed words (D462)", () => {
         given_ += found === null ? 0 : 1;
       }
     }
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(16);
     expect(given_).toBe(names.reduce((sum, name) => sum + OPERATOR_VOCABULARIES[name].length, 0));
   });
 });

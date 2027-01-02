@@ -275,6 +275,7 @@ describe("the internals are named where they belong alone", () => {
     ["provenance.ts", "digestAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "askedAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "uploadAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
+    ["provenance.ts", "nameAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "descriptorAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "pointerAt", ["src/api/curator.ts", "src/api/provenance.ts"]],
     ["provenance.ts", "extensionOf", ["src/api/curator.ts", "src/api/provenance.ts", "src/api/writes.ts"]],
@@ -324,6 +325,9 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "prepareEdit", ["src/api/writes.ts", "src/operator/Edits.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "prepareImport", ["src/api/writes.ts", "src/operator/Import.tsx"]],
+    // No screen offers a re-import yet (D475): what its confirmation has to say in fixed words comes with the one that does.
+    ["writes.ts", "prepareReimport", ["src/api/writes.ts"]],
+    ["reads.ts", "readReplaces", ["src/api/reads.ts"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "preparePublish", ["src/api/writes.ts", "src/operator/Publish.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
@@ -862,7 +866,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(32);
+    expect(walked.members).toBe(34);
   });
 
   it("would see a function that takes one (the check's own control)", () => {
@@ -1010,6 +1014,13 @@ const OUTPUT_PINS: Readonly<Record<string, string>> = {
       [`operator.ts:operator.${member}()<0>.codes<0>: string`, "the operator side stays raw (D426): a refusal's codes, read by the shell against its fixed vocabulary, rendered by no screen"],
     ]),
   ),
+  "operator.ts:operator.replaces()<0>.body: string": "as queue's: what a re-import would replace, with its names and its release (D475)",
+  "operator.ts:operator.replaces()<0>.codes<0>: string": "as queue's: refusal codes",
+  "operator.ts:operator.reimporting().dataset: string": "the dataset of the re-import this page would ask for, as decoded (D475): writes.ts copies it and gives it to the client alone",
+  "operator.ts:operator.reimporting().file: File (an unlisted library type)": "the file a person chose, as they chose it (D475)",
+  "operator.ts:operator.reimporting().name: string": "the one name that keeps the dataset's label and name, as decoded (D475): writes.ts shows it whole, boxed, and gives it to the client alone",
+  "operator.ts:operator.reimporting().original: string": "the file's name as it is sent: the person's, or the one table's with the file's ending (D475): as its name",
+  "operator.ts:operator.reimporting().replaces: string": "the decoded node it was made from, handed back to the client alone (D475)",
   "operator.ts:operator.upload()<0>.uploaded: string":
     "an upload's own answer (D473), as decoded: writes.ts hands it to importUploaded and to nothing else, and gives no fate any of it; the harness shows it as it shows every body",
   "operator.ts:operator.unlock()<0>.codes<0>: string": "the operator side stays raw (D426): an unlock's refusal codes, read against the shell's fixed vocabulary",

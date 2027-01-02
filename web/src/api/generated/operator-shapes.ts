@@ -41,6 +41,7 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "DraftTombstone": {"t":"rec","p":{"inferred":{"t":"ref","n":"DraftValue"},"version":{"t":"num"}},"r":["version"]},
   "DraftValue": {"t":"rec","p":{"value":{"t":"ref","n":"OutputJson"}},"r":["value"]},
   "EditsPreview": {"t":"rec","p":{"accepted_again":{"t":"arr","i":{"t":"num"}},"changes":{"t":"arr","i":{"t":"ref","n":"DraftChange"}},"dataset":{"t":"str"},"disclosure":{"t":"ref","n":"DisclosureChange"},"draft":{"t":"str"},"edits":{"t":"arr","i":{"t":"ref","n":"OutputJson"}},"edits_content":{"t":"str"},"no_longer_accepted":{"t":"arr","i":{"t":"num"}},"other_may_change":{"t":"bool"},"rebuilds":{"t":"arr","i":{"t":"str"}},"report_may_change":{"t":"bool"},"session":{"t":"num"},"state":{"t":"str"},"statistics":{"t":"arr","i":{"t":"str"}}},"r":["dataset","session","draft","state","edits","edits_content","changes","rebuilds","statistics","report_may_change","other_may_change","disclosure","no_longer_accepted","accepted_again"]},
+  "HeldText": {"t":"rec","p":{"status":{"t":"or","o":[{"t":"enum","v":["asserted","proposed","imported","imported_default","undeclared"]},{"t":"null"}]},"value":{"t":"or","o":[{"t":"str"},{"t":"null"}]}},"r":["value","status"]},
   "IdentifiersChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
   "ImportPublished": {"t":"rec","p":{"changes":{"t":"arr","i":{"t":"ref","n":"ChangeNote"}},"changes_truncated":{"t":"num"},"dataset":{"t":"str"},"label":{"t":"num"},"manifest":{"t":"str"},"notes":{"t":"arr","i":{"t":"ref","n":"QueueNote"}},"notes_truncated":{"t":"num"},"proposers":{"t":"ref","n":"ProposersRan"}},"r":["dataset","label","manifest","notes","changes"]},
   "LabelState": {"t":"rec","p":{"label":{"t":"num"},"manifest":{"t":"str"},"status":{"t":"enum","v":["published","withdrawn"]}},"r":["label","manifest","status"]},
@@ -56,6 +57,8 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
   "QueueUndeclared": {"t":"rec","p":{"descriptor":{"t":"str"},"kind":{"t":"enum","v":["dataset","table","column","relationship","coverage","endpoint"]},"pointer":{"t":"str"}},"r":["descriptor","kind","pointer"]},
   "ReadOutChange": {"t":"rec","p":{"off":{"t":"arr","i":{"t":"str"}},"on":{"t":"arr","i":{"t":"str"}}},"r":["on","off"]},
   "Rejected": {"t":"rec","p":{"dataset":{"t":"str"},"proposal":{"t":"num"}},"r":["dataset","proposal"]},
+  "ReplacedTable": {"t":"rec","p":{"curated":{"t":"num"},"id":{"t":"str"},"kind":{"t":"or","o":[{"t":"enum","v":["file","sheet","database","pack"]},{"t":"null"}]},"label":{"t":"str"},"name":{"t":"or","o":[{"t":"str"},{"t":"null"}]},"original_name":{"t":"or","o":[{"t":"str"},{"t":"null"}]},"withheld":{"t":"bool"}},"r":["id","label","kind","original_name","name","withheld","curated"]},
+  "Replaces": {"t":"rec","p":{"allow_row_ids":{"t":"bool"},"curated":{"t":"num"},"dataset":{"t":"str"},"importers":{"t":"arr","i":{"t":"str"}},"label":{"t":"num"},"label_held":{"t":"ref","n":"HeldText"},"min_cell_count":{"t":"or","o":[{"t":"num"},{"t":"null"}]},"name":{"t":"or","o":[{"t":"str"},{"t":"null"}]},"name_held":{"t":"ref","n":"HeldText"},"release":{"t":"str"},"tables":{"t":"arr","i":{"t":"ref","n":"ReplacedTable"}},"tables_truncated":{"t":"num"}},"r":["dataset","label","release","label_held","name_held","name","min_cell_count","allow_row_ids","importers","curated","tables"]},
   "RowIdsChange": {"t":"rec","p":{"after":{"t":"bool"},"before":{"t":"bool"}},"r":["before","after"]},
   "SessionEnded": {"t":"rec","p":{"dataset":{"t":"str"},"outcome":{"t":"const","v":"discarded"}},"r":["dataset","outcome"]},
   "SessionPublishedOut": {"t":"rec","p":{"dataset":{"t":"str"},"label":{"t":"num"},"manifest":{"t":"str"},"proposers":{"t":"ref","n":"ProposersRan"},"session":{"t":"num"}},"r":["dataset","session","label","manifest"]},
@@ -66,10 +69,10 @@ export const OPERATOR_SHAPES: { readonly [component: string]: Shape } = frozen({
 });
 
 /** The component of each read's 200 answer (every other is `Refusals`, the public table's). */
-export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","session_changes":"DraftChanges","accept_preview":"AcceptPreview","session_descriptors":"DraftDescriptors","session_descriptor":"DraftDescriptorShown","edits_preview":"EditsPreview"} as const);
+export const OPERATOR_READS = frozen({"datasets":"Datasets","dataset_state":"DatasetState","queue":"CurationQueue","replaces":"Replaces","session_changes":"DraftChanges","accept_preview":"AcceptPreview","session_descriptors":"DraftDescriptors","session_descriptor":"DraftDescriptorShown","edits_preview":"EditsPreview"} as const);
 
 /** The one answer of each write that says it was done: its status, and its body's component. */
-export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"publish":{"status":200,"component":"SessionPublishedOut"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"}} as const);
+export const OPERATOR_WRITES = frozen({"change":{"status":200,"component":"DraftChanged"},"discard":{"status":200,"component":"SessionEnded"},"import_dataset":{"status":200,"component":"ImportPublished"},"publish":{"status":200,"component":"SessionPublishedOut"},"reimport":{"status":200,"component":"ImportPublished"},"reject":{"status":200,"component":"Rejected"},"upload":{"status":200,"component":"Uploaded"}} as const);
 
 /** The closed words of the answers (their enums and consts), by place (a component, or its member's path). */
 export const OPERATOR_VOCABULARIES = frozen({
@@ -79,6 +82,7 @@ export const OPERATOR_VOCABULARIES = frozen({
   "DraftDescriptor.kind": ["dataset","table","column","relationship","coverage","endpoint"],
   "DraftDescriptorShown.kind": ["dataset","table","column","relationship","coverage","endpoint"],
   "DraftEntry.status": ["asserted","proposed","imported","imported_default","undeclared"],
+  "HeldText.status": ["asserted","proposed","imported","imported_default","undeclared"],
   "LabelState.status": ["published","withdrawn"],
   "NotEstimableReason": ["no_units","no_events","zero_denominator","zero_variance","not_reached","beyond_follow_up","separation","not_converged","degenerate_table","overlapping_cohorts","confounded_with_dataset","suppressed"],
   "QueueField.kind": ["dataset","table","column","relationship","coverage","endpoint"],
@@ -86,5 +90,6 @@ export const OPERATOR_VOCABULARIES = frozen({
   "QueueNote.kind": ["skipped_source","renamed","not_proposed","dropped","unparsed","gap","reimported","reshaped","assumed"],
   "QueueNote.not_estimable{key}": ["/count"],
   "QueueUndeclared.kind": ["dataset","table","column","relationship","coverage","endpoint"],
+  "ReplacedTable.kind": ["file","sheet","database","pack"],
   "SessionEnded.outcome": ["discarded"],
 } as const);

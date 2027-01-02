@@ -85,17 +85,23 @@ export function Refusal({ value }: { readonly value: BoxedRefusal }): ReactEleme
 /** The words over the refusals of an answer that does not settle a write (D473): fixed. */
 export const UNSETTLED = "The server answered, and its answer does not say what became of the request:";
 
+/** Every refusal of a list, in the server's order. */
+const listed = (refusals: BoxedRefusals): ReactElement => (
+  <div role="list">
+    {refusals.map((refusal, index) => (
+      <Refusal key={keyOf(index)} value={refusal} />
+    ))}
+  </div>
+);
+
 /** A refused outcome: every refusal in the server's order, and its `Retry-After`. `unsettled`: the answer to a write
- * of which nothing is known all the same, which is not said to be refused. */
-export function Refusals({ refused, unsettled = false }: { readonly refused: Refused; readonly unsettled?: boolean }): ReactElement {
+ * of which nothing is known all the same, which is not said to be refused. `list` shows them otherwise, where they can be
+ * many (D475). */
+export function Refusals({ refused, unsettled = false, list = listed }: { readonly refused: Refused; readonly unsettled?: boolean; readonly list?: ((refusals: BoxedRefusals) => ReactElement) | undefined }): ReactElement {
   return (
     <section className="refused" aria-label={unsettled ? "answered" : "refused"}>
       <p>{unsettled ? UNSETTLED : REFUSED}</p>
-      <div role="list">
-        {refused.refusals.map((refusal, index) => (
-          <Refusal key={keyOf(index)} value={refusal} />
-        ))}
-      </div>
+      {list(refused.refusals)}
       <RetryAfter refused={refused} />
     </section>
   );

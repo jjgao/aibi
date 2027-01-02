@@ -100,6 +100,9 @@ function done(request: Request): Response {
       return json(200, { dataset: "d", session: 7, base: MANIFEST, draft: DRAFT, handle: HANDLE });
     case "POST /operator/datasets/d/uploads?extension=csv":
       return json(200, { dataset: "d", upload: `${"0a".repeat(32)}.csv`, bytes: 4 });
+    case "GET /operator/datasets/d/replaces":
+      return json(200, { dataset: "d", label: 1, release: MANIFEST, label_held: { value: "D", status: "imported" }, name_held: { value: "D", status: "imported" }, name: "D", min_cell_count: null, allow_row_ids: true, importers: ["aibi.files"], curated: 0, tables: [] });
+    case "POST /operator/datasets/d/reimport":
     case "POST /operator/datasets/d/import":
       return json(200, { dataset: "d", label: 1, manifest: MANIFEST, notes: [], changes: [] });
     case "POST /operator/datasets/d/proposals/4/reject":
@@ -163,14 +166,17 @@ const WRITES: Readonly<Record<string, Write>> = {
   publish: { prepare: async (client) => pick(await client.changes(pick(await client.dataset("d"), "session"))), run: (client, node) => client.publish(node) },
   withdraw: { prepare: state, run: (client) => client.withdraw("d", MANIFEST) },
   importUploaded: { prepare: async (client) => (await upload(client)).uploaded, run: (client, node) => client.importUploaded(node) },
+  "importUploaded, over a release": { prepare: async (client) => (await upload(client, pick(await client.replaces("d")))).uploaded, run: (client, node) => client.importUploaded(node) },
 };
 const NAMES = Object.keys(WRITES);
 
 /** An upload of a file, the one write that names no attempt: a repeat of it stores the same bytes under the same name,
  * and it imports nothing whatever its answer says (D473). */
-async function upload(client: Curator): Promise<{ readonly uploaded: JsonOut }> {
-  const outcome = await client.upload({ dataset: "d", file: new File(["a\n1\n"], "a.csv"), original: "a.csv", name: null });
-  return { uploaded: outcome.kind === "done" ? outcome.uploaded : null };
+async function upload(client: Curator, replaces: JsonOut = null): Promise<{ readonly uploaded: JsonOut }> {
+  const file = new File(["a\n1\n"], "a.csv");
+  const importing = replaces === null ? { dataset: "d", file, original: "a.csv", name: null } : client.reimporting(replaces, file, "a.csv");
+  const outcome = typeof importing === "string" ? { kind: importing } : await client.upload(importing);
+  return { uploaded: "uploaded" in outcome ? outcome.uploaded : null };
 }
 
 /** Every member that asks the server and writes nothing, and the ones that ask it nothing. */
@@ -178,6 +184,7 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   datasets: (client) => client.datasets(),
   dataset: (client) => client.dataset("d"),
   queue: (client) => client.queue("d"),
+  replaces: (client) => client.replaces("d"),
   queueAt: async (client) => client.queueAt(pick(await client.dataset("d"), "labels", 0)),
   changes: async (client) => client.changes(pick(await client.dataset("d"), "session")),
   preview: async (client) => client.preview(pick(await client.queue("d"), "proposals", 0)),
@@ -188,7 +195,7 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   previewText,
   previewWhole,
 };
-const QUIET = ["refuses", "refusesText", "behind", "forget", "held", "install", "recordedAs", "subscribe", "unlock", "view"];
+const QUIET = ["refuses", "refusesText", "behind", "forget", "held", "install", "recordedAs", "reimporting", "subscribe", "unlock", "view"];
 
 async function ready(): Promise<Curator> {
   const client = createCurator(
@@ -248,7 +255,7 @@ const WAYS = Object.keys(ANSWERS).flatMap((first): Way[] => {
 describe("a write that may have arrived more than once (D477)", () => {
   it("every member of the client writes, reads or asks nothing: none is left out here", async () => {
     const client = await ready();
-    expect([...NAMES, "upload", ...Object.keys(READS), ...QUIET].sort()).toEqual(Reflect.ownKeys(client).map(String).sort());
+    expect([...new Set(NAMES.map((name) => name.replace(/,.*$/u, ""))), "upload", ...Object.keys(READS), ...QUIET].sort()).toEqual(Reflect.ownKeys(client).map(String).sort());
     for (const [name, read] of Object.entries(READS)) {
       requests = [];
       expect((await read(client)).kind, name).toBe("answer");

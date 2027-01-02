@@ -70,6 +70,7 @@ HANDLE = "ses_" + "A" * 43
 LABEL = {"op": "set", "descriptor": "sites", "pointer": "/label", "value": "Field sites"}
 PAGE = {
     "import_dataset": "import_dataset",
+    "reimport": "reimport",
     "open_session": "open",
     "accept": "accept",
     "confirm": "confirm",

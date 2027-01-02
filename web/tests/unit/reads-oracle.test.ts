@@ -120,6 +120,25 @@ const FULL: readonly (readonly [string, unknown])[] = [
       accepted_again: [3],
     },
   ],
+  // What a re-import would replace (D475).
+  [
+    "Replaces",
+    {
+      dataset: "d",
+      label: 2,
+      release: DIGEST,
+      label_held: { value: "D", status: "asserted" },
+      name_held: { value: null, status: null },
+      name: "d",
+      min_cell_count: 5,
+      allow_row_ids: false,
+      importers: ["aibi.files"],
+      curated: 1,
+      tables: [{ id: "t", label: "T", kind: "file", original_name: "t.csv", name: "t", withheld: true, curated: 2 }],
+      tables_truncated: 3,
+    },
+  ],
+  ["Replaces", { dataset: "d", label: 2, release: DIGEST, label_held: { value: null, status: null }, name_held: { value: null, status: null }, name: null, min_cell_count: null, allow_row_ids: true, importers: [], curated: 0, tables: [{ id: "t", label: "T", kind: null, original_name: null, name: null, withheld: false, curated: 0 }] }],
   // What a draft holds (D480), and one descriptor of it.
   ["DraftDescriptors", { dataset: "d", session: 1, draft: DIGEST, total: 2, descriptors: [{ descriptor: "dataset", kind: "dataset", label: "D" }], next: "dataset" }],
   [
@@ -257,7 +276,7 @@ const disagree = (shapes: Table): boolean => {
 
 describe("the operator's table and an independent validator agree (D462)", () => {
   it("on every body as it is: all valid, and among them every member the table names", () => {
-    expect(BODIES).toHaveLength(26);
+    expect(BODIES).toHaveLength(29);
     for (const [component, body] of BODIES) {
       expect([walks(component, body), oracle(component, body)], component).toEqual([true, true]);
     }

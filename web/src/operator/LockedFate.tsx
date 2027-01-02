@@ -10,6 +10,9 @@ import { fates, type PastFate, type Phase } from "../api/writes";
 import { keyOf } from "../layout/key";
 import { Line } from "./Focus";
 
+/** The states of an import or a re-import alone, each with words of its own. */
+type Apart = "withdrawn" | "asks" | "unchanged";
+
 /** What is said of a write once the page has locked, by its operation and its state: fixed. */
 export const TOLD = {
   import_dataset: {
@@ -22,6 +25,15 @@ export const TOLD = {
     gone: "The server refused an import sent before this page locked, so nothing was imported: a release of the dataset was published already.",
     "not-made": "Nothing was imported: this page's request was refused before the server did anything. A file that reached the server stays there.",
     unsent: "An import was not sent: this page locked first. Nothing was imported.",
+  },
+  reimport: {
+    interrupted: "A re-import was out when the page locked, and nothing is known of it. Read the dataset after unlocking, and compare its latest release with the one that was latest when you sent this. If it is the same, this may still be running, or have been refused, or never have arrived. You can send the file again from there: the server refuses it while one runs, and where nothing would change. If it is a later one, this one may have been published, or another operator's. If it is an earlier one, or there is none, that release was withdrawn since, and this one may have been published before that and withdrawn too.",
+    unknown: "Nothing is known of a re-import sent before this page locked. Read the dataset after unlocking, and compare its latest release with the one that was latest when you sent this. If it is the same, this may still be running, or have been refused, or never have arrived. You can send the file again from there: the server refuses it while one runs, and where nothing would change. If it is a later one, this one may have been published, or another operator's. If it is an earlier one, or there is none, that release was withdrawn since, and this one may have been published before that and withdrawn too.",
+    done: "A re-import sent before this page locked was made: its release is published, and readers see it.",
+    refused: "The server refused a re-import sent before this page locked, so nothing was published. A file that reached the server stays there.",
+    gone: "The server refused a re-import sent before this page locked, so nothing was published: the latest release was no longer the one this page showed, or there was none.",
+    "not-made": "Nothing was published: this page's request was refused before the server did anything. A file that reached the server stays there.",
+    unsent: "A re-import was not sent: this page locked first. Nothing was published.",
   },
   open: {
     interrupted:
@@ -119,11 +131,16 @@ export const TOLD = {
     "not-made": "A discard of a session was not made: the server refused this page's request before it did anything.",
     unsent: "A discard of a session was not sent: this page locked first.",
   },
-} as const satisfies Readonly<Record<PastFate["operation"], Readonly<Record<Exclude<PastFate["state"], "withdrawn">, string>>>>;
+} as const satisfies Readonly<Record<PastFate["operation"], Readonly<Record<Exclude<PastFate["state"], Apart>, string>>>>;
 
 /** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
 export const WITHDRAWN =
   "The server refused an import sent before this page locked, so nothing was imported: there is a dataset with that id, and every release of it was withdrawn. To import the file, give another id, or import it under that one from the command line (aibi import --after-withdrawal).";
+
+/** What is said of a re-import that the server asked about, and of one that would change nothing (D475): fixed. */
+export const ASKS =
+  "The server refused a re-import sent before this page locked, so nothing was published: it asks about something that an operator set here, and this page cannot answer. To answer, send the file from the command line (aibi reimport).";
+export const UNCHANGED = "The server refused a re-import sent before this page locked, so nothing was published: the file gave the latest release again.";
 
 /** What is said of an import whose file was sent before a lock and whose import had not left (D473): fixed. */
 export const EARLY = {
@@ -137,11 +154,20 @@ export const EARLY = {
 export const WORDS = { dismiss: "Dismiss this notice", dismissed: "The notice was dismissed." } as const;
 
 /** What is said of a write sent before a lock. */
-function toldOf({ operation, state, phase }: Pick<PastFate, "operation" | "state"> & { readonly phase: Phase | undefined }): (typeof TOLD)[PastFate["operation"]][Exclude<PastFate["state"], "withdrawn">] | (typeof EARLY)[keyof typeof EARLY] | typeof WITHDRAWN {
+function toldOf({ operation, state, phase }: Pick<PastFate, "operation" | "state"> & { readonly phase: Phase | undefined }): (typeof TOLD)[PastFate["operation"]][Exclude<PastFate["state"], Apart>] | (typeof EARLY)[keyof typeof EARLY] | typeof WITHDRAWN | typeof ASKS | typeof UNCHANGED {
   if (phase !== undefined && phase !== "importing") {
     return EARLY[phase];
   }
-  return state === "withdrawn" ? WITHDRAWN : TOLD[operation][state];
+  switch (state) {
+    case "withdrawn":
+      return WITHDRAWN;
+    case "asks":
+      return ASKS;
+    case "unchanged":
+      return UNCHANGED;
+    default:
+      return TOLD[operation][state];
+  }
 }
 
 /** What is said of a text that a person had typed when the page locked, which was not known to be in a draft (D483): fixed. */

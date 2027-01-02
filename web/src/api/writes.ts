@@ -1,7 +1,7 @@
 /**
- * The operator screens' write seam (D464, D465, D467, D473, D479, D481), beside `reads.ts`: what a write would do, made to be shown
+ * The operator screens' write seam (D464, D465, D467, D473, D475, D479, D481), beside `reads.ts`: what a write would do, made to be shown
  * whole before it is sent (`prepareReject`, `prepareOpen`, `prepareTakeOver`, `prepareDiscard`, `preparePublish`,
- * `prepareAccept`, `prepareEdit` and `prepareImport`),
+ * `prepareAccept`, `prepareEdit`, `prepareImport` and `prepareReimport`),
  * the one way to send it (`sendPrepared`), and what became of every write this tab sent (`fates`). Its importers
  * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Publish.tsx`, `Accept.tsx`, `Edits.tsx`),
  * the one that confirms it (`Sure.tsx`) and the two that tell its fate (`Fate.tsx`, `LockedFate.tsx`), each of its
@@ -27,6 +27,8 @@
  * - `done`: the write's own status and answer, each of whose members that names the write is what was shown
  *   and sent (`verdict.ts`, which alone judges an answer: this module tells what it says);
  * - `refused`: a 4xx with refusals the walk reads: the server's own no (`verdict.ts` has the one 5xx that is one too);
+ *   `asks`, of a re-import, where every one of them asks about something that an operator set (D475), and `unchanged`, where the
+ *   file gives the release that is there;
  *   `gone` where one says that what was shown is not so any more (`GONE`: no such proposal open, another session or
  *   draft, or none; of an import, a dataset under the id that no list showed), and `withdrawn` of an import where that
  *   dataset's every release was withdrawn (D472, D474);
@@ -42,7 +44,10 @@
  * `importing`, so what is told of an import that was lost or locked away in another phase is that nothing was imported,
  * and in that one that nothing is known. The phase is kept over a lock. This page sends nothing again by itself: each press
  * uploads its file anew. A `done` import holds the release its answer gave, which goes at a lock with every other box; so
- * does a `done` publish (D479), whose fate names from its start the manifest its release has if it is made.
+ * does a `done` publish (D479), whose fate names from its start the manifest its release has if it is made. **A re-import
+ * (D475)** is the same write over a dataset that is there; its fate names the release that it was to replace, and the two
+ * names it sends. What its confirmation has to say in fixed words (what stays, what goes, when the server asks) comes with its
+ * screen, and until then no module offers one (`tests/gates/operator-seam.test.ts`).
  *
  * **Where that is kept.** In this module, not in a component, so that no navigation, new reading or lock
  * loses one. While the page is unlocked a fate holds the dataset's id and the proposal's number as the
@@ -58,7 +63,7 @@
  * have ended so (D474).
  */
 import type { ServerNumber, ServerText } from "./box";
-import type { Importing, ImportOutcome, NotImportable, PublishOutcome, UploadOutcome, WriteOutcome } from "./curator";
+import type { Importing, ImportOutcome, NotImportable, NotReimportable, PublishOutcome, Reimporting, UploadOutcome, WriteOutcome } from "./curator";
 import type { JsonOut } from "./json";
 import { linkedOf } from "./link";
 import { listsAll, movedOf } from "./numbers";
@@ -79,6 +84,7 @@ type Preview = ReadAnswer<"accept_preview">;
 type EditPreview = ReadAnswer<"edits_preview">;
 /** What a draft holds: a part of the list, or one descriptor (D480). */
 type Holding = ReadAnswer<"session_descriptors"> | ShownDescriptor;
+type Replaces = ReadAnswer<"replaces">;
 type Change = Listing["changes"][number];
 type Side = NonNullable<Change["before"]>;
 /** What one set of descriptors declares of disclosure and another does (D468): of a preview, or of a listing. */
@@ -207,6 +213,8 @@ export type Word =
   | "import-stays-out"
   | "import-brings"
   | "no-way-back"
+  | "withheld"
+  | "not-withheld"
   | HidingWord;
 
 /** What is said of what is hidden before and after a write (`hidingItems`). */
@@ -273,13 +281,17 @@ export type Item =
         | "file-name"
         | "format"
         | "release-name"
+        | "held-label"
+        | "held-name"
+        | "table-label"
+        | "table-name"
         | SideRole;
       readonly kind: "whole";
       readonly shown: Whole;
     }
-  | { readonly role: "label" | "latest" | "number" | "session" | "reopened" | "held-again" | "count-before" | "count-after" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
+  | { readonly role: "label" | "latest" | "number" | "session" | "reopened" | "held-again" | "held-count" | "count-before" | "count-after" | SideRole; readonly kind: "number"; readonly shown: ServerNumber }
   | {
-      readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect" | "happened" | "cells" | "statistics" | "report" | "other" | "entry" | "release-name" | "count-before" | "count-after" | "row-ids-before" | "row-ids-after" | SideRole;
+      readonly role: "standing" | "pointer" | "removes" | "contradicts" | "evidence" | "effect" | "happened" | "cells" | "statistics" | "report" | "other" | "entry" | "release-name" | "count-before" | "count-after" | "row-ids-before" | "row-ids-after" | "held-label" | "held-name" | "held-count" | "held-row-ids" | "table-name" | "table-withheld" | SideRole;
       readonly kind: "word";
       readonly shown: Word;
     }
@@ -290,16 +302,21 @@ export type Item =
 
 /** The items of one part of a write, in the order they are read. */
 export interface Group {
-  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "edit" | "typed" | "editing" | "tables" | "disclosure" | "others" | "names" | "file" | "consequence";
+  readonly role: "where" | "proposal" | "change" | "evidence" | "effect" | "session" | "changes" | "flags" | "accepted" | "release" | "accepting" | "edit" | "typed" | "editing" | "tables" | "disclosure" | "others" | "names" | "replaced" | "replaced-tables" | "file" | "consequence";
   readonly items: readonly Item[];
 }
 
 /** What a write is, and what of the server's its fate names beside the dataset: a rejection's or an accept's
  * proposal and the descriptor it is of, the descriptor and the field of an edit (D481; `null` where it is of all of them, D486, D487), and the draft a publish makes a release of, whose manifest is the release's (D479). */
-export type About = NodeAbout | { readonly operation: "import_dataset" };
+export type About = NodeAbout | FileAbout;
 
-/** A write that is of a node of an answer: every one but an import. */
-type NodeWrite = Exclude<WriteOperation, "import_dataset">;
+/** A re-import names the release that it is to replace, by its label and its manifest, and the two names it sends (D475). */
+type FileAbout =
+  | { readonly operation: "import_dataset" }
+  | { readonly operation: "reimport"; readonly replaced: { readonly label: ServerNumber; readonly release: ServerText }; readonly sent: { readonly original: ServerText; readonly name: ServerText } };
+
+/** A write that is of a node of an answer: every one but an import, a re-import included. */
+type NodeWrite = Exclude<WriteOperation, FileAbout["operation"]>;
 type NodeAbout =
   | { readonly operation: "open" }
   | { readonly operation: "reject"; readonly proposal: ServerNumber; readonly descriptor: ServerText }
@@ -314,7 +331,7 @@ type NodeAbout =
  * that unlock, as its era binds every other write's node. */
 type Writing =
   | { readonly about: NodeAbout; readonly dataset: ServerText; readonly of: Proposal | State | OpenSession | Listing | Preview | EditPreview; readonly node: JsonOut; readonly importing?: never }
-  | { readonly about: { readonly operation: "import_dataset" }; readonly dataset: ServerText; readonly of: File; readonly importing: Importing; readonly by: Whole };
+  | { readonly about: FileAbout; readonly dataset: ServerText; readonly of: File; readonly importing: Importing | Reimporting; readonly by: Whole };
 
 /** The words of a refused construction: fixed. */
 export const FORGED_WRITE = "A write is prepared by this module alone (D464).";
@@ -398,8 +415,9 @@ export type Prepared = PreparedWrite;
  * (`held-by`); or the server would refuse to publish the draft whatever is read again, since it is the release that
  * is published already (`no-change`) or one that was withdrawn (`withdrawn`, D468). Of an import, what the client would refuse of it (`NotImportable`, D473), that its
  * file was sent already, under any id (`spent`), or a name for the server that would not be the one its table gets
- * (`unlike`, D474). */
+ * (`unlike`, D474); and of a re-import what the client says of the release that it would replace (`NotReimportable`, D475). */
 interface Whys {
+  readonly reimport: "spent" | "locked" | "unlike" | NotReimportable;
   readonly import_dataset: "not-whole" | "spent" | "locked" | "unlike" | NotImportable;
   readonly open: "not-whole" | "spent" | "locked" | "node" | "behind" | "no-release" | "held-by";
   readonly accept: "not-whole" | "accepted" | "spent" | "locked" | "node" | "behind" | "not-held";
@@ -1181,6 +1199,72 @@ export function prepareImport({ dataset, file, original, name }: Importing): Pre
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "import_dataset" }), dataset: shown, of: file, importing, by });
 }
 
+/** A value of the release, or that there is none. */
+const heldItem = (role: "held-label" | "held-name" | "table-name", value: ServerText | null): Item | null => (value === null ? { role, kind: "word", shown: "none" } : item(role, wholeText(value)));
+
+/** The import of a file as the release after the one that `replaces` shows, with all that is sent and all of what it
+ * replaces, or why it is not offered (D475). `original` is the file's name for the server, `null` for the one table's that
+ * is there and the file's ending. */
+export function prepareReimport(replaces: Replaces, file: File, original: string | null): Prepared | NotOffered<"reimport"> {
+  const importing = operator.reimporting(linkedOf(replaces), file, original);
+  if (typeof importing === "string") {
+    return notOffered(importing);
+  }
+  if (SENT.has(file)) {
+    return notOffered("spent");
+  }
+  const by = operator.recordedAs();
+  if (by === null) {
+    return notOffered("locked");
+  }
+  const extension = extensionOf(file.name) ?? "";
+  const names = NAMES[extension];
+  if (names === undefined || (original === null && names !== "names-table")) {
+    return notOffered("table");
+  }
+  if (!keeps(importing.original, extension)) {
+    return notOffered("unlike");
+  }
+  if (replaces.tables.length > CHANGES_MAX) {
+    return notOffered("not-whole");
+  }
+  const sent = Object.freeze({ original: chosenText(importing.original), name: chosenText(importing.name) });
+  const groups = boundedGroups([
+    { role: "where", items: [item("dataset", wholeText(replaces.dataset))] },
+    {
+      role: "replaced",
+      items: [
+        { role: "latest", kind: "number", shown: replaces.label },
+        item("manifest", wholeText(replaces.release)),
+        heldItem("held-label", replaces.label_held.value),
+        heldItem("held-name", replaces.name_held.value),
+        replaces.min_cell_count === null ? { role: "held-count", kind: "word", shown: "none" } : { role: "held-count", kind: "number", shown: replaces.min_cell_count },
+        { role: "held-row-ids", kind: "word", shown: replaces.allow_row_ids ? "allowed" : "not-allowed" },
+      ],
+    },
+    {
+      role: "replaced-tables",
+      items: replaces.tables.map((table) =>
+        entry([item("table", wholeText(table.id)), item("table-label", wholeText(table.label)), heldItem("table-name", table.name), { role: "table-withheld", kind: "word", shown: table.withheld ? "withheld" : "not-withheld" }]),
+      ),
+    },
+    {
+      role: "file",
+      items: [
+        item("chosen", wholeText(chosenText(file.name))),
+        { role: "size", kind: "size", shown: Object.freeze({ size: file.size }) },
+        item("format", wholeText(chosenText(extension))),
+        item("file-name", wholeText(sent.original)),
+        { role: "effect", kind: "word", shown: names },
+        item("release-name", wholeText(sent.name)),
+      ],
+    },
+    { role: "consequence", items: [{ role: "effect", kind: "word", shown: "imports" }, { role: "effect", kind: "word", shown: "locks" }, item("recorded-as", by)] },
+  ]);
+  const replaced = Object.freeze({ label: replaces.label, release: replaces.release });
+  return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "reimport", replaced, sent }), dataset: replaces.dataset, of: file, importing, by });
+}
+
 // ---------------------------------------------------------------------------------------------
 // What became of the writes.
 
@@ -1192,14 +1276,14 @@ export const SLOW_MS = 45_000;
 export type Phase = "uploading" | "uploaded" | "changed" | "importing";
 
 /** What became of a write (module docstring). An import's `phase` stands where nothing is known of the write yet or any
- * more; `published` is what a `done` import made, `released` what a `done` publish did, and `own` says of a `refused` one that the dataset was busy, and
+ * more; `asks` and `unchanged` of a `refused` re-import are as the module docstring has them; `published` is what a `done` import made, `released` what a `done` publish did, and `own` says of a `refused` one that the dataset was busy, and
  * that an import this page sent, of which nothing is known, may be why; `withdrawn`, of a `gone` one, that every release
  * of the dataset was withdrawn. `said` holds the refusals of an answer to an
  * import that does not say what became of it (`verdict.ts`). */
 export type FateState =
   | { readonly kind: "out"; readonly slow: boolean; readonly phase?: Phase }
   | { readonly kind: "done"; readonly published?: Published; readonly released?: Released }
-  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null; readonly gone: boolean; readonly withdrawn?: true; readonly own?: true }
+  | { readonly kind: "refused"; readonly status: number; readonly refusals: BoxedRefusals; readonly retryAfter: number | null; readonly gone: boolean; readonly withdrawn?: true; readonly asks?: true; readonly unchanged?: true; readonly own?: true }
   | { readonly kind: "not-made" }
   | { readonly kind: "unknown"; readonly phase?: Phase; readonly said?: RefusedWrite };
 
@@ -1211,12 +1295,12 @@ export type Fate = About & {
 };
 
 /** A write sent before a lock: its operation and its state in one word, and nothing the server gave.
- * `gone`: refused, since what was shown was not so any more, and `withdrawn`, an import for D472's reason; `interrupted`: it was out at the lock, and
+ * `gone`: refused, since what was shown was not so any more, `withdrawn`, an import for D472's reason, and `asks` and `unchanged`, a re-import for its own; `interrupted`: it was out at the lock, and
  * nothing is known of it; `unsent`: the lock came first. An import's `phase` says how far it had come (D473). */
 export interface PastFate {
   readonly id: number;
   readonly operation: WriteOperation;
-  readonly state: "done" | "refused" | "gone" | "withdrawn" | "not-made" | "unknown" | "interrupted" | "unsent";
+  readonly state: "done" | "refused" | "gone" | "withdrawn" | "asks" | "unchanged" | "not-made" | "unknown" | "interrupted" | "unsent";
   readonly phase?: Phase;
 }
 
@@ -1228,7 +1312,7 @@ export interface Fates {
   readonly subscribe: (listener: () => void) => () => void;
   readonly live: () => readonly Fate[];
   readonly past: () => readonly PastFate[];
-  readonly behind: (answer: Queue | State | Listing | Preview | EditPreview | Holding) => boolean;
+  readonly behind: (answer: Queue | State | Replaces | Listing | Preview | EditPreview | Holding) => boolean;
   readonly held: (shown: OpenSession | Listing | Preview | EditPreview | ShownDescriptor) => boolean;
   readonly imports: () => number;
   readonly dismiss: (id: number) => void;
@@ -1298,10 +1382,10 @@ function pastOf(state: FateState): PastFate["state"] {
   if (state.kind === "out") {
     return "interrupted";
   }
-  if (state.kind === "refused" && state.withdrawn === true) {
-    return "withdrawn";
+  if (state.kind === "refused") {
+    return state.withdrawn === true ? "withdrawn" : state.asks === true ? "asks" : state.unchanged === true ? "unchanged" : state.gone ? "gone" : "refused";
   }
-  return state.kind === "refused" && state.gone ? "gone" : state.kind;
+  return state.kind;
 }
 
 /** A fate as it is kept over a lock. */
@@ -1380,7 +1464,7 @@ export const fates: Fates = Object.freeze({
   },
   live: () => live,
   past: () => past,
-  behind: (answer: Queue | State | Listing | Preview | EditPreview | Holding) => operator.behind(linkedOf(answer)),
+  behind: (answer: Queue | State | Replaces | Listing | Preview | EditPreview | Holding) => operator.behind(linkedOf(answer)),
   held: (shown: OpenSession | Listing | Preview | EditPreview | ShownDescriptor) => operator.held(linkedOf(shown)),
   imports: () => imports,
   dismiss(id: number) {
@@ -1412,6 +1496,7 @@ const unsent = (why: Extract<Sending, { readonly kind: "unsent" }>["why"]): Send
  * longer the ones shown, or no session open; a dataset that has a release, or had some, where an import would have made its first. */
 const GONE = {
   import_dataset: ["DATASET_EXISTS", "PROTECTION_LOST"],
+  reimport: ["CONFLICT", "UNKNOWN_DATASET", "UNKNOWN_RELEASE"],
   reject: ["UNKNOWN_PROPOSAL"],
   open: ["CONFLICT"],
   accept: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"],
@@ -1427,12 +1512,19 @@ const GONE = {
 /** Whether a refusal of these is one of `codes`. */
 const refusedFor = (refusals: BoxedRefusals, codes: readonly (string | null)[]): boolean => refusals.some((refusal) => codes.includes(kindOf(refusal.code, "RefusalCode")));
 
-/** Whether an import of a dataset is one of which nothing is known. After a lock no fate names a dataset (R97), so any
+/** The refusals of a re-import that ask what is to become of something that an operator set (D475): this page gives no
+ * answer, so each says that nothing was published and that the same can be asked and answered at the command line. */
+const ASKS: readonly (string | null)[] = ["CURATION_MOVED", "PROTECTION_LOST"];
+
+/** Whether a write publishes a file, as `verdict.ts` has it, which the client alone may import. */
+const isImport = (operation: WriteOperation): boolean => operation === "import_dataset" || operation === "reimport";
+
+/** Whether an import of a dataset, its first or a later one, is one of which nothing is known. After a lock no fate names a dataset (R97), so any
  * may be of this one. */
 function doubted(dataset: ServerText): boolean {
   return (
-    live.some((one) => one.operation === "import_dataset" && doubtful(one.state.kind, phaseOf(one.state)) && one.state.kind !== "out" && idOf(one.dataset) === idOf(dataset)) ||
-    past.some((one) => one.operation === "import_dataset" && doubtful(one.state, one.phase))
+    live.some((one) => isImport(one.operation) && doubtful(one.state.kind, phaseOf(one.state)) && one.state.kind !== "out" && idOf(one.dataset) === idOf(dataset)) ||
+    past.some((one) => isImport(one.operation) && doubtful(one.state, one.phase))
   );
 }
 
@@ -1445,10 +1537,12 @@ function fateOf({ about: { operation }, dataset }: Writing, outcome: Ended, phas
     case "unsent":
       return null;
     case "refused": {
-      const own = operation === "import_dataset" && refusedFor(outcome.refusals, ["DATASET_BUSY"]) && doubted(dataset);
+      const own = isImport(operation) && refusedFor(outcome.refusals, ["DATASET_BUSY"]) && doubted(dataset);
       // An import loses nothing but what withdrawn releases declared: this code of one says no more (D472).
       const withdrawn = operation === "import_dataset" && refusedFor(outcome.refusals, ["PROTECTION_LOST"]);
-      return { ...outcome, gone: refusedFor(outcome.refusals, GONE[operation]), ...(withdrawn ? { withdrawn } : {}), ...(own ? { own } : {}) };
+      const asks = operation === "reimport" && outcome.refusals.every((refusal) => ASKS.includes(kindOf(refusal.code, "RefusalCode")));
+      const unchanged = operation === "reimport" && refusedFor(outcome.refusals, ["NO_CHANGE"]);
+      return { ...outcome, gone: refusedFor(outcome.refusals, GONE[operation]), ...(withdrawn ? { withdrawn } : {}), ...(asks ? { asks } : {}), ...(unchanged ? { unchanged } : {}), ...(own ? { own } : {}) };
     }
     case "unknown":
       return { kind: "unknown", ...(phase === undefined ? {} : { phase }), ...(outcome.said === undefined ? {} : { said: outcome.said }) };
@@ -1485,7 +1579,7 @@ function flow(operation: NodeWrite, node: JsonOut): Promise<WriteOutcome | Publi
 /** What an import's two requests came to: the outcome that ended it and how far it had come then. `reach` is told of
  * each step as it is taken: `importing` in the step in which the client was given the import, so that no lock comes
  * between the two. */
-async function imported(importing: Importing, reach: (phase: Phase) => void): Promise<{ readonly outcome: Ended; readonly phase: Phase }> {
+async function imported(importing: Importing | Reimporting, reach: (phase: Phase) => void): Promise<{ readonly outcome: Ended; readonly phase: Phase }> {
   const uploaded = await operator.upload(importing);
   if (uploaded.kind === "changed") {
     return { outcome: { kind: "unknown" }, phase: "changed" };

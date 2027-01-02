@@ -429,8 +429,8 @@ describe("what to do about a write of which nothing is known", () => {
     expect(LOCKED.reject.unknown).toBe(`Nothing is known of a rejection sent before this page locked: ${MADE_LATE} After unlocking, read the queue again. ${then(FIXED)}`);
   });
 
-  it("every write is here, but an import", () => {
-    expect(Object.keys(TOLD).sort()).toEqual([...OPERATIONS, "reject", "import_dataset"].sort());
+  it("every write is here, but an import and a re-import (`reimport-words.test.tsx`)", () => {
+    expect(Object.keys(TOLD).sort()).toEqual([...OPERATIONS, "reject", "import_dataset", "reimport"].sort());
     expect(Object.keys(LOCKED).sort()).toEqual(Object.keys(TOLD).sort());
     // Why: the only thing to look up is a new release, and it can be another operator's.
     expect(TOLD.import_dataset.unknown).toContain("A new release there may also be another operator's.");
@@ -572,6 +572,7 @@ const KNOWN: Readonly<Record<string, readonly [where: string, why: string]>> = {
   "This page does not hold this session, so it cannot discard it.": ["Session.tsx", "says why it is not offered"],
   "Whoever holds the session now can no longer change, publish or discard it.": ["Sure.tsx", "what a take-over does to them, before its button"],
   "Send the file, import it and publish it": ["Sure.tsx", "the button of an import"],
+  "Send the file and publish it as the next release": ["Sure.tsx", "the button of a re-import"],
   "The take-over is being sent.": ["Fate.tsx, Sure.tsx", STATES],
   "No answer has come in 45 seconds, and nothing is known of this take-over yet.": ["Fate.tsx", STATES],
   "Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.": ["Fate.tsx", STATES],

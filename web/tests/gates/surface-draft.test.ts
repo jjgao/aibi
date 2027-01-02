@@ -555,10 +555,16 @@ describe("shapeOf's fix: a unique-symbol key by its declaration, a tuple with it
   it("the operator client's pins, regenerated, are 8b1433e's, and those of the members D465, D481 and D483 add are as theirs, but for JsonOut, named by its file where it recurs (shown equivalent)", () => {
     const BEFORE = "ReadonlyArray<@JsonOut> | ServerNumber | false | null | string | true | { readonly [string]: @JsonOut }";
     const changed = Object.entries(PINS).filter(([at, pin]) => pin.shape.includes("@") && at.startsWith("operator."));
-    expect(changed.map(([at]) => at).sort()).toEqual(["operator.acceptProposal(#0)", "operator.behind(#0)", "operator.change(#0)", "operator.changes(#0)", "operator.descriptor(#0)", "operator.descriptor(#1)", "operator.descriptors(#0)", "operator.descriptors(#1)", "operator.discard(#0)", "operator.held(#0)", "operator.importUploaded(#0)", "operator.open(#0)", "operator.preview(#0)", "operator.previewEdit(#1)", "operator.previewEdit(#2)", "operator.previewKey(#0)", "operator.previewKey(#1)", "operator.previewText(#1)", "operator.previewWhole(#1)", "operator.publish(#0)", "operator.queueAt(#0)", "operator.rejectProposal(#0)", "operator.takeOver(#0)"]);
+    expect(changed.map(([at]) => at).sort()).toEqual(["operator.acceptProposal(#0)", "operator.behind(#0)", "operator.change(#0)", "operator.changes(#0)", "operator.descriptor(#0)", "operator.descriptor(#1)", "operator.descriptors(#0)", "operator.descriptors(#1)", "operator.discard(#0)", "operator.held(#0)", "operator.importUploaded(#0)", "operator.open(#0)", "operator.preview(#0)", "operator.previewEdit(#1)", "operator.previewEdit(#2)", "operator.previewKey(#0)", "operator.previewKey(#1)", "operator.previewText(#1)", "operator.previewWhole(#1)", "operator.publish(#0)", "operator.queueAt(#0)", "operator.reimporting(#0)", "operator.rejectProposal(#0)", "operator.takeOver(#0)", "operator.upload(#0)"]);
     for (const [at, pin] of changed) {
+      const shape = pin.shape.replaceAll("@src/api/json.ts:JsonOut", "@JsonOut");
+      if (at === "operator.upload(#0)") {
+        // What was chosen, and beside it one such node where it is a re-import (D475).
+        expect(shape.split(`readonly replaces: ${BEFORE} }`).map((part) => part.includes("@"))).toEqual([false, false]);
+        continue;
+      }
       // A key's columns are a list of such nodes, or none (D489).
-      expect(pin.shape.replaceAll("@src/api/json.ts:JsonOut", "@JsonOut")).toBe(at === "operator.previewKey(#1)" ? `ReadonlyArray<${BEFORE}> | null` : BEFORE);
+      expect(shape).toBe(at === "operator.previewKey(#1)" ? `ReadonlyArray<${BEFORE}> | null` : BEFORE);
     }
     expect(Object.values(PINS).some((pin) => pin.shape.includes("__@"))).toBe(false);
   });

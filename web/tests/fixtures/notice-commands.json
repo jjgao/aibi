@@ -1,5 +1,6 @@
 {
   "aibi import --after-withdrawal": ["import_dataset"],
-  "aibi reimport": ["import_dataset"],
+  "aibi reimport": ["import_dataset", "reimport"],
+  "aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>": ["reimport"],
   "aibi show <dataset> <descriptor>": ["accept", "confirm", "reject", "remove", "remove_descriptor", "set"]
 }

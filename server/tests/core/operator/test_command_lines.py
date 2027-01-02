@@ -229,11 +229,17 @@ NAMED_ALONE = {
 }
 """The commands that a notice names for what they do, and not to be run as they stand there: what
 the parser makes of each once it has a dataset and a file."""
+TO_ANSWER = (
+    "aibi reimport --upload --original-name=<file name> --name=<dataset's name>"
+    " --expected=<manifest> -- <dataset> <file>"
+)
+"""The command with places that a notice gives where a re-import asks (D475): its values stand
+beside it, and a person puts them in."""
 
 
 def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
-    lines = {line: line for line in NOTICED if "<" in line}
-    assert lines.keys() | NAMED_ALONE.keys() == NOTICED.keys()
+    lines = [line for line in NOTICED if line.startswith("aibi show ")]
+    assert {*lines, *NAMED_ALONE, TO_ANSWER} == NOTICED.keys()
     for line, (command, given) in NAMED_ALONE.items():
         read = as_read(f"{line} d sites.csv")
         assert (read.command, read.dataset) == (command, "d")
@@ -246,6 +252,28 @@ def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
         )  # fmt: skip
 
 
+@pytest.mark.parametrize("value", ["trees.csv", "Ada's $(trees) `x`.csv", "--json", "a b=c.csv"])
+def test_the_command_that_a_re_import_is_answered_with_gives_back_each_value(value: str) -> None:
+    """Whatever a name holds, once it is quoted for a shell: as it was, and where it was put."""
+    manifest = f"sha256:{'a' * 64}"
+    given = {
+        "<file name>": value,
+        "<dataset's name>": f"The {value}",
+        "<manifest>": manifest,
+        "<dataset>": "d",
+        "<file>": value,
+    }
+    line = TO_ANSWER
+    assert re.findall("<[^>]+>", line) == list(given)
+    for place, held in given.items():
+        line = line.replace(place, shlex.quote(held))
+    read = as_read(line)
+    assert (read.command, read.upload, read.original_name, read.name, read.expected) == (
+        "reimport", True, value, f"The {value}", manifest,
+    )  # fmt: skip
+    assert (read.dataset, read.source, read.pack, read.read) == ("d", value, None, None)
+
+
 def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written(
     server: Server, sites: Path, run_cli: Cli
 ) -> None:
@@ -253,7 +281,7 @@ def test_the_command_that_a_notice_has_a_person_look_with_shows_what_was_written
     the field is there, and it is of the descriptor that was written and of no other; or the
     descriptor is not."""
     server.import_("d", sites)
-    [line] = [line for line in NOTICED if "<" in line]
+    [line] = [line for line in NOTICED if line.startswith("aibi show ")]
 
     def shown() -> dict[str, Any]:
         command = line.replace("<dataset>", "d").replace("<descriptor>", "sites")

@@ -85,6 +85,44 @@ export function Latest({ dataset, descriptor }: { readonly dataset: ServerText; 
   );
 }
 
+/** How a re-import that asks is answered (D475): the command with places for what this page sent, and the values of these
+ * beside it, as data. The page makes no command line of them: a name can hold what a shell reads. Fixed. */
+export const REIMPORT = {
+  right: "If the file is right, answer there. If not, correct it and choose it again.",
+  again: "The command line does not go on from here. It asks the same again where the file and both names are the same, and it publishes at once if the server has nothing to ask.",
+  command: "aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>",
+  values: "What stands in each place. A value with a space or another sign that the shell reads is to be quoted there; this page quotes none.",
+  original: "<file name>:",
+  name: "<dataset's name>:",
+  manifest: "<manifest>:",
+  dataset: "<dataset>:",
+} as const;
+
+/** What to do at the command line where a re-import asks. */
+export function ToAnswer({ dataset, original, name, manifest }: Readonly<Record<"dataset" | "original" | "name" | "manifest", ServerText>>): ReactElement {
+  return (
+    <div className="way">
+      <p>
+        {REIMPORT.right} {REIMPORT.again}
+      </p>
+      <p className="command">{REIMPORT.command}</p>
+      <p>{REIMPORT.values}</p>
+      <p>
+        {REIMPORT.original} <Lined value={original} whole />
+      </p>
+      <p>
+        {REIMPORT.name} <Lined value={name} whole />
+      </p>
+      <p>
+        {REIMPORT.manifest} <Lined value={manifest} whole />
+      </p>
+      <p>
+        {REIMPORT.dataset} <Lined value={dataset} whole />
+      </p>
+    </div>
+  );
+}
+
 /** One command. */
 function Command({ way, at, dataset }: { readonly way: keyof typeof CLI_WAYS; readonly at: 0 | 1 | 2 | 3; readonly dataset: ServerText | null }): ReactElement | null {
   const commands: readonly (typeof CLI_WAYS)[keyof typeof CLI_WAYS][number][] = CLI_WAYS[way];

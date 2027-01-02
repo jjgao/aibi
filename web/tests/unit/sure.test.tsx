@@ -909,6 +909,12 @@ describe("the confirmation of a write", () => {
     // `import-words.test.tsx` has the import's, sentence by sentence.
     expect(UNSENT).toEqual({
       import_dataset: UNSENT.import_dataset,
+      reimport: {
+        busy,
+        spent: "Not sent: this file was sent already. What became of it is told at the top of these screens. To send it again, read the dataset again and choose the file again.",
+        locked,
+        refused: "Not sent: the file or its name is not one this page can send, or the page was locked or a write to the dataset has ended since this was asked for. Read the dataset again and choose the file again.",
+      },
       open: {
         busy,
         spent: "Not sent: an opening was sent from this reading of the dataset already. Read the dataset again; if no session is open then, one can be opened from there.",
