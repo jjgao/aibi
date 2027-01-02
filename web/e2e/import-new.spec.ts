@@ -228,7 +228,7 @@ test("a dataset made since the list was read: the server refuses the import, the
   await field(page, "file").setInputFiles({ name: "trees.csv", mimeType: "text/csv", buffer: Buffer.from("tree_id\noak\n") });
   await field(page, "dataset").fill(dataset);
   await button(page, "Show what will be sent…").click();
-  await expect(form(page).getByRole("alert")).toHaveText("Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.");
+  await expect(form(page).getByRole("alert")).toHaveText("Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. There, aibi replaces shows the names that its tables and the dataset have, and aibi reimport --upload sends a file under these (--original-name, --name).");
   expect(await open(request, origin, "describe_dataset", { dataset })).toContain("theirs");
   watcher.clean();
 });
