@@ -39,6 +39,9 @@ so the server process stays the only writer of the store.
   source that asked, ``--read``), all of the release that asked (``--expected``, D476, D482), and
   ``aibi import`` whether it starts anew (``--after-withdrawal``): the server refuses what is lost
   and not named, and the CLI never tries again with a flag by itself.
+- **The names of an import and a re-import** (D491): ``--name``, the dataset's, and
+  ``--original-name``, an uploaded file's, which names its table; without them the file's own on
+  this disk. What a re-import asks is of both, so a command that answers it repeats them.
 - **What other edits would change** (``--preview`` on the six commands that make them, D471) is
   printed the same way, after the edits in their order, with what is before and after and who is
   served by it in the page's words (D481): of the draft ``--expected`` names, or else
@@ -434,8 +437,21 @@ def _parser() -> _Parser:
             "--connection", action="store_true", help="snapshot the named database connection"
         )
         importing.add_argument("--pack", help="the pack whose importer reads the source")
+        importing.add_argument(
+            "--original-name",
+            metavar="FILE",
+            help="the uploaded file's name for the server, if not the one it has here: the name "
+            "of its table, and the dataset's without --name; only with --upload",
+        )
+        importing.add_argument(
+            "--name",
+            help="the dataset's name"
+            if name == "import"
+            else "the dataset's name; without it the source gives one, which replaces the label "
+            "and the name that the dataset has where it is another than the last import's. "
+            "`aibi replaces` prints the one that keeps both",
+        )
         if name == "import":
-            importing.add_argument("--name", help="the dataset's name")
             importing.add_argument(
                 "--after-withdrawal",
                 action="store_true",
@@ -794,6 +810,11 @@ class _Run:
         dataset = cast(str, self.args.dataset)
         source = cast(str, self.args.source)
         options: dict[str, JsonValue] = {"pack": self.args.pack}
+        original = cast(str | None, self.args.original_name)
+        if original is not None and not self.args.upload:
+            raise Usage("--original-name is the name of a file that --upload sends")
+        if self.args.name is not None:
+            options["name"] = cast(str, self.args.name)
         if reimport:
             tables = cast(list[str], self.args.gives_up or [])
             disclosure = cast(bool, self.args.gives_up_disclosure)
@@ -813,16 +834,14 @@ class _Run:
             same = cast(list[str], self.args.same or [])
             if same:
                 options["same"] = [*same]
-        else:
-            options["name"] = self.args.name
-            if self.args.after_withdrawal:
-                options["after_withdrawal"] = True
+        elif self.args.after_withdrawal:
+            options["after_withdrawal"] = True
         given: dict[str, JsonValue]
         if self.args.upload:
             file = Path(source)
             sent = self.client.upload(dataset, file).value
             given = {"upload": sent.upload}
-            options["original_name"] = file.name
+            options["original_name"] = file.name if original is None else original
         elif self.args.connection:
             given = {"connection": source}
         else:
@@ -1602,6 +1621,9 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     words = ["--upload"] if args.upload else []
     words += ["--connection"] if args.connection else []
     words += [] if args.pack is None else [f"--pack={args.pack}"]
+    # ``read`` is of the names too: without them the answer would be of another source (D491).
+    words += [] if args.original_name is None else [f"--original-name={args.original_name}"]
+    words += [] if args.name is None else [f"--name={args.name}"]
     of = ["--", cast(str, args.dataset), cast(str, args.source)]
 
     def again(flags: Sequence[str], added: Sequence[str]) -> str:

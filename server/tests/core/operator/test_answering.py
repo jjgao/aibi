@@ -64,12 +64,14 @@ IDS = {
 ANSWERS = (*IDS, "gives_up_disclosure")
 BY_ID = ("gives_up_settings", "keeps")
 """The options that name ids, with their members of the request."""
+WORDS = ("source", "pack", "original_name", "name")
+"""What is given in words of a person's own, and is no answer."""
 
 
 def test_the_options_are_those_that_are_known_here() -> None:
     """One that is added is given a value here by what it is, and is in the command or fails."""
     assert {*OPTIONS} == {
-        *("upload", "connection", "pack", "expected"),
+        *("upload", "connection", "pack", "original_name", "name", "expected"),
         *("gives_up", "gives_up_disclosure", "same", "gives_up_settings", "keeps", "read"),
     }
 
@@ -350,11 +352,11 @@ def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
 
 
 @pytest.mark.parametrize("value", UNSAFE)
-@pytest.mark.parametrize("where", ["source", "pack"])
+@pytest.mark.parametrize("where", WORDS)
 def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: str) -> None:
     """But what to add to the one that was run, and what to leave out."""
     given = {"same": ["a", "b"], "gives_up_disclosure": True, "read": READ}
-    hostile: dict[str, Any] = {"pack": value} if where == "pack" else {}
+    hostile: dict[str, Any] = {} if where == "source" else {where: value}
     args = _args({**given, **hostile}, value if where == "source" else "x")
     of = [SAME, LEFT, _asked(RefusalCode.INVALID_VALUE, "/same/1")]
     lines = cli._answering(args, of)  # pyright: ignore[reportPrivateUsage]
@@ -397,8 +399,8 @@ def test_an_answer_that_nothing_is_asked_about_is_left_out_of_the_command(value:
         args = _args(given, value or "x")
         assert cli._answering(args, [UNASKED])[0] == WITHOUT  # pyright: ignore[reportPrivateUsage]
         assert _printed(args, UNASKED) == {**vars(args), **none}
-    for where in ("source", "pack"):
-        args = _args({**every, "pack": "p", where: UNSAFE[0]}, "x")
+    for where in WORDS:
+        args = _args({**every, **dict.fromkeys(WORDS[1:], "p"), where: UNSAFE[0]}, "x")
         [_, line] = cli._answering(args, [UNASKED])  # pyright: ignore[reportPrivateUsage]
         assert line.startswith("    the same command, without --gives-up="), where
         for name in ANSWERS:
