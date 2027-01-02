@@ -3,7 +3,7 @@
  * whole before it is sent (`prepareReject`, `prepareOpen`, `prepareTakeOver`, `prepareDiscard`, `preparePublish`,
  * `prepareAccept`, `prepareEdit`, `prepareImport` and `prepareReimport`),
  * the one way to send it (`sendPrepared`), and what became of every write this tab sent (`fates`). Its importers
- * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Publish.tsx`, `Accept.tsx`, `Edits.tsx`),
+ * are named: the modules that offer a write (`src/operator/Reject.tsx`, `Open.tsx`, `Session.tsx`, `Publish.tsx`, `Accept.tsx`, `Edits.tsx`, `Import.tsx`, `Reimport.tsx`),
  * the one that confirms it (`Sure.tsx`) and the two that tell its fate (`Fate.tsx`, `LockedFate.tsx`), each of its
  * own names alone (a lint row, the import-graph test). It gives no client, no raw part of an answer and no
  * number's or text's own characters.
@@ -46,8 +46,8 @@
  * uploads its file anew. A `done` import holds the release its answer gave, which goes at a lock with every other box; so
  * does a `done` publish (D479), whose fate names from its start the manifest its release has if it is made. **A re-import
  * (D475)** is the same write over a dataset that is there; its fate names the release that it was to replace, and the two
- * names it sends. What its confirmation has to say in fixed words (what stays, what goes, when the server asks) comes with its
- * screen, and until then no module offers one (`tests/gates/operator-seam.test.ts`).
+ * names it sends. Its confirmation says besides what stays, what goes, when the server asks and what it does not ask about, each in
+ * fixed words that `tests/core/operator/test_reimport_words.py` holds to the server.
  *
  * **Where that is kept.** In this module, not in a component, so that no navigation, new reading or lock
  * loses one. While the page is unlocked a fate holds the dataset's id and the proposal's number as the
@@ -125,6 +125,14 @@ export type Word =
   | "none"
   | "differs"
   | "same"
+  | "serves-new"
+  | "file-seen"
+  | "settings-stay"
+  | "rest-goes"
+  | "asks-first"
+  | "shows-unasked"
+  | "file-kept"
+  | "proposals-wait"
   | "takes-over"
   | "ends"
   | "opens"
@@ -1210,9 +1218,50 @@ const heldItem = (role: "held-label" | "held-name" | "table-name", value: Server
 
 /** A name that a re-import sends, to show; `null` where it cannot be shown whole. */
 function sentAs(name: string): Sent | null {
-  const text = chosenText(name);
+  return toldWhole(chosenText(name));
+}
+
+/** A name whole, with what that form does not tell of it. */
+function toldWhole(text: ServerText): Sent | null {
   const shown = wholeText(text);
   return shown === null ? null : Object.freeze({ shown, untold: untoldOf(text) });
+}
+
+/** The one name that keeps the dataset's label and name, for the command line (D475); `null` where there is none. */
+export function nameOver({ name }: Replaces): Sent | null {
+  return name === null ? null : toldWhole(name);
+}
+
+/** What a re-import does, in the order in which it is said (D475, R88a). */
+const OVER = ["imports", "serves-new", "file-seen", "settings-stay", "rest-goes", "asks-first", "shows-unasked", "proposals-wait", "file-kept", "locks"] as const satisfies readonly Word[];
+
+/** Why no file is re-imported from this page over the release that `replaces` shows, whatever the file (D475); `null` where
+ * one can be. */
+export function refusesReimport(replaces: Replaces): NotOffered<"reimport"> | null {
+  const why = operator.replaceable(linkedOf(replaces));
+  return why !== null ? notOffered(why) : replaces.tables.length > CHANGES_MAX ? notOffered("not-whole") : null;
+}
+
+/** The two names that a file's one table can get (D475), each to be shown whole: `kept`, the name by which the release's one table is
+ * found again, and `own`, as the file is named for the server now, `original`, `null` where that cannot be shown; and whether the file's
+ * name on the person's device is that table's already, so that there is nothing to choose. */
+export interface FileNames {
+  readonly same: boolean;
+  readonly kept: Sent;
+  readonly own: Sent | null;
+}
+
+/** Those names of a chosen file, or `null` where there is no such choice: the release has not exactly one table with a name, the
+ * file is not one that names its table, or the server would not take that table's name for it. */
+export function namesFor(replaces: Replaces, file: File, original: string): FileNames | null {
+  const importing = operator.reimporting(linkedOf(replaces), file, null);
+  const extension = extensionOf(file.name) ?? "";
+  if (typeof importing === "string" || NAMES[extension] !== "names-table" || !keeps(importing.original, extension)) {
+    return null;
+  }
+  const name = importing.original.slice(0, -extension.length - 1);
+  const kept = sentAs(name);
+  return kept === null ? null : Object.freeze({ same: file.name.slice(0, -extension.length - 1) === name, kept, own: sentAs(original) });
 }
 
 /** The import of a file as the release after the one that `replaces` shows, with all that is sent and all of what it
@@ -1276,7 +1325,7 @@ export function prepareReimport(replaces: Replaces, file: File, original: string
         item("release-name", sent.name.shown),
       ],
     },
-    { role: "consequence", items: [{ role: "effect", kind: "word", shown: "imports" }, { role: "effect", kind: "word", shown: "locks" }, item("recorded-as", by)] },
+    { role: "consequence", items: [...OVER.map(say), item("recorded-as", by)] },
   ]);
   const replaced = Object.freeze({ label: replaces.label, release: replaces.release });
   return groups === null ? notOffered("not-whole") : make(groups, { about: Object.freeze({ operation: "reimport", replaced, sent }), dataset: replaces.dataset, of: file, importing, by });

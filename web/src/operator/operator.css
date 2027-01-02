@@ -127,6 +127,12 @@
   max-width: 100%;
   width: 30em;
 }
+/* A choice stands in the line of its words (D475). */
+.asking .fields input[type="radio"] {
+  display: inline;
+  margin: 0 0.25em 0 0;
+  width: auto;
+}
 /* One direction for all the lines, as the confirmation gives the text (`dir="auto"` alone gives each paragraph its own). */
 .asking .fields textarea {
   unicode-bidi: isolate;

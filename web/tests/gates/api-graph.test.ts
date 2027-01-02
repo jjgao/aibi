@@ -53,8 +53,8 @@ const WRITES = path.join(API, "writes.ts");
 const HARNESS = path.join(SRC, "harness");
 const OPERATOR_ENTRY = path.join(SRC, "operator");
 const SHELL = path.join(OPERATOR_ENTRY, "Shell.tsx");
-/** The modules of a write (D464, D465, D467, D474, D479). */
-const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Publish.tsx", "Released.tsx", "Edits.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
+/** The modules of a write (D464, D465, D467, D474, D475, D479). */
+const WRITERS = ["Reject.tsx", "Open.tsx", "Session.tsx", "Accept.tsx", "Import.tsx", "Reimport.tsx", "Publish.tsx", "Released.tsx", "Edits.tsx", "Sure.tsx", "Fate.tsx", "LockedFate.tsx"].map((name) => path.join(OPERATOR_ENTRY, name));
 
 let program: ts.Program;
 let checker: ts.TypeChecker;
@@ -325,9 +325,10 @@ describe("the internals are named where they belong alone", () => {
     ["writes.ts", "prepareEdit", ["src/api/writes.ts", "src/operator/Edits.tsx"]],
     ["writes.ts", "prepareDiscard", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "prepareImport", ["src/api/writes.ts", "src/operator/Import.tsx"]],
-    // No screen offers a re-import yet (D475): what its confirmation has to say in fixed words comes with the one that does.
-    ["writes.ts", "prepareReimport", ["src/api/writes.ts"]],
-    ["reads.ts", "readReplaces", ["src/api/reads.ts"]],
+    ["writes.ts", "prepareReimport", ["src/api/writes.ts", "src/operator/Reimport.tsx"]],
+    ["writes.ts", "refusesReimport", ["src/api/writes.ts", "src/operator/Reimport.tsx"]],
+    ["writes.ts", "namesFor", ["src/api/writes.ts", "src/operator/Reimport.tsx"]],
+    ["reads.ts", "readReplaces", ["src/api/reads.ts", "src/operator/Curation.tsx"]],
     ["writes.ts", "prepareTakeOver", ["src/api/writes.ts", "src/operator/Session.tsx"]],
     ["writes.ts", "preparePublish", ["src/api/writes.ts", "src/operator/Publish.tsx"]],
     ["writes.ts", "sendPrepared", ["src/api/writes.ts", "src/operator/Sure.tsx"]],
@@ -866,7 +867,7 @@ describe("src/api/index.ts", () => {
     expect(checker.getExportsOfModule(symbol).map((one) => one.name).sort()).toEqual(["IDLE_LIMIT_MS", "ImportOutcome", "LockReason", "NAME_LIMIT", "Outcome", "Unlocked", "UploadOutcome", "View", "WriteOutcome", "operator"]);
     const walked = surface(program, checker);
     expect(walked.problems).toEqual([]);
-    expect(walked.members).toBe(34);
+    expect(walked.members).toBe(35);
   });
 
   it("would see a function that takes one (the check's own control)", () => {

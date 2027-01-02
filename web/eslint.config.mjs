@@ -532,7 +532,7 @@ const SEAM =
   "An operator screen imports src/api/ by its index and by reads.ts, whose exports read alone; the operator's client, whose methods write, is the shell's (D462), and writes.ts the eleven modules' that offer, confirm and tell a write (D464, D465, D467, D474, D479, D481).";
 
 /** The modules that import the write seam (`src/api/writes.ts`, D464), each with the names it may: one
- * offers a rejection, one an opening, one a take-over and a discard, one a publish, one an accept, one an edit of a field (D481), one an import (D474), one confirms and sends, three
+ * offers a rejection, one an opening, one a take-over and a discard, one a publish, one an accept, one an edit of a field (D481), one an import (D474), one a re-import (D475), one confirms and sends, three
  * tell what became of it.
  * @type {readonly { readonly file: string, readonly names: string[] }[]} */
 const WRITERS = [
@@ -543,6 +543,7 @@ const WRITERS = [
   { file: "src/operator/Session.tsx", names: ["prepareDiscard", "prepareTakeOver", "NotOffered", "Prepared"] },
   { file: "src/operator/Publish.tsx", names: ["changesNothing", "preparePublish", "NotOffered", "Prepared"] },
   { file: "src/operator/Import.tsx", names: ["prepareImport", "NotOffered", "Prepared", "Published"] },
+  { file: "src/operator/Reimport.tsx", names: ["nameOver", "namesFor", "prepareReimport", "refusesReimport", "FileNames", "NotOffered", "Prepared"] },
   { file: "src/operator/Sure.tsx", names: ["sendPrepared", "Group", "Item", "Prepared", "Sending", "Word"] },
   { file: "src/operator/Fate.tsx", names: ["fates", "keepsTyped", "Fate", "FateState", "Phase"] },
   { file: "src/operator/Released.tsx", names: ["Released"] },

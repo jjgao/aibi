@@ -6,12 +6,12 @@
  * **What it may do.** It reads through the operator's seam (`src/api/reads.ts`), which gives reads alone and
  * gives them boxed: this module is handed nothing that writes and no raw part of an answer. It holds no token
  * and no handle. What a write shows, sends and comes to stands in modules of its own (`Reject.tsx`, `Open.tsx`,
- * `Session.tsx`, `Accept.tsx`, `Edits.tsx`, `Typed.tsx`, `Import.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467, D474); `Fates` stands above the places, so
+ * `Session.tsx`, `Accept.tsx`, `Edits.tsx`, `Typed.tsx`, `Import.tsx`, `Reimport.tsx`, `Sure.tsx`, `Fate.tsx`; D464, D465, D467, D474, D475); `Fates` stands above the places, so
  * that what became of a write is told wherever the person has gone since.
  *
  * **Where the person is** is this component's state, never an address (D412): the list, a dataset, its queue,
  * its queue as of a release, what its open session's draft changes, a part of the list of what that draft holds,
- * one descriptor of it (D480), a form for a text that is typed for it (D483), or what accepting a proposal into it, or an edit of one field, would change (D467, D481; the release's, the session's, the
+ * one descriptor of it (D480), a form for a text that is typed for it (D483), the form of a file that is to be its next release (D475), or what accepting a proposal into it, or an edit of one field, would change (D467, D481; the release's, the session's, the
  * proposal's, the descriptor's or the field's own node, which the seam takes and nothing else). A descriptor's place is come to
  * from the list, a queue or the draft's changes, and leads back there, read anew. Its
  * heading names it before any answer comes, by the nodes the place was opened with: the dataset's id and the
@@ -45,7 +45,7 @@ import "./operator.css";
 import { Fragment, type ReactElement, useState, useSyncExternalStore } from "react";
 
 import { type DatasetId, type Kind, kindOf, Num, type ServerText } from "../api";
-import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, readWhole, type ReleaseLabel, type ShownDescriptor } from "../api/reads";
+import { type HeldList, type NamedDescriptor, type OpenProposal, type OpenSession, type ReadAnswer, readChanges, readDataset, readDatasets, readDescriptor, readDescriptors, readEdit, type ReadOutcome, readPreview, readQueue, readQueueAt, readReplaces, readWhole, type ReleaseLabel, type ShownDescriptor } from "../api/reads";
 import { type Loaded, loader, type Store } from "../catalogue/load";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
@@ -60,6 +60,7 @@ import { Fates, useBehind, useUnlisted } from "./Fate";
 import { Heading } from "./Focus";
 import { KeyForm, KeyOf } from "./Keys";
 import { Queue, type Queued } from "./Queue";
+import { Reimport } from "./Reimport";
 import { Leave, type Reading, TypedForm, TypedOf, type Typing } from "./Typed";
 
 /** The client's reasons for a read whose fate is unknown. */
@@ -133,13 +134,14 @@ export const WORDS = {
   accept: "Accept proposal",
   acceptOf: "of",
   toQueue: "Back to the queue",
+  next: "Next release of",
   toDataset: "This dataset",
   nothing: "nothing is read before you ask for it.",
   beside: "Read separately from this queue; it may have changed in between:",
 } as const;
 
 /** What the standing line calls each place's own read: fixed. */
-const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", holds: "What the draft holds", descriptor: "The descriptor", accept: "What accepting the proposal would change", edit: "What the edit would change", typed: "The form" } as const;
+const TITLES = { list: WORDS.datasets, dataset: WORDS.dataset, queue: "Curation queue", draft: "What the draft changes", holds: "What the draft holds", descriptor: "The descriptor", accept: "What accepting the proposal would change", edit: "What the edit would change", typed: "The form", reimport: "What a file would replace" } as const;
 
 /** What the standing line says of a read, by what the read holds: fixed. */
 export const TOLD = {
@@ -362,6 +364,7 @@ type Place =
       readonly back: () => Place;
       readonly main: Store<ReadOutcome<ReadAnswer<"edits_preview">>>;
     }
+  | { readonly at: "reimport"; readonly dataset: DatasetId; readonly name: ServerText; readonly main: Store<ReadOutcome<ReadAnswer<"replaces">>> }
   | { readonly at: "typed"; readonly dataset: DatasetId; readonly name: ServerText; readonly typing: Typing | "key"; readonly shown: ShownDescriptor; readonly back: () => Place }
   | { readonly at: "accept"; readonly dataset: DatasetId; readonly name: ServerText; readonly proposal: OpenProposal; readonly main: Store<ReadOutcome<ReadAnswer<"accept_preview">>> };
 
@@ -398,6 +401,7 @@ const toEdit = (dataset: DatasetId, name: ServerText, session: OpenSession, edit
   main: loader(() => (editing[1] === null ? readWhole(editing[0], shown) : readEdit(editing[0], shown, editing[1], null))),
 });
 const toTyped = (dataset: DatasetId, name: ServerText, typing: Typing | "key", shown: ShownDescriptor, back: () => Place): Place => ({ at: "typed", dataset, name, typing, shown, back });
+const toReimport = (dataset: DatasetId, name: ServerText): Place => ({ at: "reimport", dataset, name, main: loader(() => readReplaces(dataset)) });
 const toAccept = (dataset: DatasetId, name: ServerText, proposal: OpenProposal): Place => ({ at: "accept", dataset, name, proposal, main: loader(() => readPreview(proposal)) });
 
 /** The refusals that the same request gets for good: those that say that what it was asked of is gone, and whether it was asked
@@ -423,6 +427,7 @@ export const FINAL = {
   descriptor: { gone: ["CONFLICT", "NO_SESSION", "NOT_FOUND"], fixed: true },
   edit: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
   typed: { gone: ["CONFLICT", "NO_SESSION"], fixed: true },
+  reimport: { gone: [], fixed: false },
   accept: { gone: ["CONFLICT", "NO_SESSION", "UNKNOWN_PROPOSAL"], fixed: true },
 } as const satisfies Readonly<Record<Place["at"], Final>>;
 
@@ -445,6 +450,8 @@ function anew(place: Place): Place {
       return toEdit(place.dataset, place.name, place.session, place.editing, place.shown, place.back);
     case "typed":
       return place;
+    case "reimport":
+      return toReimport(place.dataset, place.name);
     case "accept":
       return toAccept(place.dataset, place.name, place.proposal);
   }
@@ -594,9 +601,45 @@ export function Curation(): ReactElement {
                 onHolds={(session) => {
                   go(toHolds(place.dataset, place.name, session, FIRST));
                 }}
+                onReimport={() => {
+                  go(toReimport(place.dataset, place.name));
+                }}
               />
             )}
             onAgain={again}
+          />
+        </section>
+      ) : place.at === "reimport" ? (
+        <section className="curation" aria-label="what a file would replace">
+          <div className="head">
+            <p>
+              {all}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              >
+                {WORDS.toDataset}
+              </button>
+            </p>
+            <Heading key={keyOf(main)} level={2} taken={taken}>
+              {WORDS.next} <Lined value={place.name} whole />
+            </Heading>
+          </div>
+          <Read
+            key={keyOf(main)}
+            store={place.main}
+            show={(replaces) => (
+              <Reimport
+                replaces={replaces}
+                onCancel={() => {
+                  go(toDataset(place.dataset, place.name));
+                }}
+              />
+            )}
+            onAgain={again}
+            of={of}
           />
         </section>
       ) : place.at === "draft" ? (

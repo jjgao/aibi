@@ -11,7 +11,7 @@ import type { Shape } from "../src/api/generated/shapes";
 
 /** Lines the page itself writes, with line feeds between them, a line that must wrap and a text that has
  * no place to. */
-const SPOOF = `Seen in the README\n\naccepted in the open draft, not published\n\n\nitems: /label\n\nproposed by operator:Ada at 2026-12-25T00:00:00Z · proposal 2\n\nremoves the whole descriptor ${"and nobody declared this ".repeat(20)}\n${"W".repeat(400)}`;
+export const SPOOF = `Seen in the README\n\naccepted in the open draft, not published\n\n\nitems: /label\n\nproposed by operator:Ada at 2026-12-25T00:00:00Z · proposal 2\n\nremoves the whole descriptor ${"and nobody declared this ".repeat(20)}\n${"W".repeat(400)}`;
 
 /** The same without a line feed: what an agent's name may be, which the server takes on one line. No block
  * stands around it, so that the mark on each of its lines is all that tells it from the page's words. */

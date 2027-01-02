@@ -287,9 +287,9 @@ describe("the import of a file as a new dataset", () => {
     shown.server.end();
   });
 
-  it("an id that the list has: what it says is the way there is, a new release or one after a withdrawal from the command line, and another id", () => {
+  it("an id that the list has: what it says is the way there is, a new release from the dataset's place or one after a withdrawal from the command line, and another id", () => {
     expect([NO_IMPORT.published, NO_IMPORT.withdrawn]).toEqual([
-      "Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names. To send a file over that release and no other: aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>. The file name is its table's name with the ending of the file.",
+      "Not offered: the list has a dataset with this id already. For a new dataset, give another id. To send a file as the next release of this one, open the dataset in the list below, and go on from there.",
       "Not offered: the list has a dataset with this id already, and every release of it was withdrawn. An earlier import of this file may have published one of them: before you import it again, under any id, find out why it was withdrawn. Give another id, or import it under this one from the command line, with the names it was to have here: aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>.",
     ]);
   });

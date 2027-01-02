@@ -23,7 +23,7 @@ import { REFUSED } from "../../src/operator/Edits";
 import { DROPPED } from "../../src/operator/LockedFate";
 import { LOCKED_WORDS } from "../../src/operator/Shell";
 import { hold, holds } from "./holds";
-import { bare, brief as answered, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, reply, rereads, type Server, server, served, settle, TOKEN, WITHDRAWN } from "./operator-support";
+import { bare, brief as answered, buttons, CSRF, DATASETS, DESCRIPTOR, HANDLE, heldTexts, holding, never, opened, OPEN, PART, press, PREVIEW, CHANGES, EDIT as EDITED, QUEUE, refusal, REPLACES, reply, rereads, type Server, server, served, settle, STATE, TOKEN, WITHDRAWN } from "./operator-support";
 import { render, type Rendered } from "./render";
 import { walksEveryPlace } from "./time";
 
@@ -40,6 +40,11 @@ const EVIDENCE = "Seen in the README";
 /** The page is on the form of a typed evidence, whose preview answers of it as the server's does (D483). */
 let typing = false;
 
+/** Of a dataset with no session open, where a file can be sent as its next release (D475). */
+const REIMPORT = "what a file would replace";
+/** The dataset has no session open, as the server answers it once one was discarded. */
+let closed = false;
+
 /** The places a person can stand in, each with the presses that lead to it from the list. */
 const PLACES: Readonly<Record<string, readonly string[]>> = {
   list: [],
@@ -52,10 +57,14 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   [ACCEPT]: ["Open d", "Queue", "Accept proposal 2…"],
   [EDIT]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition…"],
   [TYPED]: ["Open d", "What the draft holds", "Next part of the list", "Open sites", "Confirm /definition with evidence…", "Show what this would change…"],
+  [REIMPORT]: ["Open d", "Import a file as the next release of the dataset d…"],
 };
 
 /** What the server answers, and to a preview of a typed evidence that very evidence. */
 const brief: typeof answered = (url) => {
+  if (closed && url === "/operator/datasets/d") {
+    return reply(200, JSON.stringify({ ...(JSON.parse(STATE) as object), session: null }));
+  }
   if (!typing || !url.endsWith("/session/preview")) {
     return answered(url);
   }
@@ -70,6 +79,7 @@ async function goTo(page: Rendered, place: string): Promise<void> {
     });
   }
   typing = place === TYPED;
+  closed = place === REIMPORT;
   await presses(page.container, PLACES[place] ?? []);
 }
 
@@ -253,6 +263,7 @@ describe("the operator screens", () => {
       [ACCEPT]: "accept_preview",
       [EDIT]: "edits_preview",
       [TYPED]: "edits_preview",
+      [REIMPORT]: "replaces",
     };
     const drafts = ["what the draft changes", "what the draft holds", "a descriptor of the draft", ACCEPT, EDIT, TYPED];
     const GONE: Readonly<Record<string, readonly string[]>> = {
@@ -436,6 +447,7 @@ describe("the operator screens", () => {
     let throws = 0;
     let spoil = false;
     let statement = false;
+    let ended = false;
     const outcome = (body: string) => () => {
       let taken = false;
       return Promise.resolve({
@@ -460,10 +472,10 @@ describe("the operator screens", () => {
       asked.push(name);
       return outcome(body)();
     };
-    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: reader("dataset", stateBody), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewKey: reader("previewKey", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED) };
+    const asks: Readonly<Record<string, unknown>> = { datasets: reader("datasets", bodies["/operator/datasets"]), dataset: () => reader("dataset", ended ? JSON.stringify({ ...(JSON.parse(stateBody) as object), session: null }) : stateBody)(), queue: reader("queue", QUEUE), queueAt: reader("queueAt", QUEUE), changes: reader("changes", bodies.changes), preview: reader("preview", PREVIEW), descriptors: reader("descriptors", PART), descriptor: () => reader("descriptor", statement ? DESCRIPTOR.replace(/"kind":"\w+"/u, '"kind":"coverage"') : DESCRIPTOR)(), previewEdit: reader("previewEdit", EDITED), previewKey: reader("previewKey", EDITED), previewText: reader("previewText", EDITED), previewWhole: reader("previewWhole", EDITED), replaces: reader("replaces", REPLACES) };
     // The write seam hears of a lock (D464), and asks what the page holds and what is behind a write (D465):
     // neither reads nor writes.
-    const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
+    const quiet: Readonly<Record<string, unknown>> = { ...asks, behind: () => false, held: () => true, recordedAs: () => null, refusesText: () => null, replaceable: () => null, subscribe: () => () => undefined, view: () => ({ locked: false }) };
     const stub = new Proxy(quiet, {
       get: (target, name) => (typeof name === "string" && Object.hasOwn(target, name) ? target[name] : refuse()),
     });
@@ -523,7 +535,13 @@ describe("the operator screens", () => {
     await press(page.container, "Queue");
     await press(page.container, "Accept proposal 2…");
     await again();
-    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"]);
+    // With no session open, a file can be sent as the next release (D475).
+    await press(page.container, "All datasets");
+    ended = true;
+    await press(page.container, "Open d");
+    await press(page.container, "Import a file as the next release of the dataset d…");
+    await again();
+    expect([...new Set(asked)].sort()).toEqual(["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt", "replaces"]);
     expect(reads).toBe(asked.length);
     expect(throws).toBe(0);
     // An answer that is not the document's: nothing of it reaches a screen.
@@ -537,8 +555,8 @@ describe("the operator screens", () => {
     // No module of the screens names the client, or any module of `src/api/` but the index and the seam.
     const directory = path.join(import.meta.dirname, "../../src/operator");
     const shell = new Set(["Shell.tsx", "Operator.tsx", "main.tsx", "url.ts"]);
-    // The eleven modules of a write (D464, D465, D467, D474, D479, D481), each with the write seam's own names alone (a lint row).
-    const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
+    // The twelve modules of a write (D464, D465, D467, D474, D475, D479, D481), each with the write seam's own names alone (a lint row).
+    const writers = new Set(["Accept.tsx", "Edits.tsx", "Fate.tsx", "Import.tsx", "LockedFate.tsx", "Open.tsx", "Publish.tsx", "Reimport.tsx", "Reject.tsx", "Released.tsx", "Session.tsx", "Sure.tsx"]);
     const screens = readdirSync(directory).filter((name) => /\.tsx?$/u.test(name) && !shell.has(name) && !writers.has(name));
     expect(screens.sort()).toEqual(["Changes.tsx", "Curation.tsx", "Datasets.tsx", "Descriptor.tsx", "Descriptors.tsx", "Focus.tsx", "Keys.tsx", "Notes.tsx", "Paged.tsx", "Proposals.tsx", "Queue.tsx", "Removal.tsx", "Typed.tsx", "Ways.tsx"]);
     for (const name of screens) {

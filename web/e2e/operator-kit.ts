@@ -59,7 +59,7 @@ export async function unlocked(page: Page, holds: "datasets" | "no dataset" = "d
 }
 
 /** The paths of the operator's reads the screens make. */
-export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator/datasets/queued", queue: "/operator/datasets/queued/queue" } as const;
+export const PATHS = { datasets: "/operator/datasets", dataset_state: "/operator/datasets/queued", queue: "/operator/datasets/queued/queue", replaces: "/operator/datasets/queued/replaces" } as const;
 
 /** The reads of an open session's draft, each asked for by its draft: the path of each, and the button that leads to it from
  * the dataset's page (a descriptor's from the list of what the draft holds, D480). */

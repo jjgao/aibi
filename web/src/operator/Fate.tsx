@@ -30,7 +30,7 @@ import { Imported } from "./Import";
 import { COMPARE, ONE_OF_THEM, SETTLE } from "./LockedFate";
 import { Paged } from "./Paged";
 import { Released } from "./Released";
-import { AFTER_WITHDRAWAL, Latest, NEW_RELEASE, ToAnswer } from "./Ways";
+import { AFTER_WITHDRAWAL, Latest, ToAnswer } from "./Ways";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -43,7 +43,7 @@ export const TOLD = {
     slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
     refused: "The server refused this import, so nothing was imported. A file that reached the server can stay there. To try again, choose the file again.",
-    gone: `The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does. ${NEW_RELEASE}`,
+    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on: what can be done to send a file as its next release stands there.",
     "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server can stay there. To try again, choose the file again.",
     unknown: `Nothing is known of this import. ${SETTLE}`,
   },
@@ -307,7 +307,7 @@ function Told({
       ) : null}
       {"descriptor" in fate && state.kind === "unknown" ? <Latest dataset={dataset} descriptor={fate.descriptor} /> : null}
       {state.kind === "done" && state.released !== undefined ? <Released release={state.released} /> : null}
-      {state.kind === "done" && state.published !== undefined ? <Imported published={state.published} /> : null}
+      {state.kind === "done" && state.published !== undefined ? <Imported published={state.published} again={fate.operation === "reimport"} /> : null}
       {state.kind === "refused" ? <Refusals refused={state} list={fate.operation === "reimport" ? paged : undefined} /> : null}
       {"sent" in fate && state.kind === "refused" && state.asks === true ? <ToAnswer dataset={dataset} original={fate.sent.original} name={fate.sent.name} manifest={fate.replaced.release} /> : null}
       {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}

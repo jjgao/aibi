@@ -84,13 +84,8 @@ const MUST = {
     refused: ["The server refused this import, so nothing was imported.", "A file that reached the server can stay there.", "To try again, choose the file again."],
     gone: [
       "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours.",
-      "Read the dataset before you go on.",
-      // The way that there is: an operator who meant a new release has it nowhere on these screens (D474).
-      "This page imports no new release of a dataset; the command line does.",
-      // Under the names that are there: a file is often called otherwise on a disk.
-      "There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names.",
-      "To send a file over that release and no other: aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>.",
-      "The file name is its table's name with the ending of the file.",
+      "Read the dataset before you go on: what can be done to send a file as its next release stands there.",
+      // The way that there is: an operator who meant a new release has it on the dataset's own place (D475), or is told there why not.
     ],
     "not-made": [
       "Nothing was imported: the server refused this page's request before it did anything.",

@@ -50,6 +50,7 @@ READS = (
     "session_descriptor",
     "accept_preview",
     "edits_preview",
+    "replaces",
 )
 LINK = "rel:visits.site_id"
 CODES = frozenset(code.name for code in RefusalCode)

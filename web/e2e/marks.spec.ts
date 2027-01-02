@@ -13,8 +13,9 @@
  * taken from the texts of one kind of place alone.
  */
 import { expect, test } from "./fixtures";
-import { hostile, marks, ONE_LINE, ruled, without } from "./marks";
-import { expectOperator, injected, listings, PATHS, SCREENED } from "./operator-kit";
+import { hostile, marks, ONE_LINE, ruled, SPOOF, without } from "./marks";
+import { expectOperator, injected, listings, PATHS, SCREENED, unlock, unlocked } from "./operator-kit";
+import { curatorToken } from "./servers";
 
 /** The positions of each answer that its screen does not show: a session's two manifests, and a note's
  * statistic reference (R84); the state a listing of a draft's changes was made at, which a discard names (D465). */
@@ -159,6 +160,47 @@ for (const read of SCREENED) {
     watcher.clean();
   });
 }
+
+test("every text of what a re-import would replace, of its confirmation and of the changes that its answer lists is told from the page's words (D475)", async ({ page, origin, watcher }) => {
+  const at = PATHS.dataset_state;
+  expectOperator(watcher, origin, [], [...Object.values(PATHS), `${at}/uploads?extension=zip`, `${at}/reimport`]);
+  const made = hostile("replaces");
+  const digest = `sha256:${"0".repeat(64)}`;
+  // What the page asks for, what it compares or sends, and what would have it offer nothing, are not `made`'s.
+  const held = { ...(JSON.parse(made.body) as { importers: string[]; tables_truncated?: number }), dataset: "queued", release: digest, name: "a name" };
+  delete held.tables_truncated;
+  const answers: Record<string, object> = {
+    replaces: held,
+    uploads: { dataset: "queued", upload: `${"0".repeat(64)}.zip`, bytes: 4 },
+    reimport: { dataset: "queued", label: 2, manifest: `sha256:${"1".repeat(64)}`, notes: [], changes: [0, 1].map((one) => ({ descriptor: `[${String(1_000 + one)}] ${SPOOF}`, pointer: `[${String(1_010 + one)}] ${SPOOF}`, happened: "gone" })) },
+  };
+  for (const name of Object.keys(answers)) {
+    await page.route(new RegExp(`^${origin}${at}/${name}(?:\\?|$)`, "u"), (route) => route.fulfill({ headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: JSON.stringify(answers[name]) }));
+  }
+  await page.goto(`${origin}/curate`);
+  await unlock(page, curatorToken());
+  await unlocked(page);
+  await page.getByRole("button", { name: "Open queued", exact: true }).click();
+  await page.getByRole("button", { name: "Import a file as the next release of the dataset queued…", exact: true }).click();
+  const main = page.locator("main");
+  const told = async (): Promise<number[]> => {
+    const found = await marks(main);
+    expect(found.filter(({ problems }) => problems.length > 0)).toEqual([]);
+    return [...new Set(found.map(({ place }) => place))].sort((one, other) => one - other);
+  };
+  const placed = (found: readonly number[]): string[] => [...new Set(found.map((place) => made.places[place] ?? ""))].sort();
+  // Of another importer: the importers, and nothing else of the answer but what is known.
+  expect(placed(await told())).toEqual(["replaces.importers[]"]);
+  held.importers = ["aibi.files"];
+  await page.getByRole("button", { name: "Read again", exact: true }).last().click();
+  await page.getByLabel(/^The file: one/u).setInputFiles({ name: "all.zip", mimeType: "application/zip", buffer: Buffer.from("none") });
+  await page.getByRole("button", { name: "Show what will be sent…", exact: true }).click();
+  expect(placed(await told())).toEqual(["replaces.label_held.value", "replaces.name_held.value", "replaces.tables[].id", "replaces.tables[].label", "replaces.tables[].name"]);
+  await page.getByRole("button", { name: "Send the file and publish it as the next release", exact: true }).click();
+  await expect(page.locator(".fate .changed")).toHaveCount(2);
+  expect(await told()).toEqual([1_000, 1_001, 1_010, 1_011]);
+  watcher.clean();
+});
 
 test("a refusal's texts are told from the page's words too: each in a block where it holds a line feed", async ({ page, origin, watcher }) => {
   expectOperator(watcher, origin, [[PATHS.queue, 409]], Object.values(PATHS));

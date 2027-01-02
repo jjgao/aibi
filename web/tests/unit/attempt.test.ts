@@ -195,7 +195,7 @@ const READS: Readonly<Record<string, (client: Curator) => Promise<Outcome>>> = {
   previewText,
   previewWhole,
 };
-const QUIET = ["refuses", "refusesText", "behind", "forget", "held", "install", "recordedAs", "reimporting", "subscribe", "unlock", "view"];
+const QUIET = ["refuses", "refusesText", "behind", "forget", "held", "install", "recordedAs", "reimporting", "replaceable", "subscribe", "unlock", "view"];
 
 async function ready(): Promise<Curator> {
   const client = createCurator(

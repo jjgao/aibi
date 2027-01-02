@@ -18,7 +18,7 @@
  *     `open`, `takeOver`, `discard`, `acceptProposal`, `change`, `publish` and an import's two), each once, `recordedAs`, `held`, `behind`, `view` and `subscribe`. The client's
  *     other methods that write are listed with the part
  *     of the plan that gives each a screen, so that one more, or one made reachable, is reviewed here. The
- *     eleven modules of a write hand on nothing of the seam: their run-time exports are components and
+ *     twelve modules of a write hand on nothing of the seam: their run-time exports are components and
  *     fixed words.
  */
 import { readFileSync } from "node:fs";
@@ -247,6 +247,9 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   prepareEdit: '(preview: EditPreview): Prepared | NotOffered<AskedEdit["op"]>',
   keepsTyped: "(now: boolean): void",
   prepareImport: '({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset">',
+  namesFor: "(replaces: Replaces, file: File, original: string): FileNames | null",
+  nameOver: "({ name }: Replaces): Sent | null",
+  refusesReimport: '(replaces: Replaces): NotOffered<"reimport"> | null',
   prepareReimport: '(replaces: Replaces, file: File, original: string | null): Prepared | NotOffered<"reimport">',
   prepareOpen: '(state: State): Prepared | NotOffered<"open">',
   preparePublish: '(listing: Listing): Prepared | NotOffered<"publish">',
@@ -260,7 +263,7 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
 const SCREENED = ["acceptProposal", "change", "discard", "importUploaded", "open", "publish", "rejectProposal", "takeOver", "upload"];
 
 /** The client's members the write seam may call (D464, D465). */
-const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "reimporting", "subscribe", "view"].sort();
+const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "reimporting", "replaceable", "subscribe", "view"].sort();
 
 /** The client's methods that write and that no screen reaches yet, by the part that gives each one its
  * screen (D464): until then none is called from `src/` but by the harness. */
@@ -269,8 +272,8 @@ const WAITING: Readonly<Record<string, string>> = {
 };
 
 /** The client's members that neither read from nor write to a release: the shell's, the harness's; the
- * name a write is recorded as; why a chosen file can not be imported (D473), what its re-import would be (D475), and why a typed text is not sent (D483); and what the client knows of an answer (D465). */
-const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "refusesText", "reimporting", "subscribe", "unlock", "view"];
+ * name a write is recorded as; why a chosen file can not be imported (D473), what its re-import would be and why there is none (D475), and why a typed text is not sent (D483); and what the client knows of an answer (D465). */
+const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "refusesText", "reimporting", "replaceable", "subscribe", "unlock", "view"];
 
 describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D465, D467, D473, D479, D481)", () => {
   const WRITES = "src/api/writes.ts";
@@ -337,13 +340,14 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
     expect(exportsOf(check({ [WRITES]: WRITES_TEXT.replace(from, to) }), WRITES)).not.toEqual(WRITE_EXPORTS);
   });
 
-  it("the eleven modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
-    expect(["Reject", "Open", "Session", "Accept", "Import", "Publish", "Released", "Edits", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
+  it("the twelve modules of a write export components, hooks that give a boolean or a key of fixed words, and fixed words alone", () => {
+    expect(["Reject", "Open", "Session", "Accept", "Import", "Reimport", "Publish", "Released", "Edits", "Sure", "Fate", "LockedFate"].map((name) => Object.keys(exportsOf(real, `src/operator/${name}.tsx`)).sort())).toEqual([
       ["NOT_OFFERED", "Reject", "WORDS"],
       ["NO_OPEN", "Open", "WORDS"],
       ["Ask", "Asking", "Discard", "NO_DISCARD", "NO_TAKE_OVER", "SessionActs", "WORDS"],
       ["Accept", "AcceptButton", "BESIDE", "NO_ACCEPT", "NO_OFFER", "Offer", "REFUSED", "Refused", "WORDS"],
       ["Import", "Imported", "MADE", "NO_IMPORT", "WORDS"],
+      ["NO_REIMPORT", "Reimport", "ReimportButton", "WORDS"],
       ["NO_PUBLISH", "Publish", "WORDS"],
       ["LeftOut", "Released", "Skipped", "WORDS"],
       ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],

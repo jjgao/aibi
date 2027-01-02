@@ -4,15 +4,17 @@
  * told apart) in a block of its own (`Message`), its count and the rows it names. The operator's counts are as they are, with
  * no reference: a note that gives none says so and never reads as 0, and a `null` one says why, through
  * `Figure`. The rows are references the report names, five at most, whatever the count: they are never
- * said to be all of them.
+ * said to be all of them. And a change that a re-import made (`Changed`, D475), which its answer lists beside the notes: its
+ * entry and what happened to it, in fixed words, and no value.
  */
 import { Fragment, type ReactElement } from "react";
 
-import { Num } from "../api";
-import { type ReadAnswer, wordOf } from "../api/reads";
+import { Num, type ServerText } from "../api";
+import { type ReadAnswer, wordOf, type WordOf } from "../api/reads";
 import { Lined, Message } from "../layout/Block";
 import { Figure } from "../layout/Figure";
 import { keyOf } from "../layout/key";
+import { Place } from "./Proposals";
 
 /** A note, as the queue gives it. */
 export type Noted = ReadAnswer<"queue">["notes"][number];
@@ -71,6 +73,38 @@ export function Note({ value }: { readonly value: Noted }): ReactElement {
           ))}
         </p>
       )}
+    </div>
+  );
+}
+
+const UNKNOWN_CHANGE = "a change not known to this page:";
+
+/** What a re-import did to an entry of the release, by the server's closed word (D239, D242): fixed. */
+export const CHANGED = {
+  added: "new in this release",
+  gone: "gone, with what the file does not have",
+  removed: "taken out: the importer gives nothing for it now",
+  proposed: "the importer's new proposal is taken",
+  returned: "put back, as the importer gives it now: it had been removed",
+  kept: "what was set there, or that it was removed, stays, though the importer now gives something else or nothing",
+  dropped: "not taken: what the importer gives fails a check, or names something that was removed",
+} as const satisfies Readonly<Record<WordOf<"ChangeNote.happened">, string>>;
+
+/** One change of a re-import, as its answer lists it: what it is of, and what happened. */
+export function Changed({ value }: { readonly value: Readonly<Record<"descriptor" | "pointer" | "happened", ServerText>> }): ReactElement {
+  const happened = wordOf(value.happened, "ChangeNote.happened");
+  return (
+    <div className="entry changed">
+      <Place descriptor={value.descriptor} pointer={value.pointer} whole="the descriptor itself" />
+      <p>
+        {happened === null ? (
+          <>
+            {UNKNOWN_CHANGE} <Lined value={value.happened} />
+          </>
+        ) : (
+          CHANGED[happened]
+        )}
+      </p>
     </div>
   );
 }

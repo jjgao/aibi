@@ -105,6 +105,8 @@ const OPERATOR: Readonly<Record<string, Declared>> = {
   ".asking .fields": { "min-width": "0px", ...bordered("0px", "none", "currentcolor"), ...spaced("margin", "0px", "0px"), ...spaced("padding", "0px", "0px") },
   ".asking .fields label": { display: "block", ...spaced("margin", "1em", "0px") },
   ".asking .fields input": { display: "block", "box-sizing": "border-box", "max-width": "100%", width: "30em", "margin-top": "0.25em" },
+  // A choice between two names (D475), in the line of its words.
+  '.asking .fields input[type="radio"]': { display: "inline", width: "auto", "margin-top": "0px", "margin-right": "0.25em", "margin-bottom": "0px", "margin-left": "0px" },
   ".asking .fields textarea": { "unicode-bidi": "isolate", display: "block", "box-sizing": "border-box", "max-width": "100%", width: "30em", "margin-top": "0.25em" },
   ".fate": { "min-width": "0px", ...bordered("2px", "solid", "rgb(26, 86, 176)"), ...spaced("margin", "1em", "0px"), ...spaced("padding", "0px", "1em") },
   // Their headings, inside the box and as wide as it, with what follows below them (D479): `laid` holds that no text

@@ -25,8 +25,8 @@
  * while any owner before it has a row not built, so 2b-1L's lint lands before M5.2 renders data,
  * and 2b-1L2's (R90's flow, R90f) and 2b-1L3's (R90's component slots, R90g) after M5.4 and before M5.5-min; the operator's screens
  * in three (D462): M5.5-min's (read-only), M5.5-act's (curation and withdrawal, itself in parts, D464: b1's the write seam and a
- * rejection, b2's take-over and discard of a session, b3's opening one and accepts, b4's and b5's edits, c's publish and withdrawal) and M5.5-import's (an import, then a re-import, D473); M5.2-rest's (the descriptors' members
- * and the paging controls, D431) after M5.5-import-again; M5.3-rest's (live counts, the parameter forms, the
+ * rejection, b2's take-over and discard of a session, b3's opening one and accepts, b4's and b5's edits, c's publish and withdrawal) and M5.5-import's (an import, then a re-import, D473), of which the withdrawal lands last (D475); M5.2-rest's (the descriptors' members
+ * and the paging controls, D431) after M5.5-act-c2; M5.3-rest's (live counts, the parameter forms, the
  * analysis menu and the rest of the builder, D433) after M5.2-rest; M5.C's (the charts, D435) and
  * M5.4-rest's (the rest of the result screen, D435) after M5.3-rest and before M5.6. M5.3-min
  * (D433) builds the builder-lite screens, M5.4-min (D435) the result screen.
@@ -50,7 +50,7 @@
  */
 
 /** The owners, in the order they land; `server` last, outside the order. */
-export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-c1", "M5.5-act-b4a", "M5.5-act-b4b", "M5.5-act-b4t", "M5.5-act-b5a", "M5.5-act-b5b", "M5.5-act-b5c", "M5.5-act-c2", "M5.5-import-again", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
+export const OWNERS = ["2b-1a", "2b-1L", "2b-1b", "M5.2-min", "M5.3-min", "M5.4-min", "2b-1L2", "2b-1L3", "M5.5-min", "M5.5-act-b1", "M5.5-act-b2", "M5.5-act-b3", "M5.5-import-new", "M5.5-act-c1", "M5.5-act-b4a", "M5.5-act-b4b", "M5.5-act-b4t", "M5.5-act-b5a", "M5.5-act-b5b", "M5.5-act-b5c", "M5.5-import-again", "M5.5-act-c2", "M5.2-rest", "M5.3-rest", "M5.C", "M5.4-rest", "M5.6", "server"] as const;
 
 /** The screens a row may bind. */
 export const SCREENS = ["all", "catalogue", "dataset", "column", "builder", "result", "refusal", "operator"] as const;
@@ -1216,9 +1216,9 @@ export const ROWS: readonly Row[] = [
   {
     id: "R88a",
     basis: "derived",
-    must: "Before a re-import is sent, a confirmation shows what an import's does (R88) and besides the release it replaces and its tables, that a table the source does not give under the same name is removed with its curation, `withhold_under_k` included, and the dataset's label where it is replaced. Its answer shows what an import's does and the changes, as data; an outcome whose fate is unknown says to read the dataset's releases before importing again (derived from §12.3, where a re-import has no draft, D423 and D462's rule of every write).",
+    must: "Before a re-import is sent, a confirmation shows what it sends, the release it replaces and that release's tables, what stays, that what the file does not have goes, when the server asks and what it does not ask about. Its answer shows what an import's does (R88) and the changes, as data; a refusal that asks says that nothing was published and where it is answered; an outcome whose fate is unknown says what to compare before sending again (derived from §12.3, where a re-import has no draft, D423 and D462's rule of every write).",
     screens: ["operator"],
-    spec: ["§11.2", "§12.3", "D266", "D423", "D462", "D470", "D473"],
+    spec: ["§11.2", "§12.3", "D266", "D423", "D462", "D470", "D473", "D475"],
     owner: "M5.5-import-again",
     module: "src/operator/Reimport.tsx",
     test: "tests/unit/reimport.test.tsx",

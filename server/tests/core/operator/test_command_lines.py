@@ -228,10 +228,34 @@ SENDS = {line: line.split()[1] for line in NOTICED if line.endswith(" -- <datase
 as it stands in ``test_import_names.py``."""
 
 
+SOURCES = {
+    "aibi reimport --pack=<pack> --expected=<manifest> -- <dataset> <path>": {
+        "<pack>": "surveys",
+        "<path>": "'/srv/a b'",
+    },
+    "aibi reimport --connection --expected=<manifest> -- <dataset> <connection>": {
+        "<connection>": "surveys"
+    },
+}
+"""Those that read a source where it is, for a dataset that the page does not re-import (R88a)."""
+
+
 def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
     lines = [line for line in NOTICED if line.startswith("aibi show ")]
-    assert {*lines, *SENDS, "aibi replaces <dataset>"} == NOTICED.keys()
-    assert sorted(SENDS.values()) == ["import", "reimport"]
+    assert {*lines, *SENDS, *SOURCES, "aibi replaces <dataset>"} == NOTICED.keys()
+    assert sorted(SENDS.values()) == ["import", "reimport", "reimport"]
+    for line, given in SOURCES.items():
+        manifest = f"sha256:{'a' * 64}"
+        for place, held in {**given, "<manifest>": manifest, "<dataset>": "d"}.items():
+            line = line.replace(place, held)
+        read = as_read(line)
+        assert (read.command, read.dataset, read.expected) == ("reimport", "d", manifest)
+        assert (read.source, read.pack, read.connection, read.upload) == (
+            "/srv/a b" if "<pack>" in given else "surveys",
+            "surveys" if "<pack>" in given else None,
+            "<pack>" not in given,
+            False,
+        )
     for line in lines:
         assert set(re.findall("<[a-z]+>", line)) == {"<dataset>", "<descriptor>"}
         read = as_read(line.replace("<dataset>", "d").replace("<descriptor>", "sites"))
@@ -248,9 +272,10 @@ def test_every_command_that_a_notice_names_is_the_parser_s() -> None:
 def test_each_command_that_sends_a_file_gives_back_each_value(line: str, value: str) -> None:
     """Whatever a name holds, once it is quoted for a shell: as it was, and where it was put."""
     command, manifest = SENDS[line], f"sha256:{'a' * 64}"
+    named = f"The {value}" if "--name=" in line else None
     given = {
         "<file name>": value,
-        "<dataset's name>": f"The {value}",
+        **({} if named is None else {"<dataset's name>": named}),
         **({"<manifest>": manifest} if command == "reimport" else {}),
         "<dataset>": "d",
         "<file>": value,
@@ -260,7 +285,7 @@ def test_each_command_that_sends_a_file_gives_back_each_value(line: str, value: 
         line = line.replace(place, shlex.quote(held))
     read = as_read(line)
     assert (read.command, read.upload, read.original_name, read.name) == (
-        command, True, value, f"The {value}",
+        command, True, value, named,
     )  # fmt: skip
     assert (read.dataset, read.source, read.pack) == ("d", value, None)
     if command == "reimport":
