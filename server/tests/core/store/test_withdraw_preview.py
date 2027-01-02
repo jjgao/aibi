@@ -15,9 +15,11 @@ release that is withdrawn and swept meanwhile is read to the end.
 **The tables** are held to the files of the two imports, over every pair of them.
 
 Mutants: the next release by its number alone; one label of a release that has two; the state
-compared after the release is resolved, or before the slot is taken; the sides swapped; a table of
-one side alone left out; a table whose cells differ and that the session's rule takes for named;
-no pin; an open session not refused; the order of the refusals.
+compared after the release is resolved, before the slot is taken or before the transaction; the
+sides swapped; a table of one side alone left out; a table whose cells differ and that the session's
+rule takes for named; no pin, or one of the two; the hooks of the first release alone, or after the
+sweep; a table whose statistics alone differ left out; an open session not refused; the order of the
+refusals.
 """
 
 import hashlib
@@ -38,8 +40,9 @@ from aibi.core.store import changes, sessions
 from aibi.core.store.build import Layout
 from aibi.core.store.changes import withdraw_preview
 from aibi.core.store.erasure import erase
+from aibi.core.store.manifest import Manifest
 from aibi.core.store.sources import TextSource
-from aibi.core.store.store import Store, StoreRefused
+from aibi.core.store.store import Pin, Store, StoreRefused
 
 MOST = 4
 SETTINGS = {
@@ -336,29 +339,38 @@ def test_a_state_is_refused_exactly_where_the_labels_are_others(tmp_path: Path) 
     assert min(met.values()) >= 10, met
 
 
+@pytest.mark.parametrize("step", ["the slot", "the transaction"])
 def test_the_state_is_compared_once_nobody_else_can_move_the_labels(
-    store: Store, monkeypatch: pytest.MonkeyPatch
+    store: Store, monkeypatch: pytest.MonkeyPatch, step: str
 ) -> None:
-    """Another withdrawal ends just before this one has the dataset's slot."""
+    """Another withdrawal ends just before this one has the dataset's slot; or the store's own
+    publish, which takes no slot, just before its transaction."""
     one, two, _ = made(store, "lib", (0, 1, 2))
     state = withdraw_preview(store, "lib", two).state
-    taking = store.exclusive
+    owner, name = (store, "exclusive") if step == "the slot" else (store.db, "transaction")
+    taking = getattr(owner, name)
 
-    def after_another(dataset: str, kind: Any) -> Any:
+    def after_another(*given: Any) -> Any:
         monkeypatch.undo()
-        store.withdraw("lib", one, ADA)
-        return taking(dataset, kind)
+        if step == "the slot":
+            store.withdraw("lib", one, ADA)
+        else:
+            store.publish("lib", one, ADA)
+        return taking(*given)
 
-    monkeypatch.setattr(store, "exclusive", after_another)
+    monkeypatch.setattr(owner, name, after_another)
     assert refused(store.withdraw, "lib", two, ADA, state=state).code == "CONFLICT"
-    assert [gone for *_, gone in listed(store, "lib")] == [True, False, False]
+    left = [gone for *_, gone in listed(store, "lib")]
+    assert left == ([True, False, False] if step == "the slot" else [False] * 4)
 
 
 # --- One moment -----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("point", range(8))
-@pytest.mark.parametrize("move", ["a publish", "the next withdrawn", "a session opened"])
+@pytest.mark.parametrize(
+    "move", ["a publish", "the next withdrawn", "the latest withdrawn", "a session opened"]
+)
 def test_a_preview_is_of_one_moment(
     store: Store, monkeypatch: pytest.MonkeyPatch, move: str, point: int
 ) -> None:
@@ -368,6 +380,7 @@ def test_a_preview_is_of_one_moment(
     moves: dict[str, Callable[[], Any]] = {
         "a publish": lambda: store.publish("lib", one, ADA),
         "the next withdrawn": lambda: store.withdraw("lib", one, ADA),
+        "the latest withdrawn": lambda: store.withdraw("lib", two, ADA),
         "a session opened": lambda: sessions.open_session(store, "lib", ADA),
     }
     before = withdraw_preview(store, "lib", two)
@@ -402,6 +415,73 @@ def test_a_preview_is_of_one_moment(
     other.join()
     assert found == before
     assert listed(store, "lib") != [(1, one, False), (2, two, False)] or move == "a session opened"
+
+
+# --- After the commit -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("caller", ["a withdrawal", "an erasure of two"])
+def test_every_hook_is_called_of_every_release_and_then_the_sweep_runs(
+    world: World, monkeypatch: pytest.MonkeyPatch, caller: str
+) -> None:
+    store = world.store
+    plants = (trees(3), trees(3, 1), trees(2))
+    first, second = world.publish("grove", plants[0]), world.reimport("grove", plants[1])
+    world.reimport("grove", plants[2])
+    calls: list[tuple[str, str]] = []
+    for name in ("one", "another"):
+        store.on_withdraw(lambda manifest, name=name: calls.append((name, manifest)))
+    sweep = store.sweep
+
+    def swept() -> list[str]:
+        calls.append(("sweep", ""))
+        return sweep()
+
+    monkeypatch.setattr(store, "sweep", swept)
+    if caller == "a withdrawal":
+        store.withdraw("grove", 1, ADA)
+        gone = [first.manifest]
+    else:
+        assert erase(store, "grove", "trees", ["t3"], ADA).withdrawn == (1, 2)
+        gone = [first.manifest, second.manifest]
+    hooked = [(name, manifest) for manifest in gone for name in ("one", "another")]
+    assert sorted(calls[: len(hooked)]) == sorted(hooked)
+    assert {name for name, _ in calls[len(hooked) :]} == {"sweep"}
+
+
+# --- What may be counted otherwise ----------------------------------------------------------------
+
+
+def test_a_table_whose_statistics_alone_differ_is_counted_otherwise(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By a range, from which the catalogue has the bins of the same cells; and where the release
+    served next is from before the catalogue kept statistics (D270), when a word alone differs."""
+    store = world.store
+    world.publish("grove", {**trees(), "picks.csv": b"pick_id\np1\n"})
+
+    def after(pointer: str, value: Any) -> list[str]:
+        edit = {"op": "set", "descriptor": "trees.height", "pointer": pointer, "value": value}
+        world.curate("grove", edit)
+        latest = store.latest("grove")
+        assert latest is not None
+        found = withdraw_preview(store, "grove", latest.manifest)
+        assert found.tables is not None
+        assert found.tables.model_dump() == {"on": [], "off": [], "otherwise": []}
+        assert found.disclosure is not None
+        assert found.described == ["trees.height"]
+        return found.disclosure.counting
+
+    assert after("/fields/range", {"min": 0, "max": 9}) == ["trees", "trees.height"]
+    assert after("/label", "Height") == []
+    pinned, ranged = Pin.manifest, listed(store, "grove")[-1][1]
+
+    def uncounted(self: Pin, manifest: str) -> Manifest:
+        found = pinned(self, manifest)
+        return found.model_copy(update={"statistics": None}) if manifest == ranged else found
+
+    monkeypatch.setattr(Pin, "manifest", uncounted)
+    assert after("/definition", "From the ground") == ["picks", "trees"]
 
 
 # --- The tables whose cells are another's ---------------------------------------------------------

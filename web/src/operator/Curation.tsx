@@ -640,7 +640,7 @@ export function Curation(): ReactElement {
               />
             )}
             onAgain={again}
-            beside={(status) => <NotWithdrawn busy={status === 503} large={status === 422} dataset={place.name} manifest={place.release.manifest} />}
+            beside={(status) => <NotWithdrawn why={status === 503 ? "busy" : status === 422 ? "too-large" : status === 500 ? "failed" : "refused"} dataset={place.name} manifest={place.release.manifest} />}
             of={of}
           />
         </section>

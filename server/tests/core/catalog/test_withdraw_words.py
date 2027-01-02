@@ -8,8 +8,9 @@ word of each kind alone and a confirmation alone are published by a session, and
 withdrawn. The oracle is the descriptors that ``describe_dataset`` and ``describe_column`` serve
 before and after, whole.
 
-Mutants: curation left out of ``described``; the words of one kind; a table whose cells differ left
-to the session's rule; what each sentence says, turned round.
+Mutants: curation left out of ``described``; the words of one kind; a descriptor that may be counted
+otherwise, or that one release alone has, left out; a table whose cells differ left to the session's
+rule; what each sentence says, turned round.
 """
 
 import json
@@ -31,10 +32,12 @@ from tests.core.catalog.test_disclosure_fields import (
     Json,
     covered,
     curated,
+    cut,
     files,
     gone,
     rewrite,
     set_,
+    values,
 )
 from tests.core.catalog.world import ADA, World, orchard_files, ticking_clock
 from tests.core.surfaces import surfaces
@@ -43,6 +46,7 @@ from aibi.core.importers.errors import ImportRefused
 from aibi.core.importers.run import ImportOptions, import_dataset
 from aibi.core.schema.curation import ProposalInput
 from aibi.core.schema.limits import ImportLimits
+from aibi.core.schema.operator import WithdrawPreview
 from aibi.core.schema.refusals import Refusal
 from aibi.core.store import sessions
 from aibi.core.store.changes import withdraw_preview
@@ -144,42 +148,105 @@ def unsourced(found: Spoken) -> Spoken:
     }
 
 
+Served = tuple[Spoken, Json]
+
+
+def undone(
+    store: Store, dataset: str, base: Served, name: str
+) -> tuple[WithdrawPreview, set[str], set[str]]:
+    """The latest release withdrawn, after which ``base`` is served: the preview, which names every
+    descriptor that is served otherwise, by its own id, and nothing else; those; and the kinds of
+    them, with ``analyses`` where what is said of the analyses is otherwise."""
+    before, usable = spoken(store, dataset)
+    manifest = latest(store, dataset)
+    found = withdraw_preview(store, dataset, manifest)
+    store.withdraw(dataset, manifest, ADA)
+    after = spoken(store, dataset)
+    assert after == base, name
+    assert found.disclosure is not None
+    assert found.described is not None
+    k = found.disclosure.min_cell_count
+    sides = before, after[0]
+    if None in (k.before, k.after) and k.before != k.after:
+        # An importer's evidence has counts, which a smallest count hides wherever it stands.
+        sides = unsourced(before), unsourced(after[0])
+    differ = {n for n in {**before, **after[0]} if sides[0].get(n) != sides[1].get(n)}
+    assert differ, name
+    assert found.described == sorted(differ), name
+    kinds = {{**before, **after[0]}[one]["kind"] for one in differ}
+    return found, differ, kinds | ({"analyses"} if usable != after[1] else set())
+
+
+def planted(world: World, dataset: str, *first: Json) -> Served:
+    world.publish(dataset, files())
+    curated(world.store, dataset, [*BASE, *first])
+    return spoken(world.store, dataset)
+
+
 def test_every_word_that_comes_back_is_named(world: World) -> None:
-    """Of each case and each word alone: what is served otherwise is counted otherwise or is said
-    otherwise, by its own id, and nothing else is named."""
+    """Of each case and each word alone. A case may take a descriptor away or bring one."""
     store = world.store
-    started: dict[str, tuple[str, tuple[Spoken, Json]]] = {}
+    started: dict[str, tuple[str, Served]] = {}
     met: set[str] = set()
+    lone: set[str] = set()
     for case in (*EVERY, *alone()):
         key = json.dumps(case.first)
         if key not in started:
             dataset = f"orchard{len(started)}"
-            world.publish(dataset, files())
-            curated(store, dataset, [*BASE, *case.first])
-            started[key] = dataset, spoken(store, dataset)
+            started[key] = dataset, planted(world, dataset, *case.first)
         dataset, base = started[key]
         curated(store, dataset, case.edits)
-        before, usable = spoken(store, dataset)
-        manifest = latest(store, dataset)
-        found = withdraw_preview(store, dataset, manifest)
-        store.withdraw(dataset, manifest, ADA)
-        after = spoken(store, dataset)
-        assert after == base, case.name
-        assert found.disclosure is not None
-        assert found.described is not None
-        k = found.disclosure.min_cell_count
-        sides = before, after[0]
-        if None in (k.before, k.after) and k.before != k.after:
-            # An importer's evidence has counts, which a smallest count hides wherever it stands.
-            sides = unsourced(before), unsourced(after[0])
-        differ = {n for n in {**before, **after[0]} if sides[0].get(n) != sides[1].get(n)}
-        counting = {*found.disclosure.counting}
-        assert {*found.described} == differ - counting, case.name
-        assert differ, case.name
-        if usable != after[1]:
-            met.add("analyses")
-        met |= {before[n]["kind"] for n in found.described if n in before}
+        held = {*spoken(store, dataset)[0]}
+        _, differ, kinds = undone(store, dataset, base, case.name)
+        met |= kinds
+        lone |= {"on" for one in differ if one not in held}
+        lone |= {"off" for one in differ if one not in base[0]}
     assert met == {*ONE_OF, "analyses"}
+    assert lone == {"on", "off"}
+
+
+COUNTED: dict[str, Json] = {
+    "dataset": cut("dataset", "packs"),
+    "table": set_("trees", "maps_to", {"concept": "groves:row", "transform": None}),
+    "column": set_("trees.variety", "permissible_values", values("apple", "plum")),
+    "relationship": set_(LINK, "cardinality", "one-to-one"),
+    "coverage": set_(COVER, "parents", DIRECT),
+    "endpoint": set_("ep:felled", "time_column", "seen"),
+}
+"""Of each kind, a change of what may be counted otherwise."""
+
+
+def test_a_word_is_named_of_what_is_counted_otherwise_too(world: World) -> None:
+    """Each word of each kind, changed together with a counted field of the same descriptor, and
+    after a re-import that changes the trees: that it may be counted otherwise says nothing of its
+    words."""
+    store = world.store
+    base = planted(world, "orchard")
+    trees = files()["trees.csv"]
+    kinds: dict[str, set[str]] = {"with a field": set(), "after a re-import": set()}
+    for number, case in enumerate(alone()):
+        [edit] = case.edits
+        one = edit["descriptor"]
+        kind = base[0][one]["kind"]
+        if one == ONE_OF[kind]:
+            curated(store, "orchard", [*case.edits, COUNTED[kind]])
+            found, differ, _ = undone(store, "orchard", base, f"{case.name}, with a field")
+            assert found.disclosure is not None
+            assert one in {*found.disclosure.counting} & differ, case.name
+            kinds["with a field"].add(kind)
+        taller = trees.replace(b"tree1,apple,1,", b"tree1,apple,%d," % (number + 20))
+        assert taller != trees
+        between = world.reimport("orchard", {**files(), "trees.csv": taller}, registry=REGISTRY)
+        curated(store, "orchard", case.edits)
+        store.withdraw("orchard", between.manifest, ADA)
+        found, differ, _ = undone(store, "orchard", base, f"{case.name}, after a re-import")
+        assert found.disclosure is not None
+        assert found.tables is not None
+        assert one in differ
+        if one == "trees":
+            assert one in {*found.disclosure.counting} & {*found.tables.otherwise}, case.name
+        kinds["after a re-import"].add(kind)
+    assert all(met == {*ONE_OF} for met in kinds.values()), kinds
 
 
 # --- The releases that stay -----------------------------------------------------------------------
@@ -356,6 +423,21 @@ def test_withdrawing_the_release_without_somebody_blocks_their_erasure(world: Wo
     grown(world)
     world.store.withdraw("orchard", 2, ADA)
     assert refused(erased, world).code == "ERASURE_BLOCKED"
+
+
+def test_an_erasure_is_refused_while_the_latest_release_holds_them(world: World) -> None:
+    """``withdraw-erases-none``: of the tree itself, and of a harvest of it that is left. Once a
+    re-import has neither, the erasure withdraws the releases that hold them."""
+    lacking = without(orchard_files(), "tree24")
+    world.publish("orchard", lacking)
+    world.reimport("orchard", orchard_files())
+    assert refused(erased, world).code == "ERASURE_BLOCKED"
+    world.reimport("orchard", {**orchard_files(), "trees.csv": lacking["trees.csv"]})
+    assert refused(erased, world).code == "ERASURE_BLOCKED"
+    world.reimport("orchard", without(lacking, "tree23"))
+    assert erased(world).withdrawn == (2, 3)
+    status = [(label.label, label.withdrawn) for label in world.store.labels("orchard")]
+    assert status == [(1, False), (2, True), (3, True), (4, False)]
 
 
 # --- What follows ---------------------------------------------------------------------------------

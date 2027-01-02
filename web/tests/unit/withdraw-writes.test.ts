@@ -11,7 +11,7 @@
  * - **It is sent with the releases it was shown at** (`state`), so that the server withdraws nothing once one was published
  *   or withdrawn since.
  *
- * Mutants: a list, a side or a label left out; what is served otherwise said of an older release, or not of the latest; the
+ * Mutants: a list, a side or a label left out, or an id from one list since another has it; what is served otherwise said of an older release, or not of the latest; the
  * settings said to be as they are where the last one goes; the key's or the sides' sentence of a publish; ids not counted to
  * the bound; a preview whose members contradict one another offered; the label sent for the manifest; the state left out of
  * the request, or the manifest in its place; another release's answer taken for done; a refusal by `CONFLICT` told as any
@@ -151,6 +151,14 @@ describe("what a withdrawal shows", () => {
       const groups = await groupsOf(withdrawalOf({ tables: { on: list("on"), off: list("off"), otherwise: list("otherwise") }, described: list("described") }));
       expect(wordsOf(groups, "otherwise"), has.join()).toEqual(has.map((name) => WORDS[name]));
     }
+  });
+
+  it("names one thing in every list that has it: that it may be counted otherwise does not say that its words differ", async () => {
+    const same = ["tab:roots"];
+    const groups = await groupsOf(withdrawalOf({ disclosure: disclosureOf({ counting: same }), tables: { on: [], off: [], otherwise: same }, described: same }));
+    const named = (role: string): number => JSON.stringify(all(groups.filter((group) => group.role === role))).split(same[0] ?? "none").length - 1;
+    expect([wordsOf(groups, "disclosure").filter((word) => word === "counted-otherwise").length, wordsOf(groups, "otherwise")]).toEqual([1, ["withdraw-tables-otherwise", "withdraw-words"]]);
+    expect([named("disclosure"), named("otherwise")]).toEqual([1, 2]);
   });
 
   it("the labels, and all that it names, count together to the bound of one confirmation", async () => {

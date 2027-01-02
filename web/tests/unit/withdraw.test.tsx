@@ -8,8 +8,8 @@
  * Mutants: a withdrawal offered in the list, with a session open, of a withdrawn release, or from a state that is behind a
  * write; one press on a release that withdraws it; a sentence of the file left out, changed, or said of another kind of
  * release; the erasure not told before the button; a label shown without its `@`; a refusal of the preview told without that
- * nothing was withdrawn, or a busy server's asked again by itself; the way at the command line left out where no reading here
- * gives a button, or given beside one that does; an unknown withdrawal said to be made or not made; the manifest left out.
+ * asking withdrew nothing, or as if nothing were withdrawn, or a busy server's asked again by itself; the way at the command line left out where no reading here
+ * gives a button (a failure of the server's among them), or given beside one that does; an unknown withdrawal said to be made or not made; the manifest left out.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -33,8 +33,9 @@ const ASK = bare("Withdraw release @3…");
 const SEND = ACTIONS.withdraw.send;
 const SAYS = TOLD.withdraw;
 /** The way at the command line, with the dataset and the manifest: with its list of what would change, and without. */
-const way = (manifest: string): string => bare(`${WITHDRAW.listed} ${CLI_WITHDRAW[0]} orchard ${manifest} ${CLI_WITHDRAW[1]}. ${WITHDRAW.ends}`);
-const unlisted = (manifest: string): string => bare(`${WITHDRAW.unlisted} ${CLI_WITHDRAW[0]} orchard ${manifest}.`);
+const way = (manifest: string): string => bare(`${WITHDRAW["not-shown"]} ${CLI_WITHDRAW[0]} orchard ${manifest} ${CLI_WITHDRAW[1]}. ${WITHDRAW.ends}`);
+/** The way without a preview, by what the server answered in place of it. */
+const unlisted = (why: "too-large" | "failed", manifest: string): string => bare(`${WITHDRAW[why]} ${CLI_WITHDRAW[0]} orchard ${manifest}.`);
 
 /** The page at the dataset, of three published releases but for what is given. */
 async function atDataset(given: Answers, over: Json = {}): Promise<Rendered> {
@@ -170,18 +171,18 @@ describe("what the page says where it offers no withdrawal", () => {
     page.end();
   });
 
-  it("where the server refuses to work it out: that nothing was withdrawn; that a busy one is not asked again by itself; the way where its list is over the bound; and the dataset where the release is gone", async () => {
+  it("where the server refuses to work it out, or fails: that asking withdrew nothing; that a busy one is not asked again by itself; the way where its list is over the bound or it failed, each in its own words; and the dataset where the release is gone", async () => {
     const page = server();
     const given = answers(page);
     const shown = await atDataset(given);
     const [dataset, again] = ["Read the dataset again", "Read again"];
     const cases = [
       [503, "LIMIT_EXCEEDED", REFUSED.busy, "", again],
-      [422, "LIMIT_EXCEEDED", REFUSED.no, unlisted(digest("3")), again],
+      [422, "LIMIT_EXCEEDED", REFUSED.no, unlisted("too-large", digest("3")), again],
       [409, "DATASET_BUSY", REFUSED.no, "", again],
       [409, "RELEASE_WITHDRAWN", REFUSED.no, "", dataset],
       [404, "UNKNOWN_RELEASE", REFUSED.no, "", dataset],
-      [500, "INTERNAL_ERROR", REFUSED.no, "", again],
+      [500, "INTERNAL_ERROR", REFUSED.no, unlisted("failed", digest("3")), again],
     ] as const;
     for (const [status, code, words, beside, button] of cases) {
       given.withdrawal = () => reply(status, refusal(code));
@@ -189,7 +190,9 @@ describe("what the page says where it offers no withdrawal", () => {
       const asked = page.sent.length;
       const all = said(shown.container);
       expect(all, code).toContain(bare(`The server's words.`));
-      expect([all.includes(bare(words)), all.includes(bare(WITHDRAW.unlisted)), all.includes(beside), all.includes(bare(WITHDRAW.listed))], `${String(status)} ${code}`).toEqual([true, beside !== "", true, false]);
+      expect([all.includes(bare(words)), all.includes(beside)], `${String(status)} ${code}`).toEqual([true, true]);
+      const ways = Object.entries(WITHDRAW).flatMap(([why, way]) => (all.includes(bare(way)) ? [why] : []));
+      expect(ways, `${String(status)} ${code}`).toEqual(status === 422 ? ["too-large"] : status === 500 ? ["failed"] : []);
       expect([again, dataset].filter((one) => names(shown.container).length === 0 && [...shown.container.querySelectorAll("button")].some(({ textContent }) => textContent === one)), code).toEqual([button]);
       await settle(20);
       expect(page.sent.length, code).toBe(asked);
@@ -198,7 +201,9 @@ describe("what the page says where it offers no withdrawal", () => {
     }
     expect(posts(page)).toEqual([]);
     for (const words of Object.values(REFUSED)) {
-      expect(words).toContain("Nothing was withdrawn.");
+      // Of this request alone: the release may be withdrawn already, as the server's words beside it then say.
+      expect(words).toContain("Asking this withdrew nothing.");
+      expect(words).not.toMatch(/nothing was withdrawn/i);
     }
     page.end();
   });

@@ -148,7 +148,7 @@ const MUST = {
       "The rows of these tables are stored otherwise; the release served next may have rows, columns or values that this one has not:",
     ],
     "withdraw-words": [
-      "Something else that is said of these differs: a label, a definition, a description, terms of use, a setting named above, or who stated a thing and whether it is confirmed.",
+      "What is said of these differs, or one of the two releases alone has them: a label, a definition, a description, terms of use, a type or another field, a setting named above, or who stated a thing and whether it is confirmed.",
       "Readers are then served what the release served next says, also where that was corrected or taken out since:",
     ],
     withdraws: [
@@ -173,6 +173,7 @@ const MUST = {
     "withdraw-erases-none": [
       "This erases nobody: uploads, proposals and the log stay.",
       "If somebody is to be erased, do not withdraw first: an erasure (aibi erase) finds their rows, and what else names them, in the releases that are published, and withdraws those that hold them.",
+      "It is refused while the latest one holds them: re-import from a source without them before it.",
       "Of a release withdrawn before, only the key that is given can be looked for (aibi erase --redact-only).",
     ],
     "curation-replaced": ["its value stays; who stated it, when and on what evidence is replaced"],

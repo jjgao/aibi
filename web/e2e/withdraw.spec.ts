@@ -106,7 +106,7 @@ test("the latest release is withdrawn by the keyboard alone, with everything of 
   const DATASET = "keyboard";
   line.run(["import", DATASET, source(servers().withdrawals[bundle], DATASET, ROWS)]);
   session(DATASET, { op: "set", descriptor: "dataset", pointer: "/fields/disclosure", value: { min_cell_count: 2 } }, label("Of <b>Jane Roe</b>"));
-  session(DATASET, { op: "set", descriptor: "items", pointer: "/fields/withhold_under_k", value: true }, label("Things"));
+  session(DATASET, { op: "set", descriptor: "items", pointer: "/fields/withhold_under_k", value: true }, label("Things"), { op: "set", descriptor: "items.id", pointer: "/fields/range", value: { min: 1, max: 3 } }, { op: "set", descriptor: "items.id", pointer: "/label", value: "Number" });
   const before = await labelsOf(request, origin, DATASET);
   const [first, second] = [await served(request, origin, DATASET, 1), await served(request, origin, DATASET, 2)];
   expect(await served(request, origin, DATASET)).toMatchObject({ rows: null, release: 3 });
@@ -126,6 +126,8 @@ test("the latest release is withdrawn by the keyboard alone, with everything of 
     "Before is this release, the latest published one. After is the one served next, which readers who name no release are then served.",
     /^\s*These tables are set to be withheld \(withhold_under_k\) before, and not after\. What that hides of them may be shown:$/u,
     "Table: items",
+    /^\s*These may be counted otherwise after, /u,
+    "Descriptor: items.id",
     "min_cell_count before: 2",
     "min_cell_count after: 2",
     "Row ids before: allowed",
@@ -134,6 +136,8 @@ test("the latest release is withdrawn by the keyboard alone, with everything of 
   for (const words of ["Label: @3", before[2]?.manifest ?? "none", before[1]?.manifest ?? "none", "Afterwards: @2", "Readers are then served what the release served next says, also where that was corrected or taken out since:", "This cannot be undone", "If somebody is to be erased, do not withdraw first", NAME]) {
     await expect(asked).toContainText(words);
   }
+  // A descriptor that may be counted otherwise is among those of which something else is said, too.
+  await expect(asked.getByRole("region", { name: "What else is served otherwise afterwards" }).locator(".item", { hasText: "items" })).toHaveText(["Descriptor: items", "Descriptor: items.id"]);
   // Cancelled, nothing was sent, and the dataset is there again.
   await asked.getByRole("button", { name: "Cancel" }).press("Enter");
   await ask(page, 3).press("Enter");

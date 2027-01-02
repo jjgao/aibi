@@ -907,6 +907,8 @@ ALLOWED: dict[str, dict[str, str]] = {
     "withdraw-erases-none": {
         "This erases nobody: uploads, proposals and the log stay": OF_A_WITHDRAWAL,
         "do not withdraw first": "advice",
+        "is refused while the latest one holds them": OF_A_WITHDRAWAL,
+        "re-import from a source without them before it": OF_A_WITHDRAWAL,
         "only the key that is given can be looked for (aibi erase --redact-only)": OF_A_WITHDRAWAL,
     },
     "withdraw-next": {},
@@ -960,16 +962,16 @@ REST = {
     "withdraw-tables-off": "These tables …:",
     "withdraw-tables-otherwise": "The rows of these tables are stored otherwise; the release "
     "served next …:",
-    "withdraw-words": "Something else that is said of these differs: a label, a definition, a "
-    "description, terms of use, a setting named above, or who stated a thing and whether it is "
-    "confirmed. Readers are then served what the release served next says, also where that was "
-    "corrected or taken out since:",
+    "withdraw-words": "What is said of these differs, or one of the two releases alone has them: a "
+    "label, a definition, a description, terms of use, a type or another field, a setting named "
+    "above, or who stated a thing and whether it is confirmed. Readers are then served what the "
+    "release served next says, also where that was corrected or taken out since:",
     "withdraws": "…. Whoever names it then …, and its data is deleted, but for what "
     "another published release has too.",
     "withdraw-final": "This …: a re-import that would give the same one …. What was read before ….",
     "withdraw-erases-none": "…. If somebody is to be erased, …: an erasure (aibi erase) finds "
     "their rows, and what else names them, in the releases that are published, and withdraws those "
-    "that hold them. Of a release withdrawn before, ….",
+    "that hold them. It …: …. Of a release withdrawn before, ….",
     "withdraw-next": "The next session starts from the release served next, and a re-import "
     "carries over what that one says.",
     "withdraw-none": "…. An import under this id starts anew, …, from the command line alone "

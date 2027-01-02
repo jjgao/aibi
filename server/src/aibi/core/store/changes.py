@@ -111,8 +111,9 @@ Where they are one release, nothing changes for who names none, and where none i
 nothing to compare. They may differ by a re-import, which changes rows and no descriptor, and then a
 name of a table's column does not account for its cells, as it does in a session: ``counting`` has
 every table whose cells or statistics differ. No listing shows the rest of what differs, so
-``described`` names the descriptors that ``counting`` does not, words and curation included: what
-was corrected or confirmed since is undone for who names no release. The labels and the session are
+``described`` names every descriptor that differs or that one side lacks, words and curation
+included, also where ``counting`` names it, since that says nothing of its words: what was corrected
+or confirmed since is undone for who names no release. The labels and the session are
 read, and both releases pinned, under the store's lock; the rest is worked out outside it, of
 releases that do not change. It refuses what the withdrawal does (``Store.none_open``,
 ``withdrawable``), and the withdrawal is refused once its labels are others (``labels_state``).
@@ -1070,7 +1071,7 @@ def withdraw_preview(store: Store, dataset: str, manifest: str) -> WithdrawPrevi
             counting = {*found.counting, *flags.cells, *flags.statistics}
             disclosure = found.model_copy(update={"counting": sorted(counting)})
             tables = _tables_between(*sides, flags.cells)
-            described = sorted(_differing(was, now) - counting)
+            described = sorted(_differing(was, now))
     answer = WithdrawPreview(
         dataset=dataset,
         manifest=manifest,

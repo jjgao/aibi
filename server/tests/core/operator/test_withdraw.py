@@ -7,7 +7,7 @@ the sentences.
 
 Mutants: a browser's withdrawal without the state; the manifest as the request named it; the place
 left out; a refusal of the sweep, or of a hook, raised, for either caller; each member left out of
-the command line's text; a sentence said where it is not so.
+the command line's text; a sentence said where it is not so; an answer of another release printed.
 """
 
 import json
@@ -15,6 +15,7 @@ import logging
 import shlex
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from aibi.core.api.errors import install
 from aibi.core.classify import CLASSIFIED_KEY, Classified
 from aibi.core.operator import cli, router
 from aibi.core.operator.auth import OPERATOR_KEY
+from aibi.core.operator.client import Answer, OperatorClient
 from aibi.core.operator.router import operator_router
 from aibi.core.schema.operator import (
     CellCountChange,
@@ -324,6 +326,38 @@ def test_what_the_cli_s_preview_refuses(server: Server, two: list[str], run_cli:
     assert "RELEASE_WITHDRAWN" in gone.err
 
 
+@pytest.mark.parametrize("said", ["another manifest", "no such label"])
+def test_the_cli_takes_no_answer_of_another_release(
+    server: Server, two: list[str], run_cli: Cli, monkeypatch: pytest.MonkeyPatch, said: str
+) -> None:
+    """Its facts are not those of the release asked about, nor is the command it would end with."""
+    asked = OperatorClient.withdrawal
+    other = {"manifest": two[0]} if said == "another manifest" else {"labels": [1]}
+
+    def answered(self: OperatorClient, dataset: str, release: str) -> Answer[WithdrawPreview]:
+        answer = asked(self, dataset, release)
+        return replace(answer, value=answer.value.model_copy(update=other))
+
+    monkeypatch.setattr(OperatorClient, "withdrawal", answered)
+    shown = run_cli("withdraw", "d", "2", "--preview")
+    assert (shown.code, shown.out) == (3, "")
+    assert "another release" in shown.err
+
+
+def test_a_release_whose_next_cannot_be_read_is_withdrawn_without_a_preview(
+    server: Server, two: list[str], run_cli: Cli
+) -> None:
+    """What the page says beside a failure of the server's: the command line can still ask."""
+    store = server.store
+    store.blobs.path(store.manifest(two[0]).descriptors).unlink()
+    client = server.with_client(raise_server_exceptions=False)
+    failed = client.get(PREVIEW, params={"release": two[1]}, headers=server.headers())
+    assert (failed.status_code, codes(failed)) == (500, ["INTERNAL_ERROR"])
+    assert [label["status"] for label in labels(server)] == ["published"] * 2
+    done = run_cli("withdraw", "d", two[1])
+    assert (done.code, done.out) == (0, "Withdrew @2 of d\n")
+
+
 NOTHING = DisclosureChange(
     min_cell_count=CellCountChange(before=5, after=5),
     allow_row_ids=RowIdsChange(before=True, after=True),
@@ -424,3 +458,13 @@ def test_a_count_that_comes_or_goes_is_said_as_of_two_releases(
     text = "\n".join(printed(FOUND.model_copy(update={"disclosure": change})))
     assert WORDS[f"publish-count-{word}"] in text
     assert WORDS[f"count-{word}"] not in text
+
+
+@pytest.mark.parametrize(("before", "after"), [(3, 5), (5, 3), (1, 2)])
+def test_a_count_that_moves_is_said_as_of_any_two(before: int, after: int) -> None:
+    change = NOTHING.model_copy(
+        update={"min_cell_count": CellCountChange(before=before, after=after)}
+    )
+    text = "\n".join(printed(FOUND.model_copy(update={"disclosure": change})))
+    assert WORDS["count-moves"] in text
+    assert f"min_cell_count is {before} before and {after} after" in text

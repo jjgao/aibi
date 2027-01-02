@@ -1037,9 +1037,10 @@ class WithdrawPreview(Output):
     tables: TablesChange | None
     """Whose cells are others; ``null`` with ``disclosure``."""
     described: list[DescriptorId] | None
-    """The descriptors, by id, that differ in any member but ``version``, who stated a thing and
-    whether it is confirmed included, and that ``disclosure.counting`` does not name: a label, a
-    definition, terms of use. ``null`` with ``disclosure``."""
+    """The descriptors, by id, that one of the two alone has or that differ in any member but
+    ``version``, who stated a thing and whether it is confirmed included: a label, a definition,
+    terms of use. One that ``disclosure.counting`` names is here too, since that says nothing of
+    its words. ``null`` with ``disclosure``."""
     state: Sha256
     """What names the dataset's releases: ``sha256:`` of the RFC 8785 bytes of its labels in order,
     each ``label``, ``manifest`` and ``status`` as ``DatasetState`` gives them. A withdrawal given
