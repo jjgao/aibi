@@ -220,11 +220,15 @@ export interface Reimporting extends Importing {
   readonly replaces: JsonOut;
 }
 
-/** Why the client makes no re-import of a file (D475), beside what it refuses of any import: `node`, no node of this era of
+/** Why the client makes no re-import over a release, whatever the file (D475): `node`, no node of this era of
  * what one would replace; `behind`; `importers`, an entry of the release names another importer than the core's own, and
  * `no-importer`, none names any; `not-whole`, the server left some of its tables out; `no-name`, no one name keeps the
- * dataset's label and name; `table`, there is no one table whose name the file could keep. */
-export type NotReimportable = NotImportable | "node" | "behind" | "importers" | "no-importer" | "not-whole" | "no-name" | "table";
+ * dataset's label and name. */
+export type NotReplaceable = "node" | "behind" | "importers" | "no-importer" | "not-whole" | "no-name";
+
+/** Why it makes none of a file, beside that and what it refuses of any import: `table`, there is no one table whose name the
+ * file could keep. */
+export type NotReimportable = NotImportable | NotReplaceable | "table";
 
 /** The importer of an uploaded file, as the entries of a release name it: the one a re-import from this page is by. */
 const OWN_IMPORTER = "aibi.files";
@@ -679,6 +683,9 @@ export interface Curator {
   readonly refuses: (importing: Importing) => NotImportable | null;
   /** Read what a re-import of a dataset would replace (D472): its latest published release, as of one moment. */
   readonly replaces: (dataset: string) => Promise<Outcome>;
+  /** Why no file is re-imported over the release that `replaces`, an answer of this era, shows, whatever the file (D475); `null`
+   * where one can be. */
+  readonly replaceable: (replaces: JsonOut) => NotReplaceable | null;
   /** The re-import of a file over the release that `replaces`, an answer of this era, shows (D475), or why there is none:
    * of its dataset, under the one name that keeps that dataset's label and name, with the file's name for the server, which
    * is shown and sent as it is given here: `original`, or for `null` the release's one table's and the file's ending. */
@@ -1015,6 +1022,20 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     }
     const named = nameAt(replaces, "ReimportRequest.name", era);
     return isBehind(replaces) ? "behind" : typeof named === "string" ? "no-name" : { dataset: release.dataset, expected: release.digest, name: named.name };
+  }
+
+  /** The same of a release that a file can replace whole, from this page (D475): of the core's own importer, and with every table of
+   * it in the answer. What it came from is asked before its name, which would not be the way to go on with another importer's. */
+  function replacingAll(replaces: JsonOut) {
+    const sent = replacing(replaces);
+    if (typeof sent === "string" && sent !== "no-name") {
+      return sent === "behind" ? sent : "node";
+    }
+    const importers = member(replaces, "importers");
+    if (!Array.isArray(importers) || importers.length !== 1 || importers[0] !== OWN_IMPORTER) {
+      return Array.isArray(importers) && importers.length === 0 ? "no-importer" : "importers";
+    }
+    return member(replaces, "tables_truncated") === undefined ? sent : "not-whole";
   }
 
   /** What a write that ends the session held is sent with, from a listing of its draft's changes: the dataset and the
@@ -1472,17 +1493,14 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       return write(route, dataset, written({ operation: edit.op, dataset, node }, settle), { ...body, edits: [edit] });
     },
     refuses: (importing) => refusedOf(importing, held?.token ?? null),
+    replaceable(replaces) {
+      const found = replacingAll(replaces);
+      return typeof found === "string" ? found : null;
+    },
     reimporting(replaces, file, original) {
-      const sent = replacing(replaces);
+      const sent = replacingAll(replaces);
       if (typeof sent === "string") {
-        return sent === "behind" || sent === "no-name" ? sent : "node";
-      }
-      const importers = member(replaces, "importers");
-      if (!Array.isArray(importers) || importers.length !== 1 || importers[0] !== OWN_IMPORTER) {
-        return Array.isArray(importers) && importers.length === 0 ? "no-importer" : "importers";
-      }
-      if (member(replaces, "tables_truncated") !== undefined) {
-        return "not-whole";
+        return sent;
       }
       const [table, ...others] = nodesAt(replaces, "tables[]");
       const kept = table === undefined || others.length > 0 ? "member" : nameAt(table, "ReimportRequest.original_name", era);

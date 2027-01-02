@@ -91,10 +91,10 @@ export function Latest({ dataset, descriptor }: { readonly dataset: ServerText; 
 export const CLI_FILE = {
   import: "aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>",
   reimport: "aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>",
+  nameless: "aibi reimport --upload --original-name=<file name> --expected=<manifest> -- <dataset> <file>",
+  pack: "aibi reimport --pack=<pack> --expected=<manifest> -- <dataset> <path>",
+  database: "aibi reimport --connection --expected=<manifest> -- <dataset> <connection>",
 } as const;
-
-/** How a new release of a dataset that is there is imported at the command line. Fixed. */
-export const NEW_RELEASE = `There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names. To send a file over that release and no other: ${CLI_FILE.reimport}. The file name is its table's name with the ending of the file.` as const;
 
 /** How a dataset whose every release was withdrawn is imported again there. Fixed. */
 export const AFTER_WITHDRAWAL = `from the command line, with the names it was to have here: ${CLI_FILE.import}.` as const;
@@ -110,6 +110,22 @@ export const REIMPORT = {
   manifest: "<manifest>:",
   dataset: "<dataset>:",
   file: "<file>: the same file, where it is on this computer. Its name there can be another; its ending cannot.",
+} as const;
+
+/** How a dataset that this page does not re-import is re-imported there (R88a): each command after the case it is for, with the
+ * values this page has beside them, as `REIMPORT` has them. Fixed. */
+export const OVER = {
+  reimport: "From a file here, at the command line, over this release and no other:",
+  nameless: "From a file here, at the command line, over this release and no other:",
+  file: "If it came from a file, and no pack read that, at the command line:",
+  pack: "If a pack read it, from where its files are on the server, at the command line:",
+  database: "If it came from a database, at the command line:",
+  original: "<file name>: where the file has one table, the name by which that is found again, with the ending of the file; of a workbook or a .zip, the file's own name. The command aibi replaces <dataset> lists the names.",
+  here: "<file>: the file, where it is on this computer.",
+  packs: "<pack>: the pack's id.",
+  path: "<path>: the whole path on the server.",
+  connection: "<connection>: the connection's name in the server's configuration.",
+  label: "Without --name, the label and the name that the dataset has can be replaced by the source's.",
 } as const;
 
 /** What of a value its line does not tell (D483): fixed. */
@@ -157,6 +173,48 @@ export function ToAnswer({ dataset, original, name, manifest }: Readonly<Record<
         {REIMPORT.dataset} <Lined value={dataset} whole />
       </p>
       <p>{REIMPORT.file}</p>
+    </div>
+  );
+}
+
+/** What to do at the command line where this page does not re-import the dataset: of `file`, a file sent from here; of `source`, from
+ * where it came from, which its release does not say (`unsaid`) or says was no file of the core's own importer. */
+export function ToReplace({ dataset, manifest, name, from }: Readonly<Record<"dataset" | "manifest", ServerText>> & { readonly name: Sent | null; readonly from: "file" | "source" | "unsaid" }): ReactElement {
+  const file = name === null ? "nameless" : "reimport";
+  return (
+    <div className="way">
+      {from === "source" ? null : (
+        <>
+          <p>{from === "file" ? OVER[file] : OVER.file}</p>
+          <p className="command">{CLI_FILE[file]}</p>
+        </>
+      )}
+      {from === "file" ? null : (
+        <>
+          <p>{OVER.pack}</p>
+          <p className="command">{CLI_FILE.pack}</p>
+          <p>{OVER.database}</p>
+          <p className="command">{CLI_FILE.database}</p>
+        </>
+      )}
+      <p>{REIMPORT.values}</p>
+      {from === "source" ? null : <p>{OVER.original}</p>}
+      {from === "source" || name === null ? null : <Given place="name" sent={name} />}
+      <p>
+        {REIMPORT.manifest} <Lined value={manifest} whole />
+      </p>
+      <p>
+        {REIMPORT.dataset} <Lined value={dataset} whole />
+      </p>
+      {from === "source" ? null : <p>{OVER.here}</p>}
+      {from === "file" ? null : (
+        <>
+          <p>{OVER.packs}</p>
+          <p>{OVER.path}</p>
+          <p>{OVER.connection}</p>
+        </>
+      )}
+      {from === "file" && name !== null ? null : <p>{OVER.label}</p>}
     </div>
   );
 }

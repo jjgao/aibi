@@ -945,6 +945,14 @@ describe("who imports the operator client and its internals", () => {
     ["the module that imports, what became of it", "import { fates } from '../api/writes';\nexport const f = fates;\n", "src/operator/Import.tsx", true],
     ["the module that imports, the read seam", "import { readDatasets } from '../api/reads';\nexport const f = readDatasets;\n", "src/operator/Import.tsx", true],
     ["the module that imports, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/Import.tsx", true],
+    ["the module that re-imports, what offers it (D475)", "import { nameOver, namesFor, prepareReimport, refusesReimport } from '../api/writes';\nexport const f = [nameOver, namesFor, prepareReimport, refusesReimport];\n", "src/operator/Reimport.tsx", false],
+    ["the module that re-imports, what offers another write", "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", "src/operator/Reimport.tsx", true],
+    ["the module that re-imports, what sends", "import { sendPrepared } from '../api/writes';\nexport const f = sendPrepared;\n", "src/operator/Reimport.tsx", true],
+    ["the module that re-imports, the read seam", "import { readReplaces } from '../api/reads';\nexport const f = readReplaces;\n", "src/operator/Reimport.tsx", true],
+    ["the module that re-imports, the page's client", "import { operator } from '../api/operator';\nexport const f = () => operator.view();\n", "src/operator/Reimport.tsx", true],
+    ...["src/operator/Datasets.tsx", "src/operator/Import.tsx", "src/operator/Curation.tsx", "src/operator/Sure.tsx", "src/operator/probe.tsx"].map(
+      (file): [string, string, string, boolean] => [`${file}, what offers a re-import (D475)`, "import { prepareReimport } from '../api/writes';\nexport const f = prepareReimport;\n", file, true],
+    ),
     ...["src/operator/Datasets.tsx", "src/operator/Fate.tsx", "src/operator/Curation.tsx", "src/operator/Session.tsx", "src/operator/Sure.tsx", "src/operator/probe.tsx"].map(
       (file): [string, string, string, boolean] => [`${file}, what offers an import (D474)`, "import { prepareImport } from '../api/writes';\nexport const f = prepareImport;\n", file, true],
     ),

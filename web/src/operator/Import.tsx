@@ -1,7 +1,7 @@
 /**
  * The import of a file as a new dataset (D474; D427's R88): its entry and its form, above the list of datasets
  * (`Datasets.tsx`), opened in place and never at an address (D412); and what the answer of one that was made says of
- * its release (`Imported`), which stands in the import's notice (`Fate.tsx`) and goes at a lock with every other box
+ * its release, and of a re-import's the changes too (`Imported`; R88a), which stands in the import's notice (`Fate.tsx`) and goes at a lock with every other box
  * (R97). It is the only module that prepares an import (`prepareImport`; a lint row).
  *
  * **What a person gives:** one file of this device, the new dataset's id, the file's name for the server, and the
@@ -23,12 +23,12 @@ import { Lined } from "../layout/Block";
 import { endingOf, Field, nameOf, type Typed, UNTYPED } from "../layout/Field";
 import { keyOf } from "../layout/key";
 import { Heading, Press } from "./Focus";
-import { Note } from "./Notes";
+import { Changed, Note } from "./Notes";
 import { ONE_OF_THEM } from "./LockedFate";
 import { Paged } from "./Paged";
 import { LeftOut, Skipped } from "./Released";
 import { Sure } from "./Sure";
-import { AFTER_WITHDRAWAL, NEW_RELEASE } from "./Ways";
+import { AFTER_WITHDRAWAL } from "./Ways";
 
 /** The fixed words of the entry and the form. */
 export const WORDS = {
@@ -47,7 +47,7 @@ export const WORDS = {
 /** Why an import is not offered: fixed. */
 export const NO_IMPORT = {
   "no-file": "Choose a file first.",
-  published: `Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. ${NEW_RELEASE}`,
+  published: "Not offered: the list has a dataset with this id already. For a new dataset, give another id. To send a file as the next release of this one, open the dataset in the list below, and go on from there.",
   withdrawn: `Not offered: the list has a dataset with this id already, and every release of it was withdrawn. ${ONE_OF_THEM} Give another id, or import it under this one ${AFTER_WITHDRAWAL}`,
   dataset: "Not offered: this is not the form of a dataset's id. It is 1 to 64 small letters, digits and _, a letter first, with no two _ together.",
   extension: "Not offered: the server reads no file whose name ends so. It reads .csv, .tsv, .txt, .xlsx, .xlsm, .ods, .parquet and .zip.",
@@ -212,18 +212,27 @@ export const MADE = {
   noNotes: "The import report has no note.",
   notes: "The import report:",
   another: "The packs read another release than this one for their proposals: manifest",
+  changes: "What changed. What went is listed by its id, as far as the server lists it, and not what was set on it. What was added has nothing set on it by an operator.",
+  noChanges: "The server lists no change to what the release says of its tables and columns. Its rows can be others.",
   proposals: "The packs made proposals. They wait in the dataset's curation queue.",
 } as const;
 
 /** What the answer of an import says of the release it published: its label and manifest, the import report's notes and
- * the proposals that were skipped, and what is left out of each. Of an import it has no change (D470). */
-export function Imported({ published }: { readonly published: Published }): ReactElement {
-  const { notes, proposers } = published;
+ * the proposals that were skipped, and what is left out of each; and of a re-import (`again`) the changes, of which an import has none (D470). */
+export function Imported({ published, again }: { readonly published: Published; readonly again: boolean }): ReactElement {
+  const { notes, proposers, changes } = published;
   return (
     <div className="imported">
       <p>
         {MADE.release} @<Num value={published.label} /> · manifest <Lined value={published.manifest} whole />
       </p>
+      {again ? (
+        <>
+          <p>{changes.length === 0 ? MADE.noChanges : MADE.changes}</p>
+          {changes.length === 0 ? null : <Paged members={changes} step={20} what={<>changes</>} each={(change) => <Changed value={change} />} />}
+          <LeftOut count={published.changes_truncated} />
+        </>
+      ) : null}
       <p>{notes.length === 0 ? MADE.noNotes : MADE.notes}</p>
       {notes.length === 0 ? null : <Paged members={notes} step={20} what={<>notes of the import report</>} each={(note) => <Note value={note} />} />}
       <LeftOut count={published.notes_truncated} />

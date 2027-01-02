@@ -196,6 +196,20 @@ export const SAID = {
   "no-limit":
     "The import sets no limit on what readers see. One can be set only afterwards, by publishing another release from a curation session; this one can still be read until it is withdrawn.",
   "file-stays": "The server keeps the file, even where the import is refused. No command deletes the file of a dataset that has no release.",
+  "serves-new": "Readers who name no release are served the new one from then on. The release it replaces can still be read by its number until it is withdrawn.",
+  "file-seen":
+    "Take all that the file holds as seen by readers, as far as the dataset's settings do not hide it. They also see the file's SHA-256, by which anyone who has the same file knows it.",
+  "settings-stay":
+    "The dataset's label and name, its smallest count that may be shown and whether row ids are allowed stay as they are shown here. The server may have a smallest count of its own.",
+  "rest-goes":
+    "The new release has the tables and columns that the server reads in this file, the columns derived from those, and no others. What is not in the file goes, with the relationships, coverages and endpoints that name it, and with any label or definition set there.",
+  "asks-first":
+    "If something that an operator set here, and that can hide something, would end, the server asks first and publishes nothing. Words that hide nothing, such as what one row of a table is, can be replaced without a question.",
+  "shows-unasked":
+    "More can be shown than now, without a question, where a table or column is new, where values come under a name that had others before, and where nobody has confirmed what the server read. Look at what is new in the file first.",
+  "proposals-wait":
+    "Every open proposal stays open. It is then listed as not made against the latest published release, unless its proposer makes it again. One on a table or column that is gone can only be rejected. The packs' proposers run before the server answers, and may add proposals.",
+  "file-kept": "The server keeps the file, even where it refuses the re-import.",
   locks:
     "If this page locks or closes while the file is being sent, the sending stops and nothing is imported. If it locks or closes while the import is being made, the import goes on, and this page cannot say how it ended. The page locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
   publishes:

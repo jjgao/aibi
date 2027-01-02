@@ -179,7 +179,8 @@ describe("what is sent, and shown before it", () => {
         ],
       ],
     ]);
-    expect(shown.at(-1)).toEqual(["consequence", [["effect", "<imports>"], ["effect", "<locks>"], ["recorded-as", NAME]]]);
+    const over = ["imports", "serves-new", "file-seen", "settings-stay", "rest-goes", "asks-first", "shows-unasked", "proposals-wait", "file-kept", "locks"];
+    expect(shown.at(-1)).toEqual(["consequence", [...over.map((word) => ["effect", `<${word}>`]), ["recorded-as", NAME]]]);
     read = () => replacesJson({ label_held: { value: null, status: null }, name_held: { value: null, status: null }, min_cell_count: null, allow_row_ids: true });
     expect(all((await again()).groups)[1]?.[1]).toEqual([["latest", { number: "2" }], ["manifest", RELEASE], ["held-label", "<none>"], ["held-name", "<none>"], ["held-count", "<none>"], ["held-row-ids", "<allowed>"]]);
   });

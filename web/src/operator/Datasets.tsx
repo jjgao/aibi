@@ -10,7 +10,8 @@
  * "Queue as of release @N" hands the release's own node back, for a release whose status the page
  * reads as published; a status it does not know is shown as data, and nothing is offered. There too, what
  * may be done with the open session is offered beside it (`Session.tsx`, D465): what its draft changes, what
- * it holds (D480), and its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467). The
+ * it holds (D480), and its take-over; and where none is open, the opening of one from the latest release (`Open.tsx`, D467),
+ * and the import of a file as the release after it (`Reimport.tsx`, D475). The
  * queue's place shows the session alone, which its state was read beside. Above the list a file is imported as a
  * new dataset (`Import.tsx`, D474), under an id that the list does not have; where an import has ended since the list
  * was asked for, or is out (`unlisted`), the list says which and offers none. A button that
@@ -25,6 +26,7 @@ import { Behind, BEHIND, type useUnlisted } from "./Fate";
 import { Import } from "./Import";
 import { Open } from "./Open";
 import { Paged } from "./Paged";
+import { ReimportButton } from "./Reimport";
 import { SessionActs } from "./Session";
 import { WAITS } from "./Ways";
 
@@ -195,12 +197,14 @@ export function Dataset({
   onQueueAt,
   onChanges,
   onHolds,
+  onReimport,
 }: {
   readonly state: State;
   readonly onQueue: () => void;
   readonly onQueueAt: (label: ReleaseLabel) => void;
   readonly onChanges: (session: OpenSession) => void;
   readonly onHolds: (session: OpenSession) => void;
+  readonly onReimport: () => void;
 }): ReactElement {
   const { session } = state;
   return (
@@ -221,7 +225,10 @@ export function Dataset({
       <Session state={state} />
       {session === null ? (
         state.latest === null ? null : (
-          <Open state={state} />
+          <>
+            <Open state={state} />
+            <ReimportButton state={state} dataset={state.dataset} onReimport={onReimport} />
+          </>
         )
       ) : (
         <SessionActs

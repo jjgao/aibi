@@ -249,7 +249,7 @@ export function answers(page: Server, over: Partial<Answers> = {}): Answers {
   return made;
 }
 
-function orchard(): DatasetId {
+export function orchard(): DatasetId {
   const dataset = idOf(boxText("orchard"));
   if (dataset === null) {
     throw new Error("no id");

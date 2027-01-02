@@ -222,13 +222,13 @@ describe("(a) the operator client's surface: an allow-list over every place it i
   it("holds on the real client: every root walked, every member seen, every pin met", () => {
     const { problems, members, roots, inputs } = surfaceProblems(real);
     expect(problems).toEqual([]);
-    expect(members).toBe(34);
+    expect(members).toBe(35);
     // `exercise` (D426): the harness's oracle requests, a root with no parameter; `corpus` (D428): the
     // injection corpus as boxes the walk made, a root with no parameter whose boxes are leaves.
     // The operator screens' seam's (D462, D465, D467, D480, D481, D483, D486, D489): its thirteen reads, why a typed text is not sent, a field's own of a descriptor, what an edit is of, which are offered and which descriptors are confirmed whole, and the door to their closed words; and the
     // write seam's (D464, D465, D467): what offers each write, what sends one, what became of it, and the constants.
-    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readReplaces", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readWhole", "readText", "readKey", "isStatement", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "prepareReimport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
-    expect(inputs).toBe(100);
+    expect(roots).toEqual(["IDLE_LIMIT_MS", "NAME_LIMIT", "operator", "exercise", "corpus", "decodedCount", "readDatasets", "readDataset", "readQueue", "readReplaces", "readQueueAt", "readChanges", "readDescriptors", "readDescriptor", "readPreview", "readEdit", "readWhole", "readText", "readKey", "isStatement", "editsOf", "wordOf", "refusesText", "heldAt", "editOf", "REMOVABLE", "fieldOf", "prepareReject", "prepareOpen", "prepareTakeOver", "prepareDiscard", "preparePublish", "prepareAccept", "prepareEdit", "prepareImport", "nameOver", "refusesReimport", "namesFor", "prepareReimport", "keepsTyped", "sendPrepared", "CHANGES_MAX", "VALUES_MAX", "POINTS_MAX", "FORGED_WRITE", "changesNothing", "SLOW_MS", "fates", "createCurator"]);
+    expect(inputs).toBe(106);
     expect(Object.keys(PINS).sort()).toEqual([
       "changesNothing(#0)",
       "createCurator(#0)",
@@ -242,6 +242,9 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "fieldOf(#0)",
       "heldAt(#0)",
       "isStatement(#0)",
+      "nameOver(#0)",
+      "namesFor(#0)",
+      "namesFor(#1)",
       "operator.acceptProposal(#0)",
       "operator.behind(#0)",
       "operator.change(#0)",
@@ -268,6 +271,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "operator.reimporting(#0)",
       "operator.reimporting(#1)",
       "operator.rejectProposal(#0)",
+      "operator.replaceable(#0)",
       "operator.subscribe(#0)",
       "operator.takeOver(#0)",
       "operator.unlock(#2)",
@@ -299,6 +303,7 @@ describe("(a) the operator client's surface: an allow-list over every place it i
       "readReplaces(#0)",
       "readText(#1)",
       "readWhole(#1)",
+      "refusesReimport(#0)",
       "sendPrepared(#0)",
       "wordOf(#0)",
     ]);

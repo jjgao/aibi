@@ -18,7 +18,7 @@ import type { About, Fate, FateState } from "../../src/api/writes";
 import { ASKS, EARLY, Fates, TITLES, TOLD, UNCHANGED, WITHDRAWN, WORDS } from "../../src/operator/Fate";
 import { NO_IMPORT } from "../../src/operator/Import";
 import { ASKS as LOCKED_ASKS, TOLD as LOCKED, UNCHANGED as LOCKED_UNCHANGED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
-import { CLI_LATEST, LATEST } from "../../src/operator/Ways";
+import { CLI_LATEST, LATEST, ToReplace } from "../../src/operator/Ways";
 import { bare, boxed, OPEN, proposal, queueJson, said, sentName, STATE } from "./operator-support";
 import { render } from "./render";
 
@@ -162,6 +162,14 @@ describe("what a notice says is below", () => {
     }
     for (const text of [LOCKED_WITHDRAWN, NO_IMPORT.published, NO_IMPORT.withdrawn]) {
       names("import_dataset", text);
+    }
+    // What a dataset is re-imported with that this page does not re-import (R88a), whether or not one name keeps its own.
+    for (const from of ["file", "source", "unsaid"] as const) {
+      for (const name of [sentName("The trees"), null]) {
+        const shown = await render(<ToReplace dataset={boxText("orchard")} manifest={boxText(MANIFEST)} name={name} from={from} />);
+        names("not offered", shown.container.textContent);
+        shown.unmount();
+      }
     }
     names("reimport", LOCKED_ASKS);
     names("reimport", LOCKED_UNCHANGED);

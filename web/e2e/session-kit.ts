@@ -49,11 +49,17 @@ export class CommandLine {
    * which server, for whoever pastes it elsewhere (D471); then it is `command`, up to the option whose value is a digest. `back` is which line from
    * the end, where a listing ends with a command for each thing that may be done; no other line is given to a shell. */
   ending(said: string, command: string, back: 1 | 2 = 1): string[] {
+    const words = this.last(said, command, back);
+    expect(words[3 + command.split(" ").length], said).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    return words;
+  }
+
+  /** The words of a line that is `command` with what it is given, as `ending` reads it, whatever follows the command. */
+  last(said: string, command: string, back: 1 | 2 = 1): string[] {
     const last = said.trimEnd().split("\n").at(-back)?.trim() ?? "";
     const words = execFileSync("/bin/sh", ["-c", `set -- ${last}\nprintf '%s\\0' "$@"`], { encoding: "utf8" }).split("\0");
     const start = ["aibi", "--server", this.origin, "--operator", CLI, ...command.split(" ").slice(1)];
     expect(words.slice(0, start.length), last).toEqual(start);
-    expect(words[start.length], last).toMatch(/^sha256:[0-9a-f]{64}$/u);
     return words.slice(1, -1);
   }
 

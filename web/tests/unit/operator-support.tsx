@@ -47,6 +47,8 @@ export function fixture(at: string, method = "GET"): string {
 export const DATASETS = fixture("/operator/datasets");
 export const STATE = fixture("/operator/datasets/d");
 export const QUEUE = fixture("/operator/datasets/d/queue");
+/** What a re-import would replace (D475). */
+export const REPLACES = fixture("/operator/datasets/d/replaces");
 /** What the draft of the state's session changes, as the server answers it (D463). */
 export const CHANGES = fixture(`/operator/datasets/d/session/changes?draft=${(JSON.parse(STATE) as { session: { draft: string } }).session.draft}`);
 export const WITHDRAWN = fixture("/operator/datasets/d/queue?release=1");

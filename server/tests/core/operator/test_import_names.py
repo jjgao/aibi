@@ -16,14 +16,16 @@ command printed that the blanking of standard error changes."""
 import json
 import re
 import shlex
+import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from tests.core.importers.asking import answers
-from tests.core.operator.harness import BASE_URL, Cli, Server
+from tests.core.operator.harness import BASE_URL, Cli, Server, surveys_registry
 from tests.core.operator.test_answering import ODD
 
 Json = dict[str, Any]
@@ -151,10 +153,16 @@ PAGE = Path(__file__).parents[4] / "web/tests/fixtures/notice-commands.json"
 
 def as_named(command: str, **given: str) -> list[str]:
     """The one command of a file's that the page names (``CLI_FILE`` in ``Ways.tsx``, held to its
-    sentences by ``fate-below.test.tsx``), as it stands, with a value in each of its places."""
+    sentences by ``fate-below.test.tsx``) with exactly these places, as it stands, with a value in
+    each of them."""
     places = {"file name": "original", "dataset's name": "name"}
     lines: dict[str, Any] = json.loads(PAGE.read_text("utf-8"))
-    [line] = [one for one in lines if one.startswith(f"aibi {command} ")]
+    [line] = [
+        one
+        for one in lines
+        if one.startswith(f"aibi {command} ")
+        if {places.get(each, each) for each in re.findall("<([^>]+)>", one)} == given.keys()
+    ]
     # A place is of one word with what stands before it.
     words = re.findall(r"(?:<[^>]+>|\S)+", line)
     return [
@@ -165,7 +173,7 @@ def as_named(command: str, **given: str) -> list[str]:
 def test_the_command_that_the_page_names_replaces_the_release_that_was_shown(
     study: Server, run_cli: Cli, tmp_path: Path
 ) -> None:
-    """Where a dataset is there already, the page's import says: ``aibi replaces`` shows its latest
+    """Where the page does not re-import a dataset, it says: ``aibi replaces`` shows its latest
     release, and a file is sent over that one and no other, under its names. So a file that is named
     otherwise here is the next release of the same tables, with all that was set on them; and where
     another release came in between, which nobody here saw, nothing is published."""
@@ -191,6 +199,64 @@ def test_the_command_that_the_page_names_replaces_the_release_that_was_shown(
     late = run_cli(*line)
     assert (late.code, "CONFLICT" in late.err) == (1, True)
     assert route(study, "replaces") == replaced
+
+
+def test_the_command_without_a_name_is_of_the_same_tables_and_the_source_names_the_dataset(
+    study: Server, run_cli: Cli, tmp_path: Path
+) -> None:
+    """What the page names where no one name keeps both the dataset's label and its name (R88a),
+    which the core's own importers alone never bring about: of one where a name would, it shows what
+    the page says of the command, that without ``--name`` both can be replaced by the source's."""
+    replaced = route(study, "replaces")
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST + b"d,1014,6\n")
+    was = holds(study)
+    names = {"original": "patients.csv", "dataset": "d", "file": str(file)}
+    done = run_cli(*as_named("reimport", **names, manifest=replaced["release"]))
+    assert done.code == 0, done.err
+    assert holds(study).keys() == was.keys()
+    now = route(study, "replaces")
+    assert now["label"] == replaced["label"] + 1
+    assert [now[each]["value"] for each in ("label_held", "name_held")] == ["patients"] * 2
+
+
+@pytest.mark.parametrize("by", ["pack", "connection"])
+def test_the_command_that_the_page_names_for_a_dataset_of_another_importer_s(
+    make_server: MakeServer, make_cli: Callable[..., Cli], tmp_path: Path, by: str
+) -> None:
+    """Each reads the source where it is, with the importer that it came by, over that release."""
+    server = make_server(
+        registry=surveys_registry(),
+        databases={"db": {"kind": "sqlite", "path": "imports/db.sqlite"}},
+    )
+    run_cli, folder = make_cli(server, tmp_path / "cli"), server.imports / "the files"
+    folder.mkdir()
+
+    def write(rows: int) -> None:
+        (folder / "patients.csv").write_bytes(FIRST + b"d,1014,6\n" * rows)
+        with closing(sqlite3.connect(server.imports / "db.sqlite")) as made:
+            made.execute("create table if not exists t (id text primary key)")
+            made.execute("insert into t values (?)", (f"row {rows}",))
+            made.commit()
+
+    write(0)
+    source: Json = {"connection": "db"} if by == "connection" else {"path": str(folder)}
+    pack = {"pack": "surveys"} if by == "pack" else {}
+    first = server.post("/operator/datasets/d/import", {"source": source, **pack})
+    assert first.status_code == 200, first.text
+    replaced = route(server, "replaces")
+    write(1)
+    given = {"connection": "db"} if by == "connection" else {"pack": "surveys", "path": str(folder)}
+    line = as_named("reimport", **given, dataset="d", manifest=replaced["release"])
+    done = run_cli(*line)
+    assert done.code == 0, done.err
+    now = route(server, "replaces")
+    assert now["label"] == replaced["label"] + 1
+    for same in ("importers", "label_held", "name_held", "tables"):
+        assert now[same] == replaced[same], same
+    write(2)
+    late = run_cli(*line)
+    assert (late.code, "CONFLICT" in late.err) == (1, True)
 
 
 def test_the_command_that_the_page_names_after_a_withdrawal_imports_what_was_refused(
