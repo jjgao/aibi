@@ -3875,6 +3875,8 @@ export interface components {
             /** Manifest */
             readonly manifest: string;
             readonly next: components["schemas"]["ServedRelease"] | null;
+            /** Notes */
+            readonly notes: boolean | null;
             /** State */
             readonly state: string;
             readonly tables: components["schemas"]["TablesChange"] | null;

@@ -89,14 +89,14 @@
       "method": "GET",
       "path": "/operator/datasets/d/withdrawal?release=sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a",
       "status": 200,
-      "body": "{\"dataset\":\"d\",\"manifest\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\",\"labels\":[2],\"latest\":{\"label\":2,\"manifest\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\"},\"next\":null,\"disclosure\":null,\"tables\":null,\"described\":null,\"state\":\"sha256:7240f7eba0cb332ab7ad54e76a05d7eae1bce91806847f6f4253dedb97aa6531\"}"
+      "body": "{\"dataset\":\"d\",\"manifest\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\",\"labels\":[2],\"latest\":{\"label\":2,\"manifest\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\"},\"next\":null,\"disclosure\":null,\"tables\":null,\"described\":null,\"notes\":null,\"state\":\"sha256:7240f7eba0cb332ab7ad54e76a05d7eae1bce91806847f6f4253dedb97aa6531\"}"
     },
     {
       "operation": "withdraw_preview",
       "method": "GET",
       "path": "/operator/datasets/d/withdrawal?release=sha256:c445df2f384707799e7ca4de3f9f615cb215d3d18be3d3829869610c94aac526",
       "status": 200,
-      "body": "{\"dataset\":\"d\",\"manifest\":\"sha256:c445df2f384707799e7ca4de3f9f615cb215d3d18be3d3829869610c94aac526\",\"labels\":[3],\"latest\":{\"label\":3,\"manifest\":\"sha256:c445df2f384707799e7ca4de3f9f615cb215d3d18be3d3829869610c94aac526\"},\"next\":{\"label\":2,\"manifest\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\"},\"disclosure\":{\"min_cell_count\":{\"before\":3,\"after\":null},\"allow_row_ids\":{\"before\":true,\"after\":true},\"withheld\":{\"on\":[],\"off\":[]},\"identifiers\":{\"on\":[],\"off\":[]},\"memberships\":{\"on\":[],\"off\":[]},\"read_out\":{\"on\":[],\"off\":[]},\"counting\":[]},\"tables\":{\"on\":[],\"off\":[],\"otherwise\":[]},\"described\":[\"dataset\"],\"state\":\"sha256:54127686576b61ca5d36abb0d375ab52f2be6274d94322f6ae1c095460be2c9e\"}"
+      "body": "{\"dataset\":\"d\",\"manifest\":\"sha256:c445df2f384707799e7ca4de3f9f615cb215d3d18be3d3829869610c94aac526\",\"labels\":[3],\"latest\":{\"label\":3,\"manifest\":\"sha256:c445df2f384707799e7ca4de3f9f615cb215d3d18be3d3829869610c94aac526\"},\"next\":{\"label\":2,\"manifest\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\"},\"disclosure\":{\"min_cell_count\":{\"before\":3,\"after\":null},\"allow_row_ids\":{\"before\":true,\"after\":true},\"withheld\":{\"on\":[],\"off\":[]},\"identifiers\":{\"on\":[],\"off\":[]},\"memberships\":{\"on\":[],\"off\":[]},\"read_out\":{\"on\":[],\"off\":[]},\"counting\":[]},\"tables\":{\"on\":[],\"off\":[],\"otherwise\":[]},\"described\":[\"dataset\"],\"notes\":false,\"state\":\"sha256:54127686576b61ca5d36abb0d375ab52f2be6274d94322f6ae1c095460be2c9e\"}"
     }
   ]
 }

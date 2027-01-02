@@ -895,6 +895,10 @@ ALLOWED: dict[str, dict[str, str]] = {
         "may have rows, columns or values that this one has not": "of tables, as tested",
     },
     "withdraw-words": {},
+    "withdraw-notes": {
+        "may list some that it does not list for this one": OF_A_WITHDRAWAL,
+        "may give the name of a source that was skipped": OF_A_WITHDRAWAL,
+    },
     "withdraws": {
         "Every label of this release is withdrawn": "of labels, as tested",
         "is refused": OF_A_WITHDRAWAL,
@@ -966,6 +970,8 @@ REST = {
     "label, a definition, a description, terms of use, a type or another field, a setting named "
     "above, or who stated a thing and whether it is confirmed. Readers are then served what the "
     "release served next says, also where that was corrected or taken out since:",
+    "withdraw-notes": "The curation queue then takes its notes of the import from the release "
+    "served next, and …. A note …, or a name that a table or a column had in it.",
     "withdraws": "…. Whoever names it then …, and its data is deleted, but for what "
     "another published release has too.",
     "withdraw-final": "This …: a re-import that would give the same one …. What was read before ….",

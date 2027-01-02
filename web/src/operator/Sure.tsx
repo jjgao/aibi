@@ -297,6 +297,7 @@ export const SAID = {
   "withdraw-tables-off": "These tables are served no longer:",
   "withdraw-tables-otherwise": "The rows of these tables are stored otherwise; the release served next may have rows, columns or values that this one has not:",
   "withdraw-words": "What is said of these differs, or one of the two releases alone has them: a label, a definition, a description, terms of use, a type or another field, a setting named above, or who stated a thing and whether it is confirmed. Readers are then served what the release served next says, also where that was corrected or taken out since:",
+  "withdraw-notes": "The curation queue then takes its notes of the import from the release served next, and may list some that it does not list for this one. A note may give the name of a source that was skipped, or a name that a table or a column had in it.",
   withdraws: "Every label of this release is withdrawn. Whoever names it then is refused, and its data is deleted, but for what another published release has too.",
   "withdraw-final": "This cannot be undone, and this release is never published again: a re-import that would give the same one is refused. What was read before stays read.",
   "withdraw-next": "The next session starts from the release served next, and a re-import carries over what that one says.",

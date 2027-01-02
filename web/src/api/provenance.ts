@@ -369,9 +369,9 @@ export function withdrawnOf(preview: JsonOut): "latest" | "last" | "older" | nul
   if (root === undefined || now === undefined) {
     return null;
   }
-  const compared = ["disclosure", "tables", "described"].filter((member) => root[member] !== null).length;
+  const compared = ["disclosure", "tables", "described", "notes"].filter((member) => root[member] !== null).length;
   if (now["manifest"] === root["manifest"]) {
-    return next === undefined ? (compared === 0 ? "last" : null) : compared === 3 && next["manifest"] !== root["manifest"] ? "latest" : null;
+    return next === undefined ? (compared === 0 ? "last" : null) : compared === 4 && next["manifest"] !== root["manifest"] ? "latest" : null;
   }
   return next !== undefined && compared === 0 && next["manifest"] === now["manifest"] && sameId(next["label"] ?? null, now["label"] ?? null) ? "older" : null;
 }

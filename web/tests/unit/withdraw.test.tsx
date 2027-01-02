@@ -94,10 +94,10 @@ describe("the confirmation of a withdrawal", () => {
   /** The sentences of the file that must stand on the confirmation, by what the withdrawal is of: written from D490 by hand. */
   const ALWAYS = ["withdraws", "withdraw-final", "withdraw-erases-none"];
   const LEFT = ["withdraw-next", "withdraw-others"];
-  const DIFFERS = ["withdraw-tables-on", "withdraw-tables-off", "withdraw-tables-otherwise", "withdraw-words"];
+  const DIFFERS = ["withdraw-tables-on", "withdraw-tables-off", "withdraw-tables-otherwise", "withdraw-words", "withdraw-notes"];
   const KINDS: readonly (readonly [string, Json, readonly string[]])[] = [
     ["the latest", {}, [...ALWAYS, ...LEFT, "withdraw-sides", ...DIFFERS]],
-    ["the latest, and nothing differs", { disclosure: disclosureOf(), tables: { on: [], off: [], otherwise: [] }, described: [] }, [...ALWAYS, ...LEFT, "withdraw-sides"]],
+    ["the latest, and nothing differs", { disclosure: disclosureOf(), tables: { on: [], off: [], otherwise: [] }, described: [], notes: false }, [...ALWAYS, ...LEFT, "withdraw-sides"]],
     ["the last", LAST, [...ALWAYS, "withdraw-none"]],
     ["an older one", OLDER, [...ALWAYS, ...LEFT]],
   ];

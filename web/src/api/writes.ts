@@ -212,6 +212,7 @@ export type Word =
   | "withdraw-tables-off"
   | "withdraw-tables-otherwise"
   | "withdraw-words"
+  | "withdraw-notes"
   | "withdraws"
   | "withdraw-final"
   | "withdraw-next"
@@ -1152,15 +1153,16 @@ export function prepareWithdraw(preview: Withdrawal): Prepared | NotOffered<"wit
   if (fates.behind(preview)) {
     return notOffered("behind");
   }
-  const { labels, latest, next, disclosure, tables, described } = preview;
+  const { labels, latest, next, disclosure, tables, described, notes } = preview;
   const which = withdrawnOf(node);
-  const entries = labels.length + (disclosure === null ? 0 : hidingEntries(disclosure)) + (tables === null ? 0 : tables.on.length + tables.off.length + tables.otherwise.length) + (described ?? []).length;
+  const entries = labels.length + (disclosure === null ? 0 : hidingEntries(disclosure)) + (tables === null ? 0 : tables.on.length + tables.off.length + tables.otherwise.length) + (described ?? []).length + Number(notes === true);
   if (which === null || labels.length === 0 || entries > CHANGES_MAX) {
     return notOffered("not-whole");
   }
   const otherwise = [
     ...(tables === null ? [] : [...named("withdraw-tables-on", "table", tables.on), ...named("withdraw-tables-off", "table", tables.off), ...named("withdraw-tables-otherwise", "table", tables.otherwise)]),
     ...named("withdraw-words", "descriptor", described ?? []),
+    ...(notes === true ? [say("withdraw-notes")] : []),
   ];
   const groups = boundedGroups([
     { role: "withdrawn", items: [item("dataset", wholeText(preview.dataset)), ...labels.map((label) => ({ role: "gone", kind: "number", shown: label }) as const), item("manifest", wholeText(preview.manifest))] },

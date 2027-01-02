@@ -77,7 +77,7 @@ const OWN: Readonly<Record<Operation, Body>> = {
   withdraw: { dataset: "orchard", manifest: digest("a"), labels: [41] },
 };
 /** What withdrawing the last of the releases would change (D490), which a withdrawal is sent from. */
-const WITHDRAWAL = JSON.stringify({ ...OWN.withdraw, latest: { label: 41, manifest: digest("a") }, next: null, disclosure: null, tables: null, described: null, state: digest("c") });
+const WITHDRAWAL = JSON.stringify({ ...OWN.withdraw, latest: { label: 41, manifest: digest("a") }, next: null, disclosure: null, tables: null, described: null, notes: null, state: digest("c") });
 /** The members whose own answer may hold any value of their form. */
 const FREE: readonly string[] = ["open session", "accept draft", "publish label", "publish proposers"];
 

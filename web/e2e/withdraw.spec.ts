@@ -1,12 +1,13 @@
 /**
  * A release withdrawn in the browser (D490, R102a), on the real server, against the real command line and the public tools.
- * Held here, and nowhere else: that what the page says a withdrawal would change of what is hidden, and which words come
- * back, is what the public tools serve otherwise once it is made, to who names no release, and that who names another is
- * served what they were; that it is refused once the dataset has other releases than the page showed; that every label
- * shown goes, where a re-import gave one release two; that one cut on its way or locked is told as neither made nor
- * refused, with what finds it out, and is made once; and that the way to the command line works as its sentence says.
+ * Held here, and nowhere else: that what the page says a withdrawal would change of what is hidden, which words come
+ * back and that the notes of an import do, is what the public tools serve otherwise once it is made, to who names no
+ * release, and that who names another is served what they were; that it is refused once the dataset has other releases
+ * than the page showed; that every label shown goes, where a re-import gave one release two; that one cut on its way or
+ * locked is told as neither made nor refused, with what finds it out, and is made once; and that the way to the command
+ * line works as its sentence says.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
@@ -29,6 +30,8 @@ const TOLD = {
     "A withdrawal of a release was being sent when this page locked. Nothing is known of it: it may have been made, and if not, the request may still arrive and make it. After unlocking, read the dataset again. If the release is withdrawn there, nothing is left to do: this request did it, or another. If it is published there, it can be withdrawn again from there, which is safe: once a release of the dataset was published or withdrawn, this request withdraws nothing more.",
   none: "No release is left.",
 } as const;
+
+const NOTES = "The curation queue then takes its notes of the import from the release served next, and may list some that it does not list for this one.";
 
 interface Label {
   readonly label: number;
@@ -133,6 +136,8 @@ test("the latest release is withdrawn by the keyboard alone, with everything of 
     "Row ids before: allowed",
     "Row ids after: allowed",
   ]);
+  // The notes of the import are the same: a session changes none.
+  await expect(asked).not.toContainText(NOTES);
   for (const words of ["Label: @3", before[2]?.manifest ?? "none", before[1]?.manifest ?? "none", "Afterwards: @2", "Readers are then served what the release served next says, also where that was corrected or taken out since:", "This cannot be undone", "If somebody is to be erased, do not withdraw first", NAME]) {
     await expect(asked).toContainText(words);
   }
@@ -180,8 +185,14 @@ test("two labels of one release, by a re-import of an earlier file, are both sho
   const DATASET = "twice";
   const at = servers().withdrawals[bundle];
   line.run(["import", DATASET, source(at, DATASET, ROWS)]);
+  // A file that the import skips, and that is taken out since: its name is in a note of @2 alone.
+  const skipped = path.join(source(at, DATASET, SHORT), "Jane Roe <left>.docx");
+  writeFileSync(skipped, "x");
   line.run(["reimport", DATASET, source(at, DATASET, SHORT)]);
+  rmSync(skipped);
   line.run(["reimport", DATASET, source(at, DATASET, ROWS)]);
+  const noted = async (): Promise<boolean> => (await (await api(request, "POST", `${origin}/api/tools/curation_queue`, { data: { dataset: DATASET } })).text()).includes("Jane Roe <left>.docx");
+  expect(await noted()).toBe(false);
   const [one, two, three] = await labelsOf(request, origin, DATASET);
   expect(three?.manifest).toBe(one?.manifest);
   expectOperator(watcher, origin, [], routes(DATASET));
@@ -189,17 +200,19 @@ test("two labels of one release, by a re-import of an earlier file, are both sho
   await atDataset(page, origin, DATASET);
   await ask(page, 1).click();
   const asked = confirmation(page, DATASET);
-  for (const words of ["Label: @1", "Label: @3", "Afterwards: @2", two?.manifest ?? "none", "The rows of these tables are stored otherwise"]) {
+  for (const words of ["Label: @1", "Label: @3", "Afterwards: @2", two?.manifest ?? "none", "The rows of these tables are stored otherwise", NOTES]) {
     await expect(asked).toContainText(words);
   }
   await send(page).click();
   await expect(fate(page).getByRole("status")).toHaveText(TOLD.done);
   expect((await labelsOf(request, origin, DATASET)).map(({ status: is }) => is)).toEqual(["withdrawn", "published", "withdrawn"]);
   expect(await served(request, origin, DATASET)).toMatchObject({ rows: 1, release: 2 });
+  expect(await noted()).toBe(true);
 
   await fate(page).getByRole("button", { name: "Read the dataset again" }).click();
   await ask(page, 2).click();
   await expect(asked).toContainText(TOLD.none);
+  await expect(asked).not.toContainText(NOTES);
   await expect(asked.getByRole("region", { name: "What is hidden, before and after" })).toHaveCount(0);
   await send(page).click();
   // The one before may stand beside it until this one is done: each names its own release.

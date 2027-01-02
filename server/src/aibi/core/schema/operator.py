@@ -1042,6 +1042,11 @@ class WithdrawPreview(Output):
     ``version``, who stated a thing and whether it is confirmed included: a label, a definition,
     terms of use. One that ``disclosure.counting`` names is here too, since that says nothing of
     its words. ``null`` with ``disclosure``."""
+    notes: bool | None
+    """Whether the curation queue of ``next`` may list notes of the import that ``latest``'s does
+    not: the notes of their import reports differ, or a table of ``latest`` is withheld and the
+    queue leaves notes out for a withdrawn release before it, as it would not for ``next`` (D453).
+    It does not say which. ``null`` with ``disclosure``."""
     state: Sha256
     """What names the dataset's releases: ``sha256:`` of the RFC 8785 bytes of its labels in order,
     each ``label``, ``manifest`` and ``status`` as ``DatasetState`` gives them. A withdrawal given

@@ -108,7 +108,7 @@ export const RELEASES = `sha256:${"8".repeat(64)}`;
  * answer. */
 export async function withdrawalOf(client: Curator, dataset: string, manifest: string, over: Readonly<Record<string, unknown>> = {}): Promise<JsonOut> {
   const state = (await stateOf(client, dataset, manifest)) as { readonly labels: readonly JsonOut[] };
-  const served = { dataset, manifest, labels: [1], latest: { label: 1, manifest }, next: null, disclosure: null, tables: null, described: null, state: RELEASES, ...over };
+  const served = { dataset, manifest, labels: [1], latest: { label: 1, manifest }, next: null, disclosure: null, tables: null, described: null, notes: null, state: RELEASES, ...over };
   const outcome = await under([served], () => client.withdrawal(state.labels[0] ?? null));
   if (outcome.kind !== "answer") {
     throw new Error(`no withdrawal: ${outcome.kind}`);

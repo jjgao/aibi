@@ -377,16 +377,18 @@ FOUND = WithdrawPreview(
     disclosure=NOTHING,
     tables=TablesChange(on=["twins"], off=["plots"], otherwise=["trees"]),
     described=["harvests", "trees.height"],
+    notes=True,
     state=SHAS[2],
 )
-EMPTY: Json = {"disclosure": None, "tables": None, "described": None}
+EMPTY: Json = {"disclosure": None, "tables": None, "described": None, "notes": None}
 ALWAYS = ("withdraws", "withdraw-final", "withdraw-erases-none")
 STANDS = {
     "latest, one left": (
         FOUND,
         {
             *("withdraw-sides", "withdraw-tables-on", "withdraw-tables-off"),
-            *("withdraw-tables-otherwise", "withdraw-words", "withdraw-others", "withdraw-next"),
+            *("withdraw-tables-otherwise", "withdraw-words", "withdraw-notes"),
+            *("withdraw-others", "withdraw-next"),
         },
     ),
     "latest, none left": (FOUND.model_copy(update={**EMPTY, "next": None}), {"withdraw-none"}),
@@ -438,6 +440,7 @@ def test_every_member_of_the_preview_changes_the_text_when_it_changes() -> None:
             TablesChange(on=tables.off, off=tables.on, otherwise=tables.otherwise),
         ],
         "described": [None, [], ["harvests"]],
+        "notes": [False],
         "state": [SHAS[3]],
     }
     assert others.keys() == WithdrawPreview.model_fields.keys()

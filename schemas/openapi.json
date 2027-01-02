@@ -15611,6 +15611,17 @@
               }
             ]
           },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
           "state": {
             "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "State",
@@ -15636,6 +15647,7 @@
           "disclosure",
           "tables",
           "described",
+          "notes",
           "state"
         ],
         "title": "WithdrawPreview",

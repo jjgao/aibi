@@ -1293,6 +1293,9 @@ _DISCLOSED = {
     "label, a definition, a description, terms of use, a type or another field, a setting named "
     "above, or who stated a thing and whether it is confirmed. Readers are then served what the "
     "release served next says, also where that was corrected or taken out since:",
+    "withdraw-notes": "The curation queue then takes its notes of the import from the release "
+    "served next, and may list some that it does not list for this one. A note may give the name "
+    "of a source that was skipped, or a name that a table or a column had in it.",
     "withdraws": "Every label of this release is withdrawn. Whoever names it then is refused, and "
     "its data is deleted, but for what another published release has too.",
     "withdraw-final": "This cannot be undone, and this release is never published again: a "
@@ -1917,7 +1920,8 @@ def _first(names: Sequence[str]) -> str:
 def _withdrawal(found: WithdrawPreview) -> list[str]:
     """What withdrawing a release would change, in the page's words (D490): what is served to who
     names no release and, where that is another release then, what changes of disclosure, the tables
-    it stores otherwise and what else it says otherwise; then what goes and what does not."""
+    it stores otherwise, what else it says otherwise and whether its notes may be others; then what
+    goes and what does not."""
     labels = ", ".join(f"@{label}" for label in found.labels)
     lines = [
         f"Withdrawing {labels} of {escaped(found.dataset)}: {found.manifest}",
@@ -1940,6 +1944,8 @@ def _withdrawal(found: WithdrawPreview) -> list[str]:
     ):
         if ids:
             lines.append(f"  {_DISCLOSED[word]} {', '.join(map(escaped, ids))}")
+    if found.notes:
+        lines.append(f"  {_DISCLOSED['withdraw-notes']}")
     words = [
         *(["withdraw-others"] if found.next is not None else []),
         *("withdraws", "withdraw-final", "withdraw-erases-none"),

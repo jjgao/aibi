@@ -204,7 +204,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
     ]
     last, latest = (json.loads(found["body"]) for found in answers[12:])
     assert (last["manifest"], last["next"]) == (state["labels"][1]["manifest"], None)
-    assert last["disclosure"] is last["tables"] is last["described"] is None
+    assert last["disclosure"] is last["tables"] is last["described"] is last["notes"] is None
     assert (latest["labels"], latest["next"]["label"]) == ([3], 2)
     assert latest["disclosure"]["min_cell_count"] == {"before": 3, "after": None}
-    assert latest["described"] == ["dataset"]
+    assert (latest["described"], latest["notes"]) == (["dataset"], False)

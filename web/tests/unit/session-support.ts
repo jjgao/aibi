@@ -95,12 +95,13 @@ export const withdrawalOf = (over: Over = {}): Over => ({
   disclosure: { min_cell_count: { before: 5, after: null }, allow_row_ids: { before: false, after: true }, withheld: { on: ["tab:trees"], off: ["tab:plots"] }, identifiers: { on: ["tab:trees.a"], off: ["tab:trees.b"] }, memberships: { on: ["rel:trees.a"], off: ["rel:trees.b"] }, read_out: { on: ["tab:trees.c"], off: ["tab:trees.d"] }, counting: ["tab:roots"] },
   tables: { on: ["tab:sites"], off: ["tab:soils"], otherwise: ["tab:visits"] },
   described: ["col:trees.height"],
+  notes: true,
   state: digest("c"),
   ...over,
 });
 /** The same of `@1`, which is not served to who names no release; and of `@3` with no other one left. */
-export const OLDER: Over = { manifest: released(1).manifest, labels: [1], next: released(3), disclosure: null, tables: null, described: null };
-export const LAST: Over = { next: null, disclosure: null, tables: null, described: null };
+export const OLDER: Over = { manifest: released(1).manifest, labels: [1], next: released(3), disclosure: null, tables: null, described: null, notes: null };
+export const LAST: Over = { next: null, disclosure: null, tables: null, described: null, notes: null };
 /** What the server answers a withdrawal of `@3`. */
 export const withdrawnJson = (over: Over = {}): string => JSON.stringify({ dataset: "orchard", manifest: released(3).manifest, labels: [3], ...over });
 /** A dataset of three published releases, with no session open. */

@@ -46,7 +46,7 @@ const withdrawOf = async (preview: Json): Promise<ReturnType<typeof prepareWithd
 const groupsOf = async (preview: Json): Promise<readonly Group[]> => offered(await withdrawOf(preview)).groups;
 
 /** Nothing that differs: every list of a comparison empty, and each setting as it was. */
-const SAME: Json = { disclosure: disclosureOf(), tables: { on: [], off: [], otherwise: [] }, described: [] };
+const SAME: Json = { disclosure: disclosureOf(), tables: { on: [], off: [], otherwise: [] }, described: [], notes: false };
 
 /** The paths of a shape's leaves, each arm of a choice but `null` followed. */
 function ends(shape: Shape, at = ""): string[] {
@@ -109,6 +109,7 @@ describe("what a withdrawal shows", () => {
           ["table", "tab:visits"],
           ["effect", "<withdraw-words>"],
           ["descriptor", "col:trees.height"],
+          ["effect", "<withdraw-notes>"],
         ],
       ],
       ["names", [["releases-state", digest("c")]]],
@@ -143,19 +144,19 @@ describe("what a withdrawal shows", () => {
   });
 
   it("says each list's own sentence where it names something, and not where it names nothing", async () => {
-    const WORDS: Readonly<Record<string, string>> = { on: "withdraw-tables-on", off: "withdraw-tables-off", otherwise: "withdraw-tables-otherwise", described: "withdraw-words" };
+    const WORDS: Readonly<Record<string, string>> = { on: "withdraw-tables-on", off: "withdraw-tables-off", otherwise: "withdraw-tables-otherwise", described: "withdraw-words", notes: "withdraw-notes" };
     const names = Object.keys(WORDS);
     for (let mask = 0; mask < 2 ** names.length; mask += 1) {
       const has = names.filter((_, bit) => (mask & (1 << bit)) !== 0);
       const list = (name: string): readonly string[] => (has.includes(name) ? [`tab:${name}`] : []);
-      const groups = await groupsOf(withdrawalOf({ tables: { on: list("on"), off: list("off"), otherwise: list("otherwise") }, described: list("described") }));
+      const groups = await groupsOf(withdrawalOf({ tables: { on: list("on"), off: list("off"), otherwise: list("otherwise") }, described: list("described"), notes: has.includes("notes") }));
       expect(wordsOf(groups, "otherwise"), has.join()).toEqual(has.map((name) => WORDS[name]));
     }
   });
 
   it("names one thing in every list that has it: that it may be counted otherwise does not say that its words differ", async () => {
     const same = ["tab:roots"];
-    const groups = await groupsOf(withdrawalOf({ disclosure: disclosureOf({ counting: same }), tables: { on: [], off: [], otherwise: same }, described: same }));
+    const groups = await groupsOf(withdrawalOf({ disclosure: disclosureOf({ counting: same }), tables: { on: [], off: [], otherwise: same }, described: same, notes: false }));
     const named = (role: string): number => JSON.stringify(all(groups.filter((group) => group.role === role))).split(same[0] ?? "none").length - 1;
     expect([wordsOf(groups, "disclosure").filter((word) => word === "counted-otherwise").length, wordsOf(groups, "otherwise")]).toEqual([1, ["withdraw-tables-otherwise", "withdraw-words"]]);
     expect([named("disclosure"), named("otherwise")]).toEqual([1, 2]);
@@ -170,6 +171,7 @@ describe("what a withdrawal shows", () => {
     for (const [name, over] of [
       ...["on", "off", "otherwise"].map((list) => [list, { tables: { ...TABLES, [list]: ids(9) } }] as const),
       ["described", { described: ids(9) }] as const,
+      ["described, and the notes", { described: ids(8), notes: true }] as const,
       ...["withheld", "identifiers", "memberships", "read_out"].flatMap((list) => [[list, { disclosure: disclosureOf({ [list]: { on: ids(9), off: [] } }) }] as const, [list, { disclosure: disclosureOf({ [list]: { on: [], off: ids(9) } }) }] as const]),
       ["counting", { disclosure: disclosureOf({ counting: ids(9) }) }] as const,
     ]) {
@@ -182,11 +184,13 @@ describe("why a withdrawal is not offered", () => {
   it("not-whole: no label, or members that do not agree on which release is withdrawn and what is served", async () => {
     for (const [name, over] of [
       ["no label", { labels: [] }],
-      ["the latest, with no comparison", { disclosure: null, tables: null, described: null }],
+      ["the latest, with no comparison", { disclosure: null, tables: null, described: null, notes: null }],
       ["the latest, one part not compared", { tables: null }],
+      ["the latest, its notes not compared", { notes: null }],
       ["the latest, served next as well", { next: released(3) }],
       ["the last, with a comparison", { next: null }],
       ["an older one, with a comparison", { ...OLDER, described: [] }],
+      ["an older one, with its notes compared", { ...OLDER, notes: false }],
       ["an older one, and another is served next", { ...OLDER, next: released(2) }],
       ["an older one, and another under the same label", { ...OLDER, next: { ...released(3), manifest: released(2).manifest } }],
       ["an older one, and the same under another label", { ...OLDER, next: { ...released(3), label: 2 } }],

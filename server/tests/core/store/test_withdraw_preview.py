@@ -149,7 +149,7 @@ def test_every_table_of_labels_is_told_as_the_withdrawal_leaves_it(store: Store)
             now, left = store.latest(dataset), listed(store, dataset)
             went = [n for (n, _, one), (_, _, two) in zip(before, left, strict=True) if one != two]
             assert was is not None
-            assert found.model_dump(exclude={"disclosure", "tables", "described"}) == {
+            assert found.model_dump(exclude={"disclosure", "tables", "described", "notes"}) == {
                 "dataset": dataset,
                 "manifest": manifests[asked],
                 "labels": went,
@@ -159,12 +159,13 @@ def test_every_table_of_labels_is_told_as_the_withdrawal_leaves_it(store: Store)
             }, (of, gone, asked)
             assert (done.manifest, [*done.labels]) == (found.manifest, found.labels)
             if now is None or now.manifest == was.manifest:
-                assert found.disclosure is found.tables is found.described is None
+                assert found.disclosure is found.tables is found.described is found.notes is None
                 met.add("none left" if now is None else "the same")
             else:
                 assert found.disclosure is not None
                 assert found.tables is not None
                 assert found.disclosure.counting == found.tables.otherwise == ["books"]
+                assert found.notes is False
                 met.add("another")
             met |= {"two labels"} if len(went) > 1 else set()
     assert met == {"none left", "another", "the same", "two labels"}

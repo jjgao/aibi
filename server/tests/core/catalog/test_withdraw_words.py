@@ -9,14 +9,16 @@ withdrawn. The oracle is the descriptors that ``describe_dataset`` and ``describ
 before and after, whole.
 
 Mutants: curation left out of ``described``; the words of one kind; a descriptor that may be counted
-otherwise, or that one release alone has, left out; a table whose cells differ left to the session's
-rule; what each sentence says, turned round.
+otherwise, or that one release alone has, left out; a member of a descriptor that no curation
+tells of left out; the notes' reports, or the releases between, not compared; a table whose cells
+differ left to the session's rule; what each sentence says, turned round.
 """
 
 import json
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from tests.core.catalog.test_disclosure_fields import (
@@ -25,6 +27,7 @@ from tests.core.catalog.test_disclosure_fields import (
     COVER,
     DIRECT,
     EVERY,
+    KINDS,
     LINK,
     REGISTRY,
     WORDS,
@@ -33,6 +36,7 @@ from tests.core.catalog.test_disclosure_fields import (
     covered,
     curated,
     cut,
+    fields_of_the_models,
     files,
     gone,
     rewrite,
@@ -48,7 +52,7 @@ from aibi.core.schema.curation import ProposalInput
 from aibi.core.schema.limits import ImportLimits
 from aibi.core.schema.operator import WithdrawPreview
 from aibi.core.schema.refusals import Refusal
-from aibi.core.store import sessions
+from aibi.core.store import changes, sessions
 from aibi.core.store.changes import withdraw_preview
 from aibi.core.store.erasure import Erased, erase
 from aibi.core.store.proposals import propose_descriptor
@@ -247,6 +251,110 @@ def test_a_word_is_named_of_what_is_counted_otherwise_too(world: World) -> None:
             assert one in {*found.disclosure.counting} & {*found.tables.otherwise}, case.name
         kinds["after a re-import"].add(kind)
     assert all(met == {*ONE_OF} for met in kinds.values()), kinds
+
+
+@dataclass(frozen=True)
+class Written:
+    """A descriptor as it is written: no value of its members is checked."""
+
+    written: Json
+
+    @property
+    def id(self) -> str:
+        return self.written["id"]
+
+    def model_dump(self, *, exclude: Collection[str], **given: Any) -> Json:
+        return {name: value for name, value in self.written.items() if name not in exclude}
+
+
+def test_a_descriptor_differs_by_each_member_but_its_version(world: World) -> None:
+    """Of each kind, each member alone, its curation left as it is, as no session leaves it: each
+    field too, and one that only one side has."""
+    planted(world, "orchard")
+    held = {one.id: one for one in world.store.descriptors(latest(world.store, "orchard"))}
+
+    def differing(*sides: Sequence[Json]) -> set[str]:
+        one, two = ([Written(each) for each in side] for side in sides)
+        return changes._differing(cast(Any, one), cast(Any, two))  # pyright: ignore[reportPrivateUsage]
+
+    met: set[str] = set()
+    for kind, one in ONE_OF.items():
+        written = held[one].model_dump(mode="json")
+        assert differing([written], [written]) == set()
+        members = {*KINDS[kind].model_fields} - {"id", "kind", "fields"}
+        fields = {name for of, name in fields_of_the_models() if of == kind}
+        moved = {name: {**written, name: "another"} for name in members} | {
+            f"fields {name}": {**written, "fields": {**written["fields"], name: "another"}}
+            for name in fields
+        }
+        for name, other in moved.items():
+            differ = differing([written], [other])
+            assert differ == differing([other], [written]), name
+            assert differ == (set() if name == "version" else {one}), name
+        met |= moved.keys()
+        assert differing([written], []) == differing([], [written]) == {one}
+    assert {"version", "label", "definition", "extensions", "provenance", "curation"} <= met
+
+
+# --- The notes that come back ---------------------------------------------------------------------
+
+
+def queued(store: Store, dataset: str, floor: int | None) -> list[str]:
+    answer = surfaces(store, REGISTRY, dataset, floor)["curation_queue"]
+    return notes_of(json.loads(answer))
+
+
+@pytest.mark.parametrize("floor", [None, 2, 3, 4, 5])
+def test_a_name_that_a_note_alone_had_is_served_again_and_said_to_be(
+    world: World, floor: int | None
+) -> None:
+    """``withdraw-notes``: of a file that was skipped, and of what a column was called in its
+    source. Nothing else of the preview has the names. Under a smallest count a note has fixed
+    words, and the queue still lists both."""
+    store = world.store
+    first = orchard_files()
+    spelled = first["trees.csv"].replace(b"height_m", b"Height  M")
+    names = ("Jane Roe withdrew consent.docx", "Height  M")
+    world.publish("orchard", {**first, "trees.csv": spelled, names[0]: b"x"})
+    world.reimport("orchard", orchard_files(25), registry=REGISTRY)
+    was = queued(store, "orchard", floor)
+    found = withdraw_preview(store, "orchard", latest(store, "orchard"))
+    assert found.notes is True
+    assert not any(name in found.model_dump_json() for name in names)
+    store.withdraw("orchard", 2, ADA)
+    now = queued(store, "orchard", floor)
+    kinds = [{json.loads(note)["kind"] for note in notes} for notes in (was, now)]
+    assert kinds[1] - kinds[0] == {"skipped_source", "renamed"}
+    for name in names:
+        assert name not in "".join(was)
+        assert (name in "".join(now)) == (floor is None)
+
+
+@pytest.mark.parametrize("withheld", [False, True])
+@pytest.mark.parametrize("between", [False, True])
+@pytest.mark.parametrize("before", [False, True])
+def test_the_notes_that_a_release_withdrawn_between_hid_are_said_to_come_back(
+    world: World, withheld: bool, between: bool, before: bool
+) -> None:
+    """The reports are one. With a table withheld, a release withdrawn before the latest one hides
+    the notes of what it may have joined otherwise (D453), and not of a release before it."""
+    store = world.store
+    first = files()
+    more = {**first, "harvests.csv": first["harvests.csv"] + b"h99,tree14,tree2,x1,true,a,3\n"}
+    world.publish("orchard", first)
+    curated(store, "orchard", [*BASE, covered(parents=DIRECT)])
+    world.reimport("orchard", more, registry=REGISTRY)
+    curated(store, "orchard", [set_("plots", "withhold_under_k", withheld)])
+    for name in ("Beds", "Rows"):
+        curated(store, "orchard", [set_("plots", "/label", name)])
+    for gone_, label in ((before, 1), (between, 5)):
+        if gone_:
+            store.withdraw("orchard", label, ADA)
+    was = queued(store, "orchard", None)
+    found = withdraw_preview(store, "orchard", latest(store, "orchard"))
+    store.withdraw("orchard", latest(store, "orchard"), ADA)
+    now = queued(store, "orchard", None)
+    assert found.notes == (was != now) == (withheld and between and not before)
 
 
 # --- The releases that stay -----------------------------------------------------------------------
