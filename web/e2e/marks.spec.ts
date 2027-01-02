@@ -189,7 +189,9 @@ test("every text of what a re-import would replace, of its confirmation and of t
     return [...new Set(found.map(({ place }) => place))].sort((one, other) => one - other);
   };
   const placed = (found: readonly number[]): string[] => [...new Set(found.map((place) => made.places[place] ?? ""))].sort();
-  // Of another importer: the importers, and nothing else of the answer but what is known.
+  // Of another importer: the importers, and nothing else of the answer but what is known. The place stands before its
+  // answer does, and nothing of the answer is marked until then.
+  await expect(main.getByText(/^Not offered: /u)).toBeVisible();
   expect(placed(await told())).toEqual(["replaces.importers[]"]);
   held.importers = ["aibi.files"];
   await page.getByRole("button", { name: "Read again", exact: true }).last().click();
