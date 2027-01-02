@@ -154,8 +154,7 @@ def test_a_relationship_that_a_refusal_names_and_the_database_declares_too(
     assert "--keeps=people.id/fields/datatype" in command
     assert "--gives-up-settings" not in command
     assert printed.splitlines()[-3:] == [
-        "    --gives-up-settings=people.id/fields/datatype"
-        " (in place of its --keeps, and of --read)",
+        "    --gives-up-settings=people.id/fields/datatype (in place of its --keeps)",
         "    --gives-up-settings=people.id/fields/source",
         "    --gives-up-settings=rel:notes.person",
     ]
@@ -169,11 +168,23 @@ def test_the_cli_names_all_of_an_id_by_the_id_alone() -> None:
     asked = Refusal(
         code=RefusalCode.CURATION_MOVED,
         path=None,
-        message=[data("sha256:x")],
-        alternatives=[text(ANY_OF), data("cov:notes.person")],
+        message=[text("asked")],
+        alternatives=[
+            *(text(ANY_OF), data("cov:notes.person")),
+            *(text("expected"), data("sha256:x"), text("read"), data("sha256:y")),
+        ],
     )
     given = {"command": "reimport", "dataset": "d", "source": "db", "connection": True}
-    names = ("upload", "pack", "gives_up", "gives_up_disclosure", "same", "keeps", "read")
+    names = (
+        "upload",
+        "pack",
+        "gives_up",
+        "gives_up_disclosure",
+        "same",
+        "keeps",
+        "read",
+        "expected",
+    )
     args = Namespace(**dict.fromkeys((*names, "gives_up_settings")), **given)
     assert _answering(args, [asked])[-1] == "    --gives-up-settings=cov:notes.person"
 
@@ -440,7 +451,9 @@ def test_of_two_settings_on_one_column_each_is_tried_alone(make_server: Any) -> 
     assert codes(tried["identifier"])[0] == OTHERS
     assert others(refusals) == [on[0], (beside, "/fields/identifier")]
     assert others(refusals, TRIED) == [on[1]]
-    assert "What was given up already was not enough, and is named last" in words(refusals[0])
+    assert "What was given up already was not enough, and alternatives names it" in words(
+        refusals[0]
+    )
     assert codes(tried["datatype"]) == []
     assert descriptors(server)["t.code"].fields.identifier is True
     assert "sec1" not in served(server)

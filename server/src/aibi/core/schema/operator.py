@@ -267,17 +267,18 @@ def _again(ids: Sequence[str]) -> Iterator[tuple[int, str]]:
 class ReimportRequest(_Importing):
     """A re-import. ``expected`` is the manifest of the release that was shown as the dataset's
     latest: given, nothing is read and nothing is published (``CONFLICT``) over another (D470).
-    A browser's request must give it, and so must one that gives ``same`` or
-    ``gives_up.settings`` or ``keeps``, which answer what was asked of that release; any other may
-    leave it out.
+    A browser's request must give it, and so must one that gives ``same``, ``keeps`` or
+    ``gives_up``, which answer what was asked of that release; any other may leave it out.
     ``gives_up`` names what the new release loses of what keeps small counts hidden: without it
     nothing is published that loses any (``PROTECTION_LOST``, D472).
     ``same`` names the ids, of tables and of columns, that the re-import asks about and that are of
     the same table or column still: what is set on one that is not named, or names it, is given to
     no other (``CURATION_MOVED``, D476). ``keeps`` gives, by the id that the re-import asks about,
     the fields, or ``all``, whose setting stays over what the importer infers now, which is recorded
-    with it (D482); ``read`` is the digest that the refusal names of the source as it was read, by
-    which importer: of another, what is kept is asked for again."""
+    with it (D482). ``read`` is the digest that each of these refusals names of the source as it was
+    read, by which importer: ``same``, ``keeps`` and ``gives_up`` answer about that source alone,
+    and of another, or without it, nothing of them is taken and nothing is published: all is asked
+    about again, or, where nothing is asked, the answer is refused (``CONFLICT``, D488)."""
 
     expected: Sha256 | None = None
     gives_up: GivesUp | None = None
@@ -299,9 +300,9 @@ class ReimportRequest(_Importing):
         for index, each in _again(self.same):
             error = problem("duplicate_entry", "An id is named twice: ", shown=each)
             found.add(("same", index), error)
-        if bool(self.keeps) != (self.read is not None):
-            says = "keeps is given with read, the digest that the refusal names, and read with it"
-            found.add(("read",), problem("keeps_read", says))
+        if self.read and not (self.keeps or self.same or self.gives_up not in (None, GivesUp())):
+            says = "read is given with the answer that it is of: same, keeps or gives_up"
+            found.add(("read",), problem("read_alone", says))
         ends = self.gives_up.settings if self.gives_up else {}
         for identifier, kept in self.keeps.items():
             for index, each in _again(kept):

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from tests.core.importers.asking import OF_SOURCE
 from tests.core.importers.builders import build_xlsx
 
 from aibi.core.catalog.service import Catalog
@@ -764,7 +765,7 @@ def test_the_words_of_each_kind_of_refusal(server: Server) -> None:
         "[patients.csv], without the extension: give the file that name to keep the table and its "
         "setting. A table that comes under a new name is not withheld. To publish "
     )
-    lose = " without the setting, name it in gives_up.tables. Nothing was published"
+    lose = " without the setting, name it in gives_up.tables. Nothing was published" + OF_SOURCE
     assert copied == (
         f"{held}setting, and the re-import reads the same rows from [patients (1).csv], which "
         f"would have the id [patients_1] and is not withheld. {OUT}. {keep}[patients_1]{lose}"

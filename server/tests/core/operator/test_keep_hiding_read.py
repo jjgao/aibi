@@ -249,7 +249,9 @@ def test_a_key_that_is_declared_after_the_question_is_asked_about(server: Server
     again = server.post("/operator/datasets/d/reimport", {**BODY, **given})
     assert codes(again) == moved("p")
     said = words(again.json()["refusals"][0])
-    assert "The source is not the one that was asked about, so nothing was kept" in said
+    assert (
+        "No read was given, or it is of another source, so nothing of the answer was taken" in said
+    )
     assert "the importer infers [z] now" in said
     given |= keeping(again.json()["refusals"])
     assert codes(server.post("/operator/datasets/d/reimport", {**BODY, **given})) == []

@@ -44,6 +44,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue, TypeAdapter
+from tests.core.importers.asking import answering
 
 import aibi
 from aibi.core.catalog.service import Catalog
@@ -183,7 +184,7 @@ class World:
             dataset=dataset, reader=confinement, limits=ImportLimits(), at=self.store.now()
         )
         source = confinement.confine(directory)
-        return reimport_dataset(
+        return answering(reimport_dataset)(
             self.store,
             source,
             options,

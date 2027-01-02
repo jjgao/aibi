@@ -54,7 +54,7 @@ from pydantic import TypeAdapter, ValidationError
 from tests.core import repoint_ledger as rl
 from tests.core.catalog.journal import flag_edit
 from tests.core.catalog.world import ADA, World, ticking_clock
-from tests.core.importers.asking import ends
+from tests.core.importers.asking import answering, ends
 from tests.core.surfaces import mask, split, surfaces
 
 from aibi.core.catalog import notes as notes_module
@@ -125,7 +125,13 @@ def reimport(world: World, dataset: str, variant: str, title: str, parents: str)
         dataset=dataset, reader=confinement, limits=ImportLimits(), at=world.store.now()
     )
     again = partial(
-        reimport_dataset, world.store, source, options, ADA, registry=rl.REGISTRY, pack=PACK
+        answering(reimport_dataset),
+        world.store,
+        source,
+        options,
+        ADA,
+        registry=rl.REGISTRY,
+        pack=PACK,
     )
     try:
         again()

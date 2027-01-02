@@ -33,6 +33,7 @@ from typing import Any
 
 import pytest
 from pydantic import JsonValue, TypeAdapter
+from tests.core.importers.asking import answering
 from tests.core.importers.builders import (
     Entry,
     Error,
@@ -240,13 +241,9 @@ class Lifecycle:
         expected: str | None = None,
         **options: Any,
     ) -> Published:
-        latest = self.store.latest(dataset)
-        # These answer the release that asked, which is the latest here; D472's members need none.
-        answers = bool(same or keeps or (gives_up is not None and gives_up.settings))
-        if expected is None and latest is not None and answers:
-            expected = latest.manifest
-        given = {"gives_up": gives_up, "same": same, "keeps": keeps, "read": read}
-        run = partial(reimport_dataset, **given, expected=expected)
+        given = {"gives_up": gives_up, "same": same, "keeps": keeps, "expected": expected}
+        given |= {"read": read} if read is not None else {}
+        run = partial(answering(reimport_dataset), **given)
         return self.run(run, path, dataset, by, registry, pack, options)
 
 

@@ -157,7 +157,8 @@ class RefusalCode(StrEnum):
     """An import of a dataset that has a published release: that is a re-import (D237)."""
     CONFLICT = "CONFLICT"
     """A session handle that is not the current one, a draft that is not at the state expected,
-    or a base that is no longer the latest published release (§12.3, D244)."""
+    a base that is no longer the latest published release, or an answer to a re-import about
+    another source, where nothing is asked of this one (``/read``; §12.3, D244, D488)."""
     NO_SESSION = "NO_SESSION"
     """No curation session is open on the dataset."""
     NO_CHANGE = "NO_CHANGE"

@@ -9,13 +9,16 @@ import io
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
+from tests.core.importers.asking import Asked, read_of
 
 import aibi
 from aibi.core.api.config import ServerConfig
@@ -51,6 +54,7 @@ class Server:
     app: FastAPI
     client: TestClient
     others: list[TestClient] = field(default_factory=list[TestClient])
+    asked: Asked = field(default_factory=Asked)
 
     def headers(self, operator: str = ADA, **extra: str) -> dict[str, str]:
         return {
@@ -71,7 +75,23 @@ class Server:
         headers = {**self.headers(operator), **given.pop("headers", {})}
         if any(name == "Origin" or name.startswith("Sec-Fetch-") for name in headers):
             headers = {"Aibi-Attempt": secrets.token_urlsafe(32), **headers}
-        return self.client.post(path, json={} if body is None else body, headers=headers, **given)
+        at = f"{path} {body.get('source')}" if isinstance(body, dict) else path
+        said = body if path.endswith("/reimport") and isinstance(body, dict) else {}
+        given_up = said.get("gives_up")
+        gives = given_up.values() if isinstance(given_up, dict) else (given_up,)
+        if any((said.get("same"), said.get("keeps"), *gives)):
+            # An answer is of the latest release and of the source as it is, unless the test says of
+            # which (D488).
+            latest = self.store.latest(unquote(path.split("/")[-2]))
+            if "expected" not in said and latest:
+                body = said = {**said, "expected": self.asked.release(at, latest.manifest)}
+            if "read" not in said:
+                ask = partial(self.client.post, path, json=body, headers=headers, **given)
+                body = {**said, **self.asked.source(at, read_of(ask))}
+        sent = self.client.post(path, json={} if body is None else body, headers=headers, **given)
+        if path.endswith("/reimport") and sent.status_code == 409:
+            self.asked.refused(at, sent.json()["refusals"])
+        return sent
 
     def import_(self, dataset: str, source: Path, **given: JsonValue) -> dict[str, Any]:
         response = self.post(

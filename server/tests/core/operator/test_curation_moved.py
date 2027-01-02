@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 from pydantic import JsonValue
+from tests.core.importers.asking import OF, OF_SOURCE, answers, reading
 from tests.core.importers.builders import build_xlsx
 from tests.core.operator.harness import ADA, BASE_URL, Cli
 
@@ -88,8 +89,6 @@ class Sources:
 
     def send(self, source: Source, *, archive: bool = True, **given: Any) -> Any:
         """A re-import; an answer is of the release that asked, which is the latest here."""
-        if "same" in given or "settings" in given.get("gives_up", {}):
-            given = {"expected": self.server.store.latest("d").manifest, **given}
         body = {**self.write(source, archive=archive), **given}
         return self.server.post("/operator/datasets/d/reimport", body)
 
@@ -325,10 +324,8 @@ def ways_on(server: Server, sources: Sources, asked: str, base: Source, new: Sou
     shown["the values of a column"] |= any(re.match(identifies, name) for name in named)
     assert {each: each in then for each in SHOWN} == shown
     assert f"To publish without what is set, name [{asked}] in gives_up.settings" in words(refusal)
-    assert [each.get("text", each.get("data")) for each in refusal["alternatives"]] == [
-        "gives_up.settings",
-        "all",
-    ]
+    of = {name: [reading([refusal], name)] for name in ("expected", "read")}
+    assert answers(refusal) == {"gives_up.settings": ["all"], **of}
     assert "hidden" not in words(refusal)
     assert codes(sources.send(new, same=[asked])) == [*moved(asked), ("INVALID_VALUE", "/same/0")]
     assert codes(sources.send(base)) == []
@@ -630,10 +627,11 @@ KEEP = (
 THEN = (
     "What can be shown then, wherever it is now or comes back later, under any name: the values "
     "of a column that were not listed, or were read in another way. Nothing was published"
+    + OF_SOURCE
 )
 ALONE = (
     "What is set stays with that id alone then: the same values, where they come under another id "
-    "too, are shown as the importer reads them. Nothing was published"
+    "too, are shown as the importer reads them. Nothing was published" + OF_SOURCE
 )
 
 
@@ -642,17 +640,16 @@ def test_the_words_for_a_table_or_a_column_that_has_another_name(
 ) -> None:
     sources.import_({"visits.csv": VISITS, **PEOPLE})
     server.curate("d", hide("visits.kind"), {"op": "confirm", "descriptor": "rel:visits.who"})
-    latest = server.store.latest("d").manifest
     [refusal] = sources.send({"in/seen.csv": VISITS, **PEOPLE}).json()["refusals"]
     assert words(refusal) == (
         "The release this replaces has the table [visits], from [visits.csv], and the re-import "
         "has none of that id. The same rows come from [in/seen.csv], which would have the id "
         "[seen]. What is set on it or its columns, or names them, would be left behind: "
         f"[rel:visits.who], [visits.kind/fields/identifier]. {KEEP}To publish without what is set, "
-        f"name [visits] in gives_up.settings with all, and as expected [{latest}]. What can be "
+        "name [visits] in gives_up.settings with all. What can be "
         "shown then, wherever it is now or comes back later, under any name: the values of a "
         "column that were not listed, or were read in another way; counts over tables "
-        "that were not joined, or were joined in another way. Nothing was published"
+        "that were not joined, or were joined in another way. Nothing was published" + OF_SOURCE
     )
     renamed = VISITS.replace("kind", "sort")
     [refusal] = sources.send({"visits.csv": renamed, **PEOPLE}).json()["refusals"]
@@ -661,8 +658,8 @@ def test_the_words_for_a_table_or_a_column_that_has_another_name(
         "re-import has none of that id. The values that it had come under [sort]. What is set on "
         "it, or names it, would be left behind: [visits.kind/fields/identifier]. To keep it where "
         "it is, send the columns that the latest release has, each under the header it had. To "
-        "publish without what is set, name [visits.kind] in gives_up.settings with all, and as "
-        f"expected [{latest}]. {THEN}"
+        "publish without what is set, name [visits.kind] in gives_up.settings with all. "
+        f"{THEN}"
     )
     gone = VISITS.replace(",kind", "")
     [refusal] = sources.send({"visits.csv": gone, **PEOPLE}).json()["refusals"]
@@ -671,7 +668,7 @@ def test_the_words_for_a_table_or_a_column_that_has_another_name(
         f"re-import {NONE}, or names it, would be left behind: "
         "[visits.kind/fields/identifier]. To keep it where it is, send the columns that the latest "
         "release has, each under the header it had. To publish without what is set, name "
-        f"[visits.kind] in gives_up.settings with all, and as expected [{latest}]. {THEN}"
+        f"[visits.kind] in gives_up.settings with all. {THEN}"
     )
 
 
@@ -1027,14 +1024,13 @@ def test_the_words_of_a_refusal(server: Server, sources: Sources) -> None:
     server.curate("d", {"op": "remove", "descriptor": "visits.code", "pointer": "/fields/datatype"})
     answer = sources.send({"visits!.csv": "new:key,kind,code"})
     [table] = [each for each in answer.json()["refusals"] if each["code"] == "CURATION_MOVED"]
-    latest = server.store.latest("d").manifest
     assert words(table) == (
         "In the release this replaces, the id [visits] is of the table [visits.csv], and here it "
         "would be of [visits!.csv]. Nothing tells that it is the same table. What is set on it "
         "would go with the id: [visits/fields/withhold_under_k], [visits.kind/fields/identifier], "
         f"[visits.code/fields/datatype] (removed). {KEEP}To let the setting withhold_under_k alone "
         "go to the other table, name [visits] in gives_up.tables. If it is the same table, name "
-        f"[visits] in same, and as expected [{latest}]. {ALONE}"
+        f"[visits] in same. {ALONE}"
     )
     answer = sources.send({"visits.csv": "tab*:key,kind=new,kind=sec,code=cod"})
     [column] = answer.json()["refusals"]
@@ -1046,7 +1042,7 @@ def test_the_words_of_a_refusal(server: Server, sources: Sources) -> None:
         "columns that the latest release has, each under the header and in the order it had, with "
         "an empty one for one that is gone, and give every other column a header of its own, whose"
         " id the latest release does not have: it comes without anything set here. If it is the "
-        f"same column, name [visits.kind] in same, and as expected [{latest}]. {ALONE}"
+        f"same column, name [visits.kind] in same. {ALONE}"
     )
 
 
@@ -1171,13 +1167,14 @@ def test_an_answer_is_of_the_release_that_asked(server: Server, sources: Sources
     new = {"1/visits.csv": f"{SECRET}*", "2/visits.csv": "old", "t.csv": HEADERS_OF}
     said: Json = {"same": ["visits"]}
     left: Json = {"gives_up": {"settings": {"t.code": ["all"]}}}
-    for given in (said, left):
+    lost_: list[Json] = [{"gives_up": each} for each in ({"tables": ["t"]}, {"disclosure": True})]
+    for given in (said, left, *lost_):
         answer = sources.send(new, **given, expected=None)
         assert codes(answer) == [("INVALID_VALUE", "/expected")]
         assert f"The latest is now [{asked}]" in words(answer.json()["refusals"][0])
         damaged = server.imports / "damaged.zip"
         damaged.write_bytes(b"no archive")
-        unread = {"source": {"path": str(damaged)}, **given}
+        unread = {"source": {"path": str(damaged)}, **given, "expected": None}
         answer = server.post("/operator/datasets/d/reimport", unread)
         assert codes(answer) == [("INVALID_VALUE", "/expected")]
     assert codes(sources.send(new, **said, expected=asked)) == []
@@ -1264,29 +1261,30 @@ def test_the_cli_prints_the_whole_command_that_answers_and_it_runs_once(
     latest = server.store.latest("d").manifest
     refused = run_cli("reimport", "d", path)
     assert refused.code != 0
+    [of] = [each for each in re.findall(r"sha256:[0-9a-f]{64}", refused.err) if each != latest][:1]
     assert command(refused.err) == [
         *("--server", BASE_URL, "--operator", ADA),
-        *("reimport", f"--expected={latest}", "--same=visits", "--same=visits.code"),
+        *("reimport", f"--expected={latest}", f"--read={of}", "--same=visits"),
+        "--same=visits.code",
         *("--gives-up-settings=t.code", "--", "d", path),
     ]
     assert (
         "This says that every id after --same is of the same table or column still (its values are "
         "shown where they come under another id too), and gives up every field after "
         "--gives-up-settings, and all of an id that stands alone, so that what it hid can be "
-        "shown, now or in a later release, for the release that --expected names alone:\n"
-        in refused.err
+        f"shown, now or in a later release{OF}\n" in refused.err
     )
     assert "it does not give up" not in refused.err
     # What was given and is asked for stays in it, and what is not goes.
     some = run_cli(
         *("reimport", "d", path, "--expected", latest, "--same", "seen", "--same", "visits.code"),
-        *("--gives-up-settings", "t.code", "--gives-up-settings", "t.zip"),
+        *("--gives-up-settings", "t.code", "--gives-up-settings", "t.zip", "--read", of),
     )
     assert sorted(command(some.err)) == sorted(command(refused.err))
     done = run_cli(*command(refused.err))
     assert done.code == 0, done.err
-    assert "the same still, as said: visits, visits.code" in done.out
-    assert "given up, as asked: what was set, on t.code" in done.out
+    assert "  the same still, as said: visits, visits.code\n" in done.out
+    assert "  given up, as asked: what was set, on t.code\n" in done.out
     again = run_cli(*command(refused.err))
     assert again.code != 0
     assert "CONFLICT" in again.err
@@ -1302,7 +1300,9 @@ def test_the_command_keeps_what_was_given_and_quotes_it(
     file = tmp_path / "a b;c.zip"
     file.write_bytes(written.read_bytes())
     by = ("--operator", "Grace Hopper")
-    refused = run_cli(*by, "reimport", "d", str(file), "--upload", "--gives-up", "seen")
+    first = command(run_cli(*by, "reimport", "d", str(file), "--upload").err)
+    of = [each for each in first if each.startswith(("--expected=", "--read="))]
+    refused = run_cli(*by, "reimport", "d", str(file), "--upload", "--gives-up", "seen", *of)
     assert "This gives up every field after --gives-up-settings, and all of an id" in refused.err
     found = command(refused.err)
     assert found[:7] == ["--server", BASE_URL, *by, "reimport", "--upload", "--gives-up=seen"]

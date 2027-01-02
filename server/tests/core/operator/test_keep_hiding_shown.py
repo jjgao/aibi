@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.core.importers.asking import TRIED, ending, keeping, others
+from tests.core.importers.asking import STALE, TRIED, ending, keeping, others
 from tests.core.operator.harness import Cli
 from tests.core.operator.test_curation_moved import (
     OTHERS,
@@ -438,7 +438,7 @@ OF_CODE = [
 
 
 def test_an_answer_gives_up_what_it_names(server: Server) -> None:
-    """Every pair, the second file where the first was."""
+    """Every pair: what was named of the first file, in an answer about the second."""
     ends: dict[str, set[str]] = {}
     for asks, then in [*zip(SWAPPED, SWAPPED, strict=True), *itertools.permutations(SWAPPED, 2)]:
         at = f"/operator/datasets/s{next(TURNS)}"
@@ -458,8 +458,7 @@ def test_an_answer_gives_up_what_it_names(server: Server) -> None:
         ends[asks] = {*named}
         if asks == then:
             continue
-        cells = Path(file.write(code=SWAPPED[then])["source"]["path"], "t.csv").read_text()
-        Path(body["source"]["path"], "t.csv").write_text(cells)
+        body = file.write(code=SWAPPED[then])
         given: Json = {
             "expected": server.store.latest(dataset).manifest,
             "gives_up": {"settings": {"t.code": named}},
@@ -693,8 +692,8 @@ def test_what_is_given_up_goes_first_of_a_pack_s_refusal_too(
     assert builds[0] == 2
 
 
-def test_what_is_given_up_goes_first_where_the_source_is_another_too(checked: Any) -> None:
-    """Nothing is kept then, and what is given up is, still."""
+def test_nothing_is_given_up_where_the_source_is_another(checked: Any) -> None:
+    """Nothing of the answer is taken: what would be given up is named as what may be why."""
     server, file, checks, _ = checked
     [moves, *rest] = COLUMNS
     given = {**file.write(**dict.fromkeys(COLUMNS, ZIPS) | {moves: ODD}), "pack": "own"}
@@ -704,8 +703,10 @@ def test_what_is_given_up_goes_first_where_the_source_is_another_too(checked: An
     named = {f"t.{name}": [TYPE] for name in rest}
     kept |= {"read": f"sha256:{'0' * 64}", "expected": server.store.latest("d").manifest}
     refused = file.send(given, **kept, gives_up={"settings": named})
-    assert codes(refused) == moved(f"t.{moves}")
-    assert "The source is not the one" in words(refusals_of(refused)[0])
+    assert codes(refused) == [OTHERS, ("own.NO", None), *moved(f"t.{moves}")]
+    assert {at for at, _ in others(refusals_of(refused))} == {*named}
+    for each in refusals_of(refused):
+        assert words(each).startswith(STALE) == (each["code"] != "own.NO")
 
 
 def test_nor_a_floor_that_the_importer_gave_and_an_operator_confirmed(make_server: Any) -> None:
@@ -795,7 +796,10 @@ def test_of_another_source_nothing_is_kept_in_the_first_build(checked: Any) -> N
     assert others(refusals_of(refused)) == [
         *(("t.id", "/fields/missing_codes"), ("t", "/fields/primary_key")),
     ]
-    assert "The source is not the one that was asked about" in words(refusals_of(refused)[1])
+    assert (
+        "No read was given, or it is of another source, so nothing of the answer was taken"
+        in words(refusals_of(refused)[1])
+    )
 
 
 def test_a_limit_that_is_reached_is_refused_as_it_is(
@@ -900,7 +904,10 @@ def test_a_keep_is_of_the_version_of_the_pack_that_asked(make_server: Any) -> No
     refused = file.send(body, **given)
     assert codes(refused) == moved("t.code")
     [each] = refused.json()["refusals"]
-    assert "not the one that was asked about, so nothing was kept" in words(each)
+    assert (
+        "No read was given, or it is of another source, so nothing of the answer was taken"
+        in words(each)
+    )
     assert codes(file.keep(body)) == []
 
 
