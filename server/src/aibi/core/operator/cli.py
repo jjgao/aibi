@@ -491,13 +491,14 @@ def _parser() -> _Parser:
                 "--read",
                 metavar="DIGEST",
                 help="the digest (sha256:<hex>) that the refusal names of the source as it was "
-                "read: of another, what --keeps names is asked for again (read)",
+                "read, which --same, --keeps and every --gives-up option answer about: of another, "
+                "or without it, nothing of them is taken and nothing is published (read)",
             )
             importing.add_argument(
                 "--expected",
                 metavar="RELEASE",
                 help="the manifest (sha256:<hex>) of the latest release: refused if it is another "
-                "now. --same, --keeps and --gives-up-settings need the one that they answer "
+                "now. --same, --keeps and every --gives-up option need the one that they answer "
                 "about, which the server's refusal names",
             )
     withdraw = commands.add_parser("withdraw", help="withdraw a release")
@@ -807,7 +808,6 @@ class _Run:
         dataset = cast(str, self.args.dataset)
         source = cast(str, self.args.source)
         options: dict[str, JsonValue] = {"pack": self.args.pack}
-        given_up: list[str] = []
         if reimport:
             tables = cast(list[str], self.args.gives_up or [])
             disclosure = cast(bool, self.args.gives_up_disclosure)
@@ -827,7 +827,6 @@ class _Run:
             same = cast(list[str], self.args.same or [])
             if same:
                 options["same"] = [*same]
-            given_up = _given_up(tables, disclosure=disclosure, same=same)
         else:
             options["name"] = self.args.name
             if self.args.after_withdrawal:
@@ -843,9 +842,8 @@ class _Run:
         else:
             given = {"path": source}
         operation = self.client.reimport if reimport else self.client.import_
-        settings = cast(list[str], self.args.gives_up_settings or []) if reimport else []
-        shown = partial(_imported, given_up=given_up, settings=settings)
-        self.answer(operation(dataset, given, **options), shown)
+        answered = _answered(self.args) if reimport else []
+        self.answer(operation(dataset, given, **options), partial(_imported, answered=answered))
 
     # --- Withdrawal, erasure and proposals ---
 
@@ -1598,33 +1596,26 @@ def _settled(settings: Sequence[str]) -> dict[str, JsonValue]:
     return found
 
 
-def _given_up(
-    tables: Sequence[str],
-    *,
-    disclosure: bool,
-    same: Sequence[str] = (),
-) -> list[str]:
-    """What a re-import was asked to give up, which is what the release published lost (D472), and
-    what it was told is the same (D476)."""
-    lines: list[str] = []
-    if tables:
-        lines.append(f"{_GIVEN_UP}: withhold_under_k of {', '.join(map(escaped, tables))}")
-    if disclosure:
-        lines.append(f"{_GIVEN_UP}: the dataset's disclosure setting")
-    if same:
-        lines.append(f"  the same still, as said: {', '.join(map(escaped, same))}")
+def _answered(args: argparse.Namespace) -> list[str]:
+    """What a re-import was told, in lines. An answer is taken whole or refused (D488), so that of
+    a release that was published all of it is so."""
+    said: list[tuple[str, list[str] | None]] = [
+        ("given up, as asked: withhold_under_k of ", args.gives_up),
+        ("given up, as asked: what was set, on ", args.gives_up_settings),
+        ("kept, as asked: what was set, on ", args.keeps),
+        ("the same still, as said: ", args.same),
+    ]
+    lines = [f"  {says}{', '.join(map(escaped, ids))}" for says, ids in said if ids]
+    if args.gives_up_disclosure:
+        lines.append("  given up, as asked: the dataset's disclosure setting")
     return lines
-
-
-_GIVEN_UP = "  given up, as asked"
 
 
 _SAYS = {
     "same": "says that every id after --same is of the same table or column still (its values are "
     "shown where they come under another id too)",
     "keeps": "keeps every field after --keeps, and of an id alone all that is asked for on it, "
-    "over what the importer infers now, of the source that was asked about alone; what does not "
-    "hold so is asked for then",
+    "over what the importer infers now; what does not hold so is asked for then",
     "gives_up_settings": "gives up every field after --gives-up-settings, and all of an id that "
     "stands alone, so that what it hid can be shown, now or in a later release",
 }
@@ -1644,14 +1635,17 @@ def _asks(refusal: Refusal) -> dict[str, list[str]]:
 
 def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[str]:
     """The commands that answer what a re-import was asked (D476, D482), whole: what was given, with
-    what is asked about, and the release, which each refusal names last. First the one that keeps
-    what can be and is not yet; then, where the release does not hold and all is answered, the one
-    to add to, which has nothing that the request had not; and last, where one was built, the one
-    that gives up what would end. Where none can be printed, what to add to it and to leave out."""
+    what is asked about, and the release and the source, which each refusal names last. First the
+    one that keeps what can be and is not yet; then, where the release does not hold and all is
+    answered, the one to add to, which has nothing that the request had not; and last, where one was
+    built, the one that gives up what would end. Where none can be printed, what to add to it and
+    to leave out. Of an answer that nothing is asked about (D488), the command without it."""
     asked = [each for each in refusals if each.code == RefusalCode.CURATION_MOVED]
-    if args.command != "reimport" or not asked:
+    unasked_of = any(
+        each.code == RefusalCode.CONFLICT and each.path == "/read" for each in refusals
+    )
+    if args.command != "reimport" or not (asked or unasked_of):
         return []
-    [*_, release] = [part.data for part in asked[0].message if isinstance(part, DataSegment)]
     unasked = {each.path for each in refusals if each.code == RefusalCode.INVALID_VALUE}
     given = cast(
         dict[str, list[str] | None],
@@ -1673,8 +1667,31 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         for each in refusals
     )
     had = [f"{_flag(name)}={each}" for name, some in given.items() for each in some or ()]
+    had += [f"--expected={args.expected}"] if args.expected else []
     had += [f"--read={args.read}"] if args.read else []
     had += ["--gives-up-disclosure"] if args.gives_up_disclosure else []
+    # Each value is one word with its option, and what has none comes after ``--``: either may
+    # begin with a dash.
+    words = ["--upload"] if args.upload else []
+    words += ["--connection"] if args.connection else []
+    words += [] if args.pack is None else [f"--pack={args.pack}"]
+    of = ["--", cast(str, args.dataset), cast(str, args.source)]
+
+    def again(flags: Sequence[str], added: Sequence[str]) -> str:
+        """The command with these, or, where that can't be printed, what to change of it."""
+        if all(escaped(word) == word for word in (*words, *flags, *of)):
+            return f"    {_command('reimport', *words, *flags, *added, *of)}"
+        more = [each for each in added if each not in had]
+        less = [each for each in had if each not in {*words, *flags, *added}]
+        ways = [f"with {' '.join(more)}"] if more else []
+        ways += [f"without {escaped(' '.join(less))}"] if less else []
+        return f"    the same command{', ' * bool(ways)}{', and '.join(ways)}"
+
+    if unasked_of:
+        return [_WITHOUT, again([], [f"--expected={args.expected}"])]
+    [release], [read] = (_asks(asked[0])[name] for name in ("expected", "read"))
+    if read != args.read:  # What was said of another source is for none of this one's questions.
+        given = dict.fromkeys(given)
 
     def kept(name: str, member: str) -> list[str]:
         """The ids that were given, less what the server doesn't ask for or found not enough."""
@@ -1687,15 +1704,9 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
             and not any(f"{path}/".startswith(f"/{member}/{place}/") for path in unasked)
         ]
 
-    # Each value is one word with its option, and what has none comes after ``--``: either may
-    # begin with a dash.
-    words = ["--upload"] if args.upload else []
-    words += ["--connection"] if args.connection else []
-    words += [] if args.pack is None else [f"--pack={args.pack}"]
     words += [f"--gives-up={each}" for each in kept("gives_up", "gives_up/tables")]
-    if args.gives_up_disclosure and "/gives_up/disclosure" not in unasked:
+    if args.gives_up_disclosure and read == args.read and "/gives_up/disclosure" not in unasked:
         words.append("--gives-up-disclosure")
-    of = ["--", cast(str, args.dataset), cast(str, args.source)]
 
     def named(member: str) -> list[str]:
         """What the server asks for, as an option names it."""
@@ -1704,14 +1715,11 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         ]
 
     can, ends = named("keeps"), named("gives_up.settings")
-    read: str | None = next(
-        (one for each in asks.values() for one in each.get("read", ())), args.read
-    )
-    keeps = kept("keeps", "keeps") if read == args.read else []
+    keeps, was = kept("keeps", "keeps"), kept("same", "same")
     gives = kept("gives_up_settings", "gives_up/settings")
     # All that is asked for comes in the place of what was given of it.
     renewed = {at for at, each in asks.items() if "same" not in each}
-    flags = [f"{_flag('same')}={each}" for each in kept("same", "same")]
+    flags = [f"{_flag('same')}={each}" for each in was]
     flags += [
         f"{_flag(name)}={each}"
         for name, some in (("keeps", keeps), ("gives_up_settings", gives))
@@ -1732,24 +1740,16 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         new = {"same": same, "keeps": stays, "gives_up_settings": ups}
         added = [f"{_flag(name)}={each}" for name, some in new.items() for each in some]
         has = {each.partition("=")[0] for each in (*flags, *added)}
-        reads = [f"--read={read}"] if read is not None and "--keeps" in has else []
-        added = [f"--expected={release}", *reads, *added]
-        if any(escaped(word) != word for word in (*words, *flags, *of)):
-            less = [each for each in had if each not in {*words, *flags, *added}]
-            without = f", and without {escaped(' '.join(less))}" if less else ""
-            more = [each for each in added if each not in had]
-            again = f"the same command, with {' '.join(more)}{without}"
-        else:
-            again = _command("reimport", *words, *flags, *added, *of)
+        added = [f"--expected={release}", f"--read={read}", *added]
         says = [_SAYS[name] for name in new if _flag(name) in has]
-        return [f"This {', and '.join(says)}{_OF}:", f"    {again}"]
+        return [f"This {', and '.join(says)}{_OF}:", again(flags, added)]
 
     def options(says: str, names: list[str]) -> list[str]:
         """What may be given up besides, under what is said of it."""
-        more, last = len(names) - _OPTIONS, ", and of --read" if len(keeps) == 1 else ""
+        more = len(names) - _OPTIONS
         found = [
             f"    {escaped(_word(f'--gives-up-settings={at}'))}"
-            f"{f' (in place of its --keeps{last})' if among(keeps, [at]) else ''}"
+            f"{' (in place of its --keeps)' if among(keeps, [at]) else ''}"
             for at in names[:_OPTIONS]
         ]
         found += [f"    and {more} more, all named in the alternatives above"] if more > 0 else []
@@ -1781,9 +1781,10 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
     ]
 
 
+_WITHOUT = "Without the answer, for the release that --expected names:"
 _LATER = "Where the release does not hold so either, the rest that may be why is listed then."
 _NO_MORE = "What was given up already was not enough, and nothing else is listed that may be why."
-_OF = ", for the release that --expected names alone"
+_OF = ", for the release that --expected names and the source that --read names, alone"
 _OPTIONS = 20
 """How many of what may be given up are printed as options."""
 
@@ -1841,29 +1842,13 @@ def _replaces(found: Replaces) -> list[str]:
     return lines
 
 
-def _settings(published: ImportPublished, settings: Sequence[str]) -> list[str]:
-    """What ended of what was given up in ``settings``: less may, where the file was changed since
-    it was asked for (D482)."""
-    changed = {
-        each.descriptor + part
-        for each in published.changes
-        if each.happened in ("proposed", "returned", "removed", "gone", "dropped")
-        for part in ("", each.pointer)
-    }
-    of = [each for each in settings if each in changed or published.changes_truncated]
-    said = f"{_GIVEN_UP}: what was set, on "
-    return [said + ", ".join(map(escaped, of))] if of else []
-
-
-def _imported(
-    published: ImportPublished, given_up: Sequence[str] = (), settings: Sequence[str] = ()
-) -> list[str]:
-    """What was published. Each count is of the whole list, what the answer leaves out included
-    (D470). The queue is named with its own bound, whether or not this answer was cut: it lists
-    every unconfirmed field first, so it can be short where this answer is whole."""
+def _imported(published: ImportPublished, answered: Sequence[str] = ()) -> list[str]:
+    """What was published, and what the request ``answered``, in lines. Each count is of the whole
+    list, what the server's answer leaves out included (D470). The queue is named with its own
+    bound, whether or not that answer was cut: it lists every unconfirmed field first, so it can be
+    short where the answer is whole."""
     dataset = escaped(published.dataset)
-    lines = [f"Published {dataset} @{published.label} ({published.manifest})", *given_up]
-    lines += _settings(published, settings)
+    lines = [f"Published {dataset} @{published.label} ({published.manifest})", *answered]
     queue = _named_command("queue", published.dataset, "--release", str(published.label))
     unlisted = published.changes_truncated or 0
     if changes := len(published.changes) + unlisted:

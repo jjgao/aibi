@@ -483,9 +483,9 @@ class Runs:
         commands = found.commands()
         if moved and (others(found.refusals) or len(commands) == 1):
             assert not found.options(), "there is no command to add one to yet"
-            [end] = [each for each in commands[0] if each.startswith("--expected=")]
+            of = [each for each in commands[0] if each.startswith(("--expected=", "--read="))]
             ups = [f"--gives-up-settings={at}{one.removeprefix('all')}" for at, one in moved]
-            found = self.runs(["reimport", *self.words, end, *sorted(ups), dataset, self.named])
+            found = self.runs(["reimport", *self.words, *of, *sorted(ups), dataset, self.named])
         elif moved:
             found = self.runs(commands[-1])
             moved = {(at, one) for at, some in naming(refusals).items() for one in some}
@@ -521,8 +521,6 @@ def without_its_keep(words: Sequence[str], option: str) -> list[str]:
     """The command with an option in the place of its ``--keeps``, as its line says to."""
     at = option.partition("/")[0]
     left = [each for each in words if each not in (f"--keeps={option}", f"--keeps={at}")]
-    if not any(each.startswith("--keeps=") for each in left):
-        left = [each for each in left if not each.startswith("--read=")]
     before = left.index("reimport") + 1
     return [*left[:before], f"--gives-up-settings={option}", *left[before:]]
 

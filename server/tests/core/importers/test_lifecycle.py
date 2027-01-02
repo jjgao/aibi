@@ -17,7 +17,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
-from tests.core.importers.asking import given_up
+from tests.core.importers.asking import answering, given_up
 
 import aibi
 from aibi.core.importers import run as run_module
@@ -563,7 +563,7 @@ class _Tiny:
 
     def reimport(self, **answer: Any) -> Published:
         path = self.confinement.confine(self.data)
-        return reimport_dataset(self.store, path, self.options, ADA, **answer)
+        return answering(reimport_dataset)(self.store, path, self.options, ADA, **answer)
 
     def close(self) -> None:
         self.store.close()

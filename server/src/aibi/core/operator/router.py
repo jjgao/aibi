@@ -35,18 +35,19 @@ likewise carry the ``state`` the draft's changes were listed at (D465, D468), it
 ``state`` of the releases it was shown, compared in the transaction that withdraws (D490), its
 opening of a session the ``release`` it was shown as the latest, its accept the ``content`` it was
 shown and the ``state`` it was shown at (D467), and its re-import the manifest of the release it was
-shown as the latest (``expected``, D470), each of which a CLI's may leave out; the importer compares
-the last under the dataset's slot, before anything of the source is read. A re-import of anyone's
-names in ``gives_up`` what it loses of what keeps small counts hidden, and in ``same`` the ids it
-asks about that are of the same table or column still (``CURATION_MOVED`` otherwise, D476), and an
-import after every release was withdrawn says ``after_withdrawal`` (``PROTECTION_LOST`` otherwise,
-D472). Each is one synchronous request whose service call runs in a worker thread, which a dropped
-connection does not cancel. A body is a JSON object (``{}`` when empty), received within the
-deadlines of an upload (below, its length at most ``max_body_bytes`` when it declares none) and read
-by ``load_request`` in a worker thread, so that parsing a large body never holds up the event loop,
-and never by the framework; a body refused, or one whose stored text holds a secret's shape
-(``stored_secrets``), is answered 422 with its refusals. The service functions raise the core's
-refusals, which ``api.errors`` answers.
+shown as the latest (``expected``, D470), each of which a CLI's may leave out, but for the last
+where the re-import answers what was asked of that release (D488); the importer compares it under
+the dataset's slot, before anything of the source is read. A re-import of anyone's names in
+``gives_up`` what it loses of what keeps small counts hidden, and in ``same`` the ids it asks about
+that are of the same table or column still (``CURATION_MOVED`` otherwise, D476), and an import after
+every release was withdrawn says ``after_withdrawal`` (``PROTECTION_LOST`` otherwise, D472). Each is
+one synchronous request whose service call runs in a worker thread, which a dropped connection does
+not cancel. A body is a JSON object (``{}`` when empty), received within the deadlines of an upload
+(below, its length at most ``max_body_bytes`` when it declares none) and read by ``load_request`` in
+a worker thread, so that parsing a large body never holds up the event loop, and never by the
+framework; a body refused, or one whose stored text holds a secret's shape (``stored_secrets``), is
+answered 422 with its refusals. The service functions raise the core's refusals, which
+``api.errors`` answers.
 
 Uploads, imports, re-imports and erasures each take one of ``concurrent_imports`` places, and one
 more is refused at once, never queued (``LIMIT_EXCEEDED`` naming ``concurrent_imports``, D266): each

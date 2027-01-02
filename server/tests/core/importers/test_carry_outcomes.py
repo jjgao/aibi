@@ -66,7 +66,7 @@ from typing import Any, cast
 
 import pytest
 from pydantic import JsonValue
-from tests.core.importers.asking import at_fault, fields
+from tests.core.importers.asking import answering, at_fault, fields
 from tests.core.importers.asking import ends as ends_
 
 import aibi
@@ -374,7 +374,12 @@ class Orchard:
         self.ended = {}
         path = self.confinement.confine(self.write(dataset, columns, "second"))
         send = partial(
-            reimport_dataset, self.store, path, self.options(dataset), ADA, registry=self.registry
+            answering(reimport_dataset),
+            self.store,
+            path,
+            self.options(dataset),
+            ADA,
+            registry=self.registry,
         )
         same: set[str] = set()
         names: dict[str, list[str]] = {}
@@ -399,10 +404,10 @@ class Orchard:
                 if not asked and not fault:
                     raise
             # What is set on a column that may be another is asked about once that is answered.
-            more = {at for at, each in asked if each.alternatives == [text("same")]} - same
+            more = {at for at, each in asked if each.alternatives[0] == text("same")} - same
             same |= more
             assert same <= renamed
-            ends = {at: fields(each) for at, each in asked if each.alternatives != [text("same")]}
+            ends = {at: fields(each) for at, each in asked if each.alternatives[0] != text("same")}
             up = {at: ends_(each) for at, each in asked if at in ends}
             news = {
                 (at, one)

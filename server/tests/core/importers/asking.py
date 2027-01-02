@@ -1,11 +1,17 @@
 """A re-import that asks for what is set and would end (SPEC D482), answered as an operator does."""
 
+import contextlib
 import itertools
 import shlex
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from functools import partial
 from typing import Any
+from unittest import mock
+from weakref import WeakKeyDictionary
 
+from aibi.core.importers import run
 from aibi.core.importers.errors import ImportRefused
+from aibi.core.importers.run import Published
 from aibi.core.schema.operator import GivesUp
 from aibi.core.schema.output import DataSegment
 from aibi.core.schema.refusals import Refusal
@@ -86,14 +92,28 @@ def beside(refusals: Sequence[Refused]) -> list[tuple[str, str]]:
     return [(at, one) for at, one in others(refusals) if at in ids]
 
 
-ADDS = "With one of what is listed below added, for the release that --expected names alone:"
+OF = ", for the release that --expected names and the source that --read names, alone:"
+"""What ends each sentence above a command."""
+OF_SOURCE = (
+    ". Give expected and read with any answer, as alternatives does: it is of this release and "
+    "this source alone"
+)
+"""What ends the message of each refusal that asks."""
+STALE = "No read was given, or it is of another source, so nothing of the answer was taken. "
+"""What begins it where the request answered about another source."""
+UNASKED = (
+    "Nothing is asked of this source: if it is the right one, send it without an answer. Nothing "
+    "was published"
+)
+"""And what follows where there is nothing to ask."""
+ADDS = f"With one of what is listed below added{OF}"
 """What stands above the command to add to."""
 STATES = {
     "--same": "says that every id after --same is of the same table or column still",
     "--keeps": "keeps every field after --keeps",
-    "--read": "of the source that was asked about alone",
+    "--read": "and the source that --read names, alone:",
     "--gives-up-settings": "gives up every field after --gives-up-settings",
-    "--expected": "for the release that --expected names alone",
+    "--expected": "for the release that --expected names and",
 }
 """What a sentence says of an option that the command under it adds; of no other is there one."""
 
@@ -135,9 +155,86 @@ def keeping(refusals: Sequence[Refused]) -> dict[str, Any]:
     """The members of a request that keeps all that ``refusals`` say can be kept."""
     asked = questions(refusals)
     keeps = {at: each["keeps"] for at, each in asked.items() if "keeps" in each}
-    reads = {one for each in asked.values() for one in each.get("read", ())}
-    assert len(reads) <= 1, "one source"
-    return {"keeps": keeps, "read": reads.pop()} if keeps else {}
+    return {"keeps": keeps, "read": reading(refusals)} if keeps else {}
+
+
+ASKS = ("CURATION_MOVED", "PROTECTION_LOST")
+"""The codes of the refusals that ask."""
+OTHER = f"sha256:{'0' * 64}"
+"""The digest of no source."""
+
+
+def reading(refusals: Sequence[Refused], name: str = "read") -> str:
+    """The ``read`` of the source that ``refusals`` ask about, or the ``expected`` of the release,
+    which each that asks names (D488)."""
+    [read] = {tuple(answers(each)[name]) for each in refusals if each["code"] in ASKS}
+    [digest] = read
+    return digest
+
+
+def read_of(ask: Callable[[], object]) -> dict[str, str]:
+    """The ``read`` of the source that ``ask``, a request with an answer, re-imports, for a test of
+    what the answer does. It is taken where the server compares it, and nothing is built: asking
+    first would publish where nothing is asked. ``test_same_source.py`` has it from the refusals."""
+    found: list[str] = []
+    digest = run.read_digest
+
+    def taken(*given: Any) -> str:
+        found.append(digest(*given))
+        raise ImportRefused([])
+
+    with mock.patch.object(run, "read_digest", taken), contextlib.suppress(ImportRefused):
+        ask()
+    return {"read": found[0]} if found else {}
+
+
+class Asked:
+    """What each re-import was asked last, by where its source is (``at``): the ``expected`` and the
+    ``read`` that the refusal named. An answer that leaves one out is of the release and the source
+    as they are, which a test that has changed either since has to say (D488)."""
+
+    def __init__(self) -> None:
+        self.named: dict[str, tuple[str, str]] = {}
+
+    def refused(self, at: str, refusals: Sequence[Refused]) -> None:
+        if any(each["code"] in ASKS for each in refusals):
+            self.named[at] = (reading(refusals, "expected"), reading(refusals))
+
+    def release(self, at: str, now: str) -> str:
+        assert self.named.get(at, (now,))[0] == now, "a release came since it asked: give expected"
+        return now
+
+    def source(self, at: str, now: dict[str, str]) -> dict[str, str]:
+        same = not now or self.named.get(at, ("", now["read"]))[1] == now["read"]
+        assert same, "the source is another than it was when it asked: give read"
+        return now
+
+
+ASKED: WeakKeyDictionary[Store, Asked] = WeakKeyDictionary()
+"""Of each store that is re-imported into by ``reimport_dataset`` itself."""
+
+
+def answering(send: Callable[..., Published]) -> Callable[..., Published]:
+    """``reimport_dataset``, whose answers are of the latest release and of the source as it is, if
+    no ``expected`` or no ``read`` is given (``Asked``)."""
+
+    def sent(store: Store, source: object, options: Any, *args: Any, **given: Any) -> Published:
+        gives, at = given.get("gives_up"), f"{options.dataset} {source}"
+        asked = ASKED.setdefault(store, Asked())
+        if given.get("same") or given.get("keeps") or gives not in (None, GivesUp()):
+            latest = store.latest(options.dataset)
+            if given.get("expected") is None and latest is not None:
+                given["expected"] = asked.release(at, latest.manifest)
+            if given.get("read") is None:
+                ask = partial(send, store, source, options, *args, **given)
+                given |= asked.source(at, read_of(ask))
+        try:
+            return send(store, source, options, *args, **given)
+        except ImportRefused as error:
+            asked.refused(at, [each.model_dump(mode="json") for each in error.refusals])
+            raise
+
+    return sent
 
 
 def tries(refusals: Sequence[Refused], had: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
@@ -177,8 +274,8 @@ def given_up(
 ) -> tuple[Any, dict[str, set[str]]]:
     """What ``send`` publishes, and what it asked for and was given up: the fields by descriptor.
 
-    ``send`` takes ``reimport_dataset``'s ``gives_up`` and ``expected``. Where the release is
-    refused, what is set at the place of a refusal is given up as well; where nothing is, each one
+    ``send`` takes ``reimport_dataset``'s answer and what it is of. Where the release is refused,
+    what is set at the place of a refusal is given up as well; where nothing is, each one
     that is listed on the same descriptor in turn. A refusal that names nothing so is raised, and
     so is one that comes after the last answer."""
     try:
@@ -195,7 +292,8 @@ def given_up(
     for turn, way in enumerate(ways, 1):
         settings = {at: [*asked.get(at, ()), *way.get(at, ())] for at in {*asked, *way}}
         try:
-            published = send(gives_up=GivesUp(settings=settings), expected=latest.manifest)
+            given = {"expected": latest.manifest, "read": reading(wire)}
+            published = send(gives_up=GivesUp(settings=settings), **given)
         except ImportRefused:
             if turn == len(ways):
                 raise

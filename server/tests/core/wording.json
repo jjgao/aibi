@@ -1,8 +1,8 @@
 {
- "cache_wording": 31,
+ "cache_wording": 32,
  "report_classification": 1,
- "templates": "sha256:ce1d9bb62a4349240a6702a9c0c4fb472de8baa0b4c052d82ede2c9004f6ffb3",
- "count": 2074,
+ "templates": "sha256:46f4e55cf22456dc83748b06acdb3ec1eb9809de6aeaf575738756f0b5b1de68",
+ "count": 2055,
  "history": [
   [
    1,
@@ -127,6 +127,10 @@
   [
    1,
    31
+  ],
+  [
+   1,
+   32
   ]
  ]
 }

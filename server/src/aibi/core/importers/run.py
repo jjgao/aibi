@@ -33,19 +33,21 @@ release's names (``ImportOptions.previous``, D238), and its descriptors are carr
 (``reimported``, D242). It is refused (``NO_CHANGE``) when its manifest equals the latest's but for
 the report and statistics, and (``RELEASE_WITHDRAWN``) when it equals a withdrawn one. Given
 ``expected``, the manifest of the release that was shown as the latest, it is refused (``CONFLICT``)
-before anything of the source is read where the latest is another (D470). A release that would lose
-what keeps small counts hidden is refused (``PROTECTION_LOST``) unless ``gives_up`` names exactly
-what is lost (``store.protection``, D472): judged last of all, of the release built, so that nobody
-is asked to give anything up for a release that would not be published, and only what the release
-replaced can never lose is refused before the source is read. At the same place, and in one answer
-with that, it is refused (``CURATION_MOVED``) where an id that something is set on would go to a
-table or a column that is not known to be the same, unless ``same`` names it, or where what hides
-values would leave with a table or a column that is gone, unless ``gives_up.settings`` names that
-(``store.moves``, D476); and where something set that hides values, on what is there still, was set
-over another inference than the importer's now, unless that is named so too, or kept, or falls with
-something else (``store.keeping``, D482). A release that does not hold is built once more, without
-what the request gives up; where it does not hold then either, one refusal beside the import's
-names all that is set.
+before anything of the source is read where the latest is another (D470), and an answer without it
+is refused there (``INVALID_VALUE``). One about another source than was read is never taken, and
+where nothing else is refused it is (``CONFLICT``): each is taken whole or refused (D488). A release
+that would lose what keeps small counts hidden is refused (``PROTECTION_LOST``) unless ``gives_up``
+names exactly what is lost (``store.protection``, D472): judged last of all, of the release built,
+so that nobody is asked to give anything up for a release that would not be published, and only what
+the release replaced can never lose is refused before the source is read. At the same place, and in
+one answer with that, it is refused (``CURATION_MOVED``) where an id that something is set on would
+go to a table or a column that is not known to be the same, unless ``same`` names it, or where what
+hides values would leave with a table or a column that is gone, unless ``gives_up.settings`` names
+that (``store.moves``, D476); and where something set that hides values, on what is there still, was
+set over another inference than the importer's now, unless that is named so too, or kept, or falls
+with something else (``store.keeping``, D482). A release that does not hold is built once more,
+without what the request gives up; where it does not hold then either, one refusal beside the
+import's names all that is set.
 Both hold the dataset's operation slot throughout, refused while another operation runs or a
 session is open (D236), audit themselves as ``import`` and ``reimport``, and then run the curation
 proposers of the dataset's packs (D249).
@@ -60,7 +62,7 @@ import os
 from collections.abc import Collection, Generator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Literal
 
@@ -99,7 +101,7 @@ from aibi.core.schema.refusals import Refusal, RefusalCode
 from aibi.core.store.build import BuildRefused, Built
 from aibi.core.store.carry import Carried, CarryRefused, Change, carry_forward, with_inferences
 from aibi.core.store.identity import Held
-from aibi.core.store.keeping import Settings, asked, read_digest
+from aibi.core.store.keeping import Settings, asked, of_source, read_digest, unasked_of
 from aibi.core.store.manifest import Manifest
 from aibi.core.store.moves import moves, unanswered, unasked
 from aibi.core.store.proposals import ProposersRun, run_proposers
@@ -480,14 +482,14 @@ def _there(
 
 
 def _unbound(latest: str) -> Refusal:
-    """The refusal of an answer that does not say which release it was asked about (D476)."""
+    """The refusal of an answer that does not say which release it was asked about (D488)."""
     return Refusal(
         code=RefusalCode.INVALID_VALUE,
         path="/expected",
         message=[
             text(
-                "same, keeps and gives_up.settings answer what was asked about one release: give "
-                "its manifest, which the refusal that asked names, as expected. The latest is now "
+                "same, keeps and gives_up answer what was asked about one release: give its "
+                "manifest, which the refusal that asked names, as expected. The latest is now "
             ),
             data(latest),
             text(". If another was asked about, ask again without them. Nothing was published"),
@@ -515,8 +517,10 @@ def reimport_dataset(
     counts hidden: any other loss, and a name that loses nothing, is refused (D472). ``same`` names
     the ids that the re-import would otherwise refuse to give what is set on them, and
     ``gives_up.settings`` those whose settings it would refuse to lose; ``keeps`` has what of these
-    stays over what the importer infers now, of the source whose digest is ``read`` alone (D482).
-    Any other name is refused, and each is without ``expected`` (D476). Raises ``ImportRefused``."""
+    stays over what the importer infers now (D482). All of it is an answer about that release and
+    about the source whose digest is ``read``: without ``expected`` it is refused, and of another
+    source it is none, so that all is asked about again and, where nothing is, it is refused (D488).
+    Any other name is refused. Raises ``ImportRefused``."""
     _by(by)
     giving = gives_up or GivesUp()
     dataset = options.dataset
@@ -533,7 +537,8 @@ def reimport_dataset(
                 "The latest published release is not the one named: it is now "
                 f"@{latest.label}. Nothing was published",
             )
-        if expected is None and (same or giving.settings or keeps):
+        answers = bool(same or keeps or giving != GivesUp())
+        if expected is None and answers:
             raise ImportRefused([_unbound(latest.manifest)])
         base = pin.manifest(latest.manifest)
         before = store.descriptors(latest.manifest)
@@ -552,17 +557,20 @@ def reimport_dataset(
             )
         mine = owned(before, tombstones, result.descriptors, result.reshaped)
         read_as = (before, tombstones, result.descriptors, mine.pointers)
-        settings, digest = Settings(*read_as, keeps, giving.settings), None
-        if settings.moved or keeps:
+
+        @cache
+        def digest() -> str:
             try:
-                digest = read_digest(result)
+                return read_digest(result, places)
             except (SourceError, JsonError):
-                pass  # The build refuses it, and asks nothing beside.
+                return ""  # The build refuses it, and asks nothing beside.
             except MemoryError:
                 raise _out_of_memory(result, given) from None
-            if keeps and digest != read:
-                # Another source than was asked about: nothing of it is kept in answer.
-                settings = Settings(*read_as, gives=giving.settings, stale=True)
+
+        stale = answers and digest() != read
+        if stale:  # An answer about another source is none, and it is refused below.
+            same, keeps, giving = (), None, GivesUp()
+        settings = Settings(*read_as, keeps, giving.settings)
 
         def revise(found: tuple[Descriptor, ...]) -> Sequence[Descriptor]:
             return versions(before, found, tombstones)
@@ -616,20 +624,20 @@ def reimport_dataset(
                 lost = settings.lost(made[1].descriptors, made[0].tombstones)
                 unheld = settings.fell(lost)
             except _Unheld as error:
-                if settings.moved and digest is None:
+                if not digest():
                     raise
                 made, unheld, lost = None, error.refusals, settings.out()
             # What the request gives up goes once, so that any answer that is enough is.
             if unheld is None or not settings.take_out():
                 break
         ids = {*lost, *(at.partition("/")[0] for at in settings.given)}
-        of = (latest.manifest, digest or "", unheld)
         if made is None:
             # ``same``, and what is gone, are judged of a release that could be built.
             ids |= settings.on.keys()
             gone = {each.id for each in before} - {each.id for each in result.descriptors}
-            found = asked(settings, ids, lost, result.descriptors, *of)
-            raise ImportRefused([*(unheld or ()), *unasked(giving, ids | gone), *found])
+            found = asked(settings, ids, lost, result.descriptors, unheld)
+            found = [*(unheld or ()), *unasked(giving, ids | gone), *found]
+            raise ImportRefused(of_source(found, latest.manifest, digest, stale=stale))
         carried, built = made
         replaces = Held(
             before,
@@ -644,10 +652,12 @@ def reimport_dataset(
         refusals = [
             *unsaid(replaces, builds, giving, places, moved.withheld(same)),
             *unanswered(moved, same, giving, ids, settings.stands()),
-            *asked(settings, ids, lost, built.descriptors, *of),
+            *asked(settings, ids, lost, built.descriptors, unheld),
         ]
         if refusals:
-            raise ImportRefused(refusals)
+            raise ImportRefused(of_source(refusals, latest.manifest, digest, stale=stale))
+        if stale:
+            raise ImportRefused([unasked_of()])
         detail: dict[str, JsonValue] = {"base": latest.manifest}
         if giving != GivesUp():
             detail["gives_up"] = giving.model_dump(mode="json")
