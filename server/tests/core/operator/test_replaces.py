@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.core.operator.test_command_lines import HOSTILE, SHELLS, read_by
 from tests.core.operator.test_published_bounds import written
 
 import aibi
@@ -580,7 +581,7 @@ def test_the_cli_prints_what_would_be_replaced(server: Server, sites: Path, run_
         f"A re-import of d replaces @2 ({manifest})",
         "  label sites (imported)",
         '  name "Our sites" (asserted)',
-        "  the name in a request that keeps both as they are: sites",
+        "  keeps both as they are: --name=sites",
         "  min_cell_count 5",
         "  allow_row_ids false",
         "  importers: aibi.files",
@@ -595,6 +596,31 @@ def test_the_cli_prints_what_would_be_replaced(server: Server, sites: Path, run_
     refused = run_cli("replaces", "e")
     assert (refused.code, refused.out) == (1, "")
     assert refused.err.startswith("refused: UNKNOWN_DATASET")
+
+
+@pytest.mark.parametrize("value", [*HOSTILE, "it's; $(x) `y`", "courses_" + "a" * 44, ""])
+def test_the_name_that_keeps_both_is_an_option_that_a_shell_takes(
+    value: str, tmp_path: Path
+) -> None:
+    from aibi.core.operator import cli
+
+    line = cli._keeping(value)  # pyright: ignore[reportPrivateUsage]
+    said = line.removeprefix("  keeps both as they are: ")
+    assert said != line
+    assert SHELLS
+    for shell in SHELLS:
+        assert read_by(shell, f"aibi {said}", tmp_path) == [f"--name={value}"]
+
+
+@pytest.mark.parametrize("value", ["a\nb", "a\u202eb"])
+def test_a_name_that_is_not_printed_as_it_is_is_no_option(value: str) -> None:
+    from aibi.core.operator import cli
+
+    line = cli._keeping(value)  # pyright: ignore[reportPrivateUsage]
+    said = cli._text(value)  # pyright: ignore[reportPrivateUsage]
+    assert line == f"  the name in a request that keeps both as they are: {said}"
+    assert "--name" not in line
+    assert value not in line
 
 
 def test_the_cli_says_where_no_name_keeps_both_and_what_is_left_out() -> None:

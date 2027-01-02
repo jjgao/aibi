@@ -21,12 +21,16 @@ from tests.core.importers.asking import OF
 
 from aibi.core.operator import cli
 from aibi.core.schema.output import data, text
-from aibi.core.schema.refusals import Refusal, RefusalCode
+from aibi.core.schema.refusals import Refusal, RefusalCode, blank
 
 RELEASE, READ = "sha256:" + "0" * 64, "sha256:" + "1" * 64
 ODD = ("plain", "-dash", "--json", "--", "-", "a b", "a=b", "=", "it's; $(x) \\", "")
 UNSAFE = ("a\u202eb", "a\x9bb", "a\nb")
 """What a terminal would not show as it is."""
+LONG = "courses_" + "a" * 44
+"""A longer word that holds a handle's shape: a name or an id (D265), which blanking changes."""
+ENCODED = "x%73es_" + "a" * 43
+"""The same shape once percent-decoded, which is blanked too."""
 OF_SOURCE = (text("expected"), data(RELEASE), text("read"), data(READ))
 """What each question ends with: the release and the source that it is of (D488)."""
 PARSER = cli._parser()  # pyright: ignore[reportPrivateUsage]
@@ -64,12 +68,14 @@ IDS = {
 ANSWERS = (*IDS, "gives_up_disclosure")
 BY_ID = ("gives_up_settings", "keeps")
 """The options that name ids, with their members of the request."""
+WORDS = ("source", "pack", "original_name", "name")
+"""What is given in words of a person's own, and is no answer."""
 
 
 def test_the_options_are_those_that_are_known_here() -> None:
     """One that is added is given a value here by what it is, and is in the command or fails."""
     assert {*OPTIONS} == {
-        *("upload", "connection", "pack", "expected"),
+        *("upload", "connection", "pack", "original_name", "name", "expected"),
         *("gives_up", "gives_up_disclosure", "same", "gives_up_settings", "keeps", "read"),
     }
 
@@ -349,12 +355,12 @@ def test_an_id_that_was_refused_as_not_asked_for_is_left_out(name: str) -> None:
     assert {each: found[each] for each in IDS} == {**ids, "same": [*ids["same"], "t"]}
 
 
-@pytest.mark.parametrize("value", UNSAFE)
-@pytest.mark.parametrize("where", ["source", "pack"])
+@pytest.mark.parametrize("value", [*UNSAFE, LONG, ENCODED])
+@pytest.mark.parametrize("where", WORDS)
 def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: str) -> None:
     """But what to add to the one that was run, and what to leave out."""
     given = {"same": ["a", "b"], "gives_up_disclosure": True, "read": READ}
-    hostile: dict[str, Any] = {"pack": value} if where == "pack" else {}
+    hostile: dict[str, Any] = {} if where == "source" else {where: value}
     args = _args({**given, **hostile}, value if where == "source" else "x")
     of = [SAME, LEFT, _asked(RefusalCode.INVALID_VALUE, "/same/1")]
     lines = cli._answering(args, of)  # pyright: ignore[reportPrivateUsage]
@@ -397,8 +403,8 @@ def test_an_answer_that_nothing_is_asked_about_is_left_out_of_the_command(value:
         args = _args(given, value or "x")
         assert cli._answering(args, [UNASKED])[0] == WITHOUT  # pyright: ignore[reportPrivateUsage]
         assert _printed(args, UNASKED) == {**vars(args), **none}
-    for where in ("source", "pack"):
-        args = _args({**every, "pack": "p", where: UNSAFE[0]}, "x")
+    for where in WORDS:
+        args = _args({**every, **dict.fromkeys(WORDS[1:], "p"), where: UNSAFE[0]}, "x")
         [_, line] = cli._answering(args, [UNASKED])  # pyright: ignore[reportPrivateUsage]
         assert line.startswith("    the same command, without --gives-up="), where
         for name in ANSWERS:
@@ -432,6 +438,118 @@ def test_an_id_to_leave_out_is_shown_escaped(name: str, value: str) -> None:
     [line] = cli._answering(args, [LEFT])[1:]  # pyright: ignore[reportPrivateUsage]
     assert line.startswith("    the same command, with ")
     assert value not in line
+
+
+IN_FULL = " (<secret> stands for what is not printed here: give that in full)"
+
+
+@pytest.mark.parametrize("value", [LONG, "t<secret>"])
+def test_an_id_that_is_not_printed_as_it_is_is_to_be_given_in_full(value: str) -> None:
+    """One that blanking would change here, and one that the server blanked in its refusal: no
+    command has it, and what is to be added by hand says that it is not whole."""
+    asked = _asked(RefusalCode.CURATION_MOVED, f"/descriptors/{value}", "same")
+    [_, line] = cli._answering(_args({"read": READ}, "x"), [asked])  # pyright: ignore[reportPrivateUsage]
+    assert line == f"    the same command, with --expected={RELEASE} --same={value}{IN_FULL}"
+    had = {"same": [value], "gives_up_disclosure": True, "read": READ}
+    refused = _asked(RefusalCode.INVALID_VALUE, "/same/0")
+    [_, line] = cli._answering(_args(had, "a\nb"), [SAME, refused])  # pyright: ignore[reportPrivateUsage]
+    assert line.endswith(f", and without --same={value}{IN_FULL}")
+    others = _others(f"{value}/fields/a", "t/fields/a")
+    lines = cli._answering(_args({}, "x"), [others, REFUSED])  # pyright: ignore[reportPrivateUsage]
+    [blanked, whole] = [each for each in lines if "--gives-up-settings=" in each]
+    assert value in blanked
+    assert blanked.endswith(IN_FULL)
+    assert whole == "    --gives-up-settings=t/fields/a"
+
+
+def _answer(table: str, case: int) -> list[str]:
+    """What is said, as standard error has it, where the person gives ids of ``table`` in full and
+    the server names them as it blanks them. The source is printed as no command, in each."""
+    at = f"{table}.e"
+    given, refusals = [
+        (
+            {"gives_up_settings": [f"{table}.b/fields/z", f"{table}.b/fields/y"]},
+            [_others(f"{table}.d/fields/a", tried=(f"{table}.b/fields/z",)), REFUSED],
+        ),
+        (
+            {"gives_up_settings": [f"{table}.age", f"{table}.c"]},
+            [
+                _asked(RefusalCode.CURATION_MOVED, f"/descriptors/{table}.c", "same"),
+                _asked(RefusalCode.INVALID_VALUE, f"/gives_up/settings/{table}.age"),
+            ],
+        ),
+        (
+            {"keeps": [f"{at}/fields/a"]},
+            [_others(f"{at}/fields/a", f"{table}.d/fields/a"), REFUSED],
+        ),
+        (
+            {"gives_up_settings": [f"{table}.d/fields/z"]},
+            [FIELDS.model_copy(update={"path": f"/descriptors/{table}.d"})],
+        ),
+        (
+            {"same": [table], "keeps": [f"{at}/fields/a"]},
+            [
+                _asked(RefusalCode.CURATION_MOVED, f"/descriptors/{table}", "same"),
+                MOVED.model_copy(update={"path": f"/descriptors/{at}"}),
+            ],
+        ),
+    ][case]
+    served = [
+        each.model_copy(
+            update={
+                "path": None if each.path is None else blank(each.path),
+                "alternatives": [
+                    one if one.model_dump().get("data") is None else data(blank(one.data))  # pyright: ignore
+                    for one in each.alternatives
+                ],
+            }
+        )
+        for each in refusals
+    ]
+    lines = cli._answering(_args({**given, "read": READ}, "a\nb"), served)  # pyright: ignore[reportPrivateUsage]
+    return [blank(line).replace(IN_FULL, "").replace("'", "") for line in lines]
+
+
+@pytest.mark.parametrize("case", range(5))
+def test_an_id_given_in_full_is_the_one_that_the_server_blanked(case: int) -> None:
+    """What to change is said as it is of a short id."""
+    said = _answer("zzz", case)
+    assert any("zzz" in line for line in said)
+    assert _answer(LONG, case) == [line.replace("zzz", blank(LONG)) for line in said]
+
+
+RENAMED = (
+    "The file's name names its table. If it had another name when it was imported last, "
+    "--original-name can give that one."
+)
+
+
+def test_where_a_file_s_name_may_be_why_a_table_is_gone_it_is_said_first() -> None:
+    """Of an upload under its name here, whose name names its table, asked whether all that is set
+    on a table ends."""
+
+    def whole(at: str, member: str = "gives_up.settings", said: str = "all") -> Refusal:
+        return _asked(RefusalCode.CURATION_MOVED, f"/descriptors/{at}", member, said)
+
+    upload = {"upload": True, "read": READ}
+    for source in ("x.csv", "x.TSV", "x.txt", "x.parquet"):
+        for at in ("t", "diagno<secret>_v2"):
+            assert cli._answering(_args(upload, source), [whole(at)])[0] == RENAMED  # pyright: ignore[reportPrivateUsage]
+    others: list[tuple[dict[str, Any], str, Refusal]] = [
+        *((upload, source, whole("t")) for source in ("x.xlsx", "x.xlsm", "x.ods", "x.zip", "x")),
+        ({**upload, "original_name": "t.csv"}, "x.csv", whole("t")),
+        ({**upload, "pack": "p"}, "x.csv", whole("t")),
+        ({"read": READ}, "x.csv", whole("t")),
+        ({"connection": True, "read": READ}, "x.csv", whole("t")),
+        *((upload, "x.csv", whole(at)) for at in ("t.c", "rel:t", "cov:t", "ep:t")),
+        (upload, "x.csv", whole("t", "keeps", "/fields/primary_key")),
+        (upload, "x.csv", whole("t", said="/fields/primary_key")),
+        (upload, "x.csv", SAME),
+        (upload, "x.csv", _others("t")),
+    ]
+    for given, source, refusal in others:
+        said = cli._answering(_args(given, source), [refusal])  # pyright: ignore[reportPrivateUsage]
+        assert RENAMED not in said, (given, source, refusal.path)
 
 
 def test_the_help_says_what_is_not_asked_about() -> None:
