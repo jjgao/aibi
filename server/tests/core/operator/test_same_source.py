@@ -12,6 +12,8 @@ import shutil
 import zipfile
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,6 +21,7 @@ from tests.core.importers.asking import (
     OTHER,
     STALE,
     UNASKED,
+    answering,
     answers,
     questions,
     reading,
@@ -50,6 +53,9 @@ from tests.core.operator.test_protection import Ledger, registry
 
 from aibi.core.catalog.service import Catalog
 from aibi.core.importers import run
+from aibi.core.importers.confine import Confinement
+from aibi.core.importers.errors import ImportRefused
+from aibi.core.importers.run import reimport_dataset
 from aibi.core.schema.catalog import DescribeColumn
 from aibi.core.schema.descriptors import (
     ColumnDescriptor,
@@ -57,6 +63,8 @@ from aibi.core.schema.descriptors import (
     Descriptor,
     Disclosure,
 )
+from aibi.core.schema.limits import ImportLimits
+from aibi.core.schema.pack_api import ImportOptions
 
 Json = dict[str, Any]
 Server = Any
@@ -695,6 +703,53 @@ def test_every_member_of_an_answer_is_of_the_release_that_was_asked_about(
         assert [code for code, _ in codes(refused)] == ["CONFLICT"], part
         assert "is not the one named" in words(refused.json()["refusals"][0])
     assert latest(server) == now
+
+
+def test_the_helpers_fill_in_nothing_that_has_changed_since_it_was_asked_about(
+    server: Server, file: File
+) -> None:
+    """A test that publishes, or changes the file, between the question and the answer says which
+    of them its answer is of, or fails: what is filled in would be of what nobody was asked."""
+    file.import_(code=AREAS)
+    server.curate("d", hide("t.code"))
+    of: Any = SimpleNamespace(dataset="d")
+    send = answering(reimport_by(server))
+    body = source(server, ("code!", None))
+    path = Path(body["source"]["path"])
+
+    def ask() -> None:
+        assert codes(file.send(body)) == moved("t.code")
+        with pytest.raises(ImportRefused):
+            send(server.store, path, of)
+
+    def answered(says: str) -> None:
+        with pytest.raises(AssertionError, match=says):
+            file.send(body, same=["t.code"])
+        with pytest.raises(AssertionError, match=says):
+            send(server.store, path, of, same=["t.code"])
+
+    ask()
+    source(server, ("area", None))
+    answered("give read")
+    ask()
+    server.curate("d", hide("t.id"))
+    answered("give expected")
+    ask()
+    assert codes(file.send(body, gives_up={"settings": {"t.code": ["all"]}})) == []
+
+
+def reimport_by(server: Server) -> Any:
+    """``reimport_dataset`` of a path, as the server's import directories confine it."""
+
+    def sent(store: Any, path: Path, of: Any, **given: Any) -> Any:
+        reader = Confinement.of(server.imports)
+        options = ImportOptions(
+            dataset=of.dataset, reader=reader, limits=ImportLimits(), at=store.now()
+        )
+        by = "operator:ada"
+        return reimport_dataset(store, reader.confine(path), options, by, **given)
+
+    return sent
 
 
 @pytest.mark.parametrize("turn", range(len(ALL)))

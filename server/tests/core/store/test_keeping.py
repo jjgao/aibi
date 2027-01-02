@@ -442,7 +442,7 @@ def test_all_else_that_is_set_is_named_whatever_it_is_and_no_cause() -> None:
         ],
         "given up already, and not enough": ["p/fields/role"],
     }
-    assert "What was given up already was not enough, and is named last" in _said(last)
+    assert 'names it after "given up already, and not enough": try' in _said(last)
     assert asked(Settings(now, [], now), [], {}, now, [refusal]) == []
 
 

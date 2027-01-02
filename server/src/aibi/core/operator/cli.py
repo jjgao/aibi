@@ -1612,7 +1612,7 @@ def _answering(args: argparse.Namespace, refusals: Sequence[Refusal]) -> list[st
         less = [each for each in had if each not in {*words, *flags, *added}]
         ways = [f"with {' '.join(more)}"] if more else []
         ways += [f"without {escaped(' '.join(less))}"] if less else []
-        return f"    the same command, {', and '.join(ways)}"
+        return f"    the same command{', ' * bool(ways)}{', and '.join(ways)}"
 
     if unasked_of:
         return [_WITHOUT, again([], [f"--expected={args.expected}"])]

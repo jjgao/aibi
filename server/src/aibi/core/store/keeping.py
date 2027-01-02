@@ -536,8 +536,8 @@ _UNHELD = (
 )
 _KEEPING = "Keeping what the other refusals ask about can be enough as well. "
 _TRIED = (
-    "What was given up already was not enough, and is named last: try another in its place, and "
-    "give up both only where neither is enough alone. "
+    f'What was given up already was not enough, and alternatives names it after "{TRIED}": try '
+    "another in its place, and give up both only where neither is enough alone. "
 )
 _ELSE = (
     "Where none of these is why, change what else is set, a concept or a grain say, in a curation "

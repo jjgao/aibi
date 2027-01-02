@@ -18,7 +18,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
-from tests.core.importers.asking import read_in, read_of
+from tests.core.importers.asking import Asked, read_of
 
 import aibi
 from aibi.core.api.config import ServerConfig
@@ -54,10 +54,7 @@ class Server:
     app: FastAPI
     client: TestClient
     others: list[TestClient] = field(default_factory=list[TestClient])
-    asked: dict[str, str] = field(default_factory=dict[str, str])
-    """The ``read`` of each source that a re-import has asked about, by the dataset and where the
-    source is: an answer that names none is of that, so a test that has changed the file there since
-    fails (``post``)."""
+    asked: Asked = field(default_factory=Asked)
 
     def headers(self, operator: str = ADA, **extra: str) -> dict[str, str]:
         return {
@@ -86,19 +83,14 @@ class Server:
             # An answer is of the latest release and of the source as it is, unless the test says of
             # which (D488).
             latest = self.store.latest(unquote(path.split("/")[-2]))
-            body = said = {**({"expected": latest.manifest} if latest else {}), **said}
+            if "expected" not in said and latest:
+                body = said = {**said, "expected": self.asked.release(at, latest.manifest)}
             if "read" not in said:
                 ask = partial(self.client.post, path, json=body, headers=headers, **given)
-                read = read_of(ask)
-                if read and at in self.asked:
-                    changed = "the source is another than was asked about: say which this is of"
-                    assert read["read"] == self.asked[at], changed
-                body = {**said, **read}
+                body = {**said, **self.asked.source(at, read_of(ask))}
         sent = self.client.post(path, json={} if body is None else body, headers=headers, **given)
-        if path.endswith("/reimport"):
-            self.asked.pop(at, None)
-            if read := read_in(sent):
-                self.asked[at] = read
+        if path.endswith("/reimport") and sent.status_code == 409:
+            self.asked.refused(at, sent.json()["refusals"])
         return sent
 
     def import_(self, dataset: str, source: Path, **given: JsonValue) -> dict[str, Any]:

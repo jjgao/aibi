@@ -13,7 +13,6 @@ Mutants: what the request gives up not tried, or tried twice; an id's ``all`` ta
 is set on it; what was given up and was not enough left in the list or the command, or not said."""
 
 import itertools
-import json
 import shlex
 import sqlite3
 from argparse import Namespace
@@ -390,7 +389,7 @@ def test_the_printed_commands_lead_to_the_least_that_is_enough(
     assert max(steps) > 1
 
 
-def test_a_relationship_that_the_gate_drops_is_given_up_by_the_command(
+def test_the_cli_says_that_a_relationship_which_the_gate_dropped_was_given_up(
     server: Server, run_cli: Cli
 ) -> None:
     """The importer proposes it again, and it doesn't hold, so the answer has it as dropped."""
@@ -405,10 +404,9 @@ def test_a_relationship_that_the_gate_drops_is_given_up_by_the_command(
     [line] = [each for each in refused_.err.splitlines() if each.startswith("    aibi")]
     words_ = shlex.split(line)
     at = words_.index("reimport") + 1
-    done = run_cli("--json", "reimport", flag, *words_[at:])
+    done = run_cli("reimport", flag, *words_[at:])
     assert done.code == 0, done.err
-    happened = {each["descriptor"]: each["happened"] for each in json.loads(done.out)["changes"]}
-    assert happened[LINK] == "dropped"
+    assert f"given up, as asked: what was set, on {LINK}\n" in done.out
 
 
 class Units(FileImporter):
@@ -453,7 +451,9 @@ def test_of_two_settings_on_one_column_each_is_tried_alone(make_server: Any) -> 
     assert codes(tried["identifier"])[0] == OTHERS
     assert others(refusals) == [on[0], (beside, "/fields/identifier")]
     assert others(refusals, TRIED) == [on[1]]
-    assert "What was given up already was not enough, and is named last" in words(refusals[0])
+    assert "What was given up already was not enough, and alternatives names it" in words(
+        refusals[0]
+    )
     assert codes(tried["datatype"]) == []
     assert descriptors(server)["t.code"].fields.identifier is True
     assert "sec1" not in served(server)

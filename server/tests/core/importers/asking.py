@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from typing import Any
 from unittest import mock
+from weakref import WeakKeyDictionary
 
 from aibi.core.importers import run
 from aibi.core.importers.errors import ImportRefused
@@ -157,6 +158,8 @@ def keeping(refusals: Sequence[Refused]) -> dict[str, Any]:
     return {"keeps": keeps, "read": reading(refusals)} if keeps else {}
 
 
+ASKS = ("CURATION_MOVED", "PROTECTION_LOST")
+"""The codes of the refusals that ask."""
 OTHER = f"sha256:{'0' * 64}"
 """The digest of no source."""
 
@@ -164,18 +167,9 @@ OTHER = f"sha256:{'0' * 64}"
 def reading(refusals: Sequence[Refused], name: str = "read") -> str:
     """The ``read`` of the source that ``refusals`` ask about, or the ``expected`` of the release,
     which each that asks names (D488)."""
-    asked = ("CURATION_MOVED", "PROTECTION_LOST")
-    [read] = {tuple(answers(each)[name]) for each in refusals if each["code"] in asked}
+    [read] = {tuple(answers(each)[name]) for each in refusals if each["code"] in ASKS}
     [digest] = read
     return digest
-
-
-def read_in(sent: Any) -> str | None:
-    """The ``read`` in an answer of the server's that asks, if it does."""
-    if sent.status_code != 409:
-        return None
-    found = [answers(each).get("read") for each in sent.json().get("refusals", ())]
-    return next((each[0] for each in found if each), None)
 
 
 def read_of(ask: Callable[[], object]) -> dict[str, str]:
@@ -194,21 +188,51 @@ def read_of(ask: Callable[[], object]) -> dict[str, str]:
     return {"read": found[0]} if found else {}
 
 
+class Asked:
+    """What each re-import was asked last, by where its source is (``at``): the ``expected`` and the
+    ``read`` that the refusal named. An answer that leaves one out is of the release and the source
+    as they are, which a test that has changed either since has to say (D488)."""
+
+    def __init__(self) -> None:
+        self.named: dict[str, tuple[str, str]] = {}
+
+    def refused(self, at: str, refusals: Sequence[Refused]) -> None:
+        if any(each["code"] in ASKS for each in refusals):
+            self.named[at] = (reading(refusals, "expected"), reading(refusals))
+
+    def release(self, at: str, now: str) -> str:
+        assert self.named.get(at, (now,))[0] == now, "a release came since it asked: give expected"
+        return now
+
+    def source(self, at: str, now: dict[str, str]) -> dict[str, str]:
+        same = not now or self.named.get(at, ("", now["read"]))[1] == now["read"]
+        assert same, "the source is another than it was when it asked: give read"
+        return now
+
+
+ASKED: WeakKeyDictionary[Store, Asked] = WeakKeyDictionary()
+"""Of each store that is re-imported into by ``reimport_dataset`` itself."""
+
+
 def answering(send: Callable[..., Published]) -> Callable[..., Published]:
     """``reimport_dataset``, whose answers are of the latest release and of the source as it is, if
-    no ``expected`` or no ``read`` is given. A test that changes either between the question and the
-    answer has to say which it answers."""
+    no ``expected`` or no ``read`` is given (``Asked``)."""
 
-    def sent(*args: Any, **given: Any) -> Published:
-        gives = given.get("gives_up")
+    def sent(store: Store, source: object, options: Any, *args: Any, **given: Any) -> Published:
+        gives, at = given.get("gives_up"), f"{options.dataset} {source}"
+        asked = ASKED.setdefault(store, Asked())
         if given.get("same") or given.get("keeps") or gives not in (None, GivesUp()):
-            store, _, options, *_ = args
             latest = store.latest(options.dataset)
             if given.get("expected") is None and latest is not None:
-                given["expected"] = latest.manifest
+                given["expected"] = asked.release(at, latest.manifest)
             if given.get("read") is None:
-                given |= read_of(partial(send, *args, **given))
-        return send(*args, **given)
+                ask = partial(send, store, source, options, *args, **given)
+                given |= asked.source(at, read_of(ask))
+        try:
+            return send(store, source, options, *args, **given)
+        except ImportRefused as error:
+            asked.refused(at, [each.model_dump(mode="json") for each in error.refusals])
+            raise
 
     return sent
 

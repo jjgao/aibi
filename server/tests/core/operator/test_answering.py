@@ -369,6 +369,10 @@ def test_a_word_that_is_not_shown_as_it_is_gives_no_command(where: str, value: s
     args = _args({**given, **hostile, "gives_up_settings": ["t.c"]}, args.source)
     lines = cli._answering(args, [SAME, LEFT])  # pyright: ignore[reportPrivateUsage]
     assert lines[1] == said, "it has the other option already"
+    # And where it has all of them, and the release too, there is nothing to change of it.
+    had = {"keeps": ["t.e/fields/a"], "read": READ, "expected": RELEASE}
+    lines = cli._answering(_args({**had, **hostile}, args.source), [_others("t.d"), REFUSED])  # pyright: ignore[reportPrivateUsage]
+    assert lines[1] == "    the same command"
     # What the command would have no more: another source's keep, and what an id's fields replace.
     had = {"keeps": ["t.e", "o"], "read": RELEASE, "gives_up_settings": ["t.d"]}
     lines = cli._answering(_args({**had, **hostile}, args.source), [MOVED, FIELDS])  # pyright: ignore[reportPrivateUsage]

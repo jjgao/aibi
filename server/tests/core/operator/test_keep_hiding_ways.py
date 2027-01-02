@@ -599,6 +599,7 @@ def test_the_cli_s_command_answers_for_a_relationship(
     kept = [each for each in command(again.err) if each != "--keeps=rel:t.who"]
     done = run_cli(*kept[: (at := kept.index("reimport") + 1)], flag, *kept[at:])
     assert done.code == 0, done.err
+    assert "given up, as asked: what was set, on rel:t.who\n" in done.out
     assert "1 kept as set, though the importer reads the new data otherwise: t.code/" in done.out
     assert "rel:t.who" not in descriptors(server)
 
