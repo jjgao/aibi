@@ -88,6 +88,11 @@
  * release's: never `pack`, a path or a connection. An upload changes nothing that a read shows, so it is no turn of the
  * clock; an import is.
  *
+ * **A re-import (D475)** is the same two requests, of an `Importing` that `reimporting` makes from what the file would
+ * replace (`replaces`): that node alone names the dataset, the release that is replaced (`expected`) and the dataset's name,
+ * and, where the file is to keep the one table's, the file's name too. The server publishes nothing over another release. The
+ * body has these and the upload's source, and no answer to anything that a re-import asks: this page gives none.
+ *
  * **The ones that send an id or a digest back, by provenance (D425, D465, D467).** `open`, `takeOver`,
  * `rejectProposal`, `preview`, `acceptProposal`, `change`, `queueAt`, `changes`, `publish` and `discard` each take one decoded node,
  * the one the id lives in (a dataset's state, its `session`, a queue's `proposals[]` element, a dataset state's
@@ -127,7 +132,7 @@ import { type Carried, CSRF_FORM, type Credentials, send, type Sent, TOKEN_FORM,
 import type { components } from "./generated/openapi";
 import * as routes from "./generated/routes";
 import type { JsonOut } from "./json";
-import { askedAt, descriptorAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, nodesAt, pointerAt, sameId, uploadAt } from "./provenance";
+import { askedAt, descriptorAt, DIGEST_FORM, digestAt, extensionOf, idAt, latestOf, nameAt, nodesAt, pointerAt, sameId, uploadAt } from "./provenance";
 import type { OperationId, Route } from "./route";
 import { idOfAddress, kindOf, type Whole, wholeName } from "./text";
 import { type Hold, holdOf, type Published, publishedOf, type Released, releasedOf, UNKNOWN, type Verdict, verdictOf, type Written } from "./verdict";
@@ -207,6 +212,22 @@ export interface Importing {
   readonly original: string;
   readonly name: string | null;
 }
+
+/** What a re-import is of (D475): an import's, and `replaces`, the client's own node of what it would replace, which
+ * names the dataset, the release it is to replace and the dataset's name. `reimporting` alone makes one that is offered. */
+export interface Reimporting extends Importing {
+  readonly name: string;
+  readonly replaces: JsonOut;
+}
+
+/** Why the client makes no re-import of a file (D475), beside what it refuses of any import: `node`, no node of this era of
+ * what one would replace; `behind`; `importers`, an entry of the release names another importer than the core's own, and
+ * `no-importer`, none names any; `not-whole`, the server left some of its tables out; `no-name`, no one name keeps the
+ * dataset's label and name; `table`, there is no one table whose name the file could keep. */
+export type NotReimportable = NotImportable | "node" | "behind" | "importers" | "no-importer" | "not-whole" | "no-name" | "table";
+
+/** The importer of an uploaded file, as the entries of a release name it: the one a re-import from this page is by. */
+const OWN_IMPORTER = "aibi.files";
 
 /** What is known of an upload: a write's outcome, and once it is done the root node of its answer, which
  * `importUploaded` takes; `changed`: the server has as many bytes, and the browser no longer reads the file it was
@@ -656,11 +677,17 @@ export interface Curator {
   /** What the client would refuse of an import before it sends anything, `null` for nothing (D473): `upload` asks the
    * same. */
   readonly refuses: (importing: Importing) => NotImportable | null;
+  /** Read what a re-import of a dataset would replace (D472): its latest published release, as of one moment. */
+  readonly replaces: (dataset: string) => Promise<Outcome>;
+  /** The re-import of a file over the release that `replaces`, an answer of this era, shows (D475), or why there is none:
+   * of its dataset, under the one name that keeps that dataset's label and name, with the file's name for the server, which
+   * is shown and sent as it is given here: `original`, or for `null` the release's one table's and the file's ending. */
+  readonly reimporting: (replaces: JsonOut, file: File, original: string | null) => Reimporting | NotReimportable;
   /** Send a file to a dataset's upload area, the first half of an import (D473), once for one `Importing` in an
    * era: `uploaded` is what `importUploaded` takes. */
-  readonly upload: (importing: Importing) => Promise<UploadOutcome>;
-  /** Import what was uploaded, publishing a release of the dataset (D473): `uploaded` is the `uploaded` of an
-   * `upload` of this era, once. Its request leaves in the step that calls this, or not at all. */
+  readonly upload: (importing: Importing | Reimporting) => Promise<UploadOutcome>;
+  /** Import what was uploaded, publishing a release of the dataset (D473), or the one after the release that what it was
+   * uploaded for would replace (D475): `uploaded` is the `uploaded` of an `upload` of this era, once. Its request leaves in the step that calls this, or not at all. */
   readonly importUploaded: (uploaded: JsonOut) => Promise<ImportOutcome>;
   /** Read the queue as of a release: an element of a dataset state's `labels` this client read. */
   readonly queueAt: (label: JsonOut) => Promise<Outcome>;
@@ -681,7 +708,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
   // The nodes a write was sent with in this era: each once.
   let spent = new WeakSet();
   // The names each upload of this era was sent with, by its answer's node.
-  let uploads = new WeakMap<object, Pick<Importing, "original" | "name">>();
+  let uploads = new WeakMap<object, Pick<Importing, "original" | "name"> & { readonly replaces: JsonOut }>();
   // The edit each answer of this era to what one would change is of, by the answer's node.
   let previewed = new WeakMap<object, Edit>();
   // The preview that is out in this era, by a mark of its own.
@@ -979,6 +1006,17 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     return asked !== null && ((ended.get(asked.dataset) ?? 0) > asked.turn || [...outs].some((one) => one.dataset === asked.dataset));
   }
 
+  /** What a re-import is sent with, from what it would replace (D475): the release's manifest and the dataset's name; or why
+   * it is not sent. */
+  function replacing(replaces: JsonOut) {
+    const release = digestAt(replaces, "ReimportRequest.expected", era);
+    if (typeof release === "string") {
+      return release;
+    }
+    const named = nameAt(replaces, "ReimportRequest.name", era);
+    return isBehind(replaces) ? "behind" : typeof named === "string" ? "no-name" : { dataset: release.dataset, expected: release.digest, name: named.name };
+  }
+
   /** What a write that ends the session held is sent with, from a listing of its draft's changes: the dataset and the
    * node it is of, the body, and what its verdict makes of the hold; or why nothing is sent. */
   function ending(listing: JsonOut) {
@@ -1197,6 +1235,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
     },
     datasets: () => read(() => routes.datasets()),
     dataset: (dataset) => read(() => routes.dataset_state({ dataset })),
+    replaces: (dataset) => read(() => routes.replaces({ dataset }), { dataset }),
     queue: (dataset) => read(() => routes.queue({ dataset }, {})),
     async open(state) {
       const release = latestOf(state);
@@ -1433,7 +1472,37 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       return write(route, dataset, written({ operation: edit.op, dataset, node }, settle), { ...body, edits: [edit] });
     },
     refuses: (importing) => refusedOf(importing, held?.token ?? null),
+    reimporting(replaces, file, original) {
+      const sent = replacing(replaces);
+      if (typeof sent === "string") {
+        return sent === "behind" || sent === "no-name" ? sent : "node";
+      }
+      const importers = member(replaces, "importers");
+      if (!Array.isArray(importers) || importers.length !== 1 || importers[0] !== OWN_IMPORTER) {
+        return Array.isArray(importers) && importers.length === 0 ? "no-importer" : "importers";
+      }
+      if (member(replaces, "tables_truncated") !== undefined) {
+        return "not-whole";
+      }
+      const [table, ...others] = nodesAt(replaces, "tables[]");
+      const kept = table === undefined || others.length > 0 ? "member" : nameAt(table, "ReimportRequest.original_name", era);
+      const given = original ?? (typeof kept === "string" ? null : `${kept.name}.${extensionOf(file.name) ?? ""}`);
+      if (given === null) {
+        return "table";
+      }
+      const made = { dataset: sent.dataset, file, original: given, name: sent.name, replaces };
+      return refusedOf(made, held?.token ?? null) ?? Object.freeze(made);
+    },
     async upload(importing) {
+      // A member that is there makes it a re-import, whatever it holds: none is sent as an import for want of its node.
+      const { replaces = null }: Importing & Partial<Pick<Reimporting, "replaces">> = importing;
+      const sent = Object.hasOwn(importing, "replaces") ? replacing(replaces) : null;
+      if (typeof sent === "string") {
+        return { kind: "unsent", why: sent === "no-name" ? "member" : sent };
+      }
+      if (sent !== null && (sent.dataset !== importing.dataset || sent.name !== importing.name)) {
+        return { kind: "unsent", why: "origin" };
+      }
       const refused = refusedOf(importing, held?.token ?? null);
       if (refused !== null) {
         return { kind: "unsent", why: refused };
@@ -1468,7 +1537,7 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       const commit = (verdict: Verdict, body: JsonOut): void => {
         const given = verdict.kind === "done" ? uploadAt(body, era) : "node";
         if (typeof given !== "string") {
-          uploads.set(given.node, { original, name });
+          uploads.set(given.node, { original, name, replaces });
           kept.node = given.node;
         }
       };
@@ -1495,8 +1564,13 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       if (spent.has(node)) {
         return { kind: "unsent", why: "spent" };
       }
+      const expected = names.replaces === null ? null : digestAt(names.replaces, "ReimportRequest.expected", era);
+      if (typeof expected === "string") {
+        return { kind: "unsent", why: expected };
+      }
       const route = routed(() => routes.import_dataset({ dataset }));
-      if (route === null) {
+      const over = routed(() => routes.reimport({ dataset }));
+      if (route === null || over === null) {
         return { kind: "unsent", why: "dataset" };
       }
       spent.add(node);
@@ -1504,11 +1578,10 @@ export function createCurator(clocks: Clocks = PAGE_CLOCKS, timers: Timers = PAG
       const commit = (verdict: Verdict, body: JsonOut): void => {
         kept.published = verdict.kind === "done" ? publishedOf(body) : null;
       };
-      const outcome = await write(route, dataset, written({ operation: "import_dataset", dataset, node }, commit), {
-        source: { upload },
-        original_name: names.original,
-        ...(names.name === null ? {} : { name: names.name }),
-      });
+      const body = { source: { upload }, original_name: names.original, ...(names.name === null ? {} : { name: names.name }) };
+      const outcome = await (expected === null
+        ? write(route, dataset, written({ operation: "import_dataset", dataset, node }, commit), body)
+        : write(over, dataset, written({ operation: "reimport", dataset, node }, commit), { ...body, expected: expected.digest }));
       if (outcome.kind !== "done") {
         return outcome;
       }

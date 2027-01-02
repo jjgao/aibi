@@ -24,6 +24,9 @@ import { render } from "./render";
 
 const ACTIVITY = "after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.";
 
+const LOST = "If the dataset is there and every release of it was withdrawn, this import may have published one of them: do not import the file again, under any id, before you know why.";
+const BEFORE = "An earlier import of this file may have published one of them: before you import it again, under any id, find out why it was withdrawn.";
+
 /** What a person must be told, from D473 and its plan and never from the tables held: each sentence with its reason. */
 const MUST = {
   confirm: {
@@ -55,13 +58,13 @@ const MUST = {
   uploaded: {
     out: ["The file is on the server.", "Its import has not been sent yet, and nothing is imported."],
     slow: ["The file is on the server.", "Its import has not been sent yet, and nothing is imported."],
-    unknown: ["Nothing was imported: the file is on the server, and its import was not sent.", "To try again, choose the file again."],
+    unknown: ["Nothing was imported: the file reached the server and can still be there, and its import was not sent.", "To try again, choose the file again."],
   },
   // It is told once it has ended, and never while it is out.
   changed: {
     unknown: [
       "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent.",
-      "What reached the server stays there, and it can be a mixture of the file before and after the change.",
+      "What reached the server can stay there, and it can be a mixture of the file before and after the change.",
       "To try again, choose the file again.",
     ],
   },
@@ -78,16 +81,20 @@ const MUST = {
       `It locks ${ACTIVITY}`,
     ],
     done: ["The file was imported, and its release is published: readers see it now.", "Read the dataset again to see it."],
-    refused: ["The server refused this import, so nothing was imported.", "A file that reached the server stays there.", "To try again, choose the file again."],
+    refused: ["The server refused this import, so nothing was imported.", "A file that reached the server can stay there.", "To try again, choose the file again."],
     gone: [
       "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours.",
       "Read the dataset before you go on.",
       // The way that there is: an operator who meant a new release has it nowhere on these screens (D474).
-      "This page imports no new release of a dataset; the command line does (aibi reimport).",
+      "This page imports no new release of a dataset; the command line does.",
+      // Under the names that are there: a file is often called otherwise on a disk.
+      "There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names.",
+      "To send a file over that release and no other: aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>.",
+      "The file name is its table's name with the ending of the file.",
     ],
     "not-made": [
       "Nothing was imported: the server refused this page's request before it did anything.",
-      "A file that reached the server stays there.",
+      "A file that reached the server can stay there.",
       "To try again, choose the file again.",
     ],
     unknown: [
@@ -95,20 +102,24 @@ const MUST = {
       // A 500 that still publishes, and a lost answer.
       "It may still be running, and its release can appear later: that none is there yet does not say that it failed.",
       // A second id for the same file would be a second dataset.
-      "Read the datasets again, and do not import the file under another id until this is settled.",
+      "Read the datasets before you import again, and do not import the file under another id until this is settled.",
       "A new release there may also be another operator's.",
+      // And one withdrawn since would be there for readers once more.
+      LOST,
     ],
   },
   // D472's: the id is taken by a dataset that readers see nothing of, so the list is what to read, and there is one more way.
   withdrawn: [
     "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn.",
-    "A file that reached the server stays there.",
+    "A file that reached the server can stay there.",
     "Read the list of datasets again before you go on.",
-    "To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).",
+    BEFORE,
+    "To import the file, give another id, or import it under this one from the command line, with the names it was to have here: aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>.",
   ],
   lockedWithdrawn: [
     "The server refused an import sent before this page locked, so nothing was imported: there is a dataset with that id, and every release of it was withdrawn.",
-    "To import the file, give another id, or import it under that one from the command line (aibi import --after-withdrawal).",
+    BEFORE,
+    "To import the file, give another id, or import it under that one from the command line, with the names it was to have here: aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>.",
   ],
   // An answer that settles nothing, shown with what the server says in it.
   unsettled: ["The server answered, and its answer does not say what became of the request:"],
@@ -116,20 +127,22 @@ const MUST = {
   locked: {
     interrupted: [
       "An import was out when the page locked.",
-      "It may still be running, and its release may appear later.",
-      "Read the datasets before importing again; a new release there may also be another operator's.",
-      "That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
+      "It may still be running, and its release can appear later: that none is there yet does not say that it failed.",
+      "Read the datasets before you import again, and do not import the file under another id until this is settled.",
+      "A new release there may also be another operator's.",
+      LOST,
     ],
     unknown: [
       "Nothing is known of an import sent before this page locked.",
-      "It may still be running, and its release may appear later.",
-      "Read the datasets before importing again; a new release there may also be another operator's.",
-      "That none is there yet does not say that it failed: do not import the file under another id until this is settled.",
+      "It may still be running, and its release can appear later: that none is there yet does not say that it failed.",
+      "Read the datasets before you import again, and do not import the file under another id until this is settled.",
+      "A new release there may also be another operator's.",
+      LOST,
     ],
     done: ["An import sent before this page locked was made: its release is published, and readers see it."],
-    refused: ["The server refused an import sent before this page locked, so nothing was imported.", "A file that reached the server stays there."],
+    refused: ["The server refused an import sent before this page locked, so nothing was imported.", "A file that reached the server can stay there."],
     gone: ["The server refused an import sent before this page locked, so nothing was imported: a release of the dataset was published already."],
-    "not-made": ["Nothing was imported: this page's request was refused before the server did anything.", "A file that reached the server stays there."],
+    "not-made": ["Nothing was imported: this page's request was refused before the server did anything.", "A file that reached the server can stay there."],
     unsent: ["An import was not sent: this page locked first.", "Nothing was imported."],
   },
   lockedEarly: {
@@ -139,11 +152,11 @@ const MUST = {
       "The file may be on the server.",
       "To import it, choose it again after unlocking.",
     ],
-    uploaded: ["The file of an import was sent before this page locked, and its import was not.", "Nothing was imported.", "The file is on the server.", "To import it, choose it again after unlocking."],
+    uploaded: ["The file of an import was sent before this page locked, and its import was not.", "Nothing was imported.", "The file reached the server and can still be there.", "To import it, choose it again after unlocking."],
     changed: [
       "The file of an import sent before this page locked changed while it was being sent, or could not be read any more, so its import was not sent.",
       "Nothing was imported.",
-      "What reached the server stays there.",
+      "What reached the server can stay there.",
       "To import the file, choose it again after unlocking.",
     ],
   },

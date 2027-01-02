@@ -11,8 +11,9 @@
  */
 import type { ReactElement } from "react";
 
-import { Num, type ServerNumber, type ServerText } from "../api";
+import { Num, type ServerNumber, type ServerText, type Whole as Held } from "../api";
 import { Lined } from "../layout/Block";
+import { Whole as WholeValue } from "../layout/Whole";
 
 /** The commands of each way, in order: fixed. Each is given the dataset's id, which stands in it where the command
  * takes nothing else that this page cannot say (`Way`). */
@@ -82,6 +83,81 @@ export function Latest({ dataset, descriptor }: { readonly dataset: ServerText; 
       </span>
       .
     </p>
+  );
+}
+
+/** The commands that send a file, each whole, with places (D475, D491): a file is often called otherwise on a disk, and its name
+ * names its table. Every sentence that names one draws it from here, and `test_import_names.py` runs each as it stands. Fixed. */
+export const CLI_FILE = {
+  import: "aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>",
+  reimport: "aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>",
+} as const;
+
+/** How a new release of a dataset that is there is imported at the command line. Fixed. */
+export const NEW_RELEASE = `There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names. To send a file over that release and no other: ${CLI_FILE.reimport}. The file name is its table's name with the ending of the file.` as const;
+
+/** How a dataset whose every release was withdrawn is imported again there. Fixed. */
+export const AFTER_WITHDRAWAL = `from the command line, with the names it was to have here: ${CLI_FILE.import}.` as const;
+
+/** How a re-import that asks is answered (D475): the command with places for what this page sent, and the values of these
+ * beside it, as data. The page makes no command line of them: a name can hold what a shell reads. Fixed. */
+export const REIMPORT = {
+  right: "If the file is right, answer there. If not, correct it and choose it again.",
+  again: "The command line does not go on from here. It asks the same again where the file and both names are the same, and it publishes at once if the server has nothing to ask.",
+  values: "What stands in each place. A value with a space or another sign that the shell reads is to be quoted there; this page quotes none. Where a line says that characters are shown as escapes, give each character itself and not its escape.",
+  original: "<file name>:",
+  name: "<dataset's name>:",
+  manifest: "<manifest>:",
+  dataset: "<dataset>:",
+  file: "<file>: the same file, where it is on this computer. Its name there can be another; its ending cannot.",
+} as const;
+
+/** What of a value its line does not tell (D483): fixed. */
+export const UNTOLD = {
+  edges: "It begins or ends with a space, a tab or a line break, which is part of it.",
+  blank: "It is nothing but spaces, tabs or line breaks, which are part of it.",
+  spelled: "It has, as plain characters, what this page writes for a character that may not be drawn (such as \\u200b). These are plain characters, to be given as they are.",
+} as const;
+
+/** A name as `writes.ts` keeps it: shown whole, and what that form does not tell of it. */
+interface Sent {
+  readonly shown: Held;
+  readonly untold: readonly (keyof typeof UNTOLD)[];
+}
+
+/** What stands in one place of the command, whole and with every character of it told. */
+function Given({ place, sent: { shown, untold } }: { readonly place: "original" | "name"; readonly sent: Sent }): ReactElement {
+  return (
+    <div>
+      {REIMPORT[place]} <WholeValue value={shown} box="text" />
+      {untold.map((word) => (
+        <p key={word} className="note">
+          {UNTOLD[word]}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** What to do at the command line where a re-import asks. */
+export function ToAnswer({ dataset, original, name, manifest }: Readonly<Record<"dataset" | "manifest", ServerText> & Record<"original" | "name", Sent>>): ReactElement {
+  return (
+    <div className="way">
+      <p>
+        {REIMPORT.right} {REIMPORT.again}
+      </p>
+      <p className="command">{CLI_FILE.reimport}</p>
+      <p>{REIMPORT.values}</p>
+      <Given place="original" sent={original} />
+      <Given place="name" sent={name} />
+      <p>
+        {REIMPORT.manifest} <Lined value={manifest} whole />
+      </p>
+      <p>
+        {REIMPORT.dataset} <Lined value={dataset} whole />
+      </p>
+      <p>{REIMPORT.file}</p>
+    </div>
   );
 }
 

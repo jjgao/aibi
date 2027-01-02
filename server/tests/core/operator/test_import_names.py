@@ -14,6 +14,7 @@ it, or taken with no stem or another ending; either name changed on its way into
 command printed that the blanking of standard error changes."""
 
 import json
+import re
 import shlex
 from collections.abc import Callable
 from pathlib import Path
@@ -143,6 +144,74 @@ def test_a_file_under_another_name_here_is_asked_what_the_page_was_asked(
         assert held["fields"]["identifier"] is True
         assert (held["fields"]["datatype"] == "category") or type_ in gives
     assert route(study, "replaces")["name_held"]["value"] == "Study"
+
+
+PAGE = Path(__file__).parents[4] / "web/tests/fixtures/notice-commands.json"
+
+
+def as_named(command: str, **given: str) -> list[str]:
+    """The one command of a file's that the page names (``CLI_FILE`` in ``Ways.tsx``, held to its
+    sentences by ``fate-below.test.tsx``), as it stands, with a value in each of its places."""
+    places = {"file name": "original", "dataset's name": "name"}
+    lines: dict[str, Any] = json.loads(PAGE.read_text("utf-8"))
+    [line] = [one for one in lines if one.startswith(f"aibi {command} ")]
+    # A place is of one word with what stands before it.
+    words = re.findall(r"(?:<[^>]+>|\S)+", line)
+    return [
+        re.sub("<([^>]+)>", lambda at: given[places.get(at[1], at[1])], word) for word in words[1:]
+    ]
+
+
+def test_the_command_that_the_page_names_replaces_the_release_that_was_shown(
+    study: Server, run_cli: Cli, tmp_path: Path
+) -> None:
+    """Where a dataset is there already, the page's import says: ``aibi replaces`` shows its latest
+    release, and a file is sent over that one and no other, under its names. So a file that is named
+    otherwise here is the next release of the same tables, with all that was set on them; and where
+    another release came in between, which nobody here saw, nothing is published."""
+    shown = run_cli(*as_named("replaces", dataset="d"))
+    assert shown.code == 0, shown.err
+    [manifest] = re.findall(r"^A re-import of d replaces @\d+ \((\S+)\)$", shown.out, re.M)
+    [name] = re.findall(r"keeps both as they are: --name=(\S+)", shown.out)
+    [table] = re.findall(r"found again as (\S+)", shown.out)
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST + b"d,1014,6\n")
+    names = {"original": f"{table}{file.suffix}", "name": name}
+    line = as_named("reimport", **names, manifest=manifest, dataset="d", file=str(file))
+    was = holds(study)
+    done = run_cli(*line)
+    assert done.code == 0, done.err
+    now = holds(study)
+    assert now.keys() == was.keys()
+    assert all(now[each]["fields"]["identifier"] is True for each in HIDDEN)
+    replaced = route(study, "replaces")
+    assert replaced["name_held"]["value"] == "Study"
+
+    file.write_bytes(FIRST + b"e,1015,7\n")
+    late = run_cli(*line)
+    assert (late.code, "CONFLICT" in late.err) == (1, True)
+    assert route(study, "replaces") == replaced
+
+
+def test_the_command_that_the_page_names_after_a_withdrawal_imports_what_was_refused(
+    server: Server, run_cli: Cli, tmp_path: Path
+) -> None:
+    """Every release was withdrawn, and the page's import is refused: the command does what that
+    import was to do, under both its names, whatever the file is called here."""
+    names = {"original_name": "patients.csv", "name": "Study"}
+    first = sent(server, FIRST, **names)
+    assert server.post("/operator/datasets/d/import", first).status_code == 200
+    was = holds(server)
+    assert server.post("/operator/datasets/d/withdraw", {"release": 1}).status_code == 200
+    refused = server.post("/operator/datasets/d/import", sent(server, FIRST, **names))
+    assert [each["code"] for each in refused.json()["refusals"]] == ["PROTECTION_LOST"]
+    file = tmp_path / ON_DISK
+    file.write_bytes(FIRST)
+    both = {"original": "patients.csv", "name": "Study"}
+    done = run_cli(*as_named("import", **both, dataset="d", file=str(file)))
+    assert done.code == 0, done.err
+    assert holds(server) == was
+    assert route(server, "replaces")["name_held"]["value"] == "Study"
 
 
 def test_without_the_names_it_is_another_table_and_another_dataset_s_name(

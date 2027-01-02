@@ -4,7 +4,8 @@ back from (a dataset's state, its queue, its queue as of a release), the page of
 whose ``next`` M5.5-act takes back (D463), what accepting the second proposal would change of that
 draft (D466), which an accept is sent from, the parts of the list of what that draft holds and one
 descriptor of it (D471, D480), what a confirmation of its definition would change (D471), which that
-confirmation is sent from (D481), and their look-alikes (the datasets list, the public
+confirmation is sent from (D481), what a re-import would replace, whose release and names it sends
+back (D475), and their look-alikes (the datasets list, the public
 ``curation_queue`` tool, a refusal): the web package's tests decode each one and
 hold that every node of every answer is sent back only from its feed (``classes.json``'s
 ``from``). The state is made here, on a server whose clock ticks from a fixed start, so that the
@@ -86,6 +87,7 @@ def _answers(server: Server, sites: Path) -> list[dict[str, Any]]:
                 "edits": [{"op": "confirm", "descriptor": "sites", "pointers": ["/definition"]}],
             },
         ),
+        ("replaces", "GET", "/operator/datasets/d/replaces", None),
     ]
     # The public tools are served beside the operator router on a server with tool calls: the
     # same store, an application with them.
@@ -150,6 +152,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
         ("session_descriptors", 200),
         ("session_descriptor", 200),
         ("edits_preview", 200),
+        ("replaces", 200),
     ]
     state = json.loads(answers[0]["body"])
     assert state["session"]["base"] != state["session"]["draft"]
@@ -185,3 +188,7 @@ def test_the_answers_hold_what_the_client_s_tests_need() -> None:
     assert [(found["descriptor"], found["pointer"]) for found in edit["changes"]] == [
         ("sites", "/definition")
     ]
+    replaced = json.loads(answers[12]["body"])
+    assert replaced["release"] == state["labels"][1]["manifest"]
+    assert [table["id"] for table in replaced["tables"]] == ["sites", "visits"]
+    assert all(table["name"] and table["label"] for table in replaced["tables"])

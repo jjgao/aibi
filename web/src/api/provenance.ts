@@ -81,11 +81,12 @@ const previewed = <Read extends string>(read: Read) => Object.freeze([Object.fre
 /** The digests' feeds, by position (`digests.json`'s `from`), frozen as `FEEDS` is: the draft a session was
  * shown at; of a listing of its changes, the draft and the state it was listed at; of what an accept would
  * change, its draft, the session's state, what the proposal proposes and what names the change (D467), and the like of
- * what an edit would (D481); of a descriptor of a draft, the draft; and the manifest of a release. */
+ * what an edit would (D481); of a descriptor of a draft, the draft; the manifest of a release; and of the one that a re-import would replace (D475). */
 export const TEXT_FEEDS = Object.freeze({
   "Accept.content": Object.freeze({ operation: "accept_preview", path: "", read: "content" }),
   "EditsPreviewRequest.draft": Object.freeze({ operation: "session_descriptor", path: "", read: "draft" }),
   "OpenRequest.release": Object.freeze({ operation: "dataset_state", path: "labels[]", read: "manifest" }),
+  "ReimportRequest.expected": Object.freeze({ operation: "replaces", path: "", read: "release" }),
   "SessionChange.edits_content": previewed("edits_content"),
   "SessionChange.expected": previewed("draft"),
   "SessionChange.state": previewed("state"),
@@ -111,6 +112,14 @@ export const UPLOAD_FEEDS = Object.freeze({
 /** An upload's name (D234): the SHA-256 of its bytes and the extension it was sent with, which is the format it is
  * read as. */
 export const UPLOAD_FORM = Object.freeze(/^[0-9a-f]{64}\.(?:csv|tsv|txt|xlsx|xlsm|ods|parquet|zip)$/u);
+
+/** The feeds of the two names that a re-import sends so that what it replaces is found again (D475), from what it would
+ * replace: the dataset's, and a table's, which its file is given with an ending after it (`curator.ts`'s `reimporting`).
+ * Each is the server's own `name`, `null` where none would do, and never a label, which an operator can have written. */
+export const NAME_FEEDS = Object.freeze({
+  "ReimportRequest.name": Object.freeze({ operation: "replaces", path: "", read: "name" }),
+  "ReimportRequest.original_name": Object.freeze({ operation: "replaces", path: "tables[]", read: "name" }),
+} as const satisfies Readonly<Record<string, Feed>>);
 
 /** The feeds of a descriptor's id (D480, D481): which of a draft's is asked for, from the element that names it, in the list
  * of what the draft holds, in a queue or among the draft's changes, or among those that name another
@@ -193,13 +202,13 @@ export function nodesAt(root: JsonOut, path: string): JsonRecord[] {
   return current.filter(isRecord);
 }
 
-/** The paths an operation's answer is stamped at, each once: its feeds', of the five tables, and its root; of the
+/** The paths an operation's answer is stamped at, each once: its feeds', of the six tables, and its root; of the
  * list of datasets each element, which feeds nothing and is asked whether it is behind a write; none for any other operation that feeds nothing. */
 export function pathsOf(operation: OperationId): readonly string[] {
   if (operation === "datasets") {
     return ["datasets[]"];
   }
-  const feeds: readonly Feed[] = [FEEDS, TEXT_FEEDS, UPLOAD_FEEDS, DESCRIPTOR_FEEDS, POINTER_FEEDS].flatMap((table) => Object.values<Feeds>(table).flat());
+  const feeds: readonly Feed[] = [FEEDS, TEXT_FEEDS, UPLOAD_FEEDS, NAME_FEEDS, DESCRIPTOR_FEEDS, POINTER_FEEDS].flatMap((table) => Object.values<Feeds>(table).flat());
   const paths = feeds.filter((feed) => feed.operation === operation).map((feed) => feed.path);
   return paths.length === 0 ? [] : [...new Set(["", ...paths])];
 }
@@ -325,6 +334,16 @@ export function uploadAt(node: JsonOut, era: object): { readonly dataset: string
   }
   const { dataset, found } = fed;
   return typeof found === "string" && UPLOAD_FORM.test(found) ? { dataset, upload: found, node: fed.node } : "member";
+}
+
+/** A name that a re-import sends, from what it would replace, in an era (D475), refused as `idAt` refuses: `member` where
+ * the server gives none that would do. */
+export function nameAt(node: JsonOut, position: keyof typeof NAME_FEEDS, era: object): { readonly dataset: string; readonly name: string } | Refusal {
+  const fed = fedBy(node, NAME_FEEDS[position], era);
+  if (typeof fed === "string") {
+    return fed;
+  }
+  return typeof fed.found === "string" ? { dataset: fed.dataset, name: fed.found } : "member";
 }
 
 /** A descriptor's id, from the node that named it, in an era (D480), refused as `idAt` refuses. */

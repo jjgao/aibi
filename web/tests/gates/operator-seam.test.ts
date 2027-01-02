@@ -5,7 +5,7 @@
  *
  * (a) **`src/api/reads.ts` is held exactly.** Its run-time exports are a reviewed list, each function
  *     by its exact signature, as it is written (the boxed types it names are held by the conformance of
- *     (c)); it names the client only as the callee of a call of one of the eleven reads or of `refusesText`, so no export, however it is
+ *     (c)); it names the client only as the callee of a call of one of its reads or of `refusesText`, so no export, however it is
  *     written, hands the client on or calls a method that writes. The allowed members are a list of
  *     what reads, so a method added to the client is refused here until someone adds it. At run time
  *     each exported read is called and sends a `GET`, and nothing else (`tests/unit/reads.test.ts`).
@@ -43,6 +43,7 @@ const EXPORTS: Readonly<Record<string, string>> = {
   readDatasets: '(): Promise<ReadOutcome<ReadAnswer<"datasets">>>',
   readDataset: '(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"dataset_state">>>',
   readQueue: '(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"queue">>>',
+  readReplaces: '(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"replaces">>>',
   readQueueAt: '(label: ReleaseLabel): Promise<ReadOutcome<ReadAnswer<"queue">>>',
   readChanges: '(session: OpenSession): Promise<ReadOutcome<ReadAnswer<"session_changes">>>',
   readDescriptors: '(session: OpenSession, before: HeldList | null): Promise<ReadOutcome<ReadAnswer<"session_descriptors">>>',
@@ -62,8 +63,8 @@ const EXPORTS: Readonly<Record<string, string>> = {
   wordOf: "<K extends OperatorVocabulary>(text: ServerText, vocabulary: K): WordOf<K> | null",
 };
 
-/** The client's reads: twelve (D462, D465, D467, D480, D481, D483, D486, D489). */
-const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt"];
+/** The client's reads: thirteen (D462, D465, D467, D475, D480, D481, D483, D486, D489). */
+const READING = ["changes", "dataset", "datasets", "descriptor", "descriptors", "preview", "previewEdit", "previewKey", "previewText", "previewWhole", "queue", "queueAt", "replaces"];
 
 /** The client's members the seam may call: the reads, and why a typed text is not sent (D483). */
 const ASKING = [...READING, "refusesText"].sort();
@@ -163,7 +164,7 @@ describe("(a) reads.ts gives reads alone (D462)", () => {
     expect(exportsOf(real, READS)).toEqual(EXPORTS);
   });
 
-  it("names the client only to call one of its eleven reads and `refusesText`, each once", () => {
+  it("names the client only to call one of its thirteen reads and `refusesText`, each once", () => {
     const { wrong, calls } = uses(real, READS, ASKING);
     expect(wrong).toEqual([]);
     expect(calls.sort()).toEqual(ASKING);
@@ -246,6 +247,7 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
   prepareEdit: '(preview: EditPreview): Prepared | NotOffered<AskedEdit["op"]>',
   keepsTyped: "(now: boolean): void",
   prepareImport: '({ dataset, file, original, name }: Importing): Prepared | NotOffered<"import_dataset">',
+  prepareReimport: '(replaces: Replaces, file: File, original: string | null): Prepared | NotOffered<"reimport">',
   prepareOpen: '(state: State): Prepared | NotOffered<"open">',
   preparePublish: '(listing: Listing): Prepared | NotOffered<"publish">',
   prepareReject: '(queue: Queue, proposal: Proposal): Prepared | NotOffered<"reject">',
@@ -258,7 +260,7 @@ const WRITE_EXPORTS: Readonly<Record<string, string>> = {
 const SCREENED = ["acceptProposal", "change", "discard", "importUploaded", "open", "publish", "rejectProposal", "takeOver", "upload"];
 
 /** The client's members the write seam may call (D464, D465). */
-const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "subscribe", "view"].sort();
+const WRITING = [...SCREENED, "behind", "held", "recordedAs", "refuses", "reimporting", "subscribe", "view"].sort();
 
 /** The client's methods that write and that no screen reaches yet, by the part that gives each one its
  * screen (D464): until then none is called from `src/` but by the harness. */
@@ -267,8 +269,8 @@ const WAITING: Readonly<Record<string, string>> = {
 };
 
 /** The client's members that neither read from nor write to a release: the shell's, the harness's; the
- * name a write is recorded as; why a chosen file can not be imported (D473), and why a typed text is not sent (D483); and what the client knows of an answer (D465). */
-const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "refusesText", "subscribe", "unlock", "view"];
+ * name a write is recorded as; why a chosen file can not be imported (D473), what its re-import would be (D475), and why a typed text is not sent (D483); and what the client knows of an answer (D465). */
+const OTHERS = ["behind", "forget", "held", "install", "recordedAs", "refuses", "refusesText", "reimporting", "subscribe", "unlock", "view"];
 
 describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D465, D467, D473, D479, D481)", () => {
   const WRITES = "src/api/writes.ts";
@@ -328,6 +330,7 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
     ["an accept that takes the proposal for the preview", "export function prepareAccept(preview: Preview)", "export function prepareAccept(preview: Preview | Proposal)"],
     ["an edit of a field alone, with no preview", "export function prepareEdit(preview: EditPreview)", "export function prepareEdit(preview: EditPreview | ShownField)"],
     ["an import of a file alone, whatever it is given beside", "export function prepareImport({ dataset, file, original, name }: Importing)", "export function prepareImport({ dataset, file, original, name }: Importing, _pack?: string)"],
+    ["a re-import of a dataset alone, with nothing of what it replaces", "export function prepareReimport(replaces: Replaces,", "export function prepareReimport(replaces: Replaces[\"dataset\"],"],
     ["a sending that takes anything", "export async function sendPrepared(given: Prepared)", "export async function sendPrepared(given: Prepared, _again?: boolean)"],
   ])("pins a signature: %s", (_case, from, to) => {
     expect(WRITES_TEXT).toContain(from);
@@ -345,8 +348,8 @@ describe("(d) writes.ts gives eight writes, and no other is reachable (D464, D46
       ["LeftOut", "Released", "Skipped", "WORDS"],
       ["Edit", "EditRefused", "Edited", "NO_EDIT", "REFUSED", "WORDS"],
       ["ACTIONS", "CONFIRM_WHOLE", "LABELS", "SAID", "Sure", "TITLES", "UNSENT", "WORDS"],
-      ["AGAIN", "BEHIND", "Behind", "EARLY", "Fates", "Keeps", "OWN", "TITLES", "TOLD", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useSending", "useUnlisted"],
-      ["DROPPED", "EARLY", "LockedFates", "TOLD", "WITHDRAWN", "WORDS"],
+      ["AGAIN", "ASKS", "BEHIND", "Behind", "EARLY", "Fates", "Keeps", "OWN", "TITLES", "TOLD", "UNCHANGED", "WITHDRAWN", "WORDS", "useBehind", "useHeld", "useSending", "useUnlisted"],
+      ["ASKS", "COMPARE", "DROPPED", "EARLY", "LockedFates", "ONE_OF_THEM", "SETTLE", "TOLD", "UNCHANGED", "WITHDRAWN", "WORDS"],
     ]);
   });
 });
@@ -371,13 +374,14 @@ describe("(c) the operator's table (D462)", () => {
       ["datasets", "/operator/datasets"],
       ["dataset_state", "/operator/datasets/{dataset}"],
       ["queue", "/operator/datasets/{dataset}/queue"],
+      ["replaces", "/operator/datasets/{dataset}/replaces"],
       ["session_changes", "/operator/datasets/{dataset}/session/changes"],
       ["accept_preview", "/operator/datasets/{dataset}/session/proposals/{proposal}"],
       ["session_descriptors", "/operator/datasets/{dataset}/session/descriptors"],
       ["session_descriptor", "/operator/datasets/{dataset}/session/descriptors/{descriptor}"],
       ["edits_preview", "/operator/datasets/{dataset}/session/preview"],
     ]);
-    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown", edits_preview: "EditsPreview" });
+    expect(table.OPERATOR_READS).toEqual({ datasets: "Datasets", dataset_state: "DatasetState", queue: "CurationQueue", replaces: "Replaces", session_changes: "DraftChanges", accept_preview: "AcceptPreview", session_descriptors: "DraftDescriptors", session_descriptor: "DraftDescriptorShown", edits_preview: "EditsPreview" });
     const named = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"ref","n":"([^"]+)"/gu)].map(([, name]) => name);
     // The writes (D464, D465, D467, D473, D479): each a POST, with the one status whose body says it was done. An opening
     // and a take-over are not among them: their answer holds the handle, so no walk boxes it (`verdict.ts`).
@@ -386,10 +390,11 @@ describe("(c) the operator's table (D462)", () => {
       ["discard", "/operator/datasets/{dataset}/session/discard"],
       ["import_dataset", "/operator/datasets/{dataset}/import"],
       ["publish", "/operator/datasets/{dataset}/session/publish"],
+      ["reimport", "/operator/datasets/{dataset}/reimport"],
       ["reject", "/operator/datasets/{dataset}/proposals/{proposal}/reject"],
       ["upload", "/operator/datasets/{dataset}/uploads"],
     ]);
-    expect(table.OPERATOR_WRITES).toEqual({ change: { status: 200, component: "DraftChanged" }, reject: { status: 200, component: "Rejected" }, discard: { status: 200, component: "SessionEnded" }, publish: { status: 200, component: "SessionPublishedOut" }, import_dataset: { status: 200, component: "ImportPublished" }, upload: { status: 200, component: "Uploaded" } });
+    expect(table.OPERATOR_WRITES).toEqual({ change: { status: 200, component: "DraftChanged" }, reject: { status: 200, component: "Rejected" }, discard: { status: 200, component: "SessionEnded" }, publish: { status: 200, component: "SessionPublishedOut" }, import_dataset: { status: 200, component: "ImportPublished" }, reimport: { status: 200, component: "ImportPublished" }, upload: { status: 200, component: "Uploaded" } });
     expect(Object.keys(table.OPERATOR_SHAPES).filter((name) => /handle/iu.test(JSON.stringify(table.OPERATOR_SHAPES[name as keyof typeof table.OPERATOR_SHAPES])))).toEqual([]);
     expect(new Set([...named, ...Object.values(table.OPERATOR_READS), ...Object.values(table.OPERATOR_WRITES).map((write) => write.component)])).toEqual(new Set(Object.keys(table.OPERATOR_SHAPES)));
   });
@@ -402,7 +407,7 @@ describe("(c) the operator's table (D462)", () => {
     // Every enum of the table, wherever it stands, and every const, is a vocabulary of the same words, and there is no other.
     const enums = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"enum","v":(\[[^\]]*\])/gu)].map(([, words]) => words);
     const consts = [...JSON.stringify(table.OPERATOR_SHAPES).matchAll(/"t":"const","v":("[^"]*")/gu)].map(([, word]) => `[${String(word)}]`);
-    expect([enums.length, consts.length]).toEqual([13, 1]);
+    expect([enums.length, consts.length]).toEqual([15, 1]);
     expect(Object.values(table.OPERATOR_VOCABULARIES).map((words) => JSON.stringify(words)).sort()).toEqual([...enums, ...consts].sort());
   });
 
@@ -416,7 +421,7 @@ describe("(c) the operator's table (D462)", () => {
       });
     };
     expect(real.codes(BOXED)).toEqual([]);
-    expect(COMPONENTS).toHaveLength(43);
+    expect(COMPONENTS).toHaveLength(46);
     expect(against(table.OPERATOR_SHAPES)).toEqual([]);
     expect(COMPONENTS.flatMap((name, index) => giving(boxed(real, index), name))).toEqual([]);
     // The control: a member of the table that the types do not have.
@@ -429,7 +434,7 @@ describe("(c) the operator's table (D462)", () => {
     const shared = ["NotEstimableReason", "OutputJson"];
     expect(COMPONENTS.filter((name) => Object.hasOwn(SHAPES, name)).sort()).toEqual(shared);
     const own = COMPONENTS.filter((name) => !shared.includes(name));
-    expect(own).toHaveLength(41);
+    expect(own).toHaveLength(44);
     const text = readFileSync(path.join(WEB, "src/api/generated/shapes.ts"), "utf8");
     expect(own.filter((name) => text.includes(`"${name}"`))).toEqual([]);
     expect(Object.keys(OPERATIONS)).not.toEqual(expect.arrayContaining(["datasets"]));

@@ -32,7 +32,11 @@
       "path": "labels[]",
       "read": "manifest"
     },
-    "ReimportRequest.expected": null,
+    "ReimportRequest.expected": {
+      "operation": "replaces",
+      "path": "",
+      "read": "release"
+    },
     "ReimportRequest.read": null,
     "SessionChange.edits_content": [
       {
@@ -94,8 +98,7 @@
     "query:state": null
   },
   "until": {
-    "ReimportRequest.expected": "a screen re-imports (M5.5-import): the manifest of the release shown as the latest (D470)",
-    "ReimportRequest.read": "a screen re-imports (M5.5-import): the digest of the source that a refusal names, never one of a response (D482)",
+    "ReimportRequest.read": "a screen answers what a re-import asks (an issue of its own, D475): the digest of the source that a refusal names, never one of a response (D482)",
     "WithdrawRequest.release": "a screen withdraws a release (M5.5): its manifest (D423)",
     "query:state": "never: the page asks for the first page of a draft's changes alone (D465)"
   }

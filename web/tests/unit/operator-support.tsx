@@ -14,7 +14,7 @@ import { decode } from "../../src/api/decode";
 import { OPERATOR_READS, OPERATOR_SHAPES } from "../../src/api/generated/operator-shapes";
 import { operator } from "../../src/api/operator";
 import { type ReadAnswer, type ReadOperation, readQueue } from "../../src/api/reads";
-import { idOf } from "../../src/api/text";
+import { idOf, untoldOf, type Whole, wholeText } from "../../src/api/text";
 import { walkWith } from "../../src/api/typed";
 import { fates, type Prepared, prepareReject } from "../../src/api/writes";
 import { Operator } from "../../src/operator/Operator";
@@ -60,6 +60,16 @@ export const DESCRIPTOR = fixture(`/operator/datasets/d/session/descriptors/site
 export const EDIT = fixture("/operator/datasets/d/session/preview", "POST");
 /** The session the state shows open, for a test that brings the page to hold it (`holds.ts`). */
 export const OPEN = (JSON.parse(STATE) as { session: { session: number; base: string; draft: string } }).session;
+
+/** A name that a re-import sends, as its fate keeps it (D475). */
+export function sentName(name: string): { readonly shown: Whole; readonly untold: ReturnType<typeof untoldOf> } {
+  const text = boxText(name);
+  const shown = wholeText(text);
+  if (shown === null) {
+    throw new Error("a name that is not shown whole");
+  }
+  return { shown, untold: untoldOf(text) };
+}
 
 /** A read's answer, boxed as the seam boxes it (its links apart). */
 export function boxed<O extends ReadOperation>(operation: O, json: string): ReadAnswer<O> {

@@ -1788,6 +1788,7 @@ def test_each_request_digest_is_fed_by_a_digest_of_an_operator_read(
         "Accept.content",
         "EditsPreviewRequest.draft",
         "OpenRequest.release",
+        "ReimportRequest.expected",
         "SessionChange.edits_content",
         "SessionChange.expected",
         "SessionChange.state",

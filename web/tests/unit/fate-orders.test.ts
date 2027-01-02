@@ -3,8 +3,8 @@
  * was made, has not arrived or is running, and where the person looks, no session is open, or the one the write was sent
  * for, or another operator's; and the release that held it stands, or was withdrawn since. The same for a write that was
  * made before the page locked, whose hold went with the lock. A rejection is of no session: its orders are of what became
- * of the proposal. An import alone is not here: nothing that a person can look up tells whose a new release is, which its
- * notice says (`import-words.test.tsx`).
+ * of the proposal. A re-import's are its own (D475): of what became of it, of the releases that came after the one it was to
+ * replace, and of those withdrawn since; and an import's are the same from a dataset that is not there yet (D473).
  *
  * Each notice is written out here as its sentences, each with when a person takes it to speak of what they see (`when`) and
  * what it has them believe or do; the sentences are the notice, word for word and in its order. What is true comes from the
@@ -23,7 +23,9 @@
  * sent is not in the latest release, the withdrawal of the one that held it among them; a proposal that is gone from the
  * queue told as rejected alone; the server's
  * old words of a refused opening; a take-over told of without its condition; a command that takes a session over or ends one
- * named outside the ways, or a way that does so without `aibi status` before it.
+ * named outside the ways, or a way that does so without `aibi status` before it; a re-import that was published and withdrawn
+ * since left out where the latest release is the one it was to replace, or the file sent again with no word of that; the same of
+ * an import; a clause of either of which nothing here says when it is so.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -429,11 +431,9 @@ describe("what to do about a write of which nothing is known", () => {
     expect(LOCKED.reject.unknown).toBe(`Nothing is known of a rejection sent before this page locked: ${MADE_LATE} After unlocking, read the queue again. ${then(FIXED)}`);
   });
 
-  it("every write is here, but an import", () => {
-    expect(Object.keys(TOLD).sort()).toEqual([...OPERATIONS, "reject", "import_dataset"].sort());
+  it("every write is here; the orders of an import and of a re-import are their own, below", () => {
+    expect(Object.keys(TOLD).sort()).toEqual([...OPERATIONS, "reject", "import_dataset", "reimport"].sort());
     expect(Object.keys(LOCKED).sort()).toEqual(Object.keys(TOLD).sort());
-    // Why: the only thing to look up is a new release, and it can be another operator's.
-    expect(TOLD.import_dataset.unknown).toContain("A new release there may also be another operator's.");
   });
 
   it("a publish's releases come before its session, before a lock and after one", () => {
@@ -441,6 +441,220 @@ describe("what to do about a write of which nothing is known", () => {
       expect(text.indexOf("look at its releases first")).toBeGreaterThan(0);
       expect(text.indexOf("look at its releases first")).toBeLessThan(text.indexOf("take that one over"));
     }
+  });
+});
+
+/** A release that was there, with those after it: who made it, and whether it was withdrawn. */
+interface Listed {
+  readonly by: "an earlier one" | "the one to be replaced" | "this one" | "another's";
+  readonly withdrawn: boolean;
+}
+
+/** An order of events of an import or a re-import: what became of it, and the releases that the dataset's list then shows. */
+interface Order {
+  readonly event: "not arrived" | "running" | "refused" | "published";
+  readonly list: readonly Listed[];
+}
+
+const latestOf = ({ list }: Order): Listed | undefined => list.findLast(({ withdrawn }) => !withdrawn);
+
+const LATEST = ["no dataset", "the same", "later", "earlier", "none"] as const;
+
+/** What the latest release is to the one that was to be replaced: all that the notice has a person compare. Of an import, whether
+ * the dataset is there, and has a release that stands. */
+function latestIs(order: Order): (typeof LATEST)[number] {
+  if (order.list.length === 0) {
+    return "no dataset";
+  }
+  const by = latestOf(order)?.by;
+  return by === undefined ? "none" : by === "an earlier one" ? "earlier" : by === "the one to be replaced" ? "the same" : "later";
+}
+
+/** What can come next: the server makes a release over the latest one alone, or of a dataset that is not there, one thing at a
+ * time. */
+function next(order: Order): readonly Order[] {
+  const { event, list } = order;
+  if (event === "running") {
+    return [{ event: "refused", list }, { event: "published", list: [...list, { by: "this one", withdrawn: false }] }];
+  }
+  return [
+    ...(event === "not arrived" ? [{ event: ["the same", "no dataset"].includes(latestIs(order)) ? "running" : "refused", list } as const] : []),
+    { event, list: [...list, { by: "another's", withdrawn: false }] },
+    ...list.flatMap((one, at) => (one.withdrawn ? [] : [{ event, list: list.with(at, { ...one, withdrawn: true }) }])),
+  ];
+}
+
+/** Every order of up to five events that begins with one of these lists of releases. */
+function orders(...lists: readonly (readonly Listed[])[]): readonly Order[] {
+  let last: readonly Order[] = lists.map((list) => ({ event: "not arrived", list }));
+  const found = [...last];
+  for (let events = 0; events < 5; events += 1) {
+    last = last.flatMap(next);
+    found.push(...last);
+  }
+  return found;
+}
+
+/** What a clause says: the orders in which it is so, and of which events it then tells what became of the write. */
+interface Clause {
+  readonly so: (order: Order) => boolean;
+  readonly tells: readonly Order["event"][];
+}
+
+/** A text on what may have become of a write, sentence by sentence, with the latest releases that each speaks of; its clauses; the
+ * words that join them; the events that it has to tell; and its word before the file is sent again. */
+interface Account {
+  readonly orders: readonly Order[];
+  readonly sentences: readonly (readonly [text: string, when: readonly (typeof LATEST)[number][]])[];
+  readonly clauses: Readonly<Record<string, Clause>>;
+  readonly joins: RegExp;
+  readonly told: readonly Order["event"][];
+  readonly before: string;
+  /** Where it can be sent again once a release of it was withdrawn. */
+  readonly resent: (typeof LATEST)[number];
+}
+
+const EVERY = ["not arrived", "running", "refused", "published"] as const satisfies readonly Order["event"][];
+const event = (...events: readonly Order["event"][]): Clause => ({ so: (order) => events.includes(order.event), tells: events });
+const own = ({ list }: Order): boolean => list.some(({ by, withdrawn }) => by === "this one" && withdrawn);
+const withdrawnSince: Clause = { so: own, tells: ["published"] };
+/** What is so besides, and tells nothing of what became of the write. */
+const besides = (so: Clause["so"]): Clause => ({ so, tells: [] });
+const byAnother: Clause = { so: (order) => latestOf(order)?.by === "another's", tells: ["not arrived", "refused"] };
+
+const FIRST: Listed = { by: "the one to be replaced", withdrawn: false };
+const AGAIN: Account = {
+  // Of a dataset with one release, and of one with two.
+  orders: orders([FIRST], [{ by: "an earlier one", withdrawn: false }, FIRST]),
+  sentences: [
+    ["If it is the same, this may still be running, or have been refused, or never have arrived; or it was published and has been withdrawn since, which the dataset's list of releases shows.", ["the same"]],
+    ["Look there before you send the file again: what was withdrawn would be published again.", ["the same"]],
+    ["The server refuses it while one runs, and where nothing would change.", ["the same"]],
+    ["If it is a later one, this one may have been published, or another operator's.", ["later"]],
+    ["If it is an earlier one, or there is none, that release was withdrawn since, and this one may have been published before that and withdrawn too.", ["earlier", "none"]],
+  ],
+  clauses: {
+    "may still be running": event("running"),
+    "have been refused": event("refused"),
+    "never have arrived": event("not arrived"),
+    "it was published and has been withdrawn since": withdrawnSince,
+    "which the dataset's list of releases shows": besides(own),
+    "Look there before you send the file again": besides(own),
+    "what was withdrawn would be published again": besides(own),
+    "The server refuses it while one runs": besides(({ event: now }) => now === "running"),
+    "where nothing would change": besides(({ event: now }) => now === "refused"),
+    "this one may have been published before that and withdrawn too": withdrawnSince,
+    "this one may have been published, ": event("published"),
+    "another operator's": byAnother,
+    "that release was withdrawn since": { so: ({ list }) => list.some(({ by, withdrawn }) => by === FIRST.by && withdrawn), tells: ["not arrived", "refused"] },
+  },
+  joins: /^(?:if|it|is|the|same|this|or|a|later|one|an|earlier|there|none|and)$/iu,
+  told: EVERY,
+  before: "before you send the file again: what was withdrawn would be published again",
+  resent: "the same",
+};
+const IMPORTS: Account = {
+  orders: orders([]),
+  sentences: [
+    ["It may still be running, and its release can appear later: that none is there yet does not say that it failed.", ["no dataset"]],
+    ["Read the datasets before you import again, and do not import the file under another id until this is settled.", ["no dataset"]],
+    ["A new release there may also be another operator's.", ["later"]],
+    ["If the dataset is there and every release of it was withdrawn, this import may have published one of them: do not import the file again, under any id, before you know why.", ["none"]],
+  ],
+  clauses: {
+    "It may still be running": event("running"),
+    "its release can appear later": event("not arrived", "running"),
+    "that none is there yet does not say that it failed": besides(({ event: now }) => now === "running"),
+    "Read the datasets before you import again": besides(() => true),
+    "do not import the file under another id until this is settled": besides(({ event: now }) => now === "running" || now === "not arrived"),
+    "A new release there": event("published"),
+    "another operator's": byAnother,
+    "If the dataset is there and every release of it was withdrawn": besides(({ list }) => list.length > 0 && list.every(({ withdrawn }) => withdrawn)),
+    "this import may have published one of them": withdrawnSince,
+    "do not import the file again, under any id, before you know why": besides(own),
+  },
+  joins: /^(?:and|may|also|be)$/iu,
+  // That it may have been refused, or not have arrived, is what "nothing is known" says before it.
+  told: ["running", "published"],
+  before: "do not import the file again, under any id, before you know why",
+  resent: "none",
+};
+
+/** What is wrong with an account: a clause of which nothing here says when it is so, an order of which it does not tell what became
+ * of the write, something it says that is so in none of the orders it speaks of, and a file that it lets be sent again, where a
+ * release of it was withdrawn, with no word of that. */
+function wrongly({ orders: all, sentences: texts, clauses, joins, told, before, resent }: Account): readonly string[] {
+  const strange = texts.flatMap(([text]) => {
+    const left = Object.keys(clauses).reduce((rest, words) => rest.replace(words, " "), text);
+    return left.split(/[\s,;:.]+/u).some((word) => word !== "" && !joins.test(word)) ? [`not known when it is so: ${text}`] : [];
+  });
+  return [
+    ...strange,
+    ...LATEST.flatMap((latest) => {
+      const text = texts.filter(([, when]) => when.includes(latest)).map(([one]) => one).join(" ");
+      const said = Object.entries(clauses).filter(([words]) => text.includes(words));
+      const here = all.filter((order) => latestIs(order) === latest);
+      const unsaid = here.filter((order) => told.includes(order.event) && !said.some(([, { so, tells }]) => so(order) && tells.includes(order.event)));
+      // Of an import, under another id; of a re-import, over the release that is the latest once more.
+      const again = here.some(own) && latest === resent;
+      return [
+        ...new Set(unsaid.map((order) => `${latest}: ${order.event}, and not told`)),
+        ...said.filter(([, { so }]) => !here.some(so)).map(([words]) => `${latest}: "${words}" is never so`),
+        ...(again && !text.includes(before) ? [`${latest}: sent again with no word of the withdrawal`] : []),
+      ];
+    }),
+  ];
+}
+
+describe("what may have become of an import or a re-import of which nothing is known (D473, D475)", () => {
+  it("the orders: each event with each latest release, but for those the server never gives", () => {
+    const found = (all: readonly Order[]): readonly string[] => [...new Set(all.map((order) => `${order.event}, ${latestIs(order)}`))].sort();
+    const but = (latest: readonly string[], ...never: readonly string[]): readonly string[] =>
+      EVERY.flatMap((one) => latest.map((is) => `${one}, ${is}`)).filter((one) => !never.includes(one)).sort();
+    expect(found(AGAIN.orders)).toEqual(but(["the same", "later", "earlier", "none"], "running, earlier", "running, later", "running, none"));
+    expect(found(IMPORTS.orders)).toEqual(but(["no dataset", "later", "none"], "published, no dataset", "running, later", "running, none"));
+  });
+
+  it("in every order a person is told what it may have come to, and nothing that it cannot have, before a lock and after one", () => {
+    expect([wrongly(AGAIN), wrongly(IMPORTS)]).toEqual([[], []]);
+    const whole = ({ sentences: texts }: Account): string => texts.map(([text]) => text).join(" ");
+    const [comparison, settle] = [whole(AGAIN), whole(IMPORTS)];
+    const AFTER = "Read the dataset after unlocking, and compare its latest release with the one that was latest when you sent this.";
+    expect([TOLD.reimport.unknown, LOCKED.reimport.interrupted, LOCKED.reimport.unknown]).toEqual([
+      `Nothing is known of this re-import. Read the dataset again, and compare its latest release with the one that was to be replaced, named below. ${comparison}`,
+      `A re-import was out when the page locked, and nothing is known of it. ${AFTER} ${comparison}`,
+      `Nothing is known of a re-import sent before this page locked. ${AFTER} ${comparison}`,
+    ]);
+    expect([TOLD.import_dataset.unknown, LOCKED.import_dataset.interrupted, LOCKED.import_dataset.unknown]).toEqual([
+      `Nothing is known of this import. ${settle}`,
+      `An import was out when the page locked. ${settle}`,
+      `Nothing is known of an import sent before this page locked. ${settle}`,
+    ]);
+  });
+
+  it("a clause of which nothing says when it is so is found, whatever it says", () => {
+    const by = (from: string, to: string): readonly string[] => wrongly({ ...AGAIN, sentences: AGAIN.sentences.map(([text, when]) => [text.replace(from, to), when]) });
+    const refuses = "The server refuses it then, and publishes nothing.";
+    expect(by("The server refuses it while one runs, and where nothing would change.", refuses)).toEqual([`not known when it is so: ${refuses}`]);
+    expect(by("published again.", "published again. It can be sent.")).toHaveLength(1);
+    expect(by("or another operator's.", "or another operator's. This one was not refused.")).toHaveLength(1);
+  });
+
+  it("each thing that it may have come to is found missing, if it is left out, and so is the word before it is sent again", () => {
+    const put = (account: Account, words: string, by = ""): Account => ({ ...account, sentences: account.sentences.map(([text, when]) => [text.replace(words, by), when]) });
+    const without = (words: string): Account => put(AGAIN, words);
+    expect(wrongly(without("; or it was published and has been withdrawn since"))).toEqual(["the same: published, and not told"]);
+    expect(wrongly(without("or never have arrived"))).toEqual(["the same: not arrived, and not told"]);
+    expect(wrongly(without(", or have been refused"))).toEqual(["the same: refused, and not told"]);
+    expect(wrongly(without("this may still be running"))).toEqual(["the same: running, and not told"]);
+    expect(wrongly(without("this one may have been published, "))).toEqual(["later: published, and not told"]);
+    expect(wrongly(without("or another operator's"))).toEqual(["later: not arrived, and not told", "later: refused, and not told"]);
+    expect(wrongly(without("and this one may have been published before that and withdrawn too"))).toEqual(["earlier: published, and not told", "none: published, and not told"]);
+    expect(wrongly({ ...AGAIN, sentences: AGAIN.sentences.filter((_one, at) => at !== 1) })).toEqual(["the same: sent again with no word of the withdrawal"]);
+    expect(wrongly(put(IMPORTS, "It may still be running, and its release can appear later: "))).toEqual(["no dataset: running, and not told"]);
+    expect(wrongly(put(IMPORTS, "this import may have published one of them: "))).toEqual(["none: published, and not told"]);
+    expect(wrongly(put(IMPORTS, "do not import the file again, under any id, before you know why"))).toEqual(["none: sent again with no word of the withdrawal"]);
+    expect(wrongly(put(IMPORTS, "A new release there may also be", "A release there is"))).not.toEqual([]);
   });
 });
 
@@ -572,6 +786,7 @@ const KNOWN: Readonly<Record<string, readonly [where: string, why: string]>> = {
   "This page does not hold this session, so it cannot discard it.": ["Session.tsx", "says why it is not offered"],
   "Whoever holds the session now can no longer change, publish or discard it.": ["Sure.tsx", "what a take-over does to them, before its button"],
   "Send the file, import it and publish it": ["Sure.tsx", "the button of an import"],
+  "Send the file and publish it as the next release": ["Sure.tsx", "the button of a re-import"],
   "The take-over is being sent.": ["Fate.tsx, Sure.tsx", STATES],
   "No answer has come in 45 seconds, and nothing is known of this take-over yet.": ["Fate.tsx", STATES],
   "Forgetting the token ends the wait: nothing is known of the take-over then, and the dataset has to be read again after unlocking.": ["Fate.tsx", STATES],

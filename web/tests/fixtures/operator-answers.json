@@ -83,6 +83,13 @@
       "path": "/operator/datasets/d/session/preview",
       "status": 200,
       "body": "{\"dataset\":\"d\",\"session\":2,\"draft\":\"sha256:1dbdccad8da3111f91e6b907f02d9d2154023b56ae5dc25d0c013638543b15b0\",\"state\":\"sha256:de581027561c0bf16fb868157582807dc0f452e5f289e07b40e24c7d39bdeb8a\",\"edits\":[{\"op\":\"confirm\",\"descriptor\":\"sites\",\"pointers\":[\"/definition\"]}],\"edits_content\":\"sha256:ed6e8d717f4af923e5c45f5bc240b2e48a94ae3e8b653aee715fbfab9c832b4c\",\"changes\":[{\"descriptor\":\"sites\",\"pointer\":\"/definition\",\"kind\":\"table\",\"happened\":\"curation\",\"before\":{\"value\":\"Locations\",\"entry\":{\"status\":\"asserted\",\"by\":\"operator:Ada Lovelace\",\"at\":\"2026-01-01T00:00:17.000000Z\",\"evidence\":\"Proposal 3\"}},\"after\":{\"value\":\"Locations\",\"entry\":{\"status\":\"asserted\",\"by\":\"operator:Ada Lovelace\",\"at\":\"2026-01-01T00:00:20.000000Z\"}}}],\"rebuilds\":[],\"statistics\":[],\"report_may_change\":false,\"other_may_change\":false,\"disclosure\":{\"min_cell_count\":{\"before\":null,\"after\":null},\"allow_row_ids\":{\"before\":true,\"after\":true},\"withheld\":{\"on\":[],\"off\":[]},\"identifiers\":{\"on\":[],\"off\":[]},\"memberships\":{\"on\":[],\"off\":[]},\"read_out\":{\"on\":[],\"off\":[]},\"counting\":[]},\"no_longer_accepted\":[],\"accepted_again\":[]}"
+    },
+    {
+      "operation": "replaces",
+      "method": "GET",
+      "path": "/operator/datasets/d/replaces",
+      "status": 200,
+      "body": "{\"dataset\":\"d\",\"label\":2,\"release\":\"sha256:b8b60759ed815ce87588a8ac9017b94fe7940d5ade0164f3058f03a2c09ba31a\",\"label_held\":{\"value\":\"sites\",\"status\":\"imported\"},\"name_held\":{\"value\":\"sites\",\"status\":\"imported\"},\"name\":\"sites\",\"min_cell_count\":null,\"allow_row_ids\":true,\"importers\":[\"aibi.files\"],\"curated\":0,\"tables\":[{\"id\":\"sites\",\"label\":\"S\",\"kind\":\"file\",\"original_name\":\"sites.csv\",\"name\":\"sites\",\"withheld\":false,\"curated\":1},{\"id\":\"visits\",\"label\":\"visits\",\"kind\":\"file\",\"original_name\":\"visits.csv\",\"name\":\"visits\",\"withheld\":false,\"curated\":0}]}"
     }
   ]
 }

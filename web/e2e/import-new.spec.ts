@@ -228,7 +228,7 @@ test("a dataset made since the list was read: the server refuses the import, the
   await field(page, "file").setInputFiles({ name: "trees.csv", mimeType: "text/csv", buffer: Buffer.from("tree_id\noak\n") });
   await field(page, "dataset").fill(dataset);
   await button(page, "Show what will be sent…").click();
-  await expect(form(page).getByRole("alert")).toHaveText("Not offered: the list has a dataset with this id already. A new release of it is imported from the command line (aibi reimport). For a new dataset, give another id.");
+  await expect(form(page).getByRole("alert")).toHaveText("Not offered: the list has a dataset with this id already. For a new dataset, give another id. A new release of this one is imported from the command line. There, aibi replaces <dataset> shows its latest release: the manifest, the dataset's name and its tables' names. To send a file over that release and no other: aibi reimport --upload --original-name=<file name> --name=<dataset's name> --expected=<manifest> -- <dataset> <file>. The file name is its table's name with the ending of the file.");
   expect(await open(request, origin, "describe_dataset", { dataset })).toContain("theirs");
   watcher.clean();
 });
@@ -255,7 +255,7 @@ test("a dataset whose every release was withdrawn since the list was read: the s
   expect(refusals.map(({ code, path }) => [code, path])).toEqual([["PROTECTION_LOST", "/after_withdrawal"]]);
   await button(page, SEND).click();
   await expect(fate(page)).toContainText("there is a dataset with this id, and every release of it was withdrawn.");
-  await expect(fate(page)).toContainText("give another id, or import it under this one from the command line (aibi import --after-withdrawal).");
+  await expect(fate(page)).toContainText("give another id, or import it under this one from the command line, with the names it was to have here: aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>.");
   await expect(fate(page)).toContainText(refusals[0]?.message[0]?.text?.trim() ?? "no words");
   await expect(fate(page)).not.toContainText(DONE);
   const state = (await (await api(request, "GET", other, { headers: headers() })).json()) as { labels: { status: string }[] };
@@ -270,7 +270,7 @@ test("a dataset whose every release was withdrawn since the list was read: the s
   await field(page, "file").setInputFiles({ name: "trees.csv", mimeType: "text/csv", buffer: Buffer.from("tree_id\noak\n") });
   await field(page, "dataset").fill(dataset);
   await button(page, "Show what will be sent…").click();
-  await expect(form(page).getByRole("alert")).toContainText("every release of it was withdrawn. Give another id, or import it again from the command line (aibi import --after-withdrawal).");
+  await expect(form(page).getByRole("alert")).toContainText("every release of it was withdrawn. An earlier import of this file may have published one of them: before you import it again, under any id, find out why it was withdrawn. Give another id, or import it under this one from the command line, with the names it was to have here: aibi import --after-withdrawal --upload --original-name=<file name> --name=<dataset's name> -- <dataset> <file>.");
   watcher.clean();
 });
 

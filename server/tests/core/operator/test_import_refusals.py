@@ -49,9 +49,9 @@ AT_5XX = {
 """Every refusal answered at 5xx, by its status and its limit or its code: whose it is, and when."""
 
 
-def _import(server: Server, dataset: str) -> Any:
+def _import(server: Server, dataset: str, operation: str = "import") -> Any:
     source = {"source": {"path": str(server.imports / "trees.csv")}}
-    return server.post(f"/operator/datasets/{dataset}/import", source)
+    return server.post(f"/operator/datasets/{dataset}/{operation}", source)
 
 
 def _served(make_server: MakeServer, **given: Any) -> Server:
@@ -167,6 +167,12 @@ STEPS = [
     (router_module, "_json"),
 ]
 """The steps of an import that has its place, in their order."""
+AGAIN: list[tuple[Any, str]] = [
+    (router_module, "reimport_dataset") if name == "import_dataset" else (owner, name)
+    for owner, name in STEPS
+    if name != "labels"
+]
+"""A re-import's (D475): it asks for the latest release, and never whether there is one."""
 
 FAILURES: dict[str, Callable[[], Exception]] = {
     "a fault": lambda: RuntimeError("a fault"),
@@ -176,23 +182,29 @@ FAILURES: dict[str, Callable[[], Exception]] = {
 }
 PUBLISHED = {"run_proposers", "_published", "_json"}
 """The steps after the release is committed."""
-LAST = {"import_dataset", "_publish"}
+LAST = {"import_dataset", "reimport_dataset", "_publish"}
 """The steps that have committed it once they end; the store's own is rolled back."""
 
 
+@pytest.mark.parametrize("operation", ["import", "reimport"])
 @pytest.mark.parametrize("how", [_before, _after])
 @pytest.mark.parametrize("failure", FAILURES)
 def test_what_fails_once_an_import_has_its_place_is_never_that_refusal(
-    make_server: MakeServer, failure: str, how: Any
+    make_server: MakeServer, failure: str, how: Any, operation: str
 ) -> None:
     server = _served(make_server, registry=PackRegistry((), core_version="0.0.1"))
     at_500: set[bool] = set()
-    for number, (owner, name) in enumerate(STEPS):
+    again = operation == "reimport"
+    for number, (owner, name) in enumerate(AGAIN if again else STEPS):
         dataset = f"d{number}"
+        if again:
+            (server.imports / "trees.csv").write_bytes(b"tree_id,height\noak,3\n")
+            assert _import(server, dataset).status_code == 200
+            (server.imports / "trees.csv").write_bytes(b"tree_id,height\noak,3\nelm,5\n")
         with pytest.MonkeyPatch.context() as patched:
             patched.setattr(owner, name, how(getattr(owner, name), FAILURES[failure]()))
-            answer = _import(server, dataset)
-        published = bool(server.store.labels(dataset))
+            answer = _import(server, dataset, operation)
+        published = len(server.store.labels(dataset)) == (2 if again else 1)
         assert answer.status_code != 200, name
         assert published == (name in PUBLISHED or (how is _after and name in LAST)), name
         for found in answer.json()["refusals"]:

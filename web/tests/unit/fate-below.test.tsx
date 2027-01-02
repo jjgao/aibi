@@ -15,10 +15,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { boxText } from "../../src/api/box";
 import type { About, Fate, FateState } from "../../src/api/writes";
-import { EARLY, Fates, TITLES, TOLD, WITHDRAWN, WORDS } from "../../src/operator/Fate";
-import { TOLD as LOCKED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
+import { ASKS, EARLY, Fates, TITLES, TOLD, UNCHANGED, WITHDRAWN, WORDS } from "../../src/operator/Fate";
+import { NO_IMPORT } from "../../src/operator/Import";
+import { ASKS as LOCKED_ASKS, TOLD as LOCKED, UNCHANGED as LOCKED_UNCHANGED, WITHDRAWN as LOCKED_WITHDRAWN } from "../../src/operator/LockedFate";
 import { CLI_LATEST, LATEST } from "../../src/operator/Ways";
-import { bare, boxed, OPEN, proposal, queueJson, said, STATE } from "./operator-support";
+import { bare, boxed, OPEN, proposal, queueJson, said, sentName, STATE } from "./operator-support";
 import { render } from "./render";
 
 const LIVE = vi.hoisted((): { fates: readonly unknown[] } => ({ fates: [] }));
@@ -37,6 +38,7 @@ const MANIFEST = `sha256:${"c".repeat(64)}`;
 /** One write of every operation. */
 const ABOUT: Readonly<Record<Fate["operation"], About>> = {
   import_dataset: { operation: "import_dataset" },
+  reimport: { operation: "reimport", replaced: { label: session.session, release: boxText(MANIFEST) }, sent: { original: sentName("trees.csv"), name: sentName("The trees") } },
   open: { operation: "open" },
   accept: { operation: "accept", proposal: asked.id, descriptor: asked.descriptor, session: session.session },
   reject: { operation: "reject", proposal: asked.id, descriptor: asked.descriptor },
@@ -59,7 +61,12 @@ const STATES: readonly FateState[] = [
   { kind: "not-made" },
   { kind: "unknown" },
 ];
-/** An import's, besides: how far it had come, and one whose releases were all withdrawn. */
+/** A re-import's, besides: one that the server asks about, and one that gives the latest release again (D475). */
+const REIMPORTS: readonly FateState[] = [
+  { ...refused, gone: false, asks: true },
+  { ...refused, gone: false, unchanged: true },
+];
+/** An import's and a re-import's, besides: how far it had come, and one whose releases were all withdrawn. */
 const IMPORTS: readonly FateState[] = [
   ...(["uploading", "uploaded", "importing"] as const).flatMap((phase): readonly FateState[] => [
     { kind: "out", slow: false, phase },
@@ -69,6 +76,8 @@ const IMPORTS: readonly FateState[] = [
   { kind: "unknown", phase: "changed" },
   { ...refused, gone: true, withdrawn: true },
 ];
+
+const moreOf = ({ operation }: About): readonly FateState[] => (operation === "import_dataset" ? IMPORTS : operation === "reimport" ? [...IMPORTS.filter((state) => !("withdrawn" in state)), ...REIMPORTS] : []);
 
 const NUMBER = bare(`${WORDS.session} ${String(OPEN.session)}`);
 const RELEASE = bare(`${WORDS.manifest} ${MANIFEST}`);
@@ -80,6 +89,7 @@ const POINTS: readonly (readonly [words: string, shown: string])[] = [
   ["the session with the number below", NUMBER],
   ["with the manifest below", RELEASE],
   ["the command below", COMMAND],
+  ["the one that was to be replaced, named below", bare(`${WORDS.replaced} @${String(OPEN.session)} · manifest ${MANIFEST}`)],
 ];
 
 describe("what a notice is of", () => {
@@ -101,7 +111,7 @@ describe("what a notice says is below", () => {
     const lines = new Set<string>();
     const pointing: string[] = [];
     for (const about of Object.values(ABOUT)) {
-      for (const state of [...STATES, ...(about.operation === "import_dataset" ? IMPORTS : [])]) {
+      for (const state of [...STATES, ...moreOf(about)]) {
         const fate = { ...about, id: 1, dataset: boxText("orchard"), state } as Fate;
         LIVE.fates = [fate];
         const shown = await render(<Fates onAgain={() => undefined} />);
@@ -124,14 +134,14 @@ describe("what a notice says is below", () => {
         shown.unmount();
       }
     }
-    expect(pointing).toEqual(["accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "remove_descriptor unknown", "set unknown"]);
+    expect(pointing).toEqual(["reimport unknown", "reimport unknown", "accept unknown", "reject unknown", "take_over refused", "take_over not-made", "take_over unknown", "publish unknown", "discard unknown", "confirm unknown", "remove unknown", "remove_descriptor unknown", "set unknown"]);
     // Every notice there is was laid out.
     const all = [...Object.values(TOLD), ...Object.values(EARLY)].flatMap((told): readonly string[] => Object.values(told));
-    expect([...all, WITHDRAWN].filter((text) => !lines.has(text))).toEqual([]);
+    expect([...all, WITHDRAWN, ASKS, UNCHANGED].filter((text) => !lines.has(text))).toEqual([]);
   });
 
   it("every command that a notice names is one that the server's tests give to the command line, before a lock and after one (`notice-commands.json`)", async () => {
-    const COMMANDS = /\baibi [a-z]+(?: --[a-z-]+| <[a-z]+>)*/gu;
+    const COMMANDS = /\baibi [a-z]+(?: --[a-z-]+(?:=<[a-z' ]+>)?| --| <[a-z]+>)*/gu;
     const named = new Map<string, Set<string>>();
     const names = (operation: string, text: string): void => {
       expect(text.split("aibi ").length - 1, text).toBe([...text.matchAll(COMMANDS)].length);
@@ -140,7 +150,7 @@ describe("what a notice says is below", () => {
       }
     };
     for (const about of Object.values(ABOUT)) {
-      for (const state of [...STATES, ...(about.operation === "import_dataset" ? IMPORTS : [])]) {
+      for (const state of [...STATES, ...moreOf(about)]) {
         LIVE.fates = [{ ...about, id: 1, dataset: boxText("orchard"), state }];
         const shown = await render(<Fates onAgain={() => undefined} />);
         names(about.operation, shown.container.textContent.replace(`orchard ${TREES}`, "<dataset> <descriptor>"));
@@ -150,7 +160,11 @@ describe("what a notice says is below", () => {
         names(about.operation, text);
       }
     }
-    names("import_dataset", LOCKED_WITHDRAWN);
+    for (const text of [LOCKED_WITHDRAWN, NO_IMPORT.published, NO_IMPORT.withdrawn]) {
+      names("import_dataset", text);
+    }
+    names("reimport", LOCKED_ASKS);
+    names("reimport", LOCKED_UNCHANGED);
     const listed = Object.fromEntries([...named].map(([command, operations]) => [command, [...operations].sort()]));
     expect(listed).toEqual(JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/notice-commands.json"), "utf8")));
   });

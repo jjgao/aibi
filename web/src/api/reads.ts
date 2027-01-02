@@ -3,11 +3,11 @@
  * `src/operator/` other than the shell may import (a lint row, the import-graph test). It gives the
  * operator's reads alone: the datasets (`readDatasets`), a dataset's state (`readDataset`), its
  * queue (`readQueue`), the queue as of a release (`readQueueAt`), what its open session's draft changes
- * (`readChanges`, D465), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
+ * (`readChanges`, D465), what a re-import of it would replace (`readReplaces`, D475), which descriptors that draft holds (`readDescriptors`) and one of them (`readDescriptor`, D480),
  * what accepting a proposal into it would change (`readPreview`, D467) and what an edit of one field would
  * (`readEdit`, D481), or the confirmation of a whole descriptor (`readWhole`, D486), a text that a person typed for one too (`readText`, D483, with why the server would refuse one,
  * `refusesText`), or a table's key (`readKey`, D489), which fields may be edited so (`editsOf`), which descriptors are confirmed whole (`isStatement`), what the draft holds of a label or a definition (`heldAt`), and the door to their closed words (`wordOf`). Nothing it exports writes, and none of its exports gives the operator's client,
- * a raw body or a refusal's raw code: it names the client only to call one of its twelve reads, and to ask why a text would be refused
+ * a raw body or a refusal's raw code: it names the client only to call one of its thirteen reads, and to ask why a text would be refused
  * (`tests/gates/operator-seam.test.ts` holds each).
  *
  * **What a read gives.** The client's answer is walked at full depth, by `typed.ts`'s walk, against
@@ -153,6 +153,12 @@ export async function readDataset(dataset: DatasetId): Promise<ReadOutcome<ReadA
 /** The curation queue of a dataset's latest release. */
 export async function readQueue(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"queue">>> {
   return outcomeOf("queue", await operator.queue(dataset));
+}
+
+/** What a re-import of a dataset would replace (D472, D475): its latest published release, as of one moment, with the names
+ * by which the server finds it and its tables again. */
+export async function readReplaces(dataset: DatasetId): Promise<ReadOutcome<ReadAnswer<"replaces">>> {
+  return outcomeOf("replaces", await operator.replaces(dataset));
 }
 
 /** The curation queue as of a release: `label` is the element of a dataset state's `labels[]`

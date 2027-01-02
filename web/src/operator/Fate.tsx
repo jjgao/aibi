@@ -20,15 +20,17 @@
  */
 import { type ReactElement, type ReactNode, useState, useSyncExternalStore } from "react";
 
-import { type DatasetId, idOf, Num, type ServerText } from "../api";
+import { type BoxedRefusals, type DatasetId, idOf, Num, type ServerText } from "../api";
 import { type Fate, type FateState, fates, keepsTyped, type Phase } from "../api/writes";
 import { Lined } from "../layout/Block";
 import { keyOf } from "../layout/key";
-import { Refusals } from "../layout/Refusal";
+import { Refusal, Refusals } from "../layout/Refusal";
 import { Heading, Line, Present } from "./Focus";
 import { Imported } from "./Import";
+import { COMPARE, ONE_OF_THEM, SETTLE } from "./LockedFate";
+import { Paged } from "./Paged";
 import { Released } from "./Released";
-import { Latest } from "./Ways";
+import { AFTER_WITHDRAWAL, Latest, NEW_RELEASE, ToAnswer } from "./Ways";
 
 /** An answer of a read that can be behind a write, and what shows a session: as the seam takes them. */
 type Answer = Parameters<typeof fates.behind>[0];
@@ -40,11 +42,20 @@ export const TOLD = {
     out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
     slow: "No answer has come in 45 seconds, and nothing is known of this import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
     done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
-    refused: "The server refused this import, so nothing was imported. A file that reached the server stays there. To try again, choose the file again.",
-    gone: "The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does (aibi reimport).",
-    "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server stays there. To try again, choose the file again.",
+    refused: "The server refused this import, so nothing was imported. A file that reached the server can stay there. To try again, choose the file again.",
+    gone: `The server refused this import, so nothing was imported: a release of the dataset is published already, by another operator or by an earlier import of yours. Read the dataset before you go on. This page imports no new release of a dataset; the command line does. ${NEW_RELEASE}`,
+    "not-made": "Nothing was imported: the server refused this page's request before it did anything. A file that reached the server can stay there. To try again, choose the file again.",
+    unknown: `Nothing is known of this import. ${SETTLE}`,
+  },
+  reimport: {
+    out: "The file is on the server, and its import is being made. Nothing is known of it yet. If this page locks or closes now, the import goes on, and this page cannot say how it ended.",
+    slow: "No answer has come in 45 seconds, and nothing is known of this re-import yet: a large file can take many minutes. This page goes on waiting, and sends no other write until it ends. If this page locks or closes, the import goes on, and this page cannot say how it ended. It locks after ten minutes without a key, a click, the wheel, a touch or a change in a field; moving the mouse does not count.",
+    done: "The file was imported, and its release is published: readers see it now. Read the dataset again to see it.",
+    refused: "The server refused this, so nothing was published. A file that reached the server can stay there. To try again, choose it again.",
+    gone: "The server refused this, so nothing was published: the latest release is no longer the one this page showed, or there is none. Read the dataset again.",
+    "not-made": "Nothing was published: the server refused this page's request before it did anything. A file that reached the server can stay there. To try again, choose the file again.",
     unknown:
-      "Nothing is known of this import. It may still be running, and its release can appear later: that none is there yet does not say that it failed. Read the datasets again, and do not import the file under another id until this is settled. A new release there may also be another operator's.",
+      `Nothing is known of this re-import. Read the dataset again, and compare its latest release with the one that was to be replaced, named below. ${COMPARE}`,
   },
   open: {
     out: "The opening is being sent. Nothing is known of it yet.",
@@ -163,17 +174,22 @@ export const EARLY = {
   uploaded: {
     out: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
     slow: "The file is on the server. Its import has not been sent yet, and nothing is imported.",
-    unknown: "Nothing was imported: the file is on the server, and its import was not sent. To try again, choose the file again.",
+    unknown: "Nothing was imported: the file reached the server and can still be there, and its import was not sent. To try again, choose the file again.",
   },
   changed: {
     unknown:
-      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent. What reached the server stays there, and it can be a mixture of the file before and after the change. To try again, choose the file again.",
+      "Nothing was imported: the file changed while it was being sent, or cannot be read any more, so its import was not sent. What reached the server can stay there, and it can be a mixture of the file before and after the change. To try again, choose the file again.",
   },
 } as const satisfies Readonly<Record<Exclude<Phase, "importing" | "changed">, Readonly<Record<"out" | "slow" | "unknown", string>>> & Record<"changed", Readonly<Record<"unknown", string>>>>;
 
 /** What is said of an import refused since every release of the dataset was withdrawn (D472): fixed. */
 export const WITHDRAWN =
-  "The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server stays there. Read the list of datasets again before you go on. To import the file, give another id, or import it under this one from the command line (aibi import --after-withdrawal).";
+  `The server refused this import, so nothing was imported: there is a dataset with this id, and every release of it was withdrawn. A file that reached the server can stay there. Read the list of datasets again before you go on. ${ONE_OF_THEM} To import the file, give another id, or import it under this one ${AFTER_WITHDRAWAL}` as const;
+
+/** What is said of a re-import that the server asks about, and of one of a file that gives the release that is there
+ * (D475): fixed. */
+export const ASKS = "Nothing was published. The server asks about something that an operator set here, and this page cannot answer.";
+export const UNCHANGED = "Nothing was published: this file gives the latest release again.";
 
 /** What is said besides of an import refused since the dataset was busy, where an import of this page's may be why. */
 export const OWN = "If the server names no open session above, what holds the dataset may be an import that this page sent before and of which nothing is known: it may still be running, and may still publish.";
@@ -187,10 +203,12 @@ export const WORDS = {
   dismissed: "The notice was dismissed.",
   manifest: "The release has this manifest, if it is published:",
   session: "The session has this number:",
+  replaced: "The release that was to be replaced:",
+  refusals: "refusals",
 } as const;
 
 /** What each write is called: fixed. */
-export const TITLES = { import_dataset: "Import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", remove_descriptor: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
+export const TITLES = { import_dataset: "Import", reimport: "Re-import", open: "Opening of a session", accept: "Accept of proposal", confirm: "Confirmation of", remove: "Removal of", remove_descriptor: "Removal of", set: "Change of", reject: "Rejection of proposal", take_over: "Take-over of the session", discard: "Discard of the session and its draft", publish: "Publish of the draft" } as const satisfies Readonly<Record<Fate["operation"], string>>;
 
 /** What a fate offers to read again, a queue or a dataset: fixed. */
 export const AGAIN = { queue: "Read the queue again", dataset: "Read the dataset again" } as const;
@@ -219,7 +237,7 @@ export const BEHIND = {
 type Early = (typeof EARLY)["uploading" | "uploaded"];
 
 /** What is said of a fate. */
-function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] | typeof WITHDRAWN {
+function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][FateState["kind"] | "slow" | "gone"] | Early[keyof Early] | (typeof EARLY)["changed"]["unknown"] | typeof WITHDRAWN | typeof ASKS | typeof UNCHANGED {
   const early = "phase" in state && state.phase !== "importing" ? state.phase : null;
   const told = early === null ? TOLD[operation] : { ...TOLD[operation], ...EARLY[early] };
   if (state.kind === "out") {
@@ -228,11 +246,17 @@ function toldOf({ operation, state }: Fate): (typeof TOLD)[Fate["operation"]][Fa
   if (state.kind === "refused" && state.withdrawn === true) {
     return WITHDRAWN;
   }
+  if (state.kind === "refused" && (state.asks === true || state.unchanged === true)) {
+    return state.asks === true ? ASKS : UNCHANGED;
+  }
   return state.kind === "refused" && state.gone ? told.gone : told[state.kind];
 }
 
 /** Goes to what a write was sent from, read anew: a dataset's queue or its state. */
 type Again = (what: "queue" | "dataset", dataset: DatasetId, name: ServerText) => void;
+
+/** The refusals of a re-import, twenty at a time: there is one for each thing that it asks about. */
+const paged = (refusals: BoxedRefusals): ReactElement => <Paged members={refusals} step={20} what={<>{WORDS.refusals}</>} each={(refusal) => <Refusal value={refusal} />} />;
 
 /** One write, and what became of it. */
 function Told({
@@ -276,10 +300,16 @@ function Told({
           {WORDS.session} <Num value={fate.session} />
         </p>
       ) : null}
+      {"replaced" in fate && state.kind === "unknown" && (state.phase ?? "importing") === "importing" ? (
+        <p>
+          {WORDS.replaced} @<Num value={fate.replaced.label} /> · manifest <Lined value={fate.replaced.release} whole />
+        </p>
+      ) : null}
       {"descriptor" in fate && state.kind === "unknown" ? <Latest dataset={dataset} descriptor={fate.descriptor} /> : null}
       {state.kind === "done" && state.released !== undefined ? <Released release={state.released} /> : null}
       {state.kind === "done" && state.published !== undefined ? <Imported published={state.published} /> : null}
-      {state.kind === "refused" ? <Refusals refused={state} /> : null}
+      {state.kind === "refused" ? <Refusals refused={state} list={fate.operation === "reimport" ? paged : undefined} /> : null}
+      {"sent" in fate && state.kind === "refused" && state.asks === true ? <ToAnswer dataset={dataset} original={fate.sent.original} name={fate.sent.name} manifest={fate.replaced.release} /> : null}
       {state.kind === "unknown" && state.said !== undefined ? <Refusals refused={state.said} unsettled /> : null}
       {state.kind === "refused" && state.own === true ? <p>{OWN}</p> : null}
       {state.kind === "out" ? null : (

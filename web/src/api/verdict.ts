@@ -25,7 +25,7 @@
  * the server may have opened the session, or given it away, and this page cannot use it. `holdOf` gives
  * `curator.ts` what it keeps of such an answer.
  *
- * **The answers to an import and to a publish are given on** (`publishedOf`, D473; `releasedOf`, D479): boxed by the
+ * **The answers to an import and to a publish are given on** (`publishedOf`, D473, D475; `releasedOf`, D479): boxed by the
  * walk, so that the release, an import's report notes and what the packs' proposers did can be shown once either is done.
  */
 import { OPERATOR_SHAPES, OPERATOR_WRITES } from "./generated/operator-shapes";
@@ -40,12 +40,12 @@ import { type Boxed, type BoxedRefusals, refusalsOf, walkWith } from "./typed";
 const HANDLE_FORM = /^ses_[A-Za-z0-9_-]{43}$/u;
 
 /** A write a screen can send, by its operation in the document; `accept`, the `change` that accepts one
- * proposal; `confirm`, `remove` and `remove_descriptor`, the `change` by that one edit (D481, D487); `import_dataset`, an import with the upload before it, which is no write of its own (D473). */
+ * proposal; `confirm`, `remove` and `remove_descriptor`, the `change` by that one edit (D481, D487); `import_dataset` and `reimport`, an import with the upload before it, which is no write of its own (D473, D475). */
 export type WriteOperation = Exclude<keyof typeof OPERATOR_WRITES, "change" | "upload"> | "accept" | "confirm" | "remove" | "remove_descriptor" | "set" | "open" | "take_over";
 
 /** A write as it was sent: its operation, the dataset its route named, and the decoded node it was sent
  * from (a proposal, a dataset state's session or its latest release, a listing of a draft's changes, a preview
- * of an accept or an edit, the answer to an import's upload); of an upload, the extension and the size of its file. */
+ * of an accept or an edit, the answer to the upload of an import or a re-import); of an upload, the extension and the size of its file. */
 export type Written =
   | { readonly operation: WriteOperation; readonly dataset: string; readonly node: JsonOut }
   | { readonly operation: "upload"; readonly dataset: string; readonly extension: string; readonly size: number };
@@ -55,6 +55,10 @@ export type Published = Boxed<components["schemas"]["ImportPublished"]>;
 
 /** The release a session's publish made, as its answer says it, boxed (D479). */
 export type Released = Boxed<components["schemas"]["SessionPublishedOut"]>;
+
+/** Whether a write publishes a file that was uploaded for it: an import, of a new dataset or of one that is there (D475).
+ * What is known of one, of its answer and its upload, is known of the other. */
+const isImport = (operation: WriteOperation): operation is "import_dataset" | "reimport" => operation === "import_dataset" || operation === "reimport";
 
 /** What an answer says of it. */
 export type Verdict = { readonly kind: "done" } | RefusedWrite | { readonly kind: "unknown"; readonly said?: RefusedWrite };
@@ -155,9 +159,9 @@ function says(write: Written, status: number, body: JsonOut): boolean {
       isCountOf(bytes, write.size)
     );
   }
-  if (operation === "import_dataset") {
+  if (isImport(operation)) {
     const manifest = member(body, "manifest");
-    return status === OPERATOR_WRITES.import_dataset.status && publishedOf(body) !== null && typeof manifest === "string" && DIGEST_FORM.test(manifest);
+    return status === OPERATOR_WRITES[operation].status && publishedOf(body) !== null && typeof manifest === "string" && DIGEST_FORM.test(manifest);
   }
   const { node } = write;
   if (operation === "take_over") {
@@ -180,7 +184,7 @@ function says(write: Written, status: number, body: JsonOut): boolean {
   return operation === "discard" || (changes ? changed(body, node, operation === "accept") : sameId(member(body, "proposal"), member(node, "id")));
 }
 
-/** The one refusal at 5xx that the server gives an import before anything of it begins, and never later (D473, D266):
+/** The one refusal at 5xx that the server gives an import or a re-import before anything of it begins, and never later (D473, D266):
  * every place for uploads and imports is taken. `tests/core/operator/test_import_refusals.py` holds it to the server. */
 export const NO_PLACE = Object.freeze({ status: 503, code: "LIMIT_EXCEEDED", limit: "concurrent_imports" } as const);
 
@@ -204,7 +208,7 @@ export function verdictOf(write: Written, status: number, body: JsonOut, retryAf
   if (status <= 499 || write.operation === "upload") {
     return refused;
   }
-  if (write.operation !== "import_dataset") {
+  if (!isImport(write.operation)) {
     return UNKNOWN;
   }
   return hasNoPlace(status, body) ? refused : Object.freeze({ kind: "unknown", said: refused });
